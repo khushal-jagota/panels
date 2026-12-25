@@ -51,6 +51,7 @@
   import { layoutChangesJump } from "../lib/artifactViewer.svelte";
   import { createSidebarMotion } from "../lib/stage/sidebarMotion";
   import { startPageSwipe } from "../lib/pageSwipe/pageSwipe";
+  import { takeFromReview } from "../lib/review/ownActs";
   import { reviewCopyStands } from "../lib/review/returnPlace";
   import FeltAvatar from "../components/avatars/FeltAvatar.svelte";
 
@@ -447,7 +448,7 @@
   async function settle(item: WorkspaceRailItem, settled: boolean): Promise<void> {
     busyItem = item.id; settleError = ""; dismissHover();
     try {
-      await mutateJson(`/api/managers/${encodeURIComponent(item.id)}/settled`, {method:"PATCH",body:{settled}});
+      await takeFromReview(`manager:${item.id}`, () => mutateJson(`/api/managers/${encodeURIComponent(item.id)}/settled`, {method:"PATCH",body:{settled}}));
     }
     catch (error) { settleError = error instanceof Error ? error.message : "The manager could not be updated."; }
     finally { busyItem = null; }

@@ -17,7 +17,10 @@ export function send_sealed_page(
 ) {
   async function* page() {
     yield `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html{color-scheme:light dark}html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}</style><script>${PASS_ON_ANSWERS}</script><iframe sandbox="allow-scripts allow-forms" srcdoc="`;
-    yield in_attribute(PLAIN_LOOK + '<script src="/assets/htmlAnswers.js"></script>');
+    yield in_attribute(
+      PLAIN_LOOK +
+        '<script src="/assets/htmlStaysStill.js"></script><script src="/assets/htmlAnswers.js"></script>',
+    );
     for await (const piece of html) yield in_attribute(piece);
     yield '"></iframe>';
   }

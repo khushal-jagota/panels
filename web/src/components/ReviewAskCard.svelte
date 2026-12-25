@@ -16,6 +16,8 @@
   import Button from "./Button.svelte";
   import ReviewTopLine from "./ReviewTopLine.svelte";
   import ErrorLine from "./ErrorLine.svelte";
+  import ReviewEndedLine from "./ReviewEndedLine.svelte";
+  import type { EndedPart } from "../lib/review/endedPart";
   import SkeletonRegion from "./SkeletonRegion.svelte";
   import type { PendingAttachment } from "../lib/conversation/attachmentUploads/contracts";
   import { pendingUploadsAsPieces, clearAttachmentDraft } from "../lib/conversation/attachmentUploads/uploads";
@@ -59,7 +61,10 @@
     type UserInputDraft
   } from "../lib/conversation/userInput";
 
-  let { item, onSkip, onResolved, onBusy, embedded = false, footer }: {
+  let { item, onSkip, onResolved, onBusy, onAnswered, ended, embedded = false, footer }: {
+    /** The server took an answer from here. The card can stay until the queue drops the ask. */
+    onAnswered?: () => void;
+    ended?: EndedPart;
     item: ReviewAskItem;
     onSkip: () => void;
     onResolved: () => void;
@@ -178,7 +183,7 @@
       // An answer that waited goes only to the ask it was pressed on, and only while this card shows it.
       if (destroyed || conversationId !== pressedIn || permission?.ask_id !== ask.ask_id) return;
       const { fate } = await answerPermissionAsk(conversationId, ask.ask_id, optionId);
-      if (fate !== "refused") answered = ask.ask_id;
+      if (fate !== "refused") { answered = ask.ask_id; onAnswered?.(); }
       note = sentence(fate, "The backend did not take that answer. Open the conversation to stop the turn.");
       if (fate === "refused") return;
       await withinScreenWait(load());
@@ -213,7 +218,7 @@
       await reachPanels(NOT_DONE_UNREACHABLE);
       if (destroyed || conversationId !== pressedIn || userInput?.request_id !== request.request_id) return;
       const { fate } = await declineUserInput(conversationId, request.request_id);
-      if (fate !== "refused") answered = request.request_id;
+      if (fate !== "refused") { answered = request.request_id; onAnswered?.(); }
       note = sentence(fate, "The backend did not take that decline. Answer the question or open the conversation to stop the turn.", true);
       if (fate === "refused") return;
       finishUserInputDraft(conversationId, { requestId: request.request_id, questions: request.questions }, {},
@@ -242,7 +247,7 @@
       if (destroyed || conversationId !== pressedIn || userInput?.request_id !== request.request_id) return;
       const key = messageDraftKey({ kind: item.owner_kind, id: item.owner_id });
       const { fate } = await answerUserInput(conversationId, request.request_id, submitted);
-      if (fate !== "refused") answered = request.request_id;
+      if (fate !== "refused") { answered = request.request_id; onAnswered?.(); }
       note = sentence(fate, "The backend did not take those answers. Try again.");
       if (fate === "refused") return;
       finishUserInputDraft(conversationId, { requestId: request.request_id, questions: request.questions }, submitted, key);
@@ -274,7 +279,7 @@
           {#if detail}<pre class="ask-detail" data-review-ask-detail>{detail}</pre>{/if}
           <div class="ask-actions">
             {#each permission.options as option (option.option_id)}
-              <Button variant="secondary" data-review-ask-option={option.option_id} disabled={busy || !available} onclick={() => void answerPermission(option.option_id)}>{linkLabels(option.label)}</Button>
+              <Button variant="secondary" data-review-ask-option={option.option_id} disabled={busy || !available || !!ended} onclick={() => void answerPermission(option.option_id)}>{linkLabels(option.label)}</Button>
             {/each}
           </div>
         {:else if userInput}
@@ -287,7 +292,7 @@
                   {#each question.options as option, index (option.label)}
                     <button type="button" class="ask-choice" data-review-ask-choice={option.label}
                       aria-pressed={(draft.selected[question.question_id] ?? []).includes(option.label)}
-                      disabled={busy || !available}
+                      disabled={busy || !available || !!ended}
                       onclick={() => { editAnswer(toggleUserInputChoice(draft, question, option.label), step); }}>
                       <span class="ask-choice-text"><span>{linkLabels(option.label)}</span>{#if option.description}<span class="ask-choice-description">{linkLabels(option.description)}</span>{/if}</span>
                       <span class="ask-number" aria-hidden="true">{index + 1}</span>
@@ -321,7 +326,7 @@
             </div>
           {/each}
           {#if filesNote}<p class="ask-note" role="alert" data-review-ask-files-refused>{filesNote}</p>{/if}
-          <div class="ask-actions">
+          <div class="ask-actions" style:visibility={ended ? "hidden" : undefined}>
             <Button variant="secondary" data-review-ask-send disabled={busy || attachmentReadBusy || !available || !answers} onclick={() => void submitUserInput()}>Send answer</Button>
             {#if userInput.can_decline}
               <Button variant="secondary" data-review-ask-decline disabled={busy || attachmentReadBusy || !available} onclick={() => void declineQuestion()}>Decline</Button>
@@ -333,8 +338,8 @@
         {#if error}<ErrorLine {error} />{/if}
       </section>
     {:else if credentialRequest}
-      <div class="ask-credential" data-review-card data-review-ask="credential" data-review-key-request class:ask--alone={!embedded}>
-        <ConversationCredentialRequestCard request={credentialRequest} requester={`From ${linkLabels(item.title)}`} />
+      <div class="ask-credential" inert={!!ended} data-review-card data-review-ask="credential" data-review-key-request class:ask--alone={!embedded}>
+        <ConversationCredentialRequestCard request={credentialRequest} requester={`From ${linkLabels(item.title)}`} onanswer={onAnswered} />
       </div>
     {:else if error}
       <ErrorLine {error} />
@@ -343,6 +348,7 @@
       <p class="ask-note" data-review-ask-unshown>{from[0].toUpperCase() + from.slice(1)} needs your input. Open the conversation to see what it asks.</p>
     {/if}
   </SkeletonRegion>
+  {#if ended}<ReviewEndedLine words="This no longer waits for you." {ended} />{/if}
   {#if !embedded}{@render footer?.()}{/if}
 </div>
 

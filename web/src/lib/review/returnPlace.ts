@@ -1,8 +1,9 @@
 import { get, writable, type Readable } from "svelte/store";
 import type { ReviewMessageItem } from "../navigation/contracts";
 import { listenForUserScroll } from "../workspaceRailInteraction";
-import type { Arrivals, MessageRuns } from "./arrivals";
+import type { ReviewPage } from "./arrivals";
 import { decisionIdentity, decisions, identityOf } from "./decision";
+import type { TicketDetail } from "../types";
 import type { WebReviewCard } from "./queue";
 import type { ReviewShown } from "./shown";
 
@@ -15,8 +16,8 @@ export type ReviewPlace = {
   pass: "new" | "skipped";
   passKeys: ReadonlySet<string>;
   skippedInVisit: Record<string, boolean>;
-  arrivals: Arrivals | null;
-  messageRuns: MessageRuns | null;
+  page: ReviewPage | null;
+  proposalTexts: Readonly<Record<string, TicketDetail>>;
 };
 
 /** The messages of a card that were only read on their own page, from the first one that it showed.
@@ -65,8 +66,8 @@ function partsOf(card: WebReviewCard): { finished: boolean; read: boolean }[] {
 export function returnToReview(): { place: ReviewPlace; kept: KeptMessages | null } | null {
   const left = get(place);
   if (!left) return null;
-  const { card, messageRuns } = left;
-  if (!card) return { place: left, kept: null };
+  const { card, page } = left;
+  if (!card || !page) return { place: left, kept: null };
   const parts = partsOf(card);
   if (parts.some(({ finished }) => finished)) {
     // The queue can still hold the finished card for a moment.
@@ -74,16 +75,17 @@ export function returnToReview(): { place: ReviewPlace; kept: KeptMessages | nul
     return { place: { ...left, shown }, kept: null };
   }
   const from: Record<string, number> = {};
-  const runs = { ...messageRuns?.runs };
+  const runs = { ...page.runs };
   for (const [conversation, stood] of Object.entries(runs)) {
     const first = stood.find(({ finished }) => !finished)?.first;
     if (!read.has(conversation) || first == null) continue;
     from[conversation] = first;
     // The owner read the conversation, so its messages stand together again.
-    runs[conversation] = [{ after: 0, through: null, first, late: false, finished: false }];
+    runs[conversation] = [{ after: 0, through: null, first, late: false, finished: false, ended: false }];
   }
   if (!Object.keys(from).length) return { place: left, kept: null };
-  return { place: { ...left, messageRuns: { cardKey: card.key, runs } }, kept: { card, from } };
+  const groups = page.groups.map((group) => group.filter(({ message }) => !message || !(message.item.conversation_id in from) || message.after === 0));
+  return { place: { ...left, page: { ...page, groups, runs } }, kept: { card, from } };
 }
 
 /** Whether the copy of Review shows the card that Review opens on. */
@@ -102,11 +104,16 @@ export function withKeptMessages(cards: WebReviewCard[], kept: KeptMessages | nu
     const item = card.item.review_item_type === "ticket" ? { ...card.item, proposal: null, ask: null, messages } : card.item;
     return messages.length ? [{ ...card, item }, ...cards] : cards;
   }
+  if (held.item.review_item_type === "message") {
+    const item = { ...held.item, owner_read_through_sequence: 0 };
+    return cards.map((each) => (each === held ? { ...held, item } : each));
+  }
   if (held.item.review_item_type !== "ticket") return cards;
-  const waiting = held.item.messages;
+  // The server has a kept message as read, but it still waits on this card.
+  const waiting = held.item.messages.map((message) => message.conversation_id in kept.from ? { ...message, owner_read_through_sequence: 0 } : message);
   const missing = messages.filter(({ conversation_id }) => !waiting.some((message) => message.conversation_id === conversation_id));
   const item = { ...held.item, messages: [...missing, ...waiting] };
-  return missing.length ? cards.map((each) => (each === held ? { ...held, item } : each)) : cards;
+  return messages.length ? cards.map((each) => (each === held ? { ...held, item } : each)) : cards;
 }
 
 export function withoutMessages(kept: KeptMessages | null, conversationId: string): KeptMessages | null {

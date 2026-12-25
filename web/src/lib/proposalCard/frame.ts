@@ -3,6 +3,7 @@
 import baseCss from "./insideFrame.css?raw";
 import script from "./insideFrame.js?raw";
 import answersScript from "../../../../assets/htmlAnswers.js?raw";
+import staysStillScript from "../../../../assets/htmlStaysStill.js?raw";
 
 export const FRAME_SEAL = "allow-scripts allow-forms";
 /** HTML on a card loads only from https, and it sends no form. */
@@ -33,7 +34,7 @@ const WHOLE_PAGE_CSS = "body{display:flow-root}";
 
 export function frameDocument(html: string, themeCss: string, holds: "part" | "design" | "page"): string {
   return `<!doctype html><html${holds === "part" ? "" : ` data-panels-${holds}`}><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><meta name="viewport" content="width=device-width">` +
-    `<style id="panels-theme">${themeCss}</style><style>@layer panels{${holds === "page" ? WHOLE_PAGE_CSS : baseCss}}</style><script>${script}\n${answersScript}</script>${html}`;
+    `<style id="panels-theme">${themeCss}</style><style>@layer panels{${holds === "page" ? WHOLE_PAGE_CSS : baseCss}}</style><script>${script}\n${staysStillScript}\n${answersScript}</script>${html}`;
 }
 
 export type FrameMessage =
