@@ -172,23 +172,49 @@ export async function check_tool_addresses(children: OwnedChildProcesses): Promi
       ]);
 
     // The connector reads an address before it sends. The last gate must not count on that.
-    for (const address of [
-      `https://api.github.com/repos/me/toy/contents/${'../'.repeat(3)}me/site`,
-      'https://service.example/things/5?x=1/labels',
-      'https://service.example/things/5?\tx=1/labels',
-    ]) {
+    const service = 'https://api.service.example';
+    const send = async (address: string, input: string) => {
       sent.length = 0;
-      const call = address_call(
-        JSON.stringify({
-          path: '../../../me/site',
-          id: address.includes('\t') ? '5?\tx=1' : '5?x=1',
-        }),
+      const call = address_call(JSON.stringify({ input }));
+      const error = await with_plain_addresses(call, () => globalThis.fetch(address)).then(
+        () => null,
+        String,
       );
-      await expect(with_plain_addresses(call, () => globalThis.fetch(address))).rejects.toThrow(
-        'moves the address',
-      );
-      expect([call.refused, sent]).toEqual([true, []]);
-    }
+      return { refused: call.refused, error, count: sent.length };
+    };
+    for (const [address, input] of [
+      [
+        `https://api.github.com/repos/me/toy/contents/${'../'.repeat(3)}me/site`,
+        '../../../me/site',
+      ],
+      [`${service}/things/5?x=1/labels`, '5?x=1'],
+      [`${service}/things/5?\tx=1/labels`, '5?\tx=1'],
+      ...['@evil.example', 'x@evil.example', '.evil.example', '%2eevil.example', ':8443'].flatMap(
+        (input) => [
+          [service + input, input],
+          [`${service + input}/things`, input],
+        ],
+      ),
+      ['https://api.service.com.zip', '.zip'],
+      ['https://api.service.comevil.example/things', 'evil.example'],
+    ] as [string, string][])
+      expect([address, await send(address, input)]).toEqual([
+        address,
+        { refused: true, error: expect.stringContaining('moves the address'), count: 0 },
+      ]);
+    // These are only equal to a part of the address.
+    for (const [address, input] of [
+      ['https://api.service.com', 'com'],
+      ['https://api.service.com', '.com'],
+      ['https://api.service.com/things', '.service.com'],
+      ['https://api.service.com/things', 'service.com'],
+      ['https://api.service.com/things?a.b', 'a.b'],
+    ] as const)
+      expect([address, input, await send(address, input)]).toEqual([
+        address,
+        input,
+        { refused: false, error: null, count: 1 },
+      ]);
 
     // A name with these letters is still a name.
     const github = 'https://api.github.com/repos/me/toy';

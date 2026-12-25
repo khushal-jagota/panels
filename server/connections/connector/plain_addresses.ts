@@ -32,7 +32,7 @@ function texts_of(body: string | null): string[] {
   const visit = (value: unknown): void => {
     if (typeof value === 'string') {
       const text = as_read(value);
-      if (/[/\\?#@]/.test(text)) found.add(text).add(encodeURI(text.toWellFormed()));
+      if (/[/\\?#@:.。．｡%]/.test(text)) found.add(text).add(encodeURI(text.toWellFormed()));
     } else if (typeof value === 'object' && value !== null) Object.values(value).forEach(visit);
   };
   try {
@@ -41,6 +41,27 @@ function texts_of(body: string | null): string[] {
     // The connector refuses this body itself.
   }
   return [...found];
+}
+
+// `URL` reads each of these, and an encoded one, as a dot in a host name.
+const DOT = /[.。．｡%]/;
+// The endings of the services of the connector.
+const FULL_NAME = new RegExp(
+  `\\.(?:${
+    'com io ai co net org dev app cn cloud gov eu us so sh me tech to uk in markets fi cc br pro eco ' +
+    'ca space id au jp ly chat ru il rocks live am pl do ch sg de xyz build one is run vip bible ms ' +
+    'hk vc be art hr icu fyi vn th ph my website cool services tools software training estate sa ae ' +
+    'nl help email social tv st house rest ht gy'
+  })$`.replaceAll(' ', '|'),
+  'i',
+);
+/** The connector wrote a full host name, and `value` directly after it makes another one. */
+function changes_host(before: string, value: string, rest: string): boolean {
+  if (value.includes('@') || /^:\d/.test(value)) return true;
+  if (!DOT.test(value) || !/^(?::\d*)?(?:[/\\?#]|$)/.test(rest)) return false;
+  // `.com` after `api.service` is the usual end of a name.
+  const adds_labels = DOT.test(value[0]!) && DOT.test(value.slice(1)) && before.includes('.');
+  return adds_labels || FULL_NAME.test(before);
 }
 
 const START = /^[a-z][a-z\d+.-]*:[/\\]*/i;
@@ -65,10 +86,13 @@ function is_moved({ input }: AddressCall, text: string, base: URL | null, url: U
       if (at > 0 && at < path_start && at + value.length > path_start)
         // Such as `https://${value}.service.example/`.
         if (at > start || /^[.:-]/.test(rest)) return true;
+      if (at > start && at < path_start && changes_host(written.slice(start, at), value, rest))
+        return true;
       const is_whole = (at === 0 || at === path_start) && /^(?:$|[?&#])/.test(rest);
       // The connector itself wrote a question mark before `name=`.
       const is_own_query = value.endsWith('?') && /^[\w.[\]-]+=/.test(rest);
-      if (!is_whole && !is_own_query && at + value.search(/[?#]/) === path_end) return true;
+      const cut = value.search(/[?#]/);
+      if (cut >= 0 && !is_whole && !is_own_query && at + cut === path_end) return true;
     }
     return false;
   });
