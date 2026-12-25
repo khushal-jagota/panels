@@ -1,0 +1,104 @@
+<script lang="ts">
+  /** The buttons of a Manager on its page: our typical buttons, or HTML that draws them. The HTML
+   *  only names a saved action. Panels asks, does the press and says what it did. */
+  import { getContext, onDestroy } from "svelte";
+  import type { VirtualElement } from "@floating-ui/dom";
+  import type { PageAction, PressAnswer } from "../../../../server/shared/pages";
+  import { DONE_MS, FIRST_HEIGHT } from "../../lib/actionButtons/configuration";
+  import { BUTTON_HOLDER, type ButtonHolder } from "../../lib/actionButtons/holder";
+  import { PlannerFetchError } from "../../lib/api";
+  import { randomClientId } from "../../lib/clientIdentity";
+  import { NOT_DONE_UNREACHABLE, reachPanels } from "../../lib/connectionSign";
+  import { mutateJson } from "../../lib/mutate";
+  import { pressedAction } from "../../lib/proposalCard/frame";
+  import Button from "../Button.svelte";
+  import SealedFrame from "../proposalCard/SealedFrame.svelte";
+  import "../proposalCard/card.css";
+  import ActionBox, { type OpenAction } from "./ActionBox.svelte";
+
+  let { actions, file }: { actions: readonly PageAction[]; file?: string } = $props();
+  const holder = getContext<ButtonHolder | undefined>(BUTTON_HOLDER);
+
+  let open = $state.raw<OpenAction | null>(null);
+  let running = $state.raw<PageAction | null>(null);
+  let done = $state.raw<{ action: PageAction; answer: PressAnswer } | null>(null);
+  let forgetting: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(forgetting));
+
+  /** `sure` is false when a page can have pressed with a focus that it moved. Then Panels asks first. */
+  function press(action: PageAction, trigger: Element | VirtualElement, sure: boolean): void {
+    // The second of two quick presses finds the first one running, done or asking.
+    if (!holder?.pressable || running || done?.action === action || open?.action === action) return;
+    clearTimeout(forgetting);
+    done = null;
+    const next: OpenAction = { action, trigger, press_id: randomClientId(), sure, state: "asks" };
+    if (action.ask !== undefined || action.confirm !== undefined || !sure) open = next;
+    else void run(next, "");
+  }
+  async function run(pressed: OpenAction, answer: string): Promise<void> {
+    if (!holder || running) return;
+    const { action, trigger } = pressed;
+    const drawn = !(trigger instanceof Element);
+    running = action;
+    // A typical button shows itself that it works.
+    open = open || drawn ? { ...pressed, state: "runs" } : null;
+    try {
+      await reachPanels(NOT_DONE_UNREACHABLE);
+      const said = await mutateJson<PressAnswer>(`${holder.path}/buttons/${encodeURIComponent(action.name)}/press`,
+        { method: "POST", body: { press_id: pressed.press_id, answer } });
+      done = { action, answer: said };
+      if (open && trigger instanceof HTMLElement) trigger.focus({ preventScroll: true });
+      open = drawn && !said.opens_chat ? { ...pressed, state: "done", answer: said } : null;
+      if (said.opens_chat) holder.openChat();
+      forgetting = setTimeout(() => {
+        if (open?.state === "done") open = null;
+        done = null;
+      }, DONE_MS);
+    } catch (error) {
+      // The server keeps its answer to a press_id. Only a press whose answer was lost asks for it again.
+      const lost = error instanceof PlannerFetchError && ["timeout", "network"].includes(error.code);
+      open = { ...pressed, press_id: lost ? pressed.press_id : randomClientId(), state: "failed", error, said: answer };
+    } finally {
+      running = null;
+    }
+  }
+</script>
+
+{#snippet typical()}
+  <div class="row">
+    {#each actions as action (action.name)}
+      {@const says = done?.action === action ? done.answer.done : null}
+      <Button data-action-button={action.name} class="action-button" disabled={!holder?.pressable} aria-busy={running === action || undefined}
+        onclick={(event) => press(action, event.currentTarget as HTMLElement, true)}>
+        <span class="label" class:hidden={says !== null || running === action}>{action.label}</span>
+        {#if says !== null}<span class="says" role="status"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" /></svg>{says}</span>
+        {:else if running === action}<span class="says"><span class="spinner" aria-hidden="true"></span></span>{/if}
+      </Button>
+    {/each}
+  </div>
+{/snippet}
+
+{#if file}
+  <div class="sp-card own" data-own-buttons inert={!holder?.pressable}>
+    {#key file}<SealedFrame id={file} title="Buttons" part scrolls firstHeight={FIRST_HEIGHT} instead={typical}
+      onact={(pressed, trigger) => { const action = pressedAction(actions, pressed); if (action) press(action, trigger, pressed.direct); }} />{/key}
+  </div>
+{:else}{@render typical()}{/if}
+{#if open}
+  <!-- One box for the whole press, so its words change in place. -->
+  {#key open.action}<ActionBox {open} onrun={(answer) => { if (open) void run(open, answer); }} onclose={() => { if (!running) open = null; }} />{/key}
+{/if}
+
+<style>
+  .row { display:flex; flex-wrap:wrap; gap:var(--space-2); }
+  /* The button keeps its width while it says what it did. */
+  .row :global(.action-button) { display:inline-grid; justify-items:center; }
+  .label, .says { grid-area:1 / 1; }
+  .label.hidden { visibility:hidden; }
+  .says { display:inline-flex; align-items:center; gap:6px; color:var(--accent-done); }
+  svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  .spinner { width:14px; height:14px; box-sizing:border-box; border:2px solid var(--tone-secondary); border-right-color:transparent; border-radius:var(--radius-pill); animation:panels-spin var(--motion-loop-spin) linear infinite; }
+  .own { display:block; }
+  .own[inert] { opacity:.5; }
+  .own :global(.sp-html[data-part]) { max-width:none; }
+</style>

@@ -1,0 +1,43 @@
+# Agent sign-ins of the home
+
+An agent normally uses the sign-in that a person made on its machine. A machine that the home marks has none. Its agents use one lasting sign-in that the home keeps. Now this is "Sign in with ChatGPT", for Codex.
+
+The home keeps the lasting part and renews it. A machine gets only a token that ends after about one hour. A machine without the mark works as before.
+
+## At the home
+
+`AgentSignIns` in `server/agent_sign_ins/index.ts` is the one entry point.
+
+- `use_on(tx, machine_id)` marks a machine. Each lease then tells that machine to use the sign-ins of the home.
+- `is_signed_in(sql, backend_key)` answers from the database only, so it also works inside a write.
+- `offers()` lists the agents that have a sign-in, with their models. It asks the service, so it can fail.
+- `material(backend_key, machine_id)` gives a marked machine its token, and says in how many milliseconds it ends and when a newer one exists.
+- `list()` shows each sign-in without a secret: `signed_in`, `ended` or `none`, the account, and the number of open tasks on marked machines.
+- `start` gives the page to open. `finish` takes the address where the browser ended. It accepts only an answer to the newest `start`. `sign_out` is refused while tasks use the sign-in.
+
+A person uses `panels agent-sign-in start codex`, and then `panels agent-sign-in finish codex`. Only the User and The Boss can do this. If the browser runs on the home, the answer comes by itself: the home listens on `127.0.0.1:1455` while a sign-in is open, for 10 minutes at most. On another device the browser ends on a page that does not open. Then the person copies the address of that page. The routes are in `server/agent_sign_ins/routes.ts`.
+
+The driver manifest names the kind of sign-in that an agent takes (`home_sign_in`). A kind is one class that keeps to `HomeSignIn` in `contracts.ts`, such as `server/agent_sign_ins/chatgpt/`. It knows its service and no agent.
+
+### ChatGPT
+
+- The sign-in is saved as a [private text](connections.md#the-parts), so the database holds only sealed text.
+- Each renewal replaces the lasting token, and OpenAI refuses an old one. So all that ask at one time share one renewal.
+- OpenAI says when it gives the next token (`earliest_refresh_at`). Without that, the home renews 6 minutes before the end.
+- If OpenAI does not answer, the home gives the present token until its end. The sign-in stays.
+- If OpenAI says that the sign-in is used up, the home does not try again. The state is `ended`, and a person must sign in again. This also happens after a restore of an old backup, or if the key of Connections is lost.
+- A lasting sign-in ends after 30 days without use, so the home renews it each day.
+
+## On the machine
+
+`MachineSignIns` in `server/agent_sign_ins/machine/index.ts` asks the home for a token when an agent needs one. It keeps the token in memory only. No file, database, log, environment variable or argument of a process holds it.
+
+Codex gets a model provider whose sign-in is a command (`server/drivers/codex/runtime/home_sign_in.ts`). The command is `print_sign_in.ts`. It asks the machine code through a private socket and prints the token. Codex runs it again after one minute, and also when OpenAI refuses a token. So a new token reaches a turn that already runs.
+
+- **The home is away.** A token stays good until its end. After that the command waits, and so does the turn. It goes on when the home is back. The card still shows the agent as signed in.
+- **The sign-in ended.** The command fails, and the turn says to sign in again at the home. The next turn asks again.
+- **After a restart** the machine still knows that it has the mark, from the empty file `run/uses-home-sign-ins`.
+
+The Codex card does not offer a sign-in on that machine. It shows no usage, because Codex cannot read it with this sign-in. ChatGPT shows it.
+
+An agent can run the command itself. The events of the agent then show `[redacted:AGENT_SIGN_IN]` or `[redacted]`, so the conversation and the home do not get the token. Codex writes the output of each command into its own session file on that machine, and there the token stays. It ends within the hour.

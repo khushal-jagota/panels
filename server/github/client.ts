@@ -127,6 +127,21 @@ export class GitHubClient {
     }
     return null;
   }
+  /** The branches whose name starts with one of these, with their commits. */
+  async branch_heads(
+    token: string,
+    repository: string,
+    starts: readonly string[],
+  ): Promise<Map<string, string>> {
+    const found = new Map<string, string>();
+    for (const start of new Set(starts)) {
+      const refs = (await this.json(token, {
+        path: `/repos/${repository}/git/matching-refs/heads/${start.split('/').map(encodeURIComponent).join('/')}?per_page=${PAGE}`,
+      })) as Array<{ ref: string; object: { sha: string } }>;
+      for (const { ref, object } of refs) found.set(ref.slice('refs/heads/'.length), object.sha);
+    }
+    return found;
+  }
   /** The repositories that the account can push to, the latest change first. */
   async repositories(token: string): Promise<GitHubRepository[]> {
     const found = new Map<string, GitHubRepository>();

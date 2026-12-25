@@ -1,6 +1,7 @@
 import { CodexSignInService } from './runtime/login_session.ts';
 import { CodexUsageAdapter } from './runtime/allowance_usage.ts';
 import { read_codex_rate_limits } from './runtime/usage.ts';
+import { parse_backend_instance_id } from '../core/identity.ts';
 import type { ExecutorDriver } from '../core/executor.ts';
 import {
   codex_app_server_child_launch,
@@ -18,6 +19,7 @@ export const codex_executor: ExecutorDriver = {
         codex_executable: host.executable,
         panels_server_url: host.panels_server_url,
         environment: host.environment,
+        home_sign_in: host.home_sign_in,
       }),
       {
         child_processes: host.child_processes,
@@ -34,17 +36,31 @@ export const codex_executor: ExecutorDriver = {
       home: host.home ?? undefined,
       resolve_argv: async () => [host.executable, 'app-server'],
     });
+    const allowance_usage = new CodexUsageAdapter({
+      executable_path: () => host.executable,
+      now: () => new Date(),
+      read_codex_rate_limits: (executable, options) =>
+        read_codex_rate_limits(executable, options, {
+          child_processes: host.child_processes,
+          environment: host.environment,
+        }),
+    });
     return {
-      sign_in,
-      allowance_usage: new CodexUsageAdapter({
-        executable_path: () => host.executable,
-        now: () => new Date(),
-        read_codex_rate_limits: (executable, options) =>
-          read_codex_rate_limits(executable, options, {
-            child_processes: host.child_processes,
-            environment: host.environment,
-          }),
-      }),
+      get sign_in() {
+        return host.home_sign_in === undefined ? sign_in : undefined;
+      },
+      allowance_usage: {
+        refresh: async (options) =>
+          host.home_sign_in === undefined
+            ? allowance_usage.refresh(options)
+            : {
+                backend_key: parse_backend_instance_id('codex'),
+                outcome: 'unsupported',
+                detail: 'ChatGPT shows this usage: Settings, Usage.',
+                observed_at: null,
+                windows: [],
+              },
+      },
       shutdown: () => sign_in.shutdown(),
       status: create_codex_status({
         catalog: (executable, card_signal) =>
@@ -53,8 +69,10 @@ export const codex_executor: ExecutorDriver = {
               child_processes: host.child_processes,
               signal: card_signal ? AbortSignal.any([signal, card_signal]) : signal,
               environment: host.environment,
+              home_sign_in: host.home_sign_in,
             }),
           ),
+        home_sign_in: () => host.home_sign_in,
         read_login_standing: () => read_codex_login_standing(null, host.home!),
       }),
     };

@@ -11,7 +11,7 @@ import { skip_pending_wake } from './lifecycle.ts';
 import { timing, occurrences } from './logic/timing.ts';
 import { save_ticket } from './tickets.ts';
 
-function find(sql: ReadSql, actor: Principal, name: string) {
+export function find(sql: ReadSql, actor: Principal, name: string) {
   return sql.get<ScheduleRow>(
     'SELECT * FROM manager_schedules WHERE actor_kind=? AND actor_id=? AND name=?',
     [actor.kind, actor.id, name],

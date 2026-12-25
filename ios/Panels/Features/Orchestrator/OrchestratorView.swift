@@ -27,6 +27,10 @@ struct OrchestratorView: View {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xl) {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
                     AgentPageTitle(title: detail?.title ?? summary?.title ?? RoleName.manager, owner: .manager(currentManagerID))
+                    if let failure = store.archives.failures[currentManagerID] {
+                        Text(failure).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error)
+                            .accessibilityIdentifier("manager-archive-error")
+                    }
                     if settled, let detail {
                         AgentRecap(recap: contentResource.value?.recap ?? detail.recap, requestedAt: contentResource.value?.recapRequestedAt ?? detail.recapRequestedAt)
                             .modifier(RecapMenu(target: store.archivedAt(currentManagerID) == nil ? Principal(kind: "manager", id: currentManagerID) : nil, refresh: load))
