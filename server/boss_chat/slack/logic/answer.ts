@@ -8,7 +8,7 @@ export function slack_parts(markdown: string, home_address: string | null): stri
       () => 'There is a chart in Regular Staff.',
     )
     .replace(/(?<!!)\[([^\]\n]*)\]\((\/[^)\s]*)\)/g, (_, label: string, path: string) =>
-      home_address === null ? label : `[${label}](${new URL(path, home_address).href})`,
+      home_address === null ? label : `[${label}](${home_address}${path})`,
     );
   const parts: string[] = [];
   while (rest.length > LONGEST_TEXT) {

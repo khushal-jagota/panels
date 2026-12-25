@@ -379,14 +379,16 @@ export class SlackPlace implements Place {
     return messages.reverse();
   }
 
+  /** Fails only if the place closes or the User disconnects. Each other fault waits here. */
   private async post_answer(id: string, text: string, signal: AbortSignal): Promise<void> {
     const link = this.link();
     if (!link) throw new Error('Slack is not connected');
     const parts = slack_parts(text, this.setup.home_address);
     // Each part carries the ID and its number, so the chat itself tells what is there.
-    let look = link.answer?.id === id;
-    const since = look ? link.answer!.since : link.settled;
-    if (!look) this.change_link(link, { answer: { id, since } });
+    const started = link.answer?.id === id;
+    const since = started ? link.answer!.since : link.settled;
+    let saved = started;
+    let look = started;
     const there = new Set<unknown>();
     let refused = false;
     let pause = FIRST_WAIT_MS;
@@ -403,6 +405,8 @@ export class SlackPlace implements Place {
         there.add(part);
       };
       try {
+        if (!saved) this.change_link(link, { answer: { id, since } });
+        saved = true;
         if (look)
           for (const { metadata } of await this.read_back(token, link.chat, since, signal))
             if (metadata?.event_type === ANSWER_EVENT && metadata.event_payload?.id === id)

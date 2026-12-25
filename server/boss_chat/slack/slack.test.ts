@@ -48,9 +48,10 @@ async function home() {
   const database = fixture({ onChange: () => changes.emit() });
   const saved_keys = saved_keys_at(database, join(root, 'db.sqlite'));
   const kept = { text: null as string | null, now: Math.floor(Date.now() / 1000) };
+  const write = vi.fn((value: string | null) => void (kept.text = value));
   const place = () =>
     new SlackPlace({
-      saved: { read: () => kept.text, write: (value) => void (kept.text = value) },
+      saved: { read: () => kept.text, write },
       saved_keys,
       changes,
       now: () => kept.now,
@@ -68,6 +69,7 @@ async function home() {
     database,
     saved_keys,
     take,
+    write,
     place: place(),
     texts: () => [...taken.values()],
     link: () => JSON.parse(kept.text!) as SlackLink,
@@ -258,6 +260,9 @@ test('each answer is posted one time and whole, whatever happens to the post', a
   slack.fail_next('chat.postMessage', { too_many_for_seconds: 0.05 }, 'cut_after');
   await world.place.post('m1', 'one');
   slack.fail_next('chat.postMessage', 'cut_before', { error: 'internal_error' });
+  world.write.mockImplementationOnce(() => {
+    throw new Error('the database is busy');
+  });
   await world.place.post('m2', 'two');
   expect(slack.posted()).toEqual(['one', 'two']);
 
@@ -409,6 +414,7 @@ test('a text keeps its words between Slack and the home', () => {
   expect(slack_parts(answer, 'https://home.example')).toEqual([
     `See [plan](https://home.example/files/a.html).\n\n${chart}\nEnd`,
   ]);
+  expect(slack_parts('[a](//[)', 'https://home.example')).toEqual(['[a](https://home.example//[)']);
   expect(slack_parts(answer, null)).toEqual([`See plan.\n\n${chart}\nEnd`]);
   const long = `${'a'.repeat(7000)}\n\n${'b'.repeat(7000)}${'😀'.repeat(9000)}`;
   const parts = slack_parts(long, null);
