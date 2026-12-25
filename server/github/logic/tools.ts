@@ -29,6 +29,10 @@ export const PROGRAM_TOOLS = {
     effect: 'change',
   },
 } as const satisfies Record<string, GitHubTool>;
+export const GIT_TOOLS = Object.values(PROGRAM_TOOLS).map((tool) => ({
+  ...tool,
+  input_schema: { type: 'object' },
+}));
 
 /** Changes of `gh` that are also a tool in the list, so one choice covers both. */
 const REPOSITORY = '/repos/:/:';

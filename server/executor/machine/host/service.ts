@@ -57,7 +57,7 @@ import { order_removal } from '../removal/order.ts';
 import { HomeDepartures } from '../transport/home_departure.ts';
 import { MachineInputs } from '../inputs.ts';
 import { AgentGateway } from '../ipc/gateway.ts';
-import { GatewayOutbox } from '../ipc/outbox.ts';
+import { GatewayOutbox, waiting_agent } from '../ipc/outbox.ts';
 import { MachinePreviews } from '../../../previews/machine.ts';
 import { DeletedManagerFolders } from '../runner/deleted_manager_folders.ts';
 import { work_folders_are_served } from '../server_folders.ts';
@@ -65,6 +65,9 @@ import { production_server_move } from '../server_move/production.ts';
 import type { MachineServerMove } from '../server_move/runner.ts';
 import { GitHubMachine } from '../../../github/machine.ts';
 import { MachineGitHubAccess } from '../../../github/relay/machine_access.ts';
+import { GitHubAtMachine } from '../../../github/relay/at_machine.ts';
+import { GIT_TOOLS } from '../../../github/logic/tools.ts';
+import { child_ticket_id } from '../runner/logic/child_owner.ts';
 import { MachineDoor } from '../../../connections/replica/door.ts';
 import { home_fault } from '../transport/errors.ts';
 import type { MachineCatalog } from '../catalog/index.ts';
@@ -112,6 +115,7 @@ export class MachineHostService {
   readonly github: GitHubMachine;
   readonly github_access: MachineGitHubAccess;
   readonly connections: MachineDoor;
+  readonly github_door: GitHubAtMachine;
   readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
   readonly lease: MachineLeaseLoop;
@@ -202,7 +206,7 @@ export class MachineHostService {
       identify: (id, secret) => this.runner.github_caller(id, secret),
       send: (request, body, reply, signal) => {
         this.catalog.github_used();
-        return this.client.github(request, body, reply, signal);
+        return this.github_door.send(request, body, reply, signal);
       },
     });
     this.catalog = bindings.catalog(adapters, this, on_failure, this.client);
@@ -339,12 +343,42 @@ export class MachineHostService {
     this.connections = new MachineDoor({
       folder: join(configuration.paths.root, 'connections-copy'),
       child_processes: this.child_processes,
-      programs: {},
+      programs: { github: GIT_TOOLS },
       home: {
         near: () => this.lease.near(),
         fault: home_fault,
         fetch_copy: () => this.client.connections_copy(this.controller.signal),
         log_done: (done) => this.client.connections_done(done, this.controller.signal),
+      },
+    });
+    this.github_door = new GitHubAtMachine({
+      door: this.connections,
+      at_home: (request, body, reply, signal) => this.client.github(request, body, reply, signal),
+      caller: ({ child, command_run }) => {
+        if (command_run)
+          return {
+            ctx: {
+              principal: { kind: 'ticket', id: command_run.ticket_id },
+              conversationId: null,
+            },
+            ticket_id: command_run.ticket_id,
+            waits: null,
+          };
+        if (child === null) return null;
+        const running = this.runner.native_children.get(child.child_id);
+        if (!running) throw new Error('The agent of this GitHub request ended.');
+        const { owner, reference } = running;
+        return {
+          ctx: {
+            principal: {
+              kind: owner.kind === 'conversation' ? 'unidentified' : owner.kind,
+              id: 'id' in owner ? owner.id : owner.kind,
+            },
+            conversationId: reference.conversation_id,
+          },
+          ticket_id: child_ticket_id(owner),
+          waits: waiting_agent(running, this.runner, this.gateway_outbox),
+        };
       },
     });
     this.gateway = new AgentGateway({
@@ -675,6 +709,7 @@ export class MachineHostService {
         this.gateway,
         this.connections,
         this.github_access,
+        this.github_door,
         this.previews,
         this.mailbox,
         this.lease,
