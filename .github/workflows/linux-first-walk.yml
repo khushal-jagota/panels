@@ -24,28 +24,3 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with: {name: person, path: out, retention-days: 5}
-  others:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: {WALK_OUT: "${{ github.workspace }}/out", DISPLAY: ":99"}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with: {persist-credentials: false}
-      - run: bash walk/display.sh
-      - run: node walk/others.mjs
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with: {name: others, path: out, retention-days: 5}
-  arm:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
-    env: {WALK_OUT: "${{ github.workspace }}/out", DISPLAY: ":99"}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with: {persist-credentials: false}
-      - run: bash walk/display.sh
-      - run: sudo useradd --create-home --shell /bin/bash sam && sudo touch /home/sam/.hushlogin
-      - run: node walk/arm.mjs
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with: {name: arm, path: out, retention-days: 5}

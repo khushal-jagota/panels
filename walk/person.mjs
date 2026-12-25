@@ -51,6 +51,7 @@ let term = new Terminal('sam', { password: pw });
 await term.open('sudo login -f sam');
 await term.run('04-no-curl', INSTALL, { title: 'The command, first try' });
 await term.run('05-install-curl', 'sudo apt install -y curl', { title: 'Install curl' });
+if (sh('command -v curl').includes('exit')) { term.close(); process.exit(1); }
 await term.run('06-lingering', INSTALL, { title: 'The command, second try' });
 await term.run('07-enable-linger', 'loginctl enable-linger "$USER"', { title: 'Turn on lingering', timeout: 60 });
 if (!sh('loginctl show-user sam --property=Linger --value').includes('yes')) {
@@ -58,6 +59,7 @@ if (!sh('loginctl show-user sam --property=Linger --value').includes('yes')) {
   await term.run('07b-sudo-linger', 'sudo loginctl enable-linger "$USER"', { title: 'Turn on lingering with sudo' });
 }
 await term.run('08-install', INSTALL, { title: 'The command, third try', timeout: 900, during: [{ at: 1.5, do: (t) => t.shot('08-install-silent') }, { at: 8, do: (t) => t.shot('08-install-middle') }] });
+if (!sh('wget -qO- http://127.0.0.1:8767/api/home-setup').includes('agents')) { term.close(); process.exit(1); }
 await term.run('09-what-it-made', `systemctl --user list-units --all 'com.panels*' --no-pager --no-legend; ls ~ ~/.local/bin; ls ~/.local/share/applications; du -sh ~/.local/share/panels-home`, { title: 'What the install made' });
 await term.run('10-panels-command', 'panels project list', { title: 'The panels command in the same terminal' });
 writeFileSync(`${OUT}/installed.txt`, redact(sh(`sudo du -xk --max-depth=3 ${ROOT} | sort -rn | head -60; sudo ls -la ${ROOT} /home/sam/.config/systemd/user /home/sam/.local/bin; sudo cat /home/sam/.config/systemd/user/com.panels.home.service; ps -u sam -o pid,rss,args | cut -c1-160; sudo sysctl kernel.apparmor_restrict_unprivileged_userns; grep -A12 'set-self-linger' /usr/share/polkit-1/actions/org.freedesktop.login1.policy | grep -E 'action|allow_'`)));

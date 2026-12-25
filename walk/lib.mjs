@@ -41,10 +41,10 @@ export class Terminal {
   }
   lines() { return this.tmux('capture-pane', '-p', '-J', '-S', '-2000', '-t', 'p').split('\n').map((l) => l.trimEnd()); }
   text() { return this.lines().join('\n').trimEnd(); }
-  shot(name) { sh(`import -display :99 -window root -crop 1130x700+0+0 +repage '${OUT}/${name}.png'`); }
+  shot(name) { sh(`import -display :99 -window root -crop 1122x662+0+0 +repage '${OUT}/${name}.png'`); }
   async clear() { this.tmux('send-keys', '-t', 'p', '-l', 'clear'); this.tmux('send-keys', '-t', 'p', 'Enter'); await sleep(500); this.tmux('clear-history', '-t', 'p'); }
   /** Types a command, answers a password, and notes when each line came. */
-  async run(name, command, { title = '', timeout = 600, during = [], clear = true, note } = {}) {
+  async run(name, command, { title = '', timeout = 180, during = [], clear = true, note } = {}) {
     if (clear) await this.clear();
     const before = this.lines().filter((l) => PROMPT.test(l)).length;
     const rx = this.rx(), started = Date.now(), seen = new Map(), log = [];
@@ -57,7 +57,7 @@ export class Terminal {
       const lines = this.lines(), at = (Date.now() - started) / 1000;
       for (const l of lines) if (l && !seen.has(l)) { seen.set(l, at); log.push(`${at.toFixed(1)}s  ${l}`); }
       const last = lines.filter(Boolean).at(-1) ?? '';
-      if (/(?:password for sam|password:|Password:)\s*$/i.test(last) && answered < 3 && last !== this.lastAsk) {
+      if (/password[^\n]*:\s*$/i.test(last) && answered < 3 && last !== this.lastAsk) {
         this.lastAsk = last; answered++; await sleep(300);
         this.shot(`${name}-password`);
         this.tmux('send-keys', '-t', 'p', '-l', this.password); this.tmux('send-keys', '-t', 'p', 'Enter');
