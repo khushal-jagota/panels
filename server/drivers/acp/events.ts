@@ -54,6 +54,7 @@ import {
 } from './flavor.ts';
 import type { AcpMessages } from './messages.ts';
 import { permission_choice, permission_scope } from './permission.ts';
+import { name_chatgpt_limit } from '../core/chatgpt_limit.ts';
 import { acp_error_text } from './session_configuration.ts';
 
 export interface ParkedPermissionAsk {
@@ -518,7 +519,7 @@ export class AcpEvents {
     }, limit);
   }
   private failure_text(error: unknown): string {
-    return signed_out_text(this.flavor, error) ?? acp_error_text(error);
+    return signed_out_text(this.flavor, error) ?? name_chatgpt_limit(acp_error_text(error));
   }
   async report_ending(turn: AcpTurn, facts: AcpEndingFacts): Promise<void> {
     let ending: ConversationTurnEnding = ConversationTurnEnding.completed;

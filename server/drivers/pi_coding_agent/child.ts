@@ -53,6 +53,7 @@ import { AcpMessages } from '../acp/messages.ts';
 import type { ExecutorDriverHost } from '../core/executor.ts';
 import { home_sign_in_environment } from '../core/home_sign_in.ts';
 import { pi_driver } from './driver.ts';
+import { name_chatgpt_limit } from '../core/chatgpt_limit.ts';
 import { PiRpc, PiRefusal, type PiEvent } from './rpc.ts';
 
 type Options = Parameters<BackendChildFactory>[0];
@@ -297,7 +298,7 @@ export class PiChild implements BackendChild {
         if (message.role !== 'assistant') return;
         turn.error =
           message.stopReason === 'error'
-            ? normalized_failure_summary(message.errorMessage)
+            ? normalized_failure_summary(name_chatgpt_limit(message.errorMessage ?? ''))
             : undefined;
         const text = message.content
           .filter((block) => block.type === 'text')

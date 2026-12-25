@@ -56,6 +56,7 @@ import { acp_home_key } from './home_key.ts';
 import { copilot_driver } from '../copilot/driver.ts';
 import { oh_my_pi_elicitation } from '../oh_my_pi/elicitation.ts';
 import { session_models } from '../hermes_agent/runtime.ts';
+import { name_chatgpt_limit } from '../core/chatgpt_limit.ts';
 import { antigravity_schedules_native_timer } from '../antigravity/runtime/background_work.ts';
 
 afterEach(() => {
@@ -537,6 +538,26 @@ test('a signed-out agent fails its start and its prompt with the flavor sign-in 
   const ended = await mid_session.ended;
   expect([ended.ending, ended.error_summary]).toEqual(['failed', signed_out_text]);
   await mid_session.child.stop();
+  // The last answer of OpenCode 2.6.7 at the limit of ChatGPT, from a trial with a stand-in.
+  const limited = scripted({ requires_sign_in }, ordinary);
+  await limited.child.start(limited.resolved, { vendor_session_cursor: null });
+  await limited.prompt();
+  const limit_reached =
+    'Internal error: ChatGPT usage limit reached. Check ChatGPT Settings → Usage for details.';
+  limited.reply('session/prompt', {
+    error: {
+      code: -32603,
+      message: limit_reached,
+      data: { errorName: 'provider.chatgpt-limit', status: 429 },
+    },
+  });
+  expect(await limited.ended).toMatchObject({
+    ending: 'failed',
+    error_summary: name_chatgpt_limit(limit_reached),
+    sign_in_needed: false,
+  });
+  expect(name_chatgpt_limit(limit_reached)).toMatch(/^ChatGPT's usage limit is reached\. /);
+  await limited.child.stop();
   vi.restoreAllMocks();
   // With the key of the home, only the process gets the key, and the words send nobody to a
   // sign-in on this machine.
