@@ -61,7 +61,7 @@ const link = (path: string, linkpath: string, type: 'Link' | 'SymbolicLink' = 'S
 });
 
 // Risk: a faster write of the files loses a refusal, or leaves files after one.
-test.each<[string, Member[], string]>([
+const REFUSED: readonly [string, Member[], string][] = [
   ['parent path', [{ path: 'a/../../outside', body: 'x' }], 'unsafe or duplicate paths'],
   ['absolute path', [{ path: '/outside', body: 'x' }], 'unsafe or duplicate paths'],
   [
@@ -85,31 +85,37 @@ test.each<[string, Member[], string]>([
     [{ path: 'file', size: ARCHIVE_MAX_MEMBER_BYTES + 1 }],
     'exceeds member size limit',
   ],
-])(
-  'the unpacker refuses an archive with a %s and leaves nothing',
-  async (name, members, reason) => {
+];
+test('the unpacker refuses each bad archive and leaves nothing', async () => {
+  for (const [name, members, reason] of REFUSED) {
     const bytes = tar(members);
     const check = () => {
       const checked = new ArchiveMembers();
       checked.feed(bytes);
       checked.finish();
     };
-    expect(check).toThrow(reason);
+    expect.soft(check, name).toThrow(reason);
     const archive = join(root, name + '.tar.gz');
     await writeFile(archive, gzipSync(bytes));
-    await expect(unpack(name, archive)).rejects.toThrow();
-    expect(await readdir(root)).not.toContain('outside');
-    expect(await readdir(join(root, name)).catch(() => [])).toEqual([]);
-  },
-);
+    await expect.soft(unpack(name, archive), name).rejects.toThrow();
+    expect.soft(await readdir(root), name).not.toContain('outside');
+    expect.soft(await readdir(join(root, name)).catch(() => []), name).toEqual([]);
+  }
+});
 
-// Risk: a file that did not reach the disk whole counts as unpacked. The checks accept this name
-// and the file system does not, so the write itself fails.
-test('a failed write ends the unpacking as a failure', async () => {
+// Risk: a file that did not reach the disk whole counts as unpacked, or a flush that fails counts as
+// one that succeeded.
+test('a fault on the disk is an error, and a failed write leaves nothing', async () => {
+  const file = openSync(root, 'r');
+  closeSync(file);
+  expect.soft(() => confirm_disk(file), 'confirm').toThrow('EBADF');
+  if (process.platform === 'darwin') expect.soft(() => written(file), 'written').toThrow('EBADF');
+
+  // The checks accept this name and the file system does not, so the write itself fails.
   const archive = join(root, 'long.tar.gz');
   await writeFile(archive, gzipSync(tar([{ path: 'n'.repeat(300), body: 'x' }])));
-  await expect(unpack('long', archive)).rejects.toThrow('ENAMETOOLONG');
-  expect(await readdir(join(root, 'long'))).toEqual([]);
+  await expect.soft(unpack('long', archive), 'write').rejects.toThrow('ENAMETOOLONG');
+  expect.soft(await readdir(join(root, 'long')), 'write').toEqual([]);
 });
 
 test('the unpacker refuses an archive over the compressed size limit', async () => {
@@ -140,12 +146,4 @@ test('an unpacked release keeps its files, modes, times and links', async () => 
   expect(lstatSync(join(output, 'folder/same')).ino).toBe(tool.ino);
   expect(readlinkSync(join(output, 'links/deep/tool'))).toBe('../../folder/tool');
   expect(readFileSync(join(output, 'links/deep/tool'), 'utf8')).toBe('x'.repeat(5000));
-});
-
-// Risk: a flush that fails counts as a flush that succeeded.
-test('a failed confirm of the disk is an error', () => {
-  const file = openSync(root, 'r');
-  closeSync(file);
-  expect(() => confirm_disk(file)).toThrow('EBADF');
-  if (process.platform === 'darwin') expect(() => written(file)).toThrow('EBADF');
 });
