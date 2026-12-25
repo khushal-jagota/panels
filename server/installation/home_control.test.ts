@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -377,4 +378,15 @@ test('an agent that still runs is named, and the home stays out of the login', a
   assert.deepEqual(f.snapshot(), { running: [], login: [] });
   f.agents.pop();
   assert.equal((await f.ask('turn_off')).answer, 'off');
+});
+
+test('the program answers when the app folder is a link, as after an update', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'hc-'));
+  onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+  const app = join(folder, 'app');
+  symlinkSync(dirname(import.meta.dirname), app);
+  const program = join(app, 'installation/home_control_main.ts');
+  const result = spawnSync(process.execPath, [program], { input: '{}', encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Home control stopped: The request must be list/);
 });

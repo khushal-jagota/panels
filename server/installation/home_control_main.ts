@@ -1,5 +1,6 @@
 /** Reads one request on stdin and prints one answer as one line of JSON. */
-import { pathToFileURL } from 'node:url';
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { control_home, home_control_request } from './home_control.ts';
 import { production_home_control_dependencies } from './production.ts';
@@ -36,5 +37,6 @@ export async function home_control_main(): Promise<number> {
     process.removeListener('SIGTERM', stop);
   }
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+// After an update, the app folder of a home is a link.
+if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1]))
   process.exitCode = await home_control_main();

@@ -161,7 +161,7 @@ def ask_home(root: Path, request: dict[str, str]) -> dict[str, Any] | None:
     if not (node.is_file() and program.is_file()):
         return None
     result = subprocess.run(
-        [node, program],
+        [node, "--disable-warning=ExperimentalWarning", program],
         input=json.dumps(request),
         stdout=subprocess.PIPE,
         text=True,
