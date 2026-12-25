@@ -41,7 +41,7 @@ Regular Staff cannot check these:
 
 ## Sign-in and disconnect
 
-The home runs `gh` to get a short code, and the connect sheet shows it. The home follows the sign-in itself, so the person can close the app. A key works too. If `gh` is missing, the home [installs it](conversations.md#install-an-agent). A machine installs it at its first GitHub request.
+The home runs `gh` to get a short code, and the connect sheet shows it. The home follows the sign-in itself, so the person can close the app. A key works too. The home asks for a login without an end, because it cannot renew one. If GitHub gives a login that ends, the sign-in stops and says so. If `gh` is missing, the home [installs it](conversations.md#install-an-agent). A machine installs it at its first GitHub request.
 
 A disconnect stops all access at once. The home then asks GitHub to end the login, and Settings says so if GitHub does not confirm. A transfer that already runs can finish.
 

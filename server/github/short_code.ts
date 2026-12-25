@@ -1,5 +1,5 @@
 /** Signs in to GitHub at the home with a short code. The login goes to the connection, and nowhere else. */
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ShortCodeAttempt } from '../connections/contracts.ts';
@@ -7,6 +7,9 @@ import { PlannerError } from '../core/contracts.ts';
 import { SignInUnavailable } from '../drivers/core/sign_in.ts';
 import { SignInEngine } from '../drivers/sign_in/engine.ts';
 import type { OwnedChildProcesses, StopOptions } from '../lifecycle/contracts.ts';
+
+const LOGIN_ENDS =
+  'GitHub gave a login that ends after a few hours, and Regular Staff cannot renew it. Nothing is connected. Connect GitHub with a key instead.';
 
 export interface GitHubShortCodeOptions {
   readonly environment: Readonly<NodeJS.ProcessEnv>;
@@ -24,7 +27,10 @@ export class GitHubShortCode {
     const executable = await this.options.gh();
     // A folder of its own, so the sign-in of a person on this computer is not read or changed.
     const folder = await mkdtemp(join(tmpdir(), 'panels-github-sign-in-'));
+    // The flag for this is unknown to `gh` before 2.108.0, and a line that it does not know is fine.
+    await writeFile(join(folder, 'config.yml'), 'expiring_credentials: disabled\n');
     let login: string | null = null;
+    let login_ends = false;
     const engine = new SignInEngine({
       label: 'GitHub',
       manifest: {
@@ -52,7 +58,13 @@ export class GitHubShortCode {
       child_processes: this.options.child_processes,
       read_login: async () => {
         const hosts = await readFile(join(folder, 'hosts.yml'), 'utf8').catch(() => '');
-        login = /^\s+oauth_token:\s*"?([\w-]+)"?\s*$/m.exec(hosts)?.[1] ?? null;
+        // GitHub can still give a login with an end, which `gh` keeps under a name of its own.
+        login_ends = /^\s+(?:refreshable_oauth_token|refresh_token|expires_(?:in|at)):/m.test(
+          hosts,
+        );
+        login = login_ends
+          ? null
+          : (/^\s+oauth_token:\s*"?([\w-]+)"?\s*$/m.exec(hosts)?.[1] ?? null);
         return { status: login ? 'authenticated' : 'unauthenticated', account_label: null };
       },
     });
@@ -77,7 +89,10 @@ export class GitHubShortCode {
           const found = state === 'confirmed' ? login : null;
           login = null;
           await close();
-          return found === null ? { state: 'failed' } : { state: 'approved', login: found };
+          if (found !== null) return { state: 'approved', login: found };
+          if (!login_ends) return { state: 'failed' };
+          console.warn('GitHub sign-in stopped: gh got a login with an end date or a refresh key');
+          return { state: 'failed', message: LOGIN_ENDS };
         },
       };
     } catch (error) {

@@ -1,21 +1,25 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
+import type { ShortCodeAttempt } from '../connections/contracts.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { GitHubShortCode } from './short_code.ts';
 
 /** GitHub's `gh` with its own words. It signs in once `approve` exists. */
 const FAKE_GH = `#!/usr/bin/env node
-const { existsSync, writeFileSync } = require('node:fs');
+const { existsSync, readFileSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { HOME, GH_CONFIG_DIR, GH_TOKEN } = process.env;
-writeFileSync(join(HOME, 'seen.json'), JSON.stringify({ args: process.argv.slice(2), GH_CONFIG_DIR, GH_TOKEN }));
+writeFileSync(join(HOME, 'seen.json'), JSON.stringify({ args: process.argv.slice(2), GH_CONFIG_DIR, GH_TOKEN, config: readFileSync(join(GH_CONFIG_DIR, 'config.yml'), 'utf8') }));
 console.error('! First copy your one-time code: 7K2M-PXQ4');
 console.error('Open this URL to continue in your web browser: https://github.com/login/device');
 setInterval(() => {
   if (!existsSync(join(HOME, 'approve'))) return;
-  writeFileSync(join(GH_CONFIG_DIR, 'hosts.yml'), 'github.com:\\n    user: mira\\n    oauth_token: gho_mira\\n    users:\\n        mira:\\n            oauth_token: gho_mira\\n');
+  // What 2.108.0 writes when GitHub gives a login with an end, although nobody asked for it.
+  if (existsSync(join(HOME, 'insist')))
+    writeFileSync(join(GH_CONFIG_DIR, 'hosts.yml'), 'github.com:\\n    users:\\n        mira:\\n            refreshable_oauth_token:\\n                access_token: gho_mira\\n                refresh_token: ghr_mira\\n                expires_in: "28800"\\n    user: mira\\n');
+  else writeFileSync(join(GH_CONFIG_DIR, 'hosts.yml'), 'github.com:\\n    user: mira\\n    oauth_token: gho_mira\\n    users:\\n        mira:\\n            oauth_token: gho_mira\\n');
   process.exit(0);
 }, 20);
 `;
@@ -45,16 +49,32 @@ test('a short code gives its login one time and leaves no copy on the home', asy
     args: string[];
     GH_CONFIG_DIR: string;
     GH_TOKEN?: string;
+    config: string;
   };
   expect(seen.args).toContain('--insecure-storage');
   expect(seen.GH_TOKEN).toBeUndefined();
+  // Without this line, `gh` 2.108.0 asks for a login that ends after 8 hours.
+  expect(seen.config).toContain('expiring_credentials: disabled');
   writeFileSync(join(home, 'approve'), '');
-  let answer = await attempt.poll();
-  while (answer.state === 'waiting') {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    answer = await attempt.poll();
-  }
-  expect(answer).toEqual({ state: 'approved', login: 'gho_mira' });
+  const end = async (open: ShortCodeAttempt) => {
+    for (;;) {
+      const answer = await open.poll();
+      if (answer.state !== 'waiting') return answer;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
+  expect(await end(attempt)).toEqual({ state: 'approved', login: 'gho_mira' });
   expect(existsSync(seen.GH_CONFIG_DIR)).toBe(false);
   expect(await attempt.poll()).toEqual({ state: 'failed' });
+
+  // GitHub can insist on a login that ends. It must not be saved as one that lasts.
+  writeFileSync(join(home, 'insist'), '');
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  expect(await end(await codes.start())).toMatchObject({
+    state: 'failed',
+    message: expect.stringContaining('ends after a few hours') as string,
+  });
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('refresh key'));
+  expect(JSON.stringify(warn.mock.calls)).not.toContain('gho_mira');
+  warn.mockRestore();
 });

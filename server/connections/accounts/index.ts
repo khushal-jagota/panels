@@ -403,8 +403,12 @@ export class Accounts {
   }
   private async finish_attempt(attempt: Attempt): Promise<void> {
     const attempt_id = attempt.started.attempt_id;
-    const done = (state: ConnectAttempt['state'], account_id: string | null = null): void => {
-      attempt.result = { attempt_id, state, account_id };
+    const done = (
+      state: ConnectAttempt['state'],
+      account_id: string | null = null,
+      message?: string,
+    ): void => {
+      attempt.result = { attempt_id, state, account_id, ...(message ? { message } : {}) };
     };
     if (attempt.short_code) {
       const answer = await attempt.short_code.poll();
@@ -419,7 +423,11 @@ export class Accounts {
         return done('connected', account.account_id);
       }
       if (answer.state === 'failed')
-        done(attempt.started.expires_at <= this.runtime.now() ? 'timed_out' : 'failed');
+        done(
+          attempt.started.expires_at <= this.runtime.now() ? 'timed_out' : 'failed',
+          null,
+          answer.message,
+        );
       return;
     }
     const request = await this.runtime.client.sign_in(attempt_id);

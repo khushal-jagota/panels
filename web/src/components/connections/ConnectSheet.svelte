@@ -176,7 +176,7 @@
     void change(() => {
       if (attempt.state === "connected") finish(); else phase = "form";
       error = attempt.state === "not_approved" ? "You did not approve. Nothing changed." : attempt.state === "timed_out" ? "The sign-in ran out of time."
-        : attempt.state === "failed" ? "The service did not finish the sign-in." : null;
+        : attempt.state === "failed" ? attempt.message ?? "The service did not finish the sign-in." : null;
     });
   }
   async function saveKey(event: SubmitEvent): Promise<void> {

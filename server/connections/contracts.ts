@@ -49,7 +49,9 @@ export interface ShortCodeAttempt {
   readonly expires_at: number;
   /** `approved` one time only. The login is gone after that. */
   poll(): Promise<
-    | { readonly state: 'waiting' | 'failed' }
+    | { readonly state: 'waiting' }
+    /** `message` is for the person, when there is more to say than that it failed. */
+    | { readonly state: 'failed'; readonly message?: string }
     | { readonly state: 'approved'; readonly login: string }
   >;
 }

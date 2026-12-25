@@ -85,6 +85,8 @@ export interface ConnectAttempt {
   attempt_id: string;
   state: 'waiting' | 'connected' | 'not_approved' | 'timed_out' | 'failed';
   account_id: string | null;
+  /** Why it failed, when the service or its program says so. */
+  message?: string;
 }
 export interface PermissionSnapshot {
   permission: ConnectionPermission;
