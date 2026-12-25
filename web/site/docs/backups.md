@@ -41,13 +41,13 @@ Going back to a copy is a repair, not an undo. The record returns to the time of
 The nightly copies are on the same computer as your work. So keep a copy of the whole Regular Staff folder somewhere else.
 
 - On a Mac, the folder is `~/Library/Application Support/PanelsHome`. Include it in your usual backup, for example Time Machine.
-- On a Linux server that you set up as in [[Install it]], the folder is `/home/panels/.local/share/panels-home`. This command puts it into one file, also while Regular Staff runs:
+- On a Linux server that you set up as in [[Install it]], the folder is `/home/panels/.local/share/panels-home`. These commands stop Regular Staff, put the folder into one file, and start it again. Your agents do not work while it is stopped.
 
 ```sh
+sudo systemctl --user -M panels@ stop com.panels.home.service com.panels.home.machine.service
 sudo tar -C /home/panels/.local/share/panels-home -cf regular-staff.tar .
+sudo systemctl --user -M panels@ start com.panels.home.service com.panels.home.machine.service
 ```
-
-The command says that it ignores some sockets. That is normal.
 
 Keep the copy as safe as the computer itself, because it holds your keys. Your code is not in it, so push your code to GitHub or another place. Regular Staff removes the files of a [[Tickets|Ticket]] seven days after it ends, so save the ones that you want to keep.
 
@@ -55,10 +55,11 @@ Keep the copy as safe as the computer itself, because it holds your keys. Your c
 
 These steps bring back your Tickets and their files, your Managers and their notes, your saved keys and your joined machines. Your AI and GitHub sign-ins are not in the folder, so sign in again on the new server. Use your copy of the whole folder, because a nightly copy alone is not enough for a new computer. These steps are tested on Linux, not on a Mac.
 
-1. In Tailscale, remove the old server.
-2. Give the new server the same name as the old one, and [[Install it|install Regular Staff]]. The address then stays the same.
-3. Copy `regular-staff.tar` to the new server.
-4. Put your folder in the place of the new one:
+1. Make sure that you have your copy, and that the old server is off.
+2. In Tailscale, remove the old server.
+3. Give the new server the same name as the old one, and [[Install it|install Regular Staff]]. The address then stays the same.
+4. Copy `regular-staff.tar` to the new server.
+5. Put your folder in the place of the new one:
 
 ```sh
 sudo systemctl --user -M panels@ stop com.panels.home.service com.panels.home.machine.service
@@ -78,5 +79,5 @@ The setup prints a new address. Put it in Regular Staff before you open it:
 
 1. Run `sudo systemctl --user -M panels@ stop com.panels.home.service com.panels.home.machine.service`.
 2. Open `/home/panels/.local/share/panels-home/data/config.yaml` as root, for example with `sudo nano`. Change the address after `trusted_ingress_canonical_origin` to the new one, and save.
-3. Run the `stop` command of step 1 again, with `start` in place of `stop`.
+3. Run `sudo systemctl --user -M panels@ start com.panels.home.service com.panels.home.machine.service`.
 4. In Settings, open **Machines**. For each joined machine, copy the line that it shows and run it on that machine.
