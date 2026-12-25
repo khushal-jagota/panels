@@ -63,25 +63,6 @@ test('a step goes on when its tool drops the model, and a turn that fails for go
   await check_limit_is_named(world);
 });
 
-test('restart Worker after a failed turn starts one fresh step (incidents #14, #26, #37)', async () => {
-  const world = await open_world();
-  const { ticket } = await working_ticket(world);
-  const before = (await world.ticket(ticket)).conversation_id;
-  await world.end_turn(ticket, 'failed');
-  await world.settle();
-  world.take();
-  const restarted = await world.owner.restart_worker(ticket);
-  expect(restarted.status).toBe(200);
-  expect(restarted.body).toMatchObject({ ticket_id: ticket, step_queued: true });
-  await world.settle();
-  const after = await world.ticket(ticket);
-  expect(after).toMatchObject({ needs: 'working', agent_state: 'working' });
-  expect(after.conversation_id).not.toBe(before);
-  expect(world.take()).toMatchObject([
-    { to: `ticket:${ticket}`, kind: 'step_opener', stage: 'needs_what_changes' },
-  ]);
-});
-
 test('restart Worker after a send back starts one fresh step (incident #26)', async () => {
   const world = await open_world();
   const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });

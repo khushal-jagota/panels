@@ -41,6 +41,7 @@ import {
 } from '../agent_identity/data.ts';
 import { add_account } from '../agent_accounts/index.ts';
 import { seed_card } from '../conversation/account_readings/fixture.ts';
+import { keep_card } from '../conversation/account_readings/index.ts';
 import { read_machine } from '../machines/data.ts';
 import { move_work } from './service.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
@@ -243,18 +244,28 @@ test('source unavailability, unproven cleanup and unpublished work never change 
       [ORIGINAL_MAC_MACHINE_ID],
     ),
   );
-  expect(await refusal()).toBe(`The account "Work" is not signed in on ${name}.`);
+  const not_signed_in = `The account "Work" is not signed in on ${name}.`;
+  expect(await refusal()).toBe(not_signed_in);
+  // A machine without the login gives no answer. The failed read is not a card.
+  const key = { machine_id: ORIGINAL_MAC_MACHINE_ID, backend_key: program, account_id };
+  database.write((tx) => keep_card(tx, key, { reason: 'No answer.', failed_at: new Date() }));
+  expect(await refusal()).toBe(not_signed_in);
+  const card = (identity?: { status: 'unauthenticated' }) =>
+    database.write((tx) =>
+      seed_card(
+        tx,
+        ORIGINAL_MAC_MACHINE_ID,
+        program,
+        { identity, available_models: [] },
+        undefined,
+        account_id,
+      ),
+    );
+  card({ status: 'unauthenticated' });
+  expect(await refusal()).toBe(not_signed_in);
   expect(registry.work_move_files_sent).not.toHaveBeenCalled();
-  database.write((tx) =>
-    seed_card(
-      tx,
-      ORIGINAL_MAC_MACHINE_ID,
-      program,
-      { identity: { status: 'authenticated' }, available_models: [] },
-      undefined,
-      account_id,
-    ),
-  );
+  // Some programs never say who is signed in. Their card has no word about the login.
+  card();
   // Files that do not go refuse the move before the stop. The Worker runs on and takes messages.
   registry.work_move_files_sent.mockRejectedValueOnce(new Error('a.txt waits'));
   expect(

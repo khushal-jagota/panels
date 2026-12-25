@@ -87,13 +87,19 @@ export function account_for_start(
   return { account_id };
 }
 
-/** The added accounts of a program that a machine is signed in to, as its last cards say. */
+/**
+ * The added accounts of a program that a machine is signed in to, as its last cards say. Some
+ * programs never say who is signed in, so only the word "signed out" counts against an account.
+ * A machine without the login gives no answer, and that failed read has no `read_at`.
+ */
 export function signed_in_accounts(sql: ReadSql, machine_id: string, program: string): string[] {
   const signed_in = new Set(
     list_readings(sql, { program })
       .filter(
         (row) =>
-          row.machine_id === machine_id && row.snapshot?.identity?.status === 'authenticated',
+          row.machine_id === machine_id &&
+          row.card.read_at !== null &&
+          row.snapshot?.identity?.status !== 'unauthenticated',
       )
       .map((row) => row.account_id),
   );

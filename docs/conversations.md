@@ -114,7 +114,7 @@ A person can use several of their own accounts of one agent. `server/agent_accou
 - **An app that does not know accounts** sends none, and then the saved account stays while the agent stays the same. An explicit `null` goes back to the default.
 - **Names** show only while an agent has two or more accounts. Only the User can add or change an account.
 
-A start is refused if the account was removed, if it is not signed in on the machine, or if the machine code is too old to keep accounts apart. The Ticket page shows the reason, and the Ticket's supervisor gets the usual alert. A move of work checks the same before it stops the agent.
+A start is refused if the account was removed, if it is not signed in on the machine, or if the machine code is too old to keep accounts apart. The Ticket page shows the reason, and the Ticket's supervisor gets the usual alert. A move of work checks the same before it stops the agent. It reads the login from the last card of that account from that machine. No card, or a card that says "signed out", refuses the move. Some agents never say who is signed in, so a card without a word about the login lets the work move.
 
 ### Agents from an older release
 

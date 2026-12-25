@@ -3,7 +3,8 @@ import { open_world } from './driver.ts';
 
 // Risk: a Ticket runs on another account than the one a person chose, or stops and nobody hears
 // why. The last part also proves that a failed turn alerts The Boss who supervises the Ticket
-// (incident #11).
+// (incident #11), and that a restart after a failed turn starts one fresh step (incidents #14, #26,
+// #37).
 test('a Ticket runs on its account, and a start or turn that the account ends says why', async () => {
   const world = await open_world();
   const { owner } = world;
@@ -69,6 +70,19 @@ test('a Ticket runs on its account, and a start or turn that the account ends sa
   expect(world.started_on(later)).toEqual([team]);
   world.take();
 
+  // An agent that reviews names an account too. The supervisor hears why it could not start.
+  const reviewer = { kind: 'agent', id: `codex@${work}/south-2-3/high` };
+  const chosen = await owner.edit(later, { stage_reviewers: { needs_what_changes: reviewer } });
+  expect(chosen.status).toBe(200);
+  await world.work(later);
+  await world.settle();
+  expect(world.take()).toMatchObject([
+    {
+      to: 'chief',
+      text: expect.stringContaining(`The account "Work" is not signed in on ${machine}.`),
+    },
+  ]);
+
   await world.reach_limit(ticket, { resets_at: null, this_model_only: false });
   await world.settle();
   expect(await world.ticket(ticket)).toMatchObject({
@@ -76,6 +90,23 @@ test('a Ticket runs on its account, and a start or turn that the account ends sa
     worker_error_reason: 'the turn failed: Codex account "Team 2" is at its usage limit.',
   });
   expect(world.take()).toMatchObject([{ to: 'chief', kind: 'notice', ticket }]);
+
+  // A restart after a failed turn keeps the choice, and starts one fresh step.
+  const failed = (await world.ticket(ticket)).conversation_id;
+  const restarted = await owner.restart_worker(ticket);
+  expect(restarted).toMatchObject({ status: 200, body: { step_queued: true } });
+  await world.settle();
+  const fresh = await world.ticket(ticket);
+  expect(fresh).toMatchObject({
+    needs: 'working',
+    agent_state: 'working',
+    employee_account_id: team,
+  });
+  expect(fresh.conversation_id).not.toBe(failed);
+  expect(world.started_on(ticket)).toEqual([team]);
+  expect(world.take()).toMatchObject([
+    { to: `ticket:${ticket}`, kind: 'step_opener', stage: 'needs_what_changes' },
+  ]);
 
   await world.restart();
   await world.owner.message({ ticket: plain }, 'Go on.');
@@ -87,4 +118,4 @@ test('a Ticket runs on its account, and a start or turn that the account ends sa
   world.remove_account(team);
   expect((await owner.restart_worker(ticket)).status).toBe(200);
   await refused('could not start (account_removed): The account "Team 2" was removed.');
-});
+}, 20_000);
