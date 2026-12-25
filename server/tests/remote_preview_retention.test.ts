@@ -189,7 +189,7 @@ test('a registration the machine cannot answer ends its generation', async () =>
     register_preview,
   });
   try {
-    const record = service.prepare(ticket.id) as PreviewRecord;
+    const record = (await service.prepare(ticket.id)) as PreviewRecord;
     await expect(service.register(ticket.id, 5173)).rejects.toThrow('missing or shared');
     expect(service.remote.has(record.generation)).toBe(true);
     await expect(service.register(ticket.id, 5173)).rejects.toThrow('did not answer');

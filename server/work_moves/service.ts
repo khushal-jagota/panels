@@ -27,6 +27,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import type { Database, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
+import { awake } from '../cloud/bound.ts';
 import { PromptDeliveryQueued, PromptDeliveryRefused } from '../conversation/contracts.ts';
 import { leave_removed_machine, pushed_branches } from './removed_machine.ts';
 import { text_message_content, type MessageContent } from '../conversation/message_content.ts';
@@ -249,6 +250,11 @@ export async function move_work(
   let stopped_conversation: string | null = null;
   const recipient = owner.kind === 'ticket' ? owner : supervisor_with_id(supervisor_id(owner));
   try {
+    await Promise.all(
+      [machine_id, database.read((sql) => read_work(sql, owner).machine_id)].map((id) =>
+        awake(database, id),
+      ),
+    );
     // Before the stop, and before messages wait: a refusal here leaves the Worker as it was. The
     // source check after the stop waits again, for the files that the Worker wrote last.
     const source = read_movable_work();

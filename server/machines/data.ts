@@ -53,8 +53,9 @@ export function ticket_locale(sql: ReadSql, machine_id: string): TicketLocale {
 }
 
 /** Each cloud computer belongs to one Ticket or Manager. */
-function refuse_used_cloud_computer(sql: ReadSql, machine_id: string): void {
+export function refuse_used_cloud_computer(sql: ReadSql, machine_id: string): void {
   if (
+    is_cloud_computer(sql, machine_id) &&
     sql.get(
       'SELECT 1 FROM tickets WHERE machine_id=? UNION ALL SELECT 1 FROM agents WHERE machine_id=?',
       [machine_id, machine_id],

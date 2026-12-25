@@ -37,6 +37,7 @@ const FIRST_RETRY_MS = 5_000;
 const LONGEST_RETRY_MS = 10 * 60_000;
 /** The caller of `awake` has this long to send its request. */
 const HELD_AWAKE_MS = 60_000;
+const RESERVED_MS = 60_000;
 /** The lease must be newer than the end of the last command, or it can miss the turn that it began. */
 const LEASE_MARGIN_MS = 2_000;
 
@@ -54,6 +55,7 @@ export class CloudLife {
   private readonly steps = new Map<string, Promise<void>>();
   private readonly retries = new Map<string, { at_ms: number; wait_ms: number }>();
   private readonly held_awake = new Map<string, number>();
+  private readonly reserved = new Map<string, number>();
   private readonly stopping = new AbortController();
   private interval: ReturnType<typeof setInterval> | undefined;
   private soon: ReturnType<typeof setTimeout> | undefined;
@@ -78,12 +80,21 @@ export class CloudLife {
   async settled(): Promise<void> {
     await Promise.all(this.steps.values());
   }
+  /** A message can name its new computer some seconds before it waits there. */
+  reserved_now(machine_id: string): void {
+    this.reserved.set(machine_id, now_ms() + RESERVED_MS);
+  }
   /** Ends when the machine answers. It stays awake long enough for the caller's request. */
   async awake(machine_id: string): Promise<void> {
     for (;;) {
       const answer = this.parts.database.read((sql) => {
         const computer = read_cloud_computer(sql, machine_id);
-        if (computer === null || this.is_present(sql, machine_id)) return 'ready';
+        if (
+          computer === null ||
+          machine_is_removed(sql, machine_id) ||
+          this.is_present(sql, machine_id)
+        )
+          return 'ready';
         if (computer.problem !== null && computer.problem.kind !== 'work_not_pushed')
           return 'stopped';
         return computer.account_id === null && this.parts.account(sql) === null
@@ -147,9 +158,11 @@ export class CloudLife {
     const link = this.links.get(machine_id)?.at(-1);
     const held = (this.held_awake.get(machine_id) ?? 0) > now;
     const moving = move_uses(sql, machine_id);
+    const owned = work_on_machine(sql, machine_id).length > 0;
+    if (owned) this.reserved.delete(machine_id);
     return {
       removed: machine_is_removed(sql, machine_id),
-      has_owner: moving || work_on_machine(sql, machine_id).length > 0,
+      has_owner: moving || owned || (this.reserved.get(machine_id) ?? 0) > now,
       joined: machine_joined(sql, machine_id),
       ready: this.parts.account(sql) !== null,
       waits: held || moving || waiting_work(sql, machine_id),
@@ -220,6 +233,7 @@ export class CloudLife {
       await this.within_life(this.parts.seller(account_id).remove(this.name(machine_id)));
     this.parts.database.write((tx) => end_cloud_computer(tx, machine_id));
     this.held_awake.delete(machine_id);
+    this.reserved.delete(machine_id);
   }
   private async remove(machine_id: string): Promise<void> {
     const { removals, database } = this.parts;

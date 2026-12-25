@@ -20,6 +20,7 @@ export class CloudComputers {
   reserve(tx: TransactionSql): string {
     const machine_id = insert_cloud_computer(tx, this.parts.account(tx), now_ms());
     this.parts.sign_ins.use_on(tx, machine_id);
+    this.life.reserved_now(machine_id);
     return machine_id;
   }
   /** Ends when the machine answers, and does nothing for a machine that is no cloud computer. */

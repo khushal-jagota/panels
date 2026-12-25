@@ -5,7 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { observe_shutdown } from '../conversation/shutdown.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import { read_present_machine } from '../machines/data.ts';
+import { cloud_computers, CLOUD_DESTINATION } from '../cloud/bound.ts';
+import { read_present_machine, refuse_used_cloud_computer } from '../machines/data.ts';
 import { read_manager } from '../managers/data.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { WorkMoveOperation, WorkMoveOwner, WorkMovePhase } from './contracts.ts';
@@ -134,7 +135,12 @@ export function create_operation(
 ): WorkMoveOperation {
   return services.database.write((tx) => {
     requireAbove(tx, services.principal, workTarget(owner));
-    read_present_machine(tx, machine_id);
+    const to_cloud = machine_id === CLOUD_DESTINATION;
+    if (!to_cloud) {
+      read_present_machine(tx, machine_id);
+      if (owner === undefined || read_work(tx, owner).machine_id !== machine_id)
+        refuse_used_cloud_computer(tx, machine_id);
+    }
     if (owner === undefined && work_move_status(tx).move_everything_machine_id !== machine_id)
       throw new PlannerError(
         'validation',
@@ -153,7 +159,8 @@ export function create_operation(
           ? { operation_id: conflict.operation_id }
           : {},
       );
-    return write_new_operation(tx, machine_id, owners, owner === undefined);
+    const destination = to_cloud ? cloud_computers(services.database).reserve(tx) : machine_id;
+    return write_new_operation(tx, destination, owners, owner === undefined);
   });
 }
 export function write_new_operation(
