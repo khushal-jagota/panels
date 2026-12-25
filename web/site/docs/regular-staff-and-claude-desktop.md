@@ -5,7 +5,7 @@ Claude desktop and Regular Staff can both run Claude Code on many jobs at once, 
 
 ## What part do you want to play?
 
-Both can tell you when a job needs you. In Claude desktop, [Projects](https://code.claude.com/docs/en/claude-projects) (a beta that not everyone has yet) lists what is "Waiting on you". The choice is what you do next: work in each chat and in the code, or judge what comes back.
+Both can tell you when a job needs you. In Claude desktop, [Projects](https://code.claude.com/docs/en/claude-projects#see-what-needs-you-in-overview) (a beta that not everyone has yet) lists what is "Waiting on you". The choice is what you do next: work in each chat and in the code, or judge what comes back.
 
 ## What Claude desktop does better
 
@@ -25,9 +25,9 @@ You want a button that lets people delete their account. In Regular Staff, with 
 1. A [[Workers|Worker]] reads your code and hands in a plan: the button removes the account and all its data at once. You press **Send back** and write: "Keep the data for 30 days, so that people can come back."
 2. You approve the new plan, and the Worker builds it.
 3. In the finished change, the delete button is next to **Save**. You send it back: "Move it to the bottom of the page."
-4. You approve, and the change goes into your code.
+4. You approve, and the change goes into your code. The Manager checked the other steps, so no card came to you for them.
 
-For one job, the two are close. Claude desktop has a [plan mode](https://code.claude.com/docs/en/desktop), which shows you a plan before it starts the work, and you can comment on the changed lines.
+For one job, the two are close. Claude desktop has a [plan mode](https://code.claude.com/docs/en/permission-modes#analyze-before-you-edit-with-plan-mode), which shows you a plan before it starts the work, and you can comment on the changed lines.
 
 ## Ten changes at once
 
@@ -37,10 +37,10 @@ In Regular Staff, a job comes with its [[Stages|steps]], and each has a [[Review
 
 ## Claude and Codex in one Review
 
-Claude desktop runs Claude. Regular Staff runs Claude Code, Codex and other agents, each with your own account. Give one job to Claude and the next to Codex, and what waits for you from both is in the same Review.
+Claude desktop runs Claude. Regular Staff runs Claude Code, Codex and other agents, each with your own account. You choose which agent does each kind of job: the Coding package suggests Codex to build a change and Claude to design a screen. What waits for you from both is in the same Review.
 
 ## What you need
 
-Regular Staff is free, and you pay your AI companies as before. Your agents run on a Mac with Apple silicon or a Linux server, which must stay on while they work. On Windows you use a browser, and there is no Android app. The iPhone app is a beta, and [[Notifications|notifications come from the browser version]]. [[Install it]] has the steps.
+Regular Staff is free, and you pay your AI companies as before. Your agents run on a Mac with Apple silicon or a Linux server, which must stay on while they work. On Windows you use a browser, and there is no Android app. The iPhone app is a beta, and on the phone, [[Notifications|notifications come from the browser version]]. [[Install it]] has the steps.
 
 Checked on 25 December 2026.
