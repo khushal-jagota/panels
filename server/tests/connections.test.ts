@@ -343,6 +343,15 @@ test('an action reaches the service only as the permissions of its account say',
   expect((await run(null, { script: { ...script, sha256: 'b'.repeat(64) } })).state).toBe(
     'waiting',
   );
+  // The command of a stage has no chat for a card, so it uses only what needs no answer now.
+  const stage_run = (tool: string | null, extra: object = {}) =>
+    operations.run(
+      { principal: { kind: 'ticket', id: ticket_id }, conversationId: null },
+      { account, tool, input: { text: 'x' }, ...extra },
+    );
+  expect((await stage_run('list_notes')).state).toBe('done');
+  expect((await stage_run(null, { script })).state).toBe('done');
+  await expect(stage_run(null)).rejects.toThrow('only an agent in its conversation can ask');
   const [approved] = (await call('GET', '')).json().accounts[0].scripts;
   expect(approved).toMatchObject({ name: 'check.py', covers: 'everything', built_in: false });
   const taken = `/accounts/${account}/scripts/${approved.approval_id}`;

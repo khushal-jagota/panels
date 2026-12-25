@@ -14,12 +14,12 @@ import os
         configuration.protocolClasses = [CurrentHomeStub.self, ManagerHomeProtocol.self]
         api = APIClient(baseURL: URL(string: "https://managers.invalid")!, session: URLSession(configuration: configuration))
     }
-    private func model(_ action: ManagerRetirement) -> ManagerRetirementModel {
-        ManagerRetirementModel(action, managerID: "garden", client: api, pause: {})
+    private func model() -> ManagerRetirementModel {
+        ManagerRetirementModel(managerID: "garden", client: api, pause: {})
     }
 
     func testChangedTicketsShowTheNewNumbersAndOnlyANewPressSendsTheNewCode() async throws {
-        let model = model(.delete)
+        let model = model()
         await model.open()
         XCTAssertEqual(model.facts?.total, 3)
         XCTAssertEqual(model.facts?.others.map(\.id), ["orchard"], "Not itself, and no settled Manager")
@@ -36,7 +36,7 @@ import os
         async let first: Void = model.submit()
         async let second: Void = model.submit()
         _ = await (first, second)
-        XCTAssertEqual(model.phase, .finished(.init(deleted: true, ticketIDs: ["t1"])))
+        XCTAssertEqual(model.phase, .finished(ticketIDs: ["t1"]))
         XCTAssertEqual(home.writes.count, 2, "Two quick presses send one request")
         XCTAssertEqual(home.writes.last, "DELETE /api/managers/garden?delete_tickets=true&confirmation=code-2")
     }
@@ -44,7 +44,7 @@ import os
     func testALostDeleteIsOnlyReadUntilTheManagerIsGone() async throws {
         for answer in [ManagerHome.Answer.dropped, .proxy] {
             home.state.withLock { $0 = ManagerHome.State(); $0.answer = answer }
-            let model = model(.delete)
+            let model = model()
             await model.open()
             await model.submit()
             XCTAssertEqual(model.phase, .unknown, "A Manager that is still there does not prove a failure")
@@ -57,59 +57,80 @@ import os
             XCTAssertEqual(model.phase, .unknown, "No answer is no proof")
             home.state.withLock { $0.offline = false; $0.exists = false }
             await model.checkAgain()
-            XCTAssertEqual(model.phase, .finished(.init(deleted: true)), "Its Tickets moved, so their pages stay")
+            XCTAssertEqual(model.phase, .finished(ticketIDs: []), "Its Tickets moved, so their pages stay")
             XCTAssertEqual(home.writes, ["DELETE /api/managers/garden?tickets_to=chief"], "One press, one delete")
         }
     }
 
     func testALostDeleteOfTheTicketsAlsoClosesTheirPages() async throws {
         home.state.withLock { $0.answer = .droppedButDone; $0.ticketsGo = true }
-        let model = model(.delete)
+        let model = model()
         await model.open()
         model.deletesTickets = true
         await model.submit()
-        XCTAssertEqual(model.phase, .finished(.init(deleted: true, ticketIDs: ["t1", "t2", "t3"])))
+        XCTAssertEqual(model.phase, .finished(ticketIDs: ["t1", "t2", "t3"]))
     }
 
     func testAManagerThatWentBeforeTheQuestionLeavesWhenTheSheetCloses() async throws {
         home.state.withLock { $0.exists = false }
-        var outcomes: [ManagerRetirementModel.Outcome] = []
-        let model = ManagerRetirementModel(.delete, managerID: "garden", client: api, finish: { outcomes.append($0) })
+        var outcomes: [[String]] = []
+        let model = ManagerRetirementModel(managerID: "garden", client: api, finish: { outcomes.append($0) })
         await model.open()
         XCTAssertEqual(model.phase, .gone)
         XCTAssertEqual(outcomes, [], "The sheet stays, with its text")
         model.left()
-        XCTAssertEqual(outcomes, [.init(deleted: true)])
+        XCTAssertEqual(outcomes, [[]])
     }
 
     func testAnErrorShowsOnlyAfterTheManagerWasReadAgain() async throws {
         home.state.withLock { $0.answer = .refusedButDone }
-        var model = model(.delete)
+        var model = model()
         await model.open()
         await model.submit()
-        XCTAssertEqual(model.phase, .finished(.init(deleted: true)))
+        XCTAssertEqual(model.phase, .finished(ticketIDs: []))
 
         home.state.withLock { $0 = ManagerHome.State(); $0.goesDuringPreview = true }
-        model = self.model(.delete)
+        model = self.model()
         await model.open()
         XCTAssertEqual(model.phase, .gone)
 
         home.state.withLock { $0 = ManagerHome.State(); $0.answer = .refusedThenOffline }
-        model = self.model(.delete)
+        model = self.model()
         await model.open()
         await model.submit()
         XCTAssertEqual(model.phase, .unknown)
         XCTAssertNil(model.refusal)
     }
 
-    func testArchiveSendsItsHolderAndFinishesOnAReadAfterALostAnswer() async throws {
-        home.state.withLock { $0.answer = .droppedButDone }
-        let model = model(.archive)
-        await model.open()
-        model.move(to: "orchard")
-        await model.submit()
-        XCTAssertEqual(model.phase, .finished(.init(deleted: false)))
-        XCTAssertEqual(home.writes, [#"POST /api/managers/garden/archive {"tickets_to":"orchard"}"#])
+    func testArchiveSendsOnceAndFailsOnlyWhenTheManagerIsStillThereAndActive() async throws {
+        let write = #"POST /api/managers/garden/archive {"tickets_to":"chief"}"#
+        for (answer, failure) in [(ManagerHome.Answer.works, nil), (.droppedButDone, nil), (.refusedButDone, nil),
+                                  (.refused, ManagerHome.no), (.dropped, ManagerRetirementWords.lostConnection)] {
+            home.state.withLock { $0 = ManagerHome.State(); $0.answer = answer }
+            let result = await api.archiveManager("garden", pause: {})
+            XCTAssertEqual(result, failure, "\(answer)")
+            XCTAssertEqual(home.writes, [write], "\(answer)")
+        }
+    }
+
+    func testAnArchivedManagerLeavesAtThePressAndComesBackWithTheReason() async {
+        let archives = ManagerArchives()
+        home.state.withLock { $0.answer = .refused }
+        await archives.archive("garden", client: api, pause: {}) { XCTFail("Not archived") }
+        XCTAssertEqual(archives.leaving, [])
+        XCTAssertEqual(archives.failures, ["garden": ManagerHome.no])
+
+        home.state.withLock { $0 = ManagerHome.State() }
+        let client: APIClient = api
+        async let first: Void = archives.archive("garden", client: client, pause: {}) {}
+        async let second: Void = archives.archive("garden", client: client, pause: {}) {}
+        _ = await (first, second)
+        XCTAssertEqual(home.writes.count, 1, "Two quick presses send one request")
+        XCTAssertEqual(archives.failures, [:])
+        archives.forgetArchived(stillListed: ["garden"])
+        XCTAssertEqual(archives.leaving, ["garden"], "A list that is late does not bring it back")
+        archives.forgetArchived(stillListed: [])
+        XCTAssertEqual(archives.leaving, [])
     }
 
     func testRestoreFailsOnlyWhenTheManagerIsStillArchived() async throws {
@@ -124,12 +145,10 @@ import os
 
     func testWordsFollowTheWebForOneManyAndNone() {
         func facts(_ open: Int, _ done: Int, blocks: [String] = []) -> ManagerRetirementFacts {
-            .init(title: "Garden [beds](https://x.invalid)", archived: false, open: open, done: done, others: [], blocks: blocks, confirmation: nil)
+            .init(title: "Garden [beds](https://x.invalid)", open: open, done: done, others: [], blocks: blocks, confirmation: nil)
         }
         typealias Words = ManagerRetirementWords
-        XCTAssertEqual(Words.question(.delete, facts(0, 0)), "Delete “Garden beds”?")
-        XCTAssertEqual(Words.explanation(.archive, facts(1, 0)), "It stops and leaves the sidebar. Its chat, page and files stay. You can restore it from Settings.")
-        XCTAssertEqual(Words.explanation(.archive, facts(1, 1)), "It stops and leaves the sidebar. Its chat, page, files and 1 done Worker stay. You can restore it from Settings.")
+        XCTAssertEqual(Words.question(facts(0, 0)), "Delete “Garden beds”?")
         XCTAssertEqual([facts(2, 1), facts(1, 0), facts(0, 2)].map(Words.count), ["It has 2 unfinished and 1 done Workers.", "It has 1 unfinished Worker.", "It has 2 done Workers."])
         XCTAssertEqual(Words.unblocks(facts(1, 0, blocks: ["A", "B", "C", "D", "E"])),
                        "This removes a block on “A”, “B”, “C” and 2 more. Work can start if all other checks pass.")
@@ -141,6 +160,12 @@ import os
         }
         XCTAssertEqual(archived(day, 1), "Archived 4 July, 1 done Worker")
         XCTAssertEqual(archived(day.addingTimeInterval(300 * 86400), 0), "Archived 4 July 2026")
+    }
+
+    func testAManagerThatLeavesGivesItsDestinationToTheBoss() {
+        let gone = DeletedManager(id: "garden", ticketIDs: [])
+        let place = AppPlace(destination: .manager("garden"), paths: [.manager("garden"): [.ticket("t1")], .review: [.orchestrator("garden")]])
+        XCTAssertEqual(place.without(gone), AppPlace(destination: .chief, paths: [:]))
     }
 
     func testPagesOfADeletedManagerAndItsTicketsLeaveEveryPath() {

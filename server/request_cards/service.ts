@@ -1,7 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { PlannerError } from '../core/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
-import { NotTaken } from '../core/http/not_taken.ts';
 import {
   PromptDeliveryStarted,
   PromptDeliveryInjected,

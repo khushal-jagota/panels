@@ -57,8 +57,7 @@ export interface Passage<T> {
 const QUIET_MILLISECONDS = 10_000;
 type CopiedAnswer = (copy: Pick<MachineConnections, 'list' | 'tools'>) => unknown;
 const DONE_AT_ONCE = 500;
-const SIGN_IN_WAITS =
-  'This needs a sign-in, and the home of Regular Staff is away. You get a message when it is back. Then do this again.';
+const SIGN_IN_WAITS = 'This needs a sign-in, and the home of Regular Staff is away.';
 
 /** No copy can help. */
 export class HomeIsAway extends PlannerError {
@@ -96,7 +95,7 @@ export class MachineDoor {
     this.now = options.now ?? Date.now;
   }
   async run<T>(
-    agent: WaitingAgent,
+    agent: WaitingAgent | null,
     request: ActionRequest,
     at_home: AtHome<T>,
   ): Promise<T | ActionResult> {
@@ -121,11 +120,11 @@ export class MachineDoor {
     const answer = (await copy.run(request))!;
     const account_id = copy.account_id(request.account);
     if (answer.state === 'failed' && answer.code === WAITS_FOR_HOME)
-      await this.wait(agent, account_id);
-    else if (answer.state === 'done' || answer.code === NO_ANSWER)
+      return { ...answer, message: `${answer.message} ${await this.wait(agent, account_id)}` };
+    if (answer.state === 'done' || answer.code === NO_ANSWER)
       this.note({
         at: this.now(),
-        conversation_id: agent.conversation_id,
+        conversation_id: agent?.conversation_id ?? null,
         account_id,
         tool: request.tool,
       });
@@ -168,8 +167,8 @@ export class MachineDoor {
       use: async (caller, action, act) => {
         const answer = await this.copy.use_program(caller === null, action, act);
         if (answer.state === 'failed') {
-          if (agent?.waits) await this.wait(agent.waits, action.account_id);
-          throw new PlannerError('validation', answer.message);
+          const then = await this.wait(agent?.waits ?? null, action.account_id);
+          throw new PlannerError('validation', `${answer.message} ${then}`);
         }
         if (answer.state === 'done' && caller !== null)
           for (const tool of action.tools)
@@ -181,10 +180,8 @@ export class MachineDoor {
             });
         return answer;
       },
-      ask_for_sign_in: async (_caller, _service, _reason, account_id) => {
-        if (agent?.waits) await this.wait(agent.waits, account_id);
-        return SIGN_IN_WAITS;
-      },
+      ask_for_sign_in: async (_caller, _service, _reason, account_id) =>
+        `${SIGN_IN_WAITS} ${await this.wait(agent?.waits ?? null, account_id)}`,
     };
   }
   /** A home that went to sleep keeps its connections open, so silence alone tells nothing. */
@@ -221,7 +218,7 @@ export class MachineDoor {
     return await from_copy(copy);
   }
   /** Only the home can do this, such as to take a file. */
-  async only_at_home<T>(agent: WaitingAgent, at_home: AtHome<T>): Promise<T> {
+  async only_at_home<T>(agent: WaitingAgent | null, at_home: AtHome<T>): Promise<T> {
     const { copy, home } = this;
     if (await home.near()) {
       try {
@@ -231,14 +228,18 @@ export class MachineDoor {
       }
     }
     if (!copy.has_copy()) throw new HomeIsAway();
-    await this.wait(agent, null);
+    const then = await this.wait(agent, null);
     throw new PlannerError(
       'validation',
-      'Nothing was sent. The home of Regular Staff is away, and only the home can do this. You get a message when it is back. Then do this again.',
+      `Nothing was sent. The home of Regular Staff is away, and only the home can do this. ${then}`,
     );
   }
-  /** One message for each account, because the time of the last contact stands still until then. */
-  private async wait(agent: WaitingAgent, account_id: string | null): Promise<void> {
+  /**
+   * What the caller does next. An agent gets one message for each account, because the time of the
+   * last contact stands still until then.
+   */
+  private async wait(agent: WaitingAgent | null, account_id: string | null): Promise<string> {
+    if (!agent) return 'Run this again when the home is back.';
     const wait_id = createHash('sha256')
       .update(JSON.stringify([agent.conversation_id, account_id, this.copy.works_until()]))
       .digest('hex');
@@ -247,6 +248,7 @@ export class MachineDoor {
       { wait_id, ...(account_id === null ? {} : { account: account_id }) },
       `connection-wait-${wait_id}`,
     );
+    return 'You get a message when the home is back. Then do this again. Do your other work until then, and end your turn after it.';
   }
 
   // The home is back

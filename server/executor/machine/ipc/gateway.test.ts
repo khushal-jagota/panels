@@ -126,9 +126,10 @@ test('a refused read keeps its own message', async () => {
 // authentication as if it were an agent, and an agent could ask for a credential value. No other
 // case gives the gateway a command identity. The command's own key read is proven with a real
 // process in `command_runs/machine.test.ts`.
-test('a command run can only read credentials, and an agent cannot read one', async () => {
+test('a command run reads its credentials and uses services as itself, and an agent cannot read a key', async () => {
   const authenticate = vi.fn(() => ({ reference: {} })),
-    read = vi.fn();
+    read = vi.fn(),
+    service_call = vi.fn(async () => ({ accounts: [] }));
   const gateway = new AgentGateway({
     connections: {} as GatewayOptions['connections'],
     runner: {
@@ -144,7 +145,7 @@ test('a command run can only read credentials, and an agent cannot read one', as
     } as unknown as GatewayOptions['runner'],
     outbox: {} as unknown as GatewayOutbox,
     presence: {} as GatewayOptions['presence'],
-    client: { read },
+    client: { read, service_call },
     request_exit() {},
     async settle_catalogs() {},
     on_failure: (error) => {
@@ -160,8 +161,32 @@ test('a command run can only read credentials, and an agent cannot read one', as
   });
   expect(command.error).toMatchObject({
     code: 'validation',
-    message: 'A command run can only read its declared credentials (Ticket t_one, attempt a_one).',
+    message:
+      'A command run can only read its declared credentials and use connected services (Ticket t_one, attempt a_one).',
   });
+  const as_run = { child: null, command_run: { ticket_id: 't_one', attempt_id: 'a_one' } };
+  for (const [operation, payload, sent] of [
+    [
+      'read',
+      { path: '/api/connections/accounts/a/tools', params: { tool: 'x y', gone: null } },
+      { path: '/api/connections/accounts/a/tools?tool=x+y', body: null },
+    ],
+    [
+      'write',
+      { operation: 'service.call', arguments: { path: '/api/connections/run', body: {} } },
+      { path: '/api/connections/run', body: {} },
+    ],
+  ] as const) {
+    const answer = await gateway.handle({
+      request_id: 'service',
+      operation,
+      child_id: 'command-run-a_one',
+      capability: 'run-secret',
+      payload,
+    });
+    expect(answer.result).toEqual({ accounts: [] });
+    expect(service_call).toHaveBeenLastCalledWith({ ...as_run, ...sent }, expect.anything());
+  }
   const agent = await gateway.handle({
     request_id: 'agent',
     operation: 'read',

@@ -67,26 +67,6 @@ export function open_cards(sql: ReadSql): ConnectionCardRow[] {
       ORDER BY created_at,card_id`,
   );
 }
-export function pending_connection_card(
-  sql: ReadSql,
-  conversation_id: string,
-): { card: ConnectionCardRowBody; created_at: number } | null {
-  const row = pending_cards(sql, conversation_id)[0];
-  return row
-    ? { card: connection_cards.tables.decode(JSON.parse(row.body)), created_at: row.created_at }
-    : null;
-}
-/** An action that waits for a person. It alerts like the permission ask of an agent program. */
-export function has_connection_permission_ask(sql: ReadSql, conversation_id: string): boolean {
-  return (
-    sql.get(
-      `SELECT 1 FROM connection_cards WHERE conversation_id=?
-        AND json_extract(body,'$.state')='pending'
-        AND json_extract(body,'$.card.type') IN ('action','script')`,
-      [conversation_id],
-    ) !== undefined
-  );
-}
 export function cards_in_state(
   sql: ReadSql,
   conversation_id: string,

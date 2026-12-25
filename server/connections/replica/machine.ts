@@ -277,7 +277,7 @@ const in_store = ({ connector_version, accounts, mcp_services }: Replica): strin
 function waits({ service_name }: CopiedAccount, why: string): FailedAction {
   return failed(
     WAITS_FOR_HOME,
-    `Nothing was done. The home of Regular Staff is away, and ${service_name} needs it: ${why}. You get a message when the home is back. Then do this again. Do your other work until then, and end your turn after it.`,
+    `Nothing was done. The home of Regular Staff is away, and ${service_name} needs it: ${why}.`,
   );
 }
 function shown(account: CopiedAccount): ConnectionAccount {
