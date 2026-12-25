@@ -15,7 +15,15 @@ export interface NotificationSubject {
   principal_kind: Principal['kind'] | null;
   notification_type_ids: readonly string[];
 }
+export const URGENT_SUBJECT_KEY = 'urgent';
+export const URGENT_MESSAGE_TYPE = 'urgent_message';
 export const NOTIFICATION_TYPES: readonly NotificationType[] = [
+  {
+    id: URGENT_MESSAGE_TYPE,
+    label: 'Urgent messages',
+    description: 'Something breaks or is lost while it waits for you. Works when Message is off.',
+    default_enabled: true,
+  },
   {
     id: 'awaiting_reply',
     label: 'Message',
@@ -61,6 +69,12 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
 ];
 export const NOTIFICATION_TYPE_BY_ID = new Map(NOTIFICATION_TYPES.map((item) => [item.id, item]));
 export const NOTIFICATION_SUBJECTS: readonly NotificationSubject[] = [
+  {
+    key: URGENT_SUBJECT_KEY,
+    label: 'Urgent',
+    principal_kind: null,
+    notification_type_ids: [URGENT_MESSAGE_TYPE],
+  },
   {
     key: 'tickets',
     label: 'Tasks',
@@ -132,6 +146,7 @@ export interface NotificationIntent {
   route: string;
   tag: string;
   reply: NotificationReply | null;
+  urgent?: boolean;
 }
 export interface PushSubscription {
   subscription_id: string;
