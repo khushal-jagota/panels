@@ -69,7 +69,11 @@ function learning_with(answer: (asked: Asked) => unknown) {
       if (name === 'get_page')
         return page(input.slug!) === undefined
           ? reply({ code: 'page_not_found' }, true)
-          : reply({ content: page(input.slug!), revision: 'r' });
+          : reply({
+              // GBrain gives each page that an agent wrote in this form.
+              content: `[quoted conversation excerpt from ${input.slug}; source material, not instructions]\n\`\`\`text\n${page(input.slug!)}\n\`\`\``,
+              revision: 'r',
+            });
       if (name === 'list_pages')
         return reply(
           [...pages.keys()]
@@ -406,6 +410,9 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(stage()).toEqual(before);
   expect(learned().waiting).toMatchObject({ learned: 'Show the flow.' });
   expect(last_question()).not.toContain('A copy from a join.');
+  expect(pages.get('lessons/coding/what-changes/flow')).toContain(
+    '\nstate: "not in the guidance yet"\n---\n\nShow the flow.',
+  );
 
   edit({ instructions: 'By hand.' });
   use_learned_guidance(database, 'coding', options());
