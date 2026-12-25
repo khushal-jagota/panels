@@ -198,6 +198,6 @@ The Workspace rail and each Manager page list Tickets by the attention they need
 
 A Ticket can name a remote starting branch for a new checkout. That branch is the default pull request target unless the Ticket explicitly names another target. Existing checkouts do not switch when the choice changes.
 
-A Ticket can work in [several repositories](projects.md#repositories-of-a-project) of its Project. `repositories` in `panels ticket create` names the ones that it needs beside those that every Ticket gets.
+A Ticket can work in [several repositories](projects.md#repositories-of-a-project) of its Project. `repositories` in `panels ticket create` names the ones that it needs beside those that every Ticket gets. The Code row of the Ticket page shows each repository with its pull requests and its files that are not pushed, and "Add" gives the Ticket one more. The home asks the machine when the page opens and when the Ticket changes, at most every 15 seconds. The machine finds the pull requests on GitHub by the branch name of the Ticket.
 
 _Last verified: 2026-12-22._

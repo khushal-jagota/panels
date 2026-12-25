@@ -1101,7 +1101,9 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         data,
         as_json,
         paged(
-          lines(data.projects, (row) => `${scalar(row.id)} ${scalar(row.name)}`),
+          lines(data.projects, (row) =>
+            [scalar(row.id), scalar(row.name), ...(row.repository_urls ?? [])].join(' '),
+          ),
           data.page,
         ),
       );

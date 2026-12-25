@@ -42,7 +42,9 @@ The optional folder path on a Project is a stored note. The system does not crea
 
 ## Code from GitHub
 
-In Settings, under GitHub, a person can connect each machine and choose code from a list. Each chosen repository becomes a Project, unless one has it already. The choice does not limit anyone. Agents run in the same account, so they can use the sign-in for every repository that the person can reach, also to change GitHub's automation files.
+A person connects each machine in Settings, under GitHub. After that, nobody has to choose code. When a task needs code that no Project has, The Boss finds the repository with `gh` and makes the Project. Its skill (`server/skills/seeds/panels-chief-of-staff`) says how, and `panels project list` shows which repositories each Project has.
+
+A person can also do it in Settings, under Projects. "Add repositories" lists what the account can change and makes a Project of each one, or one Project of all. The page of a Project adds and removes its repositories, and sets the use and the branch of each one. The choice does not limit anyone. Agents run in the same account, so they can use the sign-in for every repository that the person can reach, also to change GitHub's automation files.
 
 GitHub's own tool, `gh`, does the sign-in and keeps it on the machine. If it is missing, the sign-in [installs it](conversations.md#install-an-agent) first, as it does for an agent, and Workers find that copy too. Regular Staff stores no part of it. A machine where `gh` is signed in already counts as connected. Git keeps a sign-in of its own if GitHub still accepts it, and otherwise takes the one of `gh`. Sign-out ends the sign-in at GitHub, also for the person's terminal on that machine, and Git goes back to what it used before. Copilot does not see this sign-in.
 

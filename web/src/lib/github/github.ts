@@ -46,11 +46,22 @@ export async function readRepositories(machineId: string): Promise<GitHubReposit
   const answer = await fetchJson<{ repositories: GitHubRepository[] }>(on("/repositories", machineId), { limitMs: LIST_LIMIT_MS });
   return answer.repositories;
 }
-export async function addProjects(chosen: readonly GitHubRepository[]): Promise<void> {
-  await mutateJson("/api/github/projects", {
+/** One project for each, or one project of this name with all of them. */
+export async function addProjects(chosen: readonly GitHubRepository[], together?: string): Promise<{ id: string }[]> {
+  const { projects } = await mutateJson<{ projects: { id: string }[] }>("/api/github/projects", {
     method: "POST",
-    body: { repositories: chosen.map(({ full_name, default_branch }) => ({ full_name, default_branch })) }
+    body: { repositories: chosen.map(({ full_name, default_branch }) => ({ full_name, default_branch })), together }
   });
+  return projects;
+}
+/** The machine to ask for repositories: the home if it is connected, otherwise another one. */
+export async function connectedMachine(machines: readonly { machine_id: string; available: boolean; is_home: boolean }[]):
+  Promise<{ machineId: string; account: string } | null> {
+  const found = await Promise.all(machines.filter(machine => machine.available).map(async machine => {
+    const status = await readGitHub(machine.machine_id).catch(() => null);
+    return status?.state === "connected" ? { machineId: machine.machine_id, account: status.account ?? "", home: machine.is_home } : null;
+  }));
+  return found.find(machine => machine?.home) ?? found.find(machine => machine !== null) ?? null;
 }
 /** Opens Apple's window on that Mac. The person agrees there. */
 export async function installGit(machineId: string): Promise<void> {
