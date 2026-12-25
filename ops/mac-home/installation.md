@@ -144,8 +144,8 @@ Make the first project with the Chief, because a terminal on the server is not t
 
 On Linux, the home and the machine code run under the service manager of their user (`systemd --user`). If a program ends that manager, everything under it ends. Two parts help:
 
-- **Comeback.** The machine code keeps one line in the user's crontab. Each minute, cron looks if the manager ended and starts it again. This needs no password, but it needs cron. If you stop the manager on purpose, it comes back too, unless you first run `loginctl disable-linger`. A normal stop of one service stays a stop.
-- **Protection.** After one administrator command, the manager ignores a plain `kill` and `systemctl --user exit`. The command restarts nothing, and installs cron if it is missing:
+- **Comeback.** The machine code keeps one line in the user's crontab. Each minute, cron looks if the manager ended and starts it again. This needs no password, but it needs cron. Without the protection below, it can wait until you log out of that computer, for example from an SSH connection. If you stop the manager on purpose, it comes back too, unless you first run `loginctl disable-linger`. A normal stop of one service stays a stop.
+- **Protection.** After one administrator command, the manager ignores a plain `kill` and `systemctl --user exit`. The command restarts nothing, and installs cron if it is missing. It also gives the comeback to root (`/etc/cron.d/`), which then works while you are logged in to that computer too:
 
 ```sh
 curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_keep_running.sh | sudo sh -s -- USER

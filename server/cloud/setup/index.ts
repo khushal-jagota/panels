@@ -32,6 +32,7 @@ apt-get install -y -qq -o Acquire::Retries=5 libpam-systemd dbus-user-session po
 mkdir -p /var/lib/systemd/linger
 : > "/var/lib/systemd/linger/$1"
 systemctl start "user@$2"
+systemctl enable --now cron
 # Without this file the box still works, and cron still starts its services again.
 curl -fsSL --retry 5 --retry-all-errors --max-time 60 -o /root/keep_running.sh "https://raw.githubusercontent.com/${RELEASE_REPOSITORY}/${revision}/scripts/panels_keep_running.sh" \
   && sh /root/keep_running.sh "$1" || true

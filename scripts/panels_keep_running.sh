@@ -6,8 +6,9 @@
 # The home and the machine code run under the manager `systemd --user`. Each program of the same
 # user can end it with a plain `kill`. After this, the manager ignores that and `systemctl --user
 # exit`. A stop by the computer itself, such as a shutdown, still ends all services cleanly.
-# Nothing restarts. It also installs cron if that is missing, because the machine code uses cron
-# to start the manager again after a forced end.
+# Nothing restarts. After a forced end, a line in /etc/cron.d starts the manager again. The machine
+# code does that with the user's own crontab too, but that cannot help while the user is logged in.
+# This script installs cron if it is missing.
 #
 # Options, before the user:
 #   --no-packages   Do not install cron.
@@ -33,6 +34,7 @@ main() {
   manager="user@$uid.service"
   folder="/etc/systemd/system/$manager.d"
   file="$folder/regular-staff.conf"
+  comeback="/etc/cron.d/regular-staff-$uid"
   setpriv=$(command -v setpriv) || fail "The program setpriv is missing."
   mask="$account_home/.config/systemd/user/exit.target"
   as_user() {
@@ -48,7 +50,7 @@ main() {
   # and comes last below.
   if [ -n "$remove" ]; then
     if masked; then as_user rm "$mask"; reload_manager; fi
-    rm -f "$file"
+    rm -f "$file" "$comeback"
     rmdir "$folder" 2>/dev/null || true
     systemctl daemon-reload
     echo "The protection of $1 is gone."
@@ -75,6 +77,15 @@ UNIT
     as_user ln -s /dev/null "$mask"
   fi
   reload_manager
+  # Without lingering, the manager ends at each logout, and that is right. While a login is open, the
+  # socket of the old bus stays, and on Ubuntu 24.04 the new manager then waits for it forever.
+  mkdir -p /etc/cron.d
+  cat >"$comeback" <<CRON
+# Made by Regular Staff: scripts/panels_keep_running.sh
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+* * * * * root test -e '/var/lib/systemd/linger/$(id -un "$uid")' && case \$(systemctl show --property=ActiveState --value $manager) in inactive|failed) rm -f /run/user/$uid/bus; systemctl start $manager;; esac >/dev/null 2>&1
+CRON
+  chmod 644 "$comeback"
   echo "A plain kill no longer ends the services of $1."
 
   if [ -n "$packages" ] && ! command -v crontab >/dev/null; then
@@ -82,6 +93,8 @@ UNIT
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq && apt-get install -y -qq cron \
       || fail "cron did not install. The protection is on."
+    # A container image can forbid that a new package starts its service.
+    systemctl enable --now cron
   fi
 }
 main "$@" </dev/null
