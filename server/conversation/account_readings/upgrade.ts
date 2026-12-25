@@ -7,9 +7,9 @@ import { usage_window } from '../backend_usage/logic/windows.ts';
 
 export function account_readings_upgrade(tx: TransactionSql) {
   const machine_id = HOME_MACHINE_ID;
-  const backend_key = parse_backend_instance_id('claude');
+  const backend_key = parse_backend_instance_id('garden-agent');
   const account_label = 'garden@example.com';
-  const account_detail = 'max plan via claude.ai';
+  const account_detail = 'garden plan';
   const snapshot_json = JSON.stringify({
     ...empty_machine_snapshot(backend_key),
     installed: true,
