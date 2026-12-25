@@ -8,6 +8,7 @@ import type { Database, ReadSql, TransactionSql } from '../core/database/contrac
 import { PlannerError } from '../core/contracts.ts';
 import { home_machine_id } from '../machines/home.ts';
 import {
+  type AccountKey,
   read_account,
   list_readings,
   keep_abilities,
@@ -174,7 +175,11 @@ export class BackendStateStore {
   }
   models_of_account(snapshot: BackendSnapshot, machine_id?: string) {
     return this.database.read((sql) =>
-      models_of_account(sql, machine_id ?? home_machine_id(sql), snapshot),
+      models_of_account(
+        sql,
+        first(machine_id ?? home_machine_id(sql), snapshot.backend_key),
+        snapshot,
+      ),
     );
   }
   keep_vps_model_list(snapshot: BackendSnapshot): void {
@@ -324,12 +329,12 @@ export function model_refusal(
     : null;
 }
 /**
- * A machine's own models, then those that another machine lists for the same signed-in account.
+ * The selected account lists its models first. Other folders with the same login can add models.
  * Claude's menu differs between machines of one account, and each of them can run the others' models.
  */
 export function models_of_account(
   sql: ReadSql,
-  machine: string,
+  key: AccountKey,
   snapshot: BackendSnapshot,
 ): readonly BackendModel[] {
   const account = signed_in_account(snapshot);
@@ -344,8 +349,8 @@ export function models_of_account(
     return snapshot.available_models;
   const models = [...snapshot.available_models];
   const listed = new Set(models.flatMap(model_ids));
-  for (const row of list_readings(sql, { program: snapshot.backend_key })) {
-    if (row.machine_id === machine && row.account_id === snapshot.backend_key) continue;
+  for (const row of list_readings(sql, { program: key.backend_key })) {
+    if (row.machine_id === key.machine_id && row.account_id === key.account_id) continue;
     const other = row.snapshot;
     if (!other || signed_in_account(other) !== account) continue;
     for (const model of other.available_models) {
@@ -370,7 +375,7 @@ export function newer_model(
   const disabled = disabled_models(sql, backend_key);
   return newest_of_same_line(
     model_id,
-    models_of_account(sql, machine, snapshot).filter(
+    models_of_account(sql, first(machine, snapshot.backend_key), snapshot).filter(
       (model) => !model_ids(model).some((id) => disabled.has(id)),
     ),
     model_ids,
@@ -499,7 +504,7 @@ export function backend_card_state(sql: ReadSql, usage_refresh: UsageRefreshView
     },
     read_disabled_models: (backend_key: BackendInstanceId) => disabled_models(sql, backend_key),
     models_of_account: (snapshot: BackendSnapshot, machine_id = home_machine_id(sql)) =>
-      models_of_account(sql, machine_id, snapshot),
+      models_of_account(sql, first(machine_id, snapshot.backend_key), snapshot),
     read_card: (backend_key: BackendInstanceId, machine_id = home_machine_id(sql)) =>
       read_backend_card(sql, machine_id, backend_key),
   };

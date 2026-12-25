@@ -1,6 +1,5 @@
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
-import { built_in_driver_of } from '../../drivers/built_in_manifests.ts';
 import { read_presence } from '../../executor/home_presence_store.ts';
 import {
   snapshot_for_wire,
@@ -23,8 +22,7 @@ export interface AccountKey {
 }
 
 function parameters(key: AccountKey) {
-  if (key.account_id !== key.backend_key) throw new Error('Only the first account is supported');
-  return [key.machine_id, key.backend_key];
+  return [key.machine_id, key.backend_key, key.account_id];
 }
 
 type Abilities = { can_sign_in: boolean; reports_allowance_usage: boolean };
@@ -78,9 +76,9 @@ function reading(key: AccountKey, row?: Row) {
 export function read_account(sql: ReadSql, key: AccountKey) {
   const row = sql.get<Row>(
     `SELECT snapshot_json,read_at,refresh_failure_json,capabilities_json,usage_json
- FROM (SELECT ? AS machine_id, ? AS backend_key)
- LEFT JOIN machine_backend_snapshots USING(machine_id,backend_key)
- LEFT JOIN machine_backend_state USING(machine_id,backend_key)`,
+ FROM (SELECT ? AS machine_id, ? AS backend_key, ? AS account_id)
+ LEFT JOIN machine_backend_snapshots USING(machine_id,backend_key,account_id)
+ LEFT JOIN machine_backend_state USING(machine_id,backend_key,account_id)`,
     parameters(key),
   );
   return {
@@ -92,9 +90,9 @@ export function read_account(sql: ReadSql, key: AccountKey) {
 export function list_readings(sql: ReadSql, { program }: { program?: string } = {}) {
   return sql
     .all<Row>(
-      `SELECT *, backend_key AS account_id FROM machine_backend_snapshots
- FULL JOIN machine_backend_state USING(machine_id,backend_key)
- ${program === undefined ? '' : 'WHERE backend_key=?'} ORDER BY machine_id,backend_key`,
+      `SELECT * FROM machine_backend_snapshots
+ FULL JOIN machine_backend_state USING(machine_id,backend_key,account_id)
+ ${program === undefined ? '' : 'WHERE backend_key=?'} ORDER BY machine_id,backend_key,account_id`,
       program === undefined ? [] : [program],
     )
     .map((row) => reading(row, row));
@@ -110,16 +108,16 @@ export function keep_card(
     const { snapshot, read_at = new Date() } = answer;
     if (snapshot.backend_key !== key.backend_key) throw new Error('Wrong program for account card');
     tx.run(
-      `INSERT INTO machine_backend_snapshots(machine_id,backend_key,snapshot_json,read_at)
- VALUES (?,?,?,?) ON CONFLICT(machine_id,backend_key) DO UPDATE SET
+      `INSERT INTO machine_backend_snapshots(machine_id,backend_key,account_id,snapshot_json,read_at)
+ VALUES (?,?,?,?,?) ON CONFLICT(machine_id,backend_key,account_id) DO UPDATE SET
  snapshot_json=excluded.snapshot_json,read_at=excluded.read_at,refresh_failure_json=NULL`,
       [...ids, JSON.stringify(snapshot_for_wire(snapshot)), read_at.toISOString()],
     );
   } else {
     const empty = empty_machine_snapshot(parse_backend_instance_id(key.backend_key), answer.reason);
     tx.run(
-      `INSERT INTO machine_backend_snapshots(machine_id,backend_key,snapshot_json,refresh_failure_json)
- VALUES (?,?,?,?) ON CONFLICT(machine_id,backend_key) DO UPDATE SET refresh_failure_json=excluded.refresh_failure_json`,
+      `INSERT INTO machine_backend_snapshots(machine_id,backend_key,account_id,snapshot_json,refresh_failure_json)
+ VALUES (?,?,?,?,?) ON CONFLICT(machine_id,backend_key,account_id) DO UPDATE SET refresh_failure_json=excluded.refresh_failure_json`,
       [...ids, JSON.stringify(snapshot_for_wire(empty)), JSON.stringify(answer)],
     );
   }
@@ -137,7 +135,7 @@ export function keep_allowance(tx: TransactionSql, key: AccountKey, result: Allo
     next = { observed_at: result.observed_at, windows: result.windows, ...result.account };
   } else {
     const row = tx.get<{ usage_json: string | null }>(
-      'SELECT usage_json FROM machine_backend_state WHERE machine_id=? AND backend_key=?',
+      'SELECT usage_json FROM machine_backend_state WHERE machine_id=? AND backend_key=? AND account_id=?',
       ids,
     );
     const kept = row?.usage_json ? JSON.parse(row.usage_json) : {};
@@ -162,8 +160,8 @@ export function keep_allowance(tx: TransactionSql, key: AccountKey, result: Allo
     }
   }
   tx.run(
-    `INSERT INTO machine_backend_state(machine_id,backend_key,usage_json) VALUES (?,?,?)
- ON CONFLICT(machine_id,backend_key) DO UPDATE SET usage_json=excluded.usage_json`,
+    `INSERT INTO machine_backend_state(machine_id,backend_key,account_id,usage_json) VALUES (?,?,?,?)
+ ON CONFLICT(machine_id,backend_key,account_id) DO UPDATE SET usage_json=excluded.usage_json`,
     [...ids, next === null ? null : JSON.stringify(next)],
   );
 }
@@ -177,18 +175,16 @@ export function keep_abilities(
   const current = read_account(tx, key);
   if (current.source !== source) return false;
   tx.run(
-    `INSERT INTO machine_backend_state(machine_id,backend_key,capabilities_json) VALUES (?,?,?)
- ON CONFLICT(machine_id,backend_key) DO UPDATE SET capabilities_json=excluded.capabilities_json WHERE capabilities_json IS NOT excluded.capabilities_json`,
+    `INSERT INTO machine_backend_state(machine_id,backend_key,account_id,capabilities_json) VALUES (?,?,?,?)
+ ON CONFLICT(machine_id,backend_key,account_id) DO UPDATE SET capabilities_json=excluded.capabilities_json WHERE capabilities_json IS NOT excluded.capabilities_json`,
     [...parameters(key), JSON.stringify(value)],
   );
   return true;
 }
 
 export function forget(tx: TransactionSql, scope: { machine_id: string } | { account_id: string }) {
-  if ('account_id' in scope && !built_in_driver_of(scope.account_id))
-    throw new Error('Only the first account is supported');
   const [column, value]: [string, string] =
-    'machine_id' in scope ? ['machine_id', scope.machine_id] : ['backend_key', scope.account_id];
+    'machine_id' in scope ? ['machine_id', scope.machine_id] : ['account_id', scope.account_id];
   for (const table of ['machine_backend_snapshots', 'machine_backend_state'])
     tx.run(`DELETE FROM ${table} WHERE ${column}=?`, [value]);
 }
