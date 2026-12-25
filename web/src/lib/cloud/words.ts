@@ -1,5 +1,9 @@
-import type { CloudProblem, CloudView } from "../../../../server/shared/cloud";
+import type { CloudComputerRow, CloudProblem, CloudView } from "../../../../server/shared/cloud";
 import type { KeptWorkView } from "../../../../server/machines/contracts";
+import type { DriverPresentation } from "../drivers/contracts";
+import { backendLabel, driverFor } from "../drivers/presentation";
+
+export type Drivers = readonly DriverPresentation[] | undefined;
 
 /** The company that runs the computers. Its key is its service in Connections, and the `account` of a problem with its sign-in. */
 export const CLOUD_SELLER = {
@@ -7,10 +11,14 @@ export const CLOUD_SELLER = {
   /** Its one page for the card, the spending and the plan. */
   billing_page: "https://fly.io/dashboard/personal/billing",
 } as const;
-/** What a person signs in to for an agent, and its mark in the list of services. */
-const AGENT_ACCOUNTS: Readonly<Record<string, { name: string; icon: string }>> = { codex: { name: "ChatGPT", icon: "openai" } };
-export const cloudAccount = (key: string): { name: string; icon: string } =>
-  key === CLOUD_SELLER.key ? CLOUD_SELLER : AGENT_ACCOUNTS[key] ?? { name: key, icon: key };
+/** The mark of an account in the list of services, where the agent has another mark. */
+const ACCOUNT_ICONS: Readonly<Record<string, string>> = { ChatGPT: "openai" };
+/** What a person signs in to: the company of the computers, or the account that the agent itself names. */
+export function cloudAccount(key: string, drivers: Drivers): { name: string; icon: string } {
+  if (key === CLOUD_SELLER.key) return CLOUD_SELLER;
+  const name = driverFor(key, drivers)?.account_name ?? backendLabel(key, drivers);
+  return { name, icon: ACCOUNT_ICONS[name] ?? key };
+}
 
 export type CloudStatusLine = {
   words: string;
@@ -42,11 +50,11 @@ export type CloudProblemWords = {
   work: { kept: readonly KeptWorkView[]; count: number } | null;
   steps: readonly { step: CloudStep; label: string; variant: "primary" | "secondary" | "ghost" }[];
 };
-export function cloudProblemWords(problem: CloudProblem, owner: CloudOwnerKind): CloudProblemWords {
+export function cloudProblemWords(problem: CloudProblem, owner: CloudOwnerKind, drivers: Drivers): CloudProblemWords {
   const noun = owner === "ticket" ? "task" : "Manager";
   const seller = CLOUD_SELLER.name;
   switch (problem.kind) {
-    case "sign_in": return { tone: "red", line: `${cloudAccount(problem.account).name} needs a new sign-in.`, body: `The ${noun} goes on by itself after that. Nothing is lost.`, work: null,
+    case "sign_in": return { tone: "red", line: `${cloudAccount(problem.account, drivers).name} needs a new sign-in.`, body: `The ${noun} goes on by itself after that. Nothing is lost.`, work: null,
       steps: [{ step: "sign_in", label: "Sign in again", variant: "primary" }] };
     case "payment": return { tone: "red", line: `${seller} stopped the computer. It needs a payment.`, body: `Nothing is lost. The ${noun} goes on after you pay.`, work: null,
       steps: [{ step: "try_again", label: "Try again", variant: "secondary" }, { step: "open_billing", label: `Open billing at ${seller} ↗`, variant: "primary" }] };
@@ -60,3 +68,22 @@ export function cloudProblemWords(problem: CloudProblem, owner: CloudOwnerKind):
       steps: [{ step: "delete_with_work", label: "Delete it with the work…", variant: "ghost" }, { step: "ask_to_push", label: `Ask the ${owner === "ticket" ? "Worker" : "Manager"} to push it`, variant: "primary" }] };
   }
 }
+
+/** What one computer does now, on the page with all of them. */
+export function cloudComputerState({ state, problem }: Pick<CloudComputerRow, "state" | "problem">, waitsForReview: boolean): string {
+  switch (state) {
+    case "starting": return "Starting";
+    case "working": return "Working";
+    case "waking": return "Waking";
+    case "asleep": return problem?.kind === "work_not_pushed" ? "Asleep, holds work that is not pushed" : waitsForReview ? "Asleep, waits for your review" : "Asleep";
+    default: return "Stopped";
+  }
+}
+export function cloudComputersLine(computers: readonly Pick<CloudComputerRow, "state">[]): string {
+  const working = computers.filter(({ state }) => state === "starting" || state === "working" || state === "waking").length;
+  const asleep = computers.length - working;
+  return [working && `${working} working`, asleep && `${asleep} asleep`].filter(Boolean).join(", ") || "Starts one for each task";
+}
+/** Why an account of the cloud stays. */
+export const tasksRunThere = (count: number): string =>
+  count === 1 ? "1 task runs there. Move or finish it first." : `${count} tasks run there. Move or finish them first.`;

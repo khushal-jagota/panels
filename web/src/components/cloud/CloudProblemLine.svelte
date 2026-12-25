@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { createQuery } from "@tanstack/svelte-query";
   import { untrack } from "svelte";
   import type { CloudView } from "../../../../server/shared/cloud";
   import { askToPush, deleteWithWork, isChangedWork, startNew, tryAgain } from "../../lib/cloud/requests";
   import { setUpCloud } from "../../lib/cloud/setup";
   import { cloudProblemWords, CLOUD_SELLER, type CloudOwnerKind, type CloudStep } from "../../lib/cloud/words";
+  import { queries } from "../../lib/queryCatalogue";
   import { settingsHref } from "../../lib/settings/address";
   import { errorMessage } from "../../lib/ui";
   import Button from "../Button.svelte";
@@ -19,7 +21,8 @@
     agent: string;
   } = $props();
   const problem = $derived(cloud?.problem ?? null);
-  const words = $derived(problem && cloudProblemWords(problem, owner.kind));
+  const drivers = createQuery(() => queries.drivers());
+  const words = $derived(problem && cloudProblemWords(problem, owner.kind, drivers.data?.drivers));
   /** A new problem or other work opens the line again and takes back a first press. */
   const what = $derived(JSON.stringify([owner, problem]));
   let open = $state(true);

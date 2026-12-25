@@ -1,11 +1,10 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
   import { tick } from "svelte";
   import { CLOUD_SETUP_EVENT, type CloudSetupRequest } from "../../lib/cloud/setup";
+  import { readSetupFacts } from "../../lib/cloud/setupFacts.svelte";
   import { knownEmail, setupSteps, type SetupStep } from "../../lib/cloud/setupSteps";
   import { move, release } from "../../lib/motion/engine";
   import { closeDialog, dialogClosing, openDialog } from "../../lib/motion/presence";
-  import { queries } from "../../lib/queryCatalogue";
   import { errorMessage } from "../../lib/ui";
   import Button from "../Button.svelte";
   import RowSkeletons from "../connections/RowSkeletons.svelte";
@@ -23,9 +22,8 @@
   let ended = $state.raw<readonly string[]>([]);
   /** A step keeps its place until the sheet closes, and `again` asks for a sign-in that can still work. */
   let first = $state.raw<readonly SetupStep[] | null>(null);
-  const accounts = createQuery(() => ({ ...queries.connections(), enabled: request !== null }));
-  const signIns = createQuery(() => ({ ...queries.agentSignIns(), enabled: request !== null }));
-  const facts = $derived(accounts.data && signIns.data ? { accounts: accounts.data.accounts, signIns: signIns.data.sign_ins } : null);
+  const read = readSetupFacts(() => request !== null);
+  const facts = $derived(read.facts);
   const steps = $derived.by(() => {
     if (!request || !facts || !first) return null;
     const now = setupSteps(request.agent, facts);
@@ -115,10 +113,9 @@
         <span>{line}</span>
       </div>
       {#if steps === null}
-        {@const problem = accounts.error ?? signIns.error}
-        {#if problem}
-          <p class="error" role="alert">{errorMessage(problem)}</p>
-          <Button class="wide" onclick={() => { void accounts.refetch(); void signIns.refetch(); }}>Try again</Button>
+        {#if read.error}
+          <p class="error" role="alert">{errorMessage(read.error)}</p>
+          <Button class="wide" onclick={() => read.again()}>Try again</Button>
         {:else}<RowSkeletons rows={3} label="Loading…" />{/if}
       {:else if again}
         {#if openStep}<div class="step">{@render signIn(openStep)}</div>{/if}

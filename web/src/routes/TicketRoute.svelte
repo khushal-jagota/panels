@@ -399,7 +399,7 @@
             </div>
             {/if}
           </div>
-          {#if masthead.locale === EXTERNAL_LOCALE}<MachineStatus savedName={ticket.data?.machine_name} machineId={masthead.machine_id} health={machineHealth.isError ? undefined : machineHealth.data} ticket={{group: sectionFacts?.group, locale: masthead.locale, conversation_signal: masthead.conversation_signal}} />{/if}
+          {#if masthead.locale === EXTERNAL_LOCALE && !healthyTicket?.cloud}<MachineStatus savedName={ticket.data?.machine_name} machineId={masthead.machine_id} health={machineHealth.isError ? undefined : machineHealth.data} ticket={{group: sectionFacts?.group, locale: masthead.locale, conversation_signal: masthead.conversation_signal}} />{/if}
           {#if whole && healthyTicket}
           {@const detail = healthyTicket}
           <div class:page-arrives={bodyComesLate}>

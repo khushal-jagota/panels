@@ -1,9 +1,8 @@
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
   import type { RequestDelivery } from "../../../../server/shared/conversationView";
   import { setUpCloud } from "../../lib/cloud/setup";
+  import { readSetupFacts } from "../../lib/cloud/setupFacts.svelte";
   import { setupSteps } from "../../lib/cloud/setupSteps";
-  import { queries } from "../../lib/queryCatalogue";
   import NeedCard from "../connections/NeedCard.svelte";
   import MachineSymbol from "../machines/MachineSymbol.svelte";
 
@@ -21,9 +20,8 @@
     onDecline?: () => void;
     onRetry?: () => void;
   } = $props();
-  const accounts = createQuery(() => ({ ...queries.connections(), enabled: settled === null }));
-  const signIns = createQuery(() => ({ ...queries.agentSignIns(), enabled: settled === null }));
-  const steps = $derived(accounts.data && signIns.data ? setupSteps(agent, { accounts: accounts.data.accounts, signIns: signIns.data.sign_ins }) : []);
+  const read = readSetupFacts(() => settled === null);
+  const steps = $derived(read.facts ? setupSteps(agent, read.facts) : []);
   const done = $derived(steps.filter(step => step.done).length);
 </script>
 

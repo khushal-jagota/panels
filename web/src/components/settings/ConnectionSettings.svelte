@@ -7,6 +7,9 @@
   import { loginNotEnded } from "../../lib/connections/loginNotEnded";
   import { showStopped } from "../../lib/connections/stopped";
   import { queries } from "../../lib/queryCatalogue";
+  import AgentSignInRow from "../cloud/AgentSignInRow.svelte";
+  import CloudSellerRow from "../cloud/CloudSellerRow.svelte";
+  import { cloudAccount, CLOUD_SELLER } from "../../lib/cloud/words";
   import Button from "../Button.svelte";
   import ConnectionDangerousMode from "../connections/ConnectionDangerousMode.svelte";
   import Fold from "../connections/Fold.svelte";
@@ -20,6 +23,8 @@
   const FIRST_ROWS = 6;
   const MORE_ROWS = 12;
   const connections = createQuery(() => queries.connections());
+  const signIns = createQuery(() => queries.agentSignIns());
+  const drivers = createQuery(() => queries.drivers());
   const catalog = createQuery(() => queries.connectionCatalog());
   let search = $state("");
   let category = $state<string | null>(null);
@@ -29,6 +34,11 @@
     for (const account of connections.data?.accounts ?? []) groups.set(account.service, [...groups.get(account.service) ?? [], account]);
     return [...groups.values()].sort((a, b) => a[0]!.service_name.localeCompare(b[0]!.service_name));
   });
+  /** The services, and the sign-ins that the home keeps for agents, in one order. */
+  const rowsConnected = $derived([
+    ...services.map(accounts => ({ key: accounts[0]!.service, name: accounts[0]!.service_name, accounts })),
+    ...(signIns.data?.sign_ins ?? []).filter(({ state }) => state !== "none").map(signIn => ({ key: `agent:${signIn.backend_key}`, ...cloudAccount(signIn.backend_key, drivers.data?.drivers), signIn })),
+  ].sort((a, b) => a.name.localeCompare(b.name)));
   const connected = $derived(new Set(services.map(accounts => accounts[0]!.service)));
   const found = $derived(catalog.data ? findServices(catalog.data, { search, category, connected }) : []);
   const chips = $derived([{ label: "Popular", value: null }, ...(catalog.data?.groups ?? []).map(({ name }) => ({ label: name, value: name }))]);
@@ -59,12 +69,16 @@
         <div class="note" role="alert"><span>Could not load your connections.</span><Button disabled={connections.isFetching} onclick={() => void connections.refetch()}>Try again</Button></div>
       {:else if !connections.data}
         <RowSkeletons rows={2} icon label="Loading your connections…" />
-      {:else if services.length === 0}
+      {:else if rowsConnected.length === 0}
         <p class="empty">Nothing is connected yet.</p>
       {:else}
-        {#each services as accounts (accounts[0]!.service)}
-          {@const stopped = accounts.some(account => account.state === "signed_out")}
-          <div data-stopped={stopped ? "" : undefined}><ServiceRow {accounts} flash={flash && stopped} /></div>
+        {#each rowsConnected as row (row.key)}
+          {#if "signIn" in row}<AgentSignInRow signIn={row.signIn} name={row.name} icon={row.icon} />
+          {:else if row.key === CLOUD_SELLER.key}<CloudSellerRow account={row.accounts[0]!} />
+          {:else}
+            {@const stopped = row.accounts.some(account => account.state === "signed_out")}
+            <div data-stopped={stopped ? "" : undefined}><ServiceRow accounts={row.accounts} flash={flash && stopped} /></div>
+          {/if}
         {/each}
       {/if}
     </section>

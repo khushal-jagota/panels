@@ -23,6 +23,8 @@ export function voiceTranscriptionLimitMs(bytes: number): number {
 }
 /** The server waits up to 30 s for the Ticket's machine before it answers. */
 export const WORKER_CLEANUP_RECHECK_LIMIT_MS = 60_000;
+/** The home wakes the cloud computer of the task, to say what only it has. */
+export const TICKET_DELETION_READ_LIMIT_MS = 100_000;
 /** A document in the file viewer. Its place says after 30 s that no answer came (fileWait.ts), and
  *  the read goes on, so a slow one still appears. */
 export const FILE_READ_LIMIT_MS = 120_000;

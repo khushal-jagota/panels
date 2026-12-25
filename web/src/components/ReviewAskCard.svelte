@@ -28,6 +28,7 @@
   import { withinScreenWait } from "../lib/mutate";
   import type { ReviewAskItem } from "../lib/types";
   import { machineName } from "../lib/ticketMachines";
+  import { readKnownMachines } from "../lib/machines/knownMachines.svelte";
   import { queries } from "../lib/queryCatalogue";
   import { queryClient } from "../lib/queryClient";
   import { reviewQuestion } from "../lib/review/prepare";
@@ -78,8 +79,8 @@
   let note = $state<string | null>(null);
   let noteSaved = $state(false);
   let noteDeclined = $state(false);
-  const machines = createQuery(() => ({ ...queries.machines(), enabled: !!view?.machine_id }));
-  const destinationName = $derived(machineName(undefined, view?.machine_id, machines.data?.machines));
+  const machines = readKnownMachines(() => !!view?.machine_id);
+  const destinationName = $derived(machineName(undefined, view?.machine_id, machines.list));
   const displayedNote = $derived(noteSaved ? executorAnswerSentence("saved", destinationName, noteDeclined) : note);
   let draft = $state<UserInputDraft>(emptyUserInputDraft());
   let savedDraft: SavedUserInputDraft | null = null;
