@@ -7,7 +7,7 @@ For example, you tell your Manager: "Let people reset their password. Run this t
 
 ## What goes on when your computer is off
 
-Your own computer is still the home of Regular Staff. If you close it, the cloud computer goes on with the step that is running, for a time. A Codex task can also pause in the middle of that step. New messages and the next step wait for your computer. Nothing fails: the work waits, and goes on by itself when your computer is back.
+Your own computer is still the home of Regular Staff. If you close it, the cloud computer goes on with the step that is running, for a time. A Codex task can also pause in the middle of that step. New messages and the next step wait for your computer. The work waits, and goes on by itself when your computer is back.
 
 Say you close your laptop while the Worker writes the plan. The cloud computer goes on with the plan for a time, but you see it, and answer it, when your laptop is on again. If work must go on all night or while you travel, see [[Does my computer have to stay on?]]
 
@@ -19,13 +19,13 @@ The first time, a card in the chat or on the task page says **Needs a setup**. P
 
 - **Fly.io**, the company that runs the cloud computers. You give your email and confirm a code. If you have no account, you make one there.
 - **GitHub**, where the computer gets your [[Projects and code|code]].
-- **Your agent**, such as Codex, with your [[AI accounts|AI account]].
+- **Your agent**: for Codex you [[AI accounts|sign in]] with ChatGPT, and some other agents use a key.
 
-You do this once. A task that was waiting then starts by itself.
+You set up Fly.io and GitHub once. The agent step is once for each kind of agent, so if you later start another agent, you see that one step again. A task that was waiting then starts by itself.
 
 ## You do not look after the computer
 
-Regular Staff makes one computer for each task or Manager that runs in the cloud. It sleeps when there is nothing to do and wakes when you send a message. When a task is done, its computer goes away.
+Regular Staff makes one computer for each task or Manager that runs in the cloud. It sleeps when there is nothing to do and wakes when you send a message. The computer of a task goes away when the task is done. The computer of a Manager goes away when the Manager moves off it or is deleted.
 
 To see your cloud computers and what each one does, open Settings, Machines, **Cloud**. To use a second computer that you own, see [[More machines]].
 
@@ -37,8 +37,8 @@ It gets your code from GitHub, the files of the task and your [[Permissions|acce
 
 When the reset works, tell the Worker to push it, so that a copy is on GitHub. Until then, the work is only on the cloud computer.
 
-Regular Staff does not delete a computer that holds work which is not pushed. Only you can delete it, after you see the list of that work. But if the computer itself is lost, the work that was not pushed is lost with it.
+Regular Staff does not delete a computer that holds work which is not pushed. Only you can delete it, after you see the list of that work. But if the computer itself is lost, the work that was not pushed is lost with it. The conversation and the pushed work stay, and you can start on a new computer.
 
 ## What you pay
 
-You pay Fly.io for the computers and your AI company for the agent: a ChatGPT plan for Codex, or pay by use with a key. Regular Staff cannot limit your [[Costs and limits|spending]] at Fly.io, so watch it there.
+You pay Fly.io for the computers and your AI company for the agent: a ChatGPT plan for Codex, or pay by use with a key. Regular Staff has no [[Costs and limits|spending limit]] of its own, so watch it at Fly.io.
