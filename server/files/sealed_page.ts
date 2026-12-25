@@ -27,7 +27,7 @@ export function send_sealed_page(
     yield `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html{color-scheme:light dark}html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}</style><script>${PASS_ON}</script><iframe sandbox="allow-scripts allow-forms" srcdoc="`;
     const home = in_attribute(requestOrigin(reply.request));
     yield in_attribute(
-      `<!doctype html><html data-panels-file="${home}"><script>${INSIDE_FRAME}</script>${PLAIN_LOOK}<script src="/assets/htmlAnswers.js"></script>`,
+      `<!doctype html><html data-panels-file="${home}"><script>${INSIDE_FRAME}</script>${PLAIN_LOOK}<script src="/assets/htmlStaysStill.js"></script><script src="/assets/htmlAnswers.js"></script>`,
     );
     for await (const piece of html) yield in_attribute(piece);
     yield '"></iframe>';
