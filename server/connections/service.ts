@@ -63,6 +63,7 @@ export class ConnectionOperations {
   private readonly rule: Permissions;
   private readonly logins: Logins;
   private readonly runtime: ConnectionRuntime;
+  private readonly home_only: AccountsRuntime['home_only'];
   private checking: Promise<void> | null = null;
   private timer: NodeJS.Timeout | null = null;
 
@@ -83,7 +84,18 @@ export class ConnectionOperations {
       tools: async (account_id, names) => await this.tools_named(account_id, names),
     });
     const { client, now, programs } = runtime;
-    const shared = { ...runtime, cards: this.cards, permissions: this.rule };
+    const home_only = (this.home_only = (service) =>
+      Object.hasOwn(programs, service) ? programs[service]?.for_the_home_only : undefined);
+    const describe = (service: string): ReturnType<AccountsRuntime['service']> => {
+      const own = home_only(service);
+      return own
+        ? { name: own.service_name, mcp_address: null, google: false }
+        : runtime.service(service);
+    };
+    const shared = {
+      ...{ ...runtime, service: describe, home_only },
+      ...{ cards: this.cards, permissions: this.rule },
+    };
     const ways = (service: string): WaysToSignIn => by_service.get(service) ?? of_connector;
     const logins = (this.logins = new Logins({ ...shared, ways }));
     const for_ways = { client, now, permissions: this.rule, logins };
@@ -96,6 +108,11 @@ export class ConnectionOperations {
     );
     this.accounts = new Accounts({ ...shared, logins, ways });
     this.copies = new ConnectionCopies({ ...shared, accounts: this.accounts });
+  }
+
+  /** Null: any agent can see this service. */
+  only_for_the_home(service: string | null): string | null {
+    return service !== null && this.home_only(service) ? service : null;
   }
 
   /** The inputs of all tools together are large, so only one named tool brings its input. */
@@ -125,7 +142,7 @@ export class ConnectionOperations {
   }
   /** Git works also when the connector does not, so its own lines need no list of the connector. */
   private async tools_named(account_id: string, names: readonly string[]): Promise<AskedTool[]> {
-    const row = this.accounts.find(account_id);
+    const row = this.accounts.read(account_id);
     const own = this.program(row)?.tools ?? [];
     const of = (tools: readonly ConnectorTool[]): AskedTool[] =>
       tools
@@ -199,6 +216,9 @@ export class ConnectionOperations {
     act: (login: string) => Promise<Acted<T>>,
   ): Promise<ProgramAnswer<T>> {
     const { account_id, tools, unclear, input, after_allow, sign_in_reason } = action;
+    const { service, service_name } = this.accounts.read(account_id);
+    if (caller !== null && 'principal' in caller && this.home_only(service))
+      throw new PlannerError('agent_forbidden', `Only Regular Staff itself uses ${service_name}.`);
     await this.checked(account_id);
     // A lease of the cards still saves in a pause, and no new work can start there.
     const { write_admission } = this.runtime.core;
@@ -221,7 +241,12 @@ export class ConnectionOperations {
     });
     if (opened.state !== 'run') return opened;
     const asker = caller !== null && 'principal' in caller ? caller : null;
-    return await this.judged(asker, opened.row, sign_in_reason, await act(opened.login));
+    const acted = await act(opened.login);
+    // The service did nothing with a login that it refused, so the same request can go again.
+    const next = acted.signed_in ? null : await this.logins.next(opened.row);
+    return next
+      ? await this.judged(asker, next.row, sign_in_reason, await act(next.login))
+      : await this.judged(asker, opened.row, sign_in_reason, acted);
   }
   /** The caller gets the answer of the service, except when it came from a dead login. */
   private async judged<T>(
@@ -242,7 +267,7 @@ export class ConnectionOperations {
     reason: string,
     account_id: string | null,
   ): Promise<string> {
-    const { name } = this.runtime.service(service);
+    const name = this.home_only(service)?.service_name ?? this.runtime.service(service).name;
     const alone = `${name} is signed out. The User must sign in to it.`;
     if (ctx?.conversationId == null) return alone;
     try {
@@ -257,7 +282,7 @@ export class ConnectionOperations {
   }
   /** For an action that the User allowed when the login was already dead. */
   private async ask_again(asker: RequestContext, account_id: string): Promise<string> {
-    const { service } = this.accounts.find(account_id);
+    const { service } = this.accounts.read(account_id);
     return await this.ask_for_sign_in(asker, service, 'To do what you allowed', account_id);
   }
   /**
@@ -265,7 +290,7 @@ export class ConnectionOperations {
    * comes here: it opens each login with a permit of its own.
    */
   private async checked(account_id: string): Promise<void> {
-    if (this.accounts.find(account_id).checked_at === null) await this.checking;
+    if (this.accounts.read(account_id).checked_at === null) await this.checking;
   }
   /** Only here does an action go to the connector, and only the action of the permit. */
   private async perform(permit: Permit, late: RequestContext | null = null): Promise<ActionResult> {

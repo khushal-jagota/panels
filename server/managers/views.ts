@@ -1,3 +1,4 @@
+import { cloud_view } from '../cloud/view.ts';
 import { manager_conversation_history } from '../conversation/history/read.ts';
 import { apply_work_attention } from '../work_attention.ts';
 import { ORDINARY_MANAGERS } from './supervisors.ts';
@@ -210,10 +211,12 @@ export function manager_workspace_document(sql: ReadSql, id: string) {
   ]);
   if (!row) throw new PlannerError('not_found', 'manager not found', { id });
   const previous = previous_manager_id(sql, id);
+  const machine_id = agent_machine_id(sql, { kind: 'manager', id });
   return {
     ...row,
     id,
     ...(previous === null ? {} : { previous_manager_id: previous }),
-    machine_id: agent_machine_id(sql, { kind: 'manager', id }),
+    machine_id,
+    cloud: cloud_view(sql, machine_id),
   };
 }
