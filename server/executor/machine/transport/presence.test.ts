@@ -146,6 +146,7 @@ async function check_near_and_away(): Promise<void> {
     if (!answers) throw new Error('silent');
   });
   const loop = new MachineLeaseLoop({
+    can_sleep: () => false,
     client: {
       ping,
       lease: async () => {
