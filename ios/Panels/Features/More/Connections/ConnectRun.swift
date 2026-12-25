@@ -149,12 +149,12 @@ struct GoogleSetupDraft: Codable, Equatable {
             while true {
                 await home.codePause()
                 guard isWaiting else { return }
-                let state = try? await home.result(started.attemptId).state
+                let result = try? await home.result(started.attemptId)
                 guard isWaiting else { return }
-                switch state {
+                switch result?.state {
                 case "connected": return done()
                 case "timed_out": return fail(Self.outOfTime)
-                case "failed", "not_approved": return fail(Self.notFinished)
+                case "failed", "not_approved": return fail(result?.message ?? Self.notFinished)
                 default: break
                 }
             }

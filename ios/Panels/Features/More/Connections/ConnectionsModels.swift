@@ -231,6 +231,8 @@ struct ConnectionSignInResult: Codable, Sendable, Equatable {
     let attemptId: String
     let state: String
     let accountId: String?
+    /// What went wrong, in the words of the home.
+    var message: String? = nil
 }
 
 struct ConnectionSignInBody: Encodable, Sendable, Equatable {
