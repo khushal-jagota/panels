@@ -98,6 +98,6 @@ test('only a time limit that comes first explains an empty model list', async ()
     },
   } as unknown as StatusProbeContext);
   expect(borrowed.identity).toMatchObject({ status: 'unauthenticated', login_command: null });
-  expect(borrowed.diagnoses.join(' ')).toContain('Put a new key in at the home');
+  expect(borrowed.diagnoses.join(' ')).toContain('needs a new key');
   expect(borrowed.diagnoses.join(' ')).not.toContain('copilot login');
 });

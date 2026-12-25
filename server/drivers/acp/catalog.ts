@@ -16,6 +16,7 @@ import {
   MODEL_CATALOG_PROBE_TIMEOUT_SECONDS,
 } from '../../conversation/snapshot/configuration.ts';
 import type { CatalogAnswer, CatalogReader } from '../../conversation/snapshot/contracts.ts';
+import { enter_first_start } from '../core/first_start.ts';
 import { spawn_owned_process, type OwnedProcess } from '../../lifecycle/owned_processes.ts';
 import type { StopOptions } from '../../lifecycle/contracts.ts';
 import { authentication_state } from './authentication.ts';
@@ -149,6 +150,7 @@ async function probe(
   const cwd = await mkdtemp(join(tmpdir(), 'panels-acp-'));
   let owned: OwnedProcess | undefined;
   let client: AcpClient | undefined;
+  let end_first_start: ((did_answer: boolean) => void) | undefined;
   try {
     const environment = acp_child_environment(
       [
@@ -159,6 +161,7 @@ async function probe(
       { role_materials: null },
       host.environment,
     );
+    end_first_start = await enter_first_start(executable, signal);
     signal.throwIfAborted();
     owned = await spawn_owned_process(acp_command(catalog, executable), {
       child_processes: host.child_processes,
@@ -186,6 +189,7 @@ async function probe(
       },
       { signal },
     );
+    end_first_start(true);
     progress.phase = 'ready';
     if (!home_key && initialized.agentCapabilities?.auth?.status) {
       const state = await authentication_state(
@@ -222,6 +226,7 @@ async function probe(
     try {
       await owned?.stop(stop_options());
     } finally {
+      end_first_start?.(false);
       await rm(cwd, { recursive: true, force: true });
     }
   }

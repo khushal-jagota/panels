@@ -374,6 +374,30 @@ test('shutdown joins a pending version probe and prevents a later app-server lau
   expect(client.is_alive).toBe(false);
 });
 
+test('the first start in a folder goes alone until it answers, also after one that failed', async () => {
+  const environment = { CODEX_HOME: '/synthetic/first-start' };
+  const fixtures = [client_fixture(), client_fixture(), client_fixture()];
+  const starts = fixtures.map(({ client, launch_options }) =>
+    client.start({ ...launch_options, environment }),
+  );
+  const spawned = () => vi.mocked(spawn_owned_process).mock.calls.length;
+  const before = spawned();
+  await starts[0];
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(spawned() - before).toBe(1);
+  await fixtures[0]!.client.stop();
+  await starts[1];
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(spawned() - before).toBe(2);
+  const answer = fixtures[1]!.client.request('initialize');
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  fixtures[1]!.wire.child.stdout.write('{"id":1,"result":{}}\n');
+  await answer;
+  await starts[2];
+  expect(spawned() - before).toBe(3);
+  await Promise.all(fixtures.map(({ client }) => client.stop()));
+});
+
 test('an initialize reply can report a different CLI version', async () => {
   const { client, wire } = await start();
   try {
