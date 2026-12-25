@@ -13,7 +13,7 @@ export function fileOwner(target: ViewerTarget): SendOwner | null {
   return target.kind === "chief-file" ? { kind: "chief", id: "chief" } : null;
 }
 
-async function conversationOf({ kind, id }: SendOwner): Promise<string | null> {
+export async function conversationOf({ kind, id }: SendOwner): Promise<string | null> {
   if (kind === "chief") return readChiefPointer();
   if (kind === "ticket") return (await fetchJson<Pick<TicketDetail, "conversation_id">>(`/api/tickets/${encodeURIComponent(id)}/workspace`)).conversation_id;
   return (await fetchJson<Pick<ManagerWorkspace, "manager">>(`/api/managers/${encodeURIComponent(id)}/workspace`)).manager.conversation_id;

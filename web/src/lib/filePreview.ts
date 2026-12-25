@@ -5,6 +5,7 @@ import {
 } from "./conversation/pendingFiles";
 import type { AppPreview } from "./appPreview";
 import { fileOpening, type FileOpening } from "../../../server/shared/fileTypes.ts";
+import { FILED_FOLDER } from "../../../server/tickets/logic/proposal_parts/addresses.ts";
 import { isTicketId } from "./ticketId";
 
 export type ConversationViewerTarget = Extract<FilePreviewTarget, { kind: "conversation-file" }> & { fileName: string };
@@ -46,6 +47,11 @@ export const MAX_TEXT_PREVIEW_BYTES = 256 * 1024;
 const KINDS_RENDERED_FROM_URL = new Set<FilePreviewKind>(["image", "video", "audio"]);
 const RESIDUAL_UNSAFE_RE = /%(?:25|2e|2f|5c)/i;
 const MAX_MARKDOWN_EMBED_DEPTH = 2;
+
+/** Whether the server always seals this page: a file of a message, or a copy that a proposal kept.
+ *  Any other page could say by itself that a person pressed. */
+export const opensSealed = (target: ViewerTarget): boolean =>
+  target.kind === "conversation-file" || (target.kind === "ticket-file" && target.path.startsWith(`${FILED_FOLDER}/`));
 
 export function resolvePreview(target: FilePreviewTarget): ResolvedPreview {
   if (target.kind === "external-link") {
