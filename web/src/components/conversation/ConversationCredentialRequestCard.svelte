@@ -9,7 +9,9 @@
   import ItemIcon from './items/ItemIcon.svelte';
   import ItemRing from './items/ItemRing.svelte';
 
-  let { request, requester }: {
+  let { request, requester, onanswer }: {
+    /** The owner saves the key or refuses. The queue can drop the request before the answer comes back. */
+    onanswer?: () => void;
     request: CredentialRequestRowBody;
     requester?: string;
   } = $props();
@@ -121,6 +123,7 @@
     const ownedBefore = ownsFocus();
     submittingDraft.busy = true; submittingDraft.error = ''; submittingDraft.invalid = null; submittingDraft.saveFailed = false;
     try {
+      onanswer?.();
       const resolved = await mutateCredentialRequest(current.request_id, 'save', {
         name: replacement ? current.name : submittingDraft.name.trim(), value,
         expected_revision: current.replacement?.revision ?? null
@@ -143,6 +146,7 @@
     const ownedBefore = ownsFocus();
     submittingDraft.busy = true; submittingDraft.error = ''; submittingDraft.invalid = null;
     try {
+      if (kind === 'reject') onanswer?.();
       const response = await mutateCredentialRequest(current.request_id, kind);
       const focus = ownsFocus() || ownedBefore && document.activeElement === document.body;
       submittingDraft.local = response; submittingDraft.busy = false;

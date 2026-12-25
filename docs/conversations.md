@@ -91,6 +91,8 @@ If Claude or Codex itself answers that it cannot use the model, the agent contin
 
 If Claude, Codex or Antigravity ends a turn because the allowance of its login is used up, the failed turn says so, for example “Claude is at its usage limit. It resets on 26 December at 14:00 UTC.” If the limit covers only some models, it says “for this model”. If the tool reports no time, the text leaves it out. The conversation and the Ticket page show this sentence with the next step. Another model helps only after a limit “for this model”. The agent does not try again. A spend limit that a person must raise, and a limit whose scope is not clear, keep the tool’s own words.
 
+If Antigravity ends a turn with another error, the conversation keeps the reason that Antigravity gives, without keys and tokens. If Antigravity gives no reason that Regular Staff can read, the turn says only that Antigravity stopped it because of an error.
+
 ### Install an agent
 
 Sign in also works for an agent that is not on the machine. Regular Staff installs it first, for the account that it runs in, and then goes on with the sign-in. Only the User can start an install. The request names an agent and a machine. It also carries a number that the page makes for this install, so a page that loses its connection can ask for the same install again.

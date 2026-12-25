@@ -554,6 +554,95 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
   <div class="txt"><h2>Let the managers take care of the rest.</h2><p>Each Manager runs one project. It approves the small steps itself, and brings you only what needs you.</p></div>
   </section>
 
+<!-- proof section: the chart of one month -->
+<style>
+.proof .txt{max-width:24.6vw}
+/* The chart follows the gradient area chart of shadcn/ui and the cursor and card of Tremor (both open source). */
+.opt{position:absolute;inset:0;--ink:#1b1812}
+.opt svg{position:absolute;inset:0;width:100%;height:100%}
+.opt .head{position:absolute;left:29px;top:19px;display:flex;align-items:center;gap:14px;color:#1b1812}
+.opt .head b{font-size:68px;font-weight:650;letter-spacing:-.05em;line-height:.8}
+.opt .head span{font-size:25px;font-weight:600;letter-spacing:-.02em;line-height:1.08}
+.opt .ys b{position:absolute;right:88.14%;translate:0 -50%;font-size:15.5px;font-weight:500;line-height:1;color:#6a6457;font-variant-numeric:tabular-nums}
+.opt .dates s{position:absolute;top:89.6%;translate:-50% 0;font-size:16px;line-height:1;font-weight:500;color:#4d473c;text-decoration:none;white-space:nowrap}
+.opt .at{position:absolute;inset:0;transition:opacity .35s ease-out}
+.opt .at>*{position:absolute}
+.opt .rule{bottom:13.45%;border-left:1.5px dashed #2f4b9b;translate:-50% 0;opacity:.7}
+.opt .dot{width:15px;height:15px;translate:-50% -50%;border-radius:50%;background:#fffefd;border:4px solid #2f4b9b;box-shadow:0 0 0 6px rgb(71 107 196 / 20%)}
+.opt .card{min-width:126px;padding:9px 13px 10px;border-radius:11px;background:#fffefd;box-shadow:0 0 0 1px rgb(42 35 24 / 8%),0 2px 4px rgb(42 35 24 / 8%),0 12px 24px -8px rgb(42 35 24 / 30%);font-size:15px;line-height:1.3;color:#4d473c;white-space:nowrap}
+.opt .card small{display:block;font-size:13.5px;color:#6a6457}
+.opt .card p b{font-weight:650;color:#1b1812;font-variant-numeric:tabular-nums}
+.opt .card .n{font-size:20px;letter-spacing:-.02em}
+
+.js .proof .draw{clip-path:inset(0 100% 0 0);transition:clip-path 1.5s cubic-bezier(.35,.4,.25,1) .25s}
+.js .proof.in .draw{clip-path:inset(0 0 0 0)}
+.js .proof .at{opacity:0;transition-delay:1.5s}
+.js .proof.in .at{opacity:1}
+/* Safari draws no dashes at 1.5px on a screen with three pixels for each point, as most iPhones have. */
+@media (min-resolution:2.5dppx){.opt .rule{border-left-width:1px}}
+@media (max-width:1100px),(max-aspect-ratio:13/10){.proof .txt{max-width:640px!important}
+  .proof .stage{-webkit-mask-image:linear-gradient(transparent,#000 60px);mask-image:linear-gradient(transparent,#000 60px)}}
+@media (max-width:700px){
+  .opt .head{left:17px;top:11px;gap:7px}.opt .head b{font-size:41px}.opt .head span{font-size:14.6px}
+  .opt .ys b{font-size:12.5px;right:87.6%}.opt .dates s{font-size:13px}
+  .opt .dot{width:11px;height:11px;border-width:3px;box-shadow:0 0 0 4px rgb(71 107 196 / 20%)}
+  .opt .card{min-width:0;padding:5px 9px 6px;border-radius:8px;font-size:12.5px;line-height:1.22}.opt .card small{font-size:12px}.opt .card .n{font-size:14.5px}
+}
+</style>
+<section class="room illustrated proof" style="--wall:#dda57e">
+  <div class="stage" data-w="1672" data-h="941" data-pos="1,1" data-focus="735,40,705,901" data-edge="545" role="img" aria-label="Felt staff between towers of finished paper, with a chart on a board: 2,025 tasks finished from 25 November to 24 December. The busiest day was 22 December, with 299.">
+  <div class="canvas" inert aria-hidden="true" style="width:1672px;height:941px">
+  <div class="surf" style="left:804px;top:446px;width:565px;height:357px" data-dw="565" data-pw="345"><div class="ui"><div class="opt"><div class="head"><b>2,025</b><span>tasks finished<br>in one month</span></div>
+<svg viewBox="0 0 565 357" aria-hidden="true"><g stroke="#d9cfbf" stroke-width="1.1" stroke-dasharray="3 4"><path d="M78 262.1H531"/><path d="M78 215.2H531"/><path d="M78 168.3H531"/><path d="M78 121.4H531"/></g><path d="M78 309H531" stroke="#cbbfac" stroke-width="1.3"/></svg>
+<svg class="draw" viewBox="0 0 565 357" aria-hidden="true"><defs><linearGradient id="proof-fill" x1="0" y1="112" x2="0" y2="309" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#4a6bc4" stop-opacity=".72"/><stop offset=".55" stop-color="#5f7fd2" stop-opacity=".36"/><stop offset="1" stop-color="#7d99e0" stop-opacity=".07"/></linearGradient><linearGradient id="proof-ink" x1="78" x2="531" y1="0" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#6d8ad6"/><stop offset="1" stop-color="#2f4b9b"/></linearGradient><clipPath id="proof-under"><path d="M78.00 304.03C83.21 302.28 88.41 300.51 93.62 298.77C98.83 297.04 104.03 295.52 109.24 293.62C114.45 291.71 119.66 288.97 124.86 287.33C130.07 285.69 135.28 285.97 140.48 283.77C145.69 281.56 150.90 276.51 156.10 274.10C161.31 271.70 166.52 271.30 171.72 269.32C176.93 267.33 182.14 264.68 187.34 262.19C192.55 259.70 197.76 256.65 202.97 254.40C208.17 252.15 213.38 250.31 218.59 248.68C223.79 247.05 229.00 245.76 234.21 244.65C239.41 243.54 244.62 242.90 249.83 242.02C255.03 241.14 260.24 239.71 265.45 239.39C270.66 239.08 275.86 239.05 281.07 238.92C286.28 238.80 291.48 238.83 296.69 238.64C301.90 238.46 307.10 236.49 312.31 234.89C317.52 233.30 322.72 231.36 327.93 229.07C333.14 226.79 338.34 224.74 343.55 221.19C348.76 217.65 353.97 211.33 359.17 207.78C364.38 204.23 369.59 202.26 374.79 199.90C380.00 197.54 385.21 195.19 390.41 193.61C395.62 192.04 400.83 191.66 406.03 190.42C411.24 189.19 416.45 188.36 421.66 186.20C426.86 184.05 432.07 179.65 437.28 177.48C442.48 175.31 447.69 173.91 452.90 173.16C458.10 172.41 463.31 172.79 468.52 172.04C473.72 171.29 478.93 166.63 484.14 159.94C489.34 153.24 494.55 136.70 499.76 131.89C504.97 127.07 510.17 126.81 515.38 124.66C520.59 122.52 525.79 120.91 531.00 119.04V309H78Z"/></clipPath><filter id="soft" x="-10%" y="-20%" width="120%" height="150%"><feGaussianBlur stdDeviation="5"/></filter></defs>
+<path d="M78.00 304.03C83.21 302.28 88.41 300.51 93.62 298.77C98.83 297.04 104.03 295.52 109.24 293.62C114.45 291.71 119.66 288.97 124.86 287.33C130.07 285.69 135.28 285.97 140.48 283.77C145.69 281.56 150.90 276.51 156.10 274.10C161.31 271.70 166.52 271.30 171.72 269.32C176.93 267.33 182.14 264.68 187.34 262.19C192.55 259.70 197.76 256.65 202.97 254.40C208.17 252.15 213.38 250.31 218.59 248.68C223.79 247.05 229.00 245.76 234.21 244.65C239.41 243.54 244.62 242.90 249.83 242.02C255.03 241.14 260.24 239.71 265.45 239.39C270.66 239.08 275.86 239.05 281.07 238.92C286.28 238.80 291.48 238.83 296.69 238.64C301.90 238.46 307.10 236.49 312.31 234.89C317.52 233.30 322.72 231.36 327.93 229.07C333.14 226.79 338.34 224.74 343.55 221.19C348.76 217.65 353.97 211.33 359.17 207.78C364.38 204.23 369.59 202.26 374.79 199.90C380.00 197.54 385.21 195.19 390.41 193.61C395.62 192.04 400.83 191.66 406.03 190.42C411.24 189.19 416.45 188.36 421.66 186.20C426.86 184.05 432.07 179.65 437.28 177.48C442.48 175.31 447.69 173.91 452.90 173.16C458.10 172.41 463.31 172.79 468.52 172.04C473.72 171.29 478.93 166.63 484.14 159.94C489.34 153.24 494.55 136.70 499.76 131.89C504.97 127.07 510.17 126.81 515.38 124.66C520.59 122.52 525.79 120.91 531.00 119.04V309H78Z" fill="url(#proof-fill)"/><g clip-path="url(#proof-under)"><g stroke="#fbf8f3" stroke-opacity=".42" stroke-width="1.1"><path d="M93.62 102V309"/><path d="M109.24 102V309"/><path d="M124.86 102V309"/><path d="M140.48 102V309"/><path d="M156.10 102V309"/><path d="M171.72 102V309"/><path d="M187.34 102V309"/><path d="M202.97 102V309"/><path d="M218.59 102V309"/><path d="M234.21 102V309"/><path d="M249.83 102V309"/><path d="M265.45 102V309"/><path d="M281.07 102V309"/><path d="M296.69 102V309"/><path d="M312.31 102V309"/><path d="M327.93 102V309"/><path d="M343.55 102V309"/><path d="M359.17 102V309"/><path d="M374.79 102V309"/><path d="M390.41 102V309"/><path d="M406.03 102V309"/><path d="M421.66 102V309"/><path d="M437.28 102V309"/><path d="M452.90 102V309"/><path d="M468.52 102V309"/><path d="M484.14 102V309"/><path d="M499.76 102V309"/><path d="M515.38 102V309"/></g><path d="M78.00 304.03C83.21 302.28 88.41 300.51 93.62 298.77C98.83 297.04 104.03 295.52 109.24 293.62C114.45 291.71 119.66 288.97 124.86 287.33C130.07 285.69 135.28 285.97 140.48 283.77C145.69 281.56 150.90 276.51 156.10 274.10C161.31 271.70 166.52 271.30 171.72 269.32C176.93 267.33 182.14 264.68 187.34 262.19C192.55 259.70 197.76 256.65 202.97 254.40C208.17 252.15 213.38 250.31 218.59 248.68C223.79 247.05 229.00 245.76 234.21 244.65C239.41 243.54 244.62 242.90 249.83 242.02C255.03 241.14 260.24 239.71 265.45 239.39C270.66 239.08 275.86 239.05 281.07 238.92C286.28 238.80 291.48 238.83 296.69 238.64C301.90 238.46 307.10 236.49 312.31 234.89C317.52 233.30 322.72 231.36 327.93 229.07C333.14 226.79 338.34 224.74 343.55 221.19C348.76 217.65 353.97 211.33 359.17 207.78C364.38 204.23 369.59 202.26 374.79 199.90C380.00 197.54 385.21 195.19 390.41 193.61C395.62 192.04 400.83 191.66 406.03 190.42C411.24 189.19 416.45 188.36 421.66 186.20C426.86 184.05 432.07 179.65 437.28 177.48C442.48 175.31 447.69 173.91 452.90 173.16C458.10 172.41 463.31 172.79 468.52 172.04C473.72 171.29 478.93 166.63 484.14 159.94C489.34 153.24 494.55 136.70 499.76 131.89C504.97 127.07 510.17 126.81 515.38 124.66C520.59 122.52 525.79 120.91 531.00 119.04" transform="translate(0 7)" fill="none" stroke="#2f4b9b" stroke-opacity=".5" stroke-width="9" filter="url(#soft)"/></g>
+<path d="M78.00 304.03C83.21 302.28 88.41 300.51 93.62 298.77C98.83 297.04 104.03 295.52 109.24 293.62C114.45 291.71 119.66 288.97 124.86 287.33C130.07 285.69 135.28 285.97 140.48 283.77C145.69 281.56 150.90 276.51 156.10 274.10C161.31 271.70 166.52 271.30 171.72 269.32C176.93 267.33 182.14 264.68 187.34 262.19C192.55 259.70 197.76 256.65 202.97 254.40C208.17 252.15 213.38 250.31 218.59 248.68C223.79 247.05 229.00 245.76 234.21 244.65C239.41 243.54 244.62 242.90 249.83 242.02C255.03 241.14 260.24 239.71 265.45 239.39C270.66 239.08 275.86 239.05 281.07 238.92C286.28 238.80 291.48 238.83 296.69 238.64C301.90 238.46 307.10 236.49 312.31 234.89C317.52 233.30 322.72 231.36 327.93 229.07C333.14 226.79 338.34 224.74 343.55 221.19C348.76 217.65 353.97 211.33 359.17 207.78C364.38 204.23 369.59 202.26 374.79 199.90C380.00 197.54 385.21 195.19 390.41 193.61C395.62 192.04 400.83 191.66 406.03 190.42C411.24 189.19 416.45 188.36 421.66 186.20C426.86 184.05 432.07 179.65 437.28 177.48C442.48 175.31 447.69 173.91 452.90 173.16C458.10 172.41 463.31 172.79 468.52 172.04C473.72 171.29 478.93 166.63 484.14 159.94C489.34 153.24 494.55 136.70 499.76 131.89C504.97 127.07 510.17 126.81 515.38 124.66C520.59 122.52 525.79 120.91 531.00 119.04" fill="none" stroke="url(#proof-ink)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<div class="ys"><b style="top:86.55%">0</b><b style="top:73.42%">500</b><b style="top:60.28%">1,000</b><b style="top:47.14%">1,500</b><b style="top:34.00%">2,000</b></div><div class="dates"><s style="left:13.81%">25 Nov</s><s style="left:33.16%">2 Dec</s><s style="left:52.51%">9 Dec</s><s style="left:71.86%">16 Dec</s><s style="left:91.22%">23 Dec</s></div>
+<div class="at"><i class="rule"></i><i class="dot"></i><div class="card"><small></small><p><b class="n"></b> finished</p></div></div></div></div></div>
+  <img class="plate" src="./pictures/proof.webp" width="1672" height="941" alt="" loading="lazy"></div></div>
+  <div class="txt"><h2>One person. A&nbsp;whole&nbsp;office.</h2><p>This is a month of work by one person with their Regular&nbsp;Staff.</p></div>
+</section>
+<script>
+(function () {
+  const room = document.querySelector(".proof"), stage = room.querySelector(".stage"), ui = room.querySelector(".ui"), at = room.querySelector(".at"), head = room.querySelector(".head");
+  const DAY = [53, 56, 55, 67, 38, 103, 51, 76, 83, 61, 43, 28, 28, 5, 3, 40, 62, 84, 143, 84, 67, 34, 45, 93, 46, 12, 129, 299, 77, 60], AT = [[13.805, 85.162], [16.57, 83.69], [19.335, 82.245], [22.099, 80.485], [24.864, 79.486], [27.629, 76.78], [30.394, 75.439], [33.158, 73.442], [35.923, 71.261], [38.688, 69.658], [41.453, 68.528], [44.217, 67.793], [46.982, 67.057], [49.747, 66.926], [52.511, 66.847], [55.276, 65.796], [58.041, 64.166], [60.806, 61.959], [63.57, 58.202], [66.335, 55.994], [69.1, 54.234], [71.865, 53.34], [74.629, 52.158], [77.394, 49.714], [80.159, 48.505], [82.923, 48.19], [85.688, 44.8], [88.453, 36.943], [91.218, 34.92], [93.982, 33.343]], FIRST = 18;
+  const [rule, dot, card] = at.children;
+  function show(i) {
+    if (!ui.offsetWidth) return;
+    const [x, y] = AT[i];
+    rule.style.left = dot.style.left = x + "%";
+    dot.style.top = rule.style.top = y + "%";
+    card.querySelector("small").textContent = new Date(Date.UTC(2026, 10, 25 + i)).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+    card.querySelector(".n").textContent = DAY[i];
+    // The card sits above the line, so it never hides it.
+    const w = (card.offsetWidth / ui.offsetWidth) * 100, h = (card.offsetHeight / ui.offsetHeight) * 100;
+    const above = (left) => {
+      const right = left + w, k = Math.min(AT.length - 1, Math.max(1, AT.filter((p) => p[0] < right).length)), a = AT[k - 1], b = AT[k];
+      return Math.min(a[1] + ((b[1] - a[1]) * (right - a[0])) / (b[0] - a[0]), right > x - 3 ? y - 3.5 : 100) - h - 3;
+    };
+    let left = Math.max(AT[0][0] + 1, x - w - 3.1), top = above(left);
+    // On a phone the last days are close to the title, so the card moves to the right of it.
+    const beside = ((head.offsetLeft + head.offsetWidth) / ui.offsetWidth) * 100 + 1.5;
+    if (left < beside && top < ((head.offsetTop + head.offsetHeight) / ui.offsetHeight) * 100) top = above((left = beside));
+    card.style.left = left + "%";
+    card.style.top = top + "%";
+  }
+  show(FIRST);
+  new ResizeObserver(() => show(FIRST)).observe(ui);
+  if (document.fonts) document.fonts.ready.then(() => show(FIRST));
+  const point = (e) => {
+    const b = ui.getBoundingClientRect(), x = ((e.clientX - b.left) / b.width) * 100, y = (e.clientY - b.top) / b.height;
+    if (x < 0 || x > 100 || y < 0 || y > 1) return show(FIRST);
+    show(AT.reduce((best, p, i) => (Math.abs(p[0] - x) < Math.abs(AT[best][0] - x) ? i : best), 0));
+  };
+  stage.addEventListener("pointermove", point);
+  stage.addEventListener("pointerdown", point);
+  // A finger leaves the screen after each touch, so the day that it chose stays.
+  stage.addEventListener("pointerleave", (e) => e.pointerType === "touch" || show(FIRST));
+})();
+</script>
+<!-- end of proof section -->
+
 <section class="room illustrated park" style="--wall:#eeb48c">
   <div class="stage" data-w="1672" data-h="941" data-pos=".8,.45" data-focus="748,0,600,838" data-edge="850" data-look="Show the iPhone app larger" role="img" aria-label="A large felt phone on a park bench shows the iPhone app, with the question and Send back and Approve.">
   <div class="canvas" inert aria-hidden="true" style="width:1672px;height:941px">
