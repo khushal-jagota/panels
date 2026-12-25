@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import MessagePieces from "../src/components/conversation/MessagePieces.svelte";
 import { messageParts, type DrawnPiece, type PartsOptions } from "../src/lib/conversation/messageParts";
 import { messageMediaFrame } from "../src/lib/mediaFrame";
+import { message_pages, words_of_message } from "../../server/shared/message_pages.ts";
+import { open_html_start } from "../../server/tickets/logic/proposal_parts/content.ts";
 
 const CHAT_FILE = "/api/conversation/conversations/c/files/0123456789abcdef0123456789abcdef";
 const parts = (content: string | DrawnPiece[], options: Partial<PartsOptions> = {}) =>
@@ -19,7 +21,7 @@ const photo: DrawnPiece = { piece: "image", stored_file_id: "i1", file_name: "ph
 
 // Risk: a wrong split breaks a list, a table or code, or takes a link out of its sentence.
 describe("the parts of a message", () => {
-  it("takes a picture, a file and a link out of the words when each is alone on its line", () => {
+  it("takes a picture, a file, a link and a live page out of the words when each is alone on its line", () => {
     expect(read([
       "Here it is.",
       "![The page](/files/tickets/t_abcd1234/artifacts/a%20page.png)",
@@ -39,9 +41,8 @@ describe("the parts of a message", () => {
       "web: The change | example.com",
       "web: https://example.com/a?b=c | example.com"
     ]);
-  });
 
-  it("shows the live pages of an agent, and a finished page and its text while the reply still arrives", () => {
+    // The live pages of an agent, also a finished one while the reply still arrives.
     const html = "<title>Pick</title>\n<div><b>One</b></div>";
     const text = `Look:\n\n${html}\n\nDone.\n![Plan](/files/tickets/t_abcd1234/artifacts/plan.html)`;
     const pagesOf = (options: Parameters<typeof parts>[1]) => parts(text, options).flatMap((part) => part.part === "page" ? [part.page] : []);
@@ -52,6 +53,20 @@ describe("the parts of a message", () => {
     expect(read(`Look:\n\n${html}\n\nDone.\n\n<div><b>On`, { pages: { kept: [] }, growing: true })).toEqual(["Look:", "page", "Done.", "coming"]);
     expect(read("```html\n<div>One</div>\n```", { pages: { kept: [] } })).toEqual(["```html\n<div>One</div>\n```"]);
     expect(read(html)).toEqual([html]);
+    // The home finds the same pages, and previews show words for them.
+    const talk = "Look:\n\n<title>Pick</title>\n<form data-answers>\n\n<button name=\"Size\">Small</button></form>\n<script>let a = 1 < 2;</script>\n\nDone **now**.\n<b>Note</b> that this is a sentence."
+      + "\n\n```html\n<div>code</div>\n```\nA link ![Plan](/files/tickets/t_a/artifacts/plan.html) in a line.\n![Plan](/files/tickets/t_a/artifacts/plan.html)\n![Other](https://example.com/files/tickets/t_a/artifacts/plan.html)";
+    expect(message_pages([talk])).toEqual([{ label: "Pick", html: expect.stringMatching(/^<title>[^]*<\/script>$/) }, { label: "Plan", address: "/files/tickets/t_a/artifacts/plan.html" }]);
+    expect(words_of_message(talk)).toMatch(/^Look:\n\nPick\n\nDone \*\*now\*\*\./);
+    // A reply that arrives letter by letter never takes a part back and never shows half a page.
+    const seen = new Set<string>();
+    for (let end = 0, before = ""; end <= talk.length; end += 1) {
+      const shown = talk.slice(0, open_html_start(talk.slice(0, end)));
+      expect(shown.startsWith(before)).toBe(true);
+      before = shown;
+      for (const page of message_pages([shown])) if ("html" in page) seen.add(page.html);
+    }
+    expect(seen.size).toBe(1);
   });
 
   it("keeps a link in a sentence, a list, a quote, a table and code, and links to places in the app", () => {

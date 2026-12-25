@@ -43,7 +43,6 @@ describe('one input moves one fate', () => {
     ['home queues a send for a busy agent', { kind: 'sending' }, answer({ fate: 'queued', queue_position: 2 }), held(null, 2, 0)],
     ['the agent takes a send', { kind: 'sending' }, answer({ fate: 'started' }), { kind: 'delivered' }],
     ['the server refuses a send', { kind: 'sending' }, answer({ fate: 'refused', refusal_reason: 'conversation_closed' }), expect.objectContaining({ kind: 'refused' })],
-    ['a page has its answer already', { kind: 'sending' }, answer({ fate: 'refused', refusal_reason: 'page_answered' }), expect.objectContaining({ kind: 'refused', pageAnswered: true })],
     ['nobody confirms a send', { kind: 'sending' }, answer({ fate: 'uncertain' }), { kind: 'uncertain' }],
     ['an accept never moves a held message back', held('h', 1, 2), answer({ fate: 'accepted' }), held('h', 1, 2)],
     ['a settled message stays settled', { kind: 'delivered' }, answer({ fate: 'accepted' }), { kind: 'delivered' }],
@@ -317,6 +316,10 @@ describe('the ledger', () => {
     await owned.apply({ kind: 'owner_send', messageId: 'picture', outcome: refusal('picture', false) });
     expect(owned.find('picture')).toMatchObject({ content, fate: { kind: 'refused', attachmentNotSupported: true,
       reason: 'Not delivered. This agent cannot read one or more attachments. Remove the unsupported image or file, then send the message again.' } });
+    // A page that has its answer refuses each copy too, so a copy never goes out without its page.
+    await owned.add(message({ kind: 'accepted' }, { messageId: 'answer' }));
+    read.mockResolvedValue({ ...refusal('answer', false), refusal_reason: 'page_answered', reason: null });
+    expect(await owned.checkBeforeSendingAgain('answer')).toBeNull();
     // A reload keeps the cause.
     const reloaded = (await recallSentMessages('receipts')).find(saved => saved.messageId === 'picture');
     expect(reloaded?.fate).toMatchObject({ kind: 'refused', attachmentNotSupported: true });
