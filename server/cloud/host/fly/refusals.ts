@@ -34,7 +34,7 @@ export function refusal(status: number, body: unknown, retry_after: string | nul
   if (code === 'sprite_spend_limit_reached')
     return new BoxRefusal(
       'payment',
-      'This cloud computer reached its spend limit at Fly.io.io. Raise the limit at Fly.io.io.',
+      'This cloud computer reached its spend limit at Fly.io. Raise the limit at Fly.io.',
     );
   if (status === 402)
     return new BoxRefusal(
@@ -49,7 +49,7 @@ export function refusal(status: number, body: unknown, retry_after: string | nul
 export const needs_sprites_2 = (): BoxRefusal =>
   new BoxRefusal(
     'other',
-    'Your Fly.io organization still uses Sprites 1. Turn on Sprites 2 in its settings at Fly.io.io.',
+    'Your Fly.io organization still uses Sprites 1. Turn on Sprites 2 in its settings at Fly.io.',
   );
 export const box_is_gone = (): BoxRefusal =>
   new BoxRefusal('gone', 'This cloud computer does not exist at Fly.io any more.');
