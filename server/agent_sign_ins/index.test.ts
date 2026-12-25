@@ -84,6 +84,25 @@ test('one sign-in gives each marked machine a token, and one renewal serves all 
     secret: 'invented-key',
     ends_in_ms: null,
   });
+  // GitHub gives no list, so another machine of the person names the models besides "Auto".
+  company = () =>
+    Response.json({}, { headers: { 'github-authentication-token-expiration': '2100-01-01 UTC' } });
+  await sign_ins.save_key('copilot', 'invented-key');
+  database.write((tx) =>
+    tx.run(
+      'INSERT INTO machine_backend_snapshots (machine_id,backend_key,snapshot_json) VALUES (?,?,?)',
+      [
+        machine_id,
+        'copilot',
+        JSON.stringify({ available_models: [{ model_id: 'auto' }, { model_id: 'seen' }] }),
+      ],
+    ),
+  );
+  const copilot = (await sign_ins.offers()).find(({ backend_key }) => backend_key === 'copilot');
+  expect(copilot!.models.map(({ model_id }) => model_id)).toEqual(['auto', 'seen']);
+  expect(sign_ins.list().find(({ backend_key }) => backend_key === 'copilot')!.ends_at).toBe(
+    Date.UTC(2100, 0) / 1000,
+  );
 
   const saved = JSON.stringify(
     database.read((sql) => sql.all('SELECT * FROM connection_private_texts')),

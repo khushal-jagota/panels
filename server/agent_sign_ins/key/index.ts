@@ -137,7 +137,7 @@ export class KeySignIn implements HomeSignIn {
     const end = Date.parse((end_header && response.headers.get(end_header)) || '');
     return {
       ends_at_ms: Number.isNaN(end) ? null : end,
-      models: this.recipe.models(json(text)),
+      models: models_of(this.recipe, json(text)),
     };
   }
   private is_good({ refused, ends_at_ms }: Saved): boolean {
@@ -156,6 +156,15 @@ export class KeySignIn implements HomeSignIn {
   private save(saved: Saved): void {
     this.texts.save(this.name, JSON.stringify(saved));
   }
+}
+function models_of({ models }: HomeKey, answer: unknown): readonly OfferedModel[] {
+  if (typeof models === 'function') return models(answer);
+  return Object.entries(models).map(([model_id, display_name]) => ({
+    model_id,
+    display_name,
+    reasoning_effort_options: [],
+    default_reasoning_effort: null,
+  }));
 }
 function json(text: string): unknown {
   try {

@@ -25,6 +25,10 @@ export interface HomeKey {
     /** The header that holds the end date of the key. */
     readonly end_header?: string;
   };
-  /** Reads the JSON answer of the test, or gives a fixed list. The best model is first. */
-  models(answer: unknown): readonly OfferedModel[];
+  /**
+   * Reads the JSON answer of the test. Or, if the company gives no list, some models by ID and name:
+   * the home adds those that the agent lists on another machine. The best model is first.
+   */
+  readonly models:
+    ((answer: unknown) => readonly OfferedModel[]) | Readonly<Record<string, string>>;
 }

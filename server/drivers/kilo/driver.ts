@@ -1,7 +1,6 @@
 import { ACP_CHILD_CAPABILITIES } from '../core/capabilities.ts';
 import { NO_DRIVER_CONFIG, type AgentDriver } from '../core/driver.ts';
 import { parse_driver_kind } from '../core/identity.ts';
-import { offered_models } from '../core/offered_models.ts';
 import { acp_selection_transition } from '../core/selection.ts';
 
 export const kilo_driver: AgentDriver<null> = {
@@ -50,12 +49,11 @@ export const kilo_driver: AgentDriver<null> = {
         works: [404],
         refused: [{ status: 401, says: 'invalid_token' }],
       },
-      models: () =>
-        offered_models({
-          'kilo/kilo-auto/balanced': 'Kilo Auto Balanced',
-          'kilo/kilo-auto/frontier': 'Kilo Auto Frontier',
-          'kilo/kilo-auto/efficient': 'Kilo Auto Efficient',
-        }),
+      models: {
+        'kilo/kilo-auto/balanced': 'Kilo Auto Balanced',
+        'kilo/kilo-auto/frontier': 'Kilo Auto Frontier',
+        'kilo/kilo-auto/efficient': 'Kilo Auto Efficient',
+      },
     },
   },
   home_instructions_file: 'AGENTS.md',

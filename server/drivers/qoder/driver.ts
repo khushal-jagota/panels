@@ -1,7 +1,6 @@
 import { ACP_CHILD_CAPABILITIES } from '../core/capabilities.ts';
 import { NO_DRIVER_CONFIG, type AgentDriver } from '../core/driver.ts';
 import { parse_driver_kind } from '../core/identity.ts';
-import { offered_models } from '../core/offered_models.ts';
 import { acp_selection_transition } from '../core/selection.ts';
 
 export const qoder_driver: AgentDriver<null> = {
@@ -53,7 +52,7 @@ export const qoder_driver: AgentDriver<null> = {
         body: (personal_token) => ({ personal_token }),
         refused: [{ status: 401 }],
       },
-      models: () => offered_models({ auto: 'Auto' }),
+      models: { auto: 'Auto' },
     },
   },
   home_instructions_file: 'AGENTS.md',
