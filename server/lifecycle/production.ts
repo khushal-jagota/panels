@@ -26,6 +26,7 @@ import {
 } from './production_bindings.ts';
 import type { ProductionBackendBindings } from './production_bindings.ts';
 import type { ShutdownCompletion } from './contracts.ts';
+import { create_small_agent } from '../small_agent/index.ts';
 
 export interface ProductionServerDependencies {
   readonly backends: Partial<ProductionBackendBindings>;
@@ -83,6 +84,8 @@ export async function start_production_server(
     createConversationCore: (context) =>
       create_production_conversation_core(context, composed(context)),
     createBackendServices: (context) => composed(context).http,
+    createSmallAgent: (context) =>
+      create_small_agent(bindings.drivers, context.one_shot_children, process.env),
     async createEnvironments(context) {
       const operations = await dependencies.environments.factory(context, {
         ...dependencies.environments.dependencies,

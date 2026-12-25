@@ -9,7 +9,7 @@ import { gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { Runtime } from './supervisor.ts';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
-import { parse_runtime_json, stringify_runtime_json } from './json.ts';
+import { parse_runtime_json, stringify_runtime_json } from '../../script_runner/json.ts';
 import { DEFAULT_LIMITS } from '../configuration.ts';
 import { failure_message } from '../notices.ts';
 import type { RunAdmission } from '../contracts.ts';

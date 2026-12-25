@@ -416,6 +416,8 @@ export class ServerServices {
       if (!environments?.machine_updates)
         throw new Error('Configured executor requires the invocation Mac update service.');
       executor.bind_updates(environments.machine_updates);
+      const copies = this.connections.value?.copies;
+      if (copies) executor.bind_connections((machine_id) => copies.hash(machine_id));
       if (environments.server_move_notice)
         executor.bind_server_move(environments.server_move_notice);
       if (environments.exclude_home_moves)
@@ -435,6 +437,7 @@ export class ServerServices {
       signalAuthority: context.publication,
       conversationSystem: context.conversationSystem,
       connections: this.connections.value,
+      small_agent: options.createSmallAgent?.(context),
       check_waits: this.check_waits,
       assert_database_owned: context.require_runtime_ownership,
     };
@@ -566,6 +569,7 @@ export class ServerServices {
       streamCloseSink: environments?.stream_close_sink,
       executor,
       github: github_access,
+      copies: connections?.copies,
       executorRoutes: environments?.executor_routes,
       httpExposure: options.httpExposure,
     });

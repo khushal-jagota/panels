@@ -1,6 +1,7 @@
 import { CHIEF_ID, manager_agent_key } from './supervisors.ts';
 import { end_messages_without_conversation } from '../message_delivery/data/messages.ts';
 import { pause_schedules, resume_schedules, remove_schedules } from '../schedules/lifecycle.ts';
+import { remove_watches } from '../watches/lifecycle.ts';
 import { readProject } from '../projects/data/index.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
 import { apply } from '../tickets/core/apply.ts';
@@ -488,6 +489,7 @@ export function delete_manager_rows(
 ): { manager_id: string; title: string } {
   const item = require_manager_can_delete(tx, id);
   remove_schedules(tx, id);
+  remove_watches(tx, { kind: 'manager', id });
   end_manager_agent(tx, id, now);
   end_messages_without_conversation(tx, { kind: 'manager', id }, 'refused');
   tx.run('DELETE FROM managers WHERE id=?', [id]);

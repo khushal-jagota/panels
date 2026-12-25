@@ -31,6 +31,7 @@ export function create_connections(
   return new ConnectionOperations({
     ...runtime,
     connector,
+    vault,
     programs,
     client: new ConnectorClient(connector),
     directory,
