@@ -87,6 +87,7 @@
     preparePlacement,
     backendKey = null,
     accountId = null,
+    runsOnFirstAccount = false,
     onSaveAccount,
     conversationExists = false,
     running = false,
@@ -138,6 +139,7 @@
     preparePlacement?: (messageId: string) => () => void;
     backendKey?: ConversationBackendKey | null;
     accountId?: string | null;
+    runsOnFirstAccount?: boolean;
     onSaveAccount?: (accountId: string) => void;
     /** Whether there is a conversation yet. It is what fixes the backend: one that exists
      *  has a live process behind it and cannot be moved to another. */
@@ -385,6 +387,7 @@
     readError,
     backendKey,
     accountId,
+    runsOnFirstAccount,
     removedAccounts: accounts.data?.removed_accounts,
     conversationExists,
     running,
