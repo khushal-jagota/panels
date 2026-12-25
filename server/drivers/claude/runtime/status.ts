@@ -4,7 +4,10 @@ import { join } from 'node:path';
 import { is_record as object } from '../../../core/records.ts';
 import { probe_card } from '../../../conversation/snapshot/probe.ts';
 import type { ClaudeModelCatalogSource } from './contracts.ts';
+import type { HomeSignInOnMachine } from '../../core/executor.ts';
+import { with_home_sign_in } from '../../core/home_sign_in.ts';
 import type { DriverStatus } from '../../core/status.ts';
+import { HOME_KEY_NEEDED } from './home_sign_in.ts';
 import { claude_driver } from '../driver.ts';
 import { claude_manifest } from '../manifest.ts';
 import { claude_catalog_reader, read_claude_identity } from './status_readers.ts';
@@ -88,9 +91,10 @@ export function create_claude_status(sources: {
   readonly catalog: ClaudeModelCatalogSource | null;
   readonly environment: Readonly<NodeJS.ProcessEnv>;
   readonly read_freshness?: (() => string | null) | null;
+  readonly home_sign_in?: () => HomeSignInOnMachine | undefined;
 }): DriverStatus {
   const read_catalog = claude_catalog_reader(sources.catalog);
-  return {
+  const status: DriverStatus = {
     version_detects_upgrade: true,
     ...(sources.read_freshness ? { freshness_key: () => sources.read_freshness?.() ?? null } : {}),
     probe: (context) =>
@@ -104,4 +108,12 @@ export function create_claude_status(sources: {
         context,
       ),
   };
+  return with_home_sign_in(status, {
+    driver_kind: claude_driver.driver_kind,
+    manifest: claude_manifest,
+    read_catalog,
+    name: 'Claude key',
+    needed: HOME_KEY_NEEDED,
+    home_sign_in: () => sources.home_sign_in?.(),
+  });
 }

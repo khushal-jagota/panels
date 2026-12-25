@@ -418,6 +418,7 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   const before = row();
   const seal = vi.fn();
   const loop = new MachineLeaseLoop({
+    can_sleep: () => false,
     client,
     workspace_root: paths.ticket_folders,
     presence: new MachinePresence(identity(LOST)),
@@ -710,6 +711,7 @@ async function check_old_server_folders() {
       tickets: none,
       managers: none,
       departures: { has_departed: async () => false },
+      deleted_managers: async () => [],
       git: undefined,
       server: () => own,
     }).find(new AbortController().signal);
@@ -734,6 +736,7 @@ async function check_work_only_here() {
       tickets: none,
       managers: none,
       departures: { has_departed: async () => false },
+      deleted_managers: async () => ['m_gone'],
       git: undefined,
       server: () => ({ server_id: 'own', highest_move_number: 2, server_url: '/s' }),
     });
@@ -815,6 +818,17 @@ async function check_work_only_here() {
     undo();
     expect(await reasons(), `${reason} is gone`).toEqual([]);
   }
+  // The notes of a deleted Manager hold nothing, but its code does.
+  const code = join(paths.managers, 'm_gone', 'code/site');
+  mkdirSync(join(code, '..'), { recursive: true });
+  writeFileSync(join(paths.managers, 'm_gone', 'NOTES.md'), 'x');
+  clone(code);
+  expect(await reasons()).toEqual([]);
+  writeFileSync(join(code, 'new.ts'), '');
+  expect(await reasons()).toEqual(['changes that are not committed']);
+  mkdirSync(join(paths.managers, 'm_lives'));
+  writeFileSync(join(paths.managers, 'm_lives', 'NOTES.md'), 'x');
+  expect(await reasons()).toHaveLength(2);
 }
 
 // Risk: Remove deletes the only copy of some work, or takes the home or a machine with open work.

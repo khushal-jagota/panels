@@ -394,4 +394,5 @@ export type ManagerWorkspaceContent = Pick<ManagerWorkspace, "goal" | "recap"> &
   recap_updated_at: number | null;
   recap_requested_at: number | null;
   machine_id: string;
+  cloud?: import("../../../server/shared/cloud").CloudView | null;
 };

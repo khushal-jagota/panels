@@ -1,3 +1,4 @@
+import { is_cloud_computer } from '../../cloud/data.ts';
 import { has_home_credential } from '../../machines/executor_credentials.ts';
 import { require_snapshot_space, SnapshotSpaceShortage } from './installer/snapshot_space.ts';
 import { is_staged_copy, remove_staged_copies } from '../backup/capture.ts';
@@ -434,8 +435,8 @@ export class UpdateService {
     return {
       writes_admitted: this.options.write_admission?.writes_admitted ?? true,
       write_pause_reason: this.options.write_admission?.reason ?? null,
-      machines,
-      available_machines,
+      machines: this.shown(machines),
+      available_machines: this.shown(available_machines),
       interruption,
       state: state === 'up_to_date' ? this.discovery : state,
       allowed_actions,
@@ -445,6 +446,14 @@ export class UpdateService {
       detail,
       deadline_at,
     };
+  }
+  /** A cloud computer updates when it wakes. A person sees it only when that failed. */
+  private shown(machines: readonly MachineUpdateState[]): MachineUpdateState[] {
+    return this.options.runtime.database.read((sql) =>
+      machines.filter(
+        ({ machine_id, state }) => state === 'failed' || !is_cloud_computer(sql, machine_id),
+      ),
+    );
   }
   private interruption(machines: readonly MachineUpdateState[]): UpdateInterruption {
     // Until the server and its machine run separately, a server restart stops home work.

@@ -284,6 +284,24 @@ test('a deleted server-era Ticket reads as deleted without stopping the batch, a
         workspace_id: '77777777777747778777777777777777',
       }),
     ).toEqual({ authorized: true });
+    // Risk: a cloud computer clears the folder of a deleted or finished Ticket before the home asks
+    // for work that only it has. It gets no answer that lets it clear one.
+    database.write((tx) => {
+      tx.run('UPDATE tickets SET done_at=0 WHERE id=?', [ticket.id]);
+      tx.run('INSERT INTO cloud_computers(machine_id,starting_since_ms) VALUES(?,0)', [
+        ORIGINAL_MAC_MACHINE_ID,
+      ]);
+    });
+    const ended = { ticket_ids: [server_era.id, ticket.id] };
+    expect((await endpoint.workspace_states(identity, ended)).states).toEqual([]);
+    expect(
+      await endpoint.retire_workspace(identity, state, {
+        machine_id: data_tree,
+        workspace_id: '77777777777747778777777777777777',
+      }),
+    ).toEqual({ authorized: false });
+    database.write((tx) => tx.run('DELETE FROM cloud_computers'));
+    expect((await endpoint.workspace_states(identity, ended)).states).toHaveLength(2);
   } finally {
     rmSync(paths.root, { recursive: true, force: true });
     await registry.stop({ deadline: performance.now() / 1000 + 2 });

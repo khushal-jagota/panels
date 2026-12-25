@@ -19,17 +19,23 @@ export function program_ways(
   { client, permissions, logins, now }: ProgramWaysRuntime,
   program: ServiceProgram,
 ): WaysToSignIn {
+  const home_only = program.for_the_home_only;
   /** The connector gets a copy, so that the tools of the list work too. */
-  const adopt = async (service: string, auth_type: string, login: string): Promise<NewLogin> => ({
+  const adopt = async (
+    service: string,
+    auth_type: string,
+    login: string,
+    person?: string,
+  ): Promise<NewLogin> => ({
     ...{ connector_service: service, mcp_address: null, setup: null },
-    ...{ login_id: (await client.connect_with_key(service, { apiKey: login })).id },
-    ...{ auth_type, own_login: login },
+    login_id: home_only ? null : (await client.connect_with_key(service, { apiKey: login })).id,
+    ...{ person, auth_type, own_login: login },
   });
   return {
     // The program cannot use a login that the connector makes in its own way.
     offered: (ways) => ways.filter(({ type }) => type === 'api_key'),
-    async start({ service }): Promise<StartedSignIn> {
-      const attempt = await program.sign_in.start();
+    async start({ service, setup }): Promise<StartedSignIn> {
+      const attempt = await program.sign_in.start(setup);
       const { user_code, sign_in_url, expires_at } = attempt;
       return {
         started: { attempt_id: randomUUID(), sign_in_url, user_code, expires_at },
@@ -38,7 +44,10 @@ export function program_ways(
         async poll() {
           const answer = await attempt.poll();
           if (answer.state === 'approved')
-            return { state: 'approved', login: await adopt(service, SHORT_CODE, answer.login) };
+            return {
+              state: 'approved',
+              login: await adopt(service, SHORT_CODE, answer.login, answer.person),
+            };
           if (answer.state === 'waiting') return answer;
           return { ...answer, state: expires_at <= now() ? 'timed_out' : 'failed' };
         },
@@ -60,5 +69,6 @@ export function program_ways(
       const login = row.auth_type === SHORT_CODE ? logins.own_login(row) : null;
       return login === null ? null : await program.sign_in.end(login);
     },
+    ...(home_only && { renew: (login: string) => home_only.renew(login) }),
   };
 }
