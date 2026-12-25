@@ -8,6 +8,7 @@ import type { RequestContext } from '../../core/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { origin_conversation } from '../../request_cards/origin.ts';
 import { read_account } from '../accounts/data.ts';
+import type { MadeFor } from '../accounts/logic/made_for.ts';
 import type { ConnectionCards } from '../cards/index.ts';
 import { MAXIMUM_ASKED_INPUT_BYTES } from '../configuration.ts';
 import { failed, NO_ANSWER } from '../contracts.ts';
@@ -48,6 +49,12 @@ export interface DraftsRuntime {
   tool(account_id: string, name: string): Promise<{ asked: AskedTool; input_schema: unknown }>;
   unsettled_restore(): number | null;
 }
+/** The login that the card shows. A draft goes out only through the connector. */
+export const login_of = ({ provider_account_id, connector_id }: Draft): MadeFor => ({
+  provider_account_id,
+  connector_id,
+  sealed_login: null,
+});
 /** Without the name of a person, only the same login surely belongs to the same person. */
 function is_other_person(sql: ReadSql, draft: Draft): boolean {
   const account = read_account(sql, draft.account_id);
@@ -244,7 +251,7 @@ export class Drafts {
       // A sign-in can end while the files are copied.
       if (database.read((sql) => is_other_person(sql, draft)))
         return failed('not_done', other_person(draft.service_name));
-      permit = permissions.permit_for_draft(ctx, draft.account_id, draft.tool, input);
+      permit = permissions.permit_for_draft(ctx, draft, input, login_of(draft));
       return await perform(permit);
     } catch (error) {
       console.error('a draft was not sent as expected', card_id, String(error));

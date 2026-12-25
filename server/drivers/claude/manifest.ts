@@ -28,7 +28,12 @@ export const claude_manifest: DriverManifest = {
     // The app always passes the SDK the Claude it found, so the SDK never looks up its own copy.
     pruned_paths: ['darwin-arm64', 'linux-x64', 'linux-x64-musl'].map((name) => `${SDK}-${name}`),
   },
-  account_install: { kind: 'npm', package: '@anthropic-ai/claude-code', runs_own_script: true },
+  account_install: {
+    kind: 'npm',
+    package: '@anthropic-ai/claude-code',
+    runs_own_script: true,
+    tells_progress: true,
+  },
   status_recipe: {
     executable_name: 'claude',
     missing_binary_diagnosis: '`claude` is not installed or not on PATH.',

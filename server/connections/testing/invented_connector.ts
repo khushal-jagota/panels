@@ -18,6 +18,8 @@ export const answer_of = (value: unknown): ConnectorAnswer => ({
 /** Answers as the connector does. Its logins are gone when the home opens it with another key. */
 export class InventedConnector implements Connector {
   readonly calls: string[] = [];
+  /** The login of each action. */
+  readonly used: string[] = [];
   readonly logins = new Map<string, { key: string; service: string; person?: string }>();
   accepts = true;
   /** The one tool that the service refuses, while the login still works. */
@@ -112,7 +114,7 @@ export class InventedConnector implements Connector {
       return data({});
     }
     if (path.endsWith('/connect/api-key')) {
-      const id = 'login-' + (this.logins.size + 1);
+      const id = 'login-' + ++this.made;
       this.logins.set(id, { key: this.key, service: 'github', person: this.person });
       return data(login(id));
     }
@@ -151,6 +153,7 @@ export class InventedConnector implements Connector {
           }),
         };
       this.calls.push(called);
+      this.used.push(headers['x-oo-connector-app-id']!);
       if (called === this.breaks) throw new Error('invented fault');
       if (this.ends) {
         const { status, refused, ...said } = this.ends;

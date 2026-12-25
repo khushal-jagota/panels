@@ -7,6 +7,7 @@ import { act, action_result } from './act.ts';
 import { Accounts } from './accounts/index.ts';
 import type { AccountsRuntime } from './accounts/index.ts';
 import type { AccountRow } from './accounts/data.ts';
+import type { MadeFor } from './accounts/logic/made_for.ts';
 import { Logins } from './accounts/logins.ts';
 import { connector_ways } from './accounts/ways/connector.ts';
 import { program_ways } from './accounts/ways/program.ts';
@@ -59,7 +60,7 @@ export class ConnectionOperations {
   /** The choices and answers of a person. Only `run` and `use` ask the question. */
   readonly permissions: Omit<
     Permissions,
-    'ask' | 'for_regular_staff' | 'permit_for_draft' | 'redeem'
+    'ask' | 'for_regular_staff' | 'made_for' | 'permit_for_draft' | 'redeem'
   >;
   readonly accounts: Accounts;
   readonly cards: ConnectionCards;
@@ -200,8 +201,11 @@ export class ConnectionOperations {
       return false;
     }
   }
-  /** Asks the permissions, acts, and gives the result, the refusal of the service or the card. */
-  async run(ctx: Caller, request: ActionRequest): Promise<ActionAnswer> {
+  /**
+   * Asks the permissions, acts, and gives the result, the refusal of the service or the card. With
+   * `made_for`, it acts only for the login that an earlier decision was made for.
+   */
+  async run(ctx: Caller, request: ActionRequest, made_for?: MadeFor): Promise<ActionAnswer> {
     const row = this.accounts.find(request.account);
     const tool = request.tool === null ? null : await this.find_tool(row, request.tool);
     const program = this.program(row);
@@ -216,6 +220,7 @@ export class ConnectionOperations {
           'principal' in ctx ? this.files.name_files(ctx.principal, request.input) : request.input,
         script: request.script,
         only_reads: request.only_reads,
+        made_for,
       });
       if (answer.state === 'waiting') return answer;
       if (answer.state === 'blocked') {
