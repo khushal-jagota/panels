@@ -5,7 +5,7 @@ Open the agent's chat and press the stop button. It ends what that agent does no
 
 On a computer, it is the square button by the message box. On iPhone, it is in the same place while the box is empty.
 
-Each agent stops by itself. If you stop a [[Managers|Manager]], its [[Workers]] go on. To stop one of them, open its chat.
+It stops only that agent. If you stop a [[Managers|Manager]], its [[Workers]] go on. To stop one of them, open its chat.
 
 ## What Stop does not do
 
@@ -19,8 +19,8 @@ A long command that the agent runs in the background can go on after the agent s
 
 ## What to do
 
-**If it went the wrong way,** tell it what to do instead. On a computer, you can do both in one step: while the agent works, write your correction, choose **Send now** and send it. On iPhone, press stop first, then write. [[Talk to an agent]] explains the other ways to send a message.
+**If it went the wrong way,** tell it what to do instead. On a computer, you can do both in one step: while the agent works, write your correction, choose **Send now** and send it. On iPhone, press the stop button first, then write. [[Talk to an agent]] explains the other ways to send a message.
 
-**If you want the work later,** stop the Worker. Then open its ••• menu and choose **Move to backlog**. Regular Staff starts no next step for it until you choose **Resume**. Moving it to the backlog does not stop work that already runs, so stop it first.
+**If you want the work later,** stop the Worker first. Then open its ••• menu and choose **Move to backlog**. Regular Staff starts no next step for it until you choose **Resume**. The backlog alone does not stop work that already runs.
 
-**If you do not want the work at all,** choose **Delete Worker…** in the same menu. It stops the Worker and removes its files and any work that it did not push. You cannot undo this. [[Tickets]] explains what stays.
+**If you do not want the work at all,** choose **Delete Worker…** in the same menu. It stops the Worker and removes its files and any work that it did not push. You cannot undo this. [[Tickets]] says more about both.
