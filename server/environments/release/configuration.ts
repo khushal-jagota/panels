@@ -7,6 +7,11 @@ const DRIVER_RELEASE_FILES = BUILT_IN_MANIFESTS.flatMap(
 export const DRIVER_SOURCE_FILES = DRIVER_RELEASE_FILES.filter(
   (path) => !path.startsWith('server/'),
 );
+/** The iPhone app and the tests. No package reads them. */
+export function unused_in_packages(path: string): boolean {
+  const parts = path.split('/');
+  return parts[0] === 'ios' || parts.includes('tests') || /\.test\.[cm]?[jt]s$/.test(path);
+}
 /** node-gyp writes installation paths here. These build inputs are not runtime files. */
 export const PRODUCTION_PACKAGE_BUILD_SCRATCH_FILES: readonly string[] = [
   'better-sqlite3/build/Makefile',

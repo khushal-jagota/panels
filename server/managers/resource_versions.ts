@@ -15,6 +15,7 @@ import { TestClock } from '../core/clock.ts';
 import { current_manager_id } from './id_replacements.ts';
 import { content_snapshot } from '../resource_versions/content.ts';
 import { read_avatars } from './avatars.ts';
+import { read_review_final_page } from './review_final_page.ts';
 let clock: Clock;
 export function configure_manager_resources(value: Clock): void {
   clock = value;
@@ -44,6 +45,8 @@ export class ManagerDocumentResources implements ResourceProvider {
           ),
       };
     }
+    if (key === '/api/managers/chief/review-page')
+      return content_snapshot(read_review_final_page(sql));
     const readings = /^\/api\/managers\/([^/?]+)\/page\/readings(?:\?(.*))?$/.exec(key),
       query = new URLSearchParams(readings?.[2] ?? '');
     if (
