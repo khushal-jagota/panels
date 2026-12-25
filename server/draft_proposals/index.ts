@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { OWNER, PlannerError } from '../core/contracts.ts';
 import type { RequestContext } from '../core/contracts.ts';
 import type { Database, TransactionSql } from '../core/database/contracts.ts';
+import { save_again, say_sent } from '../connections/drafts/index.ts';
 import type { ConnectionOperations } from '../connections/service.ts';
 import type { DraftProposalView, EarlierMessage } from '../shared/draftProposal.ts';
 import { apply } from '../tickets/core/apply.ts';
@@ -16,10 +17,10 @@ import {
   draft_for_ticket,
   draft_of,
   drop_unused_drafts,
+  outcome_of,
   sent_proposals,
   show_next_draft,
 } from './filing.ts';
-import type { DraftOutcome } from './filing.ts';
 import { view_of } from './views/index.ts';
 
 /** What the User looked at when they pressed. A press on anything older does nothing. */
@@ -50,11 +51,11 @@ export class DraftProposals {
     const content = view_of(draft)?.read(draft);
     if (!content || typeof content === 'string')
       throw new PlannerError('not_found', 'This proposal has no message to send.');
-    const { state, reason, sent_at, account_id: id, service, service_name } = draft;
+    const { state, reason, sent_at, note, account_id: id, service, service_name } = draft;
     const block =
       state === 'waits' || state === 'failed' ? this.doors.drafts.block(draft.card_id) : null;
     return {
-      ...{ card_id: draft.card_id, state, reason, sent_at, block, content },
+      ...{ card_id: draft.card_id, state, reason, sent_at, note, block, content },
       account: { id, service, service_name },
     };
   }
@@ -83,12 +84,13 @@ export class DraftProposals {
       if (block) throw new PlannerError('validation', block.reason);
       card_id = this.database.write((tx) => this.repeat(tx, ticket_id, press));
     }
-    const { ended } = await drafts.send_draft(ctx, card_id, (tx) => {
+    const { ended } = await drafts.send_draft(ctx, card_id, (tx, draft) => {
       this.pressed(tx, ticket_id, { ...press, card_id });
+      draft.note = press.message;
     });
     void ended
-      .then(({ state }) => {
-        if (state === 'sent') this.approve(ticket_id, card_id, 'sent', press.message);
+      .then(async ({ state }) => {
+        if (state === 'sent') await save_again(() => this.approve(ticket_id, card_id));
       })
       .catch((error: unknown) => console.error('a sent draft was not approved', card_id, error));
   }
@@ -102,16 +104,27 @@ export class DraftProposals {
     this.database.write((tx) => {
       if (this.pressed(tx, ticket_id, press).state !== 'unknown') throw changed();
       if (!press.went_out) return void this.repeat(tx, ticket_id, press);
-      this.approve_in(tx, ticket_id, press.card_id, 'said_sent', press.message);
+      say_sent(tx, press.card_id, press.message);
+      this.approve_in(tx, ticket_id, press.card_id);
     });
   }
-  /** The home can stop between the answer of the service and the approval. */
-  after_start(): void {
-    for (const { ticket_id, field } of this.database.read(sent_proposals)) {
-      const { card_id } = this.database.read((sql) => draft_of(sql, ticket_id, field))!;
-      this.approve(ticket_id, card_id, 'sent', null);
-    }
-    this.database.write((tx) => drop_unused_drafts(tx, this.now()));
+  /**
+   * At the start and then each minute, because the home can stop, or a write can fail, between the
+   * answer of the service and the approval. Never throws, because the home must start.
+   */
+  catch_up(): void {
+    const each = (of: string, work: () => void): void => {
+      try {
+        work();
+      } catch (error) {
+        console.error('a draft was not brought up to date', of, error);
+      }
+    };
+    each('all', () => {
+      for (const { ticket_id, draft } of this.database.read(sent_proposals))
+        each(ticket_id, () => this.approve(ticket_id, draft.card_id));
+    });
+    each('unused', () => this.database.write((tx) => drop_unused_drafts(tx, this.now())));
   }
 
   private require_user(ctx: RequestContext): void {
@@ -137,25 +150,15 @@ export class DraftProposals {
     show_next_draft(tx, ticket_id, read_ticket(tx, ticket_id).pending_proposal!.field, card_id);
     return card_id;
   }
-  private approve(
-    ticket_id: string,
-    card_id: string,
-    outcome: DraftOutcome,
-    message: string | null,
-  ): void {
-    this.database.write((tx) => this.approve_in(tx, ticket_id, card_id, outcome, message));
+  private approve(ticket_id: string, card_id: string): void {
+    this.database.write((tx) => this.approve_in(tx, ticket_id, card_id));
   }
-  private approve_in(
-    tx: TransactionSql,
-    ticket_id: string,
-    card_id: string,
-    outcome: DraftOutcome,
-    message: string | null,
-  ): void {
+  private approve_in(tx: TransactionSql, ticket_id: string, card_id: string): void {
     // Deleted while it went out.
     if (!tx.get('SELECT 1 FROM tickets WHERE id=?', [ticket_id])) return;
     const ticket = read_ticket(tx, ticket_id);
-    if (this.waiting_draft(tx, ticket)?.card_id !== card_id) return;
+    const draft = this.waiting_draft(tx, ticket);
+    if (draft?.card_id !== card_id) return;
     const { receipt } = apply(
       tx,
       'decide',
@@ -165,12 +168,12 @@ export class DraftProposals {
         decision: 'approve',
         field: ticket.pending_proposal!.field,
         proposal_id: ticket.proposal_id,
-        ...(message ? { message } : {}),
+        ...(draft.note ? { message: draft.note } : {}),
       },
       OWNER,
       this.now(),
       undefined,
-      outcome,
+      outcome_of(draft),
     );
     if (receipt?.outcome !== 'applied')
       throw new Error(`the approval of a sent draft was refused: ${receipt?.error?.message}`);

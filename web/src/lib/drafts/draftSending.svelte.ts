@@ -23,8 +23,8 @@ export function draftSending(ticketId: string, proposal: Pick<PendingTicketPropo
   const query = createQuery(() => options);
   let pressed = $state<DraftAnswer | null>(null);
   let error = $state<unknown>(null);
-  /** The press did not reach the home. A Send never waits for the connection. */
-  let notReached = $state(false);
+  /** When no answer came to a press. The next state from the home says what is true. */
+  let missedAt = $state(0);
   let status = $state("");
   $effect(() => connectionStatus.subscribe((value) => { status = value; }));
   const offline = $derived(status === "unreachable" || status === "offline");
@@ -32,7 +32,7 @@ export function draftSending(ticketId: string, proposal: Pick<PendingTicketPropo
   return {
     get view() { return view; },
     get error() { return error ?? query.error; },
-    get offline() { return offline || notReached; },
+    get offline() { return offline || missedAt > query.dataUpdatedAt; },
     get goesOut() { return pressed === "send" || view?.state === "sending" || view?.state === "sent"; },
     get choices(): DraftChoice[] {
       return (view && CHOICES[view.state] || []).map((choice) => ({ ...choice, disabled: pressed !== null || offline || (choice.answer === "send" && !!view?.block) }));
@@ -40,7 +40,7 @@ export function draftSending(ticketId: string, proposal: Pick<PendingTicketPropo
     /** True when the home took the press. */
     async press(answer: DraftAnswer, note: string): Promise<boolean> {
       if (!view || pressed) return false;
-      pressed = answer; error = null; notReached = false;
+      pressed = answer; error = null; missedAt = 0;
       const { card_id, state } = view;
       try {
         await mutateJson(`/api/tickets/${encodeURIComponent(ticketId)}/drafts/${answer === "send" ? "send" : "result"}`, {
@@ -50,7 +50,7 @@ export function draftSending(ticketId: string, proposal: Pick<PendingTicketPropo
         return true;
       } catch (problem) {
         // The home can have taken it, so the state below says what is true.
-        if (problem instanceof PlannerFetchError && ["network", "timeout"].includes(problem.code)) notReached = true;
+        if (problem instanceof PlannerFetchError && ["network", "timeout"].includes(problem.code)) missedAt = Date.now();
         else error = problem;
         return false;
       } finally {

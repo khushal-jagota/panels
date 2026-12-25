@@ -6,7 +6,7 @@ import { drop_draft, read_draft } from '../connections/drafts/index.ts';
 import type { Draft } from '../connections/drafts/index.ts';
 import { view_of } from './views/index.ts';
 
-/** How the User ended a draft that is not dropped. */
+/** The service said that it went out, or only the User did. */
 export type DraftOutcome = 'sent' | 'said_sent';
 
 const DRAFT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -81,6 +81,8 @@ export const outcome_words = (outcome: DraftOutcome): string =>
   outcome === 'sent'
     ? 'It went out. Do not send it again.'
     : 'The User says that it went out. Do not send it again.';
+export const outcome_of = (draft: Draft): DraftOutcome =>
+  draft.sent_at === null ? 'said_sent' : 'sent';
 
 /** The User sends it back, so this draft must never go out. Gives words for the Worker. */
 export function end_returned_draft(tx: TransactionSql, ticket_id: string, field: string): string {
@@ -107,15 +109,41 @@ export function show_next_draft(
   ]);
 }
 
+/** The drafts of proposals that wait now. A damaged Ticket cannot be read, so it is left out. */
+function waiting_drafts(
+  sql: ReadSql,
+  states: readonly Draft['state'][],
+): { ticket_id: string; draft: Draft }[] {
+  const waiting = new Map(
+    sql
+      .all<{ ticket_id: string; card_id: string }>(
+        `SELECT ticket_id,filed_text AS card_id FROM ticket_filed_texts JOIN tickets ON id=ticket_id
+          WHERE integrity_error_reason IS NULL AND CASE WHEN json_valid(pending_proposal)
+            THEN json_extract(pending_proposal,'$.field')=field ELSE 0 END`,
+      )
+      .filter(({ card_id }) => DRAFT_ID.test(card_id))
+      .map(({ ticket_id, card_id }) => [card_id, ticket_id]),
+  );
+  if (!waiting.size) return [];
+  return drafts_in(sql, states, { card_ids: [...waiting.keys()] }).map((draft) => ({
+    ticket_id: waiting.get(draft.card_id)!,
+    draft,
+  }));
+}
 /** Each proposal that still waits, while its draft went out. */
-export function sent_proposals(sql: ReadSql): { ticket_id: string; field: string }[] {
-  const sent = new Set(drafts_in(sql, ['sent']).map(({ card_id }) => card_id));
-  return sql
-    .all<{ ticket_id: string; field: string; card_id: string }>(
-      `SELECT ticket_id,field,filed_text AS card_id FROM ticket_filed_texts JOIN tickets ON id=ticket_id
-        WHERE json_extract(pending_proposal,'$.field')=field`,
-    )
-    .filter(({ card_id }) => sent.has(card_id));
+export const sent_proposals = (sql: ReadSql) => waiting_drafts(sql, ['sent']);
+/** Without its Ticket, nobody hears what happened to this message. */
+export function require_no_open_sending(sql: ReadSql, id: string): void {
+  const found = waiting_drafts(sql, ['sending', 'unknown']).find(
+    ({ ticket_id }) => ticket_id === id,
+  );
+  if (!found) return;
+  const { draft } = found;
+  throw refuse(
+    draft.state === 'sending'
+      ? `The ${word(draft)} of this Ticket is going out now. Wait for the result, and then delete the Ticket.`
+      : `Nobody knows if the ${word(draft)} of this Ticket went out. Say it in the proposal first, or send the proposal back. Then delete the Ticket.`,
+  );
 }
 /** A Worker saved these a day ago or more, and no proposal shows them. */
 export function drop_unused_drafts(tx: TransactionSql, now: number): void {

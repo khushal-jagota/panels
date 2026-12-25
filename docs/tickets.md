@@ -97,7 +97,7 @@ A stage with the part `draft` takes one email. The Worker saves it with `panels 
 
 The card shows the email with its sender, every receiver, its files and all other fields of the request. A reply shows the message that it answers. **Send** takes the place of Approve. It sends the email through the connection, and only a sent email approves the stage. Send stays on screen below a long email. No keyboard shortcut sends, and a press never waits for a lost connection or for an update. A press names the email and the state that the screen showed, so an old screen sends nothing. **Send back** ends the draft, so that email never goes out.
 
-If Gmail refuses it, the card says that nothing was sent and offers **Send again**. If nobody knows, the User looks in their mail and presses **It went out** or **It did not go out**. The first approves the stage. The second gives the email back, ready for a press. The Worker hears the result and cannot file an email again that went out.
+If Gmail refuses it, the card says that nothing was sent and offers **Send again**. If nobody knows, the User looks in their mail and presses **It went out** or **It did not go out**. The first approves the stage, and the card then says that only the User said so. The second gives the email back, ready for a press. The note that the User wrote with a press stays with the draft until an approval takes it. While the email goes out, or while nobody knows, nobody can delete the Ticket. The Worker hears the result and cannot file an email again that went out.
 
 Only the User can review such a stage, on the web and in the desktop app. An older app, the command line and each agent get a refusal that names the web.
 

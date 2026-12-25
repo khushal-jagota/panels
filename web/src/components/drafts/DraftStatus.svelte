@@ -9,7 +9,7 @@
   const service = $derived(view.account.service_name);
   const line = $derived.by((): Line | null => {
     if (pressed || view.state === "sending") return { tone: "busy", title: "Sending…" };
-    if (view.state === "sent") return { tone: "good", title: `Sent${view.sent_at ? ` ${dayAndTime(new Date(view.sent_at * 1000))}` : ""}` };
+    if (view.state === "sent") return { tone: "good", title: view.sent_at ? `Sent ${dayAndTime(new Date(view.sent_at * 1000))}` : "You said that this went out." };
     if (offline) return { tone: "warn", title: "No connection.", text: "Send does not wait for the connection. When you are back, this card shows if it went out." };
     switch (view.state) {
       case "unknown": return { tone: "warn", title: "Nobody knows if this went out.", text: settled ? undefined : `${view.reason ?? "No clear answer came back."} Look in your Sent mail, then say here what you found. Regular Staff does not send it again by itself.` };

@@ -1,3 +1,4 @@
+import { require_no_open_sending } from '../draft_proposals/filing.ts';
 import { ticket_manager_fields } from '../managers/supervisors.ts';
 import { createHash } from 'node:crypto';
 import type { ConversationSystem } from '../conversation/contracts.ts';
@@ -25,6 +26,7 @@ function inspect(
   requireAbove(sql, principal, { kind: 'ticket', id });
   const ticket = read_deletion_subject(sql, id);
   require_sources_handed_off(sql, id);
+  require_no_open_sending(sql, id);
   const blocks = deletion_blocks(sql, id);
   // A recap or a turn ending does not change the question. A different Worker or
   // a different set of affected Tickets does.

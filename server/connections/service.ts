@@ -54,7 +54,10 @@ export interface ConnectionRuntime
  */
 export class ConnectionOperations {
   /** The choices and answers of a person. Only `run` and `use` ask the question. */
-  readonly permissions: Omit<Permissions, 'ask' | 'for_regular_staff' | 'permit_for_draft' | 'redeem'>;
+  readonly permissions: Omit<
+    Permissions,
+    'ask' | 'for_regular_staff' | 'permit_for_draft' | 'redeem'
+  >;
   readonly accounts: Accounts;
   readonly cards: ConnectionCards;
   readonly files: ServiceFiles;
@@ -89,11 +92,11 @@ export class ConnectionOperations {
       permissions: this.rule,
       perform: async (permit) => await this.perform(permit),
       tool: async (account_id, name) => {
-        const { tool, description, effect } = await this.find_tool(
+        const { tool, description, effect, input_schema } = await this.find_tool(
           this.accounts.find(account_id),
           name,
         );
-        return { tool, description, effect };
+        return { asked: { tool, description, effect }, input_schema };
       },
     });
     const { client, now, programs } = runtime;
@@ -315,6 +318,7 @@ export class ConnectionOperations {
       }
       this.checking ??= cards
         .shield_operation(async () => {
+          this.drafts.end_lost();
           const restored_at = this.runtime.unsettled_restore();
           if (restored_at !== null) {
             this.accounts.after_restore(restored_at);

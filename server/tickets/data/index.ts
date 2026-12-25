@@ -83,6 +83,7 @@ import {
 import {
   end_returned_draft,
   outcome_words,
+  require_no_open_sending,
   require_outcome,
   type DraftOutcome,
 } from '../../draft_proposals/filing.ts';
@@ -1598,6 +1599,7 @@ export function delete_ticket_records(
   }>('SELECT title,manager_id,conversation_id FROM tickets WHERE id=?', [id]);
   if (!t) throw new PlannerError('not_found', 'ticket not found', { ticket_id: id });
   require_sources_handed_off(tx, id);
+  require_no_open_sending(tx, id);
   const rows = tx.all<{
     blocking_ticket_id: string;
     blocked_ticket_id: string;

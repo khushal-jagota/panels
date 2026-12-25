@@ -204,8 +204,16 @@
     error = null;
     const submitted = note, text = note.text;
     pressedHere = answer !== "not_sent";
-    if (await sending.press(answer, text) && answer !== "not_sent") submitted.clearSubmitted(text);
+    if (await sending.press(answer, text) && answer === "went_out") submitted.clearSubmitted(text);
   }
+  // A press that did not end the proposal gives its note back, also on another device.
+  $effect(() => {
+    const view = sending?.view;
+    if (view?.note && view.state === "sent") { const sent = view.note; untrack(() => note.clearSubmitted(sent)); }
+    if (!view?.note || !["failed", "unknown", "waits"].includes(view.state)) return;
+    const { card_id, note: words } = view;
+    if (firstTime(`panels:draft-note-back:${card_id}:${view.state}`)) untrack(() => { if (!note.text) note.text = words; });
+  });
   // Review goes on to its next card. What went out from another device stays, as each ended card does.
   let movedOn = false;
   $effect(() => {

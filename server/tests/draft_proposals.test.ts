@@ -236,20 +236,40 @@ test('only the User sends the email of a proposal, one time, and that approves i
 
   // A refusal of Gmail keeps the proposal, and Send again is one press.
   gmail.refuses.add('gone@fernhill.example');
-  expect((await press('send', card_id)).statusCode).toBe(200);
+  expect((await press('send', card_id, { message: 'Call her after.' })).statusCode).toBe(200);
   await settled('failed');
+  // Risk: the User has to write the note again, or another device does not know it.
+  expect((await view()).note).toBe('Call her after.');
   expect(now().stage).toBe(h.stage);
   // A screen that still shows "ready" does not know that it failed.
   expect((await press('send', card_id)).statusCode).toBe(409);
-  const again = () => press('send', card_id, { state: 'failed' });
+  // Risk: one fault of the database after the send locks the proposal until a restart.
+  const faults = { result: "connection_cards WHEN json_extract(NEW.body,'$.state')='sent'" };
+  const fault = (name: string, on: string) =>
+    database.write((tx) =>
+      tx.run(
+        `CREATE TRIGGER ${name} BEFORE UPDATE ON ${on} BEGIN SELECT RAISE(ABORT,'invented ${name}'); END`,
+      ),
+    );
+  const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const repaired = async (name: string) => {
+    await vi.waitFor(() => expect(JSON.stringify(log.mock.calls)).toContain(`invented ${name}`));
+    database.write((tx) => tx.run(`DROP TRIGGER ${name}`));
+  };
+  fault('result', faults.result);
+  fault('approval', 'tickets WHEN NEW.stage<>OLD.stage');
+  const again = () => press('send', card_id, { state: 'failed', message: 'Call him after.' });
   const presses = await Promise.all([again(), again()]);
   expect(presses.map(({ statusCode }) => statusCode).sort()).toEqual([200, 409]);
+  await repaired('result');
+  await repaired('approval');
   await settled('sent');
   await vi.waitFor(() => expect(now().stage).not.toBe(h.stage));
   expect(gmail.outbox).toHaveLength(1);
   expect(now().field_approvals[field]).toMatchObject({ principal: OWNER });
   expect(now().field_values[field]).toContain('Friday?');
-  expect(h.worker_notes()).toContain('Do not send it again');
+  expect(worker_notes()).toContain('Do not send it again');
+  expect(worker_notes()).toContain('Call him after.');
   expect(() =>
     edit(database, ticket, {
       field_values: { [field]: 'Other' },
@@ -274,6 +294,10 @@ test('an email that possibly went out stays unknown until the User says what hap
     expect((await press('send', first, { state })).statusCode).toBe(409);
   expect((await h.view()).state).toBe('unknown');
   expect(gmail.outbox).toHaveLength(1);
+  // Risk: the question goes away with the Ticket.
+  const remove = () =>
+    database.write((tx) => apply(tx, 'delete', h.ticket.id, { principal: OWNER, now: 100 }));
+  expect(remove).toThrow('Nobody knows if the email');
   const next = await save(silent);
   expect(() => file(next)).toThrow('Nobody knows');
   // "It did not go out" sends nothing. It gives the same email back, ready for a press.
@@ -298,12 +322,34 @@ test('an email that possibly went out stays unknown until the User says what hap
   file(last, now().proposal_id);
   const { stage } = now();
   database.write((tx) =>
-    tx.run("UPDATE connection_cards SET body=json_set(body,'$.state','sent') WHERE card_id=?", [
-      last,
-    ]),
+    tx.run(
+      `UPDATE connection_cards SET body=json_set(body,'$.state','sent','$.sent_at',100,'$.note','Call Sam.')
+        WHERE card_id=?`,
+      [last],
+    ),
   );
   expect(decide('send_back')).toMatchObject({ outcome: 'refused' });
-  proposals.after_start();
+  // A damaged Ticket must not stop the start of the home.
+  const { pending_proposal } = database.read((sql) =>
+    sql.get<{ pending_proposal: string }>('SELECT pending_proposal FROM tickets WHERE id=?', [
+      h.ticket.id,
+    ]),
+  )!;
+  const damage = (text: string, reason: string | null) =>
+    database.write((tx) =>
+      tx.run('UPDATE tickets SET pending_proposal=?,integrity_error_reason=? WHERE id=?', [
+        text,
+        reason,
+        h.ticket.id,
+      ]),
+    );
+  for (const reason of ['unreadable', null]) {
+    damage('{', reason);
+    proposals.catch_up();
+  }
+  damage(pending_proposal, null);
+  proposals.catch_up();
+  expect(h.worker_notes()).toContain('Call Sam.');
   expect(now().stage).not.toBe(stage);
   expect(now().field_approvals[round]).toMatchObject({ principal: OWNER });
   expect(gmail.outbox).toHaveLength(2);
@@ -311,4 +357,17 @@ test('an email that possibly went out stays unknown until the User says what hap
   // A saved email that no proposal took does not wait for ever.
   database.write((tx) => drop_unused_drafts(tx, 100 + 24 * 60 * 60));
   expect(database.read((sql) => read_draft(sql, next)).state).toBe('dropped');
+
+  // The User looked in their mail, and it went out.
+  const other = await home();
+  other.gmail.goes_silent.add('silent@fernhill.example');
+  const seen = await other.save(silent);
+  other.file(seen);
+  await other.press('send', seen, { message: 'Call Priya.' });
+  await other.settled('unknown');
+  const said = await other.press('result', seen, { went_out: true, message: 'Call Priya.' });
+  expect(said.statusCode).toBe(200);
+  expect(await other.shown(seen)).toMatchObject({ state: 'sent', sent_at: null });
+  for (const words of ['The User says that it went out', 'Call Priya.'])
+    expect(other.worker_notes()).toContain(words);
 });

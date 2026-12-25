@@ -4,6 +4,7 @@ import type { EarlierMessage, EmailDraft, MailPerson } from '../../shared/draftP
 import type { DraftView } from './index.ts';
 
 const TOOLS = ['send_email', 'reply_to_thread'];
+const MAXIMUM_FILE_BYTES = 25_000_000;
 const RECEIVERS = ['to', 'recipientEmail', 'extraRecipients', 'cc', 'bcc'];
 const SHOWN = [
   ...RECEIVERS,
@@ -60,6 +61,7 @@ function read_clear({ tool: { tool }, input, files, account_name }: Draft): Emai
     return 'Give the text one time, in body.';
   if (!to.length) return 'The email has no receiver. Give to.';
   if (!subject) return 'The email has no subject.';
+  if (/\p{Cc}/u.test(text(input.subject))) return 'The subject must be one line.';
   if (!body.trim()) return 'The email has no text.';
   const attachments = Array.isArray(input.attachments) ? input.attachments : [];
   if (attachments.some((file) => !is_record(file) || !is_record(file.file)))
@@ -71,6 +73,8 @@ function read_clear({ tool: { tool }, input, files, account_name }: Draft): Emai
   const file_of = ({ file }: any) => files.findIndex(({ file_id }) => file_id === file.fileId);
   if (attachments.some((attachment) => file_of(attachment) === -1))
     return 'Regular Staff does not know a file in attachments. Give it again with `panels service file`, and save a new draft with the printed object.';
+  if (files.reduce((sum, { byte_count }) => sum + byte_count, 0) > MAXIMUM_FILE_BYTES)
+    return 'The files are too large for Gmail. It takes 25 MB in one email.';
   // Gmail quietly puts its own address in place of one that it does not know.
   if (input.fromEmail !== undefined && input.fromEmail !== account_name)
     return 'Leave out fromEmail. The email goes out from the address of the account.';

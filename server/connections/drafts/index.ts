@@ -14,11 +14,19 @@ import { failed, NO_ANSWER } from '../contracts.ts';
 import type { ActionResult, AskedTool } from '../contracts.ts';
 import type { ServiceFiles } from '../files/index.ts';
 import type { DraftBlock, Permissions, Permit } from '../permissions/index.ts';
-import { draft_row, drafts_in, insert_draft, read_draft, write_draft } from './data.ts';
+import {
+  draft_row,
+  drafts_in,
+  end_interrupted_drafts,
+  insert_draft,
+  read_draft,
+  write_draft,
+} from './data.ts';
 import type { Draft } from './data.ts';
 import { DraftFiles } from './files.ts';
+import { input_refusal } from './input_rules.ts';
 
-export { drop_draft, read_draft } from './data.ts';
+export { drop_draft, read_draft, say_sent } from './data.ts';
 export type { Draft, DraftState } from './data.ts';
 
 export interface DraftRequest {
@@ -37,7 +45,7 @@ export interface DraftsRuntime {
   readonly permissions: Pick<Permissions, 'draft_block' | 'permit_for_draft' | 'is_unused'>;
   now(): number;
   perform(permit: Permit): Promise<ActionResult>;
-  tool(account_id: string, name: string): Promise<AskedTool>;
+  tool(account_id: string, name: string): Promise<{ asked: AskedTool; input_schema: unknown }>;
   unsettled_restore(): number | null;
 }
 /** Without the name of a person, only the same login surely belongs to the same person. */
@@ -49,11 +57,25 @@ function is_other_person(sql: ReadSql, draft: Draft): boolean {
 }
 export const other_person = (service_name: string): string =>
   `${service_name} was connected again, and it can be another account.`;
+const wait = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+const TRIES = 3;
+/** After a message went out, one fault of the database must not hide that. */
+export async function save_again<T>(save: () => T): Promise<T> {
+  for (let left = TRIES - 1; ; left -= 1)
+    try {
+      return save();
+    } catch (error) {
+      if (left === 0) throw error;
+      console.error('what happened to a draft was not saved, and is tried again', String(error));
+      await wait(500);
+    }
+}
 const CAN_REPEAT: readonly Draft['state'][] = ['failed', 'unknown'];
 
 export class Drafts {
   private readonly runtime: DraftsRuntime;
   private readonly files: DraftFiles;
+  private readonly running = new Set<string>();
   constructor(runtime: DraftsRuntime) {
     this.runtime = runtime;
     this.files = new DraftFiles(runtime.directory, runtime.files);
@@ -65,7 +87,13 @@ export class Drafts {
     { account_id, tool, input }: DraftRequest,
   ): Promise<DraftAnswer> {
     const { database, cards, files, now, permissions } = this.runtime;
-    const asked = await this.runtime.tool(account_id, tool);
+    const { asked, input_schema } = await this.runtime.tool(account_id, tool);
+    const refusal = input_refusal(input_schema, input);
+    if (refusal !== null)
+      throw new PlannerError(
+        'validation',
+        `${tool} does not take this input. ${refusal}. See \`panels service tools <account> ${tool}\`.`,
+      );
     const named = files.name_files(ctx.principal, input);
     if (Buffer.byteLength(JSON.stringify(named)) > MAXIMUM_ASKED_INPUT_BYTES)
       throw new PlannerError(
@@ -75,39 +103,41 @@ export class Drafts {
     const block = database.read((sql) => permissions.draft_block(sql, account_id, asked));
     if (block) return { state: 'not_possible', reason: block.reason };
     return await cards.shield_operation(async () => {
-      const kept = await this.files.keep(ctx.principal, named);
-      return database.write((tx) => {
-        const conversation_id = origin_conversation(tx, ctx);
-        const account = read_account(tx, account_id);
-        const card_id = randomUUID();
-        insert_draft(
-          tx,
-          {
-            kind: 'draft',
-            card_id,
-            service: account.service,
-            service_name: account.service_name,
-            account_id,
-            account_name: account.name,
-            provider_account_id: account.provider_account_id,
-            connector_id: account.connector_id,
-            tool: asked,
-            input: named,
-            files: kept,
-            state: 'waits',
-            reason: null,
-            sent_at: null,
-            replaced_by: null,
-          },
-          {
-            conversation_id,
-            requester_kind: ctx.principal.kind,
-            requester_id: ctx.principal.id,
-            created_at: now(),
-          },
-        );
-        return { state: 'waits', card_id };
-      });
+      const save = (kept: Draft['files']): DraftAnswer =>
+        database.write((tx) => {
+          const conversation_id = origin_conversation(tx, ctx);
+          const account = read_account(tx, account_id);
+          const card_id = randomUUID();
+          insert_draft(
+            tx,
+            {
+              kind: 'draft',
+              card_id,
+              service: account.service,
+              service_name: account.service_name,
+              account_id,
+              account_name: account.name,
+              provider_account_id: account.provider_account_id,
+              connector_id: account.connector_id,
+              tool: asked,
+              input: named,
+              files: kept,
+              state: 'waits',
+              reason: null,
+              sent_at: null,
+              note: null,
+              replaced_by: null,
+            },
+            {
+              conversation_id,
+              requester_kind: ctx.principal.kind,
+              requester_id: ctx.principal.id,
+              created_at: now(),
+            },
+          );
+          return { state: 'waits', card_id };
+        });
+      return await this.files.keep(ctx.principal, named, save);
     });
   }
   /** The same request as a new draft, after one that failed or that nobody knows about. */
@@ -142,12 +172,12 @@ export class Drafts {
   }
   /**
    * Only the User sends. "Sending" is saved before anything goes out, and `also` runs in that same
-   * transaction, so it can stop the press. `ended` is the draft after the answer.
+   * transaction, so it can stop the press or add a note. `ended` is the draft after the answer.
    */
   async send_draft(
     ctx: RequestContext,
     card_id: string,
-    also: (tx: TransactionSql) => void = () => undefined,
+    also: (tx: TransactionSql, draft: Draft) => void = () => undefined,
   ): Promise<{ ended: Promise<Draft> }> {
     if (ctx.principal.kind !== 'owner')
       throw new PlannerError('agent_forbidden', 'Only the User can send this.');
@@ -161,7 +191,7 @@ export class Drafts {
           const draft = read_draft(tx, card_id);
           if (draft.state !== 'waits')
             throw new PlannerError('stale_claim', 'This draft changed. Look at it again.');
-          also(tx);
+          also(tx, draft);
           if (is_other_person(tx, draft)) {
             draft.state = 'ended';
             draft.reason = other_person(draft.service_name);
@@ -169,8 +199,10 @@ export class Drafts {
           write_draft(tx, draft);
           return draft;
         });
+        if (pressed.state !== 'ended') this.running.add(card_id);
         resolve({ ended });
-        return pressed.state === 'ended' ? pressed : await this.perform(ctx, card_id);
+        if (pressed.state === 'ended') return pressed;
+        return await this.perform(ctx, card_id).finally(() => this.running.delete(card_id));
       });
       // Before "sending" is saved, the press itself failed. After that, `ended` has its own reader.
       ended.catch(reject);
@@ -179,23 +211,25 @@ export class Drafts {
   private async perform(ctx: RequestContext, card_id: string): Promise<Draft> {
     const { database, now } = this.runtime;
     const result = await this.result_of(ctx, card_id);
-    return database.write((tx) => {
-      const draft = read_draft(tx, card_id);
-      if (result.state === 'done') {
-        draft.state = 'sent';
-        draft.sent_at = now();
-      } else {
-        const known = result.code !== NO_ANSWER;
-        draft.state = known ? 'failed' : 'unknown';
-        draft.reason = known
-          ? result.status === null
-            ? result.message
-            : `${draft.service_name} answered: ${result.message}`
-          : 'No clear answer came back.';
-      }
-      write_draft(tx, draft);
-      return draft;
-    });
+    const save = () =>
+      database.write((tx) => {
+        const draft = read_draft(tx, card_id);
+        if (result.state === 'done') {
+          draft.state = 'sent';
+          draft.sent_at = now();
+        } else {
+          const known = result.code !== NO_ANSWER;
+          draft.state = known ? 'failed' : 'unknown';
+          draft.reason = known
+            ? result.status === null
+              ? result.message
+              : `${draft.service_name} answered: ${result.message}`
+            : 'No clear answer came back.';
+        }
+        write_draft(tx, draft);
+        return draft;
+      });
+    return await save_again(save);
   }
   /** Never throws, because the draft must get its result. */
   private async result_of(ctx: RequestContext, card_id: string): Promise<ActionResult> {
@@ -258,11 +292,18 @@ export class Drafts {
       }
     });
   }
+  /** An answer that could not be saved leaves its draft at "sending". */
+  end_lost(): void {
+    this.runtime.database.write((tx) => end_interrupted_drafts(tx, this.running));
+  }
   /** Removes the files of drafts that cannot go out again. */
   async tidy(): Promise<void> {
-    const waiting = this.runtime.database.read((sql) =>
-      drafts_in(sql, ['waits', 'sending', 'failed', 'unknown', 'ended']),
-    );
-    await this.files.keep_only(new Set(waiting.flatMap(({ files }) => files.map((f) => f.copy))));
+    const { database } = this.runtime;
+    await this.files.keep_only(() => {
+      const waiting = database.read((sql) =>
+        drafts_in(sql, ['waits', 'sending', 'failed', 'unknown', 'ended']),
+      );
+      return new Set(waiting.flatMap(({ files }) => files.map(({ copy }) => copy)));
+    });
   }
 }

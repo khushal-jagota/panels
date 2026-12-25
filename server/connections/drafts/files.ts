@@ -14,6 +14,8 @@ type Owner = RequestContext['principal'];
 export class DraftFiles {
   private readonly folder: string;
   private readonly files: ServiceFiles;
+  /** Copies that no saved draft names yet. */
+  private readonly saving = new Set<string>();
   constructor(directory: string, files: ServiceFiles) {
     this.folder = join(directory, 'drafts');
     this.files = files;
@@ -21,7 +23,16 @@ export class DraftFiles {
   path(file: DraftFile): string {
     return join(this.folder, file.copy);
   }
-  async keep(owner: Owner, input: Input): Promise<DraftFile[]> {
+  /** `save` writes the draft that names the copies. */
+  async keep<T>(owner: Owner, input: Input, save: (files: DraftFile[]) => T): Promise<T> {
+    const copies: string[] = [];
+    try {
+      return save(await this.copy(owner, input, copies));
+    } finally {
+      for (const copy of copies) this.saving.delete(copy);
+    }
+  }
+  private async copy(owner: Owner, input: Input, copies: string[]): Promise<DraftFile[]> {
     const ids = this.files.stored_in(input);
     if (ids.length) await mkdir(this.folder, { recursive: true, mode: 0o700 });
     return await Promise.all(
@@ -29,6 +40,8 @@ export class DraftFiles {
         const { path, name } = this.files.open(owner, file_id);
         const file = { file_id, copy: randomUUID(), name };
         const target = join(this.folder, file.copy);
+        copies.push(file.copy);
+        this.saving.add(file.copy);
         await copyFile(path, target, constants.COPYFILE_FICLONE);
         return { ...file, byte_count: (await stat(target)).size };
       }),
@@ -49,8 +62,10 @@ export class DraftFiles {
     ) as Input;
   }
   /** Removes each copy that no draft needs now. */
-  async keep_only(needed: ReadonlySet<string>): Promise<void> {
+  async keep_only(needed_now: () => ReadonlySet<string>): Promise<void> {
     const copies = await readdir(this.folder).catch(() => []);
+    // Asked after the list, so a copy that was saved in between is not removed.
+    const needed = new Set([...needed_now(), ...this.saving]);
     for (const copy of copies)
       if (!needed.has(copy)) await rm(join(this.folder, copy), { force: true });
   }

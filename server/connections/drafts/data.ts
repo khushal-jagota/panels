@@ -4,18 +4,9 @@ import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { encoded } from '../../request_cards/delivery.ts';
 import type { AskedTool } from '../contracts.ts';
 import type { ConnectionCardRow } from '../cards/data.ts';
+import type { DraftState } from '../../shared/draftProposal.ts';
 
-export type DraftState =
-  | 'waits'
-  | 'sending'
-  | 'sent'
-  /** The service refused it, or nothing left the home. It surely did not go out. */
-  | 'failed'
-  /** It possibly went out. */
-  | 'unknown'
-  /** Its account changed before the User sent it. It did not go out. */
-  | 'ended'
-  | 'dropped';
+export type { DraftState };
 /** A copy of the home, because the connector keeps a file for one day only. */
 export interface DraftFile {
   /** The ID in the input. */
@@ -40,7 +31,10 @@ export interface Draft {
   state: DraftState;
   /** Why it failed, ended, or is not known. */
   reason: string | null;
+  /** Null for a sent draft when only the User said that it went out. */
   sent_at: number | null;
+  /** What the User wrote with the press. */
+  note: string | null;
   /** The next draft of the same request. */
   replaced_by: string | null;
 }
@@ -66,14 +60,16 @@ export const read_draft = (sql: ReadSql, card_id: string): Draft => draft_row(sq
 export function drafts_in(
   sql: ReadSql,
   states: readonly DraftState[],
-  o: { account_id?: string; created_until?: number } = {},
+  o: { account_id?: string; card_ids?: readonly string[]; created_until?: number } = {},
 ): Draft[] {
+  const card_ids = o.card_ids ? JSON.stringify(o.card_ids) : null;
   return sql
     .all<{ body: string }>(
       `SELECT body FROM connection_cards WHERE ${IS_DRAFT}
         AND json_extract(body,'$.state') IN (SELECT value FROM json_each(?))
-        AND account_id=coalesce(?,account_id) AND created_at<=coalesce(?,created_at)`,
-      [JSON.stringify(states), o.account_id ?? null, o.created_until ?? null],
+        AND account_id=coalesce(?,account_id) AND created_at<=coalesce(?,created_at)
+        AND (? IS NULL OR card_id IN (SELECT value FROM json_each(?)))`,
+      [JSON.stringify(states), o.account_id ?? null, o.created_until ?? null, card_ids, card_ids],
     )
     .map(({ body }) => JSON.parse(body) as Draft);
 }
@@ -110,12 +106,23 @@ export function drop_draft(tx: TransactionSql, card_id: string): void {
   draft.state = 'dropped';
   write_draft(tx, draft);
 }
-/** The server stopped during the sending. Nobody knows if the service did it. */
-export function end_interrupted_drafts(tx: TransactionSql): void {
+/** Nobody knew, and the User looked. */
+export function say_sent(tx: TransactionSql, card_id: string, note: string | null): void {
+  const draft = read_draft(tx, card_id);
+  draft.state = 'sent';
+  draft.note = note;
+  write_draft(tx, draft);
+}
+/** The server stopped, or it could not save the answer. Nobody knows if the service did it. */
+export function end_interrupted_drafts(
+  tx: TransactionSql,
+  still_running: ReadonlySet<string> = new Set(),
+): void {
   if (!tx.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='connection_cards'")) return;
   for (const draft of drafts_in(tx, ['sending'])) {
+    if (still_running.has(draft.card_id)) continue;
     draft.state = 'unknown';
-    draft.reason = 'Regular Staff stopped before an answer came.';
+    draft.reason = 'Regular Staff stopped, or could not save the answer.';
     write_draft(tx, draft);
   }
 }

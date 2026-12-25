@@ -626,6 +626,7 @@ export class ServerServices {
         if (!admitted) return;
         uploads.recover_and_cleanup();
         await clean_proposal_files();
+        this.draft_proposals?.catch_up();
       });
       void this.attachment_cleanup_work
         .catch((error) => {
@@ -745,7 +746,7 @@ export class ServerServices {
         await background.start();
         background_ready();
         this.connections.value?.start_checks();
-        this.draft_proposals?.after_start();
+        this.draft_proposals?.catch_up();
         this.assert_startup_open();
         normal_started = true;
       });

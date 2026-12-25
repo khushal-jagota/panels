@@ -108,7 +108,11 @@ export class EmailTrial {
     const draft: Draft = {
       ...{ kind: 'draft', card_id: randomUUID(), service: 'gmail', service_name: 'Gmail' },
       ...{ account_id: account, account_name: ACCOUNTS[account].name, files },
-      ...{ provider_account_id: ACCOUNTS[account].name, connector_id: ACCOUNTS[account].login },
+      ...{
+        provider_account_id: ACCOUNTS[account].name,
+        connector_id: ACCOUNTS[account].login,
+        note: null,
+      },
       tool: {
         ...{ tool: reply_to ? 'reply_to_thread' : 'send_email' },
         ...{ description: null, effect: 'change' },

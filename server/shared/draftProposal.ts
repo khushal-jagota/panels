@@ -29,15 +29,27 @@ export type DraftContent = EmailDraft;
 
 /** Why a press on Send does nothing now. The draft stays. */
 export type DraftBlockKind = 'signed_out' | 'off' | 'checking';
-export type DraftProposalState =
-  'waits' | 'sending' | 'sent' | 'failed' | 'unknown' | 'ended' | 'dropped';
+export type DraftState =
+  | 'waits'
+  | 'sending'
+  | 'sent'
+  /** The service refused it, or nothing left the home. It surely did not go out. */
+  | 'failed'
+  /** It possibly went out. */
+  | 'unknown'
+  /** Its account changed before the User sent it. It did not go out. */
+  | 'ended'
+  | 'dropped';
 
 export interface DraftProposalView {
   readonly card_id: string;
-  readonly state: DraftProposalState;
+  readonly state: DraftState;
   /** Why it failed or ended. */
   readonly reason: string | null;
+  /** Null for a sent message when only the User said that it went out. */
   readonly sent_at: number | null;
+  /** What the User wrote with the last press. */
+  readonly note: string | null;
   readonly block: { readonly kind: DraftBlockKind; readonly reason: string } | null;
   readonly account: {
     readonly id: string;

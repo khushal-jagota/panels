@@ -1,3 +1,4 @@
+import { require_no_open_sending } from '../draft_proposals/filing.ts';
 import { hand_over_sources } from '../measure_sources/responsibility.ts';
 import { CHIEF, PlannerError, type Principal } from '../core/contracts.ts';
 import type { AgentToStop } from '../message_delivery/data/lifecycles.ts';
@@ -131,14 +132,17 @@ export function delete_manager(
         );
       return [
         manager,
-        ...manager_ticket_ids(sql, id).flatMap((ticket_id): AgentToStop[] => [
-          {
-            kind: 'ticket',
-            id: ticket_id,
-            conversation_id: read_deletion_subject(sql, ticket_id).conversation_id,
-          },
-          ...review_agents(sql, ticket_id),
-        ]),
+        ...manager_ticket_ids(sql, id).flatMap((ticket_id): AgentToStop[] => {
+          require_no_open_sending(sql, ticket_id);
+          return [
+            {
+              kind: 'ticket',
+              id: ticket_id,
+              conversation_id: read_deletion_subject(sql, ticket_id).conversation_id,
+            },
+            ...review_agents(sql, ticket_id),
+          ];
+        }),
       ];
     });
     const agreed = agents.flatMap((agent) => (agent.kind === 'ticket' ? [agent.id] : []));
