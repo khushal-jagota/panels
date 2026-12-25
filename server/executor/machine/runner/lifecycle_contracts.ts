@@ -31,6 +31,7 @@ import type {
   MachineNativeChildrenOptions,
   MachineRunningChild,
 } from './contracts.ts';
+import type { MachineSecrets } from './logic/key_redaction.ts';
 import type { MachineSourceWorkContract } from './retirement_contracts.ts';
 import type { HomeDepartures } from '../transport/home_departure.ts';
 import type { MoveFilesAnswer } from '../transport/artifact_sync.ts';
@@ -42,8 +43,8 @@ export interface MachineEventsDependencies {
   readonly state: MachineChildStateContract;
   readonly sources: MachineSourceWorkContract;
   readonly publication: MachineOutputPublication;
-  /** Null until the machine has read its saved key. */
-  readonly machine_credential: () => string | null;
+  /** Read for each event, because they change. */
+  readonly secrets: () => MachineSecrets;
   readonly supports_agent_turns?: () => boolean;
   /** The home decodes `NativeTimersReported` and the timer mark on an agent-started turn. */
   readonly supports_native_timers?: () => boolean;
@@ -101,7 +102,7 @@ export interface MachineRunnerOptions {
   readonly child_processes: OwnedChildProcesses;
   readonly journal: MachineCommandDependencies['journal'];
   readonly outbox: OutboxStore;
-  readonly machine_credential: MachineEventsDependencies['machine_credential'];
+  readonly secrets: MachineEventsDependencies['secrets'];
   readonly supports_agent_turns?: MachineEventsDependencies['supports_agent_turns'];
   readonly supports_native_timers?: MachineEventsDependencies['supports_native_timers'];
   readonly confirm_agent_turn?: MachineEventsDependencies['confirm_agent_turn'];

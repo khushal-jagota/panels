@@ -327,16 +327,23 @@ function with_sign_in(
     };
   }
   if (manifest.sign_in !== undefined) return { ...source, sign_in: engine };
-  const own = source.sign_in;
-  if (own === undefined || engine.sign_out === undefined) return source;
-  const sign_in: DriverSignInController = {
-    read: () => own.read(),
-    start: () => own.start(),
-    cancel: (session_id) => own.cancel(session_id),
-    ...(own.submit_return_url
-      ? { submit_return_url: (id: string, text: string) => own.submit_return_url!(id, text) }
-      : {}),
-    sign_out: engine.sign_out,
+  const { sign_out } = engine;
+  if (source.sign_in === undefined || sign_out === undefined) return source;
+  return {
+    ...source,
+    // The home can take over the sign-in later, so each use asks the source again.
+    get sign_in(): DriverSignInController | undefined {
+      const own = source.sign_in;
+      if (own === undefined) return undefined;
+      return {
+        read: () => own.read(),
+        start: () => own.start(),
+        cancel: (session_id) => own.cancel(session_id),
+        ...(own.submit_return_url
+          ? { submit_return_url: (id: string, text: string) => own.submit_return_url!(id, text) }
+          : {}),
+        sign_out,
+      };
+    },
   };
-  return { ...source, sign_in };
 }
