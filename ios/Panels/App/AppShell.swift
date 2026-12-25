@@ -19,6 +19,7 @@ struct AppShell: View {
     @State private var savingTime = UIBackgroundTaskIdentifier.invalid
     @State private var arrivals = 0
     @State private var cardClose: SidebarCardClose?
+    @State private var connecting: ConnectRequest?
 
     private var currentPath: [AppRoute] { paths[destination] ?? [] }
     private var reviewQueue: ResourceHandle<ReviewQueueResponse> { store.reviewQueueResource }
@@ -31,8 +32,11 @@ struct AppShell: View {
                 cards.append(receipt)
             }
         }
+        if let accounts = connections.value?.accounts,
+           let stopped = SidebarCard.stopped(accounts, hidden: store.sidebarCards.hiddenStops) { cards.append(stopped) }
         return cards
     }
+    private var connections: ResourceHandle<ConnectionAccounts> { store.resources.handle(ConnectionResources.accounts) }
 
     var body: some View {
         GeometryReader { geometry in
@@ -45,7 +49,7 @@ struct AppShell: View {
                                             ended: { edgeDragEnded(velocity: $0, width: width) }))
                 if sidebar.shown {
                     SidebarOverlay(presentation: sidebar, width: width, current: destination, reviewBadge: reviewBadge,
-                                   select: select, openSettings: openSettings, close: closeSidebar,
+                                   select: select, openSettings: openSettings, openConnections: openConnections, close: closeSidebar,
                                    beginDrag: sidebar.beginDrag,
                                    drag: { sidebar.drag($0, width: width) },
                                    endDrag: { sidebar.endDrag(velocity: $0, width: width, reduceMotion: reduceMotion) })
@@ -95,6 +99,8 @@ struct AppShell: View {
         .environment(reviewSession)
         .environment(rowActions)
         .resourceDemand(store.healthResources)
+        .resourceDemand(connections)
+        .sheet(item: $connecting) { ConnectSheet($0, store: store) }
         .onChange(of: notifications.verifiedMove, initial: true) { _, _ in store.adoptSavedMove() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { store.adoptSavedMove() } }
         .task(id: notifications.pendingOpen?.id) { openNotification() }
@@ -250,6 +256,18 @@ struct AppShell: View {
 
     private func openSettings() {
         select(.settings, arrive: { paths[.settings] = [] })
+    }
+
+    private func openConnections(_ stopped: ConnectionAccount?) {
+        Haptics.play(.press)
+        if let stopped {
+            connecting = .again(stopped, in: store.connectionCatalog.index?.byID[stopped.service])
+        } else {
+            select(.settings, arrive: {
+                store.connectionCatalog.showsStopped = true
+                paths[.settings] = [.settingsPage(.connections)]
+            })
+        }
     }
 
     private func select(_ next: AppDestination) { select(next, arrive: {}) }

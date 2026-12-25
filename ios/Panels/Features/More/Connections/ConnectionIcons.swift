@@ -6,6 +6,8 @@ import UIKit
 @MainActor @Observable final class ConnectionCatalog {
     private(set) var index: ConnectionServiceIndex?
     private(set) var failure: String?
+    /// The sidebar card opened the page, which then lights the stopped rows once.
+    var showsStopped = false
     private var sheets: [ColorScheme: CGImage] = [:]
     @ObservationIgnored private var icons: [String: UIImage] = [:]
     @ObservationIgnored private var reading: Task<Void, Never>?

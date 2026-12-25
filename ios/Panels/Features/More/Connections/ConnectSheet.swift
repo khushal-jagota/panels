@@ -65,7 +65,7 @@ struct ConnectSheet: View {
     private var head: some View {
         VStack(spacing: PanelsTheme.Space.xs) {
             if let service = request.service {
-                ConnectionHead(service: service, name: run.phase == .done ? "\(request.name) is connected" : request.name,
+                ConnectionHead(service: service, name: run.phase == .done ? "\(request.name) \(request.account == nil ? "is connected" : "works again")" : request.name,
                                detail: run.phase == .done ? nil : request.account?.name, compact: true)
             } else {
                 Text(run.phase == .done ? "It is connected" : request.title).panelsScaledFont(size: 22, relativeTo: .title2, weight: .semibold)
@@ -115,10 +115,8 @@ struct ConnectSheet: View {
     }
 
     @ViewBuilder private func savedSetups(_ title: String, another: String) -> some View {
-        if run.savedSetups.count == 1 {
-            signInButton(title)
-        } else {
-            ForEach(run.savedSetups) { signInButton($0.name.map { "Sign in as \($0)" } ?? title, with: $0) }
+        ForEach(run.savedSetups) { saved in
+            signInButton(request.account == nil ? saved.name.map { "Sign in as \($0)" } ?? title : title, with: saved)
         }
         Button(another) { run.makeNewSetup() }.buttonStyle(ConnectionButtonStyle(kind: .quiet)).disabled(busy)
     }
@@ -162,7 +160,7 @@ struct ConnectSheet: View {
     }
 
     @ViewBuilder private var ownSetup: some View {
-        Text("Make an ID and a secret at \(request.name). Paste this return address there.").font(.subheadline).multilineTextAlignment(.center)
+        Text("Make an app on the developer page of \(request.name), and give it this return address. Then paste its ID and secret here.").font(.subheadline).multilineTextAlignment(.center)
         returnAddress
         fields(run.setup?.clientFields ?? [], in: $run.client)
         signInButton("Sign in with \(request.name)")
@@ -181,9 +179,12 @@ struct ConnectSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
             if run.step == 1 { returnAddress }
             if run.step == 3 { fields(run.setup?.clientFields ?? [], in: $run.client) }
-            Button { openURL(Self.googlePages[run.step]) } label: { OutsideLabel("Open Google") }
-                .buttonStyle(ConnectionButtonStyle(kind: run.step == 3 ? .quiet : .plain)).disabled(busy)
-                .accessibilityIdentifier("connect.open-google")
+            // The other steps stay on the page that this opens.
+            if run.step == 0 {
+                Button { openURL(Self.googlePage) } label: { OutsideLabel("Open Google") }
+                    .buttonStyle(ConnectionButtonStyle(kind: .plain)).disabled(busy)
+                    .accessibilityIdentifier("connect.open-google")
+            }
         }.frame(minHeight: 204, alignment: .top)
         HStack(spacing: PanelsTheme.Space.sm) {
             if run.step == 0 {
@@ -203,12 +204,7 @@ struct ConnectSheet: View {
         "Agree to Google’s terms. Then press Continue on Google’s page.",
         "Copy the ID and the secret from Google to here.",
     ]
-    private static let googlePages = [
-        "https://console.cloud.google.com/projectcreate",
-        "https://console.cloud.google.com/auth/clients/create",
-        "https://console.cloud.google.com/auth/overview",
-        "https://console.cloud.google.com/auth/clients",
-    ].map { URL(string: $0)! }
+    private static let googlePage = URL(string: "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true")!
 }
 
 /// The words of a button that leaves the app.

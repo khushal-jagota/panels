@@ -59,8 +59,7 @@ struct GoogleSetupDraft: Codable, Equatable {
     }
     static let notApproved = "You did not approve. Nothing changed."
     static let outOfTime = "The sign-in ran out of time."
-    static let notFinished = "The sign-in did not finish."
-    static let keyRefused = "The service did not accept this key."
+    static let notFinished = "The service did not finish the sign-in."
     static let googleSteps = 4
 
     let request: ConnectRequest
@@ -215,8 +214,7 @@ struct GoogleSetupDraft: Codable, Equatable {
             _ = try await home.saveKey(.init(service: request.service, mcpAddress: needsAddress ? mcpAddress : nil, accountId: request.account?.accountId,
                                              authType: isAddress ? "api_key" : keyWay?.authType ?? "api_key", fields: fields))
             done()
-        } catch let error as APIError where (400..<500).contains(error.status) && !error.isUpdateRequired { fail(Self.keyRefused) }
-        catch { fail(ServerActionFailure.message(error)) }
+        } catch { fail(ServerActionFailure.message(error)) }
     }
 
     private func done() {

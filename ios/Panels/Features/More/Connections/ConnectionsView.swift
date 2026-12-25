@@ -5,6 +5,7 @@ struct ConnectionsView: View {
     @State private var editor = DangerousModeEditor.connections()
     @State private var connecting: ConnectRequest?
     @State private var search = ""
+    @State private var lit = false
     @State private var chip: String?
     @State private var shown = Self.firstRows
     private static let firstRows = 5
@@ -18,6 +19,7 @@ struct ConnectionsView: View {
             if dangerousMode.value != nil {
                 Section { ConnectionsDangerousModeRow(editor: editor) }.listRowBackground(PanelsTheme.raised)
             }
+            ConnectionKeysSection()
             addService
         }
         .scrollDismissesKeyboard(.immediately)
@@ -30,8 +32,17 @@ struct ConnectionsView: View {
             async let services: Void = catalog.load(using: store.client)
             _ = await (list, mode, services)
         }
+        .task(id: catalog.showsStopped && accounts.value != nil) { await lightStopped() }
         .onChange(of: store.baseURL) { _, _ in editor.resetError(); connecting = nil }
         .sheet(item: $connecting) { ConnectSheet($0, store: store) }
+    }
+
+    private func lightStopped() async {
+        guard catalog.showsStopped, accounts.value != nil else { return }
+        try? await Task.sleep(for: .milliseconds(400))
+        lit = true
+        try? await Task.sleep(for: .milliseconds(1300))
+        lit = false; catalog.showsStopped = false
     }
 
     private var connected: some View {
@@ -51,10 +62,12 @@ struct ConnectionsView: View {
                             }
                         }
                     }
+                    .listRowBackground(lit && service.stopped != nil ? PanelsTheme.selectedPart : PanelsTheme.raised)
+                    .animation(PanelsTiming.move.animation, value: lit)
                     .accessibilityIdentifier("connection.\(service.service)")
                 }
             } else {
-                ConnectionPlaceholderRows(count: 4, error: accounts.error, words: "Could not load the services.") { await accounts.refreshNow() }
+                ConnectionPlaceholderRows(count: 4, error: accounts.error, words: "Could not load your connections.") { await accounts.refreshNow() }
             }
         } header: { SettingsHeading("Connected") }.listRowBackground(PanelsTheme.raised)
     }

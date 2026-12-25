@@ -31,6 +31,7 @@ struct ConnectedService: Identifiable, Equatable {
             byService[account.service, default: []].append(account)
         }
         return order.map { ConnectedService(service: $0, accounts: byService[$0]!) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 }
 
@@ -66,8 +67,9 @@ struct ConnectionTool: Codable, Sendable, Identifiable, Equatable {
     let description: String
     let effect: String
     var choice: String
+    var label: String?
     var id: String { tool }
-    var title: String { ConnectionWords.tool(tool) }
+    var title: String { label ?? ConnectionWords.tool(tool) }
 }
 struct ConnectionTools: Codable, Sendable, Equatable {
     var account: ConnectionAccount
@@ -114,11 +116,11 @@ struct ConnectionService: Codable, Sendable, Identifiable, Equatable {
     var id: String { service }
 }
 struct ConnectionServiceList: Codable, Sendable {
-    struct Group: Codable, Sendable { let name: String; let services: [String] }
+    struct Group: Codable, Sendable { let name: String; let first: [String] }
     let categories: [String]
     let services: [ConnectionService]
-    var suggested: [String]?
-    var groups: [Group]?
+    let suggested: [String]
+    let groups: [Group]
 }
 
 /// The services in the order that the page shows them.
@@ -130,6 +132,7 @@ struct ConnectionServiceIndex: Sendable {
     private let services: [ConnectionService]
     private let searchable: [(name: String, others: [String])]
     private let inChip: [String: [ConnectionService]]
+    private let wellKnown: Set<String>
 
     init(_ list: ConnectionServiceList) {
         count = list.services.count
@@ -142,22 +145,17 @@ struct ConnectionServiceIndex: Sendable {
             let leading = first.compactMap { byID[$0] }, seen = Set(leading.map(\.service))
             inChip[chip] = leading + rest.filter { !seen.contains($0.service) }
         }
-        var chips: [String] = []
-        if let suggested = list.suggested, !suggested.isEmpty {
-            add(Self.popular, first: suggested, rest: [])
-            chips.append(Self.popular)
-        }
-        let groups = list.groups ?? list.categories.map { .init(name: $0, services: []) }
-        for group in groups where group.name != Self.popular {
+        add(Self.popular, first: list.suggested, rest: list.services)
+        for group in list.groups {
             let category = list.categories.firstIndex(of: group.name)
-            add(group.name, first: group.services, rest: category.map { index in list.services.filter { $0.categories.contains(index) } } ?? [])
-            chips.append(group.name)
+            add(group.name, first: group.first, rest: category.map { index in list.services.filter { $0.categories.contains(index) } } ?? [])
         }
         self.inChip = inChip
-        self.chips = chips
+        chips = [Self.popular] + list.groups.map(\.name)
+        wellKnown = Set(list.suggested + list.groups.flatMap(\.first))
     }
 
-    /// A name that starts with the search comes first.
+    /// A name that starts with the search comes first, and a well-known service before another.
     func find(_ search: String) -> [ConnectionService] {
         let wanted = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !wanted.isEmpty else { return [] }
@@ -167,7 +165,9 @@ struct ConnectionServiceIndex: Sendable {
             else if words.name.contains(wanted) { holds.append(service) }
             else if words.others.contains(where: { $0.contains(wanted) }) { others.append(service) }
         }
-        return starts + holds + others
+        return [starts, holds, others].flatMap { found in
+            found.filter { wellKnown.contains($0.service) } + found.filter { !wellKnown.contains($0.service) }
+        }
     }
     /// Popular leaves out what is connected, as its place is above.
     func list(_ chip: String, connected: Set<String>) -> [ConnectionService] {
@@ -284,7 +284,7 @@ extension APIClient {
         try await connectionWrite("/api/connections/cards/\(card)/\(action)", method: "POST", body: [String: String]())
     }
 
-    private func connectionWrite<Body: Encodable, Answer: Decodable>(_ path: String, method: String, body: Body?) async throws -> Answer {
+    func connectionWrite<Body: Encodable, Answer: Decodable>(_ path: String, method: String, body: Body?) async throws -> Answer {
         var request = try self.request(try url(path))
         request.httpMethod = method
         // The service itself must answer before the home does.
