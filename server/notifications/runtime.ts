@@ -4,11 +4,11 @@ import type { WriteAdmission } from '../environments/write_admission.ts';
 import type { APNsAdapter, APNsResult, WebPushAdapter } from './contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import { observe_shutdown } from '../conversation/shutdown.ts';
-import { canonical_server_origin } from './apns.ts';
+import { canonical_server_origin } from './payload.ts';
 import * as data from './data.ts';
 import * as apns_data from './apns_data.ts';
 import * as live_activity_data from './live_activity_data.ts';
-import { live_activity_payload, read_review_cards } from './live_activity.ts';
+import { read_review_cards } from './live_activity.ts';
 import { next_refused_reply_push, record_refused_reply_push } from './refused_replies.ts';
 import { task_alert_is_current } from './attention.ts';
 import { desktop_notification_streams } from './desktop_streams.ts';
@@ -123,7 +123,10 @@ export class NotificationLoop {
   }
   private async push_live_activities(apns_adapter: APNsAdapter): Promise<number> {
     const { database, clock } = this.options;
-    const devices = database.read((sql) => live_activity_data.live_activity_devices(sql));
+    // A phone without a way keeps its state, so its card continues when the way comes back.
+    const devices = database
+      .read((sql) => live_activity_data.live_activity_devices(sql))
+      .filter((device) => apns_adapter.reaches(device));
     if (!devices.length) return 0;
     const cards = database.read((sql) => read_review_cards(sql));
     if (cards === null) return 0;
@@ -146,7 +149,8 @@ export class NotificationLoop {
             token: reservation.plan.token,
             bundle_id: device.bundle_id,
             environment: device.environment,
-            payload: live_activity_payload(reservation.plan, now),
+            message_key: device.message_key,
+            plan: reservation.plan,
           },
           { now },
         );

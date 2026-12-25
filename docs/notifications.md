@@ -8,7 +8,7 @@ A notification is a phone or desktop push for a kind of attention the owner sele
 - **Attention flags.** Each subject can have an unread message, an open question, or a failure. Tickets also track Paired stages and approvals. An available Paired stage keeps its alert unless the Chief or a Manager holds its proposal for review. That handoff also stops queued Paired alerts. Only proposals that await the owner's decision trigger approval alerts.
 - **Edges.** A flag flipping from false to true is an edge. An [urgent message](#urgent-messages) is an edge also while an older message is unread. Apart from the Regular Staff alarms below and a [refused iPhone reply](#native-ios-push), an edge is the only thing that can notify.
 - **The policy.** One decision door that turns an edge into a push or drops it, according to the owner's preferences.
-- **Devices.** Browsers use Web Push. The service worker checks links against the same destinations that the sender uses. Backup failures, update failures and stalls without a single Ticket keep their warning text and open Regular Staff home. The iPhone app uses APNs. The [desktop app](#desktop-app) uses a live stream.
+- **Devices.** Browsers use Web Push. The service worker checks links against the same destinations that the sender uses. Backup failures, update failures and stalls without a single Ticket keep their warning text and open Regular Staff home. The iPhone app uses APNs, [directly or through our service](#two-ways-to-an-iphone). The [desktop app](#desktop-app) uses a live stream.
 - **Regular Staff alarms.** Regular Staff itself is a subject with two switches, Stalled work and Backup failed. The stall watchdog unit sends the first when work stops moving or the server's stall checker stops. A backup sends the second when its copy of the database fails SQLite's integrity check, in the nightly backup or the update snapshot. Both run outside the server, so they have no edge and do not pass the policy, but each reads its switch. Each also messages the Chief, when the server is up. See [Executor](executor.md) for the watchdog and [Backups](backups.md).
 - **The settings section.** Notifications is a section of Settings. It renders the server's catalogue of choices and does not keep its own list.
 
@@ -108,6 +108,48 @@ Apple requires an alert for each start. The start alert has no sound. iOS can sh
 
 The server retains bounded, token-free history of push attempts and phone inventories. Authenticated owner access can inspect this history to distinguish APNs outcomes from phone reports.
 
+## Two ways to an iPhone
+
+Apple accepts a push for our app only with our Apple key, and that key must not go to other homes. A home without the
+key sends through our notification service at `push.regularstaff.com`, and the service gives the push to Apple.
+
+`iphone_push` in `GET /api/notifications/settings` tells the app which way this home has:
+
+| Value | When | What the app registers |
+| --- | --- | --- |
+| `direct` | The home has an Apple key. | Its Apple token, as before. |
+| `service` | The home has no key, and `push_service_url` is set. | An address at the service in `device_token`, and a `message_key`. |
+| `off` | Neither, or the home has no canonical HTTPS address. | Nothing. |
+
+`server/notifications/phone_sender.ts` is the one place that chooses the way. A phone with a message key goes through
+the service, and each other phone goes directly to Apple. The server, the stall alarm, the backup alarm and the update
+alarm all ask it. `read_phones` and `PHONE_COLUMNS` in `apns_data.ts` are the one way to read a phone.
+
+**What the service sees.** The home locks the complete alert with the message key: title, text, home address, target
+and reply. The service has no message key. It sees which phone, when, one of three sizes, and if the alert is urgent.
+For a refused reply it also sees the random ID of the message. A Lock Screen card cannot be locked, so the service sees
+its two numbers. The title of the newest item is not sent, and the Dynamic Island shows the numbers.
+`logic/locked_alert.ts` holds the form, and `ios/PanelsTests/Fixtures/locked-alerts.json` holds examples that the home
+and the app both test. A text that is too long is cut at a complete character.
+
+**The answers of the service.**
+
+| Code | An alert | A card |
+| --- | --- | --- |
+| `sent` | Done. | Done. |
+| `gone` | The home removes the phone, unless it registered after the time that Apple names. | The home removes the token. |
+| `limit` | Dropped. | Waits for `retry_after`. An end does not wait. |
+| `unavailable`, or no answer | Tried again for five minutes. | Waits for `retry_after`, or one minute. |
+| `bad_request` | Dropped, with a line in the log. | An update waits for the next change of Review. An end is not sent again. |
+
+**Turn it off.** Set `push_service_url: ''` in `data/config.yaml` of the home, or leave its value empty, and restart the server. Use this file and
+not only the variable `PLAN_PUSH_SERVICE_URL` of the server. The stall watchdog and the backup run as jobs of their own,
+and a variable of the server does not reach them. They all read the file. From then on the home sends nothing to the
+service. It keeps the rows of its phones and makes no card attempts for them. If the setting comes back, their cards
+continue. Browsers, the web app on the Home Screen and the Mac app do not use the service.
+
+The setting moves with the home. Test mode has no service unless an address is set.
+
 ## Publisher configuration for iOS push
 
 The native bundle `com.khushaljagota.panels` has Push Notifications enabled under
@@ -128,7 +170,7 @@ folder. The registrations of the phones are in the database, so no phone registe
 Use a canonical HTTPS origin and the configured Tailscale ingress. Device registration
 requires the owner identity from that ingress. A token or client identity header is not
 a login. `PUT /api/notifications/apns/devices` registers the device token, bundle ID, and
-`development` or `production` environment. `DELETE` revokes the same registration even
+`development` or `production` environment, and the message key of a phone that uses the service. `DELETE` revokes the same registration even
 after the operator removes the key. Tokens never appear in adapter logs.
 The server also records which app installation registered a token or a browser push
 subscription, from its client identity header. Remove on the Devices list deletes that
