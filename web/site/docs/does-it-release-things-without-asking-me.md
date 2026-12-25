@@ -14,7 +14,7 @@ These are written instructions, and an agent can make a mistake. For example, it
 ## What to do
 
 - **Keep those keys away from your agents.** This does not rest on an instruction: without the keys, an agent cannot use them. [[Permissions]] shows how to give an agent less.
-- **If a merge publishes, tell your Manager.** No key stops this, because the merge is enough.
+- **If a merge publishes, tell your Manager.** Keeping keys away does not stop this, because the agent needs no key to merge.
 - **To see each change before it goes in, ask for that.** Tell your Manager: "Show me the finished change before you merge it." The change then comes to [[Review]] and waits for your yes.
 
 When you add the Coding package, the Manager asks what must always wait for you. That is a good time to say all this.
