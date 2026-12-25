@@ -480,7 +480,7 @@ test('a command reads only its declared keys while it runs, runs again if it nev
   );
   expect(world.command_runs).toHaveLength(2);
   expect(() => world.read_command_credential(ticket, 'reviewer_api')).toThrow(
-    `Command run for attempt ${world.command_runs[1]!.attempt_id} has ended, so it cannot read credentials.`,
+    `The command run for attempt ${world.command_runs[1]!.attempt_id} has ended.`,
   );
 
   // Risk: the stages that an author wrote are lost, or a run that broke asks for a repair.

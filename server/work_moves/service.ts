@@ -29,6 +29,7 @@ import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import { PromptDeliveryQueued, PromptDeliveryRefused } from '../conversation/contracts.ts';
 import { leave_removed_machine, pushed_branches } from './removed_machine.ts';
+import type { BranchReader } from './removed_machine.ts';
 import { text_message_content, type MessageContent } from '../conversation/message_content.ts';
 import { quote_messages } from '../conversation/deploy_interruptions/logic/quote.ts';
 import { is_command_stage } from '../runtime/command_step_start.ts';
@@ -59,6 +60,7 @@ import { read_work, write_work_destination } from './data.ts';
 import { restart_review } from './reviews.ts';
 
 export interface WorkMoveServices {
+  readonly github?: BranchReader;
   database: Database;
   system: ConversationSystem;
   registry: Pick<
@@ -266,7 +268,7 @@ export async function move_work(
         const previous = read_movable_work();
         if (previous.machine_id !== machine_id && source_removed) {
           progress('recording');
-          const branches = await pushed_branches(database, [owner]);
+          const branches = await pushed_branches(database, [owner], services.github);
           for (const id of stop_reviews())
             await system.leave_removed_machine(id, { for_good: true });
           database.write((tx) => {

@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { verifyDatabaseIntegrity } from '../../core/database/index.ts';
 import { assert_test_database_path } from '../../core/test_paths.ts';
+import { live_logins_work, mark_restored } from '../../connections/home_files.ts';
 import type { ManagedFilesEvidence, ManagedRootName, RestoreOptions } from './contracts.ts';
 import { copy_managed_tree, managed_file_roots } from './capture.ts';
 import {
@@ -44,13 +45,13 @@ async function make_owner_writable_tree(root: string): Promise<void> {
 }
 async function restore_managed_files(
   source: string,
-  recorded: ManagedFilesEvidence,
+  names: readonly string[],
   destination: string,
 ): Promise<void> {
   const roots = await managed_file_roots(destination);
   const replaced: { target: string; old?: string }[] = [];
   try {
-    for (const name of recorded.roots) {
+    for (const name of names) {
       const target = roots[name as ManagedRootName];
       if (target === undefined) throw new Error(`unknown managed root: ${name}`);
       await fs.mkdir(dirname(target), { recursive: true });
@@ -59,6 +60,7 @@ async function restore_managed_files(
       try {
         await copy_managed_tree(join(source, name), staged);
         await make_owner_writable_tree(staged);
+        if (name === 'connections') await mark_restored(staged);
         if (await present(target)) {
           old = sibling(target, 'old');
           await fs.rename(target, old);
@@ -141,10 +143,14 @@ export async function restore_database_snapshot(
     for (const path of [temporary, temporary + '-wal', temporary + '-shm'])
       await fs.rm(path, { force: true });
   }
+  const keep_logins = options.keep_live_logins === true && live_logins_work(destination);
   if (managed != null)
     await restore_managed_files(
       join(snapshot, 'files'),
-      managed as ManagedFilesEvidence,
+      (managed as ManagedFilesEvidence).roots.filter(
+        (name) => !(keep_logins && name === 'connections'),
+      ),
       destination,
     );
+  if (keep_logins) await mark_restored((await managed_file_roots(destination)).connections);
 }

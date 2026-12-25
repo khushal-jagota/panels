@@ -75,3 +75,8 @@ export class CommandRunRefused extends Error {
  * it, so the receiver's writes commit with the receipt. "Command stages in the core" supplies it.
  */
 export type CommandRunReceiver = (tx: TransactionSql, result: CommandRunEnded) => void;
+/** Who a `panels` call from a running command is. It is never an agent. */
+export interface CommandRunIdentity {
+  readonly ticket_id: string;
+  readonly attempt_id: string;
+}

@@ -25,6 +25,7 @@ import { render_service } from '../environments/linux_executor/units.ts';
 import { mac_installation_paths } from '../executor/machine/platform.ts';
 import { server_address_command } from './address_command.ts';
 import { request_control } from '../lifecycle/control.ts';
+import { saved_keys_at } from '../testing/saved_keys.ts';
 
 vi.mock('../lifecycle/control.ts', () => ({ request_control: vi.fn(async () => ({})) }));
 
@@ -299,6 +300,7 @@ test('the home identity gets a credential that the server accepts, and a new one
   app.decorate('executor_registry', { ensure } as unknown as HomeExecutorRegistry);
   await app.register(routes, {
     database,
+    saved_keys: saved_keys_at(database, config.db_path),
     config,
     clock: buildClock(config),
     identity: () => ({ principal: OWNER, conversationId: null }),
@@ -381,6 +383,7 @@ test('machine list counts only live Tickets: a done or backlogged Ticket adds to
   const app = Fastify();
   await app.register(routes, {
     database,
+    saved_keys: saved_keys_at(database, config.db_path),
     config,
     clock: buildClock(config),
     identity: () => ({ principal: OWNER, conversationId: null }),
