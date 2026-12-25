@@ -989,6 +989,41 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270217_learning_notes(tx) {
+    // A note that waits for its filing is read again, and all other work stays as it was.
+    const has_work = tx.get("SELECT 1 FROM sqlite_schema WHERE name='learning_work'");
+    const waits = [
+      ['ticket', 't_waits', 'file', 'sources/notes/waits'],
+      ['ticket', 't_set_aside', 'set_aside', 'sources/notes/set-aside'],
+      ['ticket', 't_done', 'done', 'sources/notes/done'],
+      ['remove', 'ideas', 'file', 'A list for the User.'],
+    ];
+    // An older home has no such work before the update.
+    const works = has_work ? waits : [];
+    for (const work of works)
+      tx.run(
+        `INSERT INTO learning_work(kind,subject_id,state,note,moment,attempts,created_at,updated_at)
+         VALUES(?,?,?,?,'1',2,1,1)`,
+        work,
+      );
+    return {
+      read: (sql) => ({
+        work: sql.all(
+          "SELECT subject_id,state,attempts,note FROM learning_work WHERE moment='1' ORDER BY rowid",
+        ),
+        notes: sql.all('SELECT * FROM learning_notes'),
+      }),
+      expected: {
+        work: works.map(([, subject_id, state, note], index) => ({
+          subject_id,
+          state: index < 2 ? 'read' : state,
+          attempts: index < 2 ? 0 : 2,
+          note,
+        })),
+        notes: [],
+      },
+    };
+  },
   ts_20270213_project_repositories(tx) {
     // The code of each project from before the update becomes its main repository.
     const has_columns = tx.get(

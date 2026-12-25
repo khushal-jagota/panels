@@ -244,7 +244,7 @@ export class Learning {
       case 'day_end':
         this.#end_day(moment, ready);
     }
-    this.#queue.move_on(work, 'done', this.#now);
+    this.#queue.done(work, this.#now);
   }
   #end_day(date: string, { time_zone }: Ready): void {
     const now = this.#now;
@@ -267,7 +267,7 @@ export class Learning {
         ? read_ticket_work(sql, subject_id, time_zone)
         : read_day_work(sql, subject_id, moment, time_zone);
     });
-    if (found === null) return this.#queue.move_on(work, 'done', this.#now);
+    if (found === null) return this.#queue.done(work, this.#now);
     const answers: string[] = [];
     for (const text of reading_questions(found))
       answers.push((await memory.run_agent({ size: 'small', text, uses_memory: false })).text);
@@ -279,12 +279,13 @@ export class Learning {
     // A Ticket that opened again has one note. New words of the User change it.
     const before = kind === 'ticket' ? this.#queue.last(kind, subject_id) : null;
     const is_new = found.said.some(({ at }) => before === null || at > Number(before.moment));
-    if (!is_new) return this.#queue.move_on(work, 'done', this.#now, before?.note ?? undefined);
+    if (!is_new) return this.#queue.done(work, this.#now, before?.note ?? undefined);
     const slug =
       work.note ?? before?.note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
-    await this.#pages.write(slug, note_page(found, reading, time_zone));
+    const { page, own_words } = note_page(found, reading, time_zone);
+    await this.#pages.write(slug, page);
     await this.#keep_original(slug, found);
-    this.#queue.move_on(work, 'file', this.#now, slug);
+    this.#queue.file(work, this.#now, slug, own_words);
   }
   async #keep_original(slug: string, work: Work): Promise<void> {
     const pages = this.#pages;
@@ -322,28 +323,26 @@ export class Learning {
     });
     const lines = (text: StageGuidanceText) => guidance_lines(text);
     if (!found || lines(found.before).join('\n') === lines(found.after).join('\n'))
-      return this.#queue.move_on(work, 'done', this.#now);
+      return this.#queue.done(work, this.#now);
     const { definition, stage, before, after } = found;
     const { date } = local_time(new Date(after.saved_at * 1000), time_zone);
     const slug = `sources/notes/${date}-guidance-${type_folder(worker_type)}-${stage_folder(stage_id)}-v${after.version}`;
-    await this.#pages.write(
-      slug,
-      edit_page({
-        date,
-        worker_type,
-        type_label: definition.label,
-        stage: {
-          id: stage_id,
-          label: stage.label,
-          version: after.version,
-          guidance: '',
-          questions: [],
-        },
-        before: lines(before),
-        after: lines(after),
-      }),
-    );
-    this.#queue.move_on(work, 'file', this.#now, slug);
+    const { page, own_words } = edit_page({
+      date,
+      worker_type,
+      type_label: definition.label,
+      stage: {
+        id: stage_id,
+        label: stage.label,
+        version: after.version,
+        guidance: '',
+        questions: [],
+      },
+      before: lines(before),
+      after: lines(after),
+    });
+    await this.#pages.write(slug, page);
+    this.#queue.file(work, this.#now, slug, own_words);
   }
 
   async #work_in_pages(
@@ -374,14 +373,15 @@ export class Learning {
   }
   async #file(work: QueuedWork, ready: Ready): Promise<void> {
     const note = work.note!;
-    await this.#work_in_pages({ kind: 'filing', note }, (pages) =>
+    const own_words = this.#queue.own_words(note);
+    await this.#work_in_pages({ kind: 'filing', note, own_words }, (pages) =>
       filing_instruction(note, this.#read(read_definitions), {
         only_my_taste: ready.only_my_taste,
         filed_before: [...pages.values()].some((page) => page.includes(`[[${note}]]`)),
       }),
     );
     await this.#plan_guidance(work.updated_at, ready);
-    this.#queue.move_on(work, 'done', this.#now);
+    this.#queue.done(work, this.#now);
   }
   /** One rewrite when the day is over, however often this asks. */
   #plan_rewrite(kind: 'guidance' | 'advice', subject_id: string, { time_zone }: Ready): void {
