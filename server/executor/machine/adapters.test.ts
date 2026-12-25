@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -101,14 +101,17 @@ test('a Claude launch in the default folder omits CLAUDE_CONFIG_DIR but publishe
       skills_directory: 'skills',
     });
   }
-  // With the key of the home, nobody signed in there, so no folder of the agent exists yet.
+  // Nobody signed in on a machine that uses the sign-ins of the home, so no folder exists yet.
   const folder = mkdtempSync(join(tmpdir(), 'adapters-'));
   try {
-    for (const for_agent of [() => undefined, () => ({}) as HomeSignInOnMachine]) {
-      const host = mac_host({ HOME: folder }, 'linux', { for_agent });
-      const { path } = host.native_skill_home('claude');
-      expect(existsSync(path)).toBe(for_agent() !== undefined);
-    }
+    for (const environment of [{}, { CODEX_HOME: join(folder, 'own/codex') }])
+      for (const for_agent of [() => undefined, () => ({}) as HomeSignInOnMachine]) {
+        const host = mac_host({ HOME: folder, ...environment }, 'linux', { for_agent });
+        const { path } = host.native_skill_home('codex');
+        expect(path).toBe(environment.CODEX_HOME ?? join(folder, '.codex'));
+        const made = statSync(path, { throwIfNoEntry: false });
+        expect(made && made.mode & 0o777).toBe(for_agent() && 0o700);
+      }
   } finally {
     rmSync(folder, { recursive: true });
   }
