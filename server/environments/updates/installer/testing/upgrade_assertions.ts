@@ -1726,6 +1726,12 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270215_private_texts() {
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS texts FROM connection_private_texts'),
+      expected: { texts: 0 },
+    };
+  },
 };
 
 function pending(revision: string) {
