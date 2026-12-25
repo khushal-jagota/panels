@@ -387,6 +387,8 @@ test('a program signs in with a short code, and acts only through one allowed us
   let approved = false;
   const dead = new Set<string>();
   const ended: string[] = [];
+  // The login of `rented` is for the home only.
+  let [renewed, tasks] = [0, 1];
   const sent_late: unknown[] = [];
   const tool = (name: string, effect: 'read' | 'change') => ({
     ...{ tool: name, effect },
@@ -414,6 +416,27 @@ test('a program signs in with a short code, and acts only through one allowed us
               : { state: 'waiting' },
         }),
         end: async (login) => ended.push(login) < 2,
+      },
+    },
+    rented: {
+      ...{ tools: [tool('look', 'read'), tool('rent', 'change')], use_instead: '' },
+      send: () => Promise.reject(new Error('no agent')),
+      login_works: async (login) => !dead.has(login),
+      sign_in: {
+        start: async (entered) => ({
+          ...{ user_code: '123456', sign_in_url: 'https://invented.example', expires_at: 1000 },
+          poll: async () => {
+            const login = `${KEY}-rented-${++renewed}`;
+            return { state: 'approved', login, person: entered!.email };
+          },
+        }),
+        end: async (login) => ended.push(login) > 0,
+      },
+      for_the_home_only: {
+        ...{ service_name: 'Rented', script: { built_in: 'rent', name: 'Rent' } },
+        ...{ renew_after_seconds: 50, billing_address: 'https://invented.example/bill' },
+        renew: async () => ({ state: 'renewed', login: `${KEY}-rented-${++renewed}` }),
+        task_count: () => tasks,
       },
     },
   });
@@ -569,6 +592,72 @@ test('a program signs in with a short code, and acts only through one allowed us
   expect(await accounts.disconnect('left')).toEqual({ ended: false });
   expect(ended).toEqual([`${KEY}-of-sam`, `${KEY}-of-mira`]);
   expect(accounts.list()).toEqual([]);
+
+  // The home alone uses this one. The connector has no copy, and no agent finds the account.
+  ended.length = 0;
+  const rent = async () => {
+    const body = { service: 'rented', client: { email: 'mira@example.com' } };
+    const { attempt_id } = (await call('POST', '/sign-ins', body)).json();
+    return (await call('GET', '/sign-ins/' + attempt_id)).json().account_id as string;
+  };
+  const in_connector = connector.logins.size;
+  const rented = await rent();
+  expect(connector.logins.size).toBe(in_connector);
+  expect((await call('GET', '')).json()).toMatchObject({
+    accounts: [],
+    cloud_accounts: [{ account_id: rented, name: 'mira@example.com', task_count: 1 }],
+  });
+  const run = { account: rented, tool: 'rent', input: {} };
+  expect((await agent('/run', run)).statusCode).toBe(404);
+  const seen: string[] = [];
+  const use = (
+    during: () => Promise<unknown> = async () => undefined,
+    caller: Caller = { built_in: 'rent', name: 'Rent' },
+  ) =>
+    operations.use(
+      caller,
+      {
+        ...{ account_id: rented, tools: ['rent'], input: {} },
+        ...{ after_allow: 'agent_repeats_it' as const, sign_in_reason: '' },
+      },
+      async (login): Promise<Acted<string>> => {
+        seen.push(login.slice(-1));
+        if (seen.length === 1) await during();
+        return dead.has(login)
+          ? { signed_in: false, pass_on: () => 'refused' }
+          : { signed_in: true, value: 'done' };
+      },
+    );
+  await expect(use(undefined, worker)).rejects.toThrow('Only Regular Staff itself');
+  expect(seen).toEqual([]);
+  // The approval came with the sign-in. A refused login is renewed, and the request goes again.
+  dead.add(`${KEY}-rented-1`);
+  expect(await use()).toEqual({ state: 'done', value: 'done' });
+  expect(seen.splice(0)).toEqual(['1', '2']);
+  // A late refusal of the old login must not sign the new one out.
+  dead.add(`${KEY}-rented-2`);
+  expect(await use(rent)).toEqual({ state: 'done', value: 'done' });
+  expect(seen.splice(0)).toEqual(['2', '3']);
+  expect(ended.splice(0)).toEqual([`${KEY}-rented-2`]);
+  // The check renews without the connector, and it stops an account whose login is dead.
+  const stop_connector = vi.spyOn(connector, 'call').mockRejectedValue(new Error('connector'));
+  const check = async () => {
+    f.database.write((tx) => tx.run('UPDATE connection_accounts SET checked_at=NULL'));
+    await accounts.check();
+    return accounts.cloud()[0]!.state;
+  };
+  expect(await check()).toBe('active');
+  expect(renewed).toBe(4);
+  // A disconnect that must wait changes nothing.
+  await expect(accounts.disconnect(rented)).rejects.toThrow('1 Ticket still uses');
+  expect(await use()).toEqual({ state: 'done', value: 'done' });
+  dead.add(`${KEY}-rented-5`);
+  expect(await check()).toBe('signed_out');
+  tasks = 0;
+  expect(await accounts.disconnect(rented)).toEqual({ ended: true });
+  expect(ended).toEqual([`${KEY}-rented-5`]);
+  expect(accounts.cloud()).toEqual([]);
+  stop_connector.mockRestore();
 });
 
 // Risk: a chart script could pass the permissions, or a night run could wait for an answer that

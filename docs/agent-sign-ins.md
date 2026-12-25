@@ -1,6 +1,6 @@
 # Agent sign-ins of the home
 
-An agent normally uses the sign-in that a person made on its machine. A machine that the home marks has none. Its agents use one lasting sign-in or key that the home keeps. Codex, OpenCode and Pi take "Sign in with ChatGPT", and Claude takes a key.
+An agent normally uses the sign-in that a person made on its machine. A machine that the home marks has none. Its agents use one lasting sign-in or key that the home keeps. Codex, OpenCode and Pi take "Sign in with ChatGPT", and Claude and Antigravity take a key.
 
 For ChatGPT, the home keeps the lasting part and renews it, and a machine gets only a token that ends after about one hour. A key is the same on each machine. A machine without the mark works as before.
 
@@ -41,6 +41,10 @@ The person makes the key at the page of the company. The driver says where that 
 
 Claude does not say when a normal key ends, so `ends_at` is null.
 
+**Make one key only for Regular Staff.** Give it an end date on the page of Claude. Put it in a workspace of its own and set a spending limit for that workspace in the Claude Console. Then you can end this key at any time, and nothing else stops.
+
+Antigravity takes a Gemini key. The person pays Google for each use, and the Antigravity plan does not count. [Google's terms](https://antigravity.google/terms) do not permit its Antigravity sign-in in other software, so the home does not keep that one.
+
 ### The agent's own program
 
 OpenAI lets a person use the ChatGPT plan only in the application that the person connected. So OpenCode and Pi sign in with their own program and under their own name. Each has its own sign-in. The home needs the program: OpenCode 2.6.7 or newer, or Pi 1.11.0 or newer. It does not install or update one.
@@ -51,7 +55,7 @@ OpenAI lets a person use the ChatGPT plan only in the application that the perso
 - If the program fails, the home gives the present token until its end, and tries again after 30 seconds. No program says if OpenAI refused the sign-in. So the state is `ended` when a program did not renew for 15 minutes and OpenAI answers.
 - A new sign-in works in `<agent>.next` and replaces the old one only when it is complete.
 - `finish` opens the address where the browser ended, because the program waits there for it.
-- `sign_out` runs the sign-out of the program and then removes the folder.
+- `sign_out` runs the sign-out of the program and then removes the folder. Pi 1.11.0 does not tell OpenAI about it.
 - The output of the program can hold the lasting sign-in, so no log and no error has it.
 
 ## On the machine
@@ -60,9 +64,15 @@ OpenAI lets a person use the ChatGPT plan only in the application that the perso
 
 Codex gets a model provider whose sign-in is a command (`server/drivers/codex/runtime/home_sign_in.ts`). The command is `print_sign_in.ts`. It asks the machine code through a private socket and prints the token. Codex runs it again after one minute, and also when OpenAI refuses a token. So a new token reaches a turn that already runs.
 
+Claude gets the same command as its `apiKeyHelper` setting (`server/drivers/claude/runtime/home_sign_in.ts`), as an argument at its start and in no settings file. So its tools do not inherit the key. Claude runs the command again after five minutes, and also when Claude's service refuses the key. The card shows no plan usage for a key. The Claude Console shows its use.
+
+Claude ends the command after 10 minutes and tries it two more times. So if a machine has no key yet and the home stays away for longer, the turn fails and says that the home did not answer.
+
 OpenCode and Pi load an add-on of ours (`home_sign_in_addon` in the folder of each driver). It runs the same command before each request, so a new token also reaches a turn that already runs. It also hides the models that the ChatGPT plan does not have. OpenCode gets the add-on through `OPENCODE_CONFIG_CONTENT`, and Pi through `-e`. Neither writes the token to a file.
 
 An agent that takes a key only from its environment gets it from `secret()` on `HomeSignInOnMachine`, at its launch. It gets a replaced key at its next launch. Never put the key in `role_materials`, because that goes into the database.
+
+Antigravity gets its key as a message on its own pipe (ACP `authenticate`), so the key is in no file, argument or environment variable. A version of `agy` that does not list this method does not start there. The program lists its models before Google sees the key, so the card asks the home if the key is good.
 
 - **The home is away.** A token stays good until its end. After that the command waits, and so does the turn. It goes on when the home is back. The card still shows the agent as signed in.
 - **The sign-in ended.** The command fails, and the turn says to sign in again at the home. The next turn asks again.
@@ -71,3 +81,9 @@ An agent that takes a key only from its environment gets it from `secret()` on `
 The Codex card does not offer a sign-in on that machine. It shows no usage, because Codex cannot read it with this sign-in. ChatGPT shows it.
 
 An agent can run the command itself. The events of the agent then show `[redacted:AGENT_SIGN_IN]` or `[redacted]`, so the conversation and the home do not get the token. Codex writes the output of each command into its own session file on that machine, and there the token stays. It ends within the hour.
+
+**An agent that works with a key can read that key.** If it prints the key, Claude Code writes the key into its own session file on that machine, under `~/.claude/projects/`. The key does not end by itself. The file stays on the machine and goes away with it:
+
+- A move of the work starts a fresh conversation from the record. It takes only the `artifacts/` and `logs/` folders of a Ticket or the home folder of a Manager.
+- The usage reader opens the session files on the machine and sends only counts, names of models and times, and no text of a session.
+- A failure report holds only a short error text.

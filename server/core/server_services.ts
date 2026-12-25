@@ -37,6 +37,8 @@ import { createConversationSearchRoutes } from '../conversation/search/routes.ts
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { create_github_routes } from '../github/routes.ts';
 import { HomeGitHub } from '../github/compose.ts';
+import { FLY_SERVICE } from '../fly/accounts.ts';
+import { fly_program } from '../fly/compose.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
 import { createDriverRoutes } from '../drivers/http/routes.ts';
@@ -357,7 +359,7 @@ export class ServerServices {
               writes: conversationWrites,
               now: () => clock.nowUnix(),
             },
-            { github: github.program },
+            { github: github.program, [FLY_SERVICE]: fly_program({ task_count: () => 0 }) },
           )
         : undefined;
     this.connections.own(connections);
