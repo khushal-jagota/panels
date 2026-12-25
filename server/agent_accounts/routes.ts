@@ -3,7 +3,13 @@ import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built_in_manifests.ts';
 import { dictionaryBody } from '../list_reads/http.ts';
-import { add_account, change_account, list_accounts, type AgentAccount } from './index.ts';
+import {
+  add_account,
+  change_account,
+  list_accounts,
+  list_removed_accounts,
+  type AgentAccount,
+} from './index.ts';
 
 const account_json = ({ account_id, program, name, is_default }: AgentAccount) => ({
   account_id,
@@ -32,6 +38,13 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     database.read((sql) => ({
       accounts: KNOWN_BACKEND_INSTANCE_IDS.flatMap((program) =>
         list_accounts(sql, program).map(account_json),
+      ),
+      removed_accounts: KNOWN_BACKEND_INSTANCE_IDS.flatMap((program) =>
+        list_removed_accounts(sql, program).map(({ account_id, name }) => ({
+          account_id,
+          program,
+          name,
+        })),
       ),
     })),
   );
