@@ -85,7 +85,7 @@ struct SealedHTMLView<Instead: View>: View {
 
     private var place: some View {
         Group {
-            if let web = frame.webView { SealedWebHost(web: web, holds: !inFull, height: frame.placeHeight, fades: frame.isCut, isShown: frame.isShown, touched: frame.touchBegan) }
+            if let web = frame.webView { SealedWebHost(web: web, holds: !inFull, height: frame.placeHeight, fades: frame.isCut, isShown: frame.isShown, isWindow: frame.windowHeight != nil, touched: frame.touchBegan) }
             else { Color.clear }
         }
         .opacity(frame.isShown ? 1 : 0)
@@ -168,6 +168,8 @@ private struct SealedWebHost: UIViewRepresentable {
     var height: CGFloat? = nil
     var fades = false
     var isShown = true
+    /// The HTML scrolls in its place on a page.
+    var isWindow = false
     let touched: () -> Void
 
     func makeUIView(context: Context) -> Host { Host(touched) }
@@ -180,6 +182,7 @@ private struct SealedWebHost: UIViewRepresentable {
         if isShown, !view.isShown, let height { view.noteReadingPlace(next: height) }
         view.isShown = isShown
         view.fades = fades
+        view.passesOn.isEnabled = isWindow
         view.setNeedsLayout()
     }
 
@@ -187,6 +190,7 @@ private struct SealedWebHost: UIViewRepresentable {
         var height: CGFloat?
         var fades = false
         var isShown = true
+        let passesOn = PassesOnDrag()
         private let fade = CAGradientLayer()
 
         init(_ touched: @escaping () -> Void) {
@@ -194,6 +198,7 @@ private struct SealedWebHost: UIViewRepresentable {
             clipsToBounds = true
             fade.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
             addGestureRecognizer(TouchDown(touched))
+            addGestureRecognizer(passesOn)
         }
         required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
@@ -203,6 +208,37 @@ private struct SealedWebHost: UIViewRepresentable {
             fade.frame = bounds
             fade.locations = [0, NSNumber(value: Double(1 - 72 / max(bounds.height, 72))), 1]
             layer.mask = fades ? fade : nil
+        }
+    }
+
+    /// WebKit keeps a drag on HTML that is at its end, and then the page would stand still. This
+    /// takes that drag from the HTML, so that the scroll view around it gets it.
+    final class PassesOnDrag: UIPanGestureRecognizer, UIGestureRecognizerDelegate {
+        init() {
+            super.init(target: nil, action: nil)
+            delegate = self
+            cancelsTouchesInView = false
+        }
+
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let view else { return false }
+            let moved = translation(in: view)
+            return abs(moved.y) > abs(moved.x) && !Self.scrolls(in: view).contains { inner in
+                guard inner.isScrollEnabled, inner.bounds.contains(location(in: inner)) else { return false }
+                let end = inner.contentSize.height + inner.adjustedContentInset.bottom - inner.bounds.height
+                return moved.y < 0 ? inner.contentOffset.y < end - 1 : inner.contentOffset.y > 1 - inner.adjustedContentInset.top
+            }
+        }
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            guard let view, let scroll = other.view as? UIScrollView else { return false }
+            return other === scroll.panGestureRecognizer && scroll.isDescendant(of: view)
+        }
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            guard let view, let around = other.view else { return false }
+            return !around.isDescendant(of: view)
+        }
+        private static func scrolls(in view: UIView) -> [UIScrollView] {
+            view.subviews.flatMap { [$0 as? UIScrollView].compactMap(\.self) + scrolls(in: $0) }
         }
     }
 
@@ -252,6 +288,9 @@ extension SealedPage.Theme {
         func series(_ name: String) -> String { css(PanelsTheme.PageKit.seriesColor(name, index: 0)) }
         self.init(isDark: scheme == .dark, colors: [
             "strong": css(web.strong), "text": css(web.text), "quiet": css(web.tertiary), "line": css(web.border), "fill": css(web.inputHover),
+            "link": css(TextLink.ink), "link-underline": css(TextLink.underline),
+            // A phone keeps `:hover` on a tapped link, so a hovered link looks as it does at rest.
+            "link-hover": "transparent", "link-hover-ink": css(TextLink.ink),
             "page": css(web.cardFill), "accent": css(web.strong), "good": css(web.success), "bad": css(web.error),
             "series-1": series("sky"), "series-2": series("orange"), "series-3": series("teal"), "series-4": series("violet"),
         ])

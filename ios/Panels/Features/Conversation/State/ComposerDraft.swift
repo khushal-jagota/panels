@@ -32,7 +32,29 @@ import UniformTypeIdentifiers
     private(set) var persistenceOwner: ConversationOwner?
     private var restoring = false
     private(set) var customDraftID: String?
-    var draftKey: String { customDraftID ?? "conversation:" + (persistenceOwner?.savedName ?? "") }
+    var draftKey: String { customDraftID ?? Self.messageBox(of: persistenceOwner) }
+    private static func messageBox(of owner: ConversationOwner?) -> String { "conversation:" + (owner?.savedName ?? "") }
+    /// Its words and files go below what the message box of `owner` holds. A voice note that is not
+    /// written out yet still needs this draft.
+    func moveToMessageBox(of owner: ConversationOwner) {
+        refreshPendingVoice()
+        guard let server = filesDraft.server, !hasPendingVoice else { return }
+        let box = Self.messageBox(of: owner), old = draftKey
+        if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let text = [store.draft(server: server, id: box) ?? "", draft].filter { !$0.isEmpty }.joined(separator: "\n\n")
+            store.saveDraft(text, server: server, id: box)
+            store.notifyDraftChanged(server: server, id: box, text: text)
+            draft = ""
+        }
+        guard !attachments.isEmpty || !filesInPreparation.isEmpty else { return }
+        let held = (try? store.record(server: server, kind: "attachments", id: box))
+            .flatMap { try? JSONDecoder().decode([ConversationSend.Piece].self, from: $0.payload) } ?? []
+        do { try store.saveFinishedFile(held + attachments, server: server, id: box) }
+        catch { sendError = "Attachments could not be saved: \(error.localizedDescription)"; return }
+        // A file still in preparation lands in the box too.
+        store.carryAttachments(server: server, from: old, to: box)
+        attachments = []
+    }
     var voiceDraftID: String? { persistenceAPI == nil ? nil : draftKey }
     var textDraft: LocalStore.FilesDraft { filesDraft }
     /// A returning decision field can still send edits based on the text before dictation.

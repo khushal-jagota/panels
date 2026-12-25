@@ -1,0 +1,87 @@
+<script module lang="ts">
+  import type { VirtualElement } from "@floating-ui/dom";
+  import type { PageAction, PressAnswer } from "../../../../server/shared/pages";
+  export type OpenAction = {
+    action: PageAction;
+    /** The button. One in HTML has only a place. */
+    trigger: Element | VirtualElement;
+    press_id: string;
+    /** A person surely pressed this button. */
+    sure: boolean;
+  } & ({ state: "asks" | "runs" } | { state: "done"; answer: PressAnswer } | { state: "failed"; error: unknown; said: string });
+</script>
+
+<script lang="ts">
+  /** The box of Panels at a button: it asks for what is missing, asks before a step, and says what was done. */
+  import { floatingPanel } from "../../lib/floatingPanel";
+  import { registerEscapeCloser } from "../../lib/keyboard/layer.svelte";
+  import { popoverIn, popoverOut } from "../../lib/motion/popover";
+  import Button from "../Button.svelte";
+  import ErrorLine from "../ErrorLine.svelte";
+
+  let { open, onrun, onclose }: { open: OpenAction; onrun: (answer: string) => void; onclose: () => void } = $props();
+  let panel = $state<HTMLElement>();
+  let input = $state<HTMLInputElement>();
+  let answer = $state("");
+  const action = $derived(open.action);
+  const go = $derived(action.box_button ?? (action.do.kind === "create_ticket" ? "Create" : "Send"));
+  const question = $derived(action.confirm ?? (action.ask === undefined ? `${action.label.replace(/(?:…|\.{3})\s*$/, "").replace(/\?$/, "")}?` : null));
+
+  function close(): void {
+    const { trigger } = open;
+    onclose();
+    if (trigger instanceof HTMLElement) trigger.focus({ preventScroll: true });
+  }
+  $effect(() => registerEscapeCloser(() => { close(); return true; }));
+  /** Only a sure press puts the keyboard in the answer. After any other press, the keys that a person
+   *  types somewhere else must not send it. */
+  function placed(): void {
+    if (open.state === "asks") (open.sure && input ? input : panel)?.focus({ preventScroll: true });
+  }
+  function submit(event: SubmitEvent): void {
+    event.preventDefault();
+    if (open.state === "failed") return onrun(open.said);
+    if (action.ask !== undefined && !answer.trim()) return input?.focus();
+    if (open.state === "asks") onrun(answer.trim());
+  }
+  function onpointerdown(event: PointerEvent): void {
+    const target = event.target as Node;
+    if (panel?.contains(target) || (open.trigger instanceof Element && open.trigger.contains(target))) return;
+    onclose();
+  }
+</script>
+
+<svelte:window {onpointerdown} />
+
+<div class="popover-panel box" role="dialog" aria-label={action.label} tabindex="-1" popover="manual" data-action-box={open.state} bind:this={panel}
+  in:popoverIn out:popoverOut {@attach floatingPanel(open.trigger, "bottom-start", placed)}>
+  {#if open.state === "done"}
+    <p class="done" role="status"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" /></svg><span>{open.answer.done}: {open.answer.what}</span></p>
+  {:else}
+    <form onsubmit={submit}>
+      {#if open.state === "failed"}
+        <div class="problem" role="alert"><ErrorLine error={open.error} /></div>
+        <Button type="submit">Try again</Button>
+      {:else}
+        {#if question}<p>{question}</p>{/if}
+        {#if action.ask !== undefined}<input bind:this={input} bind:value={answer} placeholder={action.ask} aria-label={action.ask} autocomplete="off" readonly={open.state === "runs"} />{/if}
+        <Button type="submit" variant="primary" aria-disabled={open.state === "runs"}><span class:runs={open.state === "runs"}>{go}</span></Button>
+      {/if}
+    </form>
+  {/if}
+</div>
+
+<style>
+  .box { box-sizing:border-box; width:max-content; max-width:min(400px, calc(100vw - 2 * var(--space-2))); padding:var(--space-2); overflow:auto; outline:0; background:var(--surface-raised); border-radius:calc(var(--radius-lg) + var(--space-1)); box-shadow:0 0 0 1px var(--border-raised),var(--shadow-float); color:var(--tone-primary); font-family:var(--font-ui); font-size:var(--type-row); line-height:20px; }
+  form { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:var(--space-2); margin:0; }
+  p { flex:1 1 auto; margin:0; padding:var(--space-1) var(--space-2); overflow-wrap:anywhere; }
+  input { flex:1 1 220px; box-sizing:border-box; min-width:0; height:32px; padding:0 10px; border:0; border-radius:var(--radius-md); outline:0; background:var(--popover-well); color:var(--tone-strong); font:inherit; }
+  input::placeholder { color:var(--tone-tertiary); }
+  .done { display:flex; gap:6px; color:var(--accent-done); }
+  svg { flex:none; width:14px; height:14px; margin-top:3px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  .problem { flex:1 1 220px; min-width:0; }
+  .box :global(.button) { position:relative; }
+  .runs { -webkit-text-fill-color:transparent; }
+  .runs::after { content:""; position:absolute; inset:0; width:14px; height:14px; margin:auto; box-sizing:border-box; border:2px solid currentColor; border-right-color:transparent; border-radius:var(--radius-pill); animation:panels-spin var(--motion-loop-spin) linear infinite; }
+  @media (pointer:coarse) { input { height:40px; font-size:var(--type-input); } }
+</style>

@@ -1,9 +1,5 @@
 import SwiftUI
 
-enum AppDestination: Hashable {
-    case review, chief, manager(String), settings
-}
-
 struct OpenRouteAction {
     let open: (AppRoute) -> Void
     func callAsFunction(_ route: AppRoute) { open(route) }

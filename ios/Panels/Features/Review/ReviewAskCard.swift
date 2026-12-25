@@ -9,6 +9,7 @@ struct ReviewAskCard: View {
     let onSkip: (CGFloat?) -> Void
     let onResolve: (_ afterExit: (() -> Void)?) -> Void
     @Environment(AppStore.self) private var store
+    @Environment(\.reviewEnded) private var ended
     @State private var finished = false
     @Environment(\.openRoute) private var openRoute
 
@@ -18,6 +19,7 @@ struct ReviewAskCard: View {
             if let request = item.keyRequest {
                 ConversationCredentialCard(request: request, drafts: decision.credentialDrafts, readOnly: false,
                                            requester: "From \(InlineMarkdown.label(item.title))")
+                    .disabled(ended != nil)
             } else if decision.foundNoAsk {
                 // Large credential requests can exceed the Review queue's inline body limit.
                 if let owner = item.owner, let id = item.conversationId {
@@ -26,12 +28,12 @@ struct ReviewAskCard: View {
                 }
             } else {
                 AgentAskForm(decision: decision, review: true,
-                             current: { !finished && isActive }, reload: load, resolved: finish)
+                             current: { !finished && isActive && ended == nil }, reload: load, resolved: finish)
                     .modifier(DecisionForegroundFade())
             }
         } dock: {
             ReviewDock {
-                ReviewButtonRow {
+                ReviewDecisionRow {
                     Button("Skip") { Haptics.play(.tap); onSkip(nil) }
                         .buttonStyle(ReviewButtonStyle()).disabled(finished || decision.preparing).accessibilityIdentifier("review.skip")
                     if item.keyRequest == nil, decision.unconfirmed {
@@ -56,6 +58,7 @@ struct ReviewAskCard: View {
     }
 
     private func load() async {
+        guard ended == nil || !decision.loaded else { return }
         await decision.load(item: item, api: store.client, viewFreshAt: store.viewFreshAt)
     }
 

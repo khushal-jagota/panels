@@ -192,6 +192,41 @@ export interface HtmlBlock {
   file: string;
 }
 
+/** A button that does what is saved here. The page can only name it, also in HTML of the Manager. */
+export interface PageAction {
+  name: string;
+  /** The words that the button must show. */
+  label: string;
+  /** `server/action_buttons/kinds` has the kinds and their fields. */
+  do: { kind: string } & Record<string, unknown>;
+  /** What the User types first. The answer stands in the place of `{answer}`. */
+  ask?: string;
+  /** A question before a serious step. */
+  confirm?: string;
+  /** The word on the button of the box that asks. */
+  box_button?: string;
+}
+
+/** What a press did, in the words that the User sees. */
+export interface PressAnswer {
+  /** Short, for the button itself, such as `Created` or `Tomorrow 9:00`. */
+  done: string;
+  /** What it made or sent, for a button that the Manager drew. */
+  what: string;
+  /** The result stands in the chat. */
+  opens_chat?: true;
+}
+
+export interface ButtonsBlock {
+  type: 'buttons';
+  id: string;
+  actions: Array<PageAction>;
+  /** HTML that draws the buttons. Without it they get the typical look. */
+  file?: string;
+  /** Above the list of Tickets. */
+  above_tickets?: boolean;
+}
+
 export interface ChecklistBlock {
   type: 'checklist';
   id: string;
@@ -235,6 +270,8 @@ export interface SectionBlock {
   id: string;
   title: string;
   summary?: string;
+  /** Buttons at the right end of the heading. */
+  actions?: Array<PageAction>;
   blocks?: Array<Block>;
   views?: Array<SegmentedView>;
 }
@@ -242,6 +279,7 @@ export interface SectionBlock {
 export type Block =
   | TextBlock
   | HtmlBlock
+  | ButtonsBlock
   | ChecklistBlock
   | ChartBlock
   | TableBlock

@@ -35,6 +35,14 @@ describe("what a status says", () => {
     expect(turnFailureSentence("codex app-server exited with code 1")).toBe("The turn stopped because the backend process exited.");
     expect(turnFailureSentence("something nobody has seen")).toBe("The turn stopped because of an error.");
     expect(turnEndingStatus("failed", "429 Too Many Requests")?.next).toBe("Send a message once the limit resets, or choose another model.");
+    // The server's sentence for a used-up allowance is shown itself, and its next step is true.
+    const limit = "Codex is at its usage limit. It resets on 26 December at 14:00 UTC.";
+    expect(turnEndingStatus("failed", limit)).toMatchObject({ title: limit, detail: null, action: "wait", next: expect.stringContaining("Another Codex model does not help") });
+    expect(turnFailureSentence(limit)).toBe(limit);
+    const forModel = "Claude is at its usage limit for this model.";
+    expect(turnEndingStatus("failed", forModel)).toMatchObject({ title: forModel, action: "choose-model" });
+    const spend = "You've hit your monthly spend limit · your weekly limit resets 8pm (UTC)";
+    expect(turnEndingStatus("failed", spend)).toMatchObject({ title: "The turn stopped because of an error.", detail: spend });
     const actions = (sentence: string) => [
       turnEndingStatus("failed", sentence)?.action,
       promptOutcomeStatus({ kind: "prompt_refused", reason: "backend_did_not_start", sentence }).action
@@ -67,6 +75,10 @@ describe("a turn's status line", () => {
     expect(missing).toContain("The saved session is missing");
     expect(missing).toMatch(/data-conversation-status-new-conversation[^>]*>If this is the active conversation, use Edit.*without this history\./);
     expect(missing).not.toMatch(/data-conversation-status-choose-model|try again/i);
+    const limited = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", "Codex is at its usage limit. It resets on 26 December at 14:00 UTC.")! } }).body;
+    expect(limited).toContain("Codex is at its usage limit. It resets on 26 December at 14:00 UTC");
+    expect(limited).toMatch(/data-conversation-status-wait[^>]*>Send a message after the limit resets\./);
+    expect(limited).not.toContain("data-conversation-status-choose-model");
     const signedOut = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", "401 Unauthorized")! } }).body;
     expect(signedOut).toMatch(/data-conversation-status-sign-in[^>]*>Sign in</);
   });

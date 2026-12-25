@@ -19,6 +19,29 @@ enum SettingsPage: Hashable {
 
 enum StaffMember: Hashable { case boss, manager, workerSkill }
 
+enum AppDestination: Hashable {
+    case review, chief, manager(String), settings
+}
+
+/// The destination on screen and the pages that each destination holds.
+struct AppPlace: Equatable {
+    var destination: AppDestination
+    var paths: [AppDestination: [AppRoute]]
+
+    init(destination: AppDestination, paths: [AppDestination: [AppRoute]]) {
+        self.destination = destination
+        self.paths = paths.filter { !$0.value.isEmpty }
+    }
+
+    /// A Manager that was deleted or archived takes its pages with it. Its own destination gives way to The Boss.
+    func without(_ left: DeletedManager) -> AppPlace {
+        var paths = paths
+        paths[.manager(left.id)] = nil
+        return AppPlace(destination: destination == .manager(left.id) ? .chief : destination,
+                        paths: paths.mapValues { AppRoute.path($0, without: left) })
+    }
+}
+
 enum AppRoute: Hashable {
     case chief
     case review

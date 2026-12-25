@@ -43,10 +43,11 @@ struct SidebarView: View {
                 VStack(spacing: PanelsTheme.Web.Rail.gap) {
                     card("sidebar-chief", owner: .chief, title: store.chief?.label ?? RoleName.boss,
                          signal: store.chiefSignal, destination: .chief, workingCrews: workingCrews)
-                    ForEach(store.managers) { manager in
+                    ForEach(store.managers.filter { !store.archives.leaving.contains($0.id) }) { manager in
                         card("sidebar-manager-\(manager.id)", owner: .manager(manager.id), title: manager.title,
                              signal: manager.conversationSignal, destination: .manager(manager.id),
                              workingCrews: workingCrews)
+                        archiveFailure(manager.id)
                     }
                 }.padding(.horizontal, PanelsTheme.Web.Rail.inset).padding(.vertical, PanelsTheme.Web.Rail.gap)
             }
@@ -147,6 +148,7 @@ struct SidebarView: View {
     }
 
     private func run(_ action: PageAction, on target: Principal, title: String) {
+        if action == .archive { return store.archiveAtPress(target.id) }
         actions.run(action, on: target, title: title, machineID: store.chief?.machineId, client: store.client) { await store.refresh() }
     }
 
@@ -270,11 +272,22 @@ struct SidebarView: View {
 
     private var settledRows: some View {
         VStack(spacing: 0) {
-            ForEach(store.workspaceSettled) { settledRow($0) }
+            ForEach(store.workspaceSettled.filter { !store.archives.leaving.contains($0.id) }) {
+                settledRow($0)
+                archiveFailure($0.id)
+            }
             if store.workspaceSettled.isEmpty, store.counts?.settled == 0 {
                 Text("Nothing is settled.").panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
                     .padding(.horizontal, PanelsTheme.Web.Rail.textInset).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
             }
+        }
+    }
+
+    @ViewBuilder private func archiveFailure(_ id: String) -> some View {
+        if let failure = store.archives.failures[id] {
+            Text(failure).panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.error)
+                .padding(.horizontal, PanelsTheme.Web.Rail.textInset).frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("sidebar-archive-error")
         }
     }
 

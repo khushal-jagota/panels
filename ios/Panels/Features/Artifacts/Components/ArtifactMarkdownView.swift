@@ -5,14 +5,13 @@ import UIKit
 
 /// Short prose inherits its surrounding font, spacing and line limits.
 struct InlineProse: View {
-    @Environment(\.markdownLinkInk) private var linkInk
     @Environment(AppStore.self) private var store
     let source: String
 
     init(_ source: String) { self.source = source }
 
     var body: some View {
-        Text(InlineMarkdown.render(source, baseURL: store.baseURL)).tint(linkInk)
+        Text(TextLink.styled(InlineMarkdown.render(source, baseURL: store.baseURL))).tint(TextLink.ink)
     }
 }
 
@@ -48,16 +47,14 @@ enum PanelsMarkdownTextSize {
 }
 
 enum FocusMarkdown {
-    /// `refused` is the User's own message without its fill.
-    case own, refused, agent
+    case own, agent
     var ink: Color {
         switch self {
         case .own: PanelsTheme.Focus.bubbleOwnInk
-        case .refused: PanelsTheme.Focus.queuedInk
         case .agent: PanelsTheme.strong
         }
     }
-    var well: Color { self == .own ? Color.white.opacity(0.16) : PanelsTheme.Focus.codeSurface }
+    var well: Color { self == .own ? PanelsTheme.Focus.ownCodeSurface : PanelsTheme.Focus.codeSurface }
 }
 
 struct PanelsMarkdown: View {
@@ -103,7 +100,6 @@ struct PanelsMarkdown: View {
                 VStack(alignment: .leading, spacing: focus == nil ? PanelsTheme.Space.md : PanelsTheme.Focus.paragraphGap) { content(document) }
             }
         }
-        .environment(\.markdownLinkInk, focus?.ink ?? PanelsTheme.accent)
         .environment(\.openURL, OpenURLAction { url in
             if let link = ConversationFileLink(url, baseURL: baseURL, label: ""),
                let file = document.files.first(where: { $0.id == link.id }) {
