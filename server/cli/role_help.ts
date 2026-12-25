@@ -15,7 +15,7 @@ const WORKER_CARD: Card = [
     ],
   ],
   ['Create a Ticket', ['ticket schema', 'ticket create']],
-  ['Talk', ['send-message', 'message status', 'file get', 'iphone-code']],
+  ['Talk', ['send-message', 'message status', 'file get', 'wait-for-checks', 'iphone-code']],
   ['Look around', ['agent list', 'ticket list', 'ticket history', 'manager list', 'manager show']],
 ];
 const READS: Card[number] = [
@@ -71,7 +71,7 @@ const MANAGER_CARD: Card = [
   STRUCTURES,
   ['Your own record', ['recap', 'manager set', 'page show', 'page edit', 'manager artifact write']],
   ['Turn yourself into a package', ['package guide', 'package draft']],
-  ['Talk', ['send-message', 'message status', 'file get', 'iphone-code']],
+  ['Talk', ['send-message', 'message status', 'file get', 'wait-for-checks', 'iphone-code']],
 ];
 const CHIEF_CARD: Card = [
   READS,
@@ -96,12 +96,12 @@ const CHIEF_CARD: Card = [
     ],
   ],
   STRUCTURES,
-  ['Your own record', ['recap', 'page show', 'page edit']],
+  ['Your own record', ['recap', 'page show', 'page edit', 'review-page guide']],
   [
     'Publish a Ticket preview',
     ['preview prepare', 'preview register', 'preview show', 'preview stop'],
   ],
-  ['Talk', ['send-message', 'message status', 'file get', 'iphone-code']],
+  ['Talk', ['send-message', 'message status', 'file get', 'wait-for-checks', 'iphone-code']],
 ];
 export const ROLE_CARDS: Record<'worker' | 'reviewer' | 'manager' | 'chief', Card> = {
   worker: WORKER_CARD,

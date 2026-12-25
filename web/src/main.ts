@@ -2,9 +2,11 @@ import { mount } from "svelte";
 import { keepSpinnersInStep } from "./lib/spinnerClock";
 import { startAppearance } from "./lib/appearance.svelte";
 import { followKeyPresses } from "./lib/keyPress";
+import { followPhoneTextSize } from "./lib/phone/textSize";
 
 keepSpinnersInStep(document);
 startAppearance();
+followPhoneTextSize();
 // A short tap shows its whole press, on every entry (lib/keyPress.ts).
 followKeyPresses(document);
 

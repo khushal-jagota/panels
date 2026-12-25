@@ -108,11 +108,11 @@ test('backend and voice HTTP work share admission and remain owned until both se
         routes: createVoiceRoutes({
           writes,
           adapters: {
-            async trim_surrounding_silence(audio) {
+            async trim_surrounding_silence() {
               trims++;
               voice_entered.resolve();
               await release.promise;
-              return [audio, false];
+              return { outcome: 'original' as const };
             },
             async http_post() {
               posts++;
@@ -1462,7 +1462,7 @@ test('a slow provider gets an answer within the server limit, and its work stops
         routes: createVoiceRoutes({
           writes,
           adapters: {
-            trim_surrounding_silence: async (audio) => [audio, false],
+            trim_surrounding_silence: async () => ({ outcome: 'original' }),
             async http_post(request) {
               provider.resolve(request.signal!);
               return never(request.signal);

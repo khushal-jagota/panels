@@ -1,5 +1,6 @@
 import type { PendingTicketProposal, Principal } from "../types";
 import { textDraft } from "../conversation/composerDraft";
+import { openAttachmentDraft, publishAttachmentDraft, withMissingUploads } from "../conversation/attachmentUploads/uploads";
 import type { SentMessagePiece } from "../conversation/wire";
 import type { ReviewDecision } from "./decision";
 
@@ -15,6 +16,20 @@ export function proposalNoteKey(ticketId: string, proposal: PendingTicketProposa
 
 export function proposalNote(ticketId: string, proposal: PendingTicketProposal) {
   return textDraft(proposalNoteKey(ticketId, proposal));
+}
+
+/** The words and files that the owner put under one version of a proposal move to another version. */
+export function moveNote(ticketId: string, from: PendingTicketProposal, to: PendingTicketProposal): void {
+  const old = proposalNote(ticketId, from), next = proposalNote(ticketId, to);
+  if (old.text) {
+    next.text = [next.text, old.text].filter(Boolean).join("\n\n");
+    old.text = "";
+  }
+  const files = (proposal: PendingTicketProposal) => `proposal:${ticketId}:${proposal.proposal_id}`;
+  const left = openAttachmentDraft(files(from));
+  if (!left.length) return;
+  publishAttachmentDraft(files(to), withMissingUploads(openAttachmentDraft(files(to)), left));
+  publishAttachmentDraft(files(from), []);
 }
 
 export function buildProposalApproveDecision(input: {

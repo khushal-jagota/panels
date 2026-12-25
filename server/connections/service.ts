@@ -3,6 +3,7 @@ import type { RequestContext } from '../core/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { RequestCardRuntime } from '../request_cards/service.ts';
 import type { ConnectionAccount, ConnectionTool } from '../shared/connections.ts';
+import { act, action_result } from './act.ts';
 import { Accounts } from './accounts/index.ts';
 import type { AccountsRuntime } from './accounts/index.ts';
 import type { AccountRow } from './accounts/data.ts';
@@ -12,11 +13,9 @@ import { program_ways } from './accounts/ways/program.ts';
 import type { WaysToSignIn } from './accounts/ways/contracts.ts';
 import { ConnectionCards } from './cards/index.ts';
 import { tool_label } from './cards/logic/card_words.ts';
-import { DIRECT_NEEDS_OTHER_WAY } from './connector/client.ts';
 import type { ConnectorOutcome, ConnectorTool } from './connector/client.ts';
-import { ConnectorUnavailable } from './connector/process.ts';
 import type { Connector } from './connector/process.ts';
-import { failed, NO_ANSWER, NO_ANSWER_MESSAGE, SIGNED_OUT } from './contracts.ts';
+import { failed, SIGNED_OUT } from './contracts.ts';
 import type {
   ActionAnswer,
   ActionRequest,
@@ -264,21 +263,15 @@ export class ConnectionOperations {
     // After a restore, an account waits until this check asked its service.
     if (this.accounts.read(permit.account_id).checked_at === null) await this.checking;
     const row = this.logins.open(permit);
-    let outcome: ConnectorOutcome;
-    try {
-      outcome =
-        actions === 'request'
-          ? await client.direct(row.connector_service, row.connector_id!, input)
-          : await client.run(
-              row.connector_service,
-              actions[0]!,
-              row.connector_id!,
-              this.files.without_shown_name(input),
-            );
-    } catch (error) {
-      if (!(error instanceof ConnectorUnavailable)) throw error;
-      return failed(NO_ANSWER, NO_ANSWER_MESSAGE);
-    }
+    const { result, outcome } = await act(
+      client,
+      row,
+      row.connector_id!,
+      actions === 'request' ? null : actions[0]!,
+      actions === 'request' ? input : this.files.without_shown_name(input),
+      () => this.only_reads(row, permit),
+    );
+    if (!outcome) return result;
     // The service already answered, so a fault here must not hide that.
     const signed_out = await this.logins.heard(row, outcome).catch((error: unknown) => {
       console.error('a connection answer was not used', String(error));
@@ -286,14 +279,19 @@ export class ConnectionOperations {
     });
     return signed_out && late
       ? failed(SIGNED_OUT, await this.ask_again(late, row.account_id))
-      : action_result(row, outcome);
+      : result;
+  }
+  private async only_reads(row: AccountRow, { actions, input }: Permit): Promise<boolean> {
+    if (actions === 'request') return /^(GET|HEAD)$/i.test(String(input.method));
+    const tool = await this.find_tool(row, actions[0]!).catch(() => null);
+    return tool?.effect === 'read';
   }
   private async send_by_program(permit: Permit, asker: RequestContext): Promise<ActionResult> {
     const { row, login } = this.logins.open_own(permit);
     const acted = await this.program(row)!.send(login, permit.input);
     const answer = await this.judged(asker, row, 'To do what you allowed', acted);
     return answer.state === 'done'
-      ? action_result(row, answer.value)
+      ? action_result(row, answer.value, !answer.value.ok && answer.value.unclear)
       : failed(SIGNED_OUT, answer.message);
   }
 
@@ -341,18 +339,4 @@ export class ConnectionOperations {
       await this.runtime.connector.stop();
     }
   }
-}
-
-function action_result(row: AccountRow, outcome: ConnectorOutcome): ActionResult {
-  if (outcome.ok) return { state: 'done', result: outcome.data };
-  const { code, message, status, retry_after, link } = outcome;
-  if (code === DIRECT_NEEDS_OTHER_WAY)
-    return failed(
-      code,
-      `${row.service_name} does not take direct requests from an account that connects this way. Use its tools: \`panels service tools ${row.service}\`.`,
-    );
-  return failed(code, message, status, {
-    ...(retry_after === null ? {} : { 'retry-after': retry_after }),
-    ...(link === null ? {} : { link }),
-  });
 }

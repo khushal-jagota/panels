@@ -17,7 +17,7 @@ export const factory_droid_driver: AgentDriver<null> = {
       environment_name: 'FACTORY_HOME_OVERRIDE',
       default_path: '~',
       isolated_directory_name: 'droid',
-      skills_directory: '.factory/skills',
+      skills: { directory: '.factory/skills', form: 'links' },
     },
     launcher_environment_names: ['PLAN_DROID_EXECUTABLE'],
     reserved_environment_prefixes: ['DROID_', 'FACTORY_'],
