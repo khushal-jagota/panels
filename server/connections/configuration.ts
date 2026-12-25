@@ -2,6 +2,8 @@ import { dirname, join } from 'node:path';
 
 /** The connector keeps its database and passing files here. The key is kept apart. */
 export const CONNECTIONS_DIRECTORY = 'connections';
+/** The database that the connector makes in it. It holds each login, encrypted. */
+export const CONNECTIONS_DATABASE_FILE = CONNECTIONS_DIRECTORY + '/connect.sqlite';
 export const CONNECTIONS_KEY_FILE = 'connection-secrets/key';
 export function connection_paths(database_path: string) {
   const root = dirname(database_path);

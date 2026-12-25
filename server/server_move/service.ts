@@ -7,6 +7,7 @@ import type { SettingsToMove } from '../core/moved_settings.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
 import type { ChecksumManifest, ServerStatePaths } from '../environments/server_state/contracts.ts';
+import { CONNECTIONS_DATABASE_FILE } from '../connections/configuration.ts';
 import { server_state_manifest } from '../environments/server_state/inventory.ts';
 import { now_ms } from '../executor/clock.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
@@ -435,7 +436,11 @@ export class ServerMoveCoordinator {
       await writeFile(copy, content, { mode: 0o600 });
       copied.manifest[path] = createHash('sha256').update(content).digest('hex');
     }
-    this.copied = new Set([basename(this.options.database_path), ...Object.keys(secrets)]);
+    this.copied = new Set([
+      basename(this.options.database_path),
+      CONNECTIONS_DATABASE_FILE,
+      ...Object.keys(secrets),
+    ]);
     return copied;
   }
 

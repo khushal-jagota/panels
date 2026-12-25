@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { PlannerError } from '../../core/contracts.ts';
 import { is_record } from '../../core/records.ts';
 import type { ToolEffect } from '../../shared/connections.ts';
+import { tool_effect } from './tool_effect.ts';
 import type { ServiceRefusal } from './messages.ts';
 import type { Connector } from './process.ts';
 
@@ -126,7 +127,16 @@ export class ConnectorClient {
       '/v1/connections/by-id/' + encodeURIComponent(id),
     )) as ConnectorLogin;
   }
-  async tools(service: string, is_mcp: boolean): Promise<ConnectorTool[]> {
+  private readonly listed_tools = new Map<string, ConnectorTool[]>();
+  /** The list of a known service changes only with the connector. An MCP address can change it. */
+  async tools(service: string, is_mcp: boolean): Promise<readonly ConnectorTool[]> {
+    const known = this.listed_tools.get(service);
+    if (known) return known;
+    const tools = await this.read_tools(service, is_mcp);
+    if (!is_mcp) this.listed_tools.set(service, tools);
+    return tools;
+  }
+  private async read_tools(service: string, is_mcp: boolean): Promise<ConnectorTool[]> {
     const raw = (await this.read(
       'GET',
       '/v1/actions?service=' + encodeURIComponent(service),
@@ -139,7 +149,7 @@ export class ConnectorClient {
     return raw.map((action) => ({
       tool: action.name,
       description: action.description,
-      effect: tool_effect(action.operationType, is_mcp),
+      effect: tool_effect(service, action.name, action.operationType, is_mcp),
       input_schema: action.inputSchema,
     }));
   }
@@ -306,14 +316,4 @@ function outcome({
     retry_after: refusal?.retry_after ?? null,
     link: typeof headers.link === 'string' ? headers.link : null,
   };
-}
-/**
- * The connector calls an MCP tool "destructive" also when the service said nothing. Only its other
- * two words are the service's own.
- */
-function tool_effect(operation: string, is_mcp: boolean): ToolEffect {
-  if (operation === 'read') return 'read';
-  if (operation === 'write') return 'change';
-  if (operation === 'destructive') return is_mcp ? 'unknown' : 'delete';
-  return 'unknown';
 }

@@ -11,13 +11,14 @@ import type { Database, ReadSql, TransactionSql } from '../../core/database/cont
 import { encoded } from '../../request_cards/delivery.ts';
 import { origin_conversation } from '../../request_cards/origin.ts';
 import type {
+  ApprovedScript,
   ConnectionPermission,
   PermissionSnapshot,
+  ScriptCovers,
   ToolChoice,
 } from '../../shared/connections.ts';
 import type { ConnectionCard, ConnectionCardRowBody } from '../../shared/conversationView.ts';
 import { find_account, read_account } from '../accounts/data.ts';
-import type { AccountRow } from '../accounts/data.ts';
 import { cards_in_state, connection_cards, pending_cards, save_result } from '../cards/data.ts';
 import type { CardMutation, ConnectionCards } from '../cards/index.ts';
 import { MAXIMUM_ASKED_INPUT_BYTES, MAXIMUM_PROMPT_RESULT_CHARACTERS } from '../configuration.ts';
@@ -25,11 +26,14 @@ import { failed, NO_ANSWER, NO_ANSWER_MESSAGE } from '../contracts.ts';
 import type {
   ActionResult,
   AskedTool,
+  BuiltInScript,
+  Caller,
   CardAnswer,
   ConnectionScript,
   FailedAction,
 } from '../contracts.ts';
 import * as data from './data.ts';
+import { is_raw_read } from './logic/raw_reads.ts';
 import {
   default_permission,
   tool_choice,
@@ -39,28 +43,48 @@ import {
 
 export type { ConnectionDangerousMode } from './data.ts';
 
-/** Allows one action on one account, one time. */
+type Actions = readonly string[] | 'request';
+type Input = Readonly<Record<string, unknown>>;
+/** Allows this action on this account, one time. Whoever acts takes the action from here. */
 class Permit {
   /** Another object with the same fields is not a permit. */
   readonly #made_here = true;
   readonly account_id: string;
-  constructor(account_id: string) {
+  readonly actions: Actions;
+  readonly input: Input;
+  constructor(account_id: string, actions: Actions, input: Input) {
     this.account_id = account_id;
+    this.actions = frozen_copy(actions);
+    this.input = frozen_copy(input);
     void this.#made_here;
+    Object.freeze(this);
   }
 }
 export type { Permit };
+/** The caller keeps its own object, and a later change there must not reach the service. */
+function frozen_copy<T>(value: T): T {
+  const freeze = (part: unknown): void => {
+    if (typeof part !== 'object' || part === null) return;
+    Object.values(part).forEach(freeze);
+    Object.freeze(part);
+  };
+  const copy = structuredClone(value);
+  freeze(copy);
+  return copy;
+}
 
 /** What happens after a late "Allow once". A repeated `git push` is safe, a repeated `gh` is not. */
 export type AfterAllow = 'home_does_it' | 'agent_repeats_it';
 export interface Question {
-  /** From the signed-in request, never from a field that the caller fills in. */
-  ctx: RequestContext;
+  ctx: Caller;
   account_id: string;
-  /** All tools that this request uses, or a request outside the list. The strictest one counts. */
-  actions: readonly AskedTool[] | 'request';
+  /**
+   * The names of all tools that this request uses, or a request outside the list. What each tool
+   * does is looked up here, and the strictest one counts.
+   */
+  actions: Actions;
   /** The card shows all of it. */
-  input: Record<string, unknown>;
+  input: Input;
   script?: ConnectionScript | null;
   /** Only for a program of the service, such as `git`. */
   after_allow?: AfterAllow;
@@ -82,11 +106,9 @@ export interface PermissionsRuntime {
   readonly cards: ConnectionCards;
   now(): number;
   /** Does an action that a person allowed after the question. */
-  perform(
-    permit: Permit,
-    action: { tool: string | null; input: Record<string, unknown>; by_program: boolean },
-  ): Promise<ActionResult>;
-  tool_names(row: AccountRow): Promise<readonly string[]>;
+  perform(permit: Permit, by_program: boolean): Promise<ActionResult>;
+  /** The tools with these names. A name that the service does not have is left out. */
+  tools(account_id: string, names: readonly string[]): Promise<AskedTool[]>;
 }
 const invalid = (message: string): PlannerError => new PlannerError('validation', message);
 
@@ -101,14 +123,22 @@ export class Permissions {
 
   async ask(question: Question): Promise<PermissionAnswer> {
     const { database, cards } = this.runtime;
-    const { ctx, account_id, actions } = question;
+    const { ctx, account_id } = question;
+    const permit = this.permit(account_id, question.actions, question.input);
+    const { input } = permit;
+    const actions = await this.looked_up(account_id, permit.actions);
     const decision = database.read((sql) =>
-      this.decide(sql, account_id, actions, question.script ?? null),
+      this.decide(
+        sql,
+        account_id,
+        actions,
+        input,
+        'built_in' in ctx ? ctx : (question.script ?? null),
+      ),
     );
-    if (decision.state === 'run') return { state: 'run', permit: this.permit(account_id) };
+    if (decision.state === 'run') return { state: 'run', permit: this.valid(permit) };
     if (decision.state === 'blocked') return decision;
-    const conversation = ctx.conversationId;
-    if (conversation === null) {
+    if ('built_in' in ctx || ctx.conversationId === null) {
       const { service_name } = database.read((sql) => read_account(sql, account_id));
       return {
         state: 'blocked',
@@ -117,16 +147,41 @@ export class Permissions {
           : 'This action needs an approval, and only an agent in its conversation can ask for one.',
       };
     }
-    const card_id = await cards.record(conversation, (tx) =>
-      this.wait(tx, question, decision.tool),
+    const card_id = await cards.record(ctx.conversationId, (tx) =>
+      this.wait(tx, ctx, { ...question, input, actions }, decision.tool),
     );
     return card_id === null
-      ? { state: 'run', permit: this.permit(account_id) }
+      ? { state: 'run', permit: this.valid(permit) }
       : { state: 'waiting', card_id };
   }
-  /** For a read that Regular Staff makes itself, when no agent asks. Never use it for a change. */
-  for_regular_staff(account_id: string): Permit {
-    return this.permit(account_id);
+  /** For a read that Regular Staff makes itself, when no agent asks. */
+  async for_regular_staff(
+    account_id: string,
+    actions: readonly string[],
+    input: Input,
+  ): Promise<Permit> {
+    const permit = this.permit(account_id, actions, input);
+    const known = await this.looked_up(account_id, permit.actions);
+    if (known === 'request' || !known.every(({ effect }) => effect === 'read'))
+      throw new Error('Regular Staff itself only reads.');
+    return this.valid(permit);
+  }
+  /** A tool that the service does not list can do anything, so it asks. */
+  private async looked_up(
+    account_id: string,
+    actions: Actions,
+  ): Promise<readonly AskedTool[] | 'request'> {
+    if (actions === 'request') return actions;
+    if (!actions.length) throw invalid('Name at least one tool.');
+    const known = await this.runtime.tools(account_id, actions);
+    return actions.map(
+      (name) =>
+        known.find(({ tool }) => tool === name) ?? {
+          tool: name,
+          description: null,
+          effect: 'unknown',
+        },
+    );
   }
   /** Uses the permit up. The part that acts calls this before it touches the login. */
   redeem(permit: Permit): string {
@@ -134,8 +189,11 @@ export class Permissions {
       throw new Error('A connection permit was not made here or was used before.');
     return permit.account_id;
   }
-  private permit(account_id: string): Permit {
-    const permit = new Permit(account_id);
+  private permit(account_id: string, actions: Actions, input: Input): Permit {
+    return new Permit(account_id, actions, input);
+  }
+  /** Until this, a permit opens nothing. */
+  private valid(permit: Permit): Permit {
     this.permits.add(permit);
     return permit;
   }
@@ -143,7 +201,8 @@ export class Permissions {
     sql: ReadSql,
     account_id: string,
     actions: ReadonlyArray<Pick<AskedTool, 'tool' | 'effect'>> | 'request',
-    script: ConnectionScript | null,
+    input: Input,
+    script: ConnectionScript | BuiltInScript | null,
   ): Decision {
     const row = find_account(sql, account_id);
     if (!row) return { state: 'blocked', reason: 'This account is not connected.' };
@@ -166,19 +225,37 @@ export class Permissions {
         state: 'blocked',
         reason: `${off.action!.tool} is Off for ${row.service_name}. Do not look for another way.`,
       };
+    const approval = script && data.script_approval(sql, account_id, script);
+    if (script && 'built_in' in script && approval === null)
+      return {
+        state: 'blocked',
+        reason: `${script.name} is not approved for ${row.service_name}.`,
+      };
+    const only_reads =
+      actions === 'request'
+        ? is_raw_read(row.service, input)
+        : actions.every(({ effect }) => effect === 'read');
+    if (approval === 'reading' && !only_reads)
+      return {
+        state: 'blocked',
+        reason: `${script!.name} can only read with ${row.service_name}, and this is not a known read.`,
+      };
     const asking = choices.find(({ choice }) => choice === 'ask');
-    if (
-      !asking ||
-      data.read_dangerous_mode(sql).enabled ||
-      (script && data.script_is_approved(sql, account_id, script))
-    )
+    if (!asking || approval !== null || data.read_dangerous_mode(sql).enabled)
       return { state: 'run' };
     return { state: 'ask', tool: asking.action as AskedTool | null };
   }
   /** Null if an earlier "Allow once" fits this repeated request. That uses it up. */
   private wait(
     tx: TransactionSql,
-    { ctx, account_id, actions, input, script, after_allow }: Question,
+    ctx: RequestContext,
+    {
+      account_id,
+      actions,
+      input,
+      script,
+      after_allow,
+    }: Omit<Question, 'actions'> & { actions: readonly AskedTool[] | 'request' },
     tool: AskedTool | null,
   ): EventMutation<string | null> {
     const conversation = origin_conversation(tx, ctx);
@@ -273,7 +350,8 @@ export class Permissions {
       data.approve_script(
         tx,
         card.account_id,
-        { script_id: card.script_id, sha256: card.script_sha256 },
+        { script_id: card.script_id, name: card.script_name, sha256: card.script_sha256 },
+        'everything',
         now(),
       );
       body.state = 'allowed_once';
@@ -332,17 +410,23 @@ export class Permissions {
     const { card } = database.read((sql) => connection_cards.read(sql, card_id));
     if (card.type !== 'action') return;
     // The account can be gone, signed out, or a tool Off since the question.
+    const input = JSON.parse(card.input) as Record<string, unknown>;
     const decision = database.read((sql) =>
-      this.decide(sql, card.account_id, card.tool === null ? 'request' : card.tools, null),
+      this.decide(sql, card.account_id, card.tool === null ? 'request' : card.tools, input, null),
     );
     const result =
       decision.state === 'blocked'
         ? failed('blocked', decision.reason)
-        : await this.runtime.perform(this.permit(card.account_id), {
-            tool: card.tool,
-            input: JSON.parse(card.input) as Record<string, unknown>,
-            by_program: card.done_by === 'program',
-          });
+        : await this.runtime.perform(
+            this.valid(
+              this.permit(
+                card.account_id,
+                card.tool === null ? 'request' : card.tools.map(({ tool }) => tool),
+                input,
+              ),
+            ),
+            card.done_by === 'program',
+          );
     await cards.change(card_id, (tx, body) => this.tell_result(tx, body, result));
   }
   private tell_result(
@@ -415,6 +499,27 @@ export class Permissions {
   permission(sql: ReadSql, account_id: string): ConnectionPermission {
     return data.read_permissions(sql, account_id).permission;
   }
+  /** Under "No permissions" a script that an agent runs never asks, so its approval says nothing. */
+  scripts(sql: ReadSql, account_id: string): ApprovedScript[] {
+    const asks = this.permission(sql, account_id) !== 'none';
+    return data.approved_scripts(sql, account_id).filter((script) => asks || script.built_in);
+  }
+  /** The User approves a script of Regular Staff on its own screen. It never makes a card. */
+  approve_built_in(
+    tx: TransactionSql,
+    account_id: string,
+    script: BuiltInScript,
+    covers: ScriptCovers,
+  ): void {
+    data.approve_script(tx, account_id, script, covers, this.runtime.now());
+  }
+  /** The script asks again. A built-in script is blocked until a person approves it again. */
+  async take_back(account_id: string, approval_id: string): Promise<void> {
+    const { database, cards } = this.runtime;
+    await cards.shield_operation(async () =>
+      database.write((tx) => data.forget_script(tx, account_id, approval_id)),
+    );
+  }
   /** Each tool with what it does now. */
   show<Tool extends AskedTool>(
     account_id: string,
@@ -436,8 +541,8 @@ export class Permissions {
     const row = database.read((sql) => read_account(sql, account_id));
     const names = Object.keys(change.choices);
     if (names.length) {
-      const known = new Set(await this.runtime.tool_names(row));
-      const missing = names.filter((name) => !known.has(name));
+      const known = await this.runtime.tools(account_id, names);
+      const missing = names.filter((name) => !known.some(({ tool }) => tool === name));
       if (missing.length) throw invalid(`${row.service_name} has no tool ${missing.join(', ')}.`);
     }
     const write = (

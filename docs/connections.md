@@ -5,7 +5,7 @@ A connection is one account of an outside service, such as a mail account. The U
 ## The parts
 
 - **The connector.** The package `@oomol-lab/open-connector` in its own process. It opens no port. The home sends it each call as a message, and it starts at the first call. A screen never shows its name. The code is in `server/connections/connector/`.
-- **The permissions.** `server/connections/permissions/` is the one rule. A caller asks `ask` one question: can this agent or script do this on this account? The answer is run, blocked with a reason, or wait for this card. The choices, the switch, script approvals and Undo stay inside. "Run" comes with a permit for one action, one time.
+- **The permissions.** `server/connections/permissions/` is the one rule. A caller asks `ask` one question: can this agent or script do this on this account? The caller gives the account, the names of the tools or "request", and the input. The module looks up what each tool does. The answer is run, blocked with a reason, or wait for this card. The choices, the switch, script approvals and Undo stay inside. "Run" comes with a permit for one action, one time. The permit carries the account, the tools and the input, and whoever acts takes them from there.
 - **The accounts.** `server/connections/accounts/` connects, signs in, checks and disconnects. It gives a login only for a permit, so nothing can reach a service without the question. `native_style.ts` refuses code that goes around this.
 - **The way in.** Agents and scripts call `run` in `server/connections/service.ts`. It asks, acts and gives the result, the refusal or the card. A program of a service, such as `git`, asks `permissions.ask` itself. Its tools and its way to act come in as a `ServiceProgram`.
 - **The cards.** An action that must ask, a sign-in that an agent needs and a permission change by The Boss each make a card in the chat of that agent. The code that delivers the answer is shared with key requests, in `server/request_cards/`.
@@ -35,7 +35,13 @@ A new account starts on "Ask before changes". GitHub starts on "No permissions".
 
 A tool of an MCP address counts as reading or changing only if the service says so. The connector calls every other such tool "destructive", so Regular Staff shows "does not say".
 
-A request outside the list of tools asks each time, and its card shows the whole request. Under "No permissions" it runs. A script gets one approval for one account, until the script changes. The home gets the name and the SHA-256 of the script from the machine, so this shows a changed script and does not stop an agent that lies.
+`connector/tool_effect.ts` is the one place that says what a tool does. The connector marks some tools as reading that change something, and that file corrects them. A test fails when an update of the connector brings another tool with a doubtful mark. Then look at each tool that `tools/doubtful_reads.ts` prints, correct it or save it as looked at.
+
+A request outside the list of tools asks each time, and its card shows the whole request. Under "No permissions" it runs. A script gets one approval for one account, until the script changes. The home gets the name and the SHA-256 of the script from the machine, so this shows a changed script and does not stop an agent that lies. The permissions of the account list each approved script, and the User can take an approval back with "Ask again".
+
+An approval covers everything or only reading. "Only reading" lets the tools run that say they read, and the raw requests in `permissions/logic/raw_reads.ts`. It blocks all else, also under "No permissions". An approval on a card covers everything.
+
+A script of Regular Staff itself is a built-in script. The home passes its name to `ask` or `run` as the caller, and no request from outside can do that. It always needs an approval, and without one it is blocked and makes no card. Its approval has no SHA-256, because each update would end it. The User takes it back with "Turn off".
 
 The User and The Boss can change permissions. Only the User can answer a card. The Boss changes them with `panels service permissions`, and the chat shows the change with "Undo".
 
@@ -43,7 +49,7 @@ The User and The Boss can change permissions. Only the User can answer a card. T
 
 ## Cards and late answers
 
-Each card brings its own words from `server/connections/logic/card_words.ts`, so the web and the iPhone app say the same. "Needs a sign-in" and "Needs a key" share one shape, `connections/NeedCard.svelte`. A connection ask counts in Review, alerts and shows on the Lock Screen like a permission ask, and a sign-in request does so like a key request.
+Each card brings its own words from `server/connections/cards/logic/card_words.ts`, so the web and the iPhone app say the same. "Needs a sign-in" and "Needs a key" share one shape, `connections/NeedCard.svelte`. A connection ask counts in Review, alerts and shows on the Lock Screen like a permission ask, and a sign-in request does so like a key request.
 
 A card stays open after the turn of the agent ends. After "Allow once", the home checks again that the account is there and the tool is not Off. Then it does exactly that action one time and tells the agent the result. A `git push` is different, because the home does not have the files. The agent hears that it can do the same again, and that fits only the same request, one time. If the connector stops in the middle, the card says that the outcome is not known, and the home does not try again.
 
@@ -64,3 +70,5 @@ A sign-in ends at `/connections/oauth/callback` of the home. A sign-in that bega
 ## Files and the key
 
 The logins are in `connections/` beside the database, encrypted with the key in `connection-secrets/key`. The database knows a fingerprint of that key. If the key is missing or is another key, the home still starts. It keeps the unreadable logins in `connections.no-key`, makes a new key and shows each account as signed out, with its permissions.
+
+A [backup](backups.md) holds the encrypted logins and not the key. After a restore, the home checks every account by itself, and an account waits for its check before its first use. If the service replaced a login after the backup, that account shows "Signed out". Requests that waited in the backup end, because the User can have answered them later. A move of the server to another machine takes the logins and the key with it.

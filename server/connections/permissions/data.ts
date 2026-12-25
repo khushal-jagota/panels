@@ -1,6 +1,12 @@
+import { randomUUID } from 'node:crypto';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
-import type { PermissionSnapshot, ToolChoice } from '../../shared/connections.ts';
-import type { ConnectionScript } from '../contracts.ts';
+import type {
+  ApprovedScript,
+  PermissionSnapshot,
+  ScriptCovers,
+  ToolChoice,
+} from '../../shared/connections.ts';
+import type { BuiltInScript, ConnectionScript } from '../contracts.ts';
 
 export function read_permissions(sql: ReadSql, account_id: string): PermissionSnapshot {
   const account = sql.get<Pick<PermissionSnapshot, 'permission' | 'custom_base'>>(
@@ -51,30 +57,54 @@ export function write_dangerous_mode(tx: TransactionSql, enabled: boolean, now: 
     [Number(enabled), now],
   );
 }
-export function script_is_approved(
+/** What the approval covers, or null. A changed script has no approval. */
+export function script_approval(
   sql: ReadSql,
   account_id: string,
-  script: Pick<ConnectionScript, 'script_id' | 'sha256'>,
-): boolean {
-  return (
-    sql.get(
-      'SELECT 1 FROM connection_script_approvals WHERE account_id=? AND script_id=? AND script_sha256=?',
-      [account_id, script.script_id, script.sha256],
-    ) !== undefined
+  script: ConnectionScript | BuiltInScript,
+): ScriptCovers | null {
+  const { built_in, script_id, sha256 } = script_key(script);
+  const row = sql.get<{ covers: ScriptCovers }>(
+    `SELECT covers FROM connection_script_approvals
+    WHERE account_id=? AND built_in=? AND script_id=? AND script_sha256 IS ?`,
+    [account_id, built_in, script_id, sha256],
   );
+  return row?.covers ?? null;
 }
 export function approve_script(
   tx: TransactionSql,
   account_id: string,
-  script: Pick<ConnectionScript, 'script_id' | 'sha256'>,
+  script: ConnectionScript | BuiltInScript,
+  covers: ScriptCovers,
   now: number,
 ): void {
+  const { built_in, script_id, sha256 } = script_key(script);
   tx.run(
-    `INSERT INTO connection_script_approvals(account_id,script_id,script_sha256,approved_at)
-    VALUES(?,?,?,?) ON CONFLICT(account_id,script_id)
-    DO UPDATE SET script_sha256=excluded.script_sha256,approved_at=excluded.approved_at`,
-    [account_id, script.script_id, script.sha256, now],
+    `INSERT INTO connection_script_approvals(approval_id,account_id,built_in,script_id,name,script_sha256,covers,approved_at)
+    VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(account_id,built_in,script_id)
+    DO UPDATE SET name=excluded.name,script_sha256=excluded.script_sha256,covers=excluded.covers,approved_at=excluded.approved_at`,
+    [randomUUID(), account_id, built_in, script_id, script.name, sha256, covers, now],
   );
+}
+function script_key(script: ConnectionScript | BuiltInScript) {
+  return 'built_in' in script
+    ? { built_in: 1, script_id: script.built_in, sha256: null }
+    : { built_in: 0, script_id: script.script_id, sha256: script.sha256 };
+}
+export function approved_scripts(sql: ReadSql, account_id: string): ApprovedScript[] {
+  return sql
+    .all<Omit<ApprovedScript, 'built_in'> & { built_in: number }>(
+      `SELECT approval_id,name,covers,built_in FROM connection_script_approvals
+      WHERE account_id=? ORDER BY name COLLATE NOCASE, approval_id`,
+      [account_id],
+    )
+    .map((row) => ({ ...row, built_in: row.built_in === 1 }));
+}
+export function forget_script(tx: TransactionSql, account_id: string, approval_id: string): void {
+  tx.run('DELETE FROM connection_script_approvals WHERE account_id=? AND approval_id=?', [
+    account_id,
+    approval_id,
+  ]);
 }
 export function forget_scripts(tx: TransactionSql, account_id: string): void {
   tx.run('DELETE FROM connection_script_approvals WHERE account_id=?', [account_id]);
