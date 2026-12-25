@@ -37,6 +37,7 @@ import UserNotifications
     private var reporting = false
     private var observedGeneration = 0
     var refreshInventory: ((Int) -> Void)?
+    var leaveCards: (() -> Void)?
     var endLiveActivities: (() -> Void)?
     private var client: APIClient?
     private let notificationAuthorization: () async -> UNAuthorizationStatus
@@ -129,6 +130,11 @@ import UserNotifications
             self.registeredServer = SettingsServerAddress.latest(registeredServer, in: defaults)
         }
         if self.client?.baseURL != client.baseURL {
+            // A home that moved keeps its cards, and so does the first refresh after a start.
+            if let last = self.client?.baseURL, SettingsServerAddress.latest(last, in: defaults) != client.baseURL {
+                leaveCards?()
+                liveActivityTokens = LiveActivityTokens(pushToStart: liveActivityTokens.pushToStart)
+            }
             reportScope = UUID()
             registrationVersion = nil
             reports = ReviewActivityReports()
@@ -266,8 +272,8 @@ import UserNotifications
                     registrationVersion: version, revision: report.revision, observedGeneration: report.observedGeneration)
                 guard scope == reportScope else { continue }
                 reports.finish(success: true)
-                if response.generation > observedGeneration {
-                    observedGeneration = response.generation
+                if let generation = ReviewActivityInventory.accepted(response.generation), generation > observedGeneration {
+                    observedGeneration = generation
                     // This must enumerate ActivityKit again, including when its last snapshot was empty.
                     refreshInventory?(observedGeneration)
                 }
@@ -316,7 +322,7 @@ import UserNotifications
         defaults.removeObject(forKey: Self.turnedOffKey); turnedOff = false; homeStillNotifies = false
         defaults.removeObject(forKey: Self.replyAlertsKey)
         client = nil; pendingOpen = nil; routingError = nil
-        reportScope = UUID(); reports = ReviewActivityReports(); observedGeneration = 0
+        reportScope = UUID(); reports = ReviewActivityReports(); observedGeneration = 0; leaveCards?()
         liveActivityTokens = LiveActivityTokens()
         registrationMessage = "Server delivery is not connected yet."
     }
@@ -568,6 +574,7 @@ final class PanelsNotificationDelegate: NSObject, UIApplicationDelegate, UNUserN
         // A push-to-start can launch the app with no scene. The tokens must reach the server then too.
         OpenedApp.start.whenOpen { _ in
             NotificationController.shared.refreshInventory = { ReviewLiveActivityController.shared.refreshInventory(minimumGeneration: $0) }
+            NotificationController.shared.leaveCards = { ReviewLiveActivityController.shared.leaveCards() }
             NotificationController.shared.endLiveActivities = { ReviewLiveActivityController.shared.endAll() }
             ReviewLiveActivityController.shared.watch { NotificationController.shared.liveActivityTokensChanged($0) }
             Task { await NotificationController.shared.resumeWithoutScene() }
