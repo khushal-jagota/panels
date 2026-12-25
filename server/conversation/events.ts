@@ -408,6 +408,7 @@ export class MessageToOwnerEventPayload {
   readonly sender_label: string;
   readonly sender_message_id: string | null;
   readonly sent_at_unix_milliseconds: number | null;
+  readonly urgent: boolean;
   constructor(values: {
     content: MessageContent;
     sender: Principal;
@@ -415,9 +416,11 @@ export class MessageToOwnerEventPayload {
     sender_label: string;
     sender_message_id?: string | null;
     sent_at_unix_milliseconds?: number | null;
+    urgent?: boolean;
   }) {
     this.content = values.content;
     this.sender = values.sender;
+    this.urgent = values.urgent === true;
     this.recipient = values.recipient;
     this.sender_label = values.sender_label;
     this.sender_message_id =

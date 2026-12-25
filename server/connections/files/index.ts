@@ -10,6 +10,7 @@ import { is_record } from '../../core/records.ts';
 import { MAXIMUM_ANSWER_BYTES, MAXIMUM_FILE_BYTES, FILE_SECONDS } from '../configuration.ts';
 import type { ConnectorClient } from '../connector/client.ts';
 import type { ActionResult } from '../contracts.ts';
+import { CONNECTOR_FILE_LINK, FILE_ID } from './logic/links.ts';
 
 type Owner = RequestContext['principal'];
 interface Upload {
@@ -35,11 +36,8 @@ export interface ServiceFilesRuntime {
   readonly directory: string;
   now(): number;
 }
-const FILE_ID = /^[0-9a-f]{32}(?:\.[a-z0-9]{1,16})?$/;
 /** Also inside a link. */
 const FILE_IDS = /(?<![0-9a-z])[0-9a-f]{32}(?:\.[a-z0-9]{1,16})?(?![0-9a-z])/g;
-const CONNECTOR_LINK =
-  /https?:\/\/[^\s"\\]+\/api\/files\/([0-9a-f]{32}(?:\.[a-z0-9]{1,16})?)(?![\w.])/g;
 const FILE_LINK = '/files/connections/';
 
 export class ServiceFiles {
@@ -84,11 +82,13 @@ export class ServiceFiles {
   async hand_over(owner: Owner, answer: ActionResult): Promise<ActionResult> {
     if (answer.state !== 'done') return answer;
     let text = JSON.stringify(answer.result) ?? 'null';
-    for (const file_id of new Set([...text.matchAll(CONNECTOR_LINK)].map((link) => link[1]!))) {
+    for (const file_id of new Set(
+      [...text.matchAll(CONNECTOR_FILE_LINK)].map((link) => link[1]!),
+    )) {
       const about = await readFile(this.stored(file_id) + '.meta.json', 'utf8').catch(() => null);
       if (about === null) continue;
       this.own(owner, file_id, String((JSON.parse(about) as { name: unknown }).name));
-      text = text.replace(CONNECTOR_LINK, (link, id: string) =>
+      text = text.replace(CONNECTOR_FILE_LINK, (link, id: string) =>
         id === file_id ? FILE_LINK + id : link,
       );
     }

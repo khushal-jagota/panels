@@ -1,20 +1,17 @@
-import { chmod, cp, lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { macho_arm64, node_version } from '../../executor/machine/packaging/build.ts';
+import { macho_arm64, node_version } from '../../executor/machine/packaging/native_files.ts';
 import { path_is_within } from '../../core/path_containment.ts';
 import type { AppManifest, ReleaseBuildDependencies, ReleaseExecution } from './contracts.ts';
 import { MAC_HOME } from './contracts.ts';
 import type { MacHomeBuildOptions, MacHomeBuildResult } from './mac_home_contracts.ts';
 import { build_exported_app } from './build.ts';
-import { write_app_entrypoints } from './entrypoints.ts';
 import { create_app_archive, remove_owned_tree } from './archive.ts';
-import { digest_app_artifact, validate_app_manifest, validate_app_tree } from './identity.ts';
+import { digest_app_artifact, validate_app_manifest } from './identity.ts';
 import { assert_release_execution } from './process.ts';
-import { complete_mac_home_runtime } from './mac_home_native.ts';
 import { APP_FORMAT, APP_ARCHIVE_NAME } from './configuration.ts';
 import { MAC_HOME_REQUIRED_FILES } from './mac_home_configuration.ts';
 import { resolved_path, expand_path } from '../paths.ts';
-import { compose_mac_home_payload } from './mac_home_payload.ts';
 import { parse_mac_home_inventory } from './mac_home_inventory.ts';
 
 export async function build_mac_home(
@@ -30,9 +27,7 @@ export async function build_mac_home(
   const version = await node_version(dirname(dirname(host_node)));
   if (!version.startsWith('22.') || version !== process.versions.node)
     throw new Error('Mac home packaging requires matching host Node 22.18+ headers and executable');
-  const source = await realpath(expand_path(options.source_root)),
-    modules = await realpath(expand_path(options.production_node_modules)),
-    web = await realpath(expand_path(options.web_dist));
+  const source = await realpath(expand_path(options.source_root));
   const output_input = expand_path(options.output_directory);
   try {
     if ((await lstat(output_input)).isSymbolicLink())
@@ -41,42 +36,26 @@ export async function build_mac_home(
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
   const output = await resolved_path(output_input);
-  if (
-    [source, modules, web].some(
-      (input) => path_is_within(input, output) || path_is_within(output, input),
-    )
-  )
-    throw new Error('Mac home output must be separate from its inputs');
+  if (path_is_within(source, output) || path_is_within(output, source))
+    throw new Error('Mac home output must be separate from its source');
   assert_release_execution(execution);
   await mkdir(output, { mode: 0o700 });
-  const exported = join(output, '.source'),
-    app = join(output, 'app');
+  const app = join(output, 'app');
   try {
-    const source_manifest = await build_exported_app(
+    const built = await build_exported_app(
       source,
       {
         requested_sha: options.requested_sha,
-        candidate_app: exported,
-        install_dependencies: false,
+        candidate_app: app,
+        install_dependencies: true,
         target: MAC_HOME,
       },
       dependencies,
       execution,
     );
-    await compose_mac_home_payload(
-      {
-        exported_source: exported,
-        app,
-        production_node_modules: modules,
-        web_dist: web,
-      },
-      execution,
-    );
-    await mkdir(join(app, 'node/bin'), { recursive: true });
-    await cp(host_node, join(app, 'node/bin/node'));
-    await cp(join(dirname(dirname(host_node)), 'LICENSE'), join(app, 'node/LICENSE'));
-    await validate_app_tree(app);
-    await write_app_entrypoints(app, options.requested_sha, dependencies, execution, MAC_HOME);
+    const contract = built.runtime_contract;
+    if (contract?.version !== 2 || contract.system !== 'darwin')
+      throw new Error('Mac home requires its version-2 Darwin runtime contract');
     await writeFile(
       join(app, 'mac-runtime.json'),
       JSON.stringify({
@@ -88,7 +67,6 @@ export async function build_mac_home(
       }) + '\n',
       { flag: 'wx', mode: 0o600 },
     );
-    const contract = await complete_mac_home_runtime(app, execution);
     const inventory = parse_mac_home_inventory(
       JSON.parse(await readFile(join(app, 'runtime/inventory.json'), 'utf8')),
     );
@@ -105,25 +83,17 @@ export async function build_mac_home(
     for (const name of MAC_HOME_REQUIRED_FILES)
       if (!(await lstat(join(app, name))).isFile())
         throw new Error(`Mac home runtime file is missing: ${name}`);
-    const manifest: AppManifest = {
-      app_sha: options.requested_sha,
-      source_digest: source_manifest.source_digest,
-      artifact_digest: await digest_app_artifact(app),
-      runtime_contract: contract,
-    };
+    const manifest: AppManifest = { ...built, artifact_digest: await digest_app_artifact(app) };
     await writeFile(
       join(app, 'manifest.json'),
       JSON.stringify({ format: APP_FORMAT, ...manifest }, null, 2) + '\n',
-      { flag: 'wx', mode: 0o600 },
     );
-    await chmod(app, 0o755);
     await validate_app_manifest(join(app, 'manifest.json'), {
       expected_sha: options.requested_sha,
       expected_target: MAC_HOME,
       require_runtime: true,
     });
     assert_release_execution(execution);
-    await remove_owned_tree(exported);
     const archive = join(output, APP_ARCHIVE_NAME),
       archive_sha256 = await create_app_archive(app, archive, MAC_HOME);
     const result: MacHomeBuildResult = {

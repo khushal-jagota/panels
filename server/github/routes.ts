@@ -47,10 +47,16 @@ export function create_github_routes({
     }
     app.get('/github/programs', (request) => ask(request.query, 'github_status'));
     app.post('/github/git/install', (request) => ask(request.query, 'github_install_git'));
-    app.get('/github/repositories', async () => {
+    app.get('/github/repositories', async (request) => {
       if (access === null) throw new HttpError(503, 'the conversation system is unavailable');
-      const repositories = await access.repositories();
-      return { repositories: services.database.read((sql) => with_projects(sql, repositories)) };
+      const ctx = services.identity(request);
+      const { repositories, not_listed } = await access.repositories(
+        ctx.principal.kind === 'owner' ? null : ctx,
+      );
+      return {
+        repositories: services.database.read((sql) => with_projects(sql, repositories)),
+        not_listed,
+      };
     });
     app.post('/github/projects', async (request) => {
       const repositories = chosen(request.body);

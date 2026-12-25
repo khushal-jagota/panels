@@ -76,7 +76,7 @@ A service brings its program as a `ServiceProgram` (`contracts.ts`): its tools, 
 
 The connector renews a login when it uses it. The home checks each account after a start and then once each day with a small read that needs no input. If the service refuses the login, the account shows "Signed out". Some services have no such read. Their next real use shows the fault.
 
-The home can also renew a login early, when less than half of its time is left (`renew_early` in `accounts/index.ts`). This keeps the copy of a login on another machine useful for long after the home goes away. Some services, such as Airtable, end the old login at once. So a renewal waits for the running calls of that login, and new calls wait for the renewal. This lock is in the connector process (`connector/login_turns.ts`), because a call can go on there after the home stopped waiting for it. If the calls do not end in 30 seconds, nothing is renewed that time.
+The home can also renew a login early, when less than half of its time is left (`renew_early` in `accounts/index.ts`). This keeps the copy of a login on another machine useful for long after the home goes away. Some services, such as Airtable, end the old login at once. So a renewal waits for the running calls of that login, and new calls wait for the renewal. This lock (`login_turns.ts`) runs in the connector process, because a call can go on there after the home stopped waiting for it. If the calls do not end in 30 seconds, nothing is renewed that time.
 
 One refusal does not stop an account. A service also refuses one calendar or one page that the person cannot open. So if the code can mean both, the home first does the small read, and stops the account only if the service refuses that too. A service without such a read stops its account only with a 401.
 
@@ -156,7 +156,7 @@ A [backup](backups.md) holds the encrypted logins and not the key. A restore by 
 
 A new sign-in and this check remove an old login only from the home. They do not tell the service, because a service such as Google then ends each login of that person. "Disconnect" tells the service, except when another account is the same person.
 
-A move of the server to another machine takes the logins and the key with it.
+A move of the server to another machine takes the logins and the key with it. The pause first closes new work and lets running work save its end, also the card of a sign-in. It waits until the connector has ended every call, also one that the home gave up, because a call can renew a login. Then it closes every save and copies. A sign-in that comes back after that saves nothing: its page tries again by itself. When the new server has taken over, the old one deletes its logins and their key.
 
 ### The old key file
 
