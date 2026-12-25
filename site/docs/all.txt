@@ -1588,18 +1588,24 @@ One line in Claude Code's own settings makes it ask you before it changes a file
    {
      "permissions": {
        "disableBypassPermissionsMode": "disable",
-       "allow": ["Bash(panels *)"]
+       "allow": [
+         "Bash(panels ticket show *)",
+         "Bash(panels ticket propose *)",
+         "Bash(panels recap *)",
+         "Bash(panels send-message *)",
+         "Bash(panels file get *)"
+       ]
      }
    }
    ```
 
 3. Save the file, and start a new conversation with the agent.
 
-The first line inside `permissions` makes Claude Code ask. The `allow` line lets the `panels` commands pass. Agents report their work with them, so the work does not stop for each report.
+The first line inside `permissions` makes Claude Code ask. With the lines under `allow`, agents can read their job and report without a question.
 
 This helps you to set it up well:
 
-- **Fewer questions.** The work waits for each answer. If a command that you trust asks too often, add it to the `allow` line: `["Bash(panels *)", "Bash(npm test *)"]`.
+- **Fewer questions.** The work waits for each answer. If a command that you trust asks too often, add a line for it under `allow`, such as `"Bash(npm test *)"`. Put a comma between the lines.
 - **More than one computer.** The file counts for the computer that it is on, also when you use Claude Code there yourself. If your agents work on more machines, add the lines on each one.
 - **Dangerous mode.** Leave it off in Settings, as it is at the start. When it is on, it answers these questions for you.
 

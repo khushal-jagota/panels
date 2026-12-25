@@ -48,7 +48,13 @@
 <pre><code class="language-json">{
   "permissions": {
     "disableBypassPermissionsMode": "disable",
-    "allow": ["Bash(panels *)"]
+    "allow": [
+      "Bash(panels ticket show *)",
+      "Bash(panels ticket propose *)",
+      "Bash(panels recap *)",
+      "Bash(panels send-message *)",
+      "Bash(panels file get *)"
+    ]
   }
 }
 </code></pre>
@@ -57,10 +63,10 @@
 <p>Save the file, and start a new conversation with the agent.</p>
 </li>
 </ol>
-<p>The first line inside <code>permissions</code> makes Claude Code ask. The <code>allow</code> line lets the <code>panels</code> commands pass. Agents report their work with them, so the work does not stop for each report.</p>
+<p>The first line inside <code>permissions</code> makes Claude Code ask. With the lines under <code>allow</code>, agents can read their job and report without a question.</p>
 <p>This helps you to set it up well:</p>
 <ul>
-<li><strong>Fewer questions.</strong> The work waits for each answer. If a command that you trust asks too often, add it to the <code>allow</code> line: <code>["Bash(panels *)", "Bash(npm test *)"]</code>.</li>
+<li><strong>Fewer questions.</strong> The work waits for each answer. If a command that you trust asks too often, add a line for it under <code>allow</code>, such as <code>"Bash(npm test *)"</code>. Put a comma between the lines.</li>
 <li><strong>More than one computer.</strong> The file counts for the computer that it is on, also when you use Claude Code there yourself. If your agents work on <a href="./more-machines" aria-description="Give your agents a second computer to work on, for example a Mac for an iPhone app." data-name="More machines" data-line="Give your agents a second computer to work on, for example a Mac for an iPhone app." class="w">more machines</a>, add the lines on each one.</li>
 <li><strong>Dangerous mode.</strong> Leave it off in Settings, as it is at the start. When it is on, it answers these questions for you.</li>
 </ul></div></section>
