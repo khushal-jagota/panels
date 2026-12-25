@@ -9,9 +9,9 @@ It is on the computer that you chose as the home of Regular Staff: your Mac, or 
 
 ## What your agents send
 
-To do a job, an agent sends what it reads to its AI company. It does this on your account and under that company's terms, as when you use the agent without Regular Staff. A [[Schedules|script]] that asks a small agent a question sends that text to Anthropic in the same way. So choose the company and the plan with care.
+To do a job, an agent sends what it reads to its AI company. It does this on your account and under that company's terms, as when you use the agent without Regular Staff. A [[Schedules|script]] that asks a small agent a question sends that text to Anthropic in the same way. So choose a company and a plan whose terms suit you.
 
-An agent can also use the internet. Claude Code and Codex start with full access and rarely ask before they act. If some data must never leave, keep it, and the keys to it, out of reach of your agents. [[Permissions]] says how.
+An agent can also use the internet. Claude Code and Codex start with full access, so they rarely ask first. To keep some data on your computer only, keep it, and the keys to it, where your agents cannot reach it. [[Permissions]] shows how.
 
 ## What else leaves
 

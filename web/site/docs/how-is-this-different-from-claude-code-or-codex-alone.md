@@ -18,4 +18,4 @@ Regular Staff takes much of that off you:
 
 Keep your agents and [[Can I use my Claude or ChatGPT plan?|your plan]]. Give Regular Staff two or three tasks that can run at the same time, and [[Ship a change to your code|see one through]]. Your plan's limits still count, and with several agents at work you [[Costs and limits|reach them sooner]].
 
-Here the agents rarely ask before they act, so read [[Permissions]] before you start. We also compare Regular Staff with [[Regular Staff and AI bots|AI bots]] and [[Regular Staff and coding apps|coding apps]].
+You also choose what the agents ask you and what they can reach: see [[Permissions]]. We also compare Regular Staff with [[Regular Staff and AI bots|AI bots]] and [[Regular Staff and coding apps|coding apps]].

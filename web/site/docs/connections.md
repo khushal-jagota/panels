@@ -29,7 +29,7 @@ A new account starts on **Ask before changes**. The agent reads your mail withou
 | **Always allow everything in Gmail** | Nothing asks for this account any more. |
 | **No** | The email does not go out. |
 
-**GitHub is different. It starts on "No permissions", which means that nothing asks. It does not mean that agents can do nothing: they can push your code without a question.** If you want to be asked, change it to **Ask before changes**.
+GitHub starts on **No permissions**, which means that nothing asks, so agents can push your code. If you want to be asked, change it to **Ask before changes**.
 
 ## Choose how much asks
 
@@ -61,9 +61,9 @@ The number comes new once a day. If you want it at once, ask the Manager. The sc
 
 ## What these settings do not cover
 
-If you connected your mail inside your own Claude or ChatGPT account, your Claude or Codex agents can use it from there. It does not go through Connections, so no setting here stops it, not even Off. The same is true for an MCP server that you set up in those tools yourself. To put a service under these settings, remove it there and connect it here.
+If you connected your mail inside your own Claude or ChatGPT account, your Claude or Codex agents can use it from there. It does not go through Connections, so the settings here do not apply to it. The same is true for an MCP server that you set up in those tools yourself. To put a service under these settings, remove it there and connect it here.
 
-These settings are not a lock against what an agent can reach on the computer itself. [[Permissions]] says what that is.
+These settings are for connected accounts. For the computer itself, see [[Permissions]].
 
 ## Keys and voice input
 

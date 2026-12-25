@@ -52,7 +52,7 @@ If something is not clear, open the Worker and ask it. If the result is wrong, s
 
 Nothing is in your main code yet. When you approve, the Worker starts the last stage, Consequences. It brings the change in the way that your project does it. Usually that is a pull request, which it merges when the required checks pass.
 
-The Worker does not release the change to the people who use your product. That is your decision. If a merge starts a release in your project, the Worker is told to ask you first. [[Does it release things without asking me?]] tells you how firm that is.
+The Worker does not release the change to the people who use your product. That is your decision. If a merge starts a release in your project, the Worker is told to ask you first. [[Does it release things without asking me?]] says more.
 
 ## The next change
 
