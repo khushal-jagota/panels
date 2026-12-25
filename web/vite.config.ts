@@ -15,6 +15,8 @@ export default defineConfig({
     emptyOutDir: true
   },
   server: {
+    // The page script in ../assets is also a part of this app.
+    fs: { allow: [".."] },
     host: "127.0.0.1",
     port: 5173,
     strictPort: false,

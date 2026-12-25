@@ -74,7 +74,7 @@ struct LiveHTMLPart: View {
             }
             if let note { Text(note).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary) }
             if let frame {
-                SealedHTMLView(frame: frame, title: title, holds: inText ? .page : .part, size: sizes[address] ?? 0, isFull: $isFull,
+                SealedHTMLView(frame: frame, title: title, answersName: inText ? label ?? "" : title, holds: inText ? .page : .part, size: sizes[address] ?? 0, isFull: $isFull,
                                read: { _ in try await files.html(address) }) { EmptyView() }
             } else { Color.clear.frame(height: SealedFrame.partHeight) }
         }

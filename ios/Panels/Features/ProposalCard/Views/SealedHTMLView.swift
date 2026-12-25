@@ -5,6 +5,8 @@ import WebKit
 struct SealedHTMLView<Instead: View>: View {
     let frame: SealedFrame
     let title: String
+    /// Names its answers, when the page has no title.
+    var answersName: String? = nil
     let holds: SealedPage.Holds
     var files: Set<String> = []
     var size = 0
@@ -19,6 +21,7 @@ struct SealedHTMLView<Instead: View>: View {
     @Environment(\.inReviewCard) private var inCard
     @Environment(\.reviewWebTouch) private var webTouch
     @Environment(\.cardStrip) private var inStrip
+    @Environment(\.answersScope) private var answersScope
 
     private var stopped: String? { if case .stopped(let reason) = frame.phase { reason } else { nil } }
 
@@ -44,7 +47,9 @@ struct SealedHTMLView<Instead: View>: View {
         .onAppear {
             frame.isFull = $isFull
             frame.openURL = openURL
+            frame.answersName = answersName ?? title
         }
+        .onChange(of: answersScope, initial: true) { _, scope in frame.answersScope = scope }
         .onChange(of: frame.isCut && frame.isShown && !inFull) { _, held in frame.hold(held) }
         .onChange(of: scheme) { _, scheme in frame.show(.init(scheme)) }
         .onChange(of: isFull) { _, full in if full { inFull = true } }
@@ -213,11 +218,26 @@ private struct SealedWebHost: UIViewRepresentable {
 }
 
 extension SealedPage {
-    static let bundled = SealedPage(baseCSS: resource("insideFrame", "css"), script: resource("insideFrame", "js"))
+    static let bundled = SealedPage(baseCSS: resource("insideFrame", "css"), script: resource("insideFrame", "js") + PageAnswers.script)
     static let cardCSS = resource("card", "css")
-    private static func resource(_ name: String, _ kind: String) -> String {
+    fileprivate static func resource(_ name: String, _ kind: String) -> String {
         try! String(contentsOf: Bundle.main.url(forResource: name, withExtension: kind)!, encoding: .utf8)
     }
+}
+
+extension PageAnswers {
+    /// The web runs the same script.
+    static let script = SealedPage.resource("htmlAnswers", "js")
+    static let door = "panelsAnswers"
+    /// The page tells itself, because nothing stands around it. This runs in the app's own script world.
+    static let relay = """
+    addEventListener("message", ({ source, data }) => {
+      if (source !== window || data?.panels !== "answers") return;
+      const { first, title, fields, initial, form, hidden } = data;
+      try { webkit.messageHandlers.panelsAnswers.postMessage({ first: first === true, title, fields, initial, form, hidden }); } catch {}
+    });
+    globalThis.panelsFill = (fields) => window.postMessage({ panels: "fill", fields }, "*");
+    """
 }
 
 extension SealedPage.Theme {

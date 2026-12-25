@@ -37,6 +37,9 @@ targets:
       - path: ../web/src/lib/proposalCard/insideFrame.js
         buildPhase: resources
         group: ProposalCard
+      - path: ../assets/htmlAnswers.js
+        buildPhase: resources
+        group: ProposalCard
       - path: ../web/src/lib/proposalCard/insideFrame.css
         buildPhase: resources
         group: ProposalCard
