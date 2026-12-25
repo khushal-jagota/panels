@@ -191,7 +191,6 @@ export class MachineHostService {
     this.github = new GitHubMachine({
       environment: adapters.environment,
       executable_path: (name) => adapters.executable_path(name),
-      child_processes: this.child_processes,
       one_shot_children: this.one_shot_children,
     });
     this.github_access = new MachineGitHubAccess({
@@ -206,8 +205,6 @@ export class MachineHostService {
       children: this.one_shot_children,
       environment: adapters.environment,
       git_environment: this.github_access.own_git_environment,
-      explain_refused_clone: (url: string, stderr: string) =>
-        this.github.explain_refused_clone(url, stderr),
       pending_mirror: (url: string) => (warming?.url === url ? warming.done : undefined),
     };
     const simulators =

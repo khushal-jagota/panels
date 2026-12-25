@@ -416,20 +416,7 @@ export async function prepare_workspace(
               return clone(null);
             }
           });
-        let cloned = await clone_through_mirror();
-        if (cloned.returncode) {
-          let explained = await options.git_execution?.explain_refused_clone?.(
-            repository_url,
-            cloned.stderr,
-          );
-          if (explained === 'retry') {
-            cloned = await clone_through_mirror();
-            explained = cloned.returncode
-              ? await options.git_execution?.explain_refused_clone?.(repository_url, cloned.stderr)
-              : null;
-          }
-          if (explained != null && explained !== 'retry') throw new Error(explained.sentence);
-        }
+        const cloned = await clone_through_mirror();
         if (cloned.returncode) {
           const detail = cloned.stderr.trim();
           const target =

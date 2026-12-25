@@ -15,7 +15,7 @@ import { github_no_access, github_not_connected } from '../ticket_workspaces/sta
 import { authorization, type GitHubClient } from './client.ts';
 import * as data from './data.ts';
 import type { GitHubAccount } from './data.ts';
-import type { GitHubRepository } from './contracts.ts';
+import type { AccountRepository } from './contracts.ts';
 import { graphql_facts } from './logic/request.ts';
 import type { JudgedRequest } from './logic/request.ts';
 import { github_tool } from './listed_tools.ts';
@@ -264,7 +264,7 @@ export class HomeGitHubAccess {
   // Regular Staff's own use
 
   /** The repositories of each connected account, with the account that a new Project keeps. */
-  async repositories(): Promise<Array<GitHubRepository & { account_id: string }>> {
+  async repositories(): Promise<AccountRepository[]> {
     const accounts = this.runtime.database
       .read(data.github_accounts)
       .filter(({ state }) => state === 'active');
@@ -278,7 +278,7 @@ export class HomeGitHubAccess {
         return (found ?? []).map((repository) => ({ ...repository, account_id }));
       }),
     );
-    const first = new Map<string, GitHubRepository & { account_id: string }>();
+    const first = new Map<string, AccountRepository>();
     for (const repository of lists.flat())
       if (!first.has(repository.full_name)) first.set(repository.full_name, repository);
     return [...first.values()];

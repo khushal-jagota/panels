@@ -1,0 +1,252 @@
+/**
+ * Gap: the relay tests prove the bytes. Here is what the home decides for one request: which account,
+ * what the permission module is asked, and that a Ticket without a sign-in waits and goes on.
+ */
+import { Readable } from 'node:stream';
+import type { ServerResponse } from 'node:http';
+import { expect, test } from 'vitest';
+import { create as create_ticket, fixture } from '../tests/ticket_fixture.ts';
+import type { RequestContext } from '../core/contracts.ts';
+import type { Database } from '../core/database/contracts.ts';
+import type {
+  Permission,
+  PermissionRequest,
+  Permit,
+} from '../connections/permissions/contracts.ts';
+import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { HomeGitHubAccess } from './access.ts';
+import type { GitHubAccessRuntime, GitHubCaller } from './access.ts';
+import * as data from './data.ts';
+import { judge } from './logic/request.ts';
+import type { RelayRequest } from './relay/contracts.ts';
+import type { RelayCheck, RelayDecision } from './relay/home.ts';
+
+const AGENT: RequestContext = { principal: { kind: 'chief', id: 'chief' }, conversationId: 'talk' };
+const agent: GitHubCaller = { ctx: AGENT, ticket_id: null };
+const itself: GitHubCaller = { ctx: null, ticket_id: null };
+
+function account(db: Database, account_id: string, name: string, state = 'active', at = 1): void {
+  db.write((tx) =>
+    tx.run(
+      `INSERT INTO connection_accounts(account_id,service,service_name,connector_service,name,auth_type,permission,state,created_at,updated_at)
+      VALUES(?,'github','GitHub','github',?,'short_code','none',?,?,?)`,
+      [account_id, name, state, at, at],
+    ),
+  );
+}
+const api = (method: string, path: string, body: unknown = null, named: string | null = null) => ({
+  request: {
+    child: null,
+    command_run: null,
+    account: named,
+    host: 'api.github.com',
+    method,
+    path,
+    headers: [],
+  } satisfies RelayRequest,
+  body: body === null ? Buffer.alloc(0) : Buffer.from(JSON.stringify(body)),
+});
+const clone = (repository: string) => ({
+  request: {
+    ...api('GET', `/${repository}.git/info/refs?service=git-upload-pack`).request,
+    host: 'github.com',
+  },
+  body: null,
+});
+
+function start(answer: (request: PermissionRequest) => Permission | null = () => null) {
+  const db = fixture();
+  const asked: PermissionRequest[] = [];
+  const sign_ins: unknown[] = [];
+  /** `account repository` pairs that GitHub opens, and those that it lets push. */
+  const opens = new Map<string, { push: boolean }>();
+  const permit = (account_id: string) => ({ account_id }) as unknown as Permit;
+  const login_for = (value: Permit) => (value as unknown as { account_id: string }).account_id;
+  let decision: RelayDecision | undefined;
+  const runtime = {
+    database: db,
+    client: {
+      access: async (login: string, repository: string) =>
+        opens.get(`${login} ${repository.toLowerCase()}`) ?? null,
+      repository_of_nodes: async () => 'acorn-books/shop',
+      login_works: async () => false,
+    },
+    relay: {
+      serve: async (
+        request: RelayRequest,
+        _source: Readable,
+        _response: ServerResponse,
+        check: RelayCheck,
+      ) => {
+        decision = await check(judge(request, current_body), current_body);
+      },
+    },
+    permissions: {
+      ask: async (request: PermissionRequest) => {
+        asked.push(request);
+        return answer(request) ?? { state: 'run', permit: permit(request.account_id) };
+      },
+      for_regular_staff: permit,
+    },
+    accounts: {
+      login_for,
+      signed_out: (id: string) =>
+        db.write((tx) =>
+          tx.run("UPDATE connection_accounts SET state='signed_out' WHERE account_id=?", [id]),
+        ),
+      request_sign_in: async (...request: unknown[]) => void sign_ins.push(request.slice(1)),
+    },
+  } as unknown as GitHubAccessRuntime;
+  const access = new HomeGitHubAccess(runtime);
+  let current_body: Buffer | null = null;
+  const decide = async (
+    caller: GitHubCaller,
+    { request, body }: { request: RelayRequest; body: Buffer | null },
+  ): Promise<RelayDecision> => {
+    current_body = body;
+    await access.serve(caller, request, Readable.from([]), {} as ServerResponse, {});
+    return decision!;
+  };
+  const login = async (...args: Parameters<typeof decide>) => {
+    const made = await decide(...args);
+    if (made.state !== 'run') return made.message;
+    return made.authorization?.replace(/^\w+ /, '') ?? null;
+  };
+  return { db, asked, sign_ins, opens, decide, login };
+}
+
+test('the account follows the repository, then access, then the Project, and a named account wins', async () => {
+  const { db, login, opens } = start();
+  account(db, 'one', 'mira', 'active', 1);
+  account(db, 'two', 'sam', 'active', 2);
+  expect(await login(agent, api('GET', '/user'))).toBe('one');
+  // Both can read public code. Only the second can push there.
+  opens.set('one acorn-books/site', { push: false }).set('two acorn-books/site', { push: true });
+  expect(await login(agent, api('GET', '/repos/acorn-books/site'))).toBe('two');
+  db.write((tx) => data.keep_account_of_repository(tx, 'Acorn-Books/Shop', 'two'));
+  expect(await login(agent, api('POST', '/repos/acorn-books/shop/issues', { title: 'x' }))).toBe(
+    'two',
+  );
+  const comment = {
+    query: 'mutation{addComment(input:$i){id}}',
+    variables: { i: { subjectId: 'I_kwDOabc123' } },
+  };
+  expect(await login(agent, api('POST', '/graphql', comment))).toBe('two');
+  expect(await login(agent, api('GET', '/repos/acorn-books/shop', null, 'Mira'))).toBe('one');
+  expect(await login(agent, api('GET', '/user', null, 'nobody'))).toContain(
+    'no GitHub account nobody',
+  );
+
+  const ticket = create_ticket(db);
+  db.write((tx) => tx.run("UPDATE tickets SET project_id='project_other' WHERE id=?", [ticket.id]));
+  db.write((tx) =>
+    tx.run(
+      "UPDATE projects SET repository_url='https://github.com/acorn-books/shop.git' WHERE id='project_other'",
+    ),
+  );
+  const worker: GitHubCaller = {
+    ctx: { principal: { kind: 'ticket', id: ticket.id }, conversationId: 'w' },
+    ticket_id: ticket.id,
+  };
+  expect(await login(worker, api('GET', '/user'))).toBe('two');
+  // The account of a repository counts also when it is signed out. No other person acts there.
+  db.write((tx) =>
+    tx.run("UPDATE connection_accounts SET state='signed_out' WHERE account_id='two'"),
+  );
+  expect(
+    await login(agent, api('POST', '/repos/acorn-books/shop/issues', { title: 'x' })),
+  ).toContain('signed out');
+});
+
+test('the permission module gets the action, and its answer reaches the program', async () => {
+  let next: Permission | null = null;
+  const { db, asked, decide, login } = start(() => next);
+  account(db, 'one', 'mira');
+  await decide(
+    agent,
+    api('PUT', '/repos/acorn-books/shop/pulls/7/merge', { merge_method: 'squash' }),
+  );
+  expect(asked.at(-1)).toMatchObject({
+    ctx: AGENT,
+    account_id: 'one',
+    actions: [{ tool: 'merge_pull_request', effect: 'delete' }],
+    input: { method: 'PUT', body: { merge_method: 'squash' } },
+    after_allow: 'home_does_it',
+  });
+  const [zero, commit] = ['0'.repeat(40), 'a'.repeat(40)];
+  const line = `${zero} ${commit} refs/heads/fix\0report-status\n`;
+  const push = {
+    request: {
+      ...clone('acorn-books/shop').request,
+      method: 'POST',
+      path: '/acorn-books/shop.git/git-receive-pack',
+    },
+    body: Buffer.from(`${(line.length + 4).toString(16).padStart(4, '0')}${line}0000`),
+  };
+  next = { state: 'waiting', card_id: 'card-1' };
+  expect(await login(agent, push)).toContain('card-1');
+  expect(asked.at(-1)).toMatchObject({
+    actions: [{ tool: 'push_with_git', effect: 'change' }],
+    input: {
+      repository: 'acorn-books/shop',
+      changes: [{ ref: 'refs/heads/fix', before: null, after: commit }],
+    },
+    after_allow: 'agent_repeats_it',
+  });
+  next = { state: 'blocked', reason: 'Merge is off.' };
+  expect(await decide(agent, push)).toMatchObject({
+    state: 'refused',
+    status: 403,
+    message: 'Regular Staff: Merge is off.',
+  });
+  // Its own checkout reads without an ask, and it can change nothing.
+  const count = asked.length;
+  expect(await login(itself, clone('acorn-books/shop'))).toBe(
+    Buffer.from('x-access-token:one').toString('base64'),
+  );
+  expect(await login(itself, push)).toContain('only an agent');
+  expect(asked).toHaveLength(count);
+});
+
+test('a Ticket waits for the GitHub sign-in or a machine update, and goes on after it', async () => {
+  const { db, decide, sign_ins, login } = start();
+  const ticket = create_ticket(db);
+  db.write((tx) => tx.run("UPDATE tickets SET project_id='project_other' WHERE id=?", [ticket.id]));
+  const blocker = () => db.read((sql) => data.github_blocker(sql, ticket.id, HOME_MACHINE_ID));
+  const relay = (on: boolean) =>
+    db.write((tx) =>
+      tx.run(
+        "UPDATE machine_presence SET lease_json=json_set(lease_json,'$.github_relay',json(?)) WHERE machine_id=?",
+        [String(on), HOME_MACHINE_ID],
+      ),
+    );
+  relay(false);
+  expect(blocker()).toBeNull();
+  db.write((tx) =>
+    tx.run(
+      "UPDATE projects SET repository_url='https://github.com/acorn-books/shop.git' WHERE id='project_other'",
+    ),
+  );
+  expect(blocker()).toContain('needs an update');
+  relay(true);
+  expect(blocker()).toBeNull();
+  account(db, 'one', 'mira', 'signed_out');
+  const read = await decide(itself, clone('acorn-books/shop'));
+  // Public code opens. GitHub hides private code, and only then does the Ticket wait.
+  expect(read).toMatchObject({ state: 'run', authorization: null });
+  expect(blocker()).toBeNull();
+  expect(read.state === 'run' && (await read.explain!(401))).toContain('GitHub is not connected.');
+  expect(blocker()).toContain('Waiting for GitHub');
+  expect(await login(agent, api('POST', '/repos/acorn-books/shop/issues', {}))).toContain(
+    'request in the chat',
+  );
+  expect(sign_ins).toEqual([['github', 'To work with acorn-books/shop', 'one']]);
+  db.write((tx) => tx.run("UPDATE connection_accounts SET state='active'"));
+  expect(blocker()).toBeNull();
+  // GitHub ended the login later: the same Ticket waits again.
+  const ended = await decide(itself, clone('acorn-books/shop'));
+  expect(ended.state === 'run' && (await ended.explain!(401))).toContain(
+    'GitHub is not connected.',
+  );
+  expect(blocker()).toContain('Waiting for GitHub');
+});

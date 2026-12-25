@@ -262,6 +262,7 @@ const TICKET_HEADER_KEYS = [
   'agent_state',
   'worker_error_reason',
   'worker_error_detail',
+  'github_wait',
   'is_backlogged',
   'record_sha256',
   'deadline',

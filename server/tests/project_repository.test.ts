@@ -1,3 +1,4 @@
+import { account_of_repository } from '../github/data.ts';
 import { dirname } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { configure_conversation_start, worker_resolve } from '../runtime/conversation_start.ts';
@@ -60,7 +61,12 @@ test('Project stores repository_url and default_branch with branch-requires-url 
     { full_name: 'Khushal-Jagota/Panels', default_branch: 'staging' },
     { full_name: 'acorn-books/shop', default_branch: 'main' },
     { full_name: 'mira/shop', default_branch: 'trunk' },
-  ];
+  ].map((repository) => ({ ...repository, account_id: 'one' }));
+  database.write((tx) =>
+    tx.run(
+      "INSERT INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,state,created_at,updated_at) VALUES('one','github','GitHub','github','short_code','none','active',0,0)",
+    ),
+  );
   database.write((tx) =>
     updateProject(tx, created.id, { repository_url: 'git@github.com:khushal-jagota/panels' }, now),
   );
@@ -74,6 +80,8 @@ test('Project stores repository_url and default_branch with branch-requires-url 
     },
   ]);
   expect(database.write((tx) => create_chosen_projects(tx, chosen, now))).toEqual([]);
+
+  expect(database.read((sql) => account_of_repository(sql, 'acorn-books/shop'))).toBe('one');
 
   expect(cleared).not.toHaveProperty('colour');
   const before = database.read(projectsRevision);

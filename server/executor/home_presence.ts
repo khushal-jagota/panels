@@ -517,7 +517,7 @@ export class MachinePresenceService {
       (operation !== 'update_backend' || (record.identity?.protocol_version ?? 0) >= 27) &&
       (operation !== 'install_backend' || record.lease.backend_installs === true) &&
       (operation !== 'read_usage_summary' || record.lease.recorded_usage === true) &&
-      (!operation?.startsWith('github_') || record.lease.github === true)
+      (!operation?.startsWith('github_') || record.lease.github_relay === true)
     );
   }
   supports_ticket_previews(): boolean {

@@ -507,6 +507,7 @@ export class ServerServices {
           prefix: '/api',
           routes: create_github_routes({
             machine_controls: (id) => backendServices.machine_backends?.(id) ?? null,
+            access: null,
           }),
         },
         {
