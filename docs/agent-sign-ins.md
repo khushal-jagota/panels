@@ -41,6 +41,8 @@ The person makes the key at the page of the company. The driver says where that 
 
 Claude does not say when a normal key ends, so `ends_at` is null.
 
+**Make one key only for Regular Staff.** Give it an end date on the page of Claude. Put it in a workspace of its own and set a spending limit for that workspace in the Claude Console. Then you can end this key at any time, and nothing else stops.
+
 Antigravity takes a Gemini key. The person pays Google for each use, and the Antigravity plan does not count. [Google's terms](https://antigravity.google/terms) do not permit its Antigravity sign-in in other software, so the home does not keep that one.
 
 ## On the machine
@@ -63,4 +65,10 @@ Antigravity gets its key as a message on its own pipe (ACP `authenticate`), so t
 
 The Codex card does not offer a sign-in on that machine. It shows no usage, because Codex cannot read it with this sign-in. ChatGPT shows it.
 
-An agent can run the command itself. The events of the agent then show `[redacted:AGENT_SIGN_IN]` or `[redacted]`, so the conversation and the home do not get the token. Codex writes the output of each command into its own session file on that machine, and there the token stays. It ends within the hour. Claude Code does the same with a printed key, and a key does not end by itself. The files go with the machine.
+An agent can run the command itself. The events of the agent then show `[redacted:AGENT_SIGN_IN]` or `[redacted]`, so the conversation and the home do not get the token. Codex writes the output of each command into its own session file on that machine, and there the token stays. It ends within the hour.
+
+**An agent that works with a key can read that key.** If it prints the key, Claude Code writes the key into its own session file on that machine, under `~/.claude/projects/`. The key does not end by itself. The file stays on the machine and goes away with it:
+
+- A move of the work starts a fresh conversation from the record. It takes only the `artifacts/` and `logs/` folders of a Ticket or the home folder of a Manager.
+- The usage reader opens the session files on the machine and sends only counts, names of models and times, and no text of a session.
+- A failure report holds only a short error text.
