@@ -1,5 +1,6 @@
 import type { RequestContext } from '../core/contracts.ts';
 import type { ToolEffect } from '../shared/connections.ts';
+import type { ConnectorOutcome, ConnectorTool } from './connector/client.ts';
 
 /** A program that a person can allow once. A changed script has another SHA-256. */
 export interface ConnectionScript {
@@ -55,11 +56,45 @@ export interface ShortCodeAttempt {
     | { readonly state: 'approved'; readonly login: string }
   >;
 }
+export type { ConnectorOutcome } from './connector/client.ts';
+/** What a program did with a login. Only Connections decides if a refused login is dead. */
+export type Acted<T> =
+  | { readonly signed_in: true; readonly value: T }
+  /** The service did not take the login. `pass_on` gives its answer to the caller after all. */
+  | { readonly signed_in: false; pass_on(): T | Promise<T> };
+/** What happens after a late "Allow once". A repeated `git push` is safe, a repeated `gh` is not. */
+export type AfterAllow = 'home_does_it' | 'agent_repeats_it';
+export interface ProgramAction {
+  readonly account_id: string;
+  /** All tools that this request uses. The strictest one counts. */
+  readonly tools: readonly string[];
+  /** The card shows all of it. */
+  readonly input: Readonly<Record<string, unknown>>;
+  readonly after_allow: AfterAllow;
+  /** What the person reads if the login turns out to be dead. */
+  readonly sign_in_reason: string;
+}
+export type ProgramAnswer<T> =
+  | { readonly state: 'done'; readonly value: T }
+  | { readonly state: 'blocked'; readonly reason: string }
+  | { readonly state: 'waiting'; readonly card_id: string }
+  /** `message` is for the agent. The account shows "Signed out" already. */
+  | { readonly state: 'signed_out'; readonly message: string };
 /** A service whose own program, such as `git`, acts beside the connector with the same login. */
-export interface ProgramSignIn {
-  start_sign_in(): Promise<ShortCodeAttempt>;
-  /** Ends a login of the short code at the service. False: the service did not confirm it. */
-  end_login(login: string): Promise<boolean>;
+export interface ServiceProgram {
+  /** Lines in the list of tools that only the program can use. One of them only reads. */
+  readonly tools: readonly ConnectorTool[];
+  /** What to use in place of `panels service run` for these tools. */
+  readonly use_instead: string;
+  /** Does one request that a person allowed after the question. */
+  send(login: string, input: Readonly<Record<string, unknown>>): Promise<Acted<ConnectorOutcome>>;
+  /** False only when the service says that the login ended. */
+  login_works(login: string): Promise<boolean>;
+  readonly sign_in: {
+    start(): Promise<ShortCodeAttempt>;
+    /** Ends a login of the short code at the service. False: the service did not confirm it. */
+    end(login: string): Promise<boolean>;
+  };
 }
 
 export const failed = (
@@ -68,6 +103,7 @@ export const failed = (
   status: number | null = null,
   headers: Record<string, string> = {},
 ): FailedAction => ({ state: 'failed', code, message, status, headers });
+export const SIGNED_OUT = 'signed_out';
 export const NO_ANSWER = 'no_answer';
 export const NO_ANSWER_MESSAGE =
   'No answer came back. It can have happened. Look at the service before you do it again.';

@@ -5,7 +5,6 @@ import ObjectiveC
 extension EnvironmentValues {
     @Entry var selectionMenuAction: UIAction?
     @Entry var wholeMessageCopy: (() -> Void)? = nil
-    @Entry var markdownLinkInk: Color = PanelsTheme.accent
 }
 
 /// The builder hands the main thread an immutable copy; TextKit's layout manager, storage and
@@ -43,7 +42,6 @@ struct PanelsSelectableText: UIViewRepresentable {
     var tracking: CGFloat
     var onSelectionChanged: (Bool) -> Void
     @Environment(\.wholeMessageCopy) private var wholeMessageCopy
-    @Environment(\.markdownLinkInk) private var linkInk
     @Environment(\.openURL) private var openURL
     @Environment(\.multilineTextAlignment) private var multilineTextAlignment
     @Environment(\.layoutDirection) private var layoutDirection
@@ -120,7 +118,7 @@ struct PanelsSelectableText: UIViewRepresentable {
         }
         view.textContainer.maximumNumberOfLines = lineLimit ?? 0
         view.textContainer.lineBreakMode = lineLimit == nil ? .byWordWrapping : .byTruncatingTail
-        view.linkTextAttributes = [.foregroundColor: UIColor(linkInk)]
+        view.linkTextAttributes = TextLink.attributes
         view.invalidateIntrinsicContentSize()
     }
 
@@ -238,10 +236,6 @@ struct PanelsSelectableText: UIViewRepresentable {
             value.addAttribute(.font, value: runFont, range: range)
             value.addAttribute(.foregroundColor, value: run.uiKit.foregroundColor ?? run.swiftUI.foregroundColor.map { UIColor($0) } ?? color, range: range)
             if let background = run.swiftUI.backgroundColor { value.addAttribute(.backgroundColor, value: UIColor(background), range: range) }
-            // The UIKit bridge above omits SwiftUI text decorations.
-            if run.swiftUI.underlineStyle == .single {
-                value.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
-            }
             if tracking != 0 { value.addAttribute(.kern, value: tracking, range: range) }
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineSpacing = lineSpacing
