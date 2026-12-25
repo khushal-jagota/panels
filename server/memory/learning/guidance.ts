@@ -145,8 +145,8 @@ ${WHOSE_WORDS}`,
       list('## Sentences and questions that the User wrote', kept),
       list('## What the User removed', edits.removed),
       `## Locked\n${guidance_locked ? 'The paragraph. Write the text that you want now, and the User sees it next to the locked one.' : 'Not the paragraph.'}\n${list('Questions', locked_questions)}`,
-      `# The lessons of this stage\n${bounded(lessons)}`,
-      `# The taste of the User\n${bounded(taste) || 'none yet.'}`,
+      `# The lessons of this stage\n${newest_pages_that_fit(lessons)}`,
+      `# The taste of the User\n${newest_pages_that_fit(taste) || 'none yet.'}`,
       `# Your answer\nAnswer with JSON only: {"guidance":"...","questions":["..."],"reason":"one line: what changed and why","problem":"the problem that this change must fix, or null","used":["the address of each lesson that the text or a question has now"]${in_use ? '' : ',"hard_facts":"The paragraph takes the place of the text of today. Copy here, word for word, only the lines of that text with a hard fact that the Worker must know and that is not in your paragraph: a command, a place, a rule of the system. Empty if there is none."'}}`,
     ].join('\n\n');
     const lost_from = (answer: Written) =>
@@ -206,7 +206,7 @@ ${WHOSE_WORDS}`,
       text: `Write the advice on which model and effort fit the Worker type ${definition.label}, for the User and for the agent that starts a Worker. It changes no setting. Use only what the User said about it in the pages below, with the reason in the User's own words. A newer remark takes the place of an older one. At most 60 words. If no page has such a remark, the advice is empty. ${WHOSE_WORDS}
 
 # The pages
-${bounded(lessons)}
+${newest_pages_that_fit(lessons)}
 
 # Your answer
 Answer with JSON only: {"advice":"..."}`,
@@ -327,7 +327,7 @@ Answer with JSON only: {"advice":"..."}`,
 }
 
 /** The newest come first, so an old page falls out when there are too many. */
-function bounded(pages: readonly LearnedPage[]): string {
+function newest_pages_that_fit(pages: readonly LearnedPage[]): string {
   let left = ALL_PAGES_CHARACTERS;
   return pages
     .map(({ slug, content }) => {
