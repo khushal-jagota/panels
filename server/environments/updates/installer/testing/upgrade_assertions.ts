@@ -1,3 +1,4 @@
+import { account_readings_upgrade } from '../../../../conversation/account_readings/upgrade.ts';
 import assert from 'node:assert/strict';
 import { application_schema_seed } from '../../../../core/database/admission.ts';
 import type { ReadSql, TransactionSql } from '../../../../core/database/contracts.ts';
@@ -930,6 +931,7 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { html: 0 },
     };
   },
+  ts_20270214_account_readings: account_readings_upgrade,
   ts_20270213_project_repositories(tx) {
     // The code of each project from before the update becomes its main repository.
     const has_columns = tx.get(

@@ -1,8 +1,17 @@
-import { read_account, keep_card, keep_allowance } from './index.ts';
+import { model } from '../snapshot/catalogs/readers.ts';
+import { usage_refresh_pair_key } from '../backend_usage/refresh_run.ts';
+import {
+  read_account,
+  list_readings,
+  keep_abilities,
+  forget,
+  keep_card,
+  keep_allowance,
+} from './index.ts';
 import { expect, test } from 'vitest';
 import { fixture } from '../../tests/ticket_fixture.ts';
 import { seed_machine_lease } from '../../machines/fixture.ts';
-import { BackendStateStore, save_machine_model_list } from '../backend_state.ts';
+import { BackendStateStore, save_machine_model_list, models_of_account } from '../backend_state.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import { Deferred } from '../../core/deferred.ts';
@@ -63,14 +72,6 @@ test('machines share usage by account and keep failures with the account they ch
   state.keep_usage_result(first_figures, HOME_MACHINE_ID, account);
   state.keep_usage_result(failed, HOME_MACHINE_ID, account);
 
-  const second = { machine_id: HOME_MACHINE_ID, backend_key: claude, account_id: 'second' };
-  expect(() =>
-    database.write((tx) => keep_card(tx, second, { snapshot: card('second@example.com') })),
-  ).toThrow('Only the first account');
-  expect(() => database.write((tx) => keep_allowance(tx, second, { ...failed, account }))).toThrow(
-    'Only the first account',
-  );
-  expect(() => database.read((sql) => read_account(sql, second))).toThrow('Only the first account');
   const other = { ...account, account_label: 'other@example.com' };
   state.keep_vps_model_list(card(other.account_label));
   const by_label = (label: string) =>
@@ -151,6 +152,71 @@ test('machines share usage by account and keep failures with the account they ch
   expect(read().accounts[0]).toMatchObject({ checking: false, failure: null });
   expect(read().accounts[0]!.windows[0]!.used_percent).toBe(60);
   expect(announced).toBe(4);
+
+  // A second folder on this machine can name the same login and supply another model.
+  const primary = { machine_id: HOME_MACHINE_ID, backend_key: claude, account_id: claude };
+  const second = { ...primary, account_id: 'second' };
+  const current = {
+    ...card(account.account_label),
+    available_models: [model({ model_id: 'current' })],
+  };
+  const extra = { ...current, available_models: [model({ model_id: 'extra' })] };
+  database.write((tx) => {
+    keep_card(tx, primary, { snapshot: current });
+    keep_card(tx, second, { snapshot: extra });
+    keep_allowance(tx, second, { ...figures(70, '2026-12-01T14:00:00Z'), account });
+    expect(models_of_account(tx, second, extra).map((m) => m.model_id)).toEqual([
+      'extra',
+      'current',
+    ]);
+    expect(models_of_account(tx, primary, current).map((m) => m.model_id)).toEqual([
+      'current',
+      'extra',
+    ]);
+  });
+  expect(read().accounts).toMatchObject([{ windows: [{ used_percent: 70 }] }]);
+
+  // Without email, progress, failures and deletion must stay with one folder.
+  const anonymous = { account_label: null, account_detail: null };
+  database.write((tx) => {
+    forget(tx, { machine_id: ORIGINAL_MAC_MACHINE_ID });
+    for (const [key, percent] of [
+      [primary, 10],
+      [second, 20],
+    ] as const) {
+      keep_card(tx, key, { snapshot: { ...current, identity: null } });
+      keep_allowance(tx, key, { ...figures(percent, '2026-12-01T15:00:00Z'), account: anonymous });
+    }
+    const source = read_account(tx, second).source;
+    keep_card(tx, second, { snapshot: { ...extra, identity: null } });
+    const abilities = { can_sign_in: true, reports_allowance_usage: true };
+    expect(keep_abilities(tx, second, abilities, source)).toBe(false);
+    expect(keep_abilities(tx, second, abilities, read_account(tx, second).source)).toBe(true);
+    keep_allowance(tx, second, { ...failed, account: anonymous });
+    expect(read_account(tx, primary).failure).toBeNull();
+    expect(read_account(tx, second).failure?.outcome).toBe('failed');
+    keep_allowance(tx, second, { ...failed, outcome: 'unsupported', account: anonymous });
+    expect(read_account(tx, second).failure).toBeNull();
+  });
+  const pending = new Set([usage_refresh_pair_key(second)]);
+  const active = database.read((sql) =>
+    read_usage_accounts(sql, { members: [primary, second], pending }),
+  );
+  expect(active.refresh).toEqual({ running: true, accounts_in_run: 2, accounts_checking: 1 });
+  expect(active.accounts.map((row) => [row.windows[0].used_percent, row.checking])).toEqual([
+    [10, false],
+    [20, true],
+  ]);
+  database.write((tx) => {
+    forget(tx, { account_id: second.account_id });
+    expect(list_readings(tx, { program: claude })).toMatchObject([
+      {
+        ...primary,
+        figures: { windows: [{ used_percent: 10 }] },
+        snapshot: { available_models: [{ model_id: 'current' }] },
+      },
+    ]);
+  });
 });
 
 // Risk: Usage lists a backend that the owner never used, or blames a machine that answered. The
