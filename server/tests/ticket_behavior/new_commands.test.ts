@@ -158,13 +158,33 @@ test('a new or changed command asks once', { timeout: 90_000 }, async () => {
   await finish_work(trusted);
   expect(runs(trusted)).toHaveLength(1);
   await access(world, 'ask_first');
+  const services = world.services();
   const by_a_person = await at_work(checks('npm run mine'), world.owner);
   await finish_work(by_a_person);
   expect(runs(by_a_person)).toHaveLength(1);
+
+  // The command of a Worker type asks once, not again in each of its Tickets.
+  const type = await ok(world.owner.request('GET', '/worker-types/coding'));
+  const of_the_type = {
+    ...stage('checks'),
+    ownership_mode: 'command',
+    command: command('npm run type'),
+  };
+  const fields = [...type.fields, { id: 'checks', label: 'Checks' }];
+  const stages = [...type.stages.slice(0, -1), of_the_type, type.stages.at(-1)];
+  await ok(manager.request('POST', '/worker-types', { ...type, stages, fields, edited_from: type }));
+  await answer(world, await question(world), 'once');
+  await ok(
+    manager.request('POST', '/tickets', { title: 'Of the type', brief: '', worker_type: 'coding' }),
+  );
+  expect(
+    services.database.read((sql) =>
+      sql.all("SELECT name FROM command_approvals WHERE state<>'allowed'"),
+    ),
+  ).toEqual([]);
   const asked_so_far = cards(world).length;
 
   // A watch script and a chart script. Each leaves a file, so a run without an answer shows.
-  const services = world.services();
   const context = { ...services, assert_database_owned() {} } as never;
   const watches = new WatchRunner(context);
   const charts = new SourceDispatcher({ context, runtime: new Runtime() });

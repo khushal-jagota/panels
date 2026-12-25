@@ -1,6 +1,6 @@
 import type { RequestContext } from '../core/contracts.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
-import type { ToolEffect } from '../shared/connections.ts';
+import type { ScriptCovers, ToolEffect } from '../shared/connections.ts';
 import type { ConnectorOutcome, ConnectorTool } from './connector/client.ts';
 
 /** A program that a person can allow once. A changed script has another SHA-256. */
@@ -14,6 +14,13 @@ export interface BuiltInScript {
   built_in: string;
   /** What a person reads in the permissions of the account. */
   name: string;
+}
+export interface ScriptApproval {
+  built_in: boolean;
+  script_id: string;
+  /** Null for a script of Regular Staff itself. */
+  sha256: string | null;
+  covers: ScriptCovers;
 }
 /** Who asks. A context comes from the signed-in request, never from a field that a caller fills in. */
 export type Caller = RequestContext | BuiltInScript;

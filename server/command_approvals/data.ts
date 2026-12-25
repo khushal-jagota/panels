@@ -1,8 +1,7 @@
 /** The one record of what Regular Staff may run, and which script may use a connected account. */
 import { createHash, randomUUID } from 'node:crypto';
 import { read_program_access } from '../agent_access/index.ts';
-import type { BuiltInScript, ConnectionScript } from '../connections/contracts.ts';
-import type { ScriptApproval } from '../connections/permissions/logic/decide.ts';
+import type { BuiltInScript, ConnectionScript, ScriptApproval } from '../connections/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { current_conversation } from '../request_cards/origin.ts';
