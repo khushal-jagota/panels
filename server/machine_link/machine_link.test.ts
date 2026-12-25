@@ -155,9 +155,9 @@ test('a box that is silent, or that takes no answers, ends its link at the home'
   expect(await link.closed).toMatchObject({ on_purpose: false, reason: /silent/ });
 });
 
-test('a new link takes over after a valid first message, and the old one finishes its work', async () => {
-  const release = Promise.withResolvers<void>();
-  const { connect, websocket, ask, answered } = await ends(async (request, response) => {
+test('a new link takes over after a valid first message, and an open answer finishes before its link ends, also when the home stops', async () => {
+  let release = Promise.withResolvers<void>();
+  const { home, connect, websocket, ask, answered } = await ends(async (request, response) => {
     if (request.url === '/slow') {
       response.write('first ');
       await release.promise;
@@ -183,23 +183,12 @@ test('a new link takes over after a valid first message, and the old one finishe
   expect(String(Buffer.concat(await slow.toArray()))).toBe('first home');
   await old.link.closed;
   await answered();
-});
 
-test('a home that stops lets an open answer finish, then ends the link', async () => {
-  const release = Promise.withResolvers<void>();
-  const { home, connect, ask, answered } = await ends(async (request, response) => {
-    if (request.url === '/slow') {
-      response.write('first ');
-      await release.promise;
-    }
-    response.end('home');
-  });
-  const { link } = await connect();
-  await answered();
-  const slow = await ask('/slow');
+  release = Promise.withResolvers();
+  const last = await ask('/slow');
   home.close();
   await new Promise((resolve) => setTimeout(resolve, 50));
   release.resolve();
-  expect(String(Buffer.concat(await slow.toArray()))).toBe('first home');
-  expect(await link.closed).toEqual({ on_purpose: true, reason: 'The home stopped.' });
+  expect(String(Buffer.concat(await last.toArray()))).toBe('first home');
+  expect(await next.link.closed).toEqual({ on_purpose: true, reason: 'The home stopped.' });
 });

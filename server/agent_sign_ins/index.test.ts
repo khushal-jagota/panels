@@ -1,8 +1,9 @@
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Database } from '../core/database/contracts.ts';
 import { PrivateTexts } from '../connections/private_texts.ts';
+import { connection_paths } from '../connections/vault.ts';
 import { save_machine_model_list } from '../conversation/backend_state.ts';
 import { model } from '../conversation/snapshot/catalogs/readers.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
@@ -67,8 +68,9 @@ function home(agents: readonly string[]) {
 
 // Risk: two renewals at one time use up the lasting sign-in, a machine without the mark gets a
 // token, or a token or a key is readable in the database. Also proved here: a machine gets the
-// sign-ins of its own agents, and a second home on the same data renews nothing.
-test('one sign-in gives each marked machine a token, and one renewal serves all that ask', async () => {
+// sign-ins of its own agents, a second home on the same data renews nothing, and a lost key of the
+// home stops nothing.
+test('one sign-in gives each marked machine a token, one renewal serves all that ask, and each secret is sealed and is missing after its key is lost', async () => {
   const { database, sign_ins, second, machine_id, program_signs_in } = home([
     'codex',
     'claude',
@@ -218,7 +220,30 @@ test('one sign-in gives each marked machine a token, and one renewal serves all 
   expect(existsSync(own)).toBe(false);
   await sign_ins.sign_out('codex');
   expect(sign_ins.list()[0]).toMatchObject({ state: 'ended', task_count: 0 });
+  a_lost_key_stops_nothing(database);
 });
+
+function a_lost_key_stops_nothing(database: Database) {
+  const name = 'agent_key:invented';
+  const path = fixture_path(database);
+  const texts = new PrivateTexts(database, path, () => 1);
+  expect(texts.open(name)).toBeNull();
+  texts.save(name, 'first');
+  texts.save(name, 'invented secret');
+  expect(new PrivateTexts(database, path, () => 2).open(name)).toBe('invented secret');
+  const rows = database.read((sql) =>
+    sql.all('SELECT * FROM connection_private_texts WHERE name=?', [name]),
+  );
+  expect(rows).toHaveLength(1);
+  expect(JSON.stringify(rows)).not.toContain('invented secret');
+
+  rmSync(connection_paths(path).key);
+  expect(texts.open(name)).toBeNull();
+  texts.save(name, 'after the loss');
+  expect(texts.open(name)).toBe('after the loss');
+  texts.remove(name);
+  expect(texts.open(name)).toBeNull();
+}
 
 /** Codex and Claude have a sign-in. The machine has one Ticket. */
 async function only_agents_that_work_there(database: Database, sign_ins: AgentSignIns) {
