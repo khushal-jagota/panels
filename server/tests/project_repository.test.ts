@@ -368,6 +368,7 @@ test('MachineRuns populates StartRun.workspace_repository from the own Project o
     });
     const values = worker_resolve(database, ticket);
     const start = new ConversationStartRequest({
+      account_id: null,
       conversation_id: 'conv_remote_repo',
       backend_key: values.backend_key,
       model: values.model,

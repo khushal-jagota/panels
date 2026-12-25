@@ -911,7 +911,9 @@ test('only a switch-off refuses a model, and only a default asks the destination
       conversation_id: null,
       sender_label: 'test',
       now,
-      pick: pick ? { backend_key: backend, model: pick, reasoning_effort: null } : null,
+      pick: pick
+        ? { backend_key: backend, account_id: null, model: pick, reasoning_effort: null }
+        : null,
     });
   };
   const probe = new Deferred<typeof card>();
@@ -942,7 +944,7 @@ test('only a switch-off refuses a model, and only a default asks the destination
     shared_workspace_folder: '',
     machine_id: target,
     manager_id: 'synthetic',
-    choice: { backend_key: backend, model: alias, reasoning_effort: null },
+    choice: { backend_key: backend, account_id: null, model: alias, reasoning_effort: null },
   });
   const result = await send_to_agent_conversation(
     system,

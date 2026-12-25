@@ -14,7 +14,7 @@ export interface MachineBackendControls {
   /** The machine's code can install agents. Absent: it cannot. */
   readonly installs?: boolean;
   submit_return_url?(
-    backend_key: string,
+    target: Pick<BackendRequest, 'backend_key' | 'account_id'>,
     session_id: string,
     return_url: string,
     options?: { signal?: AbortSignal },
@@ -87,7 +87,7 @@ export class HomeBackendControlRelay implements MachineBackendControls {
     return this.secrets.take('', id);
   }
   async submit_return_url(
-    backend_key: string,
+    target: Pick<BackendRequest, 'backend_key' | 'account_id'>,
     session_id: string,
     return_url: string,
     options: { signal?: AbortSignal } = {},
@@ -95,7 +95,7 @@ export class HomeBackendControlRelay implements MachineBackendControls {
     const secret_id = this.secrets.keep('', return_url);
     try {
       return await this.request(
-        { backend_key, operation: 'sign_in_return_url', session_id, secret_id },
+        { ...target, operation: 'sign_in_return_url', session_id, secret_id },
         options,
       );
     } finally {

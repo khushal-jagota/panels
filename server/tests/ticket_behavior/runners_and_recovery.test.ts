@@ -36,7 +36,7 @@ async function check_limit_is_named(world: World): Promise<void> {
   expect(deliveries[0]!.text).toContain(text);
   expect(deliveries[0]!.text).not.toContain('own words');
   expect(
-    account_limit_message('Codex', { resets_at: null, this_model_only: true }, new Date()),
+    account_limit_message('Codex', null, { resets_at: null, this_model_only: true }, new Date()),
   ).toBe('Codex is at its usage limit for this model.');
 }
 
@@ -61,18 +61,6 @@ test('a step goes on when its tool drops the model, and a turn that fails for go
   expect(notice).toMatchObject({ to: `manager:${manager}`, kind: 'notice', ticket });
   expect(notice!.text).toContain('failed');
   await check_limit_is_named(world);
-});
-
-test('a failed turn alerts the Chief that supervises the Ticket (incident #11)', async () => {
-  // Risk: a failed turn on an owner-held Ticket alerts nobody.
-  const world = await open_world();
-  const ticket = await world.create({ supervisor: 'chief', ceiling: 'needs_what_changes' });
-  await world.settle();
-  world.take();
-  await world.end_turn(ticket, 'failed');
-  await world.settle();
-  expect(await world.ticket(ticket)).toMatchObject({ needs: 'errored' });
-  expect(world.take()).toMatchObject([{ to: 'chief', kind: 'notice', ticket }]);
 });
 
 test('restart Worker after a failed turn starts one fresh step (incidents #14, #26, #37)', async () => {

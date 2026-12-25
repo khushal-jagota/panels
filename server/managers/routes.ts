@@ -1,3 +1,5 @@
+import type { ReadSql } from '../core/database/contracts.ts';
+import { with_saved_account } from '../agent_accounts/choice.ts';
 import { CHIEF_ID } from './supervisors.ts';
 import { discover_model } from '../conversation/backend_state.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
@@ -105,15 +107,25 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.put('/managers/launch-defaults', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     const { edited_from, ...raw } = request.body;
-    const configuration = parse_launch_configuration(raw);
+    const parse = (sql: ReadSql) =>
+      parse_launch_configuration(sql, raw, data.read_launch_defaults(sql));
+    const read = database.read(parse);
     await discover_model(
       database,
       database.read(home_machine_id),
-      configuration.employee_backend,
-      configuration.employee_launch_model,
+      read.employee_backend,
+      read.employee_launch_model,
+      read.employee_account_id,
     );
     return database.write((tx) => {
-      check_edited_from(edited_from, data.read_launch_defaults(tx), configuration, 'model choice');
+      const configuration = parse(tx);
+      const saved = data.read_launch_defaults(tx);
+      check_edited_from(
+        with_saved_account(edited_from, saved),
+        saved,
+        configuration,
+        'model choice',
+      );
       return launch_configuration_json(data.update_launch_defaults(tx, configuration));
     });
   });
@@ -128,7 +140,14 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     '/managers/:item_id/launch-defaults',
     async (request, reply) => {
       if (!dictionaryBody(request.body, reply)) return;
-      const configuration = parse_launch_configuration(request.body);
+      const raw = request.body;
+      const parse = (sql: ReadSql) =>
+        parse_launch_configuration(
+          sql,
+          raw,
+          data.read_manager(sql, request.params.item_id).item.manager_launch_configuration,
+        );
+      const read = database.read(parse);
       const machine = database.read((sql) =>
         agent_machine_id(sql, {
           kind: 'manager',
@@ -138,12 +157,14 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       await discover_model(
         database,
         machine,
-        configuration.employee_backend,
-        configuration.employee_launch_model,
+        read.employee_backend,
+        read.employee_launch_model,
+        read.employee_account_id,
       );
       return manager_lifecycle_lock(request.params.item_id).run(async () =>
         database.write((tx) => {
           const item = data.read_manager(tx, request.params.item_id).item;
+          const configuration = parse(tx);
           validate_launch_configuration(tx, configuration, item.id);
           const current = tx.get<{ conversation_id: string | null }>(
             'SELECT conversation_id FROM agents WHERE agent_key=?',
@@ -179,27 +200,39 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const backend = body_opt_str(body, 'employee_backend');
     const model = body_opt_str(body, 'employee_launch_model');
     const effort = body_opt_str(body, 'employee_launch_reasoning_effort');
+    const account_id = body_opt_str(body, 'employee_account_id');
     if ((backend === null) !== (model === null))
       throw new PlannerError(
         'validation',
         'a launch configuration needs both a backend and a model',
       );
-    if (backend === null && effort !== null)
-      throw new PlannerError('validation', 'a reasoning effort needs a backend and a model');
+    if (backend === null && (effort !== null || account_id !== null))
+      throw new PlannerError(
+        'validation',
+        'a reasoning effort or an account needs a backend and a model',
+      );
     const configuration =
       backend === null
         ? null
-        : parse_launch_configuration({
-            employee_backend: backend,
-            employee_launch_model: model,
-            employee_launch_reasoning_effort: effort,
-          });
+        : database.read((sql) =>
+            parse_launch_configuration(
+              sql,
+              {
+                employee_backend: backend,
+                employee_launch_model: model,
+                employee_launch_reasoning_effort: effort,
+                employee_account_id: account_id,
+              },
+              null,
+            ),
+          );
     if (configuration)
       await discover_model(
         database,
         database.read(home_machine_id),
         configuration.employee_backend,
         configuration.employee_launch_model,
+        configuration.employee_account_id,
       );
     const item = database.write((tx) => {
       if (configuration !== null) validate_launch_configuration(tx, configuration);

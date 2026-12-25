@@ -5,7 +5,14 @@ import { empty_machine_snapshot, decode_machine_snapshot } from './backend_snaps
 export { empty_machine_snapshot } from './backend_snapshot.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
-import { machine_backend_ids, machine_can_run, machine_driver_kinds } from './machine_drivers.ts';
+import {
+  machine_backend_ids,
+  machine_can_run,
+  machine_driver_kinds,
+  machine_takes_accounts,
+} from './machine_drivers.ts';
+import { MACHINE_CODE_OLD } from '../ticket_workspaces/start_failures.ts';
+import { signed_in_accounts } from '../agent_accounts/index.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { is_os_error } from '../core/system_errors.ts';
 import { inspect } from 'node:util';
@@ -48,6 +55,7 @@ interface CatalogCleanup {
   deadline: number;
   timer?: ReturnType<typeof setTimeout>;
 }
+const task_key = (backend_key: string, account_id: string) => `${backend_key}/${account_id}`;
 function aborted(signal: AbortSignal): void {
   if (signal.aborted) throw signal.reason;
 }
@@ -56,7 +64,8 @@ function cancelled(): DOMException {
 }
 export class HomeCatalogRelay implements RemoteCatalogSource {
   readonly machine_id: string;
-  private readonly tasks = new Map<BackendInstanceId, CatalogRead>();
+  /** One read for each account. */
+  private readonly tasks = new Map<string, CatalogRead>();
   // The home can request every card at once. Leave room for a slow tool without launching all of them.
   private readonly active_reads = new Set<Promise<BackendSnapshot>>();
   private readonly operations = new Set<Promise<BackendSnapshot>>();
@@ -94,12 +103,13 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
   private admit(): void {
     if (this.closed) throw new ServerLifecycleError('Executor catalog relay is closed.');
   }
-  retained(backend_key: BackendInstanceId): BackendSnapshot | null {
+  retained(
+    backend_key: BackendInstanceId,
+    account_id: string = backend_key,
+  ): BackendSnapshot | null {
     this.admit();
     return this.database.read(
-      (sql) =>
-        read_account(sql, { machine_id: this.machine_id, backend_key, account_id: backend_key })
-          .snapshot,
+      (sql) => read_account(sql, { machine_id: this.machine_id, backend_key, account_id }).snapshot,
     );
   }
   private decode(body: string): BackendSnapshot {
@@ -111,7 +121,8 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
     options: SnapshotOptions = {},
   ): Promise<BackendSnapshot> {
     this.admit();
-    const { refresh = false, signal } = options;
+    const { refresh = false, signal, account_id = backend_key } = options;
+    const task = task_key(backend_key, account_id);
     if (signal?.aborted) throw signal.reason ?? cancelled();
     // A cached name cannot outlive the machine configuration that advertised it.
     if (
@@ -121,10 +132,13 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
       )
     )
       return empty_machine_snapshot(backend_key);
-    let kept = this.retained(backend_key);
+    // An older machine would answer for its own login.
+    if (account_id !== backend_key && !this.takes_accounts())
+      return empty_machine_snapshot(backend_key, MACHINE_CODE_OLD);
+    let kept = this.retained(backend_key, account_id);
     if (options.signed_out && kept) {
-      this.tasks.get(backend_key)?.controller.abort(cancelled());
-      this.tasks.delete(backend_key);
+      this.tasks.get(task)?.controller.abort(cancelled());
+      this.tasks.delete(task);
       const signed_out = {
         ...empty_machine_snapshot(backend_key),
         installed: kept.installed,
@@ -135,7 +149,9 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
         login_good_at: new Date().toISOString(),
         diagnoses: [],
       };
-      this.database.write((tx) => save_machine_model_list(tx, this.machine_id, signed_out));
+      this.database.write((tx) =>
+        save_machine_model_list(tx, this.machine_id, signed_out, account_id),
+      );
       kept = signed_out;
     }
     if (!this.presence.is_present()) {
@@ -143,15 +159,15 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
       return { ...answer, diagnoses: [...answer.diagnoses, MACHINE_AWAY_DIAGNOSIS] };
     }
     if (kept !== null && !refresh) {
-      if (!this.tasks.has(backend_key) && this.card_is_old(backend_key))
-        this.start_read(backend_key, false);
+      if (!this.tasks.has(task) && this.card_is_old(backend_key, account_id))
+        this.start_read(backend_key, account_id, false);
       return kept;
     }
     if (refresh && options.after_change) {
-      this.tasks.get(backend_key)?.controller.abort(cancelled());
-      this.tasks.delete(backend_key);
+      this.tasks.get(task)?.controller.abort(cancelled());
+      this.tasks.delete(task);
     }
-    let active = this.shared_read(backend_key, refresh);
+    let active = this.shared_read(task, refresh);
     if (active && refresh && !active.refresh) {
       try {
         await observe_executor_wait(active.promise, signal);
@@ -160,73 +176,75 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
         if (signal?.aborted) throw signal.reason ?? cancelled();
       }
       this.admit();
-      active = this.shared_read(backend_key, refresh);
+      active = this.shared_read(task, refresh);
     }
-    const pending = active ?? this.start_read(backend_key, refresh);
+    const pending = active ?? this.start_read(backend_key, account_id, refresh);
     try {
       const result = await observe_executor_wait(pending.promise, signal);
       // Settings asks for update information. Versioned pickers receive the saved change live.
       if (result.advisory_pending && options.discover_update_advisory) {
-        const follow = this.tasks.get(backend_key);
+        const follow = this.tasks.get(task);
         if (follow?.follow_up) return await observe_executor_wait(follow.promise, signal);
-        return this.retained(backend_key) ?? result;
+        return this.retained(backend_key, account_id) ?? result;
       }
       return result;
     } catch (error) {
       if (signal?.aborted) throw signal.reason ?? cancelled();
       if (pending.controller.signal.aborted && !this.closed) {
-        const next = this.tasks.get(backend_key);
+        const next = this.tasks.get(task);
         if (next !== undefined && next !== pending)
           return await observe_executor_wait(next.promise, signal);
-        return this.answer(backend_key, this.retained(backend_key));
+        return this.answer(backend_key, this.retained(backend_key, account_id));
       }
       throw error;
     }
   }
   /** The rest of an older read cannot answer a refresh, so a refresh ends it. */
-  private shared_read(backend_key: BackendInstanceId, refresh: boolean): CatalogRead | undefined {
-    const active = this.tasks.get(backend_key);
+  private shared_read(task: string, refresh: boolean): CatalogRead | undefined {
+    const active = this.tasks.get(task);
     if (!active?.follow_up || !refresh) return active;
     active.controller.abort(cancelled());
-    this.tasks.delete(backend_key);
+    this.tasks.delete(task);
     return undefined;
   }
-  private card_is_old(backend_key: BackendInstanceId): boolean {
+  private card_is_old(backend_key: BackendInstanceId, account_id: string): boolean {
     const { read_at, refresh_failure } = this.database.read((sql) =>
-      read_backend_card(sql, this.machine_id, backend_key),
+      read_backend_card(sql, this.machine_id, backend_key, account_id),
     );
     const last_asked = Math.max(read_at?.getTime() ?? 0, refresh_failure?.failed_at.getTime() ?? 0);
     return Date.now() - last_asked >= CARD_REREAD_AFTER_MS;
   }
   private start_read(
     backend_key: BackendInstanceId,
+    account_id: string,
     refresh: boolean,
     follow_up_by_ms?: number,
   ): CatalogRead {
     this.admit();
+    const task = task_key(backend_key, account_id);
     const controller = new AbortController();
     const by_ms = follow_up_by_ms ?? performance.now() + MODEL_LIST_LIMIT_SECONDS * 1000;
     // Only the machine's own answer to this command counts. A saved card can still say `pending`.
     let names_only = false;
     const promise = this.with_slot(controller.signal, () =>
-      this.read(backend_key, refresh, controller.signal, by_ms, (snapshot) => {
+      this.read(backend_key, account_id, refresh, controller.signal, by_ms, (snapshot) => {
         names_only = snapshot.model_read === 'pending' || !!snapshot.advisory_pending;
       }),
     );
     const follow_up = follow_up_by_ms !== undefined;
     const pending = { refresh, follow_up, controller, promise };
-    this.tasks.set(backend_key, pending);
+    this.tasks.set(task, pending);
     this.operations.add(promise);
     const discard = () => {
       this.operations.delete(promise);
-      if (this.tasks.get(backend_key) === pending) this.tasks.delete(backend_key);
+      if (this.tasks.get(task) === pending) this.tasks.delete(task);
     };
     // One observer owns a background rejection even when a cached picker returns early.
     const collect_rest = () => {
-      const current = this.tasks.get(backend_key) === pending;
+      const current = this.tasks.get(task) === pending;
       discard();
       if (names_only && !follow_up && current && !controller.signal.aborted && !this.closed)
-        this.start_read(backend_key, false, by_ms);
+        this.start_read(backend_key, account_id, false, by_ms);
     };
     void promise.then(collect_rest, (error) => {
       discard();
@@ -252,6 +270,7 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
   }
   private async read(
     backend_key: BackendInstanceId,
+    account_id: string,
     refresh: boolean,
     signal: AbortSignal,
     by_ms: number,
@@ -268,7 +287,11 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
       // Observe the admitted put itself so cancellation cannot hide its committed row ID.
       if (performance.now() >= by_ms)
         throw new ExecutorValidationError('The machine did not answer in time.');
-      const command = await this.mailbox.put_model_list_request({ backend_key, refresh });
+      const command = await this.mailbox.put_model_list_request({
+        backend_key,
+        refresh,
+        ...(account_id === backend_key ? {} : { account_id }),
+      });
       command_id = command.command_id;
       aborted(signal);
       const wait_seconds = Math.max(0, (by_ms - performance.now()) / 1000);
@@ -282,7 +305,7 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
         if (snapshot.backend_key !== backend_key)
           throw new ExecutorValidationError('unexpected machine snapshot');
         answered(snapshot);
-        return this.keep(backend_key, snapshot);
+        return this.keep(backend_key, account_id, snapshot);
       }
     } catch (error) {
       if (!is_os_error(error) && !(error instanceof ExecutorValidationError)) throw error;
@@ -321,9 +344,9 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
     aborted(signal);
     this.admit();
     this.database.write((tx) =>
-      keep_backend_card_failure(tx, this.machine_id, backend_key, failure),
+      keep_backend_card_failure(tx, this.machine_id, backend_key, failure, account_id),
     );
-    return this.answer(backend_key, this.retained(backend_key));
+    return this.answer(backend_key, this.retained(backend_key, account_id));
   }
   private begin_cleanup(): CatalogCleanup {
     const cleanup = {
@@ -353,13 +376,17 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
     clearTimeout(cleanup.timer);
     this.cleanups.delete(cleanup);
   }
-  private keep(backend_key: BackendInstanceId, snapshot: BackendSnapshot): BackendSnapshot {
+  private keep(
+    backend_key: BackendInstanceId,
+    account_id: string,
+    snapshot: BackendSnapshot,
+  ): BackendSnapshot {
     this.admit();
-    const previous = this.retained(backend_key);
+    const previous = this.retained(backend_key, account_id);
     const saved_at =
       previous &&
       this.database
-        .read((sql) => read_backend_card(sql, this.machine_id, backend_key).read_at)
+        .read((sql) => read_backend_card(sql, this.machine_id, backend_key, account_id).read_at)
         ?.toISOString();
     const before =
       previous && saved_at
@@ -376,13 +403,24 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
           }
         : previous;
     snapshot = merge_card(snapshot, before, new Date());
-    this.database.write((tx) => save_machine_model_list(tx, this.machine_id, snapshot));
+    this.database.write((tx) => save_machine_model_list(tx, this.machine_id, snapshot, account_id));
     return snapshot;
   }
   private answer(backend_key: BackendInstanceId, kept: BackendSnapshot | null): BackendSnapshot {
     return kept ?? empty_machine_snapshot(backend_key);
   }
 
+  private takes_accounts(): boolean {
+    return this.database.read((sql) => machine_takes_accounts(sql, this.machine_id));
+  }
+  /** The first account, and the added ones that this machine has signed in. */
+  private read_accounts(backend_key: BackendInstanceId): string[] {
+    if (!this.takes_accounts()) return [backend_key];
+    const added = this.database.read((sql) =>
+      signed_in_accounts(sql, this.machine_id, backend_key),
+    );
+    return [backend_key, ...added];
+  }
   private connection = 0;
   connected(): void {
     if (this.closed) return;
@@ -392,10 +430,13 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
     this.tasks.clear();
     const refresh = async () => {
       for (const backend of machine_backend_ids(driver_kinds)) {
-        if (this.closed || this.connection !== connection || !this.presence.is_present()) return;
-        if (this.tasks.has(backend)) continue;
-        // A recent saved card still needs the machine's file and account freshness checks.
-        await this.start_read(backend, this.card_is_old(backend)).promise.catch(() => {});
+        for (const account_id of this.read_accounts(backend)) {
+          if (this.closed || this.connection !== connection || !this.presence.is_present()) return;
+          if (this.tasks.has(task_key(backend, account_id))) continue;
+          // A recent saved card still needs the machine's file and account freshness checks.
+          const old = this.card_is_old(backend, account_id);
+          await this.start_read(backend, account_id, old).promise.catch(() => {});
+        }
       }
     };
     void refresh();

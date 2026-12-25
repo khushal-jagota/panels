@@ -73,10 +73,15 @@ function reading(key: AccountKey, row?: Row) {
   };
 }
 
+/** What a program can do on a machine is the same for each account. It is asked for the first one. */
+const ABILITIES = `COALESCE(capabilities_json,(SELECT f.capabilities_json FROM machine_backend_state f
+ WHERE f.machine_id=k.machine_id AND f.backend_key=k.backend_key AND f.account_id=f.backend_key))
+ AS capabilities_json`;
+
 export function read_account(sql: ReadSql, key: AccountKey) {
   const row = sql.get<Row>(
-    `SELECT snapshot_json,read_at,refresh_failure_json,capabilities_json,usage_json
- FROM (SELECT ? AS machine_id, ? AS backend_key, ? AS account_id)
+    `SELECT snapshot_json,read_at,refresh_failure_json,${ABILITIES},usage_json
+ FROM (SELECT ? AS machine_id, ? AS backend_key, ? AS account_id) k
  LEFT JOIN machine_backend_snapshots USING(machine_id,backend_key,account_id)
  LEFT JOIN machine_backend_state USING(machine_id,backend_key,account_id)`,
     parameters(key),
@@ -90,8 +95,9 @@ export function read_account(sql: ReadSql, key: AccountKey) {
 export function list_readings(sql: ReadSql, { program }: { program?: string } = {}) {
   return sql
     .all<Row>(
-      `SELECT * FROM machine_backend_snapshots
- FULL JOIN machine_backend_state USING(machine_id,backend_key,account_id)
+      `SELECT machine_id,backend_key,account_id,snapshot_json,read_at,refresh_failure_json,${ABILITIES},usage_json
+ FROM (SELECT * FROM machine_backend_snapshots
+ FULL JOIN machine_backend_state USING(machine_id,backend_key,account_id)) k
  ${program === undefined ? '' : 'WHERE backend_key=?'} ORDER BY machine_id,backend_key,account_id`,
       program === undefined ? [] : [program],
     )

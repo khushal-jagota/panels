@@ -843,9 +843,9 @@ export function waiting_recipients(
 ): (NoticeRecipient & { depends_on: string })[] {
   return sql.all(
     'SELECT DISTINCT n.recipient_kind AS kind,n.recipient_id AS id,json_array(' +
-      '(SELECT json_array(t.machine_id,t.employee_backend,t.employee_launch_model,t.employee_launch_reasoning_effort,t.conversation_id) ' +
+      '(SELECT json_array(t.machine_id,t.employee_backend,t.employee_launch_model,t.employee_launch_reasoning_effort,t.employee_account_id,t.conversation_id) ' +
       "FROM tickets t WHERE n.recipient_kind='ticket' AND t.id=n.recipient_id)," +
-      '(SELECT json_array(m.manager_backend,m.manager_model,m.manager_reasoning_effort) ' +
+      '(SELECT json_array(m.manager_backend,m.manager_model,m.manager_reasoning_effort,m.manager_account_id) ' +
       "FROM managers m WHERE n.recipient_kind IN ('chief','manager') AND m.id=n.recipient_id)," +
       '(SELECT json_array(a.machine_id,a.conversation_id) FROM agents a ' +
       "WHERE n.recipient_kind IN ('chief','manager') AND a.agent_key='manager_'||n.recipient_id)," +

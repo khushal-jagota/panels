@@ -71,6 +71,8 @@ export interface OwnerSendBody {
   conversation_id: string | null;
   owner_read_through_sequence: number | null;
   backend_key: string | null;
+  /** Absent, not null, when the client named none: a repeated send compares this record. */
+  account_id?: string | null;
   model: string | null;
   reasoning_effort: string | null;
   content: SentPiece[];
@@ -89,6 +91,7 @@ export function named_choice(body: OwnerSendBody): NamedChoice {
   return {
     backend_key:
       body.backend_key === null ? null : require_conversation_backend_key(body.backend_key),
+    account_id: body.account_id,
     model: body.model,
     reasoning_effort: body.provided_fields.has('reasoning_effort')
       ? body.reasoning_effort
@@ -206,6 +209,7 @@ export function parse_owner_send_body(
   const conversation_id = text(raw, 'conversation_id', [], true);
   const owner_read_through_sequence = integer('owner_read_through_sequence', 0);
   const backend_key = text(raw, 'backend_key', [], true);
+  const account_id = text(raw, 'account_id', [], true);
   const model = text(raw, 'model', [], true);
   const reasoning_effort = text(raw, 'reasoning_effort', [], true);
   refuse_inline_files(raw.content);
@@ -283,6 +287,7 @@ export function parse_owner_send_body(
     conversation_id,
     owner_read_through_sequence,
     backend_key,
+    ...('account_id' in raw && { account_id }),
     model,
     reasoning_effort,
     content,
