@@ -40,6 +40,7 @@ export const kilo_driver: AgentDriver<null> = {
     sign_out: { kind: 'command', arguments: ['account', 'logout'] },
     // No free request takes this key. Kilo checks it before it looks for the model.
     home_sign_in: {
+      company: 'Kilo Code',
       page: 'https://app.kilo.ai/profile',
       pays: 'use',
       environment_name: 'KILO_API_KEY',

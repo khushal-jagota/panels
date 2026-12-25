@@ -50,6 +50,7 @@ export const copilot_driver: AgentDriver<null> = {
     sign_out: { kind: 'acp', arguments: ['--acp', '--stdio'] },
     // The key is good without the right for Copilot too. The link of the page sets that right.
     home_sign_in: {
+      company: 'GitHub',
       page: 'https://github.com/settings/personal-access-tokens/new?name=Regular%20Staff&description=Copilot%20on%20your%20cloud%20computers&user_copilot_requests=read&expires_in=366',
       pays: 'plan',
       environment_name: 'COPILOT_GITHUB_TOKEN',

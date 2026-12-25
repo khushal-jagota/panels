@@ -44,6 +44,7 @@ export const qoder_driver: AgentDriver<null> = {
     },
     // The documents name no test. Qoder itself starts with this exchange.
     home_sign_in: {
+      company: 'Qoder',
       page: 'https://qoder.com/account/integrations',
       pays: 'plan',
       environment_name: 'QODER_PERSONAL_ACCESS_TOKEN',

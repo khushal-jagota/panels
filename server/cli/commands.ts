@@ -276,6 +276,17 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Finish the sign-in with the address where the browser ended. Give it on stdin.',
     [SIGN_IN_AGENT(), ...text_input('value'), json_output()],
   );
+  command(
+    'agent-sign-in key',
+    'Test and save the key that the User made for one agent. Give it on stdin.',
+    [
+      SIGN_IN_AGENT(),
+      option('body_file', '--body-file <FILE>', readable_file, {
+        description: 'Read the key from this file, or - for stdin. Default: stdin.',
+      }),
+      json_output(),
+    ],
+  );
   command('agent-sign-in sign-out', 'End the sign-in of the home for one agent.', [
     SIGN_IN_AGENT(),
     json_output(),
@@ -523,6 +534,14 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   command('executor server-address', 'Check and save the HTTPS address of this machine’s server.', [
     option('url', '--url <URL>', text, { required: true }),
   ]);
+  command(
+    'executor link',
+    'Carry the requests of this machine over the link that its home opens.',
+    [
+      option('listen', '--listen <ADDRESS:PORT>', text, { required: true }),
+      option('socket', '--socket <PATH>', text, { required: true }),
+    ],
+  );
   command('executor run', 'Run the executor service for one registered machine.', [
     option('executor_id', '--executor-id <TEXT>', text, { required: true }),
     option('application_revision', '--application-revision <TEXT>', text, { required: true }),

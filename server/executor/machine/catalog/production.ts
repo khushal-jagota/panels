@@ -24,7 +24,7 @@ import { built_in_driver_of } from '../../../drivers/built_in_manifests.ts';
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
 import type { DriverManifest } from '../../../drivers/core/manifest.ts';
 import type { DriverSignInController } from '../../../drivers/core/sign_in.ts';
-import type { ExecutorCatalogSource } from '../../../drivers/core/executor.ts';
+import type { ExecutorCatalogSource, ExecutorDriverHost } from '../../../drivers/core/executor.ts';
 import { SignInEngine, type SignInReading } from '../../../drivers/sign_in/engine.ts';
 import { GITHUB_CONTROL_KEY } from '../../../github/contracts.ts';
 import { install_gh } from '../../../github/install.ts';
@@ -170,7 +170,7 @@ export function create_machine_catalog(options: {
       executable_name: driver.manifest.executable.name,
       home: driver.manifest.home,
       account_install: driver.manifest.account_install,
-      source: with_sign_in(source, driver, engine),
+      source: without_sign_in_of_home(with_sign_in(source, driver.manifest, engine), driver.host),
       engine,
     };
   });
@@ -284,14 +284,22 @@ export function create_machine_catalog(options: {
  * The source's sign-in, from the one engine when the manifest declares a recipe. A driver with
  * its own sign-in (Codex's app-server) keeps it, and takes its sign-out from the engine.
  */
+/** Nobody signs in on a machine that uses the sign-ins of the home. The home can change that later. */
+const without_sign_in_of_home = (
+  source: ExecutorCatalogSource,
+  host: Pick<ExecutorDriverHost, 'home_sign_in'>,
+): ExecutorCatalogSource => ({
+  ...source,
+  get sign_in(): DriverSignInController | undefined {
+    return host.home_sign_in === undefined ? source.sign_in : undefined;
+  },
+});
 function with_sign_in(
   source: ExecutorCatalogSource,
-  { manifest, host }: Pick<MachineAdapterHost['drivers'][number], 'manifest' | 'host'>,
+  manifest: Pick<DriverManifest, 'sign_in' | 'status_recipe'>,
   engine: SignInEngine | null,
 ): ExecutorCatalogSource {
   if (engine === null) return source;
-  // The home can take over the sign-in later, so each use asks again.
-  const own_engine = () => (host.home_sign_in === undefined ? engine : undefined);
   const recipe = manifest.sign_in;
   if (
     recipe &&
@@ -303,9 +311,7 @@ function with_sign_in(
     const status = source.status;
     return {
       ...source,
-      get sign_in() {
-        return own_engine();
-      },
+      sign_in: engine,
       status: {
         ...status,
         freshness_key: (now) =>
@@ -329,17 +335,12 @@ function with_sign_in(
       },
     };
   }
-  if (manifest.sign_in !== undefined)
-    return {
-      ...source,
-      get sign_in() {
-        return own_engine();
-      },
-    };
+  if (manifest.sign_in !== undefined) return { ...source, sign_in: engine };
   const { sign_out } = engine;
   if (source.sign_in === undefined || sign_out === undefined) return source;
   return {
     ...source,
+    // The home can take over the sign-in later, so each use asks the source again.
     get sign_in(): DriverSignInController | undefined {
       const own = source.sign_in;
       if (own === undefined) return undefined;

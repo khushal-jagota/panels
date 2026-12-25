@@ -47,6 +47,7 @@ export const factory_droid_driver: AgentDriver<null> = {
     },
     sign_out: { kind: 'acp', arguments: ['exec', '--output-format', 'acp-daemon'] },
     home_sign_in: {
+      company: 'Factory',
       page: 'https://app.factory.ai/settings/api-keys',
       pays: 'plan',
       environment_name: 'FACTORY_API_KEY',

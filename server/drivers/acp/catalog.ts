@@ -15,12 +15,13 @@ import {
   APP_CARD_READ_LIMIT_SECONDS,
   MODEL_CATALOG_PROBE_TIMEOUT_SECONDS,
 } from '../../conversation/snapshot/configuration.ts';
-import type { CatalogAnswer } from '../../conversation/snapshot/contracts.ts';
+import type { CatalogAnswer, CatalogReader } from '../../conversation/snapshot/contracts.ts';
 import { spawn_owned_process, type OwnedProcess } from '../../lifecycle/owned_processes.ts';
 import type { StopOptions } from '../../lifecycle/contracts.ts';
 import { authentication_state } from './authentication.ts';
 import { AcpClient } from './client.ts';
-import { acp_home_key, type AcpHomeKey } from './home_key.ts';
+import { acp_home_key, home_key_needed, type AcpHomeKey } from './home_key.ts';
+import { with_home_sign_in } from '../core/home_sign_in.ts';
 import { answer_names_first, read_model_list, type ModelListRecipe } from './model_list.ts';
 import { acp_child_environment } from './environment.ts';
 import { CHILD_OUTPUT_LINE_LIMIT_BYTES } from './configuration.ts';
@@ -67,6 +68,7 @@ interface CatalogFailureContext {
   readonly phase: CatalogProbePhase;
   /** What stopped the probe. Its reason is that of the stop that came first. */
   readonly stopped: AbortSignal;
+  readonly home_key: AcpHomeKey | undefined;
 }
 
 /**
@@ -92,13 +94,18 @@ function classify_catalog_failure(
       diagnoses: [`${label} could not list models. ${label} did not respond in time.`],
     });
   }
-  if (catalog.sign_in_error?.(error)) return answer({ identity: identity('unauthenticated') });
+  if (catalog.sign_in_error?.(error))
+    return answer({
+      identity: identity('unauthenticated'),
+      diagnoses: context.home_key ? [context.home_key.refused] : [],
+    });
   if (context.phase === 'environment') {
     const guidance = catalog.environment_error?.(error);
     return answer({ diagnoses: [guidance ?? `${label} could not list models.`] });
   }
   if (context.phase === 'starting') {
-    const setup = catalog.driver.manifest.status_recipe.login_command;
+    // Nobody signs in on a machine that uses the key of the home.
+    const setup = context.home_key ? null : catalog.driver.manifest.status_recipe.login_command;
     const check = setup ? ` To check its setup, run \`${setup}\`.` : '';
     return answer({
       diagnoses: [`${label} could not list models. ${label} did not finish starting up.${check}`],
@@ -107,32 +114,12 @@ function classify_catalog_failure(
   return answer({ diagnoses: [`${label} could not list models.`] });
 }
 
-/** The card when the home has no key to give now. */
-async function without_home_key({
-  on_machine,
-  needed,
-}: AcpHomeKey): Promise<CatalogAnswer | undefined> {
-  const state = await on_machine.check();
-  if (state === 'signed_in') return undefined;
-  return state === 'signed_out'
-    ? answer({ identity: identity('unauthenticated'), diagnoses: [needed] })
-    : answer({ identity: identity('unknown', null, 'The home did not answer for its key yet.') });
-}
 /** The home can go away after the check, and a card does not wait for it. */
 const home_key_now = (home_key: AcpHomeKey, signal: AbortSignal) =>
   new Promise<Awaited<ReturnType<AcpHomeKey['environment']>>>((resolve, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason), { once: true });
     home_key.environment().then(resolve, reject);
   });
-/** A person cannot sign in on a machine that borrows the key, so the card names no command. */
-const without_own_sign_in = (driver: AnyAgentDriver) => ({
-  ...driver,
-  manifest: {
-    ...driver.manifest,
-    status_recipe: { ...driver.manifest.status_recipe, login_command: null },
-  },
-});
-
 async function probe(
   catalog: AcpCatalog,
   host: Host,
@@ -144,11 +131,6 @@ async function probe(
   report: (names: CatalogAnswer) => void,
 ) {
   const home_key = acp_home_key(catalog.driver, host.home_sign_in);
-  if (home_key) {
-    const refusal = await without_home_key(home_key);
-    if (refusal) return refusal;
-    progress.login = identity('authenticated', null, 'With the key of the home.');
-  }
   const cwd = await mkdtemp(join(tmpdir(), 'panels-acp-'));
   let owned: OwnedProcess | undefined;
   let client: AcpClient | undefined;
@@ -279,38 +261,33 @@ export function create_catalog(
         () => replaced.abort(new DOMException('A newer read replaces this one.', 'AbortError')),
       );
     } catch (error) {
-      const home_key = acp_home_key(catalog.driver, host.home_sign_in);
-      const failure = classify_catalog_failure(
-        home_key ? { ...catalog, driver: without_own_sign_in(catalog.driver) } : catalog,
-        error,
-        { phase: progress.phase, stopped },
-      );
-      if (home_key && failure.identity?.status === 'unauthenticated')
-        return { ...failure, diagnoses: [home_key.refused] };
+      const failure = classify_catalog_failure(catalog, error, {
+        phase: progress.phase,
+        stopped,
+        home_key: acp_home_key(catalog.driver, host.home_sign_in),
+      });
       return failure.cancelled
         ? failure
         : { ...failure, identity: failure.identity ?? progress.login ?? null };
     }
   }
-  const status: DriverStatus = {
+  const read_catalog: CatalogReader = ({ executable_path, signal, deadline_ms }) =>
+    read(executable_path, signal, deadline_ms);
+  const own: DriverStatus = {
     version_detects_upgrade: true,
-    freshness_key: () => {
-      const home_key = acp_home_key(catalog.driver, host?.home_sign_in);
-      return home_key ? `home:${home_key.on_machine.state === 'signed_out'}` : null;
-    },
     probe: (context) =>
-      probe_card(
-        {
-          ...(acp_home_key(catalog.driver, host?.home_sign_in)
-            ? without_own_sign_in(catalog.driver)
-            : catalog.driver),
-          read_identity: null,
-          read_catalog: ({ executable_path }) =>
-            read(executable_path, context.signal, context.deadline_ms),
-        },
-        context,
-      ),
+      probe_card({ ...catalog.driver, read_identity: null, read_catalog }, context),
   };
+  const { driver_kind, manifest } = catalog.driver;
+  const home_key = () => acp_home_key(catalog.driver, host?.home_sign_in);
+  const status = with_home_sign_in(own, {
+    driver_kind,
+    manifest,
+    read_catalog,
+    name: 'key',
+    needed: home_key_needed(catalog.driver),
+    home_sign_in: () => home_key()?.on_machine,
+  });
   return {
     status,
     async shutdown(options?: StopOptions) {

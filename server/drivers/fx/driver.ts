@@ -49,6 +49,7 @@ export const fx_driver: AgentDriver<null> = {
       code: /Code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
     },
     home_sign_in: {
+      company: 'Vercel',
       page: 'https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys%3FshowCreateKeyModal',
       pays: 'use',
       environment_name: 'AI_GATEWAY_API_KEY',
