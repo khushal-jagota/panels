@@ -236,6 +236,7 @@ test('an agent creation records the real Ticket in the chat that asked, and only
     const add = async (title: string) => {
       const made = await create({ ...ticket, title, ...in_cloud }, by_author);
       expect(made.statusCode, made.body).toBe(200);
+      return made.json().id as string;
     };
     const asked = () =>
       f.store
@@ -243,7 +244,7 @@ test('an agent creation records the real Ticket in the chat that asked, and only
         .map(({ payload }) => payload as unknown as Record<string, any>)
         .filter(({ kind }) => kind === 'connection_card')
         .map(({ card }) => [card.card.ticket_title, card.state]);
-    await add('First');
+    const first = await add('First');
     await add('Second');
     await setup_of_cloud.settle();
     expect(asked()).toEqual([['First', 'pending']]);
@@ -262,10 +263,19 @@ test('an agent creation records the real Ticket in the chat that asked, and only
     );
     expect(shown()).toBe('sign_in');
     database.write((tx) => tx.run("DELETE FROM connection_cards WHERE card_id='later'"));
+    // The card asks for both Tickets, so it goes to the other one when its own leaves the cloud.
+    database.write((tx) =>
+      tx.run(
+        'UPDATE tickets SET machine_id=(SELECT machine_id FROM tickets WHERE id=?) WHERE id=?',
+        [delegated.json().id, first],
+      ),
+    );
+    await setup_of_cloud.settle();
+    expect(asked().at(-1)).toEqual(['Second', 'pending']);
     missing = false;
     await setup_of_cloud.settle();
     await add('Third');
-    expect(asked().at(-1)).toEqual(['First', 'connected']);
+    expect(asked().at(-1)).toEqual(['Second', 'connected']);
     expect(asked().some(([title]) => title === 'Third')).toBe(false);
 
     f.core.write_admission.close('update', 'sealed');
