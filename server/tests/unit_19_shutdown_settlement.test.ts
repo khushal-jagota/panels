@@ -7,8 +7,9 @@ import { expect, test, vi } from 'vitest';
 import { ServerLifecycleError } from '../lifecycle/contracts.ts';
 import { Deferred } from '../core/deferred.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
+import type { UsageSummaryInput } from '../conversation/usage/contracts.ts';
 import { UsageService } from '../conversation/usage/UsageService.ts';
-import { CredentialRequestOperations } from '../credentials/requests/service.ts';
+import { CredentialRequestOperations } from '../connections/keys/requests/service.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
 import { driver_registry_from_entries } from '../drivers/core/registry.ts';
@@ -57,7 +58,6 @@ test('four service deadlines reject without completing their actual settlement',
     database: f.database,
     core: f.core,
     writes: new ConversationHttpWriteScope(),
-    key_path: f.database_path + '.credential-key',
     now: () => 100,
   });
   const credential_work = credentials.shield_operation(async () => {
@@ -85,7 +85,13 @@ test('four service deadlines reject without completing their actual settlement',
     registry: { ...driver_registry_from_entries([], []), dispose: () => release.promise },
   });
   const video_work = video.transfer(reserved.upload_id, chunks());
-  const usage_work = usage.refreshRates().catch((error: unknown) => error);
+  const usage_work = usage
+    .readSummary({
+      sinceDay: '2026-08-01',
+      untilDay: '2026-08-01',
+      timeZone: 'UTC',
+    } as UsageSummaryInput)
+    .catch((error: unknown) => error);
   const work = [video_work, credential_work, usage_work];
   try {
     await Promise.all([video_entered.promise, credential_entered.promise, usage_entered.promise]);

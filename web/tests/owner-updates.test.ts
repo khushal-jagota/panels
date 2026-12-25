@@ -1,4 +1,6 @@
-import { sidebarQueue, type SidebarCard } from "../src/lib/sidebarCards";
+import { usedOnAnotherDay } from "../src/lib/phone/installedApp.svelte";
+import { showStoppedCard } from "../src/lib/connections/stopped";
+import { sidebarQueue, sidebarRequests, type SidebarCard } from "../src/lib/sidebarCards";
 import { offerTimeLeft } from "../src/lib/stickers/offer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { get } from "svelte/store";
@@ -104,12 +106,32 @@ describe("the update cover and sidebar", () => {
     third.show([old, computer]);
     expect(get(third)).toBe(computer);
 
+    // The × hides a stopped connection until another one stops, or the same one stops again.
+    const account = (account_id: string, service_name: string, stopped_at: number | null) => ({ account_id, service: account_id, service_name, name: null,
+      auth_type: "oauth2", permission: "changes", scripts: [], state: stopped_at === null ? "active" : "signed_out", stopped_at, updated_at: 0 }) as const;
+    const stopped = () => Object.values(get(sidebarRequests))[0];
+    showStoppedCard([account("gmail", "Gmail", 5), account("notion", "Notion", null)]);
+    expect(stopped()).toMatchObject({ kind: "problem", title: "Gmail stopped", action: "Sign in again" });
+    stopped()!.close!();
+    expect(stopped()).toBeUndefined();
+    showStoppedCard([account("gmail", "Gmail", 5), account("notion", "Notion", 7)]);
+    expect(stopped()?.title).toBe("Notion stopped");
+    showStoppedCard([account("gmail", "Gmail", 9), account("notion", "Notion", 7)]);
+    expect(stopped()).toMatchObject({ title: "2 services stopped", line: "Gmail and Notion", action: "See them" });
+    showStoppedCard([]);
+    expect(stopped()).toBeUndefined();
+
     // The sticker offer: after two weeks, for one day, and again after two months.
     const day = 86_400_000, start = 100 * day;
     const left = (days: number, shown: number | null = null, managers = 2) =>
       offerTimeLeft({ now: start + days * day, oldestManager: start, managers, shownAt: shown === null ? null : start + shown * day }) / day;
     expect([left(13), left(14), left(14, null, 1)]).toEqual([0, 1, 0]);
     expect([left(14.25, 14), left(15, 14), left(73, 14), left(74, 14)]).toEqual([.75, 0, 0, 1]);
+
+    // The invitation to install waits for the second day on which this browser opens the app.
+    const days = new Map<string, string>();
+    const browser = { getItem: (key: string) => days.get(key) ?? null, setItem: (key: string, value: string) => void days.set(key, value) };
+    expect(["Mon", "Mon", "Thu", "Fri"].map((today) => usedOnAnotherDay(browser, today))).toEqual([false, false, true, true]);
   });
 
   it("keeps a known restart covered after connection loss, an expired deadline, and screen replacement", () => {

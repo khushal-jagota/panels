@@ -8,6 +8,7 @@ import {
   message_attachment_path,
 } from '../../../message_delivery/attachment_transport.ts';
 /** Protocol-22 Mac client. Each request retains its loop's independent session owner. */
+import { SERVER_LOCATION_PATH } from '../../../server_link/contracts.ts';
 import type { ServerLinkAdmission } from '../../../server_link/contracts.ts';
 import type { WorkerSetupReport } from '../../wire.generated.ts';
 import { CLIENT_IDENTITY_HEADER } from '../../../client_versions/contracts.ts';
@@ -25,12 +26,24 @@ import type {
   KeptWork,
   LeaseRequest,
   LiveReadRequest,
+  ServiceCall,
   JsonObject,
   WorkspaceIdentity,
 } from '../../wire.generated.ts';
 import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import * as settings from '../configuration.ts';
+import { SERVICE_CALL_SECONDS } from '../../../connections/configuration.ts';
+import { SERVICE_CALL_PATH } from '../../service_calls.ts';
 import { validate_server_address } from '../../../server_link/logic.ts';
+import type { Readable } from 'node:stream';
+import {
+  from_header,
+  GITHUB_ANSWER_HEADER,
+  GITHUB_RELAY_PATH,
+  GITHUB_REQUEST_HEADER,
+  to_header,
+} from '../../../github/relay/contracts.ts';
+import type { RelayAnswer, RelayRequest } from '../../../github/relay/contracts.ts';
 import type { MachineHttpOptions, HttpRequest } from './contracts.ts';
 import { HttpSessions, read_bounded, read_bounded_json } from './sessions.ts';
 import { http_error } from './errors.ts';
@@ -42,7 +55,9 @@ export const CONNECTORS = {
   items: settings.MACHINE_ITEMS_CONNECTOR,
   downloads: settings.MACHINE_DOWNLOADS_CONNECTOR,
   reads: settings.MACHINE_READS_CONNECTOR,
+  services: settings.MACHINE_SERVICES_CONNECTOR,
   failures: settings.MACHINE_FAILURES_CONNECTOR,
+  github: settings.MACHINE_GITHUB_CONNECTOR,
 };
 const AUTHENTICATION_HEADERS = new Set([
   'X-Panels-Executor-ID',
@@ -321,6 +336,73 @@ export class MachineHttpClient {
     });
     if (reply.status !== 200) throw http_error(reply.status, reply.body);
     return decode_bounded(reply.body, 'JsonObject');
+  }
+  /** One request of `git` or `gh`. Both bodies pass as they come, and nothing sets a time limit. */
+  async github(
+    request: RelayRequest,
+    body: Readable | null,
+    reply: (answer: RelayAnswer, body: Readable) => Promise<void>,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.sessions.request(
+      {
+        loop: 'github',
+        method: 'POST',
+        path: GITHUB_RELAY_PATH,
+        headers: {
+          [GITHUB_REQUEST_HEADER]: to_header(request),
+          'Content-Type': 'application/octet-stream',
+        },
+        ...(body ? { body } : {}),
+        signal,
+      },
+      this.headers,
+      async (response) => {
+        const answer = response.headers[GITHUB_ANSWER_HEADER];
+        if (response.statusCode !== 200 || typeof answer !== 'string')
+          throw http_error(
+            response.statusCode!,
+            await read_bounded(response, settings.MAX_ENVELOPE_BYTES),
+          );
+        await reply(from_header(answer) as RelayAnswer, response);
+      },
+    );
+  }
+  /** One try. The service can do an action again if this repeats. */
+  async service_call(call: ServiceCall, signal?: AbortSignal): Promise<JsonObject> {
+    return await this.sessions.request(
+      {
+        loop: 'services',
+        method: 'POST',
+        path: SERVICE_CALL_PATH,
+        headers: { 'Content-Type': 'application/json' },
+        body: encode_bounded(call, 'ServiceCall'),
+        timeout: SERVICE_CALL_SECONDS,
+        signal,
+      },
+      this.headers,
+      async (response) => {
+        const bytes = await read_bounded(response, settings.MAX_ENVELOPE_BYTES);
+        if (response.statusCode !== 200) throw http_error(response.statusCode!, bytes);
+        return decode_bounded(bytes, 'JsonObject');
+      },
+    );
+  }
+  /** Fails if the home does not answer in this time. */
+  async ping(milliseconds: number): Promise<void> {
+    await this.sessions.request(
+      {
+        loop: 'services',
+        method: 'GET',
+        path: SERVER_LOCATION_PATH,
+        signal: AbortSignal.timeout(milliseconds),
+      },
+      this.headers,
+      async (response) => {
+        const bytes = await read_bounded(response, settings.MAX_ENVELOPE_BYTES);
+        if (response.statusCode !== 200) throw http_error(response.statusCode!, bytes);
+      },
+    );
   }
   /** One credential value for a running command. The home decides whether it serves it. */
   async command_run_credential(

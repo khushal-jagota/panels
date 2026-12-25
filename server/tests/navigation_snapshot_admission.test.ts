@@ -78,10 +78,10 @@ async function setup(
         [sequence, kind, JSON.stringify(payload), at],
       );
     if (keyRequest)
-      tx.run("INSERT INTO credential_requests VALUES(?,'actual','chief','chief','{}',?,10,10)", [
-        (keyRequest as { request_id: string }).request_id,
-        JSON.stringify(keyRequest),
-      ]);
+      tx.run(
+        "INSERT INTO connection_key_requests VALUES(?,'actual','chief','chief','{}',?,10,10)",
+        [(keyRequest as { request_id: string }).request_id, JSON.stringify(keyRequest)],
+      );
   });
   let ticketId: string | null = null;
   if (ticketEvents) {

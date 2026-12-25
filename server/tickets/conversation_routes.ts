@@ -1,5 +1,6 @@
 import { delete_ticket, preview_deletion } from './deletion.ts';
 import { discover_model, require_usable_model } from '../conversation/backend_state.ts';
+import { account_choice } from '../agent_accounts/choice.ts';
 import { apply } from './core/apply.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
@@ -38,6 +39,7 @@ function start_values_json(values: ConversationStartValues): Record<string, unkn
     backend_key: values.backend_key,
     model: values.model,
     reasoning_effort: values.reasoning_effort,
+    account_id: values.account_id,
     workspace_folder:
       values.workspace_path_policy === 'executor_default' ? null : values.workspace_folder,
     workspace_path_policy: values.workspace_path_policy,
@@ -49,18 +51,26 @@ async function resolve_configuration(
   backend: string,
   model: string,
   effort: string | null,
+  account: unknown,
 ): Promise<EmployeeLaunchConfiguration> {
   const employee_backend = require_conversation_backend_key(backend);
-  const target = services.database.read((sql) => data.read_ticket(sql, ticket_id).machine_id);
-  await discover_model(services.database, target, employee_backend, model);
+  const { target, employee_account_id } = services.database.read((sql) => {
+    const saved = data.read_ticket(sql, ticket_id);
+    return {
+      target: saved.machine_id,
+      employee_account_id: account_choice(sql, account, employee_backend, saved),
+    };
+  });
+  await discover_model(services.database, target, employee_backend, model, employee_account_id);
   services.database.read((sql) => {
     const machine_id = data.read_ticket(sql, ticket_id).machine_id;
-    require_usable_model(sql, employee_backend, model, machine_id);
+    require_usable_model(sql, employee_backend, model, machine_id, employee_account_id);
   });
   return {
     employee_backend,
     employee_launch_model: model,
     employee_launch_reasoning_effort: effort,
+    employee_account_id,
   };
 }
 export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
@@ -83,7 +93,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
     };
   }>('/tickets/:ticket_id/employee-configuration', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
-    const raw = request.body;
+    const { employee_account_id: account, ...raw } = request.body;
     const keys = ['employee_backend', 'employee_launch_model', 'employee_launch_reasoning_effort'];
     if (Object.keys(raw).sort().join(',') !== keys.sort().join(',')) {
       throw new PlannerError(
@@ -97,6 +107,7 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
       body_str(raw, 'employee_backend'),
       body_str(raw, 'employee_launch_model'),
       body_opt_str(raw, 'employee_launch_reasoning_effort'),
+      account,
     );
     const now = services.clock.nowUnix();
     const ticket = services.database.write((tx) =>
@@ -121,12 +132,22 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
       );
     }
     const rerun_command = request.body.rerun_command === true;
+    const account = request.body.employee_account_id;
+    if (account !== undefined && backend === null)
+      throw new PlannerError('validation', 'an account needs a backend and a model');
     if (rerun_command && backend !== null)
       throw new PlannerError('validation', 'a rerun of a command takes no launch configuration');
     const effort = body_opt_str(request.body, 'employee_launch_reasoning_effort');
     const resolved =
       backend !== null && model !== null
-        ? await resolve_configuration(services, request.params.ticket_id, backend, model, effort)
+        ? await resolve_configuration(
+            services,
+            request.params.ticket_id,
+            backend,
+            model,
+            effort,
+            account,
+          )
         : null;
     return restart_worker(
       conversations(services),

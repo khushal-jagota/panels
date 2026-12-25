@@ -36,7 +36,11 @@ export function project_with_repository(sql: ReadSql, repository_url: string): s
 export function write_main_repository(
   tx: TransactionSql,
   project_id: string,
-  next: { repository_url: string | null; default_branch: string | null },
+  next: {
+    repository_url: string | null;
+    default_branch: string | null;
+    github_account_id?: string;
+  },
   now: number,
 ): void {
   const repositories = read_project_repositories(tx, project_id);
@@ -56,6 +60,14 @@ export function write_main_repository(
     return;
   }
   if (main.repository_url !== next.repository_url) require_new(others, next.repository_url);
+  if (
+    next.github_account_id !== undefined ||
+    !same_repository_url(main.repository_url, next.repository_url)
+  )
+    tx.run('UPDATE project_repositories SET github_account_id=? WHERE id=?', [
+      next.github_account_id ?? null,
+      main.id,
+    ]);
   tx.run('UPDATE project_repositories SET name=?,repository_url=?,default_branch=? WHERE id=?', [
     main.repository_url === next.repository_url
       ? main.name
@@ -81,7 +93,11 @@ export function add_project_repository(
   return insert(
     tx,
     project_id,
-    { repository_url, default_branch: normalizeDefaultBranch(body.default_branch ?? null) },
+    {
+      repository_url,
+      default_branch: normalizeDefaultBranch(body.default_branch ?? null),
+      github_account_id: body.github_account_id,
+    },
     repositories.length ? (body.ticket_use ?? 'every_ticket') : 'main',
     now,
   );
@@ -135,13 +151,13 @@ function require_new(repositories: readonly ProjectRepository[], repository_url:
 function insert(
   tx: TransactionSql,
   project_id: string,
-  body: { repository_url: string; default_branch: string | null },
+  body: { repository_url: string; default_branch: string | null; github_account_id?: string },
   ticket_use: RepositoryTicketUse,
   now: number,
 ): ProjectRepository {
   const id = `repo_${randomUUID().replaceAll('-', '')}`;
   tx.run(
-    'INSERT INTO project_repositories(id,project_id,name,repository_url,default_branch,ticket_use,created_at) VALUES(?,?,?,?,?,?,?)',
+    'INSERT INTO project_repositories(id,project_id,name,repository_url,default_branch,ticket_use,created_at,github_account_id) VALUES(?,?,?,?,?,?,?,?)',
     [
       id,
       project_id,
@@ -153,6 +169,7 @@ function insert(
       body.default_branch,
       ticket_use,
       now,
+      body.github_account_id ?? null,
     ],
   );
   return require_repository(tx, project_id, id);

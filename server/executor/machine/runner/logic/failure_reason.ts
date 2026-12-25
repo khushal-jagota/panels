@@ -26,6 +26,7 @@ export function failure_reason(error: unknown): string {
     [/^Ticket workspace changed/, 'Ticket workspace changed during start'],
     [/^Canonical skill bootstrap failed/, 'Skill setup failed'],
     [/^This machine cannot run the .+ backend\./, 'Unsupported backend on this machine'],
+    [/^This account is not signed in on this machine/, 'Account not signed in on this machine'],
     [/Listener ownership/i, 'Cannot identify the listener'],
     [/no worktree/i, 'Ticket worktree not found'],
     [/EACCES|EPERM|permission denied/i, 'Permission denied'],

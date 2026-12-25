@@ -79,6 +79,7 @@ test('backend and voice HTTP work share admission and remain owned until both se
     PLAN_TEST_MODE: '1',
     PLAN_DB_PATH: fixture_path(database),
   });
+  config.voice_transcription_base_url = 'http://127.0.0.1:9/v1';
   config.voice_transcription_api_key = 'synthetic-key';
   const app = await createApp(config, {
     database,
@@ -107,11 +108,11 @@ test('backend and voice HTTP work share admission and remain owned until both se
         routes: createVoiceRoutes({
           writes,
           adapters: {
-            async trim_surrounding_silence(audio) {
+            async trim_surrounding_silence() {
               trims++;
               voice_entered.resolve();
               await release.promise;
-              return [audio, false];
+              return { outcome: 'original' as const };
             },
             async http_post() {
               posts++;
@@ -655,11 +656,17 @@ import { readFileSync } from 'node:fs';
 import { run as run_recorded_probes } from '../conversation/snapshot/testing/probe_comparison.ts';
 import { snapshot_json } from '../conversation/snapshot/presentation.ts';
 const card_json = (card: BackendSnapshot) => {
-  const { readiness, ...legacy } = snapshot_json(card, null, {
-    driver: built_in_driver_of(card.backend_key) ?? null,
-    can_sign_in: false,
-    reports_allowance_usage: false,
-  });
+  const { readiness, ...legacy } = snapshot_json(
+    card,
+    null,
+    {
+      driver: built_in_driver_of(card.backend_key) ?? null,
+      can_sign_in: false,
+      reports_allowance_usage: false,
+    },
+    undefined,
+    card.backend_key,
+  );
   expect(readiness.selectable).toBe(
     card.installed && card.identity?.status !== 'unauthenticated' && !!card.available_models.length,
   );
@@ -1413,6 +1420,7 @@ test('a slow provider gets an answer within the server limit, and its work stops
     PLAN_TEST_MODE: '1',
     PLAN_DB_PATH: fixture_path(database),
   });
+  config.voice_transcription_base_url = 'http://127.0.0.1:9/v1';
   config.voice_transcription_api_key = 'synthetic-key';
   const writes = new ConversationHttpWriteScope();
   const app = await createApp(config, {
@@ -1452,7 +1460,7 @@ test('a slow provider gets an answer within the server limit, and its work stops
         routes: createVoiceRoutes({
           writes,
           adapters: {
-            trim_surrounding_silence: async (audio) => [audio, false],
+            trim_surrounding_silence: async () => ({ outcome: 'original' }),
             async http_post(request) {
               provider.resolve(request.signal!);
               return never(request.signal);
@@ -1553,7 +1561,8 @@ function home_of(
     },
   );
   const marked = () =>
-    new BackendStateStore(database).read_card(backend, HOME_MACHINE_ID).refresh_failure !== null;
+    new BackendStateStore(database).read_card(backend, HOME_MACHINE_ID, backend).refresh_failure !==
+    null;
   return { body, database, relay, marked };
 }
 
@@ -1635,7 +1644,7 @@ test('a cut-off app read keeps the last good card with its mark, and stops no si
       asked.resolve(signal);
       return never(signal);
     };
-    const reading = relay.snapshot(codex, { refresh: true });
+    const reading = relay.snapshot(codex, { account_id: codex, refresh: true });
     const signal = await asked.promise;
     expect(limits.map(({ ms }) => ms)).toEqual([18_000]);
     const [limit] = limits;
@@ -1650,9 +1659,9 @@ test('a cut-off app read keeps the last good card with its mark, and stops no si
     const empty = await cut_off();
     expect(empty).toMatchObject({ available_models: [], models_complete: false });
     limits.length = 0;
-    expect(await relay.snapshot(codex)).toEqual(empty);
+    expect(await relay.snapshot(codex, { account_id: codex })).toEqual(empty);
     expect(limits).toEqual([]);
-    expect(new BackendStateStore(database).read_card(codex, HOME_MACHINE_ID)).toMatchObject({
+    expect(new BackendStateStore(database).read_card(codex, HOME_MACHINE_ID, codex)).toMatchObject({
       read_at: null,
       refresh_failure: { reason: expect.any(String) },
     });
@@ -1661,10 +1670,12 @@ test('a cut-off app read keeps the last good card with its mark, and stops no si
       can_sign_in: true,
       reports_allowance_usage: true,
     });
-    expect(database.read((sql) => usage_covers_backend(sql, HOME_MACHINE_ID, codex))).toBe(true);
+    expect(database.read((sql) => usage_covers_backend(sql, HOME_MACHINE_ID, codex, codex))).toBe(
+      true,
+    );
 
     // A forced refresh still asks at once.
-    const good = await relay.snapshot(codex, { refresh: true });
+    const good = await relay.snapshot(codex, { account_id: codex, refresh: true });
     expect(marked()).toBe(false);
     expect(good.available_models.length).toBeGreaterThan(0);
     expect(good.update_advisory).toMatchObject({ latest_version: '9.9.11' });
@@ -1811,7 +1822,7 @@ exec ${process.execPath} ${agent}
   const cut_off = async () => {
     limits.length = 0;
     writeFileSync(held, '');
-    const reading = relay.snapshot(backend, { refresh: true });
+    const reading = relay.snapshot(backend, { account_id: backend, refresh: true });
     await vi.waitFor(() => expect(readFileSync(pid, 'utf8')).toMatch(/\n/), 10_000);
     const process_id = Number(readFileSync(pid, 'utf8'));
     limits.find(({ ms }) => ms === 18_000)!.end();
@@ -1823,7 +1834,7 @@ exec ${process.execPath} ${agent}
   };
   const acp = manifest.executable.name === 'grok' ? 'agent' : 'acp';
   try {
-    const good = await relay.snapshot(backend, { refresh: true });
+    const good = await relay.snapshot(backend, { account_id: backend, refresh: true });
     expect(good.available_models.map(({ model_id }) => model_id)).toEqual(['m1']);
     expect(launches()).toEqual(['--version', acp]);
 
@@ -1833,9 +1844,9 @@ exec ${process.execPath} ${agent}
     expect(launches()).toEqual(['--version']);
 
     // The stopped check kept no verdict. The next read asks both again and clears the mark.
-    expect((await relay.snapshot(backend, { refresh: true })).available_models).toEqual(
-      good.available_models,
-    );
+    expect(
+      (await relay.snapshot(backend, { account_id: backend, refresh: true })).available_models,
+    ).toEqual(good.available_models);
     expect(marked()).toBe(false);
     expect(launches()).toEqual(['--version', acp]);
 

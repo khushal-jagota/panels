@@ -116,6 +116,7 @@
     senderLabel="owner"
     sendMessage={sendToTheChief}
     onNewConversation={newConversation}
+    onSaveAccount={(choice) => mutateJson("/api/managers/chief/launch-defaults", { method: "PUT", body: choice })}
     emptyState={first ? firstWords : undefined}
   />
 
