@@ -447,10 +447,14 @@ Each automatic answer reads the value again under the conversation lock, just be
 With "Ask first", Claude Code and Codex work freely in the folder of the agent and in its temporary folder. They ask before a command changes something outside or uses the internet. Both use their own sandbox for this. The start of the agent carries the value (`asks_first`), so its machine needs no setting. A machine with older code cannot start an agent that asks first, and says so.
 
 - **Claude Code** runs in its mode "accept edits" with its sandbox (`server/drivers/claude/runtime/access.ts`). On Linux the sandbox needs `bubblewrap` and `socat`. If one is missing, Claude Code asks before each command, and its agent card names the missing tools and the install command. A change reaches a running Claude Code at once.
-- **Codex** runs with the policy "on request" and the sandbox "workspace write" (`server/drivers/codex/runtime/access.ts`). A change restarts it before its next message, and its session resumes. Codex reads its allowed commands from `.codex/rules/panels.rules` in the folder of the agent. Regular Staff writes that file at each start.
+- **Codex** runs with the policy "on request" and a permission profile of its own, `asks_first` (`server/drivers/codex/runtime/access.ts`). A version of Codex that does not know such a profile does not start, and the conversation says so. A change restarts it before its next message, and its session resumes. Codex reads its allowed commands from `.codex/rules/panels.rules` in the folder of the agent. Regular Staff writes that file at each start.
 - **Antigravity** starts without its skip option. A change restarts it before its next message, and its session resumes.
 
 An agent in a sandbox still needs `panels`, for example for a proposal. `server/agent_access/allowed_commands.ts` lists the `panels` commands that run outside the sandbox with no question. A command is on the list only if it writes nothing outside the folder of the agent and starts no program. Each other `panels` command asks. A command counts only if it stands alone on its line, and the agent is told so.
+
+A change to the settings of an agent program asks. `server/agent_access/program_settings.ts` lists the names of these files in the folder of the agent, for all programs. While a command runs, an empty read-only file stands in place of each name that is not there.
+
+The person's own settings of a program still count. For example, a command that their own Codex rules allow runs with no question.
 
 Letta Code and MastraCode fix their approval mode when they start. In full-access mode, they approve tools themselves, so their approvals do not reach the notebook. A Letta Code or MastraCode agent restarts with the new setting before its next message after its access changes, and it resumes its session. These agents take no steer, so a turn in progress is never cut short. It keeps its old setting until it ends.
 

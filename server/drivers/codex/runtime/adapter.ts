@@ -72,11 +72,15 @@ import {
   STANDARD_ERROR_TAIL_MAXIMUM_CHARACTERS,
 } from './adapter_configuration.ts';
 import {
+  CANNOT_ASK_FIRST,
+  profile_arguments,
+  require_profile,
   thread_access,
   trusted_folder_arguments,
   turn_access,
   write_allowed_command_rules,
 } from './access.ts';
+import { remove_sandbox_placeholders } from '../../../agent_access/program_settings.ts';
 import { ASKS_FIRST_NOTE } from '../../../agent_access/allowed_commands.ts';
 import { TurnInFlight, same_turn } from './turn.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
@@ -313,9 +317,17 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       identity,
     });
     try {
-      if (this.asks_first) await write_allowed_command_rules(resolved_start.workspace_folder);
+      if (this.asks_first) {
+        // A crash of the machine can have left them.
+        await this.remove_placeholders();
+        await write_allowed_command_rules(resolved_start.workspace_folder);
+      }
       await this.client.start({
-        argv: [...this.launch.argv, ...trusted_folder_arguments(resolved_start.workspace_folder)],
+        argv: [
+          ...this.launch.argv,
+          ...trusted_folder_arguments(resolved_start.workspace_folder),
+          ...(this.asks_first ? profile_arguments() : []),
+        ],
         environment,
         working_directory: resolved_start.workspace_folder,
         conversation_id: resolved_start.conversation_id,
@@ -339,10 +351,13 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       } catch (error) {
         if (error instanceof CodexOutputLineLimitExceeded)
           throw new B.BackendSpawnFailed(OUTPUT_LINE_LIMIT_REASON, { cause: error });
-        if (error instanceof CodexAppServerError)
-          throw new B.BackendSpawnFailed(await this.with_standard_error(text(error)), {
-            cause: error,
-          });
+        if (error instanceof CodexAppServerError) {
+          const why = await this.with_standard_error(text(error));
+          throw new B.BackendSpawnFailed(
+            this.asks_first && why.includes('default_permissions') ? CANNOT_ASK_FIRST : why,
+            { cause: error },
+          );
+        }
         throw error;
       }
       // Initialization needs only the Ticket home. Thread creation can read repository files.
@@ -403,6 +418,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         throw new B.SessionLoadFailed(
           `codex was asked to resume thread ${JSON.stringify(cursor)} and answered with thread ${JSON.stringify(response.thread.id)}, so this conversation's memory is not what came back`,
         );
+      if (this.asks_first) require_profile(response.active_profile);
       if (!resolved_start.model) {
         this.model = response.model ?? null;
         if (this.model) this.default_model_ids = [this.model];
@@ -731,6 +747,14 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         await observe_promise(this.settle_asks(turn), ASK_WITHDRAWAL_TIMEOUT_SECONDS * 1000);
     } finally {
       await this.client.stop(options);
+      if (this.asks_first) await this.remove_placeholders();
+    }
+  }
+  private async remove_placeholders(): Promise<void> {
+    try {
+      await remove_sandbox_placeholders(this.resolved_start.workspace_folder);
+    } catch (error) {
+      console.error('the empty files of a sandbox could not be removed', error);
     }
   }
   private async publish_catalog(): Promise<void> {

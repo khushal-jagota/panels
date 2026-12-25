@@ -317,7 +317,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
         ? {
             settings: {
               ...(key_settings.settings as Settings | undefined),
-              ...asks_first_settings(access.has_sandbox),
+              ...asks_first_settings(access.has_sandbox, start.workspace_folder),
             },
           }
         : key_settings),

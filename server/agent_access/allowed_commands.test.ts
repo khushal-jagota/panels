@@ -34,12 +34,12 @@ test('each allowed command is one command without an output folder, and a new co
 });
 
 test('Claude Code takes the allowed commands outside its sandbox and runs no others without a question', () => {
-  const { permissions, sandbox } = asks_first_settings(true);
+  const { permissions, sandbox } = asks_first_settings(true, '/home/agent');
   expect(sandbox).toMatchObject({ enabled: true, failIfUnavailable: true });
   expect(sandbox!.excludedCommands).toEqual(
     ALLOWED_PANELS_COMMANDS.map((command) => `panels ${command}:*`),
   );
   expect(permissions!.allow).toEqual(sandbox!.excludedCommands!.map((rule) => `Bash(${rule})`));
   // Without a sandbox nothing may say yes to a command by itself.
-  expect(asks_first_settings(false).sandbox).toEqual({ enabled: false });
+  expect(asks_first_settings(false, '/home/agent').sandbox).toEqual({ enabled: false });
 });

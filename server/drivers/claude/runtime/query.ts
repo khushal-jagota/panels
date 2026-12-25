@@ -670,7 +670,7 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
       throw new Error('Not connected. Call connect() first.');
     const change = async () => {
       // To ask first, the sandbox comes before the mode, so no command runs free in between.
-      await cli.applyFlagSettings(access_settings(access));
+      await cli.applyFlagSettings(access_settings(access, this.options.cwd!));
       await cli.setPermissionMode(access_mode(access)!);
     };
     const changed = await observe_promise(change(), CLAUDE_CHANGE_ACCESS_TIMEOUT_SECONDS * 1000);
