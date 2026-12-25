@@ -6,24 +6,19 @@
   import SettingsSection from "../settings/SettingsSection.svelte";
   import SettingsSwitchRow from "../settings/SettingsSwitchRow.svelte";
 
-  /* One switch in two places: on the Connections page, and under Dangerous mode in a card of its caller. */
-  let { rowId, bare = false }: { rowId: string; /** The caller has the card. */ bare?: boolean } = $props();
+  /* One switch in two places: on the Connections page, and under the agent programs. */
+  let { rowId, title, note }: { rowId: string; title?: string; note?: string } = $props();
   const mode = createQuery(() => queries.connectionDangerousMode());
 </script>
 
-{#snippet row()}
-  <SettingsSwitchRow label="Dangerous mode for connections" danger {rowId}
-    description="Connected services stop asking. Your agents can send, change and delete without you. A tool that is Off stays blocked."
-    checked={mode.data?.enabled ?? false} save={saveConnectionDangerousMode}
-    failureText="Could not save. Regular Staff did not change Dangerous mode for connections." />
-{/snippet}
-
-{#if bare}{#if mode.data}{@render row()}{/if}
-{:else}
-  <div class="connection-switch">
-    <SettingsRead first={false} error={mode.error} hasData={mode.data !== undefined} onRetry={() => mode.refetch()}
-      loadingText="Loading Dangerous mode for connections…" failure="Could not read Dangerous mode for connections." rows={1} switches>
-      <SettingsSection>{@render row()}</SettingsSection>
-    </SettingsRead>
-  </div>
-{/if}
+<div class="connection-switch">
+  <SettingsRead {title} first={false} error={mode.error} hasData={mode.data !== undefined} onRetry={() => mode.refetch()}
+    loadingText="Loading Dangerous mode for connections…" failure="Could not read Dangerous mode for connections." rows={1} switches>
+    <SettingsSection {title} {note}>
+      <SettingsSwitchRow label="Dangerous mode for connections" danger {rowId}
+        description="Connected services stop asking. Your agents can send, change and delete without you. A tool that is Off stays blocked."
+        checked={mode.data?.enabled ?? false} save={saveConnectionDangerousMode}
+        failureText="Could not save. Regular Staff did not change Dangerous mode for connections." />
+    </SettingsSection>
+  </SettingsRead>
+</div>

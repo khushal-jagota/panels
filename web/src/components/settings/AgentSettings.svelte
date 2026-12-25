@@ -1,6 +1,7 @@
 <script lang="ts">
   import { CHIEF_LABEL } from "../../../../server/shared/identity";
   import { createQuery } from "@tanstack/svelte-query";
+  import AgentProgramList from "./AgentProgramList.svelte";
   import ConnectionDangerousMode from "../connections/ConnectionDangerousMode.svelte";
   import FeltAvatar from "../avatars/FeltAvatar.svelte";
   import SettingsModelRow from "./SettingsModelRow.svelte";
@@ -10,9 +11,7 @@
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsSectionIcon from "./SettingsSectionIcon.svelte";
   import SettingsSkillSections from "./SettingsSkillSections.svelte";
-  import SettingsSwitchRow from "./SettingsSwitchRow.svelte";
   import { fetchJson } from "../../lib/api";
-  import { mutateJson } from "../../lib/mutate";
   import { queries } from "../../lib/queryCatalogue";
   import { resourceStateForQueries } from "../../lib/resourceStateForQueries";
   import { settingsHref, type SettingsAgentId } from "../../lib/settings/address";
@@ -33,7 +32,6 @@
   const managerDefaults = createQuery(() => ({ ...queries.managerLaunchDefaults(), enabled: id === null || id === "manager" }));
   const backends = createQuery(() => ({ ...queries.backends(), enabled: id === null }));
   const drivers = createQuery(() => ({ ...queries.drivers(), enabled: id === null }));
-  const dangerousMode = createQuery(() => ({ ...queries.dangerousMode(), enabled: id === null }));
 
   const profiles = {
     manager: {
@@ -69,10 +67,6 @@
     save: (next, from) => saveValue("/api/managers/launch-defaults", next, from, queries.managerLaunchDefaults().queryKey),
     read: () => fetchJson("/api/managers/launch-defaults")
   };
-
-  function saveDangerousMode(enabled: boolean): Promise<unknown> {
-    return mutateJson("/api/dangerous-mode", { method: "PUT", body: { enabled } });
-  }
 </script>
 
 <SettingsPage {title} parent={id === null ? undefined : { label: "Managers and staff", href: settingsHref("agents") }}>
@@ -97,16 +91,9 @@
         </SettingsSection>
       {/if}
     </SettingsRead>
-    <SettingsRead title="Permissions" first={false} error={dangerousMode.error} hasData={dangerousMode.data !== undefined} onRetry={() => dangerousMode.refetch()}
-      loadingText="Loading Dangerous mode…" failure="Could not read Dangerous mode." rows={1} switches>
-      <SettingsSection title="Permissions">
-        <SettingsSwitchRow label="Dangerous mode" danger rowId="agents:dangerous-mode"
-          description="The Boss, all Managers and all staff get full access on every machine. Regular Staff grants every permission without asking you. Connected services have their own switch. Nothing stops a harmful command. If a backend sets access at startup, the change takes effect at the next message."
-          checked={dangerousMode.data?.enabled ?? false} save={saveDangerousMode}
-          failureText="Could not save. Regular Staff did not change Dangerous mode." />
-        <ConnectionDangerousMode bare rowId="agents:connection-dangerous-mode" />
-      </SettingsSection>
-    </SettingsRead>
+    <AgentProgramList />
+    <ConnectionDangerousMode title="Connected services" rowId="agents:connection-dangerous-mode"
+      note="Connected services ask with their own permission cards, also when an agent uses them with a panels command." />
   {:else if id === "chief-of-staff"}
     <SettingsRead error={boss.error} hasData={boss.data !== undefined} onRetry={() => boss.refetch()} loadingText="Loading Managers and staff…">
       {#if chief}
