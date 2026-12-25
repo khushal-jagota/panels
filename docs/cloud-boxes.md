@@ -1,0 +1,15 @@
+# Cloud boxes
+
+A box is a small Linux computer that Regular Staff rents from another company. `server/cloud/host/contracts.ts` says what Regular Staff needs from a seller of boxes. Only `server/cloud/host/fly/` knows Fly, which calls a box a Sprite.
+
+`fly_boxes({ use })` gives a `BoxSeller`. `use` lends the Fly key for one request, so the seller keeps no login. If Fly answers 401, the request throws `login_ended`. Fly did nothing then, so the lender can renew the key and make the same request again.
+
+Facts about Fly that shape this code:
+
+- `402` means "a payment is needed" or "the Free plan is full". The code in the answer tells them apart.
+- `404` also comes for a box of another account. So `gone` is true only if the login belongs to the account that made the box.
+- An open link ends in the second that its key ends. `connect` asks for the longest key that the login permits and says when the link ends. Open a second link before that.
+- A large file goes in pieces, each as the input of one command. 200 MB in one command never arrives.
+- A box sleeps 30 seconds after its last open connection, also while a program works in it. `stay_awake_command` prevents this.
+
+`fly/testing/stand_in.ts` is a stand-in for Fly. The tests use it, and they need no account.
