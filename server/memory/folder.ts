@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { atomic_write_json } from '../environments/updates/attempts.ts';
-import type { MemoryChoices, MemoryState } from './contracts.ts';
+import type { MacSourceChoices, MemoryChoices, MemoryState } from './contracts.ts';
 
 const new_state = (): MemoryState => ({
   database_password: randomBytes(24).toString('hex'),
@@ -93,6 +93,9 @@ export class MemoryFolder {
   get choices_file() {
     return join(this.root, 'choices.json');
   }
+  get mac_sources_file() {
+    return join(this.root, 'mac-sources.json');
+  }
   get state_file() {
     return join(this.root, 'state.json');
   }
@@ -117,7 +120,14 @@ export class MemoryFolder {
     this.make();
     atomic_write_json(this.choices_file, { ...choices });
   }
-  /** The front and the brain keep their own fields in this one file. */
+  read_mac_sources(): MacSourceChoices {
+    return read_json<MacSourceChoices>(this.mac_sources_file) ?? {};
+  }
+  write_mac_sources(choices: MacSourceChoices): void {
+    this.make();
+    atomic_write_json(this.mac_sources_file, { ...choices });
+  }
+  /** Each part of the memory keeps its own fields in this one file. */
   change_state(change: Partial<MemoryState>): MemoryState {
     const state = { ...(this.read_state() ?? new_state()), ...change };
     this.make();

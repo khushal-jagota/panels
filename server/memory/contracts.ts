@@ -49,6 +49,17 @@ export interface AgentsLogin {
   readonly client_id: string;
   readonly client_secret: string;
 }
+export const MAC_SOURCES = ['imessage', 'contacts'] as const;
+export type MacSource = (typeof MAC_SOURCES)[number];
+/** Each source comes from one Mac. The person can choose it before the memory is on. */
+export type MacSourceChoices = {
+  readonly [source in MacSource]?: { readonly machine_id: string; readonly on: boolean };
+};
+export type MacSourceState =
+  /** `not_asked`: macOS asks for the contacts, but only once. */
+  | { readonly kind: 'checking' | 'ready' | 'not_asked' | 'no_access' | 'away' }
+  | { readonly kind: 'failed'; readonly reason: string };
+
 /** What the brain keeps for itself, with the secrets of this one database. */
 export interface BrainState {
   readonly database_password: string;
@@ -67,6 +78,8 @@ export interface BrainState {
   readonly applied_search_service: SearchService | null;
   /** The pass, not the key, with which GBrain last sent all pages to the service. */
   readonly applied_search_key: string | null;
+  /** The address that each added source of a Mac reads from. */
+  readonly source_ports?: MacPorts;
   /** `doctor --alert` answered "unknown" the last time. The second time in a row counts. */
   readonly health_unknown: boolean;
 }
@@ -81,7 +94,20 @@ export interface FrontState {
   /** Unix seconds. The memory learns only from work that ended later. */
   readonly on_since: number | null;
 }
-export type MemoryState = BrainState & FrontState;
+/** What the home end of the Mac part keeps for itself. */
+export interface MacState {
+  readonly mac_key?: string;
+  readonly mac_ports?: MacPorts;
+  /** The sources that each Mac last turned on, so that a Mac that was away hears of a change. */
+  readonly mac_told?: Readonly<Record<string, readonly MacSource[]>>;
+}
+/** Where GBrain reads a source: a port of this machine. */
+export type MacPorts = { readonly [source in MacSource]?: number };
+export interface MacAddress {
+  readonly port: number;
+  readonly key: string;
+}
+export type MemoryState = BrainState & FrontState & MacState;
 
 export type MemoryActivity = 'off' | 'starting' | 'on' | 'stopping';
 export type MemoryProblem =
@@ -114,6 +140,17 @@ export interface MemoryTokens {
   readonly month: number;
   readonly quarter: number;
 }
+export interface MacChoice {
+  readonly machine_id: string;
+  readonly name: string;
+  readonly is_away: boolean;
+}
+export interface MacSourceView {
+  readonly machine_id: string;
+  readonly machine_name: string;
+  readonly on: boolean;
+  readonly state: MacSourceState;
+}
 /** What the page shows. */
 export interface MemoryView {
   readonly available: boolean;
@@ -127,6 +164,10 @@ export interface MemoryView {
   readonly last_night: MemoryNight | null;
   readonly problem: MemoryProblem | null;
   readonly agents: readonly MemoryAgentOption[];
+  /** The Macs that can give messages and contacts. */
+  readonly macs: readonly MacChoice[];
+  /** Null when this release has no signed GBrain Helper. */
+  readonly mac_sources: { readonly [source in MacSource]: MacSourceView | null } | null;
 }
 /** What the page of the memory gets. */
 export interface MemoryPage extends MemoryView {

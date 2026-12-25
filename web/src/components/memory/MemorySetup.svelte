@@ -22,7 +22,7 @@
 
   const memory = createQuery(() => queries.memory());
   const sources = createQuery(() => queries.memorySources());
-  const accounts = $derived(learnsFrom(sources.data));
+  const accounts = $derived(learnsFrom(sources.data, memory.data?.mac_sources));
   const client = useQueryClient();
   /** What the person chose here. It shows at once, before the server has it. */
   let edits = $state<Pick<Partial<MemoryChoices>, "only_my_taste" | "notes_model" | "memory_model">>({});

@@ -77,7 +77,17 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       tokens: async () => null,
       keep_file: async () => {},
       check_links: async () => [],
+      read_mac: async () => {},
     },
+    mac: {
+      macs: () => [],
+      settle: async () => {},
+      state: async () => ({ kind: 'away' }),
+      show: async () => {},
+      address: async () => ({ port: 0, key: '' }),
+      close: () => {},
+    },
+    has_mac_helper: false,
     agents: {
       options: async () =>
         memory_agent_is_there

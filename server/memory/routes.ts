@@ -1,8 +1,14 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { NIGHT_INTERVALS, SEARCH_SERVICES, SETUP_STEPS } from './contracts.ts';
-import type { SearchKey } from './contracts.ts';
+import {
+  MAC_SOURCES,
+  NIGHT_INTERVALS,
+  SEARCH_SERVICES,
+  SETUP_STEPS,
+  type MacSource,
+  type SearchKey,
+} from './contracts.ts';
 import type { Memory } from './memory.ts';
 import type { MemoryService } from './service.ts';
 
@@ -37,6 +43,17 @@ const CHOICES_SCHEMA = {
       },
     },
   },
+} as const;
+const SOURCE_SCHEMA = {
+  type: 'object',
+  properties: { source: { type: 'string', enum: [...MAC_SOURCES] } },
+} as const;
+/** Null turns the source off. */
+const MACHINE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['machine_id'],
+  properties: { machine_id: { type: ['string', 'null'] } },
 } as const;
 type ChoicesBody = Parameters<MemoryService['change']>[0] & {
   readonly search_key?: SearchKey | null;
@@ -76,6 +93,25 @@ export function create_memory_routes({
       learning.allow_removal();
       return view();
     });
+    app.put(
+      '/memory/mac-sources/:source',
+      { schema: { params: SOURCE_SCHEMA, body: MACHINE_SCHEMA } },
+      async (request) => {
+        only_the_user(request);
+        const { source } = request.params as { source: MacSource };
+        memory.connect(source, (request.body as { machine_id: string | null }).machine_id);
+        return view();
+      },
+    );
+    app.post(
+      '/memory/mac-sources/:source/allow',
+      { schema: { params: SOURCE_SCHEMA } },
+      async (request) => {
+        only_the_user(request);
+        memory.allow((request.params as { source: MacSource }).source);
+        return view();
+      },
+    );
     app.get('/memory/commands', async (request) => ({
       commands: await memory.commands(caller(request)),
     }));

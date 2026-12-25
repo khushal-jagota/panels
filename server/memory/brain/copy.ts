@@ -84,6 +84,8 @@ async function copy_pages_before_agent({ pages_before_agent: file }: MemoryFolde
 }
 async function write_facts(folder: MemoryFolder, next: string, copied_at: Date): Promise<void> {
   await cp(folder.choices_file, join(next, 'choices.json'));
+  if (existsSync(folder.mac_sources_file))
+    await cp(folder.mac_sources_file, join(next, 'mac-sources.json'));
   await writeFile(
     join(next, 'version.json'),
     JSON.stringify({
