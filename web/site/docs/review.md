@@ -1,13 +1,13 @@
 ---
-description: The one place for everything that waits for you.
+description: The one place for every decision that waits for you.
 ---
-Review is the one place for everything that waits for you. You open it, decide, and your agents go on.
+Review is the one place for every decision that waits for you. You open it, decide, and your agents go on.
 
 ## Why it exists
 
 Each agent reaches a point where it needs you. It has a plan and wants your yes. It has a question. It is finished.
 
-With many agents, those points come all day, in many different chats. Without Review, you must look for them, and an agent that you forget waits until you find it. Review brings them to you, one at a time.
+With many agents, those points come all day, in many different chats. Without Review, you must open each chat to find them, and an agent that you forget waits until you do. Review brings them to you, one at a time.
 
 ## How it works
 
@@ -31,7 +31,7 @@ Three things come in:
 
 - Results of the stages where you are the [[Reviewers|Reviewer]].
 - Messages that an agent wrote to you.
-- Questions, for example which of two designs you prefer.
+- Questions, for example which of two designs you prefer, and requests for [[Permissions|permission]].
 
 They come from Workers, [[Managers]] and [[The Boss]].
 
@@ -39,9 +39,14 @@ Your answer goes to the agent that asked, and it goes on with its work. You do n
 
 ## What does not come here
 
-A stage that a Manager reviews goes to the Manager. A stage without a Reviewer goes on by itself. You can still read both on the page of the Worker.
+You choose a [[Reviewers|Reviewer]] for each stage. A stage that a Manager reviews goes to the Manager. A stage without a Reviewer goes on by itself. You can still read both on the page of the Worker.
 
 If a piece of work waits for other work to finish, its results and messages wait too. They come to Review when the other work is done. Its questions reach you at once.
+
+Two other things can need you without a card. The sidebar marks both:
+
+- **Errored.** A Worker failed. Open it, read why, and restart it.
+- **Paired.** You and the agent work through this stage together, in its chat. Open the Worker and answer there.
 
 ## Where you see it
 
@@ -54,6 +59,8 @@ When you open Review, you see how many cards are new and how many you skipped. *
 - **One card for each Worker.** If a Worker has a result and a message for you, they are on the same card. The iPhone app shows them as separate cards.
 - **Skipped cards still count.** They stay in the number in the sidebar. **Review skipped** shows them. A skipped card is new again when something on it changes.
 - **The same on each device.** A card that you decide or skip on your phone is also gone on your computer.
-- **Keys.** On a Mac, press ⌘ and Return to approve, and add Shift to send back. Press S to skip and O to open the Worker. On other computers, use Ctrl for ⌘.
+- **Keys.** On a Mac, ⌘↩ approves, ⇧⌘↩ sends back, S skips and O opens the Worker. On other computers, use Ctrl for ⌘. [[Shortcuts]] has all the keys.
 
-If too many cards reach you, do not read faster. Let a Manager review more of the stages. [[Choose what to review]] says which ones.
+## When there are too many cards
+
+Do not read faster. Let a [[Managers|Manager]] review more of the stages. [[Choose what to review]] says which ones.
