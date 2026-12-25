@@ -6,13 +6,12 @@ import { now_ms } from '../../executor/clock.ts';
 import { read_presence } from '../../executor/home_presence_store.ts';
 import { judge_presence } from '../../executor/logic/presence.ts';
 import { waiting_work } from '../../executor/waiting_work.ts';
-import type { AcceptedMachineLink } from '../../machine_link/home.ts';
 import { machine_is_removed } from '../../machines/data.ts';
 import { machine_joined } from '../../machines/removal.ts';
 import { read_server_location } from '../../server_link/data.ts';
 import type { CloudProblem } from '../../shared/cloud.ts';
 import { work_on_machine } from '../../work_moves/removed_machine.ts';
-import type { CloudParts } from '../contracts.ts';
+import type { CloudParts, HomeLink } from '../contracts.ts';
 import {
   delete_cloud_computer,
   list_cloud_computers,
@@ -40,7 +39,7 @@ const HELD_AWAKE_MS = 60_000;
 const LEASE_MARGIN_MS = 2_000;
 
 interface OpenLink {
-  readonly link: AcceptedMachineLink;
+  readonly link: HomeLink;
   readonly renew_at_ms: number;
 }
 export function box_name(sql: ReadSql, machine_id: string): string {
@@ -118,22 +117,19 @@ export class CloudLife {
   }
   private look(): void {
     if (this.stopping.signal.aborted || !this.parts.writes_open()) return;
-    let due: { computer: CloudComputer; step: CloudStep }[];
-    try {
-      due = this.parts.database.read((sql) =>
-        list_cloud_computers(sql).flatMap((computer) => {
-          const { machine_id } = computer;
-          if (this.steps.has(machine_id)) return [];
-          if ((this.retries.get(machine_id)?.at_ms ?? 0) > now_ms()) return [];
-          const step = next_step(this.facts(sql, computer));
-          return step === null ? [] : [{ computer, step }];
-        }),
-      );
-    } catch (error) {
-      console.error('Cannot read the cloud computers', error);
-      return;
+    const { database } = this.parts;
+    for (const computer of database.read(list_cloud_computers)) {
+      const { machine_id } = computer;
+      if (this.steps.has(machine_id)) continue;
+      if ((this.retries.get(machine_id)?.at_ms ?? 0) > now_ms()) continue;
+      try {
+        const step = next_step(database.read((sql) => this.facts(sql, computer)));
+        if (step !== null) this.begin(computer, step);
+      } catch (error) {
+        // One bad record must not stop the other computers.
+        console.error(`Cannot read the state of cloud computer ${machine_id}`, error);
+      }
     }
-    for (const { computer, step } of due) this.begin(computer, step);
   }
   private is_present(sql: ReadSql, machine_id: string): boolean {
     return judge_presence(read_presence(sql, machine_id), now_ms()).presence === 'present';
@@ -147,12 +143,14 @@ export class CloudLife {
         [machine_id],
       )?.at ?? 0;
     const link = this.links.get(machine_id)?.at(-1);
+    // Work that moves here names this machine only at the end of its move.
+    const held = (this.held_awake.get(machine_id) ?? 0) > now;
     return {
       removed: machine_is_removed(sql, machine_id),
-      has_owner: work_on_machine(sql, machine_id).length > 0,
+      has_owner: held || work_on_machine(sql, machine_id).length > 0,
       joined: machine_joined(sql, machine_id),
       ready: this.parts.account(sql) !== null,
-      waits: (this.held_awake.get(machine_id) ?? 0) > now || waiting_work(sql, machine_id),
+      waits: held || waiting_work(sql, machine_id),
       problem: problem?.kind ?? null,
       link: link === undefined ? 'closed' : link.renew_at_ms <= now ? 'ends_soon' : 'open',
       present: judge_presence(presence, now).presence === 'present',
@@ -359,8 +357,9 @@ export class CloudLife {
       : null;
   }
   private drop_failed_box(machine_id: string): void {
-    const account_id = this.parts.database.read((sql) => read_cloud_computer(sql, machine_id))
-      ?.account_id;
+    const account_id = this.parts.database.read((sql) =>
+      read_cloud_computer(sql, machine_id),
+    )?.account_id;
     if (account_id == null) return;
     void this.parts
       .seller(account_id)

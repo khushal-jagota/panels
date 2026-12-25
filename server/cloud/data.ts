@@ -6,7 +6,7 @@ import type { CloudProblem } from '../shared/cloud.ts';
 
 export interface CloudComputer {
   readonly machine_id: string;
-  /** Null until its first box. A box can be looked for only in the account that has it. */
+  /** The account that has its box. Null while no account is connected. */
   readonly account_id: string | null;
   readonly starting_since_ms: number;
   readonly waking_since_ms: number | null;
@@ -38,12 +38,7 @@ function stored_problem(row: Row): CloudProblem | null {
       return { kind: row.problem_kind };
   }
 }
-function computer({
-  problem_kind,
-  problem_detail,
-  kept_work_json,
-  ...stored
-}: Row): CloudComputer {
+function computer({ problem_kind, problem_detail, kept_work_json, ...stored }: Row): CloudComputer {
   const problem = stored_problem({ ...stored, problem_kind, problem_detail, kept_work_json });
   return { ...stored, problem };
 }
@@ -54,8 +49,19 @@ export function read_cloud_computer(sql: ReadSql, machine_id: string): CloudComp
   const row = sql.get<Row>('SELECT * FROM cloud_computers WHERE machine_id=?', [machine_id]);
   return row ? computer(row) : null;
 }
+/** The tasks that need this account. A finished one counts until the seller deleted its computer. */
+export function tasks_on(sql: ReadSql, account_id: string): number {
+  return sql.get<{ count: number }>(
+    'SELECT COUNT(*) AS count FROM cloud_computers WHERE account_id=?',
+    [account_id],
+  )!.count;
+}
 /** The caller names the new machine in its Ticket or Manager in the same write. */
-export function insert_cloud_computer(tx: TransactionSql, now_ms: number): string {
+export function insert_cloud_computer(
+  tx: TransactionSql,
+  account_id: string | null,
+  now_ms: number,
+): string {
   const machine_id = randomUUID();
   tx.run(
     "INSERT INTO machines(machine_id,name,icon,color,is_home) VALUES(?,'Cloud','laptop','orchid',0)",
@@ -65,8 +71,9 @@ export function insert_cloud_computer(tx: TransactionSql, now_ms: number): strin
   tx.run("INSERT INTO machine_executor_credentials(machine_id,platform) VALUES(?,'linux')", [
     machine_id,
   ]);
-  tx.run('INSERT INTO cloud_computers(machine_id,starting_since_ms) VALUES(?,?)', [
+  tx.run('INSERT INTO cloud_computers(machine_id,account_id,starting_since_ms) VALUES(?,?,?)', [
     machine_id,
+    account_id,
     now_ms,
   ]);
   return machine_id;

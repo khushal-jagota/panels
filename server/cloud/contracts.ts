@@ -2,11 +2,15 @@ import type { Duplex } from 'node:stream';
 import type { ChangeSignal } from '../core/changes/index.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { MachinePresenceService } from '../executor/home_presence.ts';
-import type { AcceptedMachineLink } from '../machine_link/home.ts';
 import type { MachineRemovals } from '../machines/removal.ts';
 import type { OfferedAgent } from '../shared/cloud.ts';
 import type { BoxSeller } from './host/contracts.ts';
 
+export interface HomeLink {
+  /** Never fails. */
+  readonly closed: Promise<unknown>;
+  close(): void;
+}
 /** One empty box that becomes the computer of this machine. */
 export interface EmptyBox {
   readonly seller: BoxSeller;
@@ -25,7 +29,7 @@ export interface CloudParts {
   /** The account that new boxes go to, or null until the person set up cloud computers. */
   account(sql: ReadSql): string | null;
   seller(account_id: string): BoxSeller;
-  accept_link(stream: Duplex, machine_id: string): AcceptedMachineLink;
+  accept_link(stream: Duplex, machine_id: string): HomeLink;
   presence(machine_id: string): Promise<Pick<MachinePresenceService, 'fell_asleep'>>;
   readonly removals: Pick<MachineRemovals, 'remove' | 'gone' | 'view'>;
   readonly sign_ins: {

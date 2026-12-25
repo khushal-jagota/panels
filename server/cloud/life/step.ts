@@ -17,12 +17,7 @@ export interface CloudFacts {
   readonly can_sleep: boolean;
 }
 export type CloudStep =
-  | 'delete_box'
-  | 'forget_lost'
-  | 'remove'
-  | 'set_up'
-  | 'open_link'
-  | 'let_sleep';
+  'delete_box' | 'forget_lost' | 'remove' | 'set_up' | 'open_link' | 'let_sleep';
 
 export function next_step(facts: CloudFacts): CloudStep | null {
   if (facts.removed) return 'delete_box';
