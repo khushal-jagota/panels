@@ -9,6 +9,7 @@ import { blocker_summary } from '../data/blocks.ts';
 import { filed_card, filed_text_sha256, live_pages } from '../data/filed_texts.ts';
 import {
   broken_ticket,
+  github_wait,
   blocker_summary_json,
   review_conversations,
   ticket_json,
@@ -64,6 +65,7 @@ export function workspace_ticket(
     gate = definition.stages.find((s) => s.id === ticket.stage)?.gating_field;
   const detail: Record<string, unknown> = {
       ...ticket_json(ticket),
+      ...github_wait(sql, ticket),
       machine_name: ticket_machine_name(sql, ticket),
     },
     pending = detail.pending_proposal as Record<string, unknown> | null,

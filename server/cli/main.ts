@@ -55,6 +55,8 @@ export async function run(
           await import('../measure_sources/cli/index.ts')
         ).run_measure_source_command(invocation);
       case 'service':
+        if (parsed.command.path[1] === 'as')
+          return await (await import('../github/cli.ts')).run_as_account(invocation);
         return await (await import('../connections/cli/index.ts')).run_service_command(invocation);
       case 'connection':
         return await (

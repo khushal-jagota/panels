@@ -13,7 +13,7 @@ export type WorkerErrorWords = {
   line: string;
   body: string[];
   warn: string | null;
-  action?: { kind: "connect_github" | "use_for_git"; words: string };
+  action?: string;
   /** The button that tries again: a Worker restarts, and a command reruns. The request says which
    *  one the button named, so a late press of Rerun cannot restart the Worker of the next stage. */
   retry: { label: string; busyLabel: string; request: RestartRequest };
@@ -45,16 +45,14 @@ function startCure(cause: string, detail: string): Pick<WorkerErrorWords, "line"
   if (cause === "output_line_limit" || cause === "resume_option_unsupported")
     return { line: "This task couldn’t start.", body: [detail] };
   // A machine's own name can hold a full stop.
-  const [, line = detail, rest = ""] = /^(.*?\.)(?: ((?:The Worker could not get|Git there uses) .*))?$/s.exec(detail) ?? [];
+  const [, line = detail, rest = ""] = /^(.*?\.)(?: (The Worker could not get .*))?$/s.exec(detail) ?? [];
   if (cause === "git_missing")
     return { line, body: ["This task couldn’t start. Install Git there, then press Restart and retry."] };
   if (cause === "github_not_connected")
-    return { line, body: [rest.replace("The Worker", "This task")], action: { kind: "connect_github", words: "Connect GitHub" } };
+    return { line, body: [rest.replace("The Worker", "This task")], action: "Connect GitHub" };
   if (cause === "github_no_access")
     return { line, body: ["Get access to it on GitHub, then press Restart and retry."] };
-  const accounts = /^Git there uses (the account \S+), not (\S+)\.$/.exec(rest);
-  if (cause !== "github_other_account" || accounts === null) return null;
-  return { line, body: [`Git there uses ${accounts[1]}.`], action: { kind: "use_for_git", words: `Use ${accounts[2]} instead` } };
+  return null;
 }
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

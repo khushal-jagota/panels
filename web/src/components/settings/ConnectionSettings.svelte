@@ -1,9 +1,10 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
-  import { tick } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import type { ConnectionAccount } from "../../../../server/shared/connections";
   import { findServices } from "../../lib/connections/catalog";
   import { connectService } from "../../lib/connections/connect";
+  import { loginNotEnded } from "../../lib/connections/loginNotEnded";
   import { showStopped } from "../../lib/connections/stopped";
   import { queries } from "../../lib/queryCatalogue";
   import Button from "../Button.svelte";
@@ -32,6 +33,7 @@
   const found = $derived(catalog.data ? findServices(catalog.data, { search, category, connected }) : []);
   const chips = $derived([{ label: "Popular", value: null }, ...(catalog.data?.groups ?? []).map(({ name }) => ({ label: name, value: name }))]);
 
+  onDestroy(() => loginNotEnded.set(false));
   let page: HTMLElement;
   let flash = $state(false);
   $effect(() => {
@@ -50,6 +52,9 @@
   <div class="connections" bind:this={page}>
     <section>
       <h2>Connected</h2>
+      {#if $loginNotEnded}
+        <p class="not-ended" role="alert">GitHub is disconnected here, but GitHub did not confirm that the login ended. Remove "GitHub CLI" <a href="https://github.com/settings/applications" target="_blank" rel="noreferrer">on GitHub ↗</a>.</p>
+      {/if}
       {#if connections.isError && !connections.data}
         <div class="note" role="alert"><span>Could not load your connections.</span><Button disabled={connections.isFetching} onclick={() => void connections.refetch()}>Try again</Button></div>
       {:else if !connections.data}
@@ -123,6 +128,8 @@
   .name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .act, .meta { font-size:var(--type-small); color:var(--tone-tertiary); }
   .empty, .note { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); min-height:42px; margin:0; padding:0 var(--space-4); font-size:var(--type-row); color:var(--tone-tertiary); }
+  .not-ended { margin:0 0 var(--space-2); padding:0 var(--space-4); font-size:var(--type-row); color:var(--tone-secondary); }
+  .not-ended a { color:var(--tone-strong); }
   @media (max-width:720px) { .chips button { min-height:34px; } }
   @media (prefers-reduced-motion:reduce) { .results { animation:none; } .chips button { transition:none; } }
 </style>
