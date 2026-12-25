@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { PlannerError } from '../../core/contracts.ts';
+import { private_requests, read_body } from '../private_requests.ts';
 import {
   SEARCH_SERVICES,
   type SearchAccess,
@@ -110,7 +111,9 @@ export class MemorySearch {
     this.#open = { settings, pass };
     if (this.#server === null) {
       this.#stopping = new AbortController();
-      const server = createServer((request, response) => void this.#pass_on(request, response));
+      const server = createServer(
+        private_requests((request, response) => this.#pass_on(request, response)),
+      );
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
         server.listen(0, '127.0.0.1', resolve);
@@ -148,9 +151,7 @@ export class MemorySearch {
     const gone = new AbortController();
     response.once('close', () => gone.abort());
     try {
-      const chunks: Buffer[] = [];
-      for await (const chunk of request) chunks.push(chunk as Buffer);
-      const answer = await this.#send(settings, path, Buffer.concat(chunks), [
+      const answer = await this.#send(settings, path, await read_body(request), [
         gone.signal,
         this.#stopping.signal,
       ]);

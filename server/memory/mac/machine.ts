@@ -216,10 +216,10 @@ export class MacHelper {
       (answer) => {
         response.writeHead(answer.statusCode!, answer.headers);
         answer.pipe(response);
-        answer.once('error', () => response.destroy());
+        answer.on('error', () => response.destroy());
       },
     );
-    asked.once('error', () => {
+    asked.on('error', () => {
       if (response.headersSent) response.destroy();
       else response.writeHead(502).end();
     });

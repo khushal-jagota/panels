@@ -337,6 +337,7 @@ test('a copy waits for unfinished work and for another copy, and a failed one le
   await expect(renew_copy(folder, refused)).rejects.toThrow('GBrain changed its table');
   expect(copied()).toBe('dump 4');
   expect(existsSync(folder.copy_failed_mark)).toBe(true);
+  expect(existsSync(`${folder.copy}.new`)).toBe(false);
   await renew_copy(folder, postgres);
   expect(existsSync(folder.copy_failed_mark)).toBe(false);
 });

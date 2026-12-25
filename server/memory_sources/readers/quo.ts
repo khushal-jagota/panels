@@ -10,17 +10,26 @@ const DAY = 24 * 60 * 60;
 const FIRST_DAYS = 90;
 
 export const read_quo: Reader = async function* (ask, saved, now, time_zone) {
-  const from = text_of(saved, 'until') || iso(now - FIRST_DAYS * DAY);
-  // A page holds a whole day, so its first messages must come again. A day has up to 25 hours.
-  const first_day = local_minute(from, time_zone).date;
-  const day = iso(Date.parse(from) / 1000 - DAY - DAY / 24);
+  const start = (until: string) => {
+    const from = until || iso(now - FIRST_DAYS * DAY);
+    // A page holds a whole day, so its first messages must come again. A day has up to 25 hours.
+    const day = iso(Date.parse(from) / 1000 - DAY - DAY / 24);
+    return { first_day: local_minute(from, time_zone).date, day };
+  };
   const lines = await all(ask, 'list_phone_numbers', {});
   const own = new Map(
     lines.map((line) => [text_of(line, 'id'), text_of(line, 'name') || text_of(line, 'number')]),
   );
-  const talks = await all(ask, 'list_conversations', { updatedAfter: day, maxResults: 100 });
-  const names = talks.length ? await contact_names(ask) : new Map<string, string>();
-  yield* read_items(talks, saved, now, async (talk) => {
+  const talks = await all(ask, 'list_conversations', {
+    updatedAfter: start(text_of(saved, 'until')).day,
+    maxResults: 100,
+  });
+  const names =
+    talks.length || list_of(saved, 'failed').length
+      ? await contact_names(ask)
+      : new Map<string, string>();
+  yield* read_items(talks, saved, now, async (talk, until) => {
+    const { first_day, day } = start(until);
     const phoneNumberId = text_of(talk, 'phoneNumberId');
     const participants = list_of(talk, 'participants').filter(
       (number): number is string => typeof number === 'string',

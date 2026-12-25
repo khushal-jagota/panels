@@ -4,7 +4,9 @@ import { read_quo } from './quo.ts';
 import { read_x } from './x.ts';
 import type { AskService, Reader, ReadPart } from './contracts.ts';
 
+export { ServiceRefused } from './contracts.ts';
 export type { AskService, ReadPart } from './contracts.ts';
+export { failed_items } from './parts.ts';
 
 const READERS: Readonly<Record<string, Reader>> = {
   twitter: read_x,

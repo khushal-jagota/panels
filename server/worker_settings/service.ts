@@ -371,21 +371,27 @@ function put_into_use(
   );
   return saved.stages.find(({ id }) => id === stage_id)?.version ?? 1;
 }
-/** The yes of the User for each stage of one Worker type that waits for its first text. */
+/**
+ * The yes of the User for each stage of one Worker type that waits for its first text. `read` has
+ * the texts that the User read, by stage, because the memory can write a newer one meanwhile.
+ */
 export function use_learned_guidance(
   database: Database,
   worker_type: string,
+  read: Readonly<Record<string, WaitingGuidance>>,
   options: SaveOptions,
 ): void {
   const { stages, learning } = database.read((sql) => {
     const definition = read_definition(sql, worker_type);
     return { ...definition, learning: read_type_learning(sql, definition).stages };
   });
-  for (const { id, learned } of stages) {
+  const waits = stages.flatMap(({ id, learned }) => {
     const { waiting, guidance_locked } = learning[id]!;
-    if (waiting && !learned && !guidance_locked)
-      put_into_use(database, worker_type, id, waiting, options);
-  }
+    return waiting && !learned && !guidance_locked ? [[id, waiting] as const] : [];
+  });
+  if (!isDeepStrictEqual(Object.fromEntries(waits), read))
+    throw new PlannerError('revision_conflict', 'The memory wrote a newer text');
+  for (const [id, waiting] of waits) put_into_use(database, worker_type, id, waiting, options);
 }
 export function save_model_advice(database: Database, worker_type: string, advice: string): void {
   database.write((tx) => write_advice(tx, worker_type, advice));
