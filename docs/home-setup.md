@@ -18,7 +18,7 @@ Hello, agents, model, look, packages, GitHub and first task. Each Continue saves
 - **Model** gives the agent and the model to The Boss and to new Managers. Each Worker type whose own agent is not ready gets them too. A default is saved as an empty model, which is the agent's own choice.
 - **Look** saves to the same place as the avatar editor.
 - **Packages** shows the packages that ship with Regular Staff, with the card of the Packages page. Continue adds them with `POST /api/home-setup/packages`. Their Worker types follow the rule of the model step.
-- **GitHub** shows only when the home has the Coding package. A Mac without Git can install it with Apple's tools: `POST /api/github/git/install` opens Apple's own window on that Mac, and the page looks for Git until it is there.
+- **GitHub** shows only when the home has the Coding package. It [connects GitHub](github.md) and asks for no repositories. Then the setup goes on by itself. A Mac without Git can install it with Apple's tools: `POST /api/github/git/install` opens Apple's own window on that Mac, and the page looks for Git until it is there.
 - **First task** can be empty.
 
 An agent that installs or waits for its sign-in is enough to go on. A line next to Back shows it, also when its install failed. In the app, a failed install shows as a problem card in the sidebar (`web/src/lib/homeSetup/agentWatch.svelte.ts`).
@@ -40,7 +40,7 @@ A driver names its account in `account_name`. An agent that Regular Staff cannot
 
 ## The first task
 
-The home keeps the task in the file and sends it to The Boss as a message of the person (`server/home_setup/first_task.ts`). It waits while the agent of The Boss is not ready, or while the Coding package has no project with code. Each change of the home makes it look again. The home never changes the agent that the person chose.
+The home keeps the task in the file and sends it to The Boss as a message of the person (`server/home_setup/first_task.ts`). It waits while the agent of The Boss is not ready, or while the Coding package is there, no project has code, and GitHub is not connected. Each change of the home makes it look again. The home never changes the agent that the person chose.
 
 The wait holds only while The Boss has no conversation. If the person writes to him first, the task goes out right after that message.
 

@@ -346,7 +346,7 @@ stays hidden while the answer waits, even after a relaunch. A refusal brings the
 card back with its editable draft and a red sign at the answer. In chat an answered question folds at once: "Rye. Answered.". A successful answer clears only
 drafts without newer edits. See [Offline](Offline.md#ask-answers) for late answers.
 
-A [key request](../docs/credentials.md) is drawn from the view's record, with the
+A [key request](../docs/connections.md#saved-keys) is drawn from the view's record, with the
 form Chat shows (see [README](README.md)) and "From" with the card's title. It docks
 only Skip, because the form has Save and Decline. Both go straight to the server, so
 they need the connection. A key request larger than 4 KB is not on the record.

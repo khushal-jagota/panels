@@ -77,6 +77,7 @@ test('backend and voice HTTP work share admission and remain owned until both se
     PLAN_TEST_MODE: '1',
     PLAN_DB_PATH: fixture_path(database),
   });
+  config.voice_transcription_base_url = 'http://127.0.0.1:9/v1';
   config.voice_transcription_api_key = 'synthetic-key';
   const app = await createApp(config, {
     database,
@@ -1397,6 +1398,7 @@ test('a slow provider gets an answer within the server limit, and its work stops
     PLAN_TEST_MODE: '1',
     PLAN_DB_PATH: fixture_path(database),
   });
+  config.voice_transcription_base_url = 'http://127.0.0.1:9/v1';
   config.voice_transcription_api_key = 'synthetic-key';
   const writes = new ConversationHttpWriteScope();
   const app = await createApp(config, {
