@@ -30,9 +30,13 @@ export const opencode_home_program: OwnProgramSignIn = {
   async token(program) {
     let saved = await login(program);
     if (saved !== undefined && saved.value.expires < Date.now() + OWN_RENEWAL_MS) {
-      // It asks OpenAI for the list of models, and no model.
-      await program.run('models', 'openai', '--standalone');
+      const { expires } = saved.value;
+      // It asks OpenAI for the list of models, and no model. It can fail after it renewed the token,
+      // for example without its own list of models.
+      await program.run('models', 'openai', '--standalone').catch(() => {});
       saved = await login(program);
+      if (saved?.value.access && saved.value.expires === expires)
+        throw new Error('OpenCode did not renew its token.');
     }
     // OpenCode empties a login that OpenAI refused.
     if (!saved?.value.access) return null;
