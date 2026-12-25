@@ -90,6 +90,8 @@ import { connections_step } from './ts_20270212_connections.ts';
 import { connection_keys_step } from './ts_20270213_connection_keys.ts';
 import { github_connection_step } from './ts_20270214_github_connection.ts';
 import { check_waits_step } from './ts_20270216_check_waits.ts';
+import { watch_scripts_step } from './ts_20270216_watch_scripts.ts';
+import { connection_copies_step } from './ts_20270217_connection_copies.ts';
 import { device_notifications_step } from './ts_20270104_device_notifications.ts';
 import { manager_archive_step } from './ts_20270105_manager_archive.ts';
 import { one_attention_step } from './ts_20270106_one_attention.ts';
@@ -251,6 +253,8 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   check_waits_step,
   account_readings_step,
   agent_accounts_step,
+  watch_scripts_step,
+  connection_copies_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

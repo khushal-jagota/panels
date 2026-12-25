@@ -1,3 +1,4 @@
+import type { AskSmallAgent } from '../small_agent/index.ts';
 import { clear_abandoned_server_state } from './abandoned_state_cleanup.ts';
 import { writeSync } from 'node:fs';
 import type { AreaLoopOptions } from '../areas.ts';
@@ -82,6 +83,7 @@ export interface ServerOptions {
   onShutdownComplete?: ShutdownCompletion;
   createExecutor?: (context: ExecutorCompositionContext) => HomeExecutorRegistry | null;
   createBackendServices?: (context: ConversationCompositionContext) => BackendHttpRuntime;
+  createSmallAgent?: (context: ConversationCompositionContext) => AskSmallAgent;
   /** The test server runs no machine code, so it answers for the usage of its home itself. */
   createUsageControls?: (
     context: ConversationCompositionContext,

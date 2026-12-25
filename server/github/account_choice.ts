@@ -2,6 +2,7 @@
 import type { ConnectedAccount } from '../connections/connected.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { GitHubClient } from './client.ts';
+import { same_repository } from './logic/repository.ts';
 import { graphql_facts } from './logic/request.ts';
 import type { JudgedRequest } from './logic/request.ts';
 import type { RelayRequest } from './relay/contracts.ts';
@@ -19,6 +20,41 @@ export interface ChoiceFacts {
   ): { readonly account_id: string | null; readonly in_project: boolean };
   /** The Projects with this repository use this account from now on. */
   keep(repository: string, account_id: string): void;
+}
+/** The part of the Projects that a choice needs. It travels to a machine as it is. */
+export interface ProjectFacts {
+  readonly repositories: readonly {
+    readonly project_id: string;
+    readonly name: string;
+    readonly account_id: string | null;
+  }[];
+  readonly tickets: Readonly<
+    Record<string, { readonly project_id: string | null; readonly repository: string | null }>
+  >;
+}
+export function choice_facts(source: {
+  accounts(): readonly ConnectedAccount[];
+  projects(ticket_id: string | null): ProjectFacts;
+  keep: ChoiceFacts['keep'];
+}): ChoiceFacts {
+  const repository: ChoiceFacts['repository'] = (name, ticket_id) => {
+    const { repositories, tickets } = source.projects(ticket_id);
+    const project_id = ticket_id === null ? null : tickets[ticket_id]?.project_id;
+    const same = repositories.filter((row) => same_repository(row.name, name));
+    const kept = same.filter(({ account_id }) => account_id !== null);
+    const { account_id = null } =
+      kept.find((row) => row.project_id === project_id) ?? kept[0] ?? {};
+    return { account_id, in_project: same.length > 0 };
+  };
+  return {
+    accounts: source.accounts,
+    keep: source.keep,
+    repository,
+    project_account(ticket_id) {
+      const main = ticket_id && source.projects(ticket_id).tickets[ticket_id]?.repository;
+      return main ? repository(main, ticket_id).account_id : null;
+    },
+  };
 }
 export interface AccountChoiceParts {
   readonly client: Pick<GitHubClient, 'access' | 'repository_of_id' | 'repository_of_nodes'>;

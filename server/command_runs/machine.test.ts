@@ -43,6 +43,7 @@ import type { GatewayOptions } from '../executor/machine/ipc/contracts.ts';
 import type { ServiceCall } from '../executor/wire.generated.ts';
 import type { CommandRunCredentialRead, CommandRunEnded, CommandRunRequest } from './contracts.ts';
 import { MachineCommandRuns } from './machine.ts';
+import { NEAR_DOOR } from '../connections/testing/near_door.ts';
 
 const ticket = 't_cmdrun01';
 let root: string;
@@ -530,7 +531,7 @@ test(
     const reads: CommandRunCredentialRead[] = [];
     const service_calls: ServiceCall[] = [];
     const gateway = new AgentGateway({
-      home: { near: async () => true },
+      connections: NEAR_DOOR,
       runner: {
         admission_stopped: false,
         authenticate: () => {
@@ -570,6 +571,7 @@ test(
         `[ "$KEY" = "$(cat '${expected}')" ] && echo "the key arrived"`,
         'echo "body: $KEY"',
         'echo "log: $KEY" >&2',
+        `echo "pass: $PLAN_EXECUTOR_CAPABILITY" >&2`,
         `echo '{}' | ${cli} service run notes list_notes`,
         `${cli} ticket list`,
         'exit 0',
@@ -597,6 +599,7 @@ test(
       const record_folder = join(root, 'tickets', ticket, 'artifacts', 'command-runs', 'a_key');
       const log = readFileSync(join(record_folder, 'log.txt'), 'utf8');
       expect(log).toContain('log: [redacted:reviewer_api]\n');
+      expect(log).toContain('pass: [redacted:run pass]\n');
       // Any other Panels request from the command is refused by name.
       expect(log).toContain(
         `A command run can only read its declared credentials and use connected services (Ticket ${ticket}, attempt a_key).`,

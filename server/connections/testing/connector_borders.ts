@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getConnectorAssetDirectory } from '@oomol-lab/open-connector';
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import { OWNER } from '../../core/contracts.ts';
 import { service_catalog } from '../catalog/index.ts';
 import {
@@ -39,7 +39,27 @@ export async function check_connector_borders(
     expect(names.filter((name) => !listed.has(name))).toEqual([]);
   }
 
-  const missing = await client.run('gmail', 'list_labels', 'missing', {});
+  const checks = (await client.tools('gmail', false)).filter(({ tool }) =>
+    tool.startsWith('check:'),
+  );
+  expect(checks.map(({ tool }) => tool)).toEqual(['check:on_message_received']);
+  // An unknown login, and not an unknown check or a wrong input.
+  const no_login = await client.run(
+    'gmail',
+    'check:on_message_received',
+    'missing',
+    {
+      config: { sender: 'invented' },
+    },
+    false,
+  );
+  expect(login_state(no_login)).toBe('dead');
+
+  // The same name at an MCP address is a tool of that server, and not a check.
+  const own = await client.run('gmail', 'check:on_message_received', 'missing', {}, true);
+  expect(own).toMatchObject({ ok: false, code: 'unknown_action' });
+
+  const missing = await client.run('gmail', 'list_labels', 'missing', {}, false);
   expect(login_state(missing)).toBe('dead');
   expect(
     login_state(await client.direct('gmail', 'missing', { method: 'GET', endpoint: '/x' })),
@@ -47,7 +67,8 @@ export async function check_connector_borders(
   const codes =
     source('server/api/runtime-api.js') +
     source('server/actions/run-log-summary.js') +
-    source('core/provider-error-codes.js');
+    source('core/provider-error-codes.js') +
+    source('triggers/trigger-runner.js');
   for (const code of [...LOGIN_IS_DEAD, ...LOGIN_CAN_BE_DEAD]) expect(codes).toContain(`${code}`);
   expect(source('connection-service.js')).toContain('credential_verification_failed');
   expect('Connect slack with OAuth first.').toMatch(OTHER_WAY_IN);
@@ -76,6 +97,18 @@ export async function check_connector_borders(
   // Risk: a file or a large result that nobody can open, or that another agent can.
   const agent = { kind: 'ticket', id: 't_asks' } as const;
   const text = 'x'.repeat(MAXIMUM_ANSWER_BYTES);
+  // Another upload starts while the connector takes the large result.
+  let first!: Awaited<ReturnType<ServiceFiles['receive']>>;
+  const { save_file } = ConnectorClient.prototype;
+  vi.spyOn(ConnectorClient.prototype, 'save_file').mockImplementationOnce(async function (
+    this: ConnectorClient,
+    path,
+    name,
+  ) {
+    const part = { upload_id: null, name: 'a note.txt', base64: 'aGVs', last: false };
+    first = await files.receive(agent, part);
+    return await save_file.call(this, path, name);
+  });
   const large = await files.hand_over(agent, { state: 'done', result: text });
   const file_id = (large as { result: { result_file: string } }).result.result_file
     .split('/')
@@ -83,12 +116,6 @@ export async function check_connector_borders(
   expect(readFileSync(files.open(agent, file_id).path, 'utf8')).toBe(JSON.stringify(text));
   expect(files.open(OWNER, file_id).name).toBe('result.json');
   expect(() => files.open({ kind: 'ticket', id: 't_other' }, file_id)).toThrow('Only the agent');
-  const first = await files.receive(agent, {
-    upload_id: null,
-    name: 'a note.txt',
-    base64: 'aGVs',
-    last: false,
-  });
   const sent = await files.receive(agent, {
     upload_id: (first as { upload_id: string }).upload_id,
     name: 'a note.txt',

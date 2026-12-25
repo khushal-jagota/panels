@@ -66,8 +66,12 @@ export function move_old_values(
   if (!readable.length) return;
   database.write((tx) => {
     for (const { key_id, secret } of readable) {
+      // The User can have replaced one value since the update, and the newer one stays.
+      const newer = data.read_sealed_values(tx, key_id);
       data.write_values(tx, key_id, secret, vault);
-      if (!isDeepStrictEqual(data.read_secret(tx, data.read_metadata(tx, key_id), vault), secret))
+      const moved = data.read_secret(tx, data.read_metadata(tx, key_id), vault);
+      for (const value of newer) data.put_back(tx, key_id, value);
+      if (!isDeepStrictEqual(moved, secret))
         throw new Error(`The saved key ${key_id} changed during its move to Connections`);
     }
   });

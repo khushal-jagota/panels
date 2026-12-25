@@ -74,6 +74,8 @@ export class MachinePresenceService {
   update_check: UpdateCheck = no_update_check;
   /** The server move this machine is the target of, for its lease reply. */
   server_move_notice: () => ServerMoveNotice | null = () => null;
+  /** The hash of the connections, so that the machine knows when its copy is old. */
+  connections_copy: () => string | null = () => null;
   incarnation_replaced: IncarnationReplaced | null = null;
   returned: (() => void) | null = null;
   leased: (() => void) | null = null;
@@ -259,6 +261,7 @@ export class MachinePresenceService {
     if (!this.closed && returned && this.returned !== null) this.returned();
     if (!this.closed) this.leased?.();
     const server_move = this.closed ? null : this.server_move_notice();
+    const connections_copy = this.closed ? null : this.connections_copy();
     let reply: WireValue<'LeaseReply'> = {
       agent_started_turns: true,
       native_timers: true,
@@ -268,6 +271,7 @@ export class MachinePresenceService {
       mailbox_high_sequence: this.mailbox.high_sequence(),
       // Other machines get no field, so their replies stay as before.
       ...(server_move === null ? {} : { server_move }),
+      ...(connections_copy === null ? {} : { connections_copy }),
     };
     try {
       encode_bounded(reply, 'LeaseReply');

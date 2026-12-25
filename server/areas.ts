@@ -1,5 +1,7 @@
 import { routes as action_buttons } from './action_buttons/routes.ts';
 import { routes as schedules } from './schedules/routes.ts';
+import { routes as watches } from './watches/routes.ts';
+import { WatchRunner } from './watches/runner.ts';
 import { routes as packages } from './packages/routes.ts';
 import { schedule_clock } from './schedules/clock.ts';
 import { observe_move_delivery } from './work_moves/delivery_events.ts';
@@ -211,6 +213,7 @@ export function createAreasRuntime(
         { prefix: '/api', routes: managers },
         { prefix: '/api', routes: action_buttons },
         { prefix: '/api', routes: schedules },
+        { prefix: '/api', routes: watches },
         { prefix: '/api', routes: packages },
         { prefix: '/api', routes: machines },
         { prefix: '/api', routes: devices },
@@ -274,6 +277,7 @@ export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOpt
       participants: [
         ...source_participants(context, new SourceRuntime()),
         schedule_clock,
+        new WatchRunner(context),
         ...(context.check_waits ? [context.check_waits] : []),
       ],
       assert_database_owned: context.assert_database_owned,
