@@ -145,6 +145,9 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertEqual(FileOpening(path: "chart.svg"), .html)
         XCTAssertEqual(FileOpening(path: "plan.html"), .html)
         XCTAssertEqual(FileOpening(path: "plan.html").inChat, .text)
+        let file = URL(string: "https://panels.example/api/conversation/conversations/c/files/f_1")!
+        XCTAssertEqual(FileOpening.sealedPage(file, name: "plan.html")?.absoluteString, file.absoluteString + "?sealed_page=")
+        XCTAssertNil(FileOpening.sealedPage(file, name: "chart.svg"))
         XCTAssertEqual(FileOpening(path: "voice.m4a").inChat, .unsupportedMedia)
         XCTAssertEqual(FileOpening.chat("clip.webm", image: false, video: true), .unsupportedMedia)
         let document = URL(string: "https://panels.example/files/tickets/t_a/artifacts/notes.md")!

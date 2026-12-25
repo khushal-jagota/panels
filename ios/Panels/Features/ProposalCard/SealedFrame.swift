@@ -18,6 +18,9 @@ import WebKit
     /// Values and not closures, because a closure of a view holds this frame, and then its HTML never ends.
     @ObservationIgnored var isFull: Binding<Bool>?
     @ObservationIgnored var openURL: OpenURLAction?
+    /// Only a proposal that waits for a decision has somewhere to send answers.
+    @ObservationIgnored var answersScope: AnswersScope?
+    @ObservationIgnored var answersName = ""
 
     /// HTML in a part or a text has a limit to its height. A design is the whole card.
     static let partHeight = 640.0
@@ -166,6 +169,11 @@ import WebKit
         switch message {
         case .ready: answered = true; settle()
         case .close: isFull?.wrappedValue = false
+        case .answers(let answers):
+            guard let answersScope else { return }
+            let kept = KeptAnswers.shared.hear(answers, in: answersScope, page: address ?? "design", name: answersName)
+            guard answers.first else { return }
+            webView?.callAsyncJavaScript("panelsFill(fields, part)", arguments: ["fields": kept.forPage, "part": answers.part.map { $0 as Any } ?? NSNull()], in: nil, in: Self.world)
         case .height(let height):
             guard isPart else { return fit(height) }
             // The place of a part keeps its height while the page stands in the full screen.

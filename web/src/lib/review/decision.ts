@@ -142,7 +142,7 @@ export async function returnedTicket(decision: ReturnedDecision): Promise<"waits
 }
 
 /** Save a decision, then send it. It throws only if the decision was not saved. */
-export async function submitReviewDecision(ticketId: string, field: string, decision: ReviewDecision): Promise<Outcome> {
+export async function submitReviewDecision(ticketId: string, field: string, decision: ReviewDecision, noteAlone?: string): Promise<Outcome> {
   const { attachments = [], ...body } = decision.body;
   const command = JSON.parse(JSON.stringify({ decision: decision.action, field, ...body })) as SavedDecision["command"];
   const identity = decisionIdentity(ticketId, command.proposal_id);
@@ -150,6 +150,7 @@ export async function submitReviewDecision(ticketId: string, field: string, deci
   const fileKeys = uploads.length ? uploadFileKeys(new Set(uploads)) : undefined;
   // The new decision replaces an earlier one that came back.
   return decisions.submit(identity, { version: 1, ticketId, operationId: crypto.randomUUID(), command,
+    ...(noteAlone === undefined ? {} : { noteAlone }),
     ...(attachments.length ? { attachmentCount: attachments.length, attachments, fileKeys } : {}) },
     () => forgetReturnedDecisions(entry => entry.ticketId === ticketId));
 }

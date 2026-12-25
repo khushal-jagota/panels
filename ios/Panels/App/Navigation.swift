@@ -33,6 +33,7 @@ struct ProseLinkNavigation: ViewModifier {
             else { openRoute(route) }
             return .handled
         })
+        .environment(\.artifactDock, dock)
     }
 }
 

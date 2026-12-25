@@ -23,8 +23,9 @@ it('names each file type, opens it the same way in chat and on a Ticket, and sho
     ['a.diff', 'text'], ['a.py', 'text'], ['a.csv', 'table'], ['a.md', 'markdown'], ['a.pdf', 'pdf'], ['a.png', 'image'],
     ['a.zip', 'download'], ['a.weird', 'download'], ['constructor', 'download'],
   ]) expect([name, inChat(name!), onTicket(name!)]).toEqual([name, kind, kind]);
-  // Only a page that a Ticket holds runs. A page from chat shows its source.
-  expect([inChat('page.html'), onTicket('page.html')]).toEqual(['text', 'html']);
+  // A page from chat opens through the address that seals it.
+  expect([inChat('page.html'), onTicket('page.html')]).toEqual(['html', 'html']);
+  expect(resolvePreview(conversationFileTarget('/api/conversation/conversations/c-1/files/f_1', 'page.html')!).href).toBe('/api/conversation/conversations/c-1/files/f_1?sealed_page');
 
   // The home keeps a copy of each picture that the page draws, and of no code. So both read a text the same.
   for (const text of [

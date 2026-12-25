@@ -205,14 +205,14 @@ it("brings back a refused decision and one with five server errors, with note an
   ] as const) {
     fate = [...answers];
     let app = await open(true);
-    void app.submitReviewDecision("ticket", "plan", approve());
+    void app.submitReviewDecision("ticket", "plan", approve(), "The note alone");
     await settle();
     if (wait) { await settle(wait - 1); expect(app.returned()).toEqual([]); await settle(1); }
     expect(app.waiting()).toEqual([]);
     app.close();
     app = await open(true);
     await settle(60_000);
-    expect(app.returned()).toEqual([expect.objectContaining({ command: expect.objectContaining({ message: note }), reason: expect.objectContaining({ code }) })]);
+    expect(app.returned()).toEqual([expect.objectContaining({ noteAlone: "The note alone", command: expect.objectContaining({ message: note }), reason: expect.objectContaining({ code }) })]);
     // An older version sends each entry under this key.
     expect([...stored.keys()].filter(key => key.startsWith("panels:decision-operation:"))).toEqual([]);
     const refused = app.returned()[0].operationId;

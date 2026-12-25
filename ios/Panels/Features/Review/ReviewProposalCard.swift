@@ -49,6 +49,7 @@ struct ReviewProposalCard: View {
                             // The words line up with the proposal. The key reaches into the corner of the card.
                             .padding(.horizontal, -12).padding(.top, -10)
                         ProposalContent(card: proposal.card, text: proposal.body, pages: proposal.pages, lead: true, bleed: 14)
+                            .environment(\.answersScope, notice == nil ? AnswersScope(server: LocalStore.server(store.baseURL), ticketID: ticket.id, proposal: proposal) : nil)
                         CommandRunLine(proposal: proposal, ticketID: ticket.id)
                         if proposal.isBrief {
                             WorkerSetupLine(ticket: ticket, refresh: refresh)
@@ -145,6 +146,10 @@ struct ReviewProposalDock: View {
     /// A notice or a refusal of a proposal that no longer waits turns the decision off.
     private var actionable: Bool { notice == nil && decision.ready }
     private var ready: Bool { actionable && sheet == nil }
+    private var answers: KeptAnswers.Summary? {
+        guard notice == nil, let ticket = decision.ticket, let proposal = decision.proposal else { return nil }
+        return KeptAnswers.shared.summary(AnswersScope(server: LocalStore.server(api.baseURL), ticketID: ticket.id, proposal: proposal))
+    }
     /// A refusal and a changed proposal say so where the dock's screen shows them.
     private var error: String? { decision.error == refusal?.note || decision.changed ? nil : decision.error }
 
@@ -158,7 +163,7 @@ struct ReviewProposalDock: View {
                                 busyAction: busyAction, error: error ?? voice.error,
                                 noteEnabled: voice.noteEnabled, accessory: voice.accessory,
                                 returned: refusal?.shown(on: decision.ticket)?.undelivered(ends: decision.finalApproval),
-                                attachments: decision.noteAttachments, takesFiles: !decision.changed, isCommandStage: decision.ticket?.isCommandStage == true,
+                                attachments: decision.noteAttachments, answers: answers, takesFiles: !decision.changed, isCommandStage: decision.ticket?.isCommandStage == true,
                                 focusRequest: voice.focusRequest, blurRequest: voice.blurRequest,
                                 onApprove: openApproval, onSendBack: { Task { await sendBack() } })
         }

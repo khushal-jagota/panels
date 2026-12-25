@@ -4,6 +4,7 @@
   import { createQueries, createQuery } from "@tanstack/svelte-query";
   import type { ViewerTarget } from "../lib/filePreview";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
+  import { proposalAnswers } from "../lib/htmlAnswersKept.svelte";
   import { viewerFades } from "../lib/artifactViewer.svelte";
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
   import { navigationWorkingAgentCount, reviewProposalDetailMatches, reviewProposalIdentity } from "../lib/navigation/presentation";
@@ -550,6 +551,15 @@
     });
   });
 
+  const proposalTicket = createQuery(() => ({ ...queries.workspaceTicket(currentItem?.review_item_type === "ticket" ? currentItem.ticket_id : ""),
+    enabled: currentItem?.review_item_type === "ticket" && currentItem.proposal !== null }));
+  /** Where the answers in an open page go. */
+  const answersTo = $derived.by(() => {
+    if (barMessage) return { kind: barMessage.owner_kind, id: barMessage.owner_kind === "chief" ? "chief" : barMessage.owner_id };
+    const proposal = proposalTicket.data && !isBrokenTicket(proposalTicket.data) ? proposalTicket.data.pending_proposal : null;
+    if (currentItem?.review_item_type !== "ticket" || !currentItem.proposal) return null;
+    return proposal ? proposalAnswers(currentItem.ticket_id, proposal) : "";
+  });
   const barMessage = $derived.by(() => {
     if (!artifact.shown || !currentItem) return null;
     if (currentItem.review_item_type === 'message') return currentItem;
@@ -801,7 +811,7 @@
     <div class="review-layer" data-review-artifact data-deck-layer bind:this={layerElement}
       in:deckLayerIn|global={{ deck }} out:deckLayerOut={{ deck }} onclick={artifact.claimPress}>
       <ArtifactPreview target={artifact.shown} reloadSignal={artifact.reloadSignal} bind:element={artifact.element}
-        history={artifact.history} onRefresh={artifact.refresh} onClose={() => void artifact.close()} bar={reviewBar}
+        history={artifact.history} onRefresh={artifact.refresh} onClose={() => void artifact.close()} bar={reviewBar} {answersTo}
         revealed={artifact.revealed} onReveal={artifact.reveal} />
     </div>
   {/if}

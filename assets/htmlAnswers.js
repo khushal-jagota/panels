@@ -1,0 +1,111 @@
+/* The iPhone app carries this file too, so test a change there as well. */
+/* Runs in a page of an agent. It reads each form that has `data-answers`, and tells the page around
+ * it what the person chose and wrote. The page around it keeps the answers and gives them back when
+ * the page opens again. On the iPhone a page has nothing around it, so it tells itself. */
+(() => {
+  if (globalThis.panelsAnswers) return;
+  globalThis.panelsAnswers = true;
+  const isButton = (one) => one.tagName === "BUTTON";
+  const isTick = (one) => one.type === "checkbox" || one.type === "radio";
+  const controls = () => [...document.querySelectorAll("form[data-answers]")].flatMap((form) => [...form.elements])
+    .filter((one) => one.name && !["FIELDSET", "OUTPUT", "OBJECT"].includes(one.tagName) && !["file", "password", "submit", "reset", "image", "button"].includes(isButton(one) ? "" : one.type));
+  const valuesOf = (one) => {
+    if (isButton(one)) return one.getAttribute("aria-pressed") === "true" ? [one.value || one.textContent.trim()] : [];
+    if (isTick(one)) return one.checked ? [one.hasAttribute("value") ? one.value : "Yes"] : [];
+    return one.multiple && one.selectedOptions ? [...one.selectedOptions].map((option) => option.value) : [one.value];
+  };
+  const read = () => {
+    const fields = new Map();
+    for (const one of controls()) fields.set(one.name, [...(fields.get(one.name) ?? []), ...valuesOf(one)]);
+    return [...fields];
+  };
+
+  /** Tells one version of the questions from the next, because the answers to old ones must go. */
+  const formOf = () => {
+    const shown = [...document.querySelectorAll("form[data-answers]")].map((form) => [form.textContent,
+      [...form.querySelectorAll("img")].map((one) => one.getAttribute("src"))]);
+    const asked = controls().map((one) => [one.name, one.type, isButton(one) || isTick(one) ? one.value : one.placeholder]);
+    let sum = 0;
+    for (const letter of JSON.stringify([shown, asked])) sum = (Math.imul(sum, 31) + letter.codePointAt(0)) | 0;
+    return sum;
+  };
+  const hiddenNames = () => {
+    const seen = new Set(controls().filter((one) => one.type !== "hidden").map((one) => one.name));
+    return [...new Set(controls().map((one) => one.name))].filter((name) => !seen.has(name));
+  };
+
+  /** "asked" waits for the kept answers, so the first state of the page cannot replace them. */
+  let state = "new";
+  let initial = [];
+  let form = 0;
+  let last = "";
+  const say = (first) => {
+    const fields = read();
+    const text = JSON.stringify(fields);
+    if (!first && text === last) return;
+    last = text;
+    parent.postMessage({ panels: "answers", first, title: document.title, fields, initial, form, hidden: hiddenNames() }, "*");
+  };
+  const look = () => {
+    const found = controls();
+    for (const one of found) if (isButton(one)) {
+      // A submit button would act on Enter in a text box.
+      if (one.type !== "button") one.type = "button";
+      if (!one.hasAttribute("aria-pressed")) one.setAttribute("aria-pressed", "false");
+    }
+    if (!found.length || state === "asked") return;
+    if (state === "open") return say(false);
+    state = "asked";
+    initial = read();
+    form = formOf();
+    say(true);
+  };
+  const fill = (fields) => {
+    const kept = new Map(fields);
+    for (const one of controls()) {
+      const values = kept.get(one.name);
+      if (!values) continue;
+      const before = JSON.stringify(valuesOf(one));
+      if (isButton(one)) one.setAttribute("aria-pressed", String(values.includes(one.value || one.textContent.trim())));
+      else if (isTick(one)) one.checked = values.includes(one.hasAttribute("value") ? one.value : "Yes");
+      else if (one.multiple && one.options) for (const option of one.options) option.selected = values.includes(option.value);
+      else if (values.length) {
+        one.value = values[0];
+        kept.set(one.name, values.slice(1));
+      }
+      if (JSON.stringify(valuesOf(one)) === before) continue;
+      for (const type of ["input", "change"]) one.dispatchEvent(new Event(type, { bubbles: true }));
+    }
+  };
+
+  let waiting = 0;
+  const later = () => { waiting ||= setTimeout(() => { waiting = 0; look(); }); };
+  addEventListener("message", ({ source, data }) => {
+    if (source !== parent || data?.panels !== "fill" || data.part || state !== "asked") return;
+    state = "open";
+    if (data.fields) fill(data.fields);
+    // A kept answer can have no place in the page. What the page holds now is what counts.
+    last = "";
+    look();
+  });
+  addEventListener("click", (event) => {
+    const button = event.target.closest?.("button[name]");
+    if (!button?.form?.hasAttribute("data-answers") || event.defaultPrevented) return;
+    const press = button.getAttribute("aria-pressed") !== "true";
+    for (const one of button.form.elements) if (isButton(one) && one.name === button.name) one.setAttribute("aria-pressed", String(press && one === button));
+  });
+  // The page sends the form nowhere.
+  addEventListener("submit", (event) => { if (event.target.hasAttribute?.("data-answers")) event.preventDefault(); }, true);
+  for (const type of ["click", "input", "change"]) addEventListener(type, later);
+  const start = () => {
+    // The User must see what is chosen, also when the page gives its buttons a look of their own.
+    const chosen = document.createElement("style");
+    chosen.textContent = '@layer panels{form[data-answers] button[aria-pressed="true"]{outline:2px solid;outline-offset:-2px}}';
+    document.head.append(chosen);
+    // A script of the page can set a hidden field, which gives no event.
+    new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["value", "aria-pressed", "name", "data-answers"] });
+    look();
+  };
+  if (document.readyState === "loading") addEventListener("DOMContentLoaded", start);
+  else start();
+})();
