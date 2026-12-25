@@ -67,7 +67,7 @@ test('a step that is due waits for a sleeping machine, and the next lease wakes 
   expect(ready()).toBe(true);
 });
 
-test('messages and unsent output wait, but not a message that a Stop holds for a person', async () => {
+test('messages, notices and unsent output wait, but not a message that a Stop holds for a person', async () => {
   const db = fixture();
   const ticket = create(db);
   backlog(db, ticket.id, true);
@@ -80,6 +80,20 @@ test('messages and unsent output wait, but not a message that a Stop holds for a
   expect(waits(db)).toBe(true);
   clear();
   message(db, 'c', ticket.id, '{"stop_unconfirmed":true}');
+  expect(waits(db)).toBe(false);
+
+  // The home tries a notice, finds no machine, and tries again some seconds later.
+  const notice = (not_before: number) =>
+    db.write((tx) =>
+      tx.run(
+        "INSERT INTO needs(need_key,kind,recipient_kind,recipient_id,summary,state,not_before,created_at,updated_at) VALUES('n','completion_notice','chief','chief','Done.','open',?,0,0) ON CONFLICT(need_key) DO UPDATE SET not_before=excluded.not_before",
+        [not_before],
+      ),
+    );
+  const now = Math.floor(now_ms() / 1000);
+  notice(now + 4);
+  expect(waits(db)).toBe(true);
+  notice(now + 300);
   expect(waits(db)).toBe(false);
 
   db.write((tx) =>
