@@ -55,11 +55,11 @@ export class MemoryFolder {
   get copy_before_update() {
     return join(this.root, 'copy-before-update');
   }
-  /** A restore leaves this file, so the next start loads the copy. */
   /** GBrain's files of a mailbox or a repository. It refuses files that are newer than its database. */
   get clones() {
     return join(this.brain, '.gbrain/clones');
   }
+  /** A restore leaves this file, so the next start loads the copy. */
   get load_copy_mark() {
     return join(this.root, 'load-copy');
   }

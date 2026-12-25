@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -183,10 +184,20 @@ test('a new version copies the database first, and the older version gets that c
   const mail = join(folder.clones, 'gmail-1/mail.md');
   mkdirSync(dirname(mail), { recursive: true });
   writeFileSync(mail, 'old');
+  // A full disk, for example: without a whole copy nothing changes, and no half copy stays.
+  renameSync(folder.choices_file, `${folder.choices_file}.away`);
+  await expect(make('2').run(SETTINGS)).rejects.toThrow('ENOENT');
+  expect(existsSync(`${folder.copy_before_update}.new`)).toBe(false);
+  expect(folder.read_state()).toMatchObject({ gbrain_version: '1', database_is_changing: false });
+  expect(calls().join()).not.toContain('apply-migrations');
+  renameSync(`${folder.choices_file}.away`, folder.choices_file);
   await run('2');
   const steps = calls().filter((call) => /copy-before-update|apply-migrations/.test(call));
-  expect(steps[0]).toMatch(/^pg_dump/);
-  expect(steps[1]).toContain('apply-migrations');
+  expect(steps).toEqual([
+    expect.stringMatching(/^pg_dump/),
+    expect.stringMatching(/^pg_dump/),
+    expect.stringContaining('apply-migrations'),
+  ]);
   writeFileSync(note, 'changed by the new version');
   writeFileSync(mail, 'read by the new version');
   await run('1');

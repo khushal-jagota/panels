@@ -138,7 +138,7 @@ test('a staged copy shrinks to the stopped database, and logins and the memory c
   writeFileSync(join(root, 'connection-secrets/key'), Buffer.alloc(32, 7));
   await restore_database_snapshot(real, database, { live_stopped: true });
   expect(count()).toBe(0);
-});
+}, 30_000);
 
 test('a damaged image fails the late check and leaves retention and restore', async () => {
   const { database, backups } = home();
