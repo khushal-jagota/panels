@@ -1,5 +1,5 @@
 import { render } from "svelte/server";
-import { QueryClient } from "@tanstack/svelte-query";
+import { QueryClient, setQueryClientContext } from "@tanstack/svelte-query";
 import { describe, expect, it } from "vitest";
 import { tabStorage } from "./support/tabStorage";
 import PermissionAskCard from "../src/components/conversation/PermissionAskCard.svelte";
@@ -28,6 +28,10 @@ function count(haystack: string, needle: string): number {
   return haystack.split(needle).length - 1;
 }
 
+const withQueries = ((renderer: never, props: never) => {
+  setQueryClientContext(new QueryClient());
+  return ConnectionCard(renderer, props);
+}) as unknown as typeof ConnectionCard;
 describe("the question for a command", () => {
   const card = {
     kind: "connection_card", card_id: "card-1", state: "pending", delivery: null,
@@ -35,7 +39,7 @@ describe("the question for a command", () => {
     words: { title: "Let Regular Staff run the command “Checks”", line: "If the command changes, it asks again.", detail: "It runs with full access.", settled: null, about: null, recipients: null }
   } as const;
   it("shows the whole text with its hidden characters, and two answers", () => {
-    const { body } = render(ConnectionCard, { props: { card: { ...card, card: { ...card.card, secret_names: [] } } }, context: new Map([["$$_queryClient", new QueryClient()]]) });
+    const { body } = render(withQueries, { props: { card: { ...card, card: { ...card.card, secret_names: [] } } } });
     const order = [card.words.title, card.words.line, "npm test[U+202E] &amp;&amp; ls", card.words.detail, "Allow this command", ">No<"].map(text => body.indexOf(text));
     expect(order).not.toContain(-1);
     expect(order).toEqual([...order].sort((a, b) => a - b));
