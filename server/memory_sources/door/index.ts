@@ -10,6 +10,7 @@ import { createServer as create_tls_server } from 'node:https';
 import type { AddressInfo, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { private_requests, read_body } from '../../memory/private_requests.ts';
 import { certificate_for } from './certificate.ts';
 
 /** Where GBrain finds each service, and the start of the path that Connections adds itself. */
@@ -83,9 +84,10 @@ export class Door {
   async #make(): Promise<OpenDoor> {
     const hosts = [...Object.keys(HOSTS), WHO.host];
     const { key, certificate } = certificate_for(hosts);
-    const inside = create_tls_server({ key, cert: certificate }, (request, response) => {
-      void this.#answer(request, response);
-    });
+    const inside = create_tls_server(
+      { key, cert: certificate },
+      private_requests((request, response) => this.#answer(request, response)),
+    );
     const server = createServer((_, response) => response.writeHead(404).end());
     server.on('connection', (socket) => {
       this.#sockets.add(socket);
@@ -121,8 +123,7 @@ export class Door {
     response.end(JSON.stringify(answer.body));
   }
   async #answer_to(request: IncomingMessage): Promise<DoorAnswer> {
-    const chunks: Buffer[] = [];
-    for await (const chunk of request) chunks.push(chunk as Buffer);
+    const sent = await read_body(request);
     const { host = '', authorization = '' } = request.headers;
     const account = this.#accounts.get(authorization.replace(/^Bearer /i, ''));
     if (account === undefined) return refused(401, 'This is not a pass of Regular Staff.');
@@ -143,7 +144,7 @@ export class Door {
       method: request.method ?? 'GET',
       endpoint: pathname.slice(known.path.length),
       query: Object.fromEntries(searchParams),
-      ...(chunks.length ? { body: JSON.parse(Buffer.concat(chunks).toString()) } : {}),
+      ...(sent.length ? { body: JSON.parse(sent.toString()) } : {}),
     });
   }
 }

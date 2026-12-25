@@ -204,6 +204,8 @@ export class MacSources {
       socket.on('error', () => {});
       this.#connect(source).then(
         (stream) => {
+          // GBrain can go away before the Mac answers, and then its socket says nothing more.
+          if (socket.destroyed) return void stream.destroy();
           socket.once('close', () => stream.destroy());
           stream.once('close', () => socket.destroy());
           socket.pipe(stream).pipe(socket);
