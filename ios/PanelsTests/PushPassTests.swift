@@ -20,8 +20,6 @@ private final class PushStandIn: Sendable {
         var down = Set<String>()
         /// The ID of the home at a host. The host itself is the ID of each other home.
         var homeIDs: [String: String] = [:]
-        /// What each home answers to a card report.
-        var generations: [String: Int] = [:]
         /// A registration at this host gets its answer only at `HomesStub.release`.
         var held: String?
     }
@@ -54,7 +52,7 @@ private final class PushStandIn: Sendable {
                     return .location(200, state.ways[host].map { #"{"subjects":[],"iphone_push":"\#($0)"}"# } ?? #"{"subjects":[]}"#,
                                      Data(location.utf8).base64EncodedString())
                 }
-                let answer = #"{"registered":true,"removed":true,"applied":true,"generation":\#(state.generations[host] ?? 0),"registration_version":1}"#
+                let answer = #"{"registered":true,"removed":true,"applied":true,"generation":0,"registration_version":1}"#
                 return method == "PUT" && url.path == Self.devices && state.held == host ? .held(answer) : .json(answer)
             }
             let id = url.lastPathComponent, key = String((call.authorization ?? "").dropFirst("Bearer ".count))
@@ -385,76 +383,6 @@ private final class PushStandIn: Sendable {
         let new = try XCTUnwrap(storage.read().passes.first)
         XCTAssertNotEqual(new.id, id)
         XCTAssertEqual(push.calls("PUT", "fern-pass.invalid", PushStandIn.devices).last?.fields["message_key"] as? String, new.messageKey)
-    }
-
-    // MARK: Generations of cards
-
-    /// The iPhone's part of `ReviewLiveActivityController`: it has one card and keeps the highest
-    /// generation that it saw.
-    private final class CardScreen {
-        var highest = 0
-        var cards: [LiveActivityTokens.Activity] = []
-        var last = LiveActivityTokens()
-    }
-    private func follow(_ controller: NotificationController) -> CardScreen {
-        let screen = CardScreen()
-        controller.refreshInventory = { [weak controller] minimum in
-            screen.highest = max(screen.highest, minimum)
-            screen.last = ReviewActivityInventory.snapshot(activities: screen.cards, tokens: ["card": "d0d0"], pushToStart: "c0c0",
-                                                           minimumGeneration: screen.highest)
-            controller?.liveActivityTokensChanged(screen.last)
-        }
-        return screen
-    }
-    private func now() -> Int { Int(Date.now.timeIntervalSince1970 * 1000) }
-
-    func testAFarGenerationOfOneHomeDoesNotEndTheCardsOfTheNextHome() async throws {
-        push.set { $0.ways = [:]; $0.generations = ["fern-pass.invalid": 1 << 60] }
-        let controller = start(), screen = follow(controller)
-        await controller.refresh(using: client(fern))
-        try await waitFor("the first report") { !push.calls("PUT", "fern-pass.invalid", PushStandIn.cards).isEmpty }
-        try await settle()
-        screen.cards = [.init(id: "card", generation: now(), state: "active")]
-        await controller.refresh(using: client(oak))
-        try await waitFor("a report to the next home") { !push.calls("PUT", "oak-pass.invalid", PushStandIn.cards).isEmpty }
-        try await settle()
-        XCTAssertEqual(screen.last.selectedActivityID, "card")
-        for report in push.calls("PUT", nil, PushStandIn.cards) {
-            XCTAssertLessThanOrEqual(report.fields["observed_generation"] as? Int ?? .max, now())
-        }
-    }
-
-    /// Risk: a clock that is a little fast still ends the cards of the next home.
-    func testAChangeOfHomeForgetsTheGenerationsAndAMoveKeepsThem() async throws {
-        push.set { $0.ways = [:]; $0.generations = ["fern-pass.invalid": now() + 1_800_000] }
-        let controller = start(), screen = follow(controller)
-        var forgotten = 0
-        controller.forgetGenerations = { forgotten += 1; screen.highest = 0 }
-        let new = URL(string: "https://fern-new.invalid")!
-        for (number, url) in [fern, new].enumerated() {
-            try SettingsServerAddress.select(SavedHome(address: url, location: HomeLocation(address: url, id: "fern", number: number)), in: defaults)
-            await controller.refresh(using: client(url))
-            try await settle()
-        }
-        XCTAssertGreaterThan(screen.highest, now())
-        XCTAssertEqual(forgotten, 0)
-        screen.cards = [.init(id: "card", generation: now(), state: "active")]
-        await controller.refresh(using: client(oak))
-        try await waitFor("a report to the next home") { !push.calls("PUT", "oak-pass.invalid", PushStandIn.cards).isEmpty }
-        XCTAssertEqual(forgotten, 1)
-        XCTAssertEqual(screen.last.selectedActivityID, "card")
-    }
-
-    func testACardWithAFarGenerationCountsAsACardWithoutOne() {
-        let limit = now() + 3_600_000
-        XCTAssertNil(ReviewActivityInventory.accepted(limit + 60_000))
-        XCTAssertEqual(ReviewActivityInventory.accepted(limit - 60_000), limit - 60_000)
-        let far = LiveActivityTokens.Activity(id: "far", generation: 1 << 60, state: "active")
-        let good = LiveActivityTokens.Activity(id: "good", generation: now(), state: "active")
-        let snapshot = ReviewActivityInventory.snapshot(activities: [far, good], tokens: [:], pushToStart: nil)
-        XCTAssertEqual(snapshot.selectedActivityID, "good")
-        XCTAssertNil(snapshot.activities.first { $0.id == "far" }?.generation)
-        XCTAssertEqual(ReviewActivityInventory.snapshot(activities: [far], tokens: [:], pushToStart: nil).selectedActivityID, "far")
     }
 
     // MARK: Locked alerts

@@ -1,15 +1,6 @@
 import Foundation
 
 enum ReviewActivityInventory {
-    /// The home and the push service have the same limit.
-    static let clockTolerance: TimeInterval = 3600
-
-    /// A generation is a time in milliseconds. One that is too far in the future would end each
-    /// later card, so it counts as none.
-    static func accepted(_ generation: Int?, now: Date = .now) -> Int? {
-        generation.flatMap { (0...Int((now.timeIntervalSince1970 + clockTolerance) * 1000)).contains($0) ? $0 : nil }
-    }
-
     static func selectedID(_ activities: [LiveActivityTokens.Activity], minimumGeneration: Int = 0) -> String? {
         let newest = activities.max {
             let left = $0.generation ?? 0
@@ -21,7 +12,6 @@ enum ReviewActivityInventory {
     }
 
     static func snapshot(activities: [LiveActivityTokens.Activity], tokens: [String: String], pushToStart: String?, minimumGeneration: Int = 0) -> LiveActivityTokens {
-        let activities = activities.map { LiveActivityTokens.Activity(id: $0.id, generation: accepted($0.generation), state: $0.state) }
         let selected = selectedID(activities, minimumGeneration: minimumGeneration)
         return LiveActivityTokens(pushToStart: pushToStart, activities: activities.sorted { $0.id < $1.id },
                                   selectedActivityID: selected, updateToken: selected.flatMap { tokens[$0] },
