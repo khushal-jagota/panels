@@ -102,8 +102,29 @@ async function read_card(state: object) {
 }
 
 // Risk: after 15 January the end of the Cline account hides an agent that still works, or a person
-// on that account sees models that cannot answer. No other test runs the start of Cline.
-test('only a person on the Cline account loses Cline when that account ends', async () => {
+// on that account sees models that cannot answer. The settings file also holds provider keys, and
+// Panels must not read or show one. No other test runs the start of Cline.
+test('Cline follows the present choice of the person, and says why when it cannot run', async () => {
+  // An older Cline is never asked for local models.
+  const older = await read_card({ version: '3.0.76', local: local(true) });
+  expect(older.detail).toBe(`Update Cline to 3.0.77 or later first. ${WHAT_WORKS}`);
+  expect(readFileSync(join(folder, 'calls'), 'utf8')).not.toContain('local');
+
+  // An update replaces the program, and the next look sees its new version.
+  rmSync(join(folder, 'cline'));
+  writeFileSync(join(folder, 'cline'), CLINE, { mode: 0o755 });
+
+  // A local model is ready without an account only while Cline marks it as in use.
+  expect(await read_card({ local: local(true) })).toMatchObject({
+    detail: null,
+    models: ['llama:8b'],
+  });
+  expect(await read_card({})).toMatchObject({
+    detail: `Cline needs a model. ${WHAT_WORKS}`,
+    models: [],
+  });
+
+  // Only a person on the Cline account loses Cline when that account ends.
   const account = { logins: ['cline', 'openai-codex'] };
   expect(await read_card(account)).toMatchObject({ detail: null, models: ['cline-model'] });
   expect(await read_card({ ...account, ended: true })).toMatchObject({
@@ -120,27 +141,23 @@ test('only a person on the Cline account loses Cline when that account ends', as
       detail: null,
       models: ['openai-codex-model'],
     });
-});
 
-test('a local model is ready without an account only while Cline marks it as in use', async () => {
-  expect(await read_card({ local: local(true) })).toMatchObject({
-    detail: null,
-    models: ['llama:8b'],
-  });
-  expect(await read_card({})).toMatchObject({
-    detail: `Cline needs a model. ${WHAT_WORKS}`,
-    models: [],
-  });
-});
+  // A message on an ended account gives the reason of Cline and what works here.
+  const reason = 'Cline credits and ClinePass ended on January 15, 2027.';
+  const advice =
+    ' Choose another provider with /settings or `cline auth` to continue. Your tasks and settings are not affected.';
+  const text = sign_in_error(
+    new RequestError(-32603, 'Internal error', { details: reason + advice }),
+  );
+  expect(text).toBe(`The Cline account has ended. ${WHAT_WORKS} Cline says: ${reason}`);
+  // A turn keeps no more than this of its failure.
+  expect(text!.length).toBeLessThanOrEqual(240);
+  expect(
+    sign_in_error(new RequestError(-32603, 'Internal error', { details: 'other' })),
+  ).toBeNull();
 
-test('an older Cline is never asked for local models, and the person reads to update it', async () => {
-  const { detail } = await read_card({ version: '3.0.76', local: local(true) });
-  expect(detail).toBe(`Update Cline to 3.0.77 or later first. ${WHAT_WORKS}`);
-  expect(readFileSync(join(folder, 'calls'), 'utf8')).not.toContain('local');
-});
-
-// Risk: the settings file holds provider keys, and Panels must not read or show one.
-test('the look at the settings file answers only whether ChatGPT is chosen', async () => {
+  // The look at the settings file answers only whether ChatGPT is chosen.
+  rmSync(settings);
   const environment = { CLINE_DIR: home };
   expect(await chatgpt_is_chosen(environment)).toBe(false);
   writeFileSync(settings, settings_start('openai-codex'));
@@ -162,19 +179,4 @@ test('the look at the settings file answers only whether ChatGPT is chosen', asy
   for (let start = 0; start + 6 <= key.length; start += 1)
     expect(shown).not.toContain(key.slice(start, start + 6));
   expect(readFileSync(settings, 'utf8')).toBe(with_key);
-});
-
-test('a message on an ended account fails with the reason of Cline and what works here', () => {
-  const reason = 'Cline credits and ClinePass ended on January 15, 2027.';
-  const advice =
-    ' Choose another provider with /settings or `cline auth` to continue. Your tasks and settings are not affected.';
-  const text = sign_in_error(
-    new RequestError(-32603, 'Internal error', { details: reason + advice }),
-  );
-  expect(text).toBe(`The Cline account has ended. ${WHAT_WORKS} Cline says: ${reason}`);
-  // A turn keeps no more than this of its failure.
-  expect(text!.length).toBeLessThanOrEqual(240);
-  expect(
-    sign_in_error(new RequestError(-32603, 'Internal error', { details: 'other' })),
-  ).toBeNull();
 });
