@@ -9,7 +9,10 @@ import { answer, model } from '../../../conversation/snapshot/catalogs/readers.t
 import { identity } from '../../../conversation/snapshot/identity.ts';
 const optional_text = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() ? value.trim() : null;
-export function read_claude_identity(outcome: CommandOutcome): BackendIdentity {
+export function read_claude_identity(
+  outcome: CommandOutcome,
+  environment: Readonly<NodeJS.ProcessEnv>,
+): BackendIdentity {
   let reported: unknown;
   try {
     reported = JSON.parse(outcome.standard_output);
@@ -21,7 +24,9 @@ export function read_claude_identity(outcome: CommandOutcome): BackendIdentity {
   const value = reported as Record<string, unknown>;
   if (typeof value.loggedIn !== 'boolean') return identity('unknown');
   // Claude ends with code 1 when nobody is signed in.
-  if (!value.loggedIn) return identity('unauthenticated');
+  // It is asked without the API key of the machine, but a start gets that key.
+  if (!value.loggedIn)
+    return identity(environment.ANTHROPIC_API_KEY ? 'unknown' : 'unauthenticated');
   if (outcome.exit_code !== 0) return identity('unknown');
   const subscription = optional_text(value.subscriptionType);
   const method = optional_text(value.authMethod);
