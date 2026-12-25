@@ -29,6 +29,7 @@ import {
   write_json_sync,
   read_workspace_identity,
 } from './shared.ts';
+import { read_start_failure } from '../start_failures.ts';
 
 async function validate_clone(
   destination: string,
@@ -419,6 +420,9 @@ export async function prepare_workspace(
         const cloned = await clone_through_mirror();
         if (cloned.returncode) {
           const detail = cloned.stderr.trim();
+          // The home shortens a long text in the middle, which can cut the known sentence.
+          const known = read_start_failure(detail, 'this machine');
+          if (known !== null) throw new Error(known.sentence);
           const target =
             default_branch !== null ? `${repository_url} (${default_branch})` : repository_url;
           throw new Error(

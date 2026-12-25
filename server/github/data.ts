@@ -70,5 +70,5 @@ export function github_blocker(sql: ReadSql, ticket_id: string, machine_id: stri
   );
   return accounts.some(({ state }) => state === 'active')
     ? null
-    : 'Waiting for GitHub: the User must sign in to it in Connections';
+    : 'Waiting for a sign-in to GitHub';
 }

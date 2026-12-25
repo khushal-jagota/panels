@@ -44,6 +44,7 @@ import {
 import { flock } from '../core/locks/flock.ts';
 import { clean_mirrors, warm_mirror } from './filesystem/mirror.ts';
 import { git, ticket_match } from './filesystem/shared.ts';
+import { github_not_connected } from './start_failures.ts';
 import { RETENTION_SECONDS } from './contracts.ts';
 import type { WorkspaceOptions, WorkspaceCleanupOptions } from './contracts.ts';
 
@@ -992,6 +993,11 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     await expect(prepare_workspace(path, ticket, repository, options)).rejects.toThrow(
       'Cannot clone the Project repository',
     );
+    // Git repeats this address in its error, as it repeats the answer of the home.
+    const signed_out = github_not_connected('acorn-books/shop');
+    await expect(
+      prepare_workspace(path, ticket, { repository_url: join(root, signed_out) }, options),
+    ).rejects.toThrow(new RegExp(`^${signed_out}$`));
     vi.stubEnv('PATH', join(root, 'no-programs'));
     try {
       await expect(prepare_workspace(path, ticket, repository, options)).rejects.toThrow(
