@@ -17,9 +17,9 @@ import {
   IPHONE_RETURN_ADDRESS,
   SIGN_IN_RETURN_PATH,
 } from './configuration.ts';
-import { read_dangerous_mode } from './data.ts';
 import type { ConnectorField } from './connector/client.ts';
-import type { CardAnswer, ConnectionOperations, ConnectionScript } from './service.ts';
+import type { CardAnswer, ConnectionScript } from './contracts.ts';
+import type { ConnectionOperations } from './service.ts';
 
 const invalid = (message: string): PlannerError => new PlannerError('validation', message);
 const PERMISSIONS: readonly ConnectionPermission[] = ['none', 'changes', 'custom'];
@@ -97,13 +97,13 @@ export function createConnectionRoutes(
       };
     };
 
-    app.get('/connections', async () => ({ accounts: active().accounts() }));
-    app.get('/connections/dangerous-mode', () => services.database.read(read_dangerous_mode));
+    app.get('/connections', async () => ({ accounts: active().accounts.list() }));
+    app.get('/connections/dangerous-mode', () => active().permissions.dangerous_mode());
     app.put('/connections/dangerous-mode', async (request) => {
       require_owner(request, 'Only the User can change Dangerous mode for connections.');
       const { enabled } = body_of(request);
       if (typeof enabled !== 'boolean') throw invalid('enabled is true or false.');
-      return await active().set_dangerous_mode(enabled);
+      return await active().permissions.set_dangerous_mode(enabled);
     });
     app.get('/connections/catalog', async (_request, reply) => {
       reply.header('cache-control', 'private, max-age=3600');
@@ -113,7 +113,7 @@ export function createConnectionRoutes(
       '/connections/services/:service/setup',
       async (request): Promise<ServiceSetup> => {
         const service = find_service(request.params.service);
-        const ways = await active().runtime.client.setup(service);
+        const ways = await active().accounts.ways(service);
         const client_fields = (ways.find((way) => way.type === 'oauth2')?.clientFields ?? []).map(
           setup_field,
         );
@@ -127,7 +127,7 @@ export function createConnectionRoutes(
           client_fields,
           return_address: home_origin(request) + SIGN_IN_RETURN_PATH,
           // Google Ads asks for more than Gmail, so they cannot share a setup.
-          saved_setups: active().saved_setups(
+          saved_setups: active().accounts.saved_setups(
             service,
             (setup) =>
               client_fields.every(({ key, required }) => !required || key in setup) &&
@@ -152,7 +152,7 @@ export function createConnectionRoutes(
     });
     app.post('/connections/sign-in-requests', async (request) => {
       const body = body_of(request);
-      return await active().request_sign_in(
+      return await active().accounts.request_sign_in(
         services.identity(request),
         find_service(text(body, 'service')),
         text(body, 'reason'),
@@ -160,7 +160,7 @@ export function createConnectionRoutes(
     });
     app.post('/connections/sign-ins', async (request) => {
       const body = body_of(request);
-      return await active().start_sign_in(
+      return await active().accounts.start_sign_in(
         {
           ...wanted(body),
           client: body.client == null ? null : fields(body.client),
@@ -172,11 +172,11 @@ export function createConnectionRoutes(
     });
     app.get<{ Params: { attempt_id: string } }>(
       '/connections/sign-ins/:attempt_id',
-      async (request) => await active().attempt(request.params.attempt_id),
+      async (request) => await active().accounts.attempt(request.params.attempt_id),
     );
     app.post('/connections/keys', async (request) => {
       const body = body_of(request);
-      return await active().connect_with_fields({
+      return await active().accounts.connect_with_fields({
         ...wanted(body),
         auth_type: one_of(['api_key', 'custom_credential'], body.auth_type, 'auth_type'),
         fields: fields(body.fields),
@@ -185,7 +185,7 @@ export function createConnectionRoutes(
     app.delete<{ Params: { account_id: string } }>(
       '/connections/accounts/:account_id',
       async (request) => {
-        await active().disconnect(request.params.account_id);
+        await active().accounts.disconnect(request.params.account_id);
         return { disconnected: true };
       },
     );
@@ -195,20 +195,16 @@ export function createConnectionRoutes(
         const body = body_of(request);
         const choices = body.choices ?? {};
         if (!is_record(choices)) throw invalid('choices must be an object.');
-        return await active().change_permissions(
-          services.identity(request),
-          request.params.account,
-          {
-            permission:
-              body.permission == null ? null : one_of(PERMISSIONS, body.permission, 'permission'),
-            choices: Object.fromEntries(
-              Object.entries(choices).map(([tool, choice]) => [
-                tool,
-                one_of(CHOICES, choice, tool),
-              ]),
-            ),
-          },
-        );
+        const { accounts, permissions } = active();
+        const { account_id } = accounts.find(request.params.account);
+        await permissions.change(services.identity(request), account_id, {
+          permission:
+            body.permission == null ? null : one_of(PERMISSIONS, body.permission, 'permission'),
+          choices: Object.fromEntries(
+            Object.entries(choices).map(([tool, choice]) => [tool, one_of(CHOICES, choice, tool)]),
+          ),
+        });
+        return accounts.show(account_id);
       },
     );
     app.post<{ Params: { card_id: string } }>(
@@ -217,19 +213,19 @@ export function createConnectionRoutes(
         // An agent that can change permissions must still not answer its own ask.
         require_owner(request, 'Only the User can answer this.');
         const answer = one_of(ANSWERS, body_of(request).answer, 'answer');
-        return with_words(await active().answer_card(request.params.card_id, answer));
+        return with_words(await active().permissions.answer(request.params.card_id, answer));
       },
     );
     app.post<{ Params: { card_id: string } }>('/connections/cards/:card_id/undo', async (request) =>
-      with_words(await active().undo_change(request.params.card_id)),
+      with_words(await active().permissions.undo(request.params.card_id)),
     );
     app.post<{ Params: { card_id: string } }>(
       '/connections/cards/:card_id/retry-delivery',
-      async (request) => with_words(await active().retry_delivery(request.params.card_id)),
+      async (request) => with_words(await active().cards.retry_delivery(request.params.card_id)),
     );
     app.get<{ Params: { card_id: string } }>(
       '/connections/cards/:card_id/result',
-      async (request) => active().card_result(services.identity(request), request.params.card_id),
+      async (request) => active().cards.result(services.identity(request), request.params.card_id),
     );
   };
 }
@@ -243,7 +239,7 @@ export function createSignInReturnRoute(
       const origin = services.config.trusted_ingress_canonical_origin ?? requestOrigin(request);
       const query = request.url.indexOf('?');
       const { connected, from_iphone } = operations
-        ? await operations.finish_sign_in(
+        ? await operations.accounts.finish_sign_in(
             query < 0 ? '' : request.url.slice(query),
             origin + CONNECTOR_MOUNT_PATH,
           )

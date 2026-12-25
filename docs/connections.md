@@ -8,8 +8,9 @@ Connections holds every login and key that Regular Staff keeps for outside servi
 ## The parts
 
 - **The connector.** The package `@oomol-lab/open-connector` in its own process. It opens no port. The home sends it each call as a message, and it starts at the first call. A screen never shows its name. The code is in `server/connections/connector/`.
-- **The accounts.** One row for each account in the database of the home: whose it is, what it allows and if its sign-in works. `server/connections/data.ts` holds them.
-- **The rule.** `server/connections/logic/permissions.ts` says what one tool does now. `decide` in `server/connections/service.ts` applies it. Only that function lets an action reach a service.
+- **The permissions.** `server/connections/permissions/` is the one rule. A caller asks `ask` one question: can this agent or script do this on this account? The answer is run, blocked with a reason, or wait for this card. The choices, the switch, script approvals and Undo stay inside. "Run" comes with a permit for one action, one time.
+- **The accounts.** `server/connections/accounts/` connects, signs in, checks and disconnects. It gives a login only for a permit, so nothing can reach a service without the question. `native_style.ts` refuses code that goes around this.
+- **The way in.** Agents and scripts call `run` in `server/connections/service.ts`. It asks, acts and gives the result, the refusal or the card. A program of a service, such as `git`, asks `permissions.ask` itself. Its tools and its way to act come in as a `ServiceProgram`.
 - **The saved keys.** Names, fields and sealed values in the database of the home. `server/connections/keys/` holds them, with the requests for a key. They do not go through the connector.
 - **The cards.** An action that must ask, a sign-in that an agent needs and a permission change by The Boss each make a card in the chat of that agent. The code that delivers the answer is shared with key requests, in `server/request_cards/`.
 - **The list of services.** `server/connections/catalog/services.json` ships with Regular Staff. `server/connections/tools/build_catalog.ts` writes it. `suggested.ts` beside it holds the order that a person sees first. The icons are two pictures in `assets/connections/`, one for each theme, and the list says where each icon is in them.
@@ -17,7 +18,7 @@ Connections holds every login and key that Regular Staff keeps for outside servi
 - **The commands.** `panels service` lists accounts and tools, runs a tool and asks for a sign-in. `panels credential` lists the names of saved keys, asks for a key and renames one.
 
 ```
- agent ── panels service run ──► the rule ──► run ──► connector ──► service
+ agent ── panels service run ──► permissions ─ permit ─► connector ──► service
                                     │                    ▲
                                     ├──► blocked         │
                                     └──► card ── Allow ──┘──► result prompt ──► agent
@@ -49,11 +50,15 @@ A chart script calls `service(account, tool, input)` ([Project measures](measure
 
 Each card brings its own words from `server/connections/logic/card_words.ts`, so the web and the iPhone app say the same. "Needs a sign-in" and "Needs a key" share one shape, `connections/NeedCard.svelte`. A connection ask counts in Review, alerts and shows on the Lock Screen like a permission ask, and a sign-in request does so like a key request.
 
-A card stays open after the turn of the agent ends. After "Allow once", the home checks again that the account is there and the tool is not Off. Then it does exactly that action one time and tells the agent the result. If the connector stops in the middle, the card says that the outcome is not known, and the home does not try again.
+A card stays open after the turn of the agent ends. After "Allow once", the home checks again that the account is there and the tool is not Off. Then it does exactly that action one time and tells the agent the result. A `git push` is different, because the home does not have the files. The agent hears that it can do the same again, and that fits only the same request, one time. If the connector stops in the middle, the card says that the outcome is not known, and the home does not try again.
 
 ## Sign-in and renewal
 
 The connector renews a login when it uses it. The home checks each account after a start and then once each day with a small read that needs no input. If the service refuses the login, the account shows "Signed out". Some services have no such read. Their next real use shows the fault.
+
+One refusal does not stop an account. A service also refuses one calendar or one page that the person cannot open. So if the code can mean both, the home first does the small read, and stops the account only if the service refuses that too. A service without such a read stops its account only with a 401.
+
+The caller gets the refusal back: the status of the service, its message, `Retry-After`, and for a direct request also `Link`. A direct request of a service can need another way to connect than the account has. For example, Slack takes one only from a sign-in, not from a key. The answer then says so.
 
 Some services want an ID and a secret that the person makes there. Google calls this its setup for personal use. The connector keeps one such setup for each service, so the home keeps its own encrypted copy on each account. A new account can use the setup of another account. A Google setup works only for the Google account that made it, so another Google account needs its own, and Calendar and Drive of the same account do not.
 

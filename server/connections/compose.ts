@@ -9,9 +9,11 @@ import { ConnectorProcess } from './connector/process.ts';
 import type { Connector, ConnectorSettings } from './connector/process.ts';
 import { remove_old_key_file } from './keys/old_store.ts';
 import { ConnectionOperations } from './service.ts';
+import type { ConnectionRuntime } from './service.ts';
 
 export function create_connections(
   runtime: RequestCardRuntime & { config: Config; child_processes: OwnedChildProcesses },
+  programs: ConnectionRuntime['programs'] = {},
   start: (settings: () => ConnectorSettings) => Connector = (settings) =>
     new ConnectorProcess(runtime.child_processes, settings),
 ): ConnectionOperations {
@@ -24,6 +26,7 @@ export function create_connections(
   return new ConnectionOperations({
     ...runtime,
     connector,
+    programs,
     client: new ConnectorClient(connector),
     service: describe_service,
     remove_old_key_file: () => remove_old_key_file(database, config),
