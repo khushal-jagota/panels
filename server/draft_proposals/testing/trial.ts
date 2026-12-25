@@ -92,7 +92,7 @@ export class EmailTrial {
     const gmail = this.gmail!;
     const { account = 'main', reply_to } = email;
     const to = String(email.input.to);
-    if (email.on_send === 'refuse') gmail.refuses.add(to);
+    if (email.on_send === 'refuse') gmail.refuses_mail_to.add(to);
     if (email.on_send === 'go_silent') gmail.goes_silent.add(to);
     const threadId = randomUUID();
     if (reply_to)

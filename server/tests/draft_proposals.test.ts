@@ -195,6 +195,7 @@ test('only the User sends the email of a proposal, one time, and that approves i
     [{ ...MAIL, isHtml: true }, 'plain text'],
     [{ ...MAIL, messageBody: 'Another text' }, 'one time'],
     [{ ...MAIL, to: undefined }, 'no receiver'],
+    [{ ...MAIL, subject: 'Thursday?\nBcc: evil@x.example' }, 'one line'],
     // The connector reads each of these in another way than a person does.
     [{ ...MAIL, to: 'Zoë <zoe@x.example>; Ann <ann@x.example>' }, 'not clear'],
     [{ ...MAIL, cc: 'Zoë "Z <zoe@x.example>, Ann <ann@x.example>' }, 'not clear'],
@@ -207,6 +208,12 @@ test('only the User sends the email of a proposal, one time, and that approves i
     const id = await save(input);
     expect(() => file(id)).toThrow(reason);
   }
+  // Risk: the card says Ready for an email that Gmail refuses each time.
+  for (const [wrong, reason] of [
+    [{ replyTo: 'me@x.example' }, 'no field replyTo'],
+    [{ to: ['priya@fernhill.example'] }, 'to must be string'],
+  ] as const)
+    await expect(save({ ...MAIL, ...wrong })).rejects.toThrow(reason);
   const old = await save();
   file(`=== email\n${old}\n`);
   expect(now().pending_proposal!.body).toContain('To: Priya Raman <priya@fernhill.example>');
@@ -215,14 +222,13 @@ test('only the User sends the email of a proposal, one time, and that approves i
     ...MAIL,
     to: 'gone@fernhill.example',
     body: 'Friday?',
-    importance: 'high',
   });
   file(card_id);
   expect((await view()).content).toMatchObject({
     from: { address: 'me@northlight.example' },
     to: [{ name: null, address: 'gone@fernhill.example' }],
     body: 'Friday?',
-    other: [{ name: 'importance', value: 'high' }],
+    other: [],
   });
 
   // An old version of the proposal can stay on screen, and it still shows its own email.
@@ -236,7 +242,7 @@ test('only the User sends the email of a proposal, one time, and that approves i
   expect(gmail.outbox).toEqual([]);
 
   // A refusal of Gmail keeps the proposal, and Send again is one press.
-  gmail.refuses.add('gone@fernhill.example');
+  gmail.refuses_mail_to.add('gone@fernhill.example');
   expect((await press('send', card_id, { message: 'Call her after.' })).statusCode).toBe(200);
   await settled('failed');
   // Risk: the User has to write the note again, or another device does not know it.

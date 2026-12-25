@@ -42,6 +42,7 @@ import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { loadConfig } from '../core/config.ts';
 import { NotTaken } from '../core/http/not_taken.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
+import { InventedConnector } from '../connections/testing/invented_connector.ts';
 import { monotonic_seconds } from '../lifecycle/configuration.ts';
 import { setup } from './conversation_core_fixture.ts';
 import { create, fixture_path } from './ticket_fixture.ts';
@@ -56,136 +57,6 @@ afterEach(async () => {
 const KEY = 'invented-key';
 const ADDRESS = 'https://invented.example/mcp';
 
-/** Answers as the connector does. Its logins are gone when the home opens it with another key. */
-class InventedConnector implements Connector {
-  readonly calls: string[] = [];
-  readonly logins = new Map<string, { key: string; service: string; person?: string }>();
-  accepts = true;
-  /** The one tool that the service refuses, while the login still works. */
-  refuses = '';
-  /** The one tool that the service does, before the home gets an error that nobody expected. */
-  breaks = '';
-  /** How the connector gives the end of each action: its status, code, words and details. */
-  ends: { status: number; errorCode: string; message: string; data?: object } | null = null;
-  /** The person who signs in next, and the ID that the last sign-in used. */
-  person = '';
-  client = '';
-  /** Runs one time, after the connector made the list of its logins and before the home gets it. */
-  after_list: (() => Promise<unknown>) | null = null;
-  private made = 0;
-  private key: string | null = null;
-  readonly settings: () => ConnectorSettings;
-  constructor(settings: () => ConnectorSettings) {
-    this.settings = settings;
-  }
-  async stop() {
-    this.key = null;
-  }
-  async rest() {
-    await this.stop();
-  }
-  async call(
-    _origin: string | null,
-    { method, path, headers, body }: Parameters<Connector['call']>[1],
-  ) {
-    this.key ??= this.settings().encryption_key;
-    const sent = body === null ? {} : JSON.parse(body);
-    const login = (id: string) => ({
-      id,
-      service: this.logins.get(id)!.service,
-      status: 'active',
-      alias: id,
-      authType: 'custom_credential',
-      displayName: this.logins.get(id)!.person ?? 'invented',
-      providerAccountId: this.logins.get(id)!.person ?? 'custom_credential',
-    });
-    const data = (value: unknown) => ({
-      refusal: null,
-      unanswered: false,
-      status: 200,
-      body: JSON.stringify(path.startsWith('/v1/') ? { success: true, data: value } : value),
-    });
-    if (path.startsWith('/api/oauth/configs/')) {
-      this.client = sent.clientId;
-      return data({});
-    }
-    if (path.endsWith('/connect'))
-      return data({
-        connectionRequestId: path.split('/').at(-2),
-        authorizationUrl: 'https://invented.example/?state=x',
-      });
-    if (path.startsWith('/v1/connection-requests/')) {
-      const id = 'login-' + ++this.made;
-      const service = path.split('/').at(-1)!;
-      this.logins.set(id, { key: this.key, service, person: this.person });
-      return data({ status: 'connected', appId: id });
-    }
-    if (path === '/api/custom-mcp') return data(method === 'GET' ? [] : { service: 'invented' });
-    if (path.endsWith('/sync')) return data(this.accepts ? {} : { syncError: 'no' });
-    if (method === 'DELETE') {
-      this.logins.delete(sent.connectionName);
-      return data({});
-    }
-    if (path.endsWith('/connect/api-key')) {
-      const id = 'login-' + (this.logins.size + 1);
-      this.logins.set(id, { key: this.key, service: 'github', person: this.person });
-      return data(login(id));
-    }
-    if (path.endsWith('/connect/custom-credential')) {
-      const id = 'login-' + ++this.made;
-      const person = this.person || undefined;
-      this.logins.set(id, { key: this.key, service: 'invented', person });
-      return data(login(id));
-    }
-    if (path.startsWith('/v1/connections/by-id/')) return data(login(path.split('/').at(-1)!));
-    if (path === '/v1/connections') {
-      const list = [...this.logins]
-        .filter(([, saved]) => saved.key === this.key)
-        .map(([id]) => login(id));
-      const { after_list } = this;
-      this.after_list = null;
-      await after_list?.();
-      return data(list);
-    }
-    if (path.startsWith('/api/providers/') || path.startsWith('/v1/actions?')) {
-      const actions = [
-        ['list_notes', 'read'],
-        ['add_note', 'write'],
-        ['unlabelled', 'destructive'],
-      ].map(([name, operationType]) => ({
-        name,
-        operationType,
-        description: name,
-        inputSchema: { type: 'object' },
-      }));
-      return data(path.startsWith('/api/') ? { actions } : actions);
-    }
-    if (method === 'POST' && this.logins.has(headers['x-oo-connector-app-id']!)) {
-      const called = path.startsWith('/v1/proxy/') ? 'direct' : path.split('.').at(-1)!;
-      if (!this.accepts || called === this.refuses)
-        return {
-          status: 403,
-          unanswered: false,
-          refusal: { status: this.accepts ? 403 : 401, retry_after: '30' },
-          body: JSON.stringify({
-            success: false,
-            errorCode: 'authorization_failed',
-            message: 'You cannot read this one.',
-            data: { headers: { link: '<https://invented.example/2>; rel="next"' } },
-          }),
-        };
-      this.calls.push(called);
-      if (called === this.breaks) throw new Error('invented fault');
-      if (this.ends) {
-        const { status, ...said } = this.ends;
-        const body = JSON.stringify({ success: false, ...said });
-        return { status, unanswered: false, refusal: null, body };
-      }
-      return data({ done: path, sent: sent.input });
-    }
-    throw new Error(`unexpected ${method} ${path}`);
-  }
-}
 async function home(programs: Record<string, ServiceProgram> = {}) {
   const f = setup();
   const ticket = create(f.database);
@@ -355,6 +226,13 @@ test('an action reaches the service only as the permissions of its account say',
     code: 'no_answer',
     message: expect.stringMatching(/invented is down\. It can have happened\./),
   });
+  // A timeout says nothing about the work, also when the service calls it a refusal.
+  for (const refused of [503, 408, 499]) {
+    connector.ends = { ...provider_error(502, 'invented is slow.'), refused };
+    expect(await run('add_note')).toMatchObject({ code: 'no_answer' });
+    expect(await run('list_notes')).toMatchObject({ code: 'provider_error', status: refused });
+  }
+  connector.ends = provider_error(500, 'invented is down.', { status: 503 });
   expect(await run('list_notes')).toMatchObject({ code: 'provider_error' });
   await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
   for (const [method, code] of [
@@ -1093,18 +971,8 @@ async function home_for_drafts() {
   const account: string = (await connect()).json().account_id;
   const { directory } = connection_paths(config.db_path);
   const went_out: any[] = [];
-  let file_number = 0;
   const call = connector.call.bind(connector);
   connector.call = async (origin, request) => {
-    if (request.path === '/api/files') {
-      const fileId = String(++file_number).padStart(32, '0');
-      mkdirSync(join(directory, 'files'), { recursive: true });
-      copyFileSync(request.file!.path, join(directory, 'files', fileId));
-      return {
-        ...{ status: 200, refusal: null, unanswered: false },
-        body: JSON.stringify({ fileId }),
-      };
-    }
     const answer = await call(origin, request);
     if (request.path === '/v1/actions/invented.add_note' && answer.status === 200)
       went_out.push(JSON.parse(request.body!).input);
@@ -1271,26 +1139,6 @@ test('a draft without a clear result is unknown, and only a new press sends it a
   expect(state(waits).state).toBe('unknown');
   await expect(repeated(waits)).rejects.toThrow('backup');
   expect(went_out).toHaveLength(1);
-});
-
-// Gap: the service answers with a fault of its own after it can have done the work.
-test('a fault of the service during a draft is unknown', async () => {
-  const { connector, account, agent, draft, send } = await home_for_drafts();
-  let refused = 503;
-  const call = connector.call.bind(connector);
-  connector.call = async (origin, request) =>
-    request.path.startsWith('/v1/actions/invented.')
-      ? {
-          status: 502,
-          unanswered: false,
-          refusal: { status: refused, retry_after: '30' },
-          body: JSON.stringify({ success: false, errorCode: 'provider_error', message: 'Fault' }),
-        }
-      : await call(origin, request);
-  for (refused of [503, 408, 499]) expect((await send(await draft())).state).toBe('unknown');
-  // A read can safely run again, so its agent gets the real answer.
-  const read = (await agent('/run', { account, tool: 'list_notes', input: {} })).json();
-  expect(read).toMatchObject({ state: 'failed', status: 499 });
 });
 
 // Gap: the connector keeps a file for one day, and a draft can wait longer.
