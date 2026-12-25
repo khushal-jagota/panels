@@ -77,6 +77,8 @@ export function searchKeyFailure(error: unknown): string {
     ? error.message : saveFailureText(error, "Could not save the key.");
 }
 export const tryMemoryAgain = () => mutateJson<MemoryView>("/api/memory/try-again", { method: "POST" });
+/** Only the notes that could not be read. No night starts. */
+export const readNotesAgain = () => mutateJson<MemoryView>("/api/memory/learning/try-again", { method: "POST" });
 /** The User read the list of the first removal and said yes. */
 export const allowRemoval = () => mutateJson<MemoryView>("/api/memory/allow-removal", { method: "POST" });
 

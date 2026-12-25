@@ -1,4 +1,4 @@
-import type { SavedStageVersion, WorkerTypeLearning } from "../../../../server/shared/workflow";
+import type { SavedStageVersion, WaitingGuidance, WorkerTypeLearning } from "../../../../server/shared/workflow";
 import { mutateJson } from "../mutate";
 import { queryClient } from "../queryClient";
 import { queries } from "../queryCatalogue";
@@ -12,8 +12,10 @@ async function change(type: string, path: string, method: "PUT" | "POST", body?:
   queryClient.setQueryData(queryKey, { body: answer, epoch: null, revision: null, decodedBytes: 0 });
 }
 export const setLock = (type: string, lock: { stage: string; question?: string; locked: boolean }): Promise<void> => change(type, "lock", "PUT", lock);
-export async function useLearned(type: string): Promise<void> {
-  await change(type, "use", "POST");
+/** `read` has the texts on the page. The memory can have a newer one, and then nothing changes and the page gets it. */
+export async function useLearned(type: string, read: Record<string, WaitingGuidance>): Promise<void> {
+  try { await change(type, "use", "POST", { read }); }
+  catch (error) { await queryClient.invalidateQueries({ queryKey: queries.workerTypeLearning(type).queryKey, exact: true }); throw error; }
   await queryClient.invalidateQueries({ queryKey: queries.workerTypeRecord(type).queryKey, exact: true });
 }
 
