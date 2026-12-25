@@ -27,6 +27,8 @@ GBrain counts the failures of a step and stops asking after three in a day. The 
 
 The owner chooses one agent of the home machine and two models. The small model reads the notes, and the middle one writes the pages. Claude, Codex and Antigravity have the newest models of a family filled in, so a new model takes over by itself. The families stand in the manifest of each driver. GBrain asks Claude by itself. For the other agents, the server answers at a private address in the usual OpenAI form. Codex and Antigravity get one question without a conversation. Every other agent gets a conversation that Regular Staff does not record. A tool that it asks for ends the question, but an agent that does not ask can use its tools, as in every conversation.
 
+If the agent goes away or the owner switches its model off, searches and saves go on, because they need no model. No night starts, and the page says why. The night runs when the two models are there again.
+
 An agent that is signed in on another machine only cannot answer. The questions run on the account of the home, in an empty folder.
 
 At a usage limit, the server gives GBrain the answer 429, and GBrain waits and tries again. For a login that ended, it gives 401, and GBrain stops at once.

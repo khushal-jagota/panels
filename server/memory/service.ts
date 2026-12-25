@@ -51,7 +51,8 @@ export interface MemoryServiceOptions {
   readonly programs: MemoryPrograms | null;
   readonly children: OwnedChildProcesses;
   readonly home_environment: Readonly<Record<string, string | undefined>>;
-  chosen_agent(choices: MemoryChoices): Promise<ChosenAgent>;
+  /** Null when the agent has no two models now. Searches and saves need none. */
+  chosen_agent(choices: MemoryChoices): Promise<ChosenAgent | null>;
   ask(backend_key: string, question: AgentQuestion): Promise<AgentAnswer>;
   agents_work(): boolean;
   now(): Date;
@@ -62,6 +63,8 @@ interface RunningMemory {
   readonly postgres: MemoryPostgres;
   readonly answers: MemoryAnswers;
   readonly programs: Map<'postgres' | 'server' | 'job_worker', ChildProcess>;
+  /** The last one that was there. GBrain keeps its models when the agent goes away. */
+  agent: ChosenAgent | null;
   gbrain: GBrain;
   client: GBrainClient;
 }
@@ -86,6 +89,7 @@ export class MemoryService {
   #running: RunningMemory | null = null;
   #activity: MemoryActivity = 'off';
   #did_not_start = false;
+  #agent_is_missing = false;
   #night: Promise<void> | null = null;
   #work: Promise<void> = Promise.resolve();
   #timer: ReturnType<typeof setInterval> | undefined;
@@ -187,6 +191,7 @@ export class MemoryService {
 
   start(): void {
     this.#adopt_copy_choices();
+    if (!this.available) return;
     if (this.choices?.enabled) this.#apply();
     this.#timer = setInterval(() => this.#check(), NIGHT_CHECK_SECONDS * 1000);
     this.#timer.unref();
@@ -235,8 +240,9 @@ export class MemoryService {
   }
   #check(): void {
     const choices = this.choices;
-    if (this.#closed || !choices?.enabled || this.#options.programs === null) return;
-    if (this.#activity === 'off') return this.#apply();
+    if (this.#closed || !choices?.enabled) return;
+    if (this.#night !== null) return;
+    if (this.#activity === 'off' || this.#agent_is_missing) return this.#apply();
     const next = this.state?.next_night;
     if (this.#activity !== 'on' || !next) return;
     if (night_is_due(next, this.#local_time(choices), !this.#options.agents_work()))
@@ -278,6 +284,7 @@ export class MemoryService {
           postgres,
           answers,
           programs: new Map(),
+          agent: null,
           gbrain: undefined as unknown as GBrain,
           client: undefined as unknown as GBrainClient,
         };
@@ -368,8 +375,11 @@ export class MemoryService {
   }
 
   async #configure(running: RunningMemory, choices: MemoryChoices): Promise<void> {
-    const agent = await this.#options.chosen_agent(choices);
-    running.gbrain = this.#gbrain(running, agent.own_agent);
+    const found = await this.#options.chosen_agent(choices);
+    this.#agent_is_missing = found === null;
+    const is_first_agent = found !== null && running.agent === null;
+    const agent = (running.agent = found ?? running.agent);
+    running.gbrain = this.#gbrain(running, agent?.own_agent ?? null);
     const { gbrain } = running;
     const wanted: Record<string, string> = {
       'memory.auto_writeback': 'off',
@@ -377,13 +387,15 @@ export class MemoryService {
       'agent.use_gateway_loop': 'true',
       'dream.patterns.source_slug_prefix': NOTES_FOLDER,
       'cycle.timezone': choices.time_zone,
-      'models.tier.utility': agent.gbrain_small_model,
-      'models.tier.reasoning': agent.gbrain_middle_model,
-      'models.tier.deep': agent.gbrain_middle_model,
-      'models.tier.subagent': agent.gbrain_middle_model,
-      'facts.extraction_model': agent.small_model_takes_facts
-        ? agent.gbrain_small_model
-        : agent.gbrain_middle_model,
+      ...(agent && {
+        'models.tier.utility': agent.gbrain_small_model,
+        'models.tier.reasoning': agent.gbrain_middle_model,
+        'models.tier.deep': agent.gbrain_middle_model,
+        'models.tier.subagent': agent.gbrain_middle_model,
+        'facts.extraction_model': agent.small_model_takes_facts
+          ? agent.gbrain_small_model
+          : agent.gbrain_middle_model,
+      }),
     };
     const { applied_settings } = this.state!;
     const changed = Object.entries(wanted).filter(
@@ -392,7 +404,8 @@ export class MemoryService {
     for (const [key, value] of changed) await gbrain.must(['config', 'set', key, value]);
     if (Object.keys(applied_settings).length === 0)
       await gbrain.must(['transcripts', 'archive', 'off']);
-    if (changed.length) this.#update_state({ applied_settings: wanted });
+    if (changed.length)
+      this.#update_state({ applied_settings: { ...applied_settings, ...wanted } });
 
     let state = this.state!;
     const new_search = state.search_key !== state.applied_search_key;
@@ -411,7 +424,8 @@ export class MemoryService {
       if (token === undefined) throw new Error('GBrain gave no token');
       state = this.#update_state({ gbrain_token: token });
     }
-    if (changed.length === 0 && !new_search && running.programs.has('server')) return;
+    if (changed.length === 0 && !new_search && !is_first_agent && running.programs.has('server'))
+      return;
     this.#set_activity('starting');
     await this.#stop_children(running, ['server', 'job_worker'], PROGRAMS_STOP_SECONDS);
     const port = await free_port();
@@ -474,6 +488,7 @@ export class MemoryService {
   #start_night(): void {
     const running = this.#running;
     if (this.#night !== null || running === null || this.#activity !== 'on' || this.#closed) return;
+    if (this.#agent_is_missing) return;
     this.#night = this.#run_night(running)
       .catch((error: unknown) => {
         if (!running.stopping.signal.aborted)

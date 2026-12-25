@@ -95,6 +95,7 @@
   const withNone = (size: MemorySize) => shownModel(size) ? options : [{ value: "", label: "Choose a model" }, ...options];
   const PROBLEMS = {
     not_in_package: ["this installation does not have its programs.", ""],
+    no_model: ["its agent has no model for this.", "Choose two models here. Regular Staff still searches and saves what it knows."],
     did_not_start: ["it could not start.", "Regular Staff tries again each minute."],
     night_failed: ["the last night did not finish.", "It runs again next night. Your agent can be at its usage limit."],
   } as const;
@@ -118,7 +119,7 @@
   <SettingsRead error={memory.error} hasData={view !== undefined} onRetry={() => memory.refetch()} loadingText="Loading…">
     {#if !view?.available}
       <SettingsSection first><p class="settings-none">This installation does not have the programs for this.</p></SettingsSection>
-    {:else if agents.length === 0}
+    {:else if agents.length === 0 && choices === null}
       <SettingsSection first><p class="settings-none">The machine that runs Regular Staff has no agent for this. Add one there under <a href={settingsHref("backends")}>Backends</a>.</p></SettingsSection>
     {:else if choices === null}
       <p class="memory-intro">Your staff remembers what you like and what you do not like.</p>

@@ -87,6 +87,7 @@ if (process.platform === 'darwin') {
 }
 
 let night_time: Date | null = null;
+let has_models = true;
 const agent = claude && {
   small_model: 'claude-haiku-5-5',
   middle_model: 'claude-sonnet-5-6',
@@ -112,15 +113,19 @@ const make = (home: string) => {
       DATABASE_URL: 'postgres://false',
       OPENAI_API_KEY: 'false-key',
     },
-    chosen_agent: async () =>
-      agent || {
-        small_model: 's',
-        middle_model: 'm',
-        gbrain_small_model: 'litellm:s',
-        gbrain_middle_model: 'litellm:m',
-        small_model_takes_facts: false,
-        own_agent: null,
-      },
+    chosen_agent: async () => {
+      if (!has_models) return null;
+      return (
+        agent || {
+          small_model: 's',
+          middle_model: 'm',
+          gbrain_small_model: 'litellm:s',
+          gbrain_middle_model: 'litellm:m',
+          small_model_takes_facts: false,
+          own_agent: null,
+        }
+      );
+    },
     ask: async () => ({ text: 'none', input_tokens: 1, output_tokens: 1 }),
     agents_work: () => false,
     now: () => night_time ?? new Date(),
@@ -244,9 +249,15 @@ cpSync(join(home, 'memory/copy'), join(two, 'memory/copy'), { recursive: true })
 writeFileSync(join(two, 'memory/copy/choices.json'), JSON.stringify(choices));
 night_time = null;
 const r = make(two);
+has_models = false;
 r.start();
-note('A restored home turns on', await until(() => r.activity === 'on', 90), r.problem ?? '');
+note(
+  'A restored home turns on without a model',
+  await until(() => r.activity === 'on', 90),
+  r.problem ?? '',
+);
 note('It has the notes and takes a new one', (await can_read(r, 20)) && (await save(r, 21)));
+has_models = true;
 note(
   'It has the shared skills too',
   (await r.use('list_skills', { schema_version: 2 })).text.includes('memory-care'),

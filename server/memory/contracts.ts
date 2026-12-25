@@ -42,6 +42,8 @@ export type MemoryActivity = 'off' | 'starting' | 'on' | 'stopping';
 export type MemoryProblem =
   | { readonly kind: 'not_in_package' }
   | { readonly kind: 'signed_out'; readonly agent_label: string }
+  /** The agent is gone, or a model of it is switched off. Searches and saves still work. */
+  | { readonly kind: 'no_model' }
   | { readonly kind: 'did_not_start' }
   | { readonly kind: 'night_failed' };
 

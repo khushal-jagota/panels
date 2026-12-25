@@ -15,7 +15,7 @@ import { home_machine_id } from '../machines/home.ts';
 import { create_worker_supervision_runtime } from '../worker_supervision/composition.ts';
 import { ask_agent } from './agents.ts';
 import type { MemoryAgentOption, MemoryChoices } from './contracts.ts';
-import { full_model_id, newest_of_family } from './logic/models.ts';
+import { full_model_id, models_of, newest_of_family } from './logic/models.ts';
 import { memory_programs, shipped_gbrain_version } from './programs.ts';
 import { MemoryService, type ChosenAgent } from './service.ts';
 
@@ -76,15 +76,14 @@ export function create_memory_runtime(context: MemoryRuntimeContext): MemoryRunt
       ),
     };
   };
-  const chosen_agent = async (choices: MemoryChoices): Promise<ChosenAgent> => {
+  const chosen_agent = async (choices: MemoryChoices): Promise<ChosenAgent | null> => {
     const key = choices.backend_key;
     const snapshot = key === null ? null : await card(key);
-    if (snapshot === null) throw new Error('The agent of the memory has no model list');
-    const { newest_small_model, newest_middle_model } = option(snapshot);
-    const small_model = choices.small_model ?? newest_small_model;
-    const middle_model = choices.middle_model ?? newest_middle_model;
-    if (small_model === null || middle_model === null)
-      throw new Error('The memory has no model for this agent');
+    if (!snapshot?.installed || snapshot.available_models.length === 0) return null;
+    const agent = option(snapshot);
+    const models = models_of(choices, agent);
+    if (models === null) return null;
+    const { small_model, middle_model } = models;
     const memory = backends.driver_of(snapshot.backend_key)?.manifest.memory;
     const provider = memory?.gbrain_provider;
     const host = await adapter_host();
@@ -103,7 +102,7 @@ export function create_memory_runtime(context: MemoryRuntimeContext): MemoryRunt
       gbrain_small_model: named(small_model),
       gbrain_middle_model: named(middle_model),
       small_model_takes_facts:
-        memory?.small_model_takes_facts === true && small_model === newest_small_model,
+        memory?.small_model_takes_facts === true && small_model === agent.newest_small_model,
       own_agent: provider
         ? {
             environment_name: provider.program_environment_name,

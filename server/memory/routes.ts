@@ -2,7 +2,14 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { MemoryRuntime } from './composition.ts';
-import { NIGHT_INTERVALS, type MemoryChoices, type NightInterval } from './contracts.ts';
+import {
+  NIGHT_INTERVALS,
+  type MemoryAgentOption,
+  type MemoryChoices,
+  type MemoryProblem,
+  type NightInterval,
+} from './contracts.ts';
+import { models_of } from './logic/models.ts';
 
 const CHOICES_SCHEMA = {
   type: 'object',
@@ -44,10 +51,16 @@ export function create_memory_routes(runtime: MemoryRuntime): FastifyPluginAsync
           principal_kind: caller.kind,
         });
     };
+    const problem = (agents: readonly MemoryAgentOption[]): MemoryProblem | null => {
+      const { choices } = service;
+      if (!service.available || !choices?.enabled) return service.problem;
+      const agent = agents.find(({ backend_key }) => backend_key === choices.backend_key);
+      if (agent?.signed_out) return { kind: 'signed_out', agent_label: agent.label };
+      return models_of(choices, agent) === null ? { kind: 'no_model' } : service.problem;
+    };
     const view = async () => {
       const agents = service.available ? await runtime.agents() : [];
       const { choices, state } = service;
-      const agent = agents.find(({ backend_key }) => backend_key === choices?.backend_key);
       return {
         available: service.available,
         choices,
@@ -56,10 +69,7 @@ export function create_memory_routes(runtime: MemoryRuntime): FastifyPluginAsync
         night_runs: service.night_runs,
         next_night: choices?.enabled ? (state?.next_night ?? null) : null,
         last_night: state?.last_night ?? null,
-        problem:
-          choices?.enabled && agent?.signed_out
-            ? { kind: 'signed_out', agent_label: agent.label }
-            : service.problem,
+        problem: problem(agents),
         agents,
       };
     };
@@ -68,17 +78,24 @@ export function create_memory_routes(runtime: MemoryRuntime): FastifyPluginAsync
     app.put('/memory', { schema: { body: CHOICES_SCHEMA } }, async (request) => {
       only_the_user(request);
       const { search_key, ...wanted } = request.body as ChoicesBody;
-      const agent = (await runtime.agents()).find(
-        (item) => item.backend_key === wanted.backend_key,
-      );
-      if (agent === undefined)
-        throw new PlannerError('invalid', 'This agent is not on the home machine');
+      const saved = service.choices;
+      // An agent that is gone must not keep the person from turning the memory off.
       if (
-        (wanted.small_model ?? agent.newest_small_model) === null ||
-        (wanted.middle_model ?? agent.newest_middle_model) === null
+        saved?.backend_key === wanted.backend_key &&
+        saved.small_model === wanted.small_model &&
+        saved.middle_model === wanted.middle_model
       )
-        throw new PlannerError('invalid', `Choose two models of ${agent.label}`);
-      service.change({ ...wanted, backend_key: agent.backend_key }, search_key);
+        service.change({ ...wanted, backend_key: saved.backend_key }, search_key);
+      else {
+        const agent = (await runtime.agents()).find(
+          (item) => item.backend_key === wanted.backend_key,
+        );
+        if (agent === undefined)
+          throw new PlannerError('invalid', 'This agent is not on the home machine');
+        if (models_of(wanted, agent) === null)
+          throw new PlannerError('invalid', `Choose two models of ${agent.label}`);
+        service.change({ ...wanted, backend_key: agent.backend_key }, search_key);
+      }
       return view();
     });
     app.post('/memory/try-again', async (request) => {
