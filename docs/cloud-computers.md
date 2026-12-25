@@ -4,7 +4,7 @@ A cloud computer is one [box](cloud-boxes.md) that runs the work of one Ticket o
 
 ## The switch
 
-Cloud computers are off in a home until the User or The Boss turns them on. While they are off, the home makes no cloud computer, opens no link and offers no agent for them, and the screens do not offer "Cloud". Boxes that exist finish their turn, sleep and keep their work. A person still sees them.
+Cloud computers are off in a home until the User or The Boss turns them on. While they are off, the home makes no cloud computer, gives none new work and offers no agent for them, and the screens do not offer "Cloud". Boxes that exist finish their turn, sleep and keep their work. A person still sees them. A box whose Ticket is Done or deleted costs money, so the home still checks it and deletes it.
 
 ```sh
 echo '{"on":true}' | panels api PUT /api/cloud-computers/switch --input-json -

@@ -109,9 +109,13 @@ export class CloudLife {
   reserved_now(machine_id: string): void {
     this.reserved.set(machine_id, now_ms() + RESERVED_MS);
   }
-  /** Ends when the machine answers. It stays awake long enough for the caller's request. */
-  async awake(machine_id: string): Promise<void> {
+  /**
+   * Ends when the machine answers. It stays awake long enough for the caller's request.
+   * While the switch is off, only a deletion can wake a computer.
+   */
+  async awake(machine_id: string, for_deletion = false): Promise<void> {
     for (;;) {
+      const allowed = for_deletion || this.parts.database.read(cloud_is_on);
       const answer = this.parts.database.read((sql) => {
         const computer = read_cloud_computer(sql, machine_id);
         if (
@@ -120,10 +124,10 @@ export class CloudLife {
           this.is_present(sql, machine_id)
         )
           return 'ready';
-        if (stops_the_computer(computer.problem) || !cloud_is_on(sql)) return 'stopped';
+        if (stops_the_computer(computer.problem) || !allowed) return 'stopped';
         return computer.account_id === null && !accounts_connected(sql) ? 'stopped' : 'waits';
       });
-      this.held_awake.set(machine_id, now_ms() + HELD_AWAKE_MS);
+      if (allowed) this.held_awake.set(machine_id, now_ms() + HELD_AWAKE_MS);
       if (answer === 'ready') return;
       if (answer === 'stopped')
         throw new PlannerError(
@@ -153,23 +157,27 @@ export class CloudLife {
   private look(): void {
     if (this.stopping.signal.aborted || !this.parts.writes_open()) return;
     const { database } = this.parts;
-    if (!database.read(cloud_is_on)) {
-      // A box without a link ends its turn, keeps the result and sleeps.
-      for (const machine_id of [...this.links.keys()])
-        if (!this.steps.has(machine_id)) void this.close_links(machine_id);
-      for (const machine_id of [...this.failing.keys()]) this.no_alarm(machine_id);
-      return;
-    }
-    for (const ticket_id of database.read(tickets_without_their_computer)) this.replace(ticket_id);
+    const on = database.read(cloud_is_on);
+    if (on)
+      for (const ticket_id of database.read(tickets_without_their_computer))
+        this.replace(ticket_id);
     for (const computer of database.read(list_cloud_computers)) {
       const { machine_id } = computer;
       if (this.steps.has(machine_id)) continue;
       if ((this.retries.get(machine_id)?.at_ms ?? 0) > now_ms()) continue;
       try {
         if (this.lost_its_account(computer)) continue;
-        this.check_sign_in(computer);
-        this.continue_after_sign_in(machine_id);
-        const facts = database.read((sql) => this.facts(sql, computer));
+        if (on) {
+          this.check_sign_in(computer);
+          this.continue_after_sign_in(machine_id);
+        }
+        const facts = database.read((sql) => this.facts(sql, computer, on));
+        if (!on && facts.has_owner && !facts.waits) {
+          // A box without a link ends its turn, keeps the result and sleeps.
+          void this.close_links(machine_id);
+          this.no_alarm(machine_id);
+          continue;
+        }
         if (facts.present && computer.failed_tries > 0)
           database.write((tx) => write_failed_tries(tx, machine_id, 0));
         const step = next_step(facts);
@@ -268,7 +276,7 @@ export class CloudLife {
   private is_present(sql: ReadSql, machine_id: string): boolean {
     return judge_presence(read_presence(sql, machine_id), now_ms()).presence === 'present';
   }
-  private facts(sql: ReadSql, computer: CloudComputer): CloudFacts {
+  private facts(sql: ReadSql, computer: CloudComputer, on: boolean): CloudFacts {
     const { machine_id, problem, problem_since_ms } = computer;
     const now = now_ms();
     const presence = read_presence(sql, machine_id);
@@ -278,6 +286,7 @@ export class CloudLife {
         [machine_id],
       )?.at ?? 0;
     const link = this.links.get(machine_id)?.at(-1);
+    const joined = machine_joined(sql, machine_id);
     const held = (this.held_awake.get(machine_id) ?? 0) > now;
     const moving = move_uses(sql, machine_id);
     const owned = work_on_machine(sql, machine_id).length > 0;
@@ -287,9 +296,10 @@ export class CloudLife {
     return {
       removed: machine_is_removed(sql, machine_id),
       has_owner: moving || owned || (this.reserved.get(machine_id) ?? 0) > now,
-      joined: machine_joined(sql, machine_id),
+      joined,
       ready: accounts_connected(sql) && this.missing_sign_in(sql, machine_id) === null,
-      waits: held || moving || waiting_work(sql, machine_id),
+      // While the switch is off, only a deletion holds a computer awake, and nothing makes one.
+      waits: on ? held || moving || waiting_work(sql, machine_id) : held && joined,
       problem: check_again ? null : (problem?.kind ?? null),
       link: link === undefined ? 'closed' : link.renew_at_ms <= now ? 'ends_soon' : 'open',
       present: judge_presence(presence, now).presence === 'present',

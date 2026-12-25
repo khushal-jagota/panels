@@ -214,6 +214,7 @@ test('a box is made for work, sleeps after it, wakes for the next work, and goes
       [at.ticket.id],
     ),
   )!;
+  at.database.write((tx) => turn_cloud(tx, false));
   at.edit(DONE);
   await at.until(() => expect(at.view()).toBeNull());
   expect([at.boxes.size, at.open.links]).toEqual([0, 0]);
@@ -223,6 +224,9 @@ test('a box is made for work, sleeps after it, wakes for the next work, and goes
       .map(([name, value]) => `${name}=${value === null ? 'NULL' : `'${value}'`}`)
       .join(','),
   );
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(at.boxes.size).toBe(0);
+  at.database.write((tx) => turn_cloud(tx, true));
   await at.until(() => expect(at.boxes.size).toBe(1));
   const { machine_id } = at.database.read((sql) => read_ticket(sql, at.ticket.id));
   expect(machine_id).not.toBe(at.machine_id);
