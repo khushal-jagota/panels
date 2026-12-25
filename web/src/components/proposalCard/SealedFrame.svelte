@@ -213,7 +213,7 @@
         const at = performance.now() - data.age;
         heardAt = at;
         if (at > backAt) pressedAt = at;
-        if (data.href !== undefined) follow(data.href, data.inPart ? new Set() : files);
+        if (data.href !== undefined) follow(data.href, data.inPart ? new Set() : files, data.direct === true);
       };
     } else if (message.kind === "ready") {
       answered = true;
@@ -246,9 +246,10 @@
   }
   let lastOver = 0;
   let grownAt = -Infinity;
-  function follow(href: string, files: ReadonlySet<string>): void {
+  function follow(href: string, files: ReadonlySet<string>, direct: boolean): void {
     const target = frameLink(href, { origins: [location.origin, panelsOrigin()], files });
-    if (!target || !link) return;
+    if (!target || !link || (target.kind === "page" && !direct)) return;
+    if (target.kind === "page") closeFull();
     link.href = target.href;
     if (target.kind === "outside") link.target = "_blank";
     else link.removeAttribute("target");
