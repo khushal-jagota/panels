@@ -180,6 +180,7 @@
 
 <style>
   .memory-intro { margin:calc(-1 * var(--space-2)) 0 var(--space-5); color:var(--tone-secondary); }
+  a { color:inherit; }
   .memory-key { width:200px; }
   .memory-error { margin:0 0 var(--space-3); color:var(--accent-error); font-size:var(--type-small); }
   .memory-tokens { display:grid; gap:2px; padding:var(--page-card-pad); }
