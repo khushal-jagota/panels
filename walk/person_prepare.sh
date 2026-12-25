@@ -6,7 +6,11 @@ echo 'PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/ga
 echo '127.0.1.1 my-pc' | sudo tee -a /etc/hosts >/dev/null
 sudo hostnamectl set-hostname my-pc
 # The desktop ISO holds neither of these (its manifest). gh and node are extras of the runner.
-sudo DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq curl git git-lfs gh nodejs >/dev/null 2>&1 || true
+sudo DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq curl git git-man git-lfs gh nodejs >/dev/null 2>&1 || true
+# The runner adds a newer Git from a PPA. A normal Ubuntu has only its own.
+grep -lriE 'git-core|github|nodesource' /etc/apt/sources.list.d | xargs -r sudo rm -f
+sudo apt-get update -qq; apt-cache policy git | head -4
+sudo rm -f /etc/skel/.bash_profile /etc/skel/.bash_login; ls -a /etc/skel
 sudo mv /usr/local/bin /opt/runner-local-bin; sudo mkdir /usr/local/bin
 sudo useradd --create-home --shell /bin/bash --groups sudo sam
 echo "sam:$1" | sudo chpasswd

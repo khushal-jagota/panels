@@ -10,6 +10,8 @@ let page = await context.newPage();
 page.setDefaultTimeout(20000);
 const MASK = ['[data-backend-sign-in-code]', 'input[data-backend-sign-in-return-url]'];
 const see = async (name, title, extra = {}, p = page) => {
+  // A dialog lies above the picture mask, so the page itself loses each code before the picture.
+  await p.evaluate(() => document.querySelectorAll('[data-backend-sign-in-code]').forEach((e) => { e.textContent = 'XXXX-XXXXX'; }));
   await p.screenshot({ path: `${OUT}/${name}.png`, mask: MASK.map((s) => p.locator(s)), maskColor: '#999999' }).catch((e) => console.log('no shot', name, e.message));
   const text = await p.evaluate(() => document.body.innerText).catch(() => '');
   record({ name, title, kind: 'browser', address: redact(p.url().split('?')[0]), text: text.slice(0, 6000), ...extra });
@@ -29,8 +31,10 @@ await step('01-website', async () => {
   await sleep(4000); await see('01-website', 'The website', t);
 });
 await step('02-guide', async () => {
-  await page.getByRole('link', { name: 'Get Regular Staff' }).first().click();
+  await page.getByRole('link', { name: 'Get Regular Staff' }).first().click({ timeout: 8000 }).catch((e) => console.log('link', String(e).slice(0, 600)));
   await page.waitForLoadState('load'); await sleep(3000);
+  if (!page.url().includes('installation.md')) await page.goto('https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md');
+  await sleep(2000);
   const facts = await page.evaluate(() => {
     const article = document.querySelector('article'), blocks = [...document.querySelectorAll('article pre')];
     const code = blocks.find((b) => b.innerText.includes('panels_install.py'));
@@ -93,6 +97,7 @@ for (const [n, key] of [['13', 'codex'], ['14', 'claude']])
     await sheet.getByRole('button', { name: /^(Close|Done|Cancel)$/ }).last().click({ timeout: 4000 }).catch(() => page.keyboard.press('Escape'));
     await sleep(800);
   });
+writeFileSync(`${OUT}/backends.json`, redact(await read('/api/conversation/backends')));
 await step('15-model', async () => {
   await button('Continue').click(); await page.getByText('Choose a model for The Boss.').waitFor(); await sleep(1200);
   await see('15-model', 'Choose a model, with no agent signed in');
@@ -114,7 +119,7 @@ await step('18-github', async () => {
 });
 await step('19-task', async () => {
   await page.getByText('Give The Boss a first task.').waitFor(); await sleep(1000);
-  await page.getByLabel('First task').fill('Change the greeting in my project to "Hello, world".');
+  await page.locator('textarea[aria-label="First task"]').fill('Change the greeting in my project to "Hello, world".');
   await see('19-first-task', 'Give a first task');
   await button('Continue').click(); await sleep(5000);
   await see('20-after-setup', 'The app after the setup, with no agent signed in');
@@ -183,11 +188,12 @@ await step('30-review', async () => {
 // 5. Log out, log in, restart
 const alive = () => sh(`wget -qO- --timeout=3 --tries=1 ${HOME}/api/home-setup`).slice(0, 80);
 await step('33-logout', async () => {
-  term.close(); sh('sudo loginctl list-sessions --no-legend | awk \'$3=="sam"{print $1}\' | xargs -r -n1 sudo loginctl terminate-session'); await sleep(8000);
+  term.tmux('send-keys', '-t', 'p', '-l', 'exit'); term.tmux('send-keys', '-t', 'p', 'Enter'); await sleep(3000); term.close(); await sleep(8000);
   record({ name: '33-logged-out', kind: 'note', title: 'Logged out', sessions: sh('loginctl list-sessions --no-legend'), services: sh("sudo systemctl --user -M sam@ list-units 'com.panels*' --no-pager --no-legend"), answers: alive() });
 });
 term = new Terminal('sam2', { password: pw });
 await term.open('sudo login -f sam');
+await term.run('34-login-facts', 'echo "$XDG_RUNTIME_DIR"; echo "$PATH"; ls -a ~; loginctl list-sessions --no-legend', { title: 'Facts of the new login' });
 await term.run('34-after-login', `systemctl --user --no-pager --no-legend list-units 'com.panels*'; command -v panels codex; panels project list`, { title: 'After a new login' });
 await step('35-app-again', async () => { await page.goto(HOME + '/#/workspace/chief-of-staff'); await page.reload(); await sleep(5000); await see('35-app-again', 'The app after a new login'); });
 const back = async (command, name, title) => {
@@ -199,7 +205,7 @@ await back('sudo systemctl stop user@$(id -u sam).service; sudo systemctl start 
 await step('38-app-after-restart', async () => { await page.reload(); await sleep(6000); await see('38-app-after-restart', 'The app after the restarts'); });
 term.close(); term = new Terminal('sam3', { password: pw }); await term.open('sudo login -f sam');
 await term.run('39-install-again', INSTALL, { title: 'The command again on a computer that has it', timeout: 120 });
-await term.run('40-remove', 'panels --help | grep -iE "remove|uninstall|update|open|stop"', { title: 'Look for a way to remove, open or stop it' });
+await term.run('40-remove', '~/.local/share/panels-home/app/bin/panels --help', { title: 'Look for a way to remove, open or stop it' });
 writeFileSync(`${OUT}/end.txt`, redact(sh(`sudo cat /home/sam/.stand-in/propose.log; sudo du -sh /home/sam/.local/share/panels /home/sam/.local/share/panels/backends/* ${ROOT}; free -m; ps -u sam -o rss,args | cut -c1-140`)));
 await browser.close(); term.close();
 process.exit(0);
