@@ -3,7 +3,7 @@ description: Get the cause of a bug first, and check it, before anyone changes y
 ---
 An AI told you "fixed", and the bug came back. This often happens when it changed the code before it knew why the bug happened. A fix for a guess can hide the bug and leave it there.
 
-So ask for the cause first. You can check a cause against what you saw, also if you cannot read code.
+So ask for the cause first. You can check a cause against what you saw, even if you cannot read code.
 
 Use this guide when something is broken and you do not know why. If you already know why, ask for the change, as in [[Ship a change to your code]]. That page also shows how to add the Coding package, which you need here.
 
