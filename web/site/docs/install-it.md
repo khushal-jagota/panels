@@ -47,6 +47,14 @@ The app tells you when a new version is there. Your home changes only when you p
 
 The Mac app itself can also install its own new version when you quit it.
 
-## To remove it
+## To remove it from your Mac
 
-This version has no button that removes a home from your computer.
+There is no button for this. It takes a few steps in Finder. Your work is in the home folder, so first copy any files that you want to keep.
+
+1. In Finder, press Shift, ⌘ and G. Type **~/Library/LaunchAgents** and press Return.
+2. Move each file whose name starts with **com.panels.home** to the Trash. These files start the home when you log in.
+3. Restart your Mac. The home does not start again.
+4. Press Shift, ⌘ and G again. Type **~/Library/Application Support** and move the **PanelsHome** folder to the Trash. This removes your work.
+5. Move the Regular Staff app to the Trash.
+
+A few small files stay behind, such as the instructions that your agents were given.

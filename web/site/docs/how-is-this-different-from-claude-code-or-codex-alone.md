@@ -7,7 +7,7 @@ Claude Code and Codex are agents. Regular Staff runs them for you, many at a tim
 
 One agent is easy to follow. With several, you have a window for each, and you keep checking which one is waiting. In Regular Staff, everything that waits for you is in [[Review]]. [[Managers]] can check the small steps, and each piece of work keeps a record of what the agent made and what you decided.
 
-One thing works differently: here, Claude Code and Codex do not ask before they use their tools. See [[Permissions]].
+Here, Claude Code and Codex also do not stop to ask before each tool, so work goes on while you are away. [[Permissions]] says what they can reach.
 
 ## What to do
 

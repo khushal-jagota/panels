@@ -1,9 +1,9 @@
 ---
 description: What an agent can touch on your computer, and how to give it less.
 ---
-An agent runs as you. It can reach what your account on that computer can reach: your files, your sign-ins and your tools. With Claude Code and Codex, it uses them without asking you first.
+An agent runs as you. It can reach what your account on that computer can reach: your files, your sign-ins and your tools. Claude Code and Codex do not ask you before they use them.
 
-Know this before you start. If that is too much, you can give it less, as shown below.
+If that is too much, you can give an agent less, as shown below.
 
 ## Why agents have access
 
@@ -26,7 +26,7 @@ When an agent does ask, the question comes to [[Review]] and waits for your answ
 
 ## Dangerous mode
 
-Dangerous mode says yes to those questions for you. Then no agent stops to ask permission, and nothing stops a harmful command. It is off by default. Only you can turn it on, in Settings.
+Dangerous mode says yes to those questions for you, so agents go on without waiting for your permission. It is off. Only you can turn it on, in Settings.
 
 ## How to give an agent less
 
