@@ -24,7 +24,9 @@ import { MemoryFolder } from '../folder.ts';
 import type { MemoryService } from '../service.ts';
 import { Learning } from './learning.ts';
 import {
+  add_invented_day,
   add_invented_ticket,
+  add_later_words,
   INVENTED_MANAGER,
   type InventedTicket,
 } from './testing/invented_work.ts';
@@ -431,6 +433,51 @@ test('work from after the copy is done again, once', async () => {
   expect(new Set(pages.keys())).toEqual(new Set(all.keys()));
   expect(pages.get([...old.keys()][0]!)).toBe('not read again');
   expect(state(gone)).toEqual({ state: 'done', attempts: 0 });
+});
+
+// Risk: what the User says after the end of a Ticket, or to a Manager that is settled on the same day, is
+// lost. Or one Ticket gets two notes, so one remark counts twice.
+test('words after the end of the work are read once, in the one note of the work', async () => {
+  let files = false;
+  const { database, pages, asked, work_after, state } = learning_with(({ size, text }) => {
+    if (size === 'small') return READING;
+    return files || !text.includes('You file one') ? 'DONE' : 'I could not.';
+  });
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const id = add_invented_ticket(
+    database,
+    ticket({ talk: [{ by: 'user', text: 'Say what to do.' }] }),
+  );
+  add_invented_day(database, [{ by: 'user', text: 'Plan the beds.' }], START);
+  database.write((tx) =>
+    tx.run("UPDATE managers SET settled=1,archived_at=? WHERE id='m_garden'", [START + 600]),
+  );
+  for (const wait of [0, 60, 600, 3600, 4 * 3600]) await work_after(wait);
+  expect(state(id)).toEqual({ state: 'set_aside', attempts: 4 });
+
+  files = true;
+  add_later_words(database, id, 'The words are too small.', START + 5 * 3600);
+  await work_after(DAY);
+  const notes = () => [...pages.entries()].filter(([slug]) => slug.startsWith('sources/notes/'));
+  const [first, day, ...others] = notes();
+  expect(others).toEqual([]);
+  expect(first![1]).toMatch(/> Say what to do\.[^]+> The words are too small\./);
+  expect(day![1]).toContain('> Plan the beds.');
+  const small = () => asked.filter(({ size }) => size === 'small').length;
+  const before = small();
+
+  // The next end of the Ticket brings no new words, and the end of the next day neither.
+  database.write((tx) => tx.run('UPDATE tickets SET done_at=? WHERE id=?', [START + DAY, id]));
+  await work_after(DAY);
+  expect(small()).toBe(before + 1);
+  database.write((tx) => {
+    tx.run("UPDATE tickets SET manager_id=(SELECT id FROM managers WHERE id<>'m_garden')");
+    tx.run("DELETE FROM managers WHERE id='m_garden'");
+  });
+  add_invented_day(database, [{ by: 'user', text: 'Forget this.' }], START + 2 * DAY);
+  await work_after(DAY);
+  expect(small()).toBe(before + 1);
+  expect(notes()).toHaveLength(2);
 });
 
 // Risk: an agent changes what a Worker reads before the User agreed, changes a locked text, takes the

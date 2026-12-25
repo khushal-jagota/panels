@@ -27,6 +27,8 @@ Ticket is Done, or a day ends
 
 The work stands in the table `learning_work`, one row for each piece, and runs one piece at a time. A Ticket does not know about it, so nothing here holds back Done. A failed piece tries again after 1 minute, 10 minutes, 1 hour and 4 hours. Then it is set aside, and Settings shows "Try again". At a usage limit or a login that ended, the work waits and loses nothing. Work that finished before the memory was on is not read.
 
+What the User writes in a Ticket after it is Done is read once more at the end of that day, if the memory knows the Ticket. The note of the Ticket then changes. A Ticket has one note, also when its first filing failed. The day of a Manager counts also when the Manager was settled or archived on that day. A deleted Manager stays out.
+
 A Ticket can work without the memory: the switch is in its menu, or `without_memory` in the CLI. Its Worker cannot use the commands, and no pages come to it. It still gets the guidance of its stages. The memory still learns from that Ticket.
 
 ## What an agent gets without a search
@@ -184,7 +186,7 @@ It shows no card and no page for this yet.
 | `search/search.ts`      | Holds the key of the search service, and lets only a search go out with it               | `check`, `start`, `stop`, `refused`                                                                                               |
 | `brain/brain.ts`        | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `use_for_learning`, `read`, `read_mac`, `bring`, `night`, `try_again`, `tokens`                             |
 | `agents/agents.ts`      | Knows which agent gives each model, and answers GBrain                                   | `options`, `models`, `check`, `run`, `start`, `stop`                                                                              |
-| `learning/learning.ts`  | Turns finished work into pages, lessons and guidance                                     | `start`, `close`, `learn_from`, `try_again`, `allow_removal`, `view`                                                              |
+| `learning/learning.ts`  | Turns finished work into pages, lessons and guidance                                     | `start`, `close`, `try_again`, `allow_removal`, `view`                                                              |
 | `mac/home.ts` and `mac/machine.ts` | Get GBrain Helper onto a Mac, and carry the reads from there | Home: `macs`, `settle`, `state`, `show`, `address`, `close`. Machine: one request from the home, and the bytes |
 | `backup.ts`             | The one door for a backup, a restore and a move of the home                              | `memory_backup(database_path)`: `folder`, `refresh`, `read`, `restored`                                                           |
 

@@ -39,7 +39,12 @@ import {
 import { PageCheck, type AllowedChange } from './page_check.ts';
 import { LearnedPages } from './pages.ts';
 import { LearningQueue, type QueuedWork } from './queue.ts';
-import { read_day_work, read_ticket_work, supervisors_of_day } from './records.ts';
+import {
+  read_day_work,
+  read_ticket_work,
+  supervisors_of_day,
+  tickets_with_later_words,
+} from './records.ts';
 
 const CHECK_SECONDS = 60;
 /** The agent has no use left, or somebody must sign in. The work itself did not fail. */
@@ -102,13 +107,6 @@ export class Learning {
     this.#closed = true;
     clearInterval(this.#timer);
     await this.#running;
-  }
-  /** A finished Ticket, also one from before the memory was on. */
-  learn_from(ticket_id: string): void {
-    const done_at = this.#read((sql) =>
-      sql.get<{ done_at: number | null }>('SELECT done_at FROM tickets WHERE id=?', [ticket_id]),
-    )?.done_at;
-    if (done_at) this.#add_ticket(ticket_id, done_at);
   }
   /** The person says that the cause is gone. */
   try_again(): void {
@@ -176,8 +174,9 @@ export class Learning {
     }
   }
 
-  #add_ticket(id: string, done_at: number): void {
-    this.#queue.add({ kind: 'ticket', subject_id: id, moment: String(done_at) }, this.#now);
+  /** The words until this moment are read. */
+  #add_ticket(id: string, until: number): void {
+    this.#queue.add({ kind: 'ticket', subject_id: id, moment: String(until) }, this.#now);
   }
   #find_work({ on_since, time_zone }: Ready): void {
     const now = this.#now;
@@ -202,7 +201,7 @@ export class Learning {
       );
     const today = local_time(this.#options.now(), time_zone).date;
     const first = local_time(new Date(on_since * 1000), time_zone).date;
-    const last = this.#queue.last('day_end', HOME)?.moment;
+    const last = this.#queue.last_day_end(HOME);
     for (let day = last && last >= first ? days_after(last, 1) : first; day < today;) {
       this.#queue.add({ kind: 'day_end', subject_id: HOME, moment: day }, now);
       day = days_after(day, 1);
@@ -250,6 +249,9 @@ export class Learning {
     const now = this.#now;
     for (const { id } of this.#read((sql) => supervisors_of_day(sql, date, time_zone)))
       this.#queue.add({ kind: 'day', subject_id: id, moment: date }, now);
+    const { until } = day_bounds(date, time_zone);
+    for (const id of this.#read((sql) => tickets_with_later_words(sql, date, time_zone)))
+      this.#add_ticket(id, until - 1);
     if (new Date(`${date}T00:00:00Z`).getUTCDay() !== 0) return;
     this.#queue.add({ kind: 'join', subject_id: IDEAS, moment: date }, now);
     if (Number(date.slice(8)) <= 7)
@@ -277,11 +279,12 @@ export class Learning {
         apply(tx, 'slowed_down_read', subject_id, { now: this.#now, list: reading.slowed }),
       );
     // A Ticket that opened again has one note. New words of the User change it.
-    const before = kind === 'ticket' ? this.#queue.last(kind, subject_id) : null;
-    const is_new = found.said.some(({ at }) => before === null || at > Number(before.moment));
-    if (!is_new) return this.#queue.done(work, this.#now, before?.note ?? undefined);
+    const { read_until, note } =
+      kind === 'ticket' ? this.#queue.ticket_before(work) : { read_until: null, note: null };
+    const is_new = found.said.some(({ at }) => read_until === null || at > read_until);
+    if (!is_new) return this.#queue.done(work, this.#now, note ?? undefined);
     const slug =
-      work.note ?? before?.note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
+      work.note ?? note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
     const { page, own_words } = note_page(found, reading, time_zone);
     await this.#pages.write(slug, page);
     await this.#keep_original(slug, found);
