@@ -94,6 +94,27 @@ A service can take minutes, so a call from a joined machine does not go through 
 
 One part of the machine knows if the home is near: `near()` in `server/executor/machine/transport/presence.ts`. "Away" starts when a lease fails or when a ping of 2 seconds before a call fails. It ends at the next accepted lease. So a silent home costs 2 seconds one time. When the home refuses a request before it does anything, such as in a pause, an update or a move, its answer has one mark (`server/core/http/not_taken.ts`). Only that mark, or a connection that never opened, tells the agent "Nothing was sent" or "Nothing was done". A status such as 502 does not.
 
+## While the home is away
+
+Each machine that joined, and the computer of the home itself, keeps a copy of what an agent needs. If the home is away or does not take a request, the machine does it with its copy. The agent does not see which of the two answered.
+
+```
+ agent ──► door of the machine ── home near ──► home: rule ──► act ──► service
+           (replica/door.ts)   └─ home away ──► copy: rule ──► act ──► service
+```
+
+Both sides ask the same rule (`permissions/logic/decide.ts`) and act through the same part (`act.ts`).
+
+**What is in a copy.** The accounts and their logins, the permission choices, the approved scripts, Dangerous mode, and what `git` needs to choose an account. One file decides which part of a login goes out: `replica/what_travels.ts`. Only the home renews a login, so a copy has no refresh key and no setup secret. Google is the one exception, because it keeps the same refresh key. That list has the names of the Google services, and a test fails if another service gets a refresh key or a secret into a copy. A program of ours goes into a copy only if it has `facts_for_machine`. Saved keys, files, cards and history never go out.
+
+**How it stays fresh.** Each accepted lease brings the hash of the copy that the machine must have. If it differs, the machine gets the new copy at once. The copy is encrypted, with its key beside it, as at the home. It lives for 7 days after the last contact. A removed machine deletes it. The home remembers which accounts each machine has (`connection_copies`), also after the machine is lost, so Settings → Machines can name them. The home renews those logins early, so they work for long after it goes away.
+
+**What waits for the home.** An action that asks the User, a file for a tool, a login that ended, a service that signs each call with the secret of its setup, and a machine whose connector has another version. Nothing goes out, and the agent hears why. When the home is back, it tells each waiting conversation one time for each account, and the agent then does it again. The home does no late action itself. The command of a stage has no chat, so it only fails and says why.
+
+**When no answer came back.** A request that only reads goes out again with the copy. A change does not, because it can have happened. If a home goes silent in the middle of a request and no bytes move, the machine notices it after at most about 12 seconds.
+
+What an agent did with a copy goes to the log of the home: when, which conversation, which account and which tool. It has no input and no result. While a machine is away, Settings → Machines says since when, and until when its copy works.
+
 ## Files of a tool
 
 A tool can give a file, such as a mail attachment. Its result then has a link `/files/connections/<file>`, and `panels file get <link>` copies the file on each machine. A result above 768 KB comes as such a file too, because a machine carries 1 MB at most. Only the agent that asked and the User can get the file. The User gets a download, never a page.

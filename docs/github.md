@@ -1,6 +1,6 @@
 # GitHub
 
-GitHub is one [connection](connections.md) of the home. The User signs in once, and `git` and `gh` of every agent on every machine use that account. The login stays at the home. No agent and no machine gets it, and no agent uses the login of a person on a machine.
+GitHub is one [connection](connections.md) of the home. The User signs in once, and `git` and `gh` of every agent on every machine use that account. No agent gets the login, and no agent uses the login of a person on a machine.
 
 ```
  git, gh ──► relay on the machine ──► home: which account? may it? ── add the login ──► GitHub
@@ -13,7 +13,9 @@ GitHub is one [connection](connections.md) of the home. The User signs in once, 
 - **The relay on the machine.** `gh` reaches it through a socket, and Git through a proxy on the loopback address. The relay makes its certificate itself. The key stays on that machine, and only the settings of agents trust the certificate. It never goes into the trusted certificates of the computer.
 - **The home.** `account_choice.ts` finds the account. `access.ts` calls [`use`](connections.md#a-program-of-ours) of Connections, which asks the permissions and gives the login for this one request. A separate thread sends the data on as it comes, so a large clone does not hold up the home or fill its memory.
 
-An agent cannot use GitHub while the home is off. If the home or GitHub stops in the middle of a change, the relay on the machine tells `git` or `gh` that it can have happened.
+- **While the home is away.** The relay on the machine does the same with its [copy](connections.md#while-the-home-is-away): the same rule, the same choice of the account and the same way to GitHub (`relay/at_machine.ts`). An action that the User must allow waits for the home.
+
+If the home or GitHub stops in the middle of a change, `gh` hears that it can have happened. A cut `git push` hears that it can push again, because a second push of the same commits does nothing. A slow push goes on while its bytes move. A read that no answer came to goes out again.
 
 ## Which account
 
