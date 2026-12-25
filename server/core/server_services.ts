@@ -3,6 +3,8 @@ import {
   settle_quarantined_manager_files,
 } from '../files/lifecycle.ts';
 import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
+import { tasks_on } from '../cloud/data.ts';
+import { cloud_is_on } from '../cloud/switch.ts';
 import type { CloudComputers } from '../cloud/index.ts';
 import { bind_cloud_setup } from '../cloud_setup/bound.ts';
 import { CloudSetup } from '../cloud_setup/index.ts';
@@ -41,7 +43,7 @@ import { createConversationSearchRoutes } from '../conversation/search/routes.ts
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { create_github_routes } from '../github/routes.ts';
 import { HomeGitHub } from '../github/compose.ts';
-import { FLY_SERVICE } from '../fly/accounts.ts';
+import { FLY_SERVICE, fly_accounts } from '../fly/accounts.ts';
 import { fly_program } from '../fly/compose.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
@@ -360,7 +362,15 @@ export class ServerServices {
               writes: conversationWrites,
               now: () => clock.nowUnix(),
             },
-            { github: github.program, [FLY_SERVICE]: fly_program({ task_count: () => 0 }) },
+            {
+              github: github.program,
+              [FLY_SERVICE]: fly_program({
+                task_count: tasks_on,
+                // An account that is connected can still have boxes, so it can always sign in again.
+                can_sign_in: () =>
+                  database.read((sql) => cloud_is_on(sql) || fly_accounts(sql).length > 0),
+              }),
+            },
           )
         : undefined;
     this.connections.own(connections);
