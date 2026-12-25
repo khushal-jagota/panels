@@ -189,7 +189,9 @@ export class MemorySources {
     const { accounts, links } = this.view();
     return [
       ...accounts
-        .filter(({ learns, state, needs_sign_in }) => learns && state === 'active' && !needs_sign_in)
+        .filter(
+          ({ learns, state, needs_sign_in }) => learns && state === 'active' && !needs_sign_in,
+        )
         .flatMap((account) => this.places_of(account, time_zone)),
       ...links.map((link): Place => {
         const id = source_id('link', link.url);
@@ -263,7 +265,11 @@ export class MemorySources {
       return google_words(403, 'forbidden', error.message);
     }
     if (answer.state === 'done') {
-      const { status, headers: all, data: found } = answer.result as {
+      const {
+        status,
+        headers: all,
+        data: found,
+      } = answer.result as {
         status: number;
         headers?: Record<string, string>;
         data: unknown;

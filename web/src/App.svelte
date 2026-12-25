@@ -26,7 +26,7 @@
   import AddIPhone from "./components/AddIPhone.svelte";
   import { addIPhone, continueAddIPhone, offerIPhone } from "./lib/iphone/addIPhone.svelte";
   import { showStoppedCard } from "./lib/connections/stopped";
-  import { offerMemory } from "./lib/memory/memory";
+  import { offerMemory, SETUP_HREF } from "./lib/memory/memory";
   import { offerStickers, stickerOfferShown } from "./lib/stickers/offer";
   import { sidebarQueue, sidebarRequests, type SidebarCard } from "./lib/sidebarCards";
   import ShellStatus from "./components/ShellStatus.svelte";
@@ -283,9 +283,11 @@
   $effect(() => { if (connections.data) showStoppedCard(connections.data.accounts); });
   // The iPhone's step goes first, for the same reason.
   const memory = createQuery(() => ({ ...queries.memory(), enabled: iPhoneOffered && !!presented }));
-  $effect(() => offerMemory(memory.data));
+  $effect(() => offerMemory(memory.data, memorySetupOpen));
   let route = $state<ShellDestination>(parseRoute());
   let reviewTicket = $state<string | null>(null);
+  /** The setup of the memory has the whole pane. */
+  const memorySetupOpen = $derived(route.hash === SETUP_HREF);
   const ticketPage = $derived(route.workspace?.selection.kind === "ticket" ? route.workspace.selection.id : null);
   let connectionCard: SidebarCard | null = null;
   /** Review shows this Ticket's card. `at` makes each press a new request. */
@@ -542,7 +544,7 @@
 
 {#snippet destinationPane()}
   {#key route.key}
-    <div class="destination-pane" class:destination-pane--document={!["review", "preview"].includes(route.name)} class:screen-enter={true}>
+    <div class="destination-pane" class:destination-pane--document={!["review", "preview"].includes(route.name) && !memorySetupOpen} class:screen-enter={true}>
       {#snippet selectedRoute()}
         {#if route.name === "review"}
           {#await import("./routes/ReviewRoute.svelte") then view}<view.default selection={reviewSelection} request={reviewRequest} onTicket={(id) => reviewTicket = id} />{:catch error}<ErrorLine {error} />{/await}

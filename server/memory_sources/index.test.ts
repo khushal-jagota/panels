@@ -1,14 +1,15 @@
-import { expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import type { ActionAnswer, ActionRequest, BuiltInScript } from '../connections/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import type { OutsidePage, OutsideSource } from '../memory/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { setup } from '../tests/conversation_core_fixture.ts';
 import type { MemorySourcesRuntime } from './index.ts';
 import { MemorySources } from './index.ts';
-import type { SourcePage } from './readers/index.ts';
 
+afterEach(() => void vi.useRealTimers());
 // The accounts and the services here are invented. Connections has its own tests for the approval.
-const NOW = Date.parse('2026-12-24T12:00:00Z') / 1000;
+const START = Date.parse('2026-12-24T12:00:00Z') / 1000;
 type Answers = (tool: string | null, input: Record<string, unknown>) => unknown;
 function home(answers: Answers) {
   const { database } = setup();
@@ -27,7 +28,11 @@ function home(answers: Answers) {
     );
   };
   const connections = {
-    accounts: { list: () => [...accounts.values()], show: (id: string) => accounts.get(id)! },
+    accounts: {
+      list: () => [...accounts.values()],
+      show: (id: string) => accounts.get(id)!,
+      person: (id: string) => String(accounts.get(id)!.name),
+    },
     permissions: {
       built_in_is_approved: (_: ReadSql, id: string) => approved.has(id),
       approve_built_in: (_: TransactionSql, id: string, __: BuiltInScript, covers: string) => {
@@ -42,8 +47,15 @@ function home(answers: Answers) {
       return (tool ? { state: 'done', result } : result) as ActionAnswer;
     },
   } as unknown as MemorySourcesRuntime['connections'];
-  const sources = new MemorySources({ database, connections, now: () => NOW });
-  return { sources, connect, approved };
+  let now = START;
+  const sources = new MemorySources({ database, connections, now: () => now });
+  /** The timer of the reading fires once after this time. */
+  const wait = async (minutes: number) => {
+    now += minutes * 60;
+    vi.advanceTimersByTime(60_000);
+    await sources.settled();
+  };
+  return { sources, connect, approved, wait };
 }
 
 // Risk: the memory reads a channel that the person did not choose, or the channels of the person
@@ -98,14 +110,16 @@ test('a person chooses accounts, channels and links, and a new person starts aga
   expect(sources.view().links).toHaveLength(1);
 });
 
-// Risk: a post or a message is lost when a page was not saved, or comes again and again.
-test('X and Quo give what is new, and the same again when it was not saved', async () => {
+// Risk: a post or a message is lost when a page was not saved, or comes again and again, or the
+// memory asks a service that said "slow down" or that the person turned off.
+test('X and Quo are read on their times, and again when a page was not saved', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   const asked: Array<Record<string, unknown>> = [];
   let refused = false;
   const x = (endpoint: unknown, query: Record<string, string>) => {
     asked.push(query);
     if (refused)
-      return { state: 'failed', message: 'slow', status: 429, headers: { 'retry-after': '60' } };
+      return { state: 'failed', message: 'slow', status: 429, headers: { 'retry-after': '7200' } };
     const post = { id: '7', author_id: '1', created_at: '2026-12-24T09:00:00Z', text: 'We open.' };
     const own = endpoint === '/users/1/tweets' && !query.since_id;
     const data = own
@@ -135,7 +149,7 @@ test('X and Quo give what is new, and the same again when it was not saved', asy
       data: [{ createdAt: '2026-12-24T11:00:00Z', direction: 'incoming', duration: 180 }],
     },
   };
-  const { sources, connect } = home((tool, input) => {
+  const { sources, connect, wait } = home((tool, input) => {
     if (tool === 'user_lookup_me') return { user: { id: '1', username: 'mira' } };
     if (tool === null) return x(input.endpoint, input.query as Record<string, string>);
     asked.push(input);
@@ -143,37 +157,55 @@ test('X and Quo give what is new, and the same again when it was not saved', asy
   });
   connect('x', 'twitter', 'Mira');
   connect('quo', 'quo', 'Northwind', 'api_key');
-  const pages: SourcePage[] = [];
-  const save = async (found: readonly SourcePage[]) => void pages.push(...found);
-  await expect(sources.read('x', save)).rejects.toThrow('not approved');
-  for (const account_id of ['x', 'quo']) await sources.change({ account_id, learns: true });
-  const full = async () => {
-    throw new Error('the disk is full');
+  const pages: OutsidePage[] = [];
+  let memory: 'off' | 'full' | 'on' = 'off';
+  const read = async ({ from }: OutsideSource) => {
+    if (memory === 'full') throw new Error('the disk is full');
+    if ('pages' in from) pages.push(...from.pages);
   };
-  await expect(sources.read('x', full)).rejects.toThrow('full');
-  await sources.read('x', save);
-  await sources.read('x', save);
+  sources.start(() => (memory === 'off' ? null : { time_zone: 'UTC', read }));
+  await sources.change({ account_id: 'x', learns: true });
+  await wait(1);
+  expect(asked).toEqual([]);
+  memory = 'full';
+  await wait(1);
+  expect(asked).toHaveLength(2);
+  memory = 'on';
+  await wait(29);
+  expect(pages).toEqual([]);
+  await wait(1);
   expect(pages.splice(0)).toEqual([
     {
-      ...{ slug: 'x/7', title: 'Post by @mira on X, 2026-12-24', date: '2026-12-24' },
+      ...{ slug: 'x/7', type: 'tweet', title: 'Post by @mira on X, 2026-12-24' },
+      date: '2026-12-24',
       text: 'Mira (@mira), 2026-12-24T09:00:00Z\n\nWe open.\n\nhttps://x.com/i/status/7',
     },
   ]);
-  expect(asked.at(-2)).toMatchObject({ since_id: '7' });
   refused = true;
-  await expect(sources.read('x', save)).rejects.toMatchObject({ status: 429, retry_after: 60 });
+  await wait(30);
+  expect(asked.at(-1)).toMatchObject({ since_id: '7' });
+  asked.length = 0;
+  await wait(60);
+  expect(asked).toEqual([]);
+  await wait(60);
+  expect(asked).not.toEqual([]);
 
-  await sources.read('quo', save);
+  await sources.change({ account_id: 'x', learns: false });
+  await sources.change({ account_id: 'quo', learns: true });
+  await wait(1);
   expect(pages).toEqual([
     {
-      ...{ slug: 'quo/T1/2026-12-24', title: 'Quo with Tomas, 2026-12-24', date: '2026-12-24' },
+      ...{ slug: 'quo/T1/2026-12-24', type: 'note', title: 'Quo with Tomas, 2026-12-24' },
+      date: '2026-12-24',
       text: '10:00 Tomas: Is the height final?\n10:05 Office: Yes, 2,440.\n11:00 Call from them, 3 min, ended',
     },
   ]);
   // The page holds the whole day, so the next read starts at the beginning of that day.
   asked.length = 0;
-  await sources.read('quo', save);
+  await wait(300);
   expect(asked).toContainEqual(
     expect.objectContaining({ createdAfter: '2026-12-24T00:00:00.000Z' }),
   );
+  expect(asked).not.toContainEqual(expect.objectContaining({ max_results: '100' }));
+  await sources.close();
 });

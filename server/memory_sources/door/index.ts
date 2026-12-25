@@ -64,7 +64,9 @@ export class Door {
   /** The settings of a process that reads this account. */
   async settings(account: DoorAccount): Promise<Record<string, string>> {
     const { settings } = await (this.#open ??= this.#make());
-    const known = [...this.#accounts].find(([, { account_id }]) => account_id === account.account_id);
+    const known = [...this.#accounts].find(
+      ([, { account_id }]) => account_id === account.account_id,
+    );
     const pass = known?.[0] ?? randomBytes(24).toString('hex');
     this.#accounts.set(pass, account);
     return { ...settings, [PASS_NAME]: pass };
@@ -107,8 +109,6 @@ export class Door {
       settings: {
         HTTPS_PROXY: `http://127.0.0.1:${port}`,
         NODE_EXTRA_CA_CERTS: path,
-        // Better search has a key of its own, and GBrain asks that service while it reads.
-        NO_PROXY: 'api.voyageai.com',
       },
     };
   }

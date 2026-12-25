@@ -15,6 +15,7 @@ import type {
   MemoryCommandDescription,
   MemoryTokens,
   OutsideSource,
+  SearchAccess,
 } from '../contracts.ts';
 import type { MemoryFolder } from '../folder.ts';
 import { GBrainClient } from './client.ts';
@@ -26,7 +27,7 @@ import {
   START_LIMIT_SECONDS,
 } from './configuration.ts';
 import { copy_version, write_memory_copy } from './copy.ts';
-import { GBrain, SEARCH_SERVICES, model_name, type SearchSettings } from './gbrain.ts';
+import { GBrain, SEARCH_MODELS, model_name } from './gbrain.ts';
 import { MemoryPostgres } from './postgres.ts';
 import { RecordedProcesses, free_port } from './processes.ts';
 import type { MemoryPrograms } from './programs.ts';
@@ -35,7 +36,7 @@ export interface BrainSettings {
   readonly time_zone: string;
   /** Null keeps the last ones. Searches and saves need no model. */
   readonly models: ChosenModels | null;
-  readonly search: SearchSettings | null;
+  readonly search: SearchAccess | null;
   /** The private address where GBrain asks a model. */
   readonly answers: { readonly address: string; readonly key: string };
 }
@@ -60,6 +61,9 @@ interface RunningBrain {
   readonly work: Set<Promise<unknown>>;
   /** The sources outside that GBrain knows, asked one time. */
   sources: Promise<Set<string>> | null;
+  /** The pass for search that the programs have. */
+  search_key: string | null;
+  sending_pages: { readonly stop: AbortController; readonly ended: Promise<void> } | null;
 }
 const token_in = /gbrain_[A-Za-z0-9_-]+/;
 /** The answers of `gbrain doctor --alert`. */
@@ -117,6 +121,7 @@ export class Brain {
     await Promise.all([
       this.#stop_children(running, ['job_worker', 'server'], PROGRAMS_STOP_SECONDS),
       ...running.work,
+      running.sending_pages?.ended,
     ]);
     try {
       await write_memory_copy(this.#options.folder, running.postgres);
@@ -214,6 +219,8 @@ export class Brain {
       client: undefined as unknown as GBrainClient,
       work: new Set(),
       sources: null,
+      search_key: null,
+      sending_pages: null,
     };
     // A stop during the start must find the programs.
     this.#running = running;
@@ -259,7 +266,12 @@ export class Brain {
     if (copy !== null) {
       await postgres.replace_database(join(copy, 'database.dump'));
       await this.#load_pages(join(copy, 'pages'));
-      this.#update_state({ applied_settings: {}, gbrain_token: null, applied_search_key: null });
+      this.#update_state({
+        applied_settings: {},
+        gbrain_token: null,
+        applied_search_service: null,
+        applied_search_key: null,
+      });
     } else if (version === null) await postgres.create_database();
     const gbrain = (running.gbrain = this.#gbrain(postgres, settings, null));
     const init = ['init', '--url', postgres.url, '--no-embedding', '--non-interactive', '--json'];
@@ -303,6 +315,10 @@ export class Brain {
       'cycle.timezone': settings.time_zone,
       // Such as a private Slack channel that the person chose. All agents here work for this person.
       'search.remote_private_pages': 'visible',
+      'search.reranker.enabled': String(settings.search?.service === 'voyage'),
+      ...(settings.search?.service === 'voyage' && {
+        'provider_base_urls.voyage': settings.search.address,
+      }),
       ...(models && {
         'models.tier.utility': model_name(models.small),
         'models.tier.reasoning': model_name(models.middle),
@@ -325,18 +341,9 @@ export class Brain {
 
     let state = this.#state!;
     const { search } = settings;
+    const service = search?.service ?? null;
     const search_key = search?.key ?? null;
-    const new_search = search_key !== state.applied_search_key;
-    if (new_search && (search === null) !== (state.applied_search_key === null))
-      await gbrain.must([
-        'init',
-        '--force',
-        ...(search === null
-          ? ['--no-embedding']
-          : ['--embedding-model', SEARCH_SERVICES[search.service].model]),
-        '--non-interactive',
-        '--json',
-      ]);
+    const new_service = service !== state.applied_search_service;
     if (state.gbrain_token === null) {
       // A restored database has the token of the old home under this name.
       await gbrain.run(['auth', 'revoke', 'panels']);
@@ -344,10 +351,22 @@ export class Brain {
       if (token === undefined) throw new Error('GBrain gave no token');
       state = this.#update_state({ gbrain_token: token });
     }
-    if (changed.length === 0 && !new_search && !are_first_models && running.programs.has('server'))
-      return;
+    if (
+      changed.length === 0 &&
+      !new_service &&
+      search_key === running.search_key &&
+      !are_first_models &&
+      running.programs.has('server')
+    )
+      return this.#send_pages(running, search);
     this.#set_activity('starting');
-    await this.#stop_children(running, ['server', 'job_worker'], PROGRAMS_STOP_SECONDS);
+    running.sending_pages?.stop.abort(new Error('The search changes'));
+    await Promise.all([
+      this.#stop_children(running, ['server', 'job_worker'], PROGRAMS_STOP_SECONDS),
+      running.sending_pages?.ended,
+    ]);
+    running.sending_pages = null;
+    if (new_service) await this.#change_search_service(running, settings);
     const port = await free_port();
     const owner_token = randomBytes(32).toString('hex');
     running.client = new GBrainClient(port, state.gbrain_token!);
@@ -358,14 +377,44 @@ export class Brain {
     await this.#server_ready(running);
     running.programs.set('job_worker', await start_job_worker());
     this.#keep_on(running, 'job_worker', start_job_worker);
-    if (new_search) {
-      this.#update_state({ applied_search_key: search_key });
-      if (search !== null) {
-        // The page names the cost before the person saves the key. Each night tries again.
-        const { code, err } = await gbrain.run(['embed', '--stale', '--yes']);
-        if (code !== 0) console.error('Better search has no old pages yet', err.slice(-1000));
-      }
+    running.search_key = search_key;
+    this.#send_pages(running, search);
+  }
+  /** A service that is away must not keep the memory off. The next night tries again. */
+  async #change_search_service(running: RunningBrain, settings: BrainSettings): Promise<void> {
+    const service = settings.search?.service ?? null;
+    try {
+      const without_key = this.#gbrain(
+        running.postgres,
+        { ...settings, search: null },
+        running.models,
+      );
+      await without_key.allow_search_data(service !== null);
+      if (service !== null) await running.gbrain.move_search_data(service, 'prepare');
+      this.#update_state({ applied_search_service: service, applied_search_key: null });
+    } catch (error) {
+      this.#closing.signal.throwIfAborted();
+      console.error('The search service of the memory did not change', error);
     }
+  }
+  /** Searches and saves work meanwhile. A large memory can take long with a new key. */
+  #send_pages(running: RunningBrain, search: SearchAccess | null): void {
+    const { applied_search_service, applied_search_key } = this.#state!;
+    if (search === null || search.service !== applied_search_service) return;
+    if (search.key === applied_search_key || running.sending_pages !== null) return;
+    const stop = new AbortController();
+    const signal = AbortSignal.any([stop.signal, running.stopping.signal]);
+    const send = async () => {
+      try {
+        const options = { limit_seconds: null, signal };
+        await running.gbrain.move_search_data(search.service, 'send_pages', options);
+        this.#update_state({ applied_search_key: search.key });
+      } catch (error) {
+        if (!signal.aborted) console.error('Better search does not have all pages yet', error);
+      }
+      running.sending_pages = null;
+    };
+    running.sending_pages = { stop, ended: send() };
   }
   async #server_ready(running: RunningBrain): Promise<void> {
     const limit = monotonic_seconds() + START_LIMIT_SECONDS;
@@ -418,7 +467,9 @@ export class Brain {
       await mkdir(folder, { recursive: true, mode: 0o700 });
       for (const { slug, text, ...fields } of from.pages) {
         const path = join(folder, `${slug}.md`);
-        const head = Object.entries(fields).map(([name, value]) => `${name}: ${JSON.stringify(value)}`);
+        const head = Object.entries(fields).map(
+          ([name, value]) => `${name}: ${JSON.stringify(value)}`,
+        );
         await mkdir(dirname(path), { recursive: true, mode: 0o700 });
         await writeFile(path, ['---', ...head, '---', '', text, ''].join('\n'), { mode: 0o600 });
       }
@@ -464,6 +515,7 @@ export class Brain {
     await Promise.all([
       this.#stop_children(running, ['job_worker', 'server'], seconds),
       ...running.work,
+      running.sending_pages?.ended,
     ]);
     await this.#stop_children(running, ['postgres'], DATABASE_FILES_STOP_SECONDS, 'SIGINT');
   }

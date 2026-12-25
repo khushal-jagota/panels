@@ -9,6 +9,7 @@
   import PackageSettings from "../components/settings/PackageSettings.svelte";
   import ArchivedSettings from "../components/settings/ArchivedSettings.svelte";
   import MemorySettings from "../components/settings/MemorySettings.svelte";
+  import ErrorLine from "../components/ErrorLine.svelte";
   import UsageSettings from "../components/settings/UsageSettings.svelte";
   import MachineSettings from "../components/settings/MachineSettings.svelte";
   import DeviceSettings from "../components/settings/DeviceSettings.svelte";
@@ -31,6 +32,7 @@
   {:else if section === "workers"}<WorkerSettings {detail} />
   {:else if section === "packages"}<PackageSettings {detail} />
   {:else if section === "archived"}<ArchivedSettings />
+  {:else if section === "self-improving" && detail === "setup"}{#await import("../components/memory/MemorySetup.svelte") then setup}<setup.default />{:catch error}<ErrorLine {error} />{/await}
   {:else if section === "self-improving"}<MemorySettings />
   {:else if section === "usage"}<UsageSettings tab={parseUsageSelection(detail ? [detail] : [])?.tab ?? "limits"} />
   {:else if section === "devices"}<DeviceSettings {detail} />

@@ -4,7 +4,11 @@ import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 function der(tag: number, ...content: readonly Uint8Array[]): Buffer {
   const body = Buffer.concat(content);
   if (body.length < 128) return Buffer.concat([Buffer.from([tag, body.length]), body]);
-  const length = Buffer.from(body.length.toString(16).padStart(4, '0'), 'hex');
+  // In as few bytes as possible. GBrain refuses more, and Node does not.
+  const length = Buffer.from(
+    body.length.toString(16).padStart(body.length < 256 ? 2 : 4, '0'),
+    'hex',
+  );
   return Buffer.concat([Buffer.from([tag, 0x80 + length.length]), length, body]);
 }
 const list = (...items: readonly Uint8Array[]) => der(0x30, ...items);
@@ -38,9 +42,7 @@ export function certificate_for(hosts: readonly string[]): { key: string; certif
     publicKey.export({ type: 'spki', format: 'der' }),
     der(
       0xa3,
-      list(
-        list(kind(HOST_NAMES), der(0x04, list(...hosts.map((host) => words(0x82, host))))),
-      ),
+      list(list(kind(HOST_NAMES), der(0x04, list(...hosts.map((host) => words(0x82, host)))))),
     ),
   );
   const signature = sign('sha256', facts, privateKey);

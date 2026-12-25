@@ -2,7 +2,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import type { MemoryAccount } from "../../../../server/memory_sources/contracts";
   import { signInAgain } from "../../lib/connections/connect";
-  import { changeSources, connectSource, FIRST_OFFERED, OFFERED, signInWithoutKey } from "../../lib/memory/sources";
+  import { changeSources, connectSource, FIRST_OFFERED, OFFERED, signInWithoutKey, WHAT_IT_LEARNS } from "../../lib/memory/sources";
   import { queries } from "../../lib/queryCatalogue";
   import Button from "../Button.svelte";
   import ServiceIcon from "../connections/ServiceIcon.svelte";
@@ -16,7 +16,7 @@
   import PublicLinks from "./PublicLinks.svelte";
 
   /* What self-improving staff learns from. The setup and the page show the same rows. */
-  let { setup = false }: { /** The memory is not on yet, so a person can skip this. */ setup?: boolean } = $props();
+  let { setup = false }: { /** A step of the setup has its own title, and shows the first services. */ setup?: boolean } = $props();
   const sources = createQuery(() => queries.memorySources());
   const connections = createQuery(() => queries.connections());
   const catalog = createQuery(() => queries.connectionCatalog());
@@ -24,7 +24,6 @@
   const missing = $derived(OFFERED.filter(service => !accounts.some(account => account.service === service)));
   let more = $state(false);
   const all = $derived(!setup || more);
-  const WHAT = "Your staff learns your people, promises and plans. It only reads. All your agents can use what it learns.";
   const nameOf = (service: string) => catalog.data?.byId.get(service)?.name ?? "";
   function again(account: MemoryAccount): void {
     const stopped = connections.data?.accounts.find(({ account_id }) => account_id === account.account_id);
@@ -35,8 +34,7 @@
 {#snippet nowLearns(accountId: string)}<NowLearns {accountId} {setup} slack={false} />{/snippet}
 {#snippet nowChoose(accountId: string)}<NowLearns {accountId} {setup} slack />{/snippet}
 
-<SettingsSection title="Learn from these accounts" note={setup ? `You can skip this and do it later on this page. ${WHAT}` : WHAT}>
-  {#snippet aside()}{#if setup}Optional{/if}{/snippet}
+{#snippet rows()}
   <SettingsRead error={sources.error ?? catalog.error} hasData={sources.data !== undefined && catalog.data !== undefined}
     onRetry={() => Promise.all([sources.refetch(), catalog.refetch()])} loadingText="Loading your accounts…">
     {#each accounts as account (account.account_id)}
@@ -65,7 +63,10 @@
     {#if all}<PublicLinks links={sources.data?.links ?? []} />
     {:else}<button type="button" class="more" onclick={() => { more = true; }}>Show more</button>{/if}
   </SettingsRead>
-</SettingsSection>
+{/snippet}
+
+{#if setup}<div class="memory-card">{@render rows()}</div>
+{:else}<SettingsSection title="Learn from these accounts" note={WHAT_IT_LEARNS}>{@render rows()}</SettingsSection>{/if}
 
 <style>
   .again { display:flex; margin:-10px calc(-1 * var(--space-4)) -10px 0; }

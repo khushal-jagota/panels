@@ -67,6 +67,7 @@ export function parseSettingsPath(path: readonly string[]): SettingsPlace | null
   if (section === "agents") {
     return (SETTINGS_AGENT_IDS as readonly string[]).includes(detail) ? { section, detail, chosen: true } : null;
   }
+  if (section === "self-improving") return detail === "setup" ? { section, detail, chosen: true } : null;
   if (section === "usage") {
     return parseUsageSelection([detail]) ? { section, detail, chosen: true } : null;
   }

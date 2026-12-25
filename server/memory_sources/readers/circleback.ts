@@ -45,7 +45,8 @@ function page(meeting: unknown, transcript: readonly unknown[]): OutsidePage {
     return `- [${done}] ${who ? `${who}: ` : ''}${text_of(item, 'title')}`;
   });
   const said = transcript.map(
-    (turn) => `**${text_of(turn, 'speaker') || 'Unknown'}** (${clock(turn)}): ${text_of(turn, 'text')}`,
+    (turn) =>
+      `**${text_of(turn, 'speaker') || 'Unknown'}** (${clock(turn)}): ${text_of(turn, 'text')}`,
   );
   // GBrain takes facts from the start of a page, so the long part comes last.
   const parts: Array<[string, string]> = [

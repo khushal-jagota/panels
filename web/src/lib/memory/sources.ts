@@ -8,8 +8,14 @@ const ROOT = "/api/memory/sources";
 const SLACK_LIMIT_MS = 60_000;
 
 /** The services that a person can connect from the pages of the memory. The first ones stand in the setup. */
-export const OFFERED = ["gmail", "googlecalendar", "googlecontacts", "slack", "fireflies", "github", "twitter", "quo"] as const;
+export const OFFERED = ["gmail", "googlecalendar", "googlecontacts", "slack", "fireflies", "github", "circleback", "twitter", "quo"] as const;
 export const FIRST_OFFERED = 4;
+export const WHAT_IT_LEARNS = "Your staff learns your people, promises and plans. It only reads. All your agents can use what it learns.";
+/** What it learns from now, in a few words. Null for nothing. */
+export function learnsFrom(view: MemorySourcesView | undefined): string | null {
+  const services = (view?.accounts ?? []).filter(({ learns }) => learns).map(({ service_name }) => service_name);
+  return [...new Set(services), ...(view?.links.length ? ["public links"] : [])].join(", ") || null;
+}
 /** With a pasted key, these do not say what the person reads, or refuse it. */
 const WITHOUT_KEY = new Set<string>(["slack", "twitter"]);
 

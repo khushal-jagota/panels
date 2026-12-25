@@ -3,7 +3,8 @@ import type { MemoryLink } from '../contracts.ts';
 
 const YOUTUBE = /^(?:www\.|m\.)?youtube\.com$/;
 /** GBrain cannot read a podcast there. */
-const CLOSED = /(?:^|\.)(?:spotify\.com|pca\.st|pocketcasts\.com|music\.amazon\.[\w.]+|audible\.[\w.]+)$/;
+const CLOSED =
+  /(?:^|\.)(?:spotify\.com|pca\.st|pocketcasts\.com|music\.amazon\.[\w.]+|audible\.[\w.]+)$/;
 
 /** A person can leave out "https://". */
 export function public_link(entered: string): string {
