@@ -30,6 +30,7 @@ function bench(refuseSignOut: ReadonlySet<string>) {
   const calls: string[] = [];
   const timers: Array<() => void> = [];
   const ports: SheetPorts = {
+    accountId: undefined,
     machine: id => ({
       start: async () => {
         calls.push(`start ${id}`);
@@ -92,6 +93,7 @@ function held(before: BackendSignIn | null | Error) {
   const started = new Promise<{ sign_in: BackendSignIn }>(resolve => { answerStart = resolve; });
   let starts = 0;
   const ports: SheetPorts = {
+    accountId: undefined,
     machine: () => ({
       start: () => { starts += 1; return started; },
       read: async () => {
@@ -135,6 +137,7 @@ it("a sheet opened again waits for the closed one's start and its cancel, and ke
   const agentStarted = new Promise<void>(resolve => { ready = resolve; });
   let made = 0;
   const ports: SheetPorts = {
+    accountId: undefined,
     machine: () => ({
       start: async () => {
         calls.push("start");
@@ -200,7 +203,7 @@ it("a start shows the sign-in already running, and only Close cancels it, not th
 });
 
 /** One machine whose answers a test changes as it goes. `runTimer` fires the next armed timer. */
-function flaky() {
+function flaky(accountId?: string) {
   const bench = {
     server: null as BackendSignIn | null,
     cancels: [] as string[],
@@ -216,6 +219,7 @@ function flaky() {
     runTimer: async () => { bench.timers.shift()!(); await bench.settle(); }
   };
   const ports: SheetPorts = {
+    accountId,
     machine: () => ({
       start: () => bench.start(),
       read: async () => ({ sign_in: bench.server }),
@@ -258,12 +262,20 @@ it("a lost cancel is sent again until it is answered, but not once a newer sheet
   await bench.settle();
   closedAgain.leave();
   await bench.settle();
+  // A sheet of another account on this machine leaves the lost cancel alone.
+  const work = flaky("acc_work");
+  work.start = async () => ({ sign_in: work.server = signIn("flaky", { session_id: "two" }) });
+  work.open();
+  await work.settle();
+  await bench.runTimer();
+  expect(bench.cancels).toHaveLength(5);
+  expect(work.cancels).toEqual([]);
   const [tryAgain] = bench.timers.splice(0);
   bench.open();
   await bench.settle();
   tryAgain!();
   await bench.settle();
-  expect(bench.cancels).toHaveLength(4);
+  expect(bench.cancels).toHaveLength(5);
 });
 
 // Risk: the home stops waiting at 60 s while the agent still starts. The sheet says "failed",

@@ -1,41 +1,45 @@
 import {
-  TICKET_CREATE_KEYS,
   TICKET_EDIT_KEYS,
   type TicketCreateKey,
   type TicketEditKey,
 } from '../tickets/logic/body_keys.ts';
+import { WRITTEN_CREATE_KEYS } from '../tickets/logic/body_keys.ts';
 import { MAX_COMMAND_TIME_LIMIT_SECONDS } from '../worker_types/contracts.ts';
 
-const CREATE: Record<TicketCreateKey, string> = {
-  worker_type: 'Worker type id from panels worker-type list. Required unless workflow is given.',
-  stage_review_questions:
-    'Map stage IDs to lists of extra review questions for this Ticket. Each stage must exist and accept proposals. Questions follow those of the Worker type. The Ticket keeps its skill and launch defaults.',
-  workflow: `For presets and custom workflows, needs_brief must come first and gate the first field, brief. Supply label, guidance, stages and fields for custom workflows. Copied derived values must match. A stage owner is worker, user or command. A command stage adds command: {text, time_limit_seconds (1 to ${MAX_COMMAND_TIME_LIMIT_SECONDS}), secret_names, safe_to_rerun}; Regular Staff runs the text in the worktree, and its output is the proposal. A command stage can also set after_fail, what happens when the command fails: "repair" (the Worker repairs, then the command runs again) or your own list of stages that come before it runs again, such as [{"label","instructions"}]. Such a stage takes the keys of a stage except structure, design and after_fail, and reviewer (none, owner, supervisor or BACKEND/MODEL/REASONING. Default: none). After two repairs, or without after_fail, the supervisor is told. A stage can also set structure, the parts of its proposal, and design, how its card looks. A design can name an HTML file beside this JSON file: {"html": "@card.html"}.`,
-  employee_backend: 'Backend that runs the Worker. Default: the Worker type setting.',
-  employee_launch_model:
-    'Model on that backend, for example the one that you run on. A workflow without a Worker type needs a backend and a model.',
-  employee_launch_reasoning_effort: 'Reasoning effort, for a model that takes one, or null.',
-  machine_id: 'Destination from panels machine list. Default: the home.',
-  title: 'Required. A short title.',
-  brief:
-    'Optional Markdown text for the required Brief. If omitted or blank, the Worker drafts it. The same review stage applies to both authors.',
-  deadline: 'A date (YYYY-MM-DD) or ISO week (YYYY-Www), or null.',
-  starting_branch:
-    'Remote branch for the initial checkout and default pull request target, or null.',
-  repositories:
-    'Further repositories of the project that this Ticket needs too, by name (panels project show). A repository with ticket_use every_ticket comes without this. The Worker can also add one later.',
-  project:
-    'Project name. Default: the project of the Manager. If the Manager has none, name one, or the Worker gets no code.',
-  project_id: 'Project id. Use project or project_id.',
-  manager:
-    'Who supervises it: {"kind":"manager","id":"MANAGER_ID"} or {"kind":"chief","id":"chief"}. Default: The Boss.',
-  blocked_by_ticket_ids: 'Ticket ids this Ticket waits for.',
-  stage_reviewers:
-    'Instead of ceiling and ceiling_holder, give every nonterminal stage id a principal (User, direct supervisor or agent) or null for None. An agent is {"kind":"agent","id":"BACKEND/MODEL/REASONING"}. MODEL and REASONING can be empty. Include at least one review. Workers must use the Brief review path.',
-  ceiling: 'The first Stage that needs review. Default: Brief.',
-  ceiling_holder:
-    'Use {"kind":"owner","id":"owner"} or the direct supervisor from manager, or an agent as in stage_reviewers. The creator is the default only if eligible. Otherwise set ceiling_holder explicitly. It replaces the Reviewers of the Worker type. From a Worker, it replaces only the Reviewer of the Brief.',
-};
+/** The command takes the name of an account, and sends its ID. */
+const CREATE: Record<Exclude<TicketCreateKey, 'employee_account_id'> | 'employee_account', string> =
+  {
+    worker_type: 'Worker type id from panels worker-type list. Required unless workflow is given.',
+    stage_review_questions:
+      'Map stage IDs to lists of extra review questions for this Ticket. Each stage must exist and accept proposals. Questions follow those of the Worker type. The Ticket keeps its skill and launch defaults.',
+    workflow: `For presets and custom workflows, needs_brief must come first and gate the first field, brief. Supply label, guidance, stages and fields for custom workflows. Copied derived values must match. A stage owner is worker, user or command. A command stage adds command: {text, time_limit_seconds (1 to ${MAX_COMMAND_TIME_LIMIT_SECONDS}), secret_names, safe_to_rerun}; Regular Staff runs the text in the worktree, and its output is the proposal. A command stage can also set after_fail, what happens when the command fails: "repair" (the Worker repairs, then the command runs again) or your own list of stages that come before it runs again, such as [{"label","instructions"}]. Such a stage takes the keys of a stage except structure, design and after_fail, and reviewer (none, owner, supervisor or BACKEND/MODEL/REASONING. Default: none). After two repairs, or without after_fail, the supervisor is told. A stage can also set structure, the parts of its proposal, and design, how its card looks. A design can name an HTML file beside this JSON file: {"html": "@card.html"}.`,
+    employee_backend: 'Backend that runs the Worker. Default: the Worker type setting.',
+    employee_launch_model:
+      'Model on that backend, for example the one that you run on. A workflow without a Worker type needs a backend and a model.',
+    employee_launch_reasoning_effort: 'Reasoning effort, for a model that takes one, or null.',
+    employee_account:
+      'Account of that backend, by its name from panels account list. Default: the default account, also with null.',
+    machine_id: 'Destination from panels machine list. Default: the home.',
+    title: 'Required. A short title.',
+    brief:
+      'Optional Markdown text for the required Brief. If omitted or blank, the Worker drafts it. The same review stage applies to both authors.',
+    deadline: 'A date (YYYY-MM-DD) or ISO week (YYYY-Www), or null.',
+    starting_branch:
+      'Remote branch for the initial checkout and default pull request target, or null.',
+    repositories:
+      'Further repositories of the project that this Ticket needs too, by name (panels project show). A repository with ticket_use every_ticket comes without this. The Worker can also add one later.',
+    project:
+      'Project name. Default: the project of the Manager. If the Manager has none, name one, or the Worker gets no code.',
+    project_id: 'Project id. Use project or project_id.',
+    manager:
+      'Who supervises it: {"kind":"manager","id":"MANAGER_ID"} or {"kind":"chief","id":"chief"}. Default: The Boss.',
+    blocked_by_ticket_ids: 'Ticket ids this Ticket waits for.',
+    stage_reviewers:
+      'Instead of ceiling and ceiling_holder, give every nonterminal stage id a principal (User, direct supervisor or agent) or null for None. An agent is {"kind":"agent","id":"BACKEND/MODEL/REASONING"}. For a named account, write BACKEND@ACCOUNT. MODEL and REASONING can be empty. Include at least one review. Workers must use the Brief review path.',
+    ceiling: 'The first Stage that needs review. Default: Brief.',
+    ceiling_holder:
+      'Use {"kind":"owner","id":"owner"} or the direct supervisor from manager, or an agent as in stage_reviewers. The creator is the default only if eligible. Otherwise set ceiling_holder explicitly. It replaces the Reviewers of the Worker type. From a Worker, it replaces only the Reviewer of the Brief.',
+  };
 const EDIT: Record<TicketEditKey, string> = {
   title: 'A new title.',
   deadline: 'A date (YYYY-MM-DD) or ISO week (YYYY-Www), or null to clear it.',
@@ -57,7 +61,7 @@ const EDIT: Record<TicketEditKey, string> = {
   remove_stages:
     'Ids of stages to remove, ahead of the current one. If a removed stage has a review, it moves to the next stage, or to a new stage in its place.',
   stage_reviewers:
-    'Map unfinished stage ids to Reviewer principals or null. An agent is {"kind":"agent","id":"BACKEND/MODEL/REASONING"}. Only the named stages change. A pending review cannot be removed.',
+    'Map unfinished stage ids to Reviewer principals or null. An agent is {"kind":"agent","id":"BACKEND/MODEL/REASONING"}. For a named account, write BACKEND@ACCOUNT. Only the named stages change. A pending review cannot be removed.',
   expected_stage_reviewers: 'Optional plan from ticket show. An edit fails if reviews changed.',
   ceiling: 'A new review stage.',
   ceiling_holder:
@@ -152,7 +156,7 @@ const EXAMPLES: Record<'create' | 'edit', Record<string, unknown>> = {
 export function ticket_schema_document(operations: string[]) {
   return Object.fromEntries(
     operations.map((operation) => {
-      const keys = operation === 'create' ? TICKET_CREATE_KEYS : TICKET_EDIT_KEYS;
+      const keys = operation === 'create' ? WRITTEN_CREATE_KEYS : TICKET_EDIT_KEYS;
       const meaning: Record<string, string> = operation === 'create' ? CREATE : EDIT;
       return [
         operation,

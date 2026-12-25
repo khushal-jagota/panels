@@ -19,6 +19,8 @@ export const qoder_driver: AgentDriver<null> = {
       isolated_directory_name: 'qoder',
       skills: { directory: 'skills', form: 'links' },
     },
+    // The login is in `.auth/user`.
+    accounts: 'several',
     launcher_environment_names: ['PLAN_QODER_EXECUTABLE'],
     reserved_environment_prefixes: ['QODER_'],
     account_install: {

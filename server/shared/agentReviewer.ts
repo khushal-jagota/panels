@@ -4,24 +4,30 @@ import type { Principal } from './identity.ts';
 /** The backend, model and reasoning that an agent Reviewer runs with. */
 export interface AgentReviewerChoice {
   readonly backend_key: string;
+  /** Absent for the default account of the tool. */
+  readonly account_id?: string;
   /** Empty for the default model of the tool. */
   readonly model: string;
   readonly reasoning_effort: string | null;
 }
 
-/** A model name can hold a slash, so the first and the last slash divide the three parts. */
+/** The ID is PROGRAM/MODEL/REASONING, or PROGRAM@ACCOUNT/MODEL/REASONING with an account.
+ *  A model name can hold a slash, so the first and the last slash divide the three parts. */
 export function agentReviewer(choice: AgentReviewerChoice): Principal {
   return {
     kind: 'agent',
-    id: `${choice.backend_key}/${choice.model}/${choice.reasoning_effort ?? ''}`,
+    id: `${choice.backend_key}${choice.account_id ? `@${choice.account_id}` : ''}/${choice.model}/${choice.reasoning_effort ?? ''}`,
   };
 }
 export function agentReviewerChoice(id: string): AgentReviewerChoice | null {
   const first = id.indexOf('/');
   const last = id.lastIndexOf('/');
   if (first < 1 || first === last) return null;
+  const [backend_key = '', account_id, ...more] = id.slice(0, first).split('@');
+  if (!backend_key || account_id === '' || more.length > 0) return null;
   return {
-    backend_key: id.slice(0, first),
+    backend_key,
+    ...(account_id === undefined ? {} : { account_id }),
     model: id.slice(first + 1, last),
     reasoning_effort: id.slice(last + 1) || null,
   };

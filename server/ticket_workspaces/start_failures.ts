@@ -1,5 +1,11 @@
-/** Git shows these sentences on a machine, and the home reads the cause back from the failure text. */
-export type StartFailureCause = 'git_missing' | 'github_not_connected' | 'github_no_access';
+/** A machine or its Git shows these sentences, and the home reads the cause back from the failure text. */
+export type StartFailureCause =
+  | 'git_missing'
+  | 'github_not_connected'
+  | 'github_no_access'
+  | 'account_removed'
+  | 'account_not_signed_in'
+  | 'machine_code_old';
 
 export const GIT_MISSING = 'Git is missing on this machine.';
 export function github_not_connected(repository: string): string {
@@ -7,6 +13,14 @@ export function github_not_connected(repository: string): string {
 }
 export function github_no_access(repository: string, account: string): string {
   return `GitHub does not let ${account} open ${repository}.`;
+}
+export const MACHINE_CODE_OLD = 'Update Regular Staff on this machine first.';
+export const ACCOUNT_NOT_SIGNED_IN = 'This account is not signed in on this machine.';
+export function account_not_signed_in(name: string): string {
+  return ACCOUNT_NOT_SIGNED_IN.replace('This account', () => `The account "${name}"`);
+}
+export function account_removed(name: string): string {
+  return `The account "${name}" was removed.`;
 }
 
 const REPOSITORY = '[\\w.-]+/[\\w.-]+';
@@ -17,6 +31,12 @@ const SENTENCES: readonly (readonly [StartFailureCause, RegExp])[] = [
     new RegExp(`GitHub is not connected\\. The Worker could not get ${REPOSITORY}\\.`),
   ],
   ['github_no_access', new RegExp(`GitHub does not let .{1,100}? open ${REPOSITORY}\\.`)],
+  ['account_removed', /The account "[^"\n]{1,24}" was removed\./],
+  [
+    'account_not_signed_in',
+    /(?:This account|The account "[^"\n]{1,24}") is not signed in on this machine\./,
+  ],
+  ['machine_code_old', /Update Regular Staff on this machine first\./],
 ];
 
 export function read_start_failure(

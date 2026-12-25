@@ -8,6 +8,7 @@
   import ApprovedScripts from "./ApprovedScripts.svelte";
   import DangerButton from "./DangerButton.svelte";
   import Fold from "./Fold.svelte";
+  import { selfImprovingStaffIsShown } from "../../lib/memory/shown";
   import LearnFromAccount from "./LearnFromAccount.svelte";
   import ToolChoices from "./ToolChoices.svelte";
 
@@ -58,7 +59,7 @@
 </div>
 <Fold open={shown === "custom"}><ToolChoices {account} /></Fold>
 <Fold open={account.scripts.length > 0}><ApprovedScripts {account} /></Fold>
-<LearnFromAccount {account} />
+{#if $selfImprovingStaffIsShown}<LearnFromAccount {account} />{/if}
 {#if error}<p class="permission-error" role="alert">{error}</p>{/if}
 <div class="permission-foot">
   <span>{@render start?.()}</span>

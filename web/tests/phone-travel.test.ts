@@ -95,6 +95,11 @@ describe("a phone's way through the pages", () => {
     covered.travel.open("sheet");
     covered.reload();
     expect(covered.where()).toBe(`${MANAGER} page`);
+    // The sheet asked to delete the page under it.
+    covered.travel.open("sheet");
+    covered.travel.replacePage("#/workspace/chief");
+    covered.settled();
+    expect(covered.where()).toBe("#/workspace/chief page");
     // The file stays under a conversation that opens over it. After a reload it is gone.
     const app = phone(MANAGER);
     app.travel.open("file");

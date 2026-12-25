@@ -1,6 +1,8 @@
 import { reviewerLabel } from '../shared/identity.ts';
 import type { CommandResult, Invocation } from '../cli/contracts.ts';
 import { send, emit, json } from '../cli/http.ts';
+import { account_name } from '../agent_accounts/cli/read.ts';
+import { use_ticket_account_ids } from '../agent_accounts/cli/names.ts';
 import { read_json_input } from '../cli/input.ts';
 import { scalar_text } from '../cli/text.ts';
 import type { ScheduleDetails, ScheduleGroup, ScheduleSummary } from './contracts.ts';
@@ -28,7 +30,7 @@ function summary(row: ScheduleSummary) {
   );
   return lines.join('\n');
 }
-function detail(row: ScheduleDetails, show: boolean) {
+function detail(row: ScheduleDetails, show: boolean, account: string | null = null) {
   const lines = [summary(row)];
   if (row.note !== null) lines.push('  Note · ' + row.note);
   if (row.ticket) {
@@ -65,6 +67,7 @@ function detail(row: ScheduleDetails, show: boolean) {
     else
       lines.push(
         '  Model · ' + input.employee_backend + ' / ' + input.employee_launch_model,
+        ...(account === null ? [] : ['  Account · ' + account]),
         '  Brief · ' + (input.brief || 'The Worker drafts the Brief.'),
       );
   }
@@ -102,10 +105,15 @@ export async function run_schedule_command(inv: Invocation): Promise<CommandResu
   if (v.at != null) body.times = v.at.split(',');
   if (v.input_json != null || (action === 'create' && v.note == null))
     body.ticket = await read_json_input(inv, 'Ticket');
+  if (body.ticket)
+    await use_ticket_account_ids(inv, body.ticket as Record<string, unknown>, async () =>
+      action === 'edit' ? ((await send(inv, 'GET', path)).ticket?.input ?? {}) : {},
+    );
   const row = await send(inv, action === 'create' ? 'POST' : 'PATCH', path, { json_body: body });
+  const account = await account_name(inv, row.ticket?.input.employee_account_id);
   return emit(
     row,
     v.as_json,
-    (action === 'create' ? 'Scheduled' : 'Updated') + ' · ' + detail(row, false),
+    (action === 'create' ? 'Scheduled' : 'Updated') + ' · ' + detail(row, false, account),
   );
 }

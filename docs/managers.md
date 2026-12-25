@@ -66,7 +66,7 @@ A Manager or The Boss can schedule a note to itself or a new [Ticket](tickets.md
 
 A schedule runs once or at selected local times every day or on selected weekdays. The time zone follows local clock changes. A missing time moves forward by the clock change. A repeated time runs once, at its first occurrence.
 
-The clock records each result and the next time together. After downtime it takes only the latest missed run per schedule. Each schedule keeps only its latest undelivered wake and its latest undelivered failure notice. The [mover](needs.md) delivers the note or a failure notice. To check a condition, a Manager schedules a wake and checks it on receipt.
+The clock records each result and the next time together. After downtime it takes only the latest missed run per schedule. Each schedule keeps only its latest undelivered wake and its latest undelivered failure notice. The [mover](needs.md) delivers the note or a failure notice. To check a condition in a connected service, a Manager can use a [script](watches.md). For another condition, it schedules a wake and checks it on receipt.
 
 An edit applies after the latest due run. A time change keeps a waiting note. If the note changes before delivery, the run shows as skipped.
 

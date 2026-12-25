@@ -37,7 +37,7 @@ test('The Boss and a Manager are found from their own chats, and each sender has
   db.write((tx) => {
     tx.run("INSERT INTO projects(id,name,created_at,updated_at) VALUES('project','Project',0,0)");
     tx.run(
-      "INSERT OR REPLACE INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)",
+      "INSERT OR REPLACE INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
     );
   });
   const manager = db.write((tx) =>
@@ -108,6 +108,11 @@ test('The Boss and a Manager are found from their own chats, and each sender has
           'does not stand above',
         );
       expect(() => ask(caller, 'GET', '/managers/chief/page')).not.toThrow();
+      // The one refresh of figures that an agent can start.
+      expect(() => ask(caller, 'POST', '/agent-accounts/refresh')).not.toThrow();
+      expect(() => ask(caller, 'POST', '/conversation/usage/refresh')).toThrow(
+        'does not stand above',
+      );
       expect(() => ask(caller, 'PATCH', '/managers/chief/page')).toThrow('does not stand above');
       expect(() => ask(caller, 'GET', '/managers/:item_id/page', { item_id: 'other' })).toThrow(
         'does not stand above',

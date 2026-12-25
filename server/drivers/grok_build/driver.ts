@@ -19,6 +19,8 @@ export const grok_build_driver: AgentDriver<null> = {
       isolated_directory_name: 'grok',
       skills: { directory: 'skills', form: 'links' },
     },
+    // The login is in `auth.json`.
+    accounts: 'several',
     launcher_environment_names: ['PLAN_GROK_EXECUTABLE'],
     reserved_environment_prefixes: ['GROK_'],
     cli_floor: {

@@ -59,6 +59,7 @@
 </div>
 
 <style>
+  .settings-row-title:has(.settings-row-tag) { flex-wrap:wrap; }
   /* A flow root, so that the space under a last row's error stays in the card. */
   .settings-item { display:flow-root; position:relative; --settings-lead-size:24px; --settings-lead:0px; }
   .settings-item--avatar { --settings-lead-size:32px; }

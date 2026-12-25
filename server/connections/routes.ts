@@ -16,15 +16,16 @@ import type {
 import { with_words } from './cards/data.ts';
 import { find_service, service_catalog, service_of_address } from './catalog/index.ts';
 import {
+  CONNECTION_WAITS_PATH,
   CONNECTOR_MOUNT_PATH,
   IPHONE_RETURN_ADDRESS,
   SIGN_IN_RETURN_PATH,
 } from './configuration.ts';
 import type { ConnectorField } from './connector/client.ts';
-import type { CardAnswer, ConnectionScript } from './contracts.ts';
+import type { CardAnswer } from './contracts.ts';
+import { action_request, invalid, optional_text, text } from './request.ts';
 import type { ConnectionOperations } from './service.ts';
 
-const invalid = (message: string): PlannerError => new PlannerError('validation', message);
 const PERMISSIONS: readonly ConnectionPermission[] = ['none', 'changes', 'custom'];
 const CHOICES: readonly ToolChoice[] = ['allow', 'ask', 'off'];
 const ANSWERS: readonly CardAnswer[] = ['once', 'always', 'everything', 'decline'];
@@ -32,14 +33,6 @@ const ANSWERS: readonly CardAnswer[] = ['once', 'always', 'everything', 'decline
 function body_of(request: FastifyRequest): Record<string, unknown> {
   if (!is_record(request.body)) throw invalid('Send a JSON object.');
   return request.body;
-}
-function text(body: Record<string, unknown>, key: string): string {
-  const value = body[key];
-  if (typeof value !== 'string' || !value.trim()) throw invalid(`${key} is required.`);
-  return value.trim();
-}
-function optional_text(body: Record<string, unknown>, key: string): string | null {
-  return body[key] == null ? null : text(body, key);
 }
 function one_of<T extends string>(allowed: readonly T[], value: unknown, key: string): T {
   if (!allowed.includes(value as T)) throw invalid(`${key} is ${allowed.join(', ')}.`);
@@ -54,13 +47,6 @@ function fields(value: unknown): Record<string, string> {
       return [key, entered.trim()];
     }),
   );
-}
-function script(value: unknown): ConnectionScript | null {
-  if (value == null) return null;
-  if (!is_record(value)) throw invalid('script must be an object.');
-  const sha256 = text(value, 'sha256');
-  if (!/^[0-9a-f]{64}$/.test(sha256)) throw invalid('script.sha256 is not a SHA-256.');
-  return { script_id: text(value, 'script_id'), name: text(value, 'name'), sha256 };
 }
 const setup_field = (field: ConnectorField): SetupField => ({
   key: field.key,
@@ -144,14 +130,16 @@ export function createConnectionRoutes(
       async (request) => await active().tools(request.params.account, request.query.tool),
     );
     app.post('/connections/run', async (request) => {
+      return await active().run(services.identity(request), action_request(body_of(request)));
+    });
+    app.post(CONNECTION_WAITS_PATH, async (request) => {
       const body = body_of(request);
-      if (!is_record(body.input)) throw invalid('input must be a JSON object.');
-      return await active().run(services.identity(request), {
-        account: text(body, 'account'),
-        tool: optional_text(body, 'tool'),
-        input: body.input,
-        script: script(body.script),
-      });
+      await active().copies.tell_home_is_back(
+        services.identity(request),
+        text(body, 'wait_id'),
+        optional_text(body, 'account'),
+      );
+      return { told: true };
     });
     app.post('/connections/files', async (request) => {
       const body = body_of(request);

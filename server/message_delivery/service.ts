@@ -180,7 +180,7 @@ async function send_message_owned(
         )
       : null;
     if (target !== null && pick)
-      await discover_model(database, machine(), pick.backend_key, pick.model);
+      await discover_model(database, machine(), pick.backend_key, pick.model, pick.account_id);
     return pick;
   };
   const sender = system_message ? null : caller;
@@ -341,6 +341,11 @@ async function send_message_owned(
               employee_backend: resolved.backend_key,
               employee_launch_model: resolved.model,
               employee_launch_reasoning_effort: resolved.reasoning_effort,
+              // The conversation keeps its account. The saved one is for the next conversation.
+              employee_account_id:
+                target === null
+                  ? resolved.account_id
+                  : item.manager_launch_configuration.employee_account_id,
             };
             if (target !== null && explicit_choice)
               database.read((sql) => validate_launch_configuration(sql, configuration, item.id));

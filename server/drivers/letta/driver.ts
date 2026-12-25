@@ -20,6 +20,8 @@ export const letta_driver: AgentDriver<null> = {
       isolated_directory_name: 'letta',
       skills: { directory: 'skills', form: 'links' },
     },
+    // Panels has no sign-in for Letta.
+    accounts: 'one',
     launcher_environment_names: ['PLAN_LETTA_EXECUTABLE', 'OLLAMA_BASE_URL'],
     reserved_environment_prefixes: ['LETTA_'],
     cli_floor: {

@@ -150,9 +150,6 @@ const reads = {
   ...(projection === 8 ? {
     review_queue: ['/api/review/queue'],
     usage_accounts: ['/api/conversation/usage/accounts'],
-    usage_summary: ['/api/conversation/usage/summary', {
-      sinceDay: utcDay(now - 6 * 86400_000), untilDay: utcDay(now), timeZone: 'UTC', resolution: 'day',
-    }],
   } : {}),
 };
 for (const [name, [path, query]] of Object.entries(reads)) {
@@ -173,6 +170,26 @@ for (const [name, [path, query]] of Object.entries(reads)) {
         remaining_percent: allowance.remaining_percent ?? null,
       });
   }
+}
+
+if (projection === 8) {
+  // Builds from 36 read the merged usage of all machines. The machines answer after the open does.
+  const path = '/api/conversation/usage/recorded';
+  const query = {
+    sinceDay: utcDay(now - 6 * 86400_000), untilDay: utcDay(now), timeZone: 'UTC', resolution: 'day',
+  };
+  const opened = await call('POST', `${path}/open`, { build: INSTALLED, query });
+  assert.equal(opened.status, 200, opened.text);
+  const deadline = Date.now() + 5000;
+  let recorded;
+  do {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    recorded = await call('GET', path, { build: INSTALLED, query });
+  } while (recorded.json?.machines?.some((machine) => machine.checking) && Date.now() < deadline);
+  record('read:usage_recorded', { status: recorded.status, shape: shape(recorded.json) });
+  assert.equal(recorded.status, 200, recorded.text);
+  const home = recorded.json.machines.find((machine) => machine.is_home);
+  assert.equal(home?.state, 'included', `usage of the home: ${home?.reason}`);
 }
 
 const sends = {

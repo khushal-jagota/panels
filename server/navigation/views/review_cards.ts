@@ -6,6 +6,7 @@ import type {
   ReviewSkipMarks,
   WaitingClaimsCard,
 } from '../../review_skips/contracts.ts';
+import { self_improving_staff_is_shown } from '../../memory/shown.ts';
 import { read_claims_card } from '../../review_skips/claims.ts';
 import { read_review_places, read_review_skips } from '../../review_skips/data.ts';
 import { merge_marks, shows_newer } from '../../review_skips/logic/marks.ts';
@@ -389,7 +390,7 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
       scope: installation?.scope ?? null,
       counts,
       entries,
-      claims: read_claims_card(sql),
+      claims: self_improving_staff_is_shown() ? read_claims_card(sql) : null,
     };
   } catch (error) {
     const unprojected =

@@ -96,21 +96,15 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.put('/managers/chief/launch-defaults', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     const { edited_from, ...raw } = request.body;
-    const next = service.validate_launch_defaults(raw);
-    const machine = database.read((sql) => agent_machine_id(sql, { kind: 'chief' }));
+    const next = database.read((sql) => service.resolve_chief_launch_defaults(sql, raw));
     await discover_model(
       database,
-      machine,
+      database.read((sql) => agent_machine_id(sql, { kind: 'chief' })),
       require_conversation_backend_key(next.employee_backend),
       next.employee_launch_model,
+      next.employee_account_id,
     );
-    return service.update_chief_launch_defaults(
-      database,
-      database.read((sql) =>
-        service.resolve_launch_defaults(sql, raw, agent_machine_id(sql, { kind: 'chief' })),
-      ),
-      edited_from,
-    );
+    return service.update_chief_launch_defaults(database, raw, edited_from);
   });
   for (const method of ['PUT', 'PATCH'] as const) {
     app.route({
@@ -148,6 +142,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         database.read(home_machine_id),
         require_conversation_backend_key(next.employee_backend),
         next.employee_launch_model,
+        null,
       );
       return service.update_worker_launch_defaults(
         database,
@@ -185,6 +180,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       database.read(home_machine_id),
       require_conversation_backend_key(profile.default_backend),
       profile.default_model,
+      null,
     );
     const saved = service.save_worker_type_definition(
       database,

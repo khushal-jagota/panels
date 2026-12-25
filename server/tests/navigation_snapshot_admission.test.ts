@@ -1327,6 +1327,7 @@ test('server-evaluated skips stay exact beyond 60 Review entries when an item pa
       skipped_cards: 64,
     });
     expect(after.entries.find((entry) => entry.id === lastId)?.skipped).toBe(false);
+    vi.stubEnv('PLAN_SHOW_SELF_IMPROVING_STAFF', '1');
     const claims_after = (waiting: number[]) => {
       f.database.write((tx) =>
         write_claims_card(
@@ -1353,7 +1354,11 @@ test('server-evaluated skips stay exact beyond 60 Review entries when an item pa
       skipped: false,
     });
     expect(claims_after([])).toBe(null);
+    // Hidden, a claim that waits makes no card.
+    vi.stubEnv('PLAN_SHOW_SELF_IMPROVING_STAFF', '');
+    expect(claims_after([7, 11])).toBe(null);
   } finally {
+    vi.unstubAllEnvs();
     await f.app.close();
     f.navigation.close();
   }

@@ -4,7 +4,8 @@
  *
  * `tools` are names from the list of the service. A test fails when one of them is gone or is no
  * longer a read. `direct` are GET requests outside that list, and nothing says that they only read,
- * so a person who knows the service must add each one here. A `*` stands for one part of the path.
+ * so a person who knows the service must add each one here. A `*` stands for one part of the path,
+ * and a `#` for one part with only digits.
  */
 import { mutations } from '../../../core/graphql.ts';
 import { is_record } from '../../../core/records.ts';
@@ -53,20 +54,25 @@ const MEMORY: Readonly<Record<string, ServiceReads>> = {
     ]),
   ),
   fireflies: { graphql: '/graphql' },
+  // GitHub names the next page of a list with the number of the repository.
   github: {
     direct: [
       '/user',
       '/user/repos',
-      '/repos/*/*',
-      '/repos/*/*/issues',
-      '/repos/*/*/issues/*',
-      '/repos/*/*/issues/*/comments',
-      '/repos/*/*/pulls',
-      '/repos/*/*/pulls/*',
-      '/repos/*/*/pulls/*/reviews',
-      '/repos/*/*/pulls/*/comments',
-      '/repos/*/*/commits/*/check-runs',
-      '/repos/*/*/commits/*/status',
+      ...['/repos/*/*', '/repositories/#'].flatMap((repository) =>
+        [
+          '',
+          '/issues',
+          '/issues/*',
+          '/issues/*/comments',
+          '/pulls',
+          '/pulls/*',
+          '/pulls/*/reviews',
+          '/pulls/*/comments',
+          '/commits/*/check-runs',
+          '/commits/*/status',
+        ].map((end) => repository + end),
+      ),
     ],
   },
   twitter: { tools: ['user_lookup_me'], direct: ['/users/*/tweets', '/users/*/mentions'] },
@@ -134,7 +140,11 @@ function fits(read: string, endpoint: string): boolean {
   return (
     wanted.length === parts.length &&
     wanted.every((part, index) =>
-      part === '*' ? is_one_part(parts[index]!) : part === parts[index],
+      part === '*'
+        ? is_one_part(parts[index]!)
+        : part === '#'
+          ? /^\d+$/.test(parts[index]!)
+          : part === parts[index],
     )
   );
 }

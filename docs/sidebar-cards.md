@@ -7,7 +7,7 @@ Regular Staff shows one card above Review. At phone width, the browser shows it 
 Show only one connection sign at a time.
 
 - In the iPhone app, use the top banner from “iPhone offline screens say why” for Can’t reach. Never show a Can’t reach card in the sidebar. The drawer stays closed most of the time.
-- On the Mac rail and in every web layout, including phone width, use the card for Can’t reach.
+- On the Mac rail and in every web layout, including phone width, use the card for Can’t reach. The app on a phone's Home Screen also shows one line at the top of the page, because its sidebar is closed most of the time.
 
 Update uses a card on all three platforms.
 
@@ -39,7 +39,14 @@ A connected service that signed out shows a problem card. One account: “Gmail 
 
 ## Self-improving staff
 
-This card offers [the memory](memory.md) and opens its page in Settings. It shows on the web and in the Mac app after the steps for this device and the iPhone, while nobody has set the memory up. The iPhone app does not show it.
+This card offers [the memory](memory.md) and opens its page in Settings. It shows on the web and in the Mac app after the steps for this device and the iPhone, while nobody has set the memory up. The iPhone app does not show it. [It is hidden for now](memory.md), and so is this card.
+
+## On a phone
+
+Two setup steps show only at phone width in a browser or the installed app:
+
+- “Keep it on your Home Screen” shows in the browser, from the second day on which that browser opens Regular Staff. On an iPhone it opens the steps. On Android it opens the browser's own install dialog, and does not show if the browser has none.
+- “Know when staff need you” shows in the installed app while its notifications are off. A press asks for permission. It does not show if the phone blocks them, because only the phone's settings can change that.
 
 ## The felt room
 
