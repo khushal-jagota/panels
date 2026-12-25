@@ -1,4 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import type {
+  CredentialMetadata,
+  CredentialSecret,
+} from '../../../../connections/keys/contracts.ts';
 import { application_schema_seed } from '../../../../core/database/admission.ts';
 import type { ReadSql, TransactionSql } from '../../../../core/database/contracts.ts';
 import {
@@ -10,6 +15,24 @@ import { HOME_MACHINE_ID } from '../../../../execution_identity.ts';
 import { read_work_activity } from '../../../../measure_sources/work_activity.ts';
 import { read_resume_attempt } from '../../../../tickets/data/step_attempts.ts';
 import { agent_request_digest } from '../../../../message_delivery/data/agent_receipts.ts';
+
+/** Values that an earlier server encrypted with an invented key. */
+export const old_saved_keys = JSON.parse(
+  readFileSync(
+    new URL('../../../../connections/keys/fixtures/python-cipher.json', import.meta.url),
+    'utf8',
+  ),
+) as {
+  key_hex: string;
+  credentials: Array<{
+    metadata: CredentialMetadata;
+    version: number;
+    associated_data_hex: string;
+    nonce_hex: string;
+    ciphertext_hex: string;
+    secret: CredentialSecret;
+  }>;
+};
 
 // Every new step supplies a starting state and a result to compare after the installer runs.
 // Keep the checks after publication so older homes still exercise them.
@@ -1562,6 +1585,70 @@ const assertions: Record<string, UpgradeAssertion> = {
       read: (sql) =>
         tables.map((table) => sql.get<{ rows: number }>(`SELECT count(*) AS rows FROM ${table}`)),
       expected: tables.map(() => ({ rows: 0 })),
+    };
+  },
+  ts_20270213_connection_keys(tx) {
+    const [saved] = old_saved_keys.credentials;
+    const { metadata } = saved!;
+    tx.run(
+      `INSERT INTO credentials(id,scheme,name,auth_kind,encryption_version,encryption_context,nonce,
+        ciphertext,revision,created_at,updated_at) VALUES(?,'local',?,?,?,?,?,?,4,5,6)`,
+      [
+        metadata.id,
+        metadata.reference.name,
+        metadata.auth_kind,
+        saved!.version,
+        Buffer.from(saved!.associated_data_hex, 'hex'),
+        Buffer.from(saved!.nonce_hex, 'hex'),
+        Buffer.from(saved!.ciphertext_hex, 'hex'),
+      ],
+    );
+    tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,
+      identity_environment_variables,created_at) VALUES('keys','codex','garden','full',0,'[]',1)`);
+    tx.run(
+      `INSERT INTO credential_requests VALUES('asked','keys','chief','chief','{}','{"state":"pending"}',7,8)`,
+    );
+    tx.run(
+      `INSERT INTO credential_request_delivery_attempts VALUES('told','asked','sent','Saved.','queued',NULL,9)`,
+    );
+    return {
+      read: (sql) => ({
+        keys: sql.all('SELECT * FROM connection_keys'),
+        to_move: sql.all('SELECT key_id FROM connection_keys_to_move'),
+        requests: sql.all('SELECT * FROM connection_key_requests'),
+        attempts: sql.all(
+          'SELECT attempt_id,request_id,status FROM connection_key_request_delivery_attempts',
+        ),
+        old: sql.all("SELECT name FROM sqlite_schema WHERE name LIKE 'credentials%'"),
+      }),
+      expected: {
+        keys: [
+          {
+            key_id: metadata.id,
+            name: metadata.reference.name,
+            auth_kind: metadata.auth_kind,
+            header_name: null,
+            revision: 4,
+            created_at: 5,
+            updated_at: 6,
+          },
+        ],
+        to_move: [{ key_id: metadata.id }],
+        requests: [
+          {
+            request_id: 'asked',
+            conversation_id: 'keys',
+            requester_kind: 'chief',
+            requester_id: 'chief',
+            request_json: '{}',
+            body: '{"state":"pending"}',
+            created_at: 7,
+            updated_at: 8,
+          },
+        ],
+        attempts: [{ attempt_id: 'told', request_id: 'asked', status: 'queued' }],
+        old: [],
+      },
     };
   },
 };

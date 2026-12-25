@@ -156,6 +156,15 @@ test('a run reaches its machine once, cannot read a key there, and its result re
       `${fixture_path(database)}.key`,
     ),
   ).rejects.toMatchObject({ message: 'This machine did not receive that command run.' });
+  const stranger_run = { attempt_id: 'a_stranger', ticket_id: ticket.id };
+  await expect(
+    machine.service_call(identity, {
+      child: null,
+      command_run: stranger_run,
+      path: '/api/connections',
+      body: null,
+    }),
+  ).rejects.toMatchObject({ message: 'This machine did not receive that command run.' });
 
   const commands = await take(machine);
   expect(commands).toHaveLength(1);

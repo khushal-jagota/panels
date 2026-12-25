@@ -4,7 +4,7 @@ A backup is a verified snapshot of Regular Staff's database, worker settings, ma
 
 ## What a snapshot holds
 
-The database includes skill history, notification choices, registered devices and the Web Push identity. A snapshot does not hold the key of the logins. It is only on the live home, so without it each account needs a new sign-in. A snapshot also does not hold Ticket files, uploads, agent homes or anything outside this host. It stays on the same host, so it does not protect against loss of that machine.
+The database includes skill history, notification choices, registered devices and the Web Push identity. A snapshot does not hold the connections key. The key is only on the live home, so without it each account needs a new sign-in and each saved key needs its value again ([Connections](connections.md#files-and-the-key)). A snapshot also does not hold Ticket files, uploads, agent homes or anything outside this host. It stays on the same host, so it does not protect against loss of that machine.
 
 The database and folders are copied one after the other, not at one instant. Retention keeps the three newest verified snapshots under `data/backups`. A damaged snapshot does not count toward the three. Each run checks older snapshots once and uses the same results for status or cleanup. Before deletion, retention checks that the files have not changed. Restore always verifies the selected snapshot again. A failed database integrity check alerts the owner and the Chief. See [Notifications](notifications.md).
 

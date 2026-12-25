@@ -9,6 +9,7 @@ import type { ConversationStartValues, OwnerMessage } from "./conversation/wire"
 import { backendQuery } from "./conversation/backendQuery";
 import { recordedUsagePath, type RecordedUsage, type RecordedUsageRead, type UsageSummaryInput } from "./conversation/recordedUsageWire";
 import type { ConnectionAccount, ConnectionTool } from "../../../server/shared/connections";
+import { readSavedKeys } from "./connections/savedKeys";
 import { readServiceCatalog } from "./connections/catalog";
 import { readDrivers } from "./drivers/read";
 import type { DriversResponse } from "./drivers/contracts";
@@ -249,6 +250,7 @@ export const queries = {
     retry: false, meta: { followsChangeStream: false }
   }),
   connections: () => jsonQuery<{ accounts: ConnectionAccount[] }>(["connections"], "/api/connections"),
+  savedKeys: () => queryOptions({ queryKey: ["saved-keys"], queryFn: readSavedKeys, retry: false }),
   connectionCatalog: () => queryOptions({
     queryKey: ["connection-catalog"], queryFn: readServiceCatalog, staleTime: Infinity, retry: false, meta: { followsChangeStream: false }
   }),

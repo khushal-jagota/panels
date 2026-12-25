@@ -1,17 +1,11 @@
-import { PlannerError } from '../../core/contracts.ts';
+import { PlannerError } from '../../../core/contracts.ts';
 import {
   FIELD_NAME_PATTERN,
   MAX_FIELDS,
   MAX_FIELD_VALUE_LENGTH,
   MAX_NAME_LENGTH,
 } from '../configuration.ts';
-import type {
-  CredentialAuthKind,
-  CredentialEncryptionContext,
-  CredentialMetadata,
-  CredentialSecret,
-  CredentialWrite,
-} from '../contracts.ts';
+import type { CredentialAuthKind, CredentialSecret, CredentialWrite } from '../contracts.ts';
 
 export function invalid(
   message = 'invalid credential input',
@@ -79,27 +73,6 @@ export function validate_write(write: CredentialWrite): CredentialWrite {
   validate_secret(write.secret, write.auth_kind);
   return write;
 }
-function canonical(value: Record<string, unknown>): Buffer {
-  const sorted = Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)));
-  return Buffer.from(
-    JSON.stringify(sorted).replace(
-      /[\u007f-\uffff]/g,
-      (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`,
-    ),
-  );
-}
-export function associated_data(metadata: CredentialMetadata): Buffer {
-  return canonical({
-    credential_id: metadata.id,
-    scheme: metadata.reference.scheme,
-    name: metadata.reference.name,
-    auth_kind: metadata.auth_kind,
-  });
-}
-export function encode_secret(secret: CredentialSecret): Buffer {
-  validate_secret(secret, secret.kind);
-  return canonical(secret as unknown as Record<string, unknown>);
-}
 export function decode_secret(raw: Buffer): CredentialSecret {
   try {
     const body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw));
@@ -113,33 +86,6 @@ export function decode_secret(raw: Buffer): CredentialSecret {
     else throw invalid();
     validate_secret(secret, secret.kind);
     return secret;
-  } catch {
-    throw invalid('credential could not be decrypted');
-  }
-}
-export function validate_encryption_context(
-  metadata: CredentialMetadata,
-  context: CredentialEncryptionContext,
-): void {
-  try {
-    const body: Record<string, unknown> = JSON.parse(
-      new TextDecoder('utf-8', { fatal: true }).decode(context.associated_data),
-    );
-    const required = ['scheme', 'name', 'auth_kind'];
-    if (context.version === 1) required.push('project_id', 'account');
-    else if (context.version === 2) required.push('credential_id');
-    else throw invalid();
-    if (
-      body === null ||
-      Array.isArray(body) ||
-      Object.keys(body).sort().join() !== required.sort().join() ||
-      Object.values(body).some((value) => typeof value !== 'string') ||
-      body.scheme !== metadata.reference.scheme ||
-      body.name !== metadata.reference.name ||
-      body.auth_kind !== metadata.auth_kind ||
-      (context.version === 2 && body.credential_id !== metadata.id)
-    )
-      throw invalid();
   } catch {
     throw invalid('credential could not be decrypted');
   }

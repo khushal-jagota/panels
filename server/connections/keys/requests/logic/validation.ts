@@ -1,8 +1,8 @@
-import { is_record as object } from '../../../core/records.ts';
+import { is_record as object } from '../../../../core/records.ts';
 import { isIP } from 'node:net';
 import { invalid, text, validate_field_names } from '../../logic/validation.ts';
-import { numeric_kind, numeric_value } from '../../../core/http/numeric_json.ts';
-export { credentialSnapshot as decode_snapshot } from '../../../conversation/record/codec.ts';
+import { numeric_kind, numeric_value } from '../../../../core/http/numeric_json.ts';
+export { credentialSnapshot as decode_snapshot } from '../../../../conversation/record/codec.ts';
 import type {
   CreateCredentialRequestBody,
   RequestField,
