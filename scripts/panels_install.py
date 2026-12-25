@@ -57,6 +57,14 @@ from types import FrameType
 from typing import IO, Any, NoReturn
 
 
+def say(text: str, end: str = "\n") -> None:
+    """Print a line. A terminal that went away must not stop an install that is under way."""
+    try:
+        print(text, end=end, flush=True)
+    except OSError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+
+
 def _run(*arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     return subprocess.run(arguments, check=check, capture_output=True, text=True, timeout=20)
 
@@ -187,10 +195,9 @@ def turn_on_lingering() -> None:
             "This computer does not let Regular Staff run after you log out. Allow it with this "
             f"command, then install again: sudo loginctl enable-linger {shlex.quote(name)}"
         )
-    print(
+    say(
         "Turned on a setting of this computer (lingering), so that Regular Staff keeps running "
         "after you log out.",
-        flush=True,
     )
 
 
@@ -377,9 +384,9 @@ class Download:
         self.shown = step
         line = f"Downloading Regular Staff: {megabytes}"
         if sys.stdout.isatty():
-            print(f"\r{line}  ", end="", flush=True)
+            say(f"\r{line}  ", end="")
         else:
-            print(line, flush=True)
+            say(line)
 
 
 class NotGiven(ValueError):
@@ -451,7 +458,7 @@ def _get(
                 _copy_limited(Download(response), stream, limit)
             finally:
                 if sys.stdout.isatty():
-                    print(flush=True)
+                    say("")
     return None
 
 
@@ -885,6 +892,7 @@ INSTALLER_STEPS = {
     "Starting the machine code.": "Starting the part that runs your agents.",
 }
 INSTALLER_REFUSAL = "Home setup refused: "
+STOPPED_INSTALLER = "Home installation interrupted"
 # A last line for a person who has the source code, and a repeat of what this script says.
 UNUSED_LINES = ("Next steps: see ops/", "Use this home's command: ")
 STOPPED = "Stopped. Nothing was installed. Run the command again when you are ready."
@@ -902,7 +910,7 @@ class HomeInstallerOutput:
         elif text.startswith("Installed Regular Staff at ") and sys.stdout.isatty():
             pass
         elif not text.startswith(UNUSED_LINES):
-            print(INSTALLER_STEPS.get(text, text), flush=True)
+            say(INSTALLER_STEPS.get(text, text))
 
     def reason(self) -> str:
         reason = self.refusal or "The install stopped before its end."
@@ -1036,14 +1044,13 @@ def main() -> None:
         command_link = Path.home() / ".local/bin/panels"
         if args.command == "home" and not args.skip_command_link and os.path.lexists(command_link):
             args.skip_command_link = True
-            print(
+            say(
                 f"There is already a panels command, and it stays: {command_link}. "
                 f"The command of this install is {args.root / 'app/bin/panels'}.",
-                flush=True,
             )
         if args.archive is None:
             # desktop/scripts/prove_server_setup.mjs waits for this line.
-            print("Looking for the newest version.", flush=True)
+            say("Looking for the newest version.")
         with tempfile.TemporaryDirectory(prefix="panels-install-") as temporary:
             # Node resolves the entry module. Keep argv on that same path even
             # when macOS supplies a /var alias for its /private/var temp folder.
@@ -1121,12 +1128,12 @@ def main() -> None:
                     "node_executable": str(linux_node),
                 }
             if args.command == "join":
-                print("Installing. This takes about a minute.", flush=True)
+                say("Installing. This takes about a minute.")
                 run_installer(command, json.dumps(value), environment)
                 return
             if target == "linux":
                 turn_on_lingering()
-            print("Installing Regular Staff. This takes about a minute.", flush=True)
+            say("Installing Regular Staff. This takes about a minute.")
             output = HomeInstallerOutput()
             try:
                 run_installer(command, json.dumps(value), environment, read_line=output.line)
@@ -1136,17 +1143,17 @@ def main() -> None:
                 # A rollback that could not finish names what it left.
                 print(
                     STOPPED
-                    if output.refusal in (None, "Home installation interrupted")
+                    if (output.refusal or STOPPED_INSTALLER).endswith(STOPPED_INSTALLER)
                     else f"Regular Staff setup refused: {output.refusal}",
                     file=sys.stderr,
                 )
                 raise
         address = f"http://127.0.0.1:{args.port}"
-        print("\nRegular Staff is running.")
+        say("\nRegular Staff is running.")
         if open_browser(address):
-            print(f"It opens in your browser. The address is {address}", flush=True)
+            say(f"It opens in your browser. The address is {address}")
         else:
-            print(f"Open {address} in a browser on this computer.", flush=True)
+            say(f"Open {address} in a browser on this computer.")
     except KeyboardInterrupt:
         print(f"\n{STOPPED}", file=sys.stderr)
         raise SystemExit(128 + signal.SIGINT) from None

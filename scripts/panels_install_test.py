@@ -76,6 +76,21 @@ run_installer([sys.executable, '-c', sys.argv[2], *sys.argv[3:]], '{}', dict(os.
                 process.communicate(timeout=10)
 
 
+class LostTerminal(unittest.TestCase):
+    def test_lines_for_a_terminal_that_went_away_do_not_end_the_script(self) -> None:
+        script = "import panels_install as i; i.say('one'); i.say('two')"
+        reader, writer = os.pipe()
+        os.close(reader)
+        try:
+            ended = subprocess.run(
+                [sys.executable, "-B", "-c", script], stdout=writer, stderr=subprocess.PIPE,
+                cwd=Path(__file__).parent, timeout=10,
+            )
+        finally:
+            os.close(writer)
+        self.assertEqual((ended.returncode, ended.stderr), (0, b""))
+
+
 class ServerWithoutHostNode(unittest.TestCase):
     # Existing release-source and interruption tests do not exercise prerequisites.
     # Prove both platform preflights never select or execute the account's Node.
