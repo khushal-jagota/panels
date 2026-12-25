@@ -1,3 +1,4 @@
+import { cloud_view } from '../cloud/view.ts';
 import { CHIEF_ID, manager_agent_key } from './supervisors.ts';
 import { admitCommand } from '../core/authority/intake.ts';
 import { requestContext } from '../core/authority/identity.ts';
@@ -76,11 +77,14 @@ export class ManagerDocumentResources implements ResourceProvider {
     const match = /^\/api\/managers\/([^/?]+)\/workspace-content$/.exec(key);
     if (!match) return null;
     const id = manager(match[1]);
+    const machine_id = chosen_agent_machine_id(sql, manager_agent_key(id));
+    const cloud = machine_id === null ? null : cloud_view(sql, machine_id);
     return {
       revision:
         revision(sql, 'workspace-manager', id) +
         ':' +
-        chosen_agent_machine_id(sql, manager_agent_key(id)),
+        machine_id +
+        (cloud === null ? '' : `:${JSON.stringify(cloud)}`),
       read: () => manager_workspace_document(sql, id),
     };
   }

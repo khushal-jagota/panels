@@ -86,7 +86,11 @@ export function createConnectionRoutes(
       };
     };
 
-    app.get('/connections', async () => ({ accounts: active().accounts.list() }));
+    app.get('/connections', async (request) => ({
+      accounts: active().accounts.list(),
+      cloud_accounts:
+        services.identity(request).principal.kind === 'owner' ? active().accounts.cloud() : [],
+    }));
     app.get('/connections/dangerous-mode', () => active().permissions.dangerous_mode());
     app.put('/connections/dangerous-mode', async (request) => {
       require_owner(request, 'Only the User can change Dangerous mode for connections.');
@@ -161,9 +165,13 @@ export function createConnectionRoutes(
     });
     app.post('/connections/sign-ins', async (request) => {
       const body = body_of(request);
+      const own = active().only_for_the_home(optional_text(body, 'service'));
+      if (own) require_owner(request, 'Only the User can connect this service.');
       return await active().accounts.start_sign_in(
         {
-          ...wanted(body),
+          ...(own
+            ? { service: own, mcp_address: null, account_id: optional_text(body, 'account_id') }
+            : wanted(body)),
           client: body.client == null ? null : fields(body.client),
           setup_of: optional_text(body, 'setup_of'),
           from_iphone: body.return_to === 'iphone_app',
@@ -186,7 +194,11 @@ export function createConnectionRoutes(
     app.delete<{ Params: { account_id: string } }>(
       '/connections/accounts/:account_id',
       async (request) => {
-        const { ended } = await active().accounts.disconnect(request.params.account_id);
+        const { account_id } = request.params;
+        const { accounts } = active();
+        if (active().only_for_the_home(accounts.read(account_id).service))
+          require_owner(request, 'Only the User can disconnect this account.');
+        const { ended } = await accounts.disconnect(account_id);
         return { disconnected: true, ended };
       },
     );

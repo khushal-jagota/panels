@@ -3,7 +3,7 @@ description: Each Worker changes its own copy of your code from GitHub. Push wha
 ---
 A [[Workers|Worker]] does not work in your folder. It gets its own copy of your code from GitHub, on its own branch. So you can go on working in your files, and other Workers can work at the same time.
 
-The copy is where a Worker does its job. It is not a wall around the Worker: [[Permissions]] says what an agent can reach.
+The copy is where a Worker does its job. [[Permissions]] shows how to choose what an agent can reach.
 
 ## Push what the Worker must see
 

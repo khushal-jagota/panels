@@ -414,7 +414,11 @@ export function createConversationRoutes(
       if (machine_id !== null) runtime.record.database.read((sql) => read_machine(sql, machine_id));
       const program = requested.backend_key ?? DEFAULT_BACKEND_INSTANCE_ID;
       const account = runtime.record.database.read((sql) =>
-        account_for_start(sql, { program, account_id: requested.account_id }),
+        account_for_start(sql, {
+          program,
+          account_id: requested.account_id,
+          runs_on: machine_id ?? undefined,
+        }),
       );
       if ('refusal' in account) throw new HttpError(422, account.refusal);
       const start = new ConversationStartRequest({ ...requested, ...account });

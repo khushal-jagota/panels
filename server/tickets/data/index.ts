@@ -148,7 +148,7 @@ function usable_agent(sql: ReadSql, p: Principal, machine_id: string) {
   if (p.kind !== 'agent') return;
   const { backend_key, account_id = null, model } = agentReviewerChoice(p.id)!;
   const program = require_conversation_backend_key(backend_key);
-  require_account(sql, program, account_id);
+  require_account(sql, program, account_id, machine_id);
   require_usable_model(sql, program, model, machine_id, account_id);
 }
 export const TICKET_STORED_COLUMNS = [
@@ -470,7 +470,7 @@ export function resolve_ticket_draft_context(
   const backend = require_conversation_backend_key(launch_configuration.employee_backend);
   const { machine_id, locale } = resolve_destination(sql, o.machine_id ?? null, backend);
   const { employee_account_id } = launch_configuration;
-  if (employee_account_id !== null) require_account(sql, backend, employee_account_id);
+  if (employee_account_id !== null) require_account(sql, backend, employee_account_id, machine_id);
   require_usable_model(
     sql,
     backend,
