@@ -18,12 +18,14 @@ import { check_sign_in_faults } from '../connections/testing/sign_in_faults.ts';
 import { check_early_renewal } from '../connections/testing/early_renewal.ts';
 import { check_machine_without_home, check_what_travels } from '../connections/testing/replica.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
+import { check_tool_addresses } from '../connections/testing/plain_addresses.ts';
 import { check_request_words } from '../connections/testing/request_words.ts';
 import { is_raw_read } from '../connections/permissions/logic/raw_reads.ts';
 import { mark_restored, unsettled_restore } from '../connections/restored.ts';
 import { reads_that_nobody_looked_at } from '../connections/tools/doubtful_reads.ts';
 import { tool_effect } from '../connections/connector/tool_effect.ts';
-import { MATCHED_TOOLS } from '../github/logic/tools.ts';
+import { GIT_TOOLS, MATCHED_TOOLS } from '../github/logic/tools.ts';
+import { check_named_is_sent } from '../github/testing/plain_requests.ts';
 import { createConnectionRoutes } from '../connections/routes.ts';
 import type { Acted, Caller, ServiceProgram } from '../connections/contracts.ts';
 import {
@@ -420,8 +422,11 @@ test('an action reaches the service only as the permissions of its account say',
   for (const blocked of ['add_note', 'unlabelled', null])
     await expect(home_run(blocked)).rejects.toThrow('can only read');
   await call('PATCH', `/accounts/${account}/permissions`, { permission: 'changes' });
-  const named = { script_id: 'memory', name: 'Memory', sha256: 'c'.repeat(64) };
-  expect((await run(null, { script: named })).state).toBe('waiting');
+  // The home runs a chart script itself, so no request can take its name and its approval.
+  const of_the_home = { script_id: 'source_1', name: 'Memory', sha256: 'c'.repeat(64) };
+  expect(
+    (await agent('/run', { account, tool: null, input: {}, script: of_the_home })).statusCode,
+  ).toBe(400);
   const reads = { invented: [{ method: 'GET', endpoint: '/notes/*' }] } as const;
   const raw = (endpoint: string, method = 'GET', headers = {}) =>
     is_raw_read('invented', { method, endpoint, headers }, reads);
@@ -445,7 +450,12 @@ test('a program signs in with a short code, and acts only through one allowed us
   });
   const { ticket_id, f, operations, connector, sent, call, agent, card } = await home({
     github: {
-      tools: [tool('read', 'read'), tool('push', 'change')],
+      tools: [
+        tool('read', 'read'),
+        tool('push', 'change'),
+        tool('merge_branch', 'change'),
+        ...GIT_TOOLS,
+      ],
       use_instead: '',
       send: async (login, input) => {
         const value = { ok: true, data: null } as const;
@@ -530,6 +540,14 @@ test('a program signs in with a short code, and acts only through one allowed us
   };
   expect(await push({ commit: 1 })).toEqual({ state: 'done', value: 'sent' });
   expect(logins.splice(0)).toEqual([`${KEY}-of-sam`]);
+  await check_named_is_sent({
+    ...{ database: f.database, operations, account_id: second, ctx: worker },
+    permit: async (change) => {
+      const changed = await call('PATCH', `/accounts/${second}/permissions`, change);
+      expect(changed.statusCode, changed.body).toBe(200);
+    },
+    read_card: card,
+  });
   // Regular Staff itself only reads. Its named scripts need an approval.
   await expect(push({}, works, { caller: null })).rejects.toThrow('only reads');
   expect(await push({}, works, { caller: null, tools: ['read'] })).toMatchObject({ value: 'sent' });
@@ -951,6 +969,7 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   const { tools } = await real.tools(ada);
   expect(tools.find(({ tool }) => tool === 'send_email')!.effect).toBe('change');
   await check_connector_borders(process, real.files, { github: MATCHED_TOOLS });
+  await check_tool_addresses(runtime.child_processes);
   await check_early_renewal();
   await check_sign_in_faults();
   check_what_travels();

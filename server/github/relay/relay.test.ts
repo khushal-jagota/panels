@@ -125,7 +125,7 @@ beforeEach(async () => {
   const home = new HomeGitHubRelay({
     outgoing: async () => ({ hostname: '127.0.0.1', port }),
   });
-  const handle: RelayHandler = async (judged, _body, send) => {
+  const handle: RelayHandler = async (_request, judged, _body, send) => {
     if (!allow_changes && judged.kind !== 'read')
       return { status: 403, message: 'The User must allow this.' };
     await (await send(HOME_LOGIN)).pass_on();
@@ -330,7 +330,6 @@ it('reads what an API request changes, and calls each unclear one a change', () 
   expect(api('POST', '/graphql').kind).toBe('api');
   expect(api('DELETE', '/repos/a/b')).toMatchObject({ kind: 'api', repository: 'a/b' });
   expect(api('GET', '/repos/a/b/issues?state=open').kind).toBe('read');
-  expect(api('GET', '/repos/%61/b').repository).toBe('a/b');
   const by_id = api('PUT', '/repositories/12x/pulls/1/merge');
   expect(by_id).toMatchObject({ repository: null, repository_id: '12x' });
   expect(tools_of(by_id)).toEqual(['merge_pull_request']);

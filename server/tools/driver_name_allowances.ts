@@ -119,6 +119,13 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
     until: 'Permanent',
   },
   {
+    path: 'server/github/logic/tools.ts',
+    driver_kind: 'copilot',
+    name: 'requestCopilotCodeReview',
+    reason: "GitHub's own name for a change in its API, and not the copilot driver.",
+    until: 'Permanent',
+  },
+  {
     path: 'server/watches/guide.ts',
     driver_kind: 'claude',
     reason:

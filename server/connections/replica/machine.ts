@@ -207,7 +207,7 @@ export class MachineConnections {
   /** As `use` of the home. `itself` is Regular Staff in its own work, which only reads. */
   async use_program<T>(
     itself: boolean,
-    { account_id, tools, input }: ProgramAction,
+    { account_id, tools, unclear, input }: ProgramAction,
     act: (login: string) => Promise<Acted<T>>,
   ): Promise<Extract<ProgramAnswer<T>, { state: 'done' | 'blocked' }> | FailedAction> {
     const replica = this.copy();
@@ -227,7 +227,7 @@ export class MachineConnections {
     if (!itself || account.state !== 'active') {
       const decision = decide(
         { account, dangerous_mode: replica.dangerous_mode },
-        { actions, input, script: null },
+        { actions, unclear, input, script: null },
       );
       if (decision.state === 'blocked') return decision;
       if (decision.state === 'ask') return waits(account, 'the User must allow this');

@@ -65,7 +65,8 @@ export class GitHubAtMachine {
         ((answer_of_home as Partial<IncomingMessage> | null)?.socket?.bytesRead ?? 0),
       can_start_again: () => answer_of_home === null && !gone.aborted && (body?.whole ?? true),
       only_reads:
-        ['GET', 'HEAD'].includes(request.method) || request.path.endsWith('/git-upload-pack'),
+        ['GET', 'HEAD'].includes(request.method) ||
+        request.path.split('?')[0]!.endsWith('/git-upload-pack'),
       alone: () => this.alone(request, body && body.again(), reply, gone),
     };
     try {

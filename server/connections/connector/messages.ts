@@ -43,5 +43,7 @@ export type ConnectorReply =
       refusal: ServiceRefusal | null;
       /** A request went out and its answer did not come back. */
       unanswered: boolean;
+      /** The input moved an address, so that request did not go out. */
+      address_refused?: { after_change: boolean };
     }
   | { kind: 'broken'; id: number; message: string };

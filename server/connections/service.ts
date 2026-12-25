@@ -198,7 +198,7 @@ export class ConnectionOperations {
     action: ProgramAction,
     act: (login: string) => Promise<Acted<T>>,
   ): Promise<ProgramAnswer<T>> {
-    const { account_id, tools, input, after_allow, sign_in_reason } = action;
+    const { account_id, tools, unclear, input, after_allow, sign_in_reason } = action;
     await this.checked(account_id);
     // A lease of the cards still saves in a pause, and no new work can start there.
     const { write_admission } = this.runtime.core;
@@ -211,7 +211,10 @@ export class ConnectionOperations {
               state: 'run' as const,
               permit: await this.rule.for_regular_staff(account_id, tools, input),
             }
-          : await this.rule.ask({ ctx: caller, account_id, actions: tools, input, after_allow });
+          : await this.rule.ask({
+              ctx: caller,
+              ...{ account_id, actions: tools, unclear, input, after_allow },
+            });
       return answer.state === 'run'
         ? { state: 'run' as const, ...this.logins.open_own(answer.permit) }
         : answer;

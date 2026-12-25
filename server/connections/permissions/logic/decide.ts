@@ -33,6 +33,8 @@ export interface Facts {
 export interface Asked {
   /** The tools with their effects, or a request outside the list of tools. */
   actions: readonly AskedTool[] | 'request';
+  /** The tools are a guess, so an Allow of one of them does not count. */
+  unclear?: boolean;
   input: Readonly<Record<string, unknown>>;
   script: ConnectionScript | BuiltInScript | null;
   /** The caller itself wants no more than reading. */
@@ -47,7 +49,7 @@ const blocked = (reason: string): Decision => ({ state: 'blocked', reason });
 
 export function decide(
   { account, dangerous_mode }: Facts,
-  { actions, input, script, only_reads }: Asked,
+  { actions, unclear, input, script, only_reads }: Asked,
 ): Decision {
   if (!account) return blocked('This account is not connected.');
   const { service, service_name } = account;
@@ -78,7 +80,10 @@ export function decide(
     return blocked(
       `${script?.name ?? 'This caller'} can only read with ${service_name}, and this is not a known read.`,
     );
-  const asking = choices.find(({ choice }) => choice === 'ask');
+  const asking =
+    unclear && tool_choice(account.permissions, 'direct') === 'ask'
+      ? { action: null }
+      : choices.find(({ choice }) => choice === 'ask');
   return !asking || approval !== null || dangerous_mode
     ? { state: 'run' }
     : { state: 'ask', tool: asking.action };

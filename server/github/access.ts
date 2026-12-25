@@ -24,6 +24,7 @@ import { authorization } from './client.ts';
 import type { GitHubAnswer, GitHubClient } from './client.ts';
 import * as data from './data.ts';
 import type { AccountRepository } from './contracts.ts';
+import { ADDRESS_REFUSED, plain_path } from './logic/address.ts';
 import type { JudgedRequest } from './logic/request.ts';
 import { PROGRAM_TOOLS, tools_of } from './logic/tools.ts';
 import { ticket_pull_requests, ticket_pull_requests_question } from './pull_requests.ts';
@@ -72,11 +73,11 @@ export class GitHubAccess {
   }
   async serve(
     caller: GitHubCaller,
-    request: RelayRequest,
+    came: RelayRequest,
     source: Readable,
     output: RelayOutput,
   ): Promise<void> {
-    await this.runtime.relay.serve(request, source, output, async (judged, body, send) => {
+    await this.runtime.relay.serve(came, source, output, async (request, judged, body, send) => {
       try {
         return await this.answer(caller, request, judged, body, send);
       } catch (error) {
@@ -119,6 +120,7 @@ export class GitHubAccess {
       {
         account_id: account.account_id,
         tools: tools_of(judged),
+        unclear: judged.unclear,
         input: sent ?? shown(request, judged, repository),
         after_allow: sent ? 'home_does_it' : 'agent_repeats_it',
         sign_in_reason: reason_for(repository),
@@ -309,11 +311,20 @@ export async function send_allowed(
   login: string,
   input: Readonly<Record<string, unknown>>,
 ): Promise<Acted<ConnectorOutcome>> {
+  const [host, method, path] = [input.host, input.method, input.path].map(String) as [
+    string,
+    string,
+    string,
+  ];
+  // The person read this address on a card that an earlier release can have made.
+  if (plain_path(host, path) !== path)
+    return {
+      signed_in: true,
+      value: { ok: false, ...NO_REFUSAL, code: 'address_refused', message: ADDRESS_REFUSED },
+    };
   const answer = await client
     .call(login, {
-      host: String(input.host),
-      method: String(input.method),
-      path: String(input.path),
+      ...{ host, method, path },
       ...(typeof input.text === 'string'
         ? { body: input.text }
         : input.body == null
@@ -332,7 +343,7 @@ export async function send_allowed(
         unclear: true,
       },
     };
-  const value = outcome_of(String(input.path), answer);
+  const value = outcome_of(path, answer);
   return answer.status === 401
     ? { signed_in: false, pass_on: () => value }
     : { signed_in: true, value };
@@ -400,7 +411,10 @@ function shown(
     return { ...name_for_card(judged, repository), host, method, path, bytes };
   }
   return {
-    repository: judged.repository,
+    repository: judged.repository ?? `${request.host}${request.path}`,
+    ...(judged.unclear
+      ? { not_readable: 'Regular Staff cannot read what this push changes.' }
+      : {}),
     changes: judged.updates.map(({ ref, before, after }) => ({
       ref,
       before: /^0+$/.test(before) ? null : before,
