@@ -148,6 +148,12 @@ extension APIClient {
     /// Values typed into a credential request are held in memory only and never persisted.
     let credentialDrafts = CredentialRequestDrafts()
     private var loading = false
+    /// This phone saved or declined the key. That write does not go through the outbox.
+    func settledKey(_ item: ReviewItem) -> Bool {
+        guard let request = item.keyRequest else { return false }
+        let draft = credentialDrafts.draft(for: request)
+        return draft.busy || CredentialRequestEntry.current(request, draft: draft).state != "pending"
+    }
 
     var permission: ReviewAskState.Permission? { state?.pendingPermissionAsk }
     var userInput: ReviewAskState.UserInput? { state?.pendingUserInput }
@@ -185,8 +191,11 @@ extension APIClient {
         do {
             let read = try await api.reviewAsk(id)
             guard !Task.isCancelled else { return }
-            accept(read, knownAt: .now, api: api)
             error = nil; readLost = false
+            // The question that is on screen ended. It stays, and it takes no answer.
+            if confirmed, state?.waiting == true, read.askIdentity != state?.askIdentity { state?.isRunning = false; return }
+            accept(read, knownAt: .now, api: api)
+            confirmed = true
         } catch {
             guard !Task.isCancelled else { return }
             if state == nil { showReadFailure(error) }
@@ -198,6 +207,8 @@ extension APIClient {
         self.error = failure.note
     }
     private var stateKnownAt: Date?
+    /// A read of this card found its question.
+    private var confirmed = false
     @discardableResult private func dropStaleWindowAsk(now: Date) -> Bool {
         guard let windowFreshAt, !Self.windowAskCurrent(viewFreshAt: windowFreshAt, now: now) else { return false }
         state = nil; stateKnownAt = nil; self.windowFreshAt = nil; loaded = false
