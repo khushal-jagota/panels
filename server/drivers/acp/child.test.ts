@@ -548,7 +548,6 @@ test('a signed-out agent fails its start and its prompt with the flavor sign-in 
     error: {
       code: -32603,
       message: limit_reached,
-      data: { errorName: 'provider.chatgpt-limit', status: 429 },
     },
   });
   expect(await limited.ended).toMatchObject({
