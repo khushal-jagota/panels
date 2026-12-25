@@ -1,7 +1,9 @@
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { create_database_backup } from './backup/capture.ts';
 import { restore_database_snapshot } from './backup/restore.ts';
+import { put_home_place, read_home_place } from '../server_link/home_place.ts';
 import { remove_home_setup } from '../home_setup/data.ts';
 import { AppManifestValidationFailure } from './command_contracts.ts';
 import { domain_error } from './operator_errors.ts';
@@ -155,6 +157,7 @@ export async function environment_restore(
   args: Args['restore'],
   deps: OperatorPathInputs,
 ): Promise<Result> {
+  let warning = '';
   try {
     const snapshot = args.live_stopped
       ? deps.admit_path(deps.expand_path(args.snapshot))
@@ -164,13 +167,25 @@ export async function environment_restore(
       : args.destination_db;
     await restore_database_snapshot(snapshot, destination, {
       live_stopped: args.live_stopped,
+      async prepare_copy(copy, database) {
+        if (!existsSync(database)) return;
+        try {
+          put_home_place(copy, await read_home_place(database));
+        } catch (error) {
+          warning =
+            'Warning: the restore could not keep the move number and address of this home ' +
+            `(${error instanceof Error ? error.message : String(error)}). ` +
+            'Machines and apps can refuse this home. ' +
+            'A backup from after the last move of the home does not have this problem.\n';
+        }
+      },
     });
     // An update that goes back restores a snapshot too, and must keep an unfinished setup.
     remove_home_setup(destination);
-    return success(args.destination_db);
+    return success(args.destination_db, warning);
   } catch (error) {
     if (!domain_error(error)) throw error;
-    return failed(error);
+    return failed(error, warning);
   }
 }
 async function registry_result(
