@@ -24,22 +24,26 @@ struct ReviewMessageCard: View {
                     ReviewInlineNote(tone: .refused, title: "Refused", text: refusal)
                 }
                 if decision.loaded {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("Message").textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .semibold).foregroundStyle(PanelsTheme.Web.secondary)
-                        ForEach(decision.messages) { message in
-                            if message.id != decision.messages.first?.id { Rectangle().fill(PanelsTheme.lift.opacity(0.14)).frame(width: 32, height: 1) }
-                            ReviewMessageContent(pieces: message.pieces, conversationID: item.conversationId ?? "")
-                                .accessibilityIdentifier("review.message.\(message.sequence)")
+                    let runs = decision.runs
+                    ForEach(runs.indices, id: \.self) { index in
+                        VStack(alignment: .leading, spacing: 14) {
+                            Text(index == 0 ? "Message" : "New message").textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .semibold).foregroundStyle(PanelsTheme.Web.secondary)
+                            ForEach(runs[index]) { message in
+                                if message.id != runs[index].first?.id { Rectangle().fill(PanelsTheme.lift.opacity(0.14)).frame(width: 32, height: 1) }
+                                ReviewMessageContent(pieces: message.pieces, conversationID: item.conversationId ?? "")
+                                    .accessibilityIdentifier("review.message.\(message.sequence)")
+                                    .modifier(ReviewSeenToItsEnd(watched: isActive && index > 0) { decision.present(through: message.sequence) })
+                            }
+                            if index == 0, decision.messages.isEmpty { Text("These messages have been read.").textSelection(.enabled).foregroundStyle(PanelsTheme.Web.tertiary) }
+                            if index == 0, !live.addressCurrent {
+                                Text("Historical conversation, read only").textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
+                            }
                         }
-                        if decision.messages.isEmpty { Text("These messages have been read.").textSelection(.enabled).foregroundStyle(PanelsTheme.Web.tertiary) }
-                        if !live.addressCurrent {
-                            Text("Historical conversation, read only").textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
-                        }
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .modifier(DecisionForegroundFade())
+                        .panelsCard(PanelsTheme.Web.surface2, radius: PanelsTheme.Web.cardRadius)
                     }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .modifier(DecisionForegroundFade())
-                    .panelsCard(PanelsTheme.Web.surface2, radius: PanelsTheme.Web.cardRadius)
                 } else if decision.error == nil, decision.windowBound == nil { ScreenLoadingView(title: "messages") }
                 if let error = decision.error {
                     Text(error).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error).cardError(error)
@@ -50,12 +54,12 @@ struct ReviewMessageCard: View {
             ReviewMessageDock(item: item, isActive: isActive, decision: decision, actions: actions, onSkip: { onSkip(nil) }, onResolve: onResolve)
         }
         .modifier(ProseLinkNavigation(dock: .reviewMessage(itemID: item.id)))
-        .onChange(of: isActive && decision.loaded ? decision.through : nil, initial: true) { _, through in
+        .onChange(of: isActive && decision.loaded ? decision.runs[0].last?.sequence : nil, initial: true) { _, through in
             if let through, through > 0 { decision.present(through: through) }
         }
-        // Read again as the card is shown. A reply can only cover the run that was
+        // Read again as the card is shown and as a message comes in. A reply can only cover the run that was
         // on screen when the owner tapped Send.
-        .task(id: "\(isActive):\(store.connectionSession)") {
+        .task(id: "\(isActive):\(store.connectionSession):\(live.latestOwnerMessageSequence ?? 0)") {
             guard isActive, ended == nil || !decision.loaded else { return }
             await decision.load(item: live, api: store.client, shownAt: .now)
             guard !Task.isCancelled, decision.error == nil else { return }
@@ -63,7 +67,7 @@ struct ReviewMessageCard: View {
                 actions.finishReply(through: through, onResolve: onResolve) { decision.clearAcceptedDraft() }
             } else if decision.loaded, decision.messages.isEmpty, decision.composer.draft.isEmpty,
                       decision.composer.attachments.isEmpty, decision.attempt?.state != .failed, decision.unconfirmed == nil {
-                actions.finish(onResolve: onResolve)
+                actions.finish(onResolve: onResolve, coverage: .messages(through: decision.loadedMark ?? 0))
             }
         }
     }
@@ -74,6 +78,7 @@ extension AppStore {
     /// shown, keeping the read-ahead run on screen meanwhile.
     func reviewMessageFacts(_ item: ReviewItem) -> ReviewItem {
         var current = review?.items.first { $0.id == item.id } ?? item
+        current.ownerReadThroughSequence = max(current.ownerReadThroughSequence, item.ownerReadThroughSequence)
         // The owner reference distinguishes a replaced or cleared conversation from missing data.
         if let owner = item.owner, let reference = currentConversationID(owner) {
             current.addressCurrent = reference == item.conversationId
@@ -103,7 +108,7 @@ extension ReviewMessageActions {
     func finishReply(through: Int, onResolve: ReviewMessageActions.Resolution, clearDraft: @escaping () -> Void) {
         guard !finished else { return }
         Haptics.play(.success)
-        finish(onResolve: onResolve, coverage: .reply(through: through), afterExit: clearDraft)
+        finish(onResolve: onResolve, coverage: .messages(through: through), afterExit: clearDraft)
     }
 }
 

@@ -171,7 +171,7 @@ test('a Review reply whose file is gone can be tried and edited from the thread'
   const page = await chiefPage(signalServer, await newContext(), 'review-gone');
   await page.route(BYTES, route => route.abort('connectionreset'));
   await page.goto(`${signalServer.base}/#/review`);
-  const chief = page.locator('[data-review-chief-composer]');
+  const chief = page.locator('[data-review-staff-message]');
   await chief.locator('input[type=file]').setInputFiles({ name: 'gone.png', mimeType: 'image/png', buffer: Buffer.alloc(40_000, 3) });
   await chief.locator('[data-review-reply]').fill('V1 from Review with a file');
   await chief.locator('[data-review-send]').click();
@@ -241,7 +241,7 @@ test('Review and the conversation share one line', async ({ signalServer, newCon
   await attach(page, 'shared.png');
   await send(page, 'S1 from the conversation with a file');
   await page.goto(`${signalServer.base}/#/review`);
-  const chief = page.locator('[data-review-chief-composer]');
+  const chief = page.locator('[data-review-staff-message]');
   await chief.waitFor();
   await expect(chief.locator('[data-review-sent-line]', { hasText: 'S1 from the conversation' })).toHaveAttribute('data-review-sent-line-state', 'waiting');
   await page.screenshot({ path: test.info().outputPath('review-shows-line.png') });

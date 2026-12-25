@@ -34,7 +34,8 @@ import type {
   FailedAction,
 } from '../contracts.ts';
 import * as data from './data.ts';
-import { is_raw_read } from './logic/raw_reads.ts';
+import { decide } from './logic/decide.ts';
+import type { Facts } from './logic/decide.ts';
 import {
   default_permission,
   tool_choice,
@@ -92,10 +93,6 @@ export type PermissionAnswer =
   | { state: 'run'; permit: Permit }
   | { state: 'blocked'; reason: string }
   | { state: 'waiting'; card_id: string };
-type Decision =
-  | { state: 'run' }
-  | { state: 'blocked'; reason: string; signed_out?: true }
-  | { state: 'ask'; tool: AskedTool | null };
 /** The switch answers a waiting card without a grant that stays. */
 type Settlement = CardAnswer | 'dangerous_mode';
 type ActionCard = Extract<ConnectionCard, { type: 'action' }>;
@@ -129,13 +126,11 @@ export class Permissions {
     const { input } = permit;
     const actions = await this.looked_up(account_id, permit.actions);
     const decision = database.read((sql) =>
-      this.decide(
-        sql,
-        account_id,
+      decide(data.read_facts(sql, account_id), {
         actions,
         input,
-        'built_in' in ctx ? ctx : (question.script ?? null),
-      ),
+        script: 'built_in' in ctx ? ctx : (question.script ?? null),
+      }),
     );
     if (decision.state === 'run') return { state: 'run', permit: this.valid(permit) };
     if (decision.state === 'blocked') return { state: 'blocked', reason: decision.reason };
@@ -197,55 +192,6 @@ export class Permissions {
   private valid(permit: Permit): Permit {
     this.permits.add(permit);
     return permit;
-  }
-  private decide(
-    sql: ReadSql,
-    account_id: string,
-    actions: ReadonlyArray<Pick<AskedTool, 'tool' | 'effect'>> | 'request',
-    input: Input,
-    script: ConnectionScript | BuiltInScript | null,
-  ): Decision {
-    const row = find_account(sql, account_id);
-    if (!row) return { state: 'blocked', reason: 'This account is not connected.' };
-    if (row.state !== 'active')
-      return {
-        state: 'blocked',
-        signed_out: true,
-        reason: `${row.service_name} is signed out. Ask the User with \`panels service request ${row.service}\`.`,
-      };
-    const permissions = data.read_permissions(sql, account_id);
-    const choices = (actions === 'request' ? [null] : actions).map((action) => ({
-      action,
-      choice: tool_choice(
-        permissions,
-        action ? { name: action.tool, effect: action.effect } : 'direct',
-      ),
-    }));
-    const off = choices.find(({ choice }) => choice === 'off');
-    if (off)
-      return {
-        state: 'blocked',
-        reason: `${off.action!.tool} is Off for ${row.service_name}. Do not look for another way.`,
-      };
-    const approval = script && data.script_approval(sql, account_id, script);
-    if (script && 'built_in' in script && approval === null)
-      return {
-        state: 'blocked',
-        reason: `${script.name} is not approved for ${row.service_name}.`,
-      };
-    const only_reads =
-      actions === 'request'
-        ? is_raw_read(row.service, input)
-        : actions.every(({ effect }) => effect === 'read');
-    if (approval === 'reading' && !only_reads)
-      return {
-        state: 'blocked',
-        reason: `${script!.name} can only read with ${row.service_name}, and this is not a known read.`,
-      };
-    const asking = choices.find(({ choice }) => choice === 'ask');
-    if (!asking || approval !== null || data.read_dangerous_mode(sql).enabled)
-      return { state: 'run' };
-    return { state: 'ask', tool: asking.action as AskedTool | null };
   }
   /** Null if an earlier "Allow once" fits this repeated request. That uses it up. */
   private wait(
@@ -432,7 +378,14 @@ export class Permissions {
       // The account can be gone, signed out, or a tool Off since the question.
       const input = JSON.parse(card.input) as Record<string, unknown>;
       const decision = this.runtime.database.read((sql) =>
-        this.decide(sql, card.account_id, card.tool === null ? 'request' : card.tools, input, null),
+        decide(data.read_facts(sql, card.account_id), {
+          actions:
+            card.tool === null
+              ? 'request'
+              : card.tools.map((tool) => ({ ...tool, description: null })),
+          input,
+          script: null,
+        }),
       );
       if (decision.state === 'blocked')
         return decision.signed_out
@@ -485,7 +438,7 @@ export class Permissions {
       tx,
       body,
       unknown
-        ? `The User allowed this. ${NO_ANSWER_MESSAGE}`
+        ? `The User allowed this. ${answer.message}`
         : `The User allowed this, but it failed: ${card.failure}`,
     );
   }
@@ -548,6 +501,10 @@ export class Permissions {
     await cards.shield_operation(async () =>
       database.write((tx) => data.forget_script(tx, account_id, approval_id)),
     );
+  }
+  /** What the rule reads, for a machine that decides while the home is away. */
+  facts(sql: ReadSql, account_id: string): Facts {
+    return data.read_facts(sql, account_id);
   }
   /** Each tool with what it does now. */
   show<Tool extends AskedTool>(
