@@ -23,7 +23,7 @@ function setup() {
   configure_conversation_start(database, { db_path: path, workspace_root: '/synthetic' });
   database.write((tx) => {
     tx.run(
-      "INSERT OR REPLACE INTO manager_launch_defaults VALUES(1,'codex','sample-primary','medium')",
+      "INSERT OR REPLACE INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary','medium')",
     );
     seed_card(tx, HOME_MACHINE_ID, 'codex', {
       models_complete: true,

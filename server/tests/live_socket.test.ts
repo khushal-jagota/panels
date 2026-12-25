@@ -282,7 +282,9 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
 
   // The iPhone app cannot read a Manager with a null project.
   const manager = database.write((tx) => {
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)");
+    tx.run(
+      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
+    );
     return create_manager(tx, { title: 'Garden', project_id: null, clock: buildClock(config) }).id;
   });
   const selected = JSON.stringify({

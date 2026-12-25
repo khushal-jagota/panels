@@ -37,7 +37,7 @@ test('The Boss and a Manager are found from their own chats, and each sender has
   db.write((tx) => {
     tx.run("INSERT INTO projects(id,name,created_at,updated_at) VALUES('project','Project',0,0)");
     tx.run(
-      "INSERT OR REPLACE INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)",
+      "INSERT OR REPLACE INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
     );
   });
   const manager = db.write((tx) =>

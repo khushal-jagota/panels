@@ -25,9 +25,14 @@ import WebKit
     /// HTML in a part or a text has a limit to its height. A design is the whole card.
     static let partHeight = 640.0
     var isPart: Bool { address != nil }
-    var isCut: Bool { isPart && isTall && !isWhole }
+    /// On a page, tall HTML scrolls in a window of this height and never shows whole.
+    var windowHeight: Double?
+    var isCut: Bool { isPart && windowHeight == nil && isTall && !isWhole }
     /// The height of its place.
-    var placeHeight: Double { !isShown ? expected : isCut ? Self.partHeight : max(height ?? (isPart ? expected : 120), 1) }
+    var placeHeight: Double {
+        let whole = !isShown ? expected : isCut ? Self.partHeight : max(height ?? (isPart ? expected : 120), 1)
+        return min(whole, windowHeight ?? .infinity)
+    }
 
     @ObservationIgnored private let address: String?
     @ObservationIgnored private let expected: Double
@@ -53,8 +58,8 @@ import WebKit
     fileprivate static let touchDoor = "sealedTouch"
 
     /// A part gives its address, and then it loads in its turn.
-    init(page: SealedPage, home: URL, address: String? = nil) {
-        self.page = page; self.home = home; self.address = address
+    init(page: SealedPage, home: URL, address: String? = nil, windowHeight: Double? = nil) {
+        self.page = page; self.home = home; self.address = address; self.windowHeight = windowHeight
         expected = address.flatMap(LiveHTMLHeights.last) ?? Self.partHeight
         isShown = address == nil
         door.frame = self

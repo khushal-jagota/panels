@@ -250,7 +250,7 @@ screen takes its sign, words and actions from it (`Undelivered`). A message that
 
 - **It waits:** one line under the last waiting message, with the ending of the banner. It shows and leaves with the banner.
 - **It sends a photo, video or file:** "Sending…" after 3 seconds.
-- **Refused:** a blue outline and a red sign. The round arrow sends it again with a new ID, and names the refused row, so
+- **Refused:** a red outline and a red sign. The round arrow sends it again with a new ID, and names the refused row, so
   the view folds it. The pencil is Edit, for a file that the agent or the home cannot take. The exclamation mark opens the
   menu, when it cannot go again. The menu holds the reason and the other actions. Edit puts the words and files in the
   box, after what the box holds. The words of a refused chat message stay in its bubble. Only Review gets them back in the box.

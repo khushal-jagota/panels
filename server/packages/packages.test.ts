@@ -60,7 +60,7 @@ test('a Manager becomes a package, and another person gets it beside their own t
   const db_path = fixture_path(database);
   database.write((tx) => {
     tx.run(
-      "INSERT OR REPLACE INTO manager_launch_defaults VALUES(1,'codex','sample-primary','medium')",
+      "INSERT OR REPLACE INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary','medium')",
     );
     seed_card(tx, HOME_MACHINE_ID, 'codex', {
       installed: true,

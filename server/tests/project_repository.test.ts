@@ -96,7 +96,9 @@ test('Project stores repository_url and default_branch with branch-requires-url 
     );
   });
   database.write((tx) =>
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)"),
+    tx.run(
+      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
+    ),
   );
   const holder = (title: string, project_id: string | null) =>
     database.write((tx) => create_manager(tx, { title, project_id, clock }).id);
@@ -267,7 +269,9 @@ test('MachineRuns populates StartRun.workspace_repository from the own Project o
     ),
   );
   const manager_id = database.write((tx) => {
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)");
+    tx.run(
+      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
+    );
     return create_manager(tx, { title: 'Manager', project_id: null, clock }).id;
   });
   expect(database.read((sql) => readProject(sql, project.id)).repository_url).toBe(

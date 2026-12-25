@@ -52,7 +52,9 @@ test('a repeated first message reaches each owner once and the repeat is answere
     // The rows application bootstrap writes and the rules seed lacks.
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'repeat-view',0)");
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'repeat')");
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-manager','high')");
+    tx.run(
+      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-manager','high')",
+    );
     return create_manager(tx, {
       title: 'Repeat Manager',
       project_id: 'project_other',

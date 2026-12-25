@@ -1,7 +1,7 @@
 import type { SchemaStepBody } from './contracts.ts';
 
 export const account_readings_step: SchemaStepBody = {
-  revision: 'ts_20270214_account_readings',
+  revision: 'ts_20270215_account_readings',
   apply(tx) {
     // The existing login is the first account of its program.
     tx.run('ALTER TABLE machine_backend_snapshots RENAME TO previous_cards');

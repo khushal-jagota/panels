@@ -9,7 +9,7 @@
   import { copyToClipboard } from "../lib/clipboard";
   import { COPIED_MARK_MS } from "../lib/copiedMark";
   import { addIPhone, canShareHomeHere, homeIsOnThisMac, iPhoneAdded, rememberHomeOnThisMac, startHomeSharing, watchForNewIPhone } from "../lib/iphone/addIPhone.svelte";
-  import { iphoneConnectLink } from "../lib/iphone/connectLink";
+  import { iphoneConnectLink, IPHONE_CODE_BORDER, TAILSCALE_GUIDE } from "../../../server/shared/iphoneConnectLink";
   import { desktopBridge } from "../desktop/bridge";
   import Office from "./office/Office.svelte";
   import OfficeLine from "./office/OfficeLine.svelte";
@@ -49,7 +49,7 @@
       if (home_address !== null) {
         if (continues) rememberHomeOnThisMac(home_address);
         const link = iphoneConnectLink(home_address);
-        view = { kind: "code", link, svg: renderSVG(link, { border: 2 }) };
+        view = { kind: "code", link, svg: renderSVG(link, { border: IPHONE_CODE_BORDER }) };
         stopWatching?.();
         stopWatching = watchForNewIPhone(name => { view = { kind: "added", name, onThisMac: homeIsOnThisMac(home_address) }; });
         return;
@@ -120,7 +120,7 @@
       </OfficeStep>
     {:else if view.kind === "no-address"}
       <OfficeStep name="iphone-no-address" title={TITLE} lead="Your iPhone reaches this home through Tailscale. Set up Tailscale Serve on this home first, then come back here.">
-        <p class="small"><a href="https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md" target="_blank" rel="noreferrer">How to set up Tailscale</a></p>
+        <p class="small"><a href={TAILSCALE_GUIDE} target="_blank" rel="noreferrer">How to set up Tailscale</a></p>
         {#snippet buttons()}<button type="button" class="button button--primary" onclick={close}>Done</button>{/snippet}
       </OfficeStep>
     {:else}
