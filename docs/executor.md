@@ -49,7 +49,7 @@ The owner registers an extra destination from Settings → Machines (Add a machi
 
 Every executor request needs the credential of its machine, update requests included. The home reads the current credential and removal status on each request. Sign-in takes the write lock only to save a changed platform. If the save fails, the home logs the failure and accepts the valid request. Machine code reads its credential from its own saved file and never asks the home for one. An update does not change the file, so a failed update returns to a version that can still check in.
 
-A restored database can be older than the credential of a machine. The home then refuses that machine. The Boss makes a new credential with `panels machine replace-credential`, and `panels executor credential --file FILE` saves it on the machine. The machine keeps its ID, its Tickets and its folders. The [restore runbook](../ops/panels-environments/backup-restore.md#a-machine-that-the-home-refuses-after-a-restore) gives the steps.
+A restore keeps the home's move number, its address and the credential of its own machine, so machines accept the restored home after a move. See [Backups](backups.md#restore). The restored database can be older than the credential of another machine. The home then refuses that machine. The Boss makes a new credential with `panels machine replace-credential`, and `panels executor credential --file FILE` saves it on the machine. The machine keeps its ID, its Tickets and its folders. The [restore runbook](../ops/panels-environments/backup-restore.md#a-machine-that-the-home-refuses-after-a-restore) gives the steps.
 
 ## Starts and presence
 
