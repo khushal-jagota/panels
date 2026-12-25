@@ -177,7 +177,8 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
         mkdirSync(driver.host.home, { recursive: true, mode: 0o700 });
       return {
         path: driver.host.home,
-        skills_directory: driver.manifest.home!.skills_directory ?? 'skills',
+        skills_directory: driver.manifest.home!.skills.directory,
+        skill_form: driver.manifest.home!.skills.form,
       };
     },
   };

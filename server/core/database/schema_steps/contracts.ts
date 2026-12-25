@@ -87,6 +87,7 @@ import { review_final_page_step } from './ts_20270215_review_final_page.ts';
 import { connections_step } from './ts_20270212_connections.ts';
 import { connection_keys_step } from './ts_20270213_connection_keys.ts';
 import { github_connection_step } from './ts_20270214_github_connection.ts';
+import { check_waits_step } from './ts_20270216_check_waits.ts';
 import { cloud_computers_step } from './ts_20270215_cloud_computers.ts';
 import { private_texts_step } from './ts_20270215_private_texts.ts';
 import { agent_sign_in_machines_step } from './ts_20270216_agent_sign_in_machines.ts';
@@ -248,6 +249,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   connections_step,
   connection_keys_step,
   github_connection_step,
+  check_waits_step,
   cloud_computers_step,
   private_texts_step,
   agent_sign_in_machines_step,

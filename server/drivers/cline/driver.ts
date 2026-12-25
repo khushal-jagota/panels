@@ -19,6 +19,7 @@ export const cline_driver: AgentDriver<null> = {
       environment_name: 'CLINE_DIR',
       default_path: '~/.cline',
       isolated_directory_name: 'cline',
+      skills: { directory: 'skills', form: 'links' },
     },
     launcher_environment_names: ['PLAN_CLINE_EXECUTABLE'],
     reserved_environment_prefixes: ['CLINE_'],

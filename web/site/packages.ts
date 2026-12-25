@@ -3,7 +3,7 @@ import { html, Html, markdown } from "./html";
 import { example_cards, read_cards, read_inside, type Card, type Inside, type Stage, type Worker } from "./list";
 
 const DOWNLOAD = "https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg";
-const GUIDE = "https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md";
+const GUIDE = "./docs/install-it";
 const OWN = "own", INSTRUCTIONS = "instructions";
 
 const icon = (path: string, kind = "") => new Html(`<svg class="${kind}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`);

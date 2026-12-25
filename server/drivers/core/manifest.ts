@@ -7,7 +7,7 @@ import type { ProbeRecipe } from './status.ts';
 
 /** What the home can keep for the agents of other machines. */
 export type HomeSignInKind = 'chatgpt' | HomeKey | OwnProgramSignIn;
-
+export type SkillForm = 'links' | 'copies';
 export interface DriverManifest {
   readonly executable: {
     readonly name: string;
@@ -20,7 +20,11 @@ export interface DriverManifest {
     readonly extra_environment_names?: readonly string[];
     readonly default_path: string;
     readonly isolated_directory_name: string;
-    readonly skills_directory?: string;
+    /**
+     * Where this agent reads skills, inside its home, and if it follows links there. Check both with
+     * the real program: an agent that skips our skills can stay silent.
+     */
+    readonly skills: { readonly directory: string; readonly form: SkillForm };
     /** The provider behaves differently when the variable names the default path than when unset. */
     readonly leave_default_unset?: boolean;
   };

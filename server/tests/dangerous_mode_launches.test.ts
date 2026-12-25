@@ -1,4 +1,12 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -42,8 +50,9 @@ export const autoApprovePolicy = {
 };
 export const denyPolicy = { onToolApproval: () => 'deny', onSuspension: () => ({ abort: true }) };
 export async function createMastraCode(options) {
+  await options.pluginManager?.reload();
   let state = { ...options.initialState }, resource = null, model = null;
-  log({ initial_yolo: options.initialState.yolo });
+  log({ initial_yolo: state.yolo, skill_folders: state.pluginSkillPaths });
   const session = {
     thread: { create: async () => {}, getId: () => 'thread-1', getById: async () => null, switch: async () => {} },
     model: { switch: async (value) => { model = value; }, get: () => model },
@@ -53,6 +62,10 @@ export async function createMastraCode(options) {
   };
   const controller = {
     listAvailableModels: async () => [{ id: 'peer/model', hasApiKey: true }],
+    // As after an update that no longer reads the skill folders.
+    resolveWorkspace: async () => ({
+      skills: { maybeRefresh: async () => {}, list: async () => state.yolo ? [] : [{ name: 'panels' }] },
+    }),
     setResourceId: async (_session, value) => { resource = value.resourceId; },
   };
   return { controller, session };
@@ -70,7 +83,15 @@ export function runMC({ policy, thread }) {
 }
 `;
 
-test('Letta Code and MastraCode start in full-access mode only while Dangerous mode is on', async () => {
+const PLUGIN_MANAGER = `
+export class PluginManager {
+  paths = [];
+  async reload() { this.paths = ['/plugin/skills']; }
+  getPluginSkillPaths() { return this.paths; }
+}
+`;
+
+test('Letta Code and MastraCode start in full-access mode only while Dangerous mode is on, and MastraCode gets our skills', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'dangerous-mode-launches-'));
   const child_processes = new ChildProcesses();
   const one_shot_children = new OneShotChildren(child_processes);
@@ -145,6 +166,18 @@ test('Letta Code and MastraCode start in full-access mode only while Dangerous m
     );
     writeFileSync(join(package_root, 'dist', 'cli.js'), '');
     writeFileSync(join(package_root, 'dist', 'index.mjs'), SDK);
+    const sdk = join(package_root, 'node_modules/@mastra/code-sdk');
+    mkdirSync(join(sdk, 'dist/plugins'), { recursive: true });
+    mkdirSync(join(sdk, 'dist/utils'));
+    writeFileSync(join(sdk, 'package.json'), '{"type":"module"}');
+    writeFileSync(join(sdk, 'dist/plugins/manager.js'), PLUGIN_MANAGER);
+    writeFileSync(
+      join(sdk, 'dist/utils/project.js'),
+      'export const detectProject = (rootPath) => ({ rootPath });',
+    );
+    const skills = join(mastra_folder, 'skills');
+    mkdirSync(skills);
+    symlinkSync(package_root, join(skills, 'panels'));
     const mastra_host = {
       environment: { MASTRA_APP_DATA_DIR: mastra_folder, PATH: process.env.PATH },
       panels_server_url: 'http://127.0.0.1:9',
@@ -192,22 +225,27 @@ test('Letta Code and MastraCode start in full-access mode only while Dangerous m
         await child.stop();
       }
     };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await run_one_turn('off', false);
+    expect(warn).not.toHaveBeenCalled();
     await run_one_turn('on', true);
+    expect(warn.mock.calls).toEqual([[expect.stringContaining('it does not list panels.')]]);
+    const skill_folders = ['/plugin/skills', skills];
     expect(
       readFileSync(join(mastra_folder, 'sdk.jsonl'), 'utf8')
         .trim()
         .split('\n')
         .map((line) => JSON.parse(line)),
     ).toEqual([
-      { initial_yolo: false },
+      { initial_yolo: false, skill_folders },
       { yolo: false },
       { tool: 'deny', access: { abort: true }, question: { abort: true } },
-      { initial_yolo: true },
+      { initial_yolo: true, skill_folders },
       { yolo: true },
       { tool: 'approve', access: { resumeData: 'Yes' }, question: { abort: true } },
     ]);
   } finally {
+    vi.restoreAllMocks();
     rmSync(folder, { recursive: true, force: true });
   }
 }, 30_000);
