@@ -1,7 +1,7 @@
 /** OpenAI's words and code in Codex and Pi, and OpenCode's own words for them. */
 const LIMIT =
   /subscription[ _]sharing[ _]usage[ _]limit|^(?:Internal error: )?ChatGPT usage limit reached\b/i;
-/** The apps know this sentence (`usageLimit` in the web app, `UsageLimit` on the iPhone), so its form is a contract. */
+/** The web app knows this sentence (`usageLimit`), so its form is a contract. */
 const REACHED =
   "ChatGPT's usage limit is reached. See Settings > Usage in ChatGPT for the reset time and the app limit.";
 
