@@ -1,4 +1,5 @@
 /** Finished Tickets and talks with invented words, for the test and for a trial with real models. */
+import { randomUUID } from 'node:crypto';
 import { OWNER } from '../../../core/contracts.ts';
 import type { Database, TransactionSql } from '../../../core/database/contracts.ts';
 import { conversation_event_payload_to_canonical_json } from '../../../conversation/record/codec.ts';
@@ -41,7 +42,6 @@ export interface InventedTicket {
 }
 export const INVENTED_MANAGER: Principal = { kind: 'manager', id: 'm_garden' };
 
-let serial = 0;
 function add_talk(
   tx: TransactionSql,
   model: string,
@@ -50,7 +50,7 @@ function add_talk(
   lines: readonly InventedLine[],
   from: number,
 ): string {
-  const conversation_id = `c_invented_${++serial}`;
+  const conversation_id = `c_invented_${randomUUID()}`;
   tx.run(
     `INSERT INTO conversations(conversation_id,backend_key,model,workspace_folder,access,created_at,identity_environment_variables)
      VALUES(?,'claude',?,'/','full',?,?)`,
@@ -170,7 +170,7 @@ export function add_invented_ticket(database: Database, ticket: InventedTicket):
       if (!stage) throw new Error(`No stage has the field ${field}`);
       tx.run('INSERT INTO api_operations VALUES(?,?,?,?,?,?,?)', [
         id,
-        `invented_${++serial}`,
+        `invented_${randomUUID()}`,
         by.kind,
         by.id,
         JSON.stringify({ decision, field, message, proposal_id: index }),

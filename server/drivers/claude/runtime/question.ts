@@ -36,7 +36,7 @@ export async function answer_claude_question(
       // Nobody can answer here, so Claude refuses what this does not allow.
       ...(program === undefined
         ? []
-        : ['--allowedTools', `Bash(${program}:*),Read(./**),Write(./**)`]),
+        : ['--allowedTools', `Bash(${program}:*),Read(./**),Edit(./**)`]),
     ],
     question.text,
     question,
