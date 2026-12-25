@@ -9,6 +9,7 @@ import {
 } from '../../message_content.ts';
 import { ConversationStorePrimitives } from '../../record/data/store.ts';
 import { encode_wire, read_page } from '../data/storage.ts';
+import type { ConnectionCard, ConnectionCardRowBody } from '../../../shared/conversationView.ts';
 import { CONVERSATION_VIEW_LENSES } from '../contracts.ts';
 import { read_status, type ViewStatusLiveOutput } from '../status.ts';
 
@@ -50,6 +51,21 @@ const prompt = (value: string, extra: object = {}) => ({
   sender: owner,
   ...extra,
 });
+
+const account = {
+  service: 'gmail',
+  service_name: 'Gmail',
+  account_id: 'ca1',
+  account_name: 'sam@example.com',
+};
+const connection_card = (
+  card_id: string,
+  state: ConnectionCardRowBody['state'],
+  card: ConnectionCard,
+): [ConversationEventKind, object] => [
+  'connection_card',
+  { card: { kind: 'connection_card', card_id, card, state, delivery: null } },
+];
 
 const EVENTS: [ConversationEventKind, object][] = [
   [
@@ -334,6 +350,31 @@ const EVENTS: [ConversationEventKind, object][] = [
       ],
     },
   ],
+  connection_card('cc1', 'pending', {
+    type: 'action',
+    ...account,
+    tool: 'send_email',
+    description: 'Sends one email.',
+    effect: 'change',
+    input: '{"to":"sam@example.com","subject":"Hello","body":"One\\nTwo"}',
+    outcome: null,
+    failure: null,
+  }),
+  connection_card('cc2', 'connected', {
+    type: 'sign_in',
+    ...account,
+    account_id: null,
+    account_name: null,
+    reason: 'Read the calendar',
+  }),
+  connection_card('cc3', 'changed', {
+    type: 'permission_change',
+    ...account,
+    change_id: 'cg1',
+    before: 'custom',
+    after: 'custom',
+    tools: [{ tool: 'delete_email', before: null, after: 'off' }],
+  }),
 ];
 
 const no_live_output: ViewStatusLiveOutput = {

@@ -670,7 +670,7 @@ struct StubUploads {
             let data = try JSONSerialization.data(withJSONObject: [
                 "page": try XCTUnwrap(corpus["page:\(lens.rawValue):timeline:stopped=false"]),
                 "status": try XCTUnwrap(corpus["status:\(lens.rawValue):running=true"]),
-                "coverage": ["through_sequence": 44],
+                "coverage": ["through_sequence": 47],
                 "supported_lenses": ["focus", "team", "full"]
             ])
             let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: data)
@@ -698,8 +698,8 @@ struct StubUploads {
         XCTAssertTrue(model.rows.contains { $0.body?.kind == "prompt" && !$0.own && $0.body?.workerStep != nil })
         XCTAssertFalse(model.rows.contains { $0.body?.kind == "message_to_agent" }, "Messages between agents stay in Full")
 
-        for (sequence, state) in [(45, "running"), (46, "completed")] {
-            let json = #"{"kind":"row","key":"e45","row_kind":"tool_call","order":{"sequence":45,"slot":1},"body":{"kind":"inline","value":{"kind":"tool_call","title":"Agent","launches_subagent":true,"status":"\#(state)"}}}"#
+        for (sequence, state) in [(48, "running"), (49, "completed")] {
+            let json = #"{"kind":"row","key":"e48","row_kind":"tool_call","order":{"sequence":48,"slot":1},"body":{"kind":"inline","value":{"kind":"tool_call","title":"Agent","launches_subagent":true,"status":"\#(state)"}}}"#
             let agent = try APIClient.decoder().decode(ConversationItem.self, from: Data(json.utf8))
             let delta = ConversationTailChanges(lens: "focus", fromSequence: sequence - 1, coverage: .init(throughSequence: sequence),
                 upserts: [agent], scopeChanges: [.init(scope: .init(kind: "timeline", key: nil), itemKeys: [agent.key], removedKeys: [])],

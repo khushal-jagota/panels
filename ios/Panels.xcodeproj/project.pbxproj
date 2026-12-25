@@ -24,6 +24,7 @@
 		0D6A64C3216814F1F1408AAD /* ConnectSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD505833A5CEC66D8B9B1B2D /* ConnectSheet.swift */; };
 		0D94A9C7E4EA6ABCCA1CF80D /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96C0DE0C86F2934A69DF9FD9 /* SidebarView.swift */; };
 		0E6B67FD5C87407D5E89AA08 /* PageLineChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B97D855E1C23DC52F3574D0 /* PageLineChart.swift */; };
+		0E98B2C01394D11383191C73 /* ConnectionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F44B23049F48C88BDA9265BE /* ConnectionsTests.swift */; };
 		0F10DAF5F4CCD6925832BD50 /* AvatarEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E23E7DED60070A9B6AE9CC5 /* AvatarEditor.swift */; };
 		0F17916C6A4C9BCB7BAC5808 /* ShareSuggestions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BD3565F753BBB9FCDB37A1B /* ShareSuggestions.swift */; };
 		0F7748FB690D3063115669E4 /* ConnectLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52E741F2E59216A7A4F358E8 /* ConnectLink.swift */; };
@@ -802,6 +803,7 @@
 		F22692A1C4C2E8C12E2E3580 /* AppStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStore.swift; sourceTree = "<group>"; };
 		F3163D533EF808D7349FCCF8 /* TicketActionsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TicketActionsSheet.swift; sourceTree = "<group>"; };
 		F3EA499E5C9A4D6BBD1472E2 /* WorkMove.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkMove.swift; sourceTree = "<group>"; };
+		F44B23049F48C88BDA9265BE /* ConnectionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionsTests.swift; sourceTree = "<group>"; };
 		F4CAF0BF38C075F92C20E50E /* SavedDecisions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedDecisions.swift; sourceTree = "<group>"; };
 		F4DF6509990131D4AC987B4D /* ResourceOwner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResourceOwner.swift; sourceTree = "<group>"; };
 		F55C40691EC6F280D2F4DB2B /* ReviewLateAnswerCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewLateAnswerCard.swift; sourceTree = "<group>"; };
@@ -1116,6 +1118,7 @@
 			children = (
 				E45531870690CB1218B1AB0A /* ArtifactLogicTests.swift */,
 				4B2D55856136A34997500309 /* AvatarArtworkTests.swift */,
+				F44B23049F48C88BDA9265BE /* ConnectionsTests.swift */,
 				C3F7B6E13ED957288433FEA4 /* ConversationTests.swift */,
 				B239EDEDB96D2E0F9AB235A4 /* ConversationThreadListTests.swift */,
 				E57884ACF0FC4CD371348271 /* CurrentHomeStub.swift */,
@@ -2054,6 +2057,7 @@
 			files = (
 				5F8D46B49ABAB339B2B5AA4B /* ArtifactLogicTests.swift in Sources */,
 				038E59C8A51A042739D4047F /* AvatarArtworkTests.swift in Sources */,
+				0E98B2C01394D11383191C73 /* ConnectionsTests.swift in Sources */,
 				60F17F955EBEC501BC4FE692 /* ConversationTests.swift in Sources */,
 				E0EB8F0D8ACABC08E8DED0B4 /* ConversationThreadListTests.swift in Sources */,
 				82F72EC1E9FB959C9D0ECB31 /* CurrentHomeStub.swift in Sources */,
@@ -2485,7 +2489,7 @@
 				"CODE_SIGNING_ALLOWED[sdk=iphoneos*]" = YES;
 				CODE_SIGN_ENTITLEMENTS = PanelsShare/PanelsShare.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 37;
 				DEVELOPMENT_TEAM = FB99BBDJBA;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PanelsShare/Info.plist;
@@ -2537,7 +2541,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGNING_ALLOWED = NO;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 37;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -2581,7 +2585,7 @@
 				CODE_SIGN_ENTITLEMENTS = Panels/Panels.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 37;
 				DEVELOPMENT_TEAM = FB99BBDJBA;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Panels/Info.plist;
@@ -2604,7 +2608,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 37;
 				DEVELOPMENT_TEAM = FB99BBDJBA;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PanelsLiveActivity/Info.plist;
@@ -2656,7 +2660,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGNING_ALLOWED = NO;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 37;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = "";
 				ENABLE_NS_ASSERTIONS = NO;
@@ -2687,7 +2691,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = PanelsShare/PanelsShare.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 37;
 				DEVELOPMENT_TEAM = FB99BBDJBA;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PanelsShare/Info.plist;
@@ -2745,7 +2749,7 @@
 			buildSettings = {
 				"CODE_SIGNING_ALLOWED[sdk=iphoneos*]" = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 37;
 				DEVELOPMENT_TEAM = FB99BBDJBA;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PanelsLiveActivity/Info.plist;
@@ -2789,7 +2793,7 @@
 				CODE_SIGN_ENTITLEMENTS = Panels/Panels.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 37;
 				DEVELOPMENT_TEAM = FB99BBDJBA;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Panels/Info.plist;

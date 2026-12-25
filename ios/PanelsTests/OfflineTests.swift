@@ -3404,6 +3404,28 @@ import UserNotifications
         XCTAssertEqual(OfflineProtocol.state.answers, [operation])
         XCTAssertTrue(OfflineProtocol.state.writes.isEmpty)
     }
+    // The home keeps the first answer to a card. A second one of the same kind is the first that got lost.
+    func testAConnectionAnswerSurvivesALostReplyAndSaysWhenItCameTooLate() async throws {
+        let answer = AskAnswer(conversationID: "conversation", request: .connection(cardID: "cc1", answer: "once"),
+                               questions: [.init(id: "cc1", prompt: "Send email", answers: ["once"], labels: ["Allow once"])])
+        for (fate, state) in [("applied", PendingWork.State.sent), ("refused", .failed)] {
+            OfflineProtocol.state.answerFate = fate
+            var outbox = Outbox(store: store)
+            OfflineProtocol.state.loseResponse = true
+            let operation = try outbox.enqueueAskAnswer(answer, owner: .ticket("ticket"), api: api)
+            await outbox.drain(api: api)
+            outbox = relaunch()
+            await outbox.drain(api: api)
+            XCTAssertEqual(outbox.work(server, id: operation)?.state, state)
+            if state == .failed {
+                XCTAssertEqual(outbox.work(server, id: operation)?.note,
+                               "Your answer came too late, so it did not count. This request is closed: You said no. Nothing was sent.")
+            }
+            await outbox.drain(api: api)
+        }
+        XCTAssertEqual(OfflineProtocol.state.answerBodies.map { $0["answer"] as? String }, Array(repeating: "once", count: 4))
+        XCTAssertTrue(OfflineProtocol.state.writes.isEmpty, "A late answer never becomes a message")
+    }
     func testRefusedAskAnswerWithAReceiptSendsNothingMore() async throws {
         let outbox = Outbox(store: store)
         OfflineProtocol.state.answerFate = "refused"
@@ -4093,6 +4115,11 @@ private final class OfflineState: @unchecked Sendable {
                 let through = body["through_sequence"] as! Int
                 values.reads.append((String(path.split(separator: "/")[3]), through))
                 return try respond(JSONSerialization.data(withJSONObject: ["owner_read_through_sequence": through]))
+            }
+            if path.hasPrefix("/api/connections/cards/") {
+                values.answerBodies.append(body)
+                let state = values.answerFate == "refused" ? "declined" : "allowed_once"
+                return try respond(Data(#"{"kind":"connection_card","card_id":"cc1","state":"\#(state)","delivery":null,"card":{"type":"action","service":"gmail","service_name":"Gmail","account_id":"ca1","account_name":null,"tool":"send_email","input":"{}","outcome":null}}"#.utf8))
             }
             if Self.isAskAnswer(path) {
                 let operationID = body["operation_id"] as! String
