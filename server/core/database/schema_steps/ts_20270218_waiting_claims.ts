@@ -2,7 +2,7 @@
 import type { SchemaStepBody } from './contracts.ts';
 
 export const waiting_claims_step: SchemaStepBody = {
-  revision: 'ts_20270217_waiting_claims',
+  revision: 'ts_20270218_waiting_claims',
   apply(tx) {
     // GBrain gives each new claim a higher number, so a skip covers all claims up to one number.
     tx.run(`CREATE TABLE waiting_claims (

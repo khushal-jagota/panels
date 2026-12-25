@@ -52,22 +52,57 @@ export class LearningQueue {
       ),
     );
   }
-  /** The last finished work of this kind, by its moment. */
-  last(kind: WorkKind, subject_id: string): QueuedWork | null {
-    return this.#read((sql) =>
-      sql.get<QueuedWork>(
-        `SELECT * FROM learning_work WHERE kind=? AND subject_id=? AND state='done'
+  /** The day whose end was the last one that is done. */
+  last_day_end(subject_id: string): string | null {
+    const row = this.#read((sql) =>
+      sql.get<{ moment: string }>(
+        `SELECT moment FROM learning_work WHERE kind='day_end' AND subject_id=? AND state='done'
          ORDER BY moment DESC LIMIT 1`,
-        [kind, subject_id],
+        [subject_id],
       ),
     );
+    return row?.moment ?? null;
   }
-  move_on(work: WorkName, state: 'file' | 'done', now: number, note?: string): void {
-    this.#change(work, 'state=?,attempts=0,next_try_at=0,note=coalesce(?,note),updated_at=?', [
-      state,
+  /** What was read of a Ticket before: up to when, and its one note, also when nobody filed it yet. */
+  ticket_before(work: WorkName): {
+    readonly read_until: number | null;
+    readonly note: string | null;
+  } {
+    return this.#read((sql) =>
+      sql.get<{ read_until: number | null; note: string | null }>(
+        `SELECT max(CASE WHEN state='done' THEN CAST(moment AS INTEGER) END) AS read_until, max(note) AS note
+         FROM learning_work WHERE kind='ticket' AND subject_id=? AND moment<>?`,
+        [work.subject_id, work.moment],
+      ),
+    )!;
+  }
+  done(work: WorkName, now: number, note?: string): void {
+    this.#change(work, "state='done',attempts=0,next_try_at=0,note=coalesce(?,note),updated_at=?", [
       note ?? null,
       now,
     ]);
+  }
+  /** The note is in the memory. The User's words of it are kept here, where no agent can write. */
+  file(work: WorkName, now: number, note: string, own_words: readonly string[]): void {
+    this.#database.write((tx) => {
+      tx.run(
+        `INSERT INTO learning_notes(note,own_words) VALUES(?,?)
+         ON CONFLICT(note) DO UPDATE SET own_words=excluded.own_words`,
+        [note, JSON.stringify(own_words)],
+      );
+      tx.run(
+        `UPDATE learning_work SET state='file',attempts=0,next_try_at=0,note=?,updated_at=?
+         WHERE kind=? AND subject_id=? AND moment=?`,
+        [note, now, work.kind, work.subject_id, work.moment],
+      );
+    });
+  }
+  /** The User's exact words in a note, one text for each message. */
+  own_words(note: string): string[] {
+    const row = this.#read((sql) =>
+      sql.get<{ own_words: string }>('SELECT own_words FROM learning_notes WHERE note=?', [note]),
+    );
+    return row === null ? [] : (JSON.parse(row.own_words) as string[]);
   }
   /** The memory came back as it was at this time, so the notes of all later work are gone. */
   do_again(done_after: number): void {

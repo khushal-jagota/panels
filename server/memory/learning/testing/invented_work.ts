@@ -227,3 +227,32 @@ export function add_invented_day(database: Database, lines: readonly InventedLin
     ]);
   });
 }
+/** The User writes in the conversation of a Ticket at this time. */
+export function add_later_words(database: Database, id: string, text: string, at: number) {
+  database.write((tx) => {
+    const { conversation_id, latest_sequence } = tx.get<{
+      conversation_id: string;
+      latest_sequence: number;
+    }>(
+      'SELECT conversation_id,latest_sequence FROM conversations JOIN ticket_conversations USING(conversation_id) WHERE ticket_id=?',
+      [id],
+    )!;
+    const payload = new PromptEventPayload({
+      content: [new MessageText({ text })],
+      sender_label: 'user',
+      mode: PromptDeliveryMode.queue,
+      sender: OWNER,
+      recipient: { kind: 'ticket', id },
+    });
+    tx.run('INSERT INTO conversation_events VALUES(?,?,?,?,?)', [
+      conversation_id,
+      latest_sequence + 1,
+      payload.kind,
+      conversation_event_payload_to_canonical_json(payload),
+      at,
+    ]);
+    tx.run('UPDATE conversations SET latest_sequence=latest_sequence+1 WHERE conversation_id=?', [
+      conversation_id,
+    ]);
+  });
+}
