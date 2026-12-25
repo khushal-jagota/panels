@@ -233,6 +233,54 @@ import UIKit
         XCTAssertFalse(session.readingsAreStale)
     }
     /// A fixed 8 pt gap left 90 bars in a phone-width plot with no width at all.
+    /// Risk: a second touch or "Try again" after a lost answer does the work twice, or a press that
+    /// HTML can have made does it without a question.
+    func testAButtonDoesItsWorkOncePerPress() async throws {
+        let actions = [#"{"name":"next","label":"What next?","do":{"kind":"send_message"}}"#,
+                       #"{"name":"look","label":"Look at this…","ask":"Which link?","do":{"kind":"create_ticket"}}"#].map { SavedButton(try! json($0)) }
+        XCTAssertEqual(actions.map(\.question), ["What next?", nil]); XCTAssertEqual(actions.map(\.go), ["Send", "Create"])
+        let presses = ActionPresses(doneTime: .milliseconds(20))
+        var sent: [PressBody] = [], failures: [any Error] = [], chats = 0
+        presses.actions = actions
+        presses.openChat = { chats += 1 }
+        presses.send = { _, body in
+            sent.append(body)
+            await Task.yield()
+            if !failures.isEmpty { throw failures.removeFirst() }
+            return PressAnswer(done: "Sent", what: "What next?", opensChat: true)
+        }
+        func ends() async throws { for _ in 0..<200 where presses.running != nil || presses.done != nil { try await Task.sleep(for: .milliseconds(5)) } }
+
+        presses.press(actions[0])
+        XCTAssertNil(presses.running, "The page of an archived Manager")
+        presses.isPressable = true
+        presses.press(actions[0]); presses.press(actions[0]); presses.press(actions[1])
+        try await ends()
+        XCTAssertEqual(sent.count, 1); XCTAssertEqual(chats, 1); XCTAssertNil(presses.box)
+
+        presses.press(SealedPage.Act(name: "next", words: "What next?", isDirect: false, place: .zero))
+        XCTAssertEqual(presses.box?.step, .asks); XCTAssertEqual(sent.count, 1)
+        presses.close()
+
+        presses.press(actions[1])
+        presses.go("  "); XCTAssertEqual(presses.box?.step, .asks)
+        failures = [URLError(.timedOut), APIError(status: 400, message: "No."), URLError(.timedOut)]
+        presses.go(" a link "); try await ends()
+        XCTAssertEqual(presses.box?.step, .failed(ServerActionFailure.notConfirmed, said: "a link"))
+        presses.go(""); try await ends()
+        XCTAssertEqual(presses.box?.step, .failed("No.", said: "a link"))
+        presses.go(""); try await ends()
+        let tries = sent.dropFirst()
+        XCTAssertEqual(tries.map(\.answer), ["a link", "a link", "a link"])
+        XCTAssertEqual(tries[1].pressId, tries[2].pressId, "The home knows a press whose answer was lost")
+        XCTAssertNotEqual(tries[2].pressId, tries[3].pressId, "A refusal is an answer")
+    }
+
+    func testABlockThatThisBuildCannotDrawTakesNoSpace() throws {
+        let blocks = try json(#"[{"type":"later","id":"a"},{"type":"grid","id":"b","blocks":[{"type":"later","id":"c"}]},{"type":"buttons","id":"d","actions":[]}]"#).array
+        XCTAssertEqual(PagePresentation.drawn(blocks).map(\.id), ["d"])
+    }
+
     func testManyBarsKeepAWidthAndWeekKeepsItsGaps() {
         let width = 284.0
         for count in [7, 30, 90] {

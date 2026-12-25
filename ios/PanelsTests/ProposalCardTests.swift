@@ -85,6 +85,16 @@ final class ProposalCardTests: XCTestCase {
                        [true, true, true, false, false, false, false])
     }
 
+    /// Risk: HTML of an agent presses a button that its page did not save, or one with other words.
+    func testAPressInHTMLNeedsTheSavedNameAndWords() {
+        func press(_ name: Any, _ words: String) -> String? {
+            guard case .act(let act) = SealedPage.Message(["kind": "act", "act": name, "words": words, "direct": true, "left": 1.0, "top": 2.0, "width": 3.0, "height": 4.0]) else { return nil }
+            return SavedButton.pressed(act, in: [SavedButton(.object(["name": .string("reddit"), "label": .string("Reddit replies…")]))])?.name
+        }
+        XCTAssertEqual(press("reddit", "9:00\n Reddit  REPLIES"), "reddit")
+        XCTAssertEqual([press("reddit", "Show more"), press("reddit", ""), press("delete", "Reddit replies"), press(1, "Reddit replies")], [nil, nil, nil, nil])
+    }
+
     @MainActor func testHTMLEndsWithItsCard() async throws {
         weak var web: WKWebView?
         weak var gone: SealedFrame?

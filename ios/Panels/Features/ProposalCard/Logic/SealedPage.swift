@@ -50,6 +50,7 @@ struct SealedPage: Sendable {
         case ready
         case height(Double)
         case link(Pressed)
+        case act(Act)
         case close
         case answers(PageAnswers.Message)
 
@@ -68,9 +69,24 @@ struct SealedPage: Sendable {
             case "link":
                 guard let written = body["written"] as? String, let whole = (body["whole"] as? String).flatMap(URL.init(string:)) else { return nil }
                 self = .link(Pressed(written: written, whole: whole, inPart: body["inPart"] as? Bool ?? false))
+            case "act":
+                guard let name = body["act"] as? String, let words = body["words"] as? String, let isDirect = body["direct"] as? Bool,
+                      let left = body["left"] as? Double, let top = body["top"] as? Double,
+                      let width = body["width"] as? Double, let height = body["height"] as? Double else { return nil }
+                self = .act(Act(name: name, words: words, isDirect: isDirect, place: CGRect(x: left, y: top, width: width, height: height)))
             default: return nil
             }
         }
+    }
+
+    /// A press on `<button data-panels="name">`. The HTML wrote all but `isDirect`.
+    struct Act: Equatable {
+        let name: String
+        let words: String
+        /// True only if a touch went down and up on this button. Any other press can come from a
+        /// focus that the HTML moved.
+        let isDirect: Bool
+        let place: CGRect
     }
 
     /// `whole` is how the web engine reads the link from the home, so no odd spelling gets past
@@ -151,6 +167,10 @@ struct SealedPage: Sendable {
             presses.onmessage = ({ data: press }) => {
               if (press.close) return say({ kind: "close" });
               if (navigator.userActivation?.isActive === false) return;
+              if (typeof press.act === "string") {
+                const { act, words, direct, at: { left, top, width, height } } = press;
+                return say({ kind: "act", act, words, direct, left, top, width, height });
+              }
               if (typeof press.href !== "string") return;
               try { say({ kind: "link", written: press.href, whole: new URL(press.href, \(base)).href, inPart: press.inPart === true }); } catch {}
             };

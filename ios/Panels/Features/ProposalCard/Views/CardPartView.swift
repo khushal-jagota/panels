@@ -86,7 +86,7 @@ struct LiveHTMLPart: View {
     }
 
     /// Some of the page stays beside the window, so that a person can always scroll past it.
-    private static var windowHeight: Double {
+    static var windowHeight: Double {
         let screen = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.coordinateSpace.bounds.height }.first
         return min(SealedFrame.partHeight, (screen ?? .infinity) * 0.7)
     }

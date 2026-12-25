@@ -21,6 +21,8 @@ import WebKit
     /// Only a proposal that waits for a decision has somewhere to send answers.
     @ObservationIgnored var answersScope: AnswersScope?
     @ObservationIgnored var answersName = ""
+    /// The buttons that this HTML draws.
+    @ObservationIgnored var presses: ActionPresses?
 
     /// HTML in a part or a text has a limit to its height. A design is the whole card.
     static let partHeight = 640.0
@@ -58,9 +60,9 @@ import WebKit
     fileprivate static let touchDoor = "sealedTouch"
 
     /// A part gives its address, and then it loads in its turn.
-    init(page: SealedPage, home: URL, address: String? = nil, windowHeight: Double? = nil) {
+    init(page: SealedPage, home: URL, address: String? = nil, windowHeight: Double? = nil, firstHeight: Double = SealedFrame.partHeight) {
         self.page = page; self.home = home; self.address = address; self.windowHeight = windowHeight
-        expected = address.flatMap(LiveHTMLHeights.last) ?? Self.partHeight
+        expected = address.flatMap(LiveHTMLHeights.last) ?? firstHeight
         isShown = address == nil
         door.frame = self
     }
@@ -191,6 +193,7 @@ import WebKit
             if let address { LiveHTMLHeights.keep(address, isTall ? Self.partHeight : height) }
             if isShown { fit(height) } else { self.height = height }
             settle()
+        case .act(let act): presses?.press(act)
         case .link(let link):
             if let url = SealedPage.target(of: link, home: home, files: files) {
                 isFull?.wrappedValue = false
