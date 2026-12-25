@@ -1,3 +1,4 @@
+import { isReviewerKind } from "../../../../server/shared/identity.ts";
 import { releaseSubmittedFiles, uploadFileKeys } from "../outbox/files";
 import { fetchJson, PlannerFetchError } from "../api";
 import { CountedOutbox, type Outcome } from "../outbox/countedOutbox";
@@ -37,7 +38,7 @@ function validCommand(value: unknown): value is DecisionCommand {
   return !("next_holder" in value) || value.next_holder === null || validHolder(value.next_holder);
 }
 function validHolder(value: unknown): boolean {
-  return isObject(value) && ["owner", "chief", "manager"].includes(String(value.kind)) && typeof value.id === "string";
+  return isObject(value) && isReviewerKind(value.kind) && typeof value.id === "string";
 }
 function parseSaved(raw: string, identity: string): SavedDecision {
   const value: unknown = JSON.parse(raw);

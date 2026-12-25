@@ -1,0 +1,49 @@
+---
+description: An agent that looks after one line of work, so that you do not have to carry it all yourself.
+---
+You have given out three pieces of work on your app. Each time you explained the app again. You checked each result, and you made sure that it fitted the other two. The agents did the work, and you held it together.
+
+A Manager takes that job from you. It is an agent that looks after one line of work, such as your app, your website or a product launch.
+
+## One place for what you know
+
+You talk to a Manager in its own chat. Tell it what the work is for, what matters and how you like things done. It keeps a goal, a page and its own files, so the next piece of work does not start from nothing.
+
+## From a wish to finished work
+
+Say you tell the Manager of your app: "Sharing a page is too hard. Fix it. Show me the design before anyone builds it."
+
+1. The Manager starts a [[Workers|Worker]] to design a simpler way to share, and tells it what you want and why.
+2. You see the design. You say: "Good, but keep the link short."
+3. The Manager starts a second Worker to build it.
+4. That Worker hands in a plan. The Manager reads it, finds that it forgot the short link, and sends it back.
+5. You see the finished change.
+
+You wrote what you wanted and you judged what you care about. The rest went between the Manager and its Workers.
+
+## Who checks the work
+
+Work moves in [[Stages|stages]], and each stage ends with a result. When a Manager starts a Worker, those results go to the Manager to check, not to you. It accepts them or sends them back.
+
+Some results should still come to you. Say which ones, as in "Show me the design before anyone builds it." The Manager can also bring you a result because it needs your decision. You can set the [[Reviewers]] of a piece of work yourself.
+
+A Manager is an agent, and it can be wrong. For anything that you would hate to get wrong, ask to see it.
+
+## You can always look
+
+What you must decide comes to [[Review]]. For the rest, open the Manager. Its page shows where the work stands. In the sidebar, its Workers are under it, and you can open any of them and step in.
+
+## When to make one
+
+One task needs no Manager. When a second and a third task share one aim, make one.
+
+Ask [[The Boss]]: "Make a Manager for the launch in May." Or add a [[Packages|package]], which is a ready Manager for one kind of work, with its own instructions.
+
+## When the work ends
+
+Archive the Manager. It stops, and moves from the sidebar to Archived, in Settings.
+
+- Its chat, its page, its files and its finished work stay readable.
+- Work that is not finished, also work in the backlog, moves to The Boss or to another Manager that you choose. It goes on there.
+
+You can restore the Manager later, with the same chat. The work that moved stays where it went.
