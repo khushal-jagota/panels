@@ -218,7 +218,7 @@ struct ConnectSheet: View {
         }.frame(minHeight: 204, alignment: .top)
         HStack(spacing: PanelsTheme.Space.sm) {
             if run.step == 0 {
-                Text("Once, for Gmail, Calendar and Drive").font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint).frame(maxWidth: .infinity)
+                Text("Once, for all Google services").font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint).frame(maxWidth: .infinity)
             } else {
                 Button("Back") { run.move(to: run.step - 1) }.buttonStyle(ConnectionButtonStyle(kind: .quiet)).disabled(busy)
             }

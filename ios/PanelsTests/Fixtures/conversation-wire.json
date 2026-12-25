@@ -940,7 +940,9 @@
        "title": "Send email in Gmail",
        "line": "With sam@example.com.",
        "detail": null,
-       "settled": null
+       "settled": null,
+       "about": "Hello",
+       "recipients": "To sam@example.com"
       },
       "state": "pending",
       "delivery": null
@@ -979,7 +981,9 @@
        "title": "Needs a sign-in",
        "line": "Gmail",
        "detail": null,
-       "settled": "Gmail connected"
+       "settled": "Gmail connected",
+       "about": null,
+       "recipients": null
       },
       "state": "connected",
       "delivery": null
@@ -1027,7 +1031,9 @@
        "title": "Changed permissions",
        "line": "sam@example.com: Delete email is on Off",
        "detail": "Before: custom.\nDelete email: Off",
-       "settled": null
+       "settled": null,
+       "about": null,
+       "recipients": null
       },
       "state": "changed",
       "delivery": null
@@ -1035,7 +1041,7 @@
     }
    }
   ],
-  "body_bytes": 6660,
+  "body_bytes": 6772,
   "older": null,
   "newer": null
  },
@@ -1980,7 +1986,9 @@
        "title": "Send email in Gmail",
        "line": "With sam@example.com.",
        "detail": null,
-       "settled": null
+       "settled": null,
+       "about": "Hello",
+       "recipients": "To sam@example.com"
       },
       "state": "pending",
       "delivery": null
@@ -2019,7 +2027,9 @@
        "title": "Needs a sign-in",
        "line": "Gmail",
        "detail": null,
-       "settled": "Gmail connected"
+       "settled": "Gmail connected",
+       "about": null,
+       "recipients": null
       },
       "state": "connected",
       "delivery": null
@@ -2067,7 +2077,9 @@
        "title": "Changed permissions",
        "line": "sam@example.com: Delete email is on Off",
        "detail": "Before: custom.\nDelete email: Off",
-       "settled": null
+       "settled": null,
+       "about": null,
+       "recipients": null
       },
       "state": "changed",
       "delivery": null
@@ -2075,7 +2087,7 @@
     }
    }
   ],
-  "body_bytes": 6660,
+  "body_bytes": 6772,
   "older": null,
   "newer": null
  },
@@ -3524,7 +3536,9 @@
        "title": "Send email in Gmail",
        "line": "With sam@example.com.",
        "detail": null,
-       "settled": null
+       "settled": null,
+       "about": "Hello",
+       "recipients": "To sam@example.com"
       },
       "state": "pending",
       "delivery": null
@@ -3563,7 +3577,9 @@
        "title": "Needs a sign-in",
        "line": "Gmail",
        "detail": null,
-       "settled": "Gmail connected"
+       "settled": "Gmail connected",
+       "about": null,
+       "recipients": null
       },
       "state": "connected",
       "delivery": null
@@ -3611,7 +3627,9 @@
        "title": "Changed permissions",
        "line": "sam@example.com: Delete email is on Off",
        "detail": "Before: custom.\nDelete email: Off",
-       "settled": null
+       "settled": null,
+       "about": null,
+       "recipients": null
       },
       "state": "changed",
       "delivery": null
@@ -3619,7 +3637,7 @@
     }
    }
   ],
-  "body_bytes": 7204,
+  "body_bytes": 7316,
   "older": null,
   "newer": null
  },
@@ -4683,7 +4701,9 @@
        "title": "Send email in Gmail",
        "line": "With sam@example.com.",
        "detail": null,
-       "settled": null
+       "settled": null,
+       "about": "Hello",
+       "recipients": "To sam@example.com"
       },
       "state": "pending",
       "delivery": null
@@ -4722,7 +4742,9 @@
        "title": "Needs a sign-in",
        "line": "Gmail",
        "detail": null,
-       "settled": "Gmail connected"
+       "settled": "Gmail connected",
+       "about": null,
+       "recipients": null
       },
       "state": "connected",
       "delivery": null
@@ -4770,7 +4792,9 @@
        "title": "Changed permissions",
        "line": "sam@example.com: Delete email is on Off",
        "detail": "Before: custom.\nDelete email: Off",
-       "settled": null
+       "settled": null,
+       "about": null,
+       "recipients": null
       },
       "state": "changed",
       "delivery": null
@@ -4778,7 +4802,7 @@
     }
    }
   ],
-  "body_bytes": 7204,
+  "body_bytes": 7316,
   "older": null,
   "newer": null
  },
@@ -6509,7 +6533,9 @@
        "title": "Send email in Gmail",
        "line": "With sam@example.com.",
        "detail": null,
-       "settled": null
+       "settled": null,
+       "about": "Hello",
+       "recipients": "To sam@example.com"
       },
       "state": "pending",
       "delivery": null
@@ -6548,7 +6574,9 @@
        "title": "Needs a sign-in",
        "line": "Gmail",
        "detail": null,
-       "settled": "Gmail connected"
+       "settled": "Gmail connected",
+       "about": null,
+       "recipients": null
       },
       "state": "connected",
       "delivery": null
@@ -6596,7 +6624,9 @@
        "title": "Changed permissions",
        "line": "sam@example.com: Delete email is on Off",
        "detail": "Before: custom.\nDelete email: Off",
-       "settled": null
+       "settled": null,
+       "about": null,
+       "recipients": null
       },
       "state": "changed",
       "delivery": null
@@ -6604,7 +6634,7 @@
     }
    }
   ],
-  "body_bytes": 8075,
+  "body_bytes": 8187,
   "older": null,
   "newer": null
  },
@@ -7950,7 +7980,9 @@
        "title": "Send email in Gmail",
        "line": "With sam@example.com.",
        "detail": null,
-       "settled": null
+       "settled": null,
+       "about": "Hello",
+       "recipients": "To sam@example.com"
       },
       "state": "pending",
       "delivery": null
@@ -7989,7 +8021,9 @@
        "title": "Needs a sign-in",
        "line": "Gmail",
        "detail": null,
-       "settled": "Gmail connected"
+       "settled": "Gmail connected",
+       "about": null,
+       "recipients": null
       },
       "state": "connected",
       "delivery": null
@@ -8037,7 +8071,9 @@
        "title": "Changed permissions",
        "line": "sam@example.com: Delete email is on Off",
        "detail": "Before: custom.\nDelete email: Off",
-       "settled": null
+       "settled": null,
+       "about": null,
+       "recipients": null
       },
       "state": "changed",
       "delivery": null
@@ -8045,7 +8081,7 @@
     }
    }
   ],
-  "body_bytes": 8075,
+  "body_bytes": 8187,
   "older": null,
   "newer": null
  },
