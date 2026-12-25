@@ -20,6 +20,7 @@ import type {
   AcceptanceReceipt,
   IpcResponse,
 } from '../../wire.generated.ts';
+import { NEAR_DOOR } from '../../../connections/testing/near_door.ts';
 
 // The read retry waits through timers/promises, which fake timers do not reach.
 vi.mock('node:timers/promises', async (importOriginal) => {
@@ -39,7 +40,7 @@ test('a command is saved without a question to Home, and the agent reads a refus
   const wait_confirmed = vi.fn<GatewayOutbox['wait_confirmed']>();
   const send = (client: GatewayOptions['client']) =>
     new AgentGateway({
-      connections: {} as GatewayOptions['connections'],
+      connections: NEAR_DOOR,
       runner: {
         authenticate: () => child,
         admission_stopped: false,
@@ -94,7 +95,7 @@ test('a refused read keeps its own message', async () => {
     .fn()
     .mockRejectedValue(new ExecutorValidationError('executor response exceeds its size bound'));
   const gateway = new AgentGateway({
-    connections: {} as GatewayOptions['connections'],
+    connections: NEAR_DOOR,
     runner: {
       authenticate: () => child,
       admission_stopped: false,
@@ -131,7 +132,7 @@ test('a command run reads its credentials and uses services as itself, and an ag
     read = vi.fn(),
     service_call = vi.fn(async () => ({ accounts: [] }));
   const gateway = new AgentGateway({
-    connections: {} as GatewayOptions['connections'],
+    connections: NEAR_DOOR,
     runner: {
       authenticate,
       admission_stopped: false,
@@ -173,8 +174,11 @@ test('a command run reads its credentials and uses services as itself, and an ag
     ],
     [
       'write',
-      { operation: 'service.call', arguments: { path: '/api/connections/run', body: {} } },
-      { path: '/api/connections/run', body: {} },
+      {
+        operation: 'service.call',
+        arguments: { path: '/api/connections/run', body: { account: 'a', input: {} } },
+      },
+      { path: '/api/connections/run', body: { account: 'a', input: {} } },
     ],
   ] as const) {
     const answer = await gateway.handle({
@@ -222,7 +226,7 @@ test('reads wait through a temporary server failure, and a write keeps its uncer
   const read = vi.fn();
   const lookup = vi.fn();
   const gateway = new AgentGateway({
-    connections: {} as GatewayOptions['connections'],
+    connections: NEAR_DOOR,
     runner: {
       authenticate: () => child,
       admission_stopped: false,

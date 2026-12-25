@@ -43,6 +43,7 @@ import type { GatewayOptions } from '../executor/machine/ipc/contracts.ts';
 import type { ServiceCall } from '../executor/wire.generated.ts';
 import type { CommandRunCredentialRead, CommandRunEnded, CommandRunRequest } from './contracts.ts';
 import { MachineCommandRuns } from './machine.ts';
+import { NEAR_DOOR } from '../connections/testing/near_door.ts';
 
 const ticket = 't_cmdrun01';
 let root: string;
@@ -530,7 +531,7 @@ test(
     const reads: CommandRunCredentialRead[] = [];
     const service_calls: ServiceCall[] = [];
     const gateway = new AgentGateway({
-      connections: {} as GatewayOptions['connections'],
+      connections: NEAR_DOOR,
       runner: {
         admission_stopped: false,
         authenticate: () => {
