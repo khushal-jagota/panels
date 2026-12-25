@@ -6,7 +6,6 @@ import { HttpError } from '../../core/http/errors.ts';
 import { scalarQueries } from '../../list_reads/http.ts';
 import { calendar_date } from '../../measures/logic/dates.ts';
 import { timezone } from './timeZone.ts';
-import { UsageReadError, UsageServiceStopped } from './contracts.ts';
 import type {
   RecordedUsage,
   UsageHttpRuntime,
@@ -19,10 +18,8 @@ import { datetime_json } from '../snapshot/presentation.ts';
 import { list_machines } from '../../machines/data.ts';
 import { is_record as object } from '../../core/records.ts';
 import { read_backend_card, read_card_account, usage_covers_backend } from '../backend_state.ts';
+import { covered_accounts, start_allowance_refresh } from './allowance_refresh.ts';
 import { read_usage_accounts, usage_accounts_json } from '../backend_usage/accounts.ts';
-import type { UsageRefreshPair } from '../backend_usage/refresh_run.ts';
-import { refresh_backend_usage } from '../snapshot/routes.ts';
-import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 
 interface QueryIssue {
   type: string;
@@ -108,18 +105,8 @@ function summary_input(raw: Record<string, unknown>): UsageSummaryInput {
 
 export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
-    const read_home = async (input: UsageSummaryInput): Promise<UsageSummary> => {
-      try {
-        return await runtime.recorded_usage.readSummary(input);
-      } catch (error) {
-        if (error instanceof UsageServiceStopped) throw new HttpError(503, error.message);
-        if (error instanceof UsageReadError || error instanceof RangeError)
-          throw new HttpError(422, error.message);
-        throw error;
-      }
-    };
-    /** A joined machine scans its own transcripts and returns only its aggregated buckets. */
-    const read_joined = async (
+    /** Each machine scans its own transcripts and returns only its aggregated buckets. */
+    const read_machine = async (
       machine_id: string,
       input: UsageSummaryInput,
     ): Promise<UsageSummary> => {
@@ -132,10 +119,14 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
       });
       return summary as unknown as UsageSummary;
     };
-    // The home's own totals. The iPhone builds that are installed now read this.
+    // The home's own totals. iPhone builds before 36 read this. No supported app does.
     app.get(
       '/summary',
-      async (request) => await read_home(summary_input(request.query as Record<string, unknown>)),
+      async (request) =>
+        await read_machine(
+          services.database.read(home_machine_id),
+          summary_input(request.query as Record<string, unknown>),
+        ),
     );
     // Recorded usage from every machine: the Usage page reads this. Only `open` and `refresh` ask.
     const recorded = (window_id: string): RecordedUsage =>
@@ -158,16 +149,7 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
             machines.map((machine) => machine.machine_id),
             {
               refresh,
-              read: async (machine_id) => {
-                if (machine_id !== services.database.read(home_machine_id))
-                  return await read_joined(machine_id, input);
-                // The home prices its own records. A failed price read does not stop its scan.
-                if (refresh)
-                  await runtime.recorded_usage
-                    .refreshRates()
-                    .catch((error: unknown) => console.error('usage rates refresh failed', error));
-                return await read_home(input);
-              },
+              read: (machine_id) => read_machine(machine_id, input),
               announce: () => runtime.announce(),
             },
           ),
@@ -190,56 +172,9 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
         throw new HttpError(503, 'the conversation system is unavailable');
       return accounts();
     });
-    /**
-     * The one refresh: every machine, every backend that Usage covers. A second call joins
-     * the run under way. It answers at once, with each account it asks marked as checking.
-     * Screens follow the run through the change signal and the accounts read.
-     */
+    /** It answers at once. Screens follow the run through the change signal and the accounts read. */
     app.post('/refresh', async () => {
-      const refresh = runtime.allowance_refresh;
-      const state = runtime.backend_state;
-      if (!runtime.conversation_runtime_available || refresh === undefined || state === null)
-        throw new HttpError(503, 'the conversation system is unavailable');
-      const backends = refresh.backends;
-      const pairs: UsageRefreshPair[] = [];
-      services.database.read((sql) => {
-        for (const { machine_id, is_home } of list_machines(sql))
-          for (const backend_key of runtime.backend_ids) {
-            const covered =
-              backends.machine_backends === undefined
-                ? is_home && backends.reports_allowance_usage(backend_key)
-                : usage_covers_backend(sql, machine_id, backend_key);
-            if (covered) pairs.push({ machine_id, backend_key });
-          }
-      });
-      // Shutdown waits for the run. The request does not.
-      void runtime
-        .run(() =>
-          state.usage_refresh.start(
-            pairs,
-            async (pair) => {
-              const backend_key = pair.backend_key as BackendInstanceId;
-              try {
-                await refresh_backend_usage(backends, pair.machine_id, backend_key);
-              } catch (error) {
-                // A refresh that throws read nothing. Keep it as a failure, so no screen calls it new.
-                state.keep_failed_usage(
-                  {
-                    backend_key,
-                    outcome: 'failed',
-                    detail: error instanceof Error ? error.message : String(error),
-                    observed_at: null,
-                    windows: [],
-                  },
-                  pair.machine_id,
-                );
-                throw error;
-              }
-            },
-            () => runtime.announce(),
-          ),
-        )
-        .catch((error: unknown) => console.error('usage refresh run failed', error));
+      void start_allowance_refresh(runtime, services.database);
       return accounts();
     });
     app.get('/limits', async (request) => {
@@ -252,15 +187,17 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
         const failures: Record<string, unknown>[] = [];
         const state = runtime.backend_state;
         if (state === null) return { readings, failures };
-        for (const machine of services.database.read((sql) => list_machines(sql)))
-          for (const backend_key of runtime.backend_ids) {
-            if (
-              !services.database.read((sql) =>
-                usage_covers_backend(sql, machine.machine_id, backend_key),
-              )
-            )
-              continue;
-            const failure = state.read_failed_usage(backend_key, machine.machine_id);
+        const machines = services.database.read((sql) =>
+          list_machines(sql).map((machine) => ({
+            ...machine,
+            accounts: runtime.backend_ids.flatMap((backend_key) =>
+              covered_accounts(sql, machine.machine_id, backend_key),
+            ),
+          })),
+        );
+        for (const machine of machines)
+          for (const { backend_key, account_id } of machine.accounts) {
+            const failure = state.read_failed_usage(backend_key, machine.machine_id, account_id);
             if (failure !== null)
               failures.push({
                 machine_id: machine.machine_id,
@@ -270,11 +207,11 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
                 detail: failure.detail,
                 failed_at: datetime_json(failure.failed_at),
               });
-            const observation = state.read_usage(backend_key, machine.machine_id);
+            const observation = state.read_usage(backend_key, machine.machine_id, account_id);
             if (observation === null) continue;
             const { account, card } = services.database.read((sql) => ({
-              account: read_card_account(sql, machine.machine_id, backend_key),
-              card: read_backend_card(sql, machine.machine_id, backend_key),
+              account: read_card_account(sql, machine.machine_id, backend_key, account_id),
+              card: read_backend_card(sql, machine.machine_id, backend_key, account_id),
             }));
             const current = account ?? observation;
             const previous =
@@ -306,24 +243,10 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
       if (runtime.backend_state === null) return {};
       const result: Record<string, ReturnType<typeof presentProviderLimits>> = {};
       for (const backend of runtime.backend_ids) {
-        const observation = runtime.backend_state.read_usage(backend, machine_id);
+        const observation = runtime.backend_state.read_usage(backend, machine_id, backend);
         if (observation !== null) result[backend] = presentProviderLimits(observation);
       }
       return result;
-    });
-    await app.register(async (scope) => {
-      scope.removeAllContentTypeParsers();
-      scope.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, body, done) =>
-        done(null, body),
-      );
-      scope.post('/rates/refresh', async () => {
-        try {
-          return await runtime.recorded_usage.refreshRates();
-        } catch (error) {
-          if (error instanceof UsageServiceStopped) throw new HttpError(503, error.message);
-          throw error;
-        }
-      });
     });
   };
 }

@@ -1,3 +1,5 @@
+import { agent_accounts_upgrade } from '../../../../agent_accounts/testing/upgrade.ts';
+import { account_readings_upgrade } from '../../../../conversation/account_readings/upgrade.ts';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { CredentialMetadata, CredentialSecret } from '../../../../connections/keys/index.ts';
@@ -950,6 +952,8 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { html: 0 },
     };
   },
+  ts_20270216_agent_accounts: agent_accounts_upgrade,
+  ts_20270215_account_readings: account_readings_upgrade,
   ts_20270215_review_final_page() {
     // Review shows its own final page until The Boss makes one.
     return {

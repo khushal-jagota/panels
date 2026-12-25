@@ -1,5 +1,5 @@
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
-import type { LaunchConfiguration } from '../drivers/core/launch_configuration.ts';
+import type { AccountLaunchConfiguration } from '../drivers/core/launch_configuration.ts';
 import type { NumericJSON } from '../core/http/numeric_json.ts';
 import type { Avatar, AvatarColour } from './logic/avatar.ts';
 import type { PageDocument as WirePageDocument } from '../shared/pages.ts';
@@ -13,7 +13,7 @@ export interface ManagerOrderEntry {
   title: string;
   settled: boolean;
 }
-export type ManagerLaunchConfiguration = LaunchConfiguration<BackendInstanceId>;
+export type ManagerLaunchConfiguration = AccountLaunchConfiguration<BackendInstanceId>;
 export interface Manager {
   id: string;
   title: string;

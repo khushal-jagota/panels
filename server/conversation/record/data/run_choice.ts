@@ -3,21 +3,38 @@ import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
 import { selection_change_from_wire } from '../../logic/run_choice.ts';
 import type { RunChoice, SelectionChange } from '../../logic/run_choice.ts';
 
+/** A record from before accounts can have none. It runs on the first account of its program. */
+export function conversation_account(row: {
+  readonly backend_key: string;
+  readonly account_id: string | null;
+}): string {
+  return row.account_id ?? row.backend_key;
+}
+export function read_conversation_account(sql: ReadSql, conversation_id: string): string | null {
+  const row = sql.get<{ backend_key: string; account_id: string | null }>(
+    'SELECT backend_key,account_id FROM conversations WHERE conversation_id=?',
+    [conversation_id],
+  );
+  return row === undefined ? null : conversation_account(row);
+}
 export function read_conversation_run_choice(
   sql: ReadSql,
   conversation_id: string,
 ): RunChoice | null {
   const row = sql.get<{
     backend_key: string;
+    account_id: string | null;
     model: string | null;
     reasoning_effort: string | null;
-  }>('SELECT backend_key,model,reasoning_effort FROM conversations WHERE conversation_id=?', [
-    conversation_id,
-  ]);
+  }>(
+    'SELECT backend_key,account_id,model,reasoning_effort FROM conversations WHERE conversation_id=?',
+    [conversation_id],
+  );
   return row === undefined || row.model === null
     ? null
     : {
         backend_key: row.backend_key as BackendInstanceId,
+        account_id: conversation_account(row),
         model: row.model,
         reasoning_effort: row.reasoning_effort,
       };

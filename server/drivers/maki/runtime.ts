@@ -38,8 +38,10 @@ const catalog: AcpCatalog = {
   no_models: 'Maki offered no models. Check the provider with `maki models`.',
 };
 
-export const { executor, create_instance } = acp_runtime(
+export const { executor: acp_executor, create_instance } = acp_runtime(
   catalog,
   { label: maki_driver.client.label, requires_sign_in: sign_in_error },
   configuration,
 );
+
+export const executor = { ...acp_executor, sign_in_environment: configuration };
