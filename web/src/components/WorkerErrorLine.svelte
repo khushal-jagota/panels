@@ -51,7 +51,7 @@
     {#if open}
       <div class="worker-error-card" id={`worker-error-${uid}`}>
         {#each words.body as sentence, index}
-          <p>{sentence}{#if words.action && index === 0}{" "}{#if words.action.kind === "connect_github"}<a class="worker-error-cure" href={settingsHref("github")}>{words.action.words}</a>{:else}<button type="button" class="worker-error-cure" disabled={curing} onclick={() => void useConnectedAccount()} data-worker-error-cure>{words.action.words}</button>{/if}, then press Restart and retry.{/if}</p>
+          <p>{sentence}{#if words.action && index === 0}{" "}{#if words.action.kind === "connect_github"}<a href={settingsHref("github")}>{words.action.words}</a>{:else}<button type="button" class="text-link" disabled={curing} onclick={() => void useConnectedAccount()} data-worker-error-cure>{words.action.words}</button>{/if}, then press Restart and retry.{/if}</p>
         {/each}
         {#if cured}<p role="status">Git uses the new account now.</p>{/if}
         {#if cureError}<p class="worker-error-failure" role="alert">{errorMessage(cureError)}</p>{/if}
@@ -78,9 +78,8 @@
   .worker-error-card { background: var(--error-surface); border-radius: 0 0 var(--radius-md) var(--radius-md); padding: 0 var(--space-3) var(--space-3) calc(var(--space-3) + 6px + var(--space-2)); color: var(--tone-secondary); }
   .worker-error-card p { margin: 0 0 var(--space-1); }
   .worker-error-ends { margin:0 0 var(--space-2); white-space:pre-wrap; overflow-wrap:anywhere; font-family:var(--font-mono); font-size:var(--type-xs); color:var(--tone-primary); }
-  .worker-error-card a { color:var(--link-ink); }
-  .worker-error-card .worker-error-cure { padding:0; border:0; background:none; color:var(--tone-strong); font:inherit; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
-  .worker-error-cure:disabled { color:inherit; cursor:default; }
+  .worker-error-card button.text-link { padding:0; border:0; background:none; font:inherit; cursor:pointer; }
+  button.text-link:disabled { color:inherit; cursor:default; }
   .worker-error-failure { color: var(--accent-error); }
   .worker-error-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
 </style>
