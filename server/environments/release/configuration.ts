@@ -22,6 +22,8 @@ export const PRODUCTION_PACKAGE_EXCLUDED_PATHS: readonly string[] = [
   'ssh2/lib/protocol/crypto/build',
   'cpu-features/build',
 ];
+/** In node_modules. Node refuses TypeScript there, and reads source maps only with a flag that we do not set. */
+export const NEVER_LOADED_PACKAGE_FILE = /\.(?:[cm]?ts|map)$/;
 export const APP_FORMAT = 'panels-app-v1' as const;
 export const APP_ARCHIVE_NAME = 'panels-app.tar.gz';
 export const PUBLICATION_RECEIPT_NAME = 'publication.json';

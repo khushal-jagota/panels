@@ -96,7 +96,7 @@ const CHIEF_CARD: Card = [
     ],
   ],
   STRUCTURES,
-  ['Your own record', ['recap', 'page show', 'page edit']],
+  ['Your own record', ['recap', 'page show', 'page edit', 'review-page guide']],
   [
     'Publish a Ticket preview',
     ['preview prepare', 'preview register', 'preview show', 'preview stop'],
