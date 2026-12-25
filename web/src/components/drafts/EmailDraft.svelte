@@ -5,11 +5,11 @@
   import { dayAndTime } from "../../lib/drafts/dayAndTime";
   import { queries } from "../../lib/queryCatalogue";
 
-  let { ticketId, field, email, filesOpen }: { ticketId: string; field: string; email: EmailDraft; filesOpen: boolean } = $props();
+  let { ticketId, draftId, email, filesOpen }: { ticketId: string; draftId: string; email: EmailDraft; filesOpen: boolean } = $props();
   const receivers = $derived(([["To", email.to], ["Cc", email.cc], ["Bcc", email.bcc]] as const).filter(([, people]) => people.length));
-  const earlier = createQuery(() => ({ ...queries.earlierMessage(ticketId, field), enabled: email.is_reply }));
+  const earlier = createQuery(() => ({ ...queries.earlierMessage(ticketId, draftId), enabled: email.is_reply }));
   const answered = $derived(email.is_reply ? earlier.data?.message : null);
-  const fileHref = (index: number) => `/api/tickets/${encodeURIComponent(ticketId)}/drafts/${encodeURIComponent(field)}/files/${index}`;
+  const fileHref = (index: number) => `/api/tickets/${encodeURIComponent(ticketId)}/drafts/${draftId}/files/${index}`;
 </script>
 
 {#snippet person({ name, address }: MailPerson)}{#if name}<span class="name">{name}</span> <span class="address">{address}</span>{:else}<span class="name">{address}</span>{/if}{/snippet}

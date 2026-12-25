@@ -4,11 +4,11 @@ import { PlannerError } from '../core/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { sendFile } from '../core/http/static.ts';
 import type { ConnectionOperations } from '../connections/service.ts';
-import { draft_of } from './filing.ts';
+import { draft_for_ticket } from './filing.ts';
 import type { DraftProposals, Press } from './index.ts';
 
 interface Named {
-  Params: { ticket_id: string; field: string };
+  Params: { ticket_id: string; card_id: string };
 }
 const PRESS = {
   type: 'object',
@@ -34,22 +34,21 @@ export function draft_proposal_routes(
       return parts;
     };
     const base = '/tickets/:ticket_id/drafts';
-    app.get<Named>(`${base}/:field`, async ({ params }) =>
-      active().proposals.show(params.ticket_id, params.field),
+    app.get<Named>(`${base}/:card_id`, async ({ params }) =>
+      active().proposals.show(params.ticket_id, params.card_id),
     );
-    app.get<Named>(`${base}/:field/earlier`, async (request) => {
+    app.get<Named>(`${base}/:card_id/earlier`, async (request) => {
       // An agent reads mail only with a tool that its account allows.
       if (services.identity(request).principal.kind !== 'owner')
         throw new PlannerError('agent_forbidden', 'Only the User can read this here.');
-      const { ticket_id, field } = request.params;
-      return { message: await active().proposals.earlier(ticket_id, field) };
+      const { ticket_id, card_id } = request.params;
+      return { message: await active().proposals.earlier(ticket_id, card_id) };
     });
     app.get<{ Params: Named['Params'] & { index: string } }>(
-      `${base}/:field/files/:index`,
+      `${base}/:card_id/files/:index`,
       async (request, reply) => {
-        const { ticket_id, field, index } = request.params;
-        const draft = services.database.read((sql) => draft_of(sql, ticket_id, field));
-        if (!draft) throw new PlannerError('not_found', 'This proposal has no such file.');
+        const { ticket_id, card_id, index } = request.params;
+        const draft = services.database.read((sql) => draft_for_ticket(sql, ticket_id, card_id));
         const ctx = services.identity(request);
         const { path, name } = active().drafts.file(ctx, draft.card_id, Number(index));
         reply

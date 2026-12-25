@@ -32,11 +32,13 @@ describe("a card", () => {
     expect(cardRows(old)).toEqual([]);
     expect(fillDesign("{{^constructor}}Absent{{/constructor}}", old, pieces)).toBe("Absent");
 
-    // HTML opens only other sites, and a design also the files that its card names.
+    // HTML opens other sites and pages of the app that only show themselves, and a design also the files that its card names.
     const file = "/files/tickets/t_1/artifacts/a.html";
-    const refused = ["/files/tickets/t_2/artifacts/a.html", "https://panels.test/#/review", "//panels.test/", "javascript:alert(1)",
+    const refused = ["/files/tickets/t_2/artifacts/a.html", "//panels.test/", "javascript:alert(1)",
       "http://panels.test/#/review", "https://panels.test:8443/", "https://panels.test./#/review", "https://PANELS.test.:1/api/x",
-      "data:text/html,x", "panels://x", "/files/../#/review", "/api/tickets/t_1"];
+      "data:text/html,x", "panels://x", "/api/tickets/t_1", "/api/x#/review",
+      "#/setup/agents?machine=m_1", "/#//setup/agents?machine=m_1", "https://panels.test/#/setup", "#/nothing", "#/preview?source=ticket&ticket=t_1&path=artifacts/a.html",
+      "#/workspace/t_abcd2345?source=ticket&ticket=t_abcd2345&path=artifacts/a.html"];
     const site = "https://example.com/a";
     // The card names all of these. Only the file can open.
     const named = new Set([file, site, ...refused.slice(1)]);
@@ -44,6 +46,10 @@ describe("a card", () => {
     expect([site, file].map(open(new Set()))).toEqual(["outside", null]);
     expect([site, file].map(open(named))).toEqual(["outside", "file"]);
     for (const files of [new Set<string>(), named]) expect(refused.map(open(files))).toEqual(refused.map(() => null));
+
+    const page = (href: string) => frameLink(href, { origins: ["panels://app", "https://panels.test"], files: new Set() });
+    expect(["#/workspace/t_1", "/#/workspace/manager/m_1", "https://panels.test/#/settings/usage", "https://panels.test/?updated=1#/review", "#/ticket/t_1"].map(page))
+      .toEqual(["#/workspace/t_1", "#/workspace/manager/m_1", "#/settings/usage", "#/review", "#/workspace/t_1"].map((href) => ({ kind: "page", href })));
 
     // A press on a button of an agent counts only with the saved name, and if the button shows the saved words.
     const saved = [{ name: "reddit", label: "Reddit replies…" }];

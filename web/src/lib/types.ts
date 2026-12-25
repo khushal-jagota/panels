@@ -82,8 +82,8 @@ export type PendingTicketProposal = {
   body: string;
   /** Present when the proposal has parts. `body` is then the same proposal as plain text. */
   card?: import("../../../server/tickets/logic/proposal_parts/contracts.ts").ProposalCard;
-  /** A message that the User sends from the card. `queries.draftProposal` holds it. */
-  draft?: boolean;
+  /** The ID of the message that the User sends from the card. `queries.draftProposal` holds it. */
+  draft?: string;
   proposed_by: string;
   created_at: number;
   proposal_id: number;

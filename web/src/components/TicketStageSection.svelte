@@ -113,7 +113,7 @@
         {#if proposal}
           <div class="proposal-prose" data-artifact-origin="proposal" data-answers-scope={proposalCard && proposalAnswers(proposalCard.ticketId, proposal)} out:keepProse>
             {#key proposalKey}
-              {#if proposal.draft && ticketId}<DraftMessage {ticketId} field={proposal.field} />{:else}<ProposalCard card={proposal.card ?? card_of_text(proposal.body)} />{/if}
+              {#if proposal.draft && ticketId}<DraftMessage {ticketId} draftId={proposal.draft} />{:else}<ProposalCard card={proposal.card ?? card_of_text(proposal.body)} />{/if}
             {/key}
           </div>
         {/if}

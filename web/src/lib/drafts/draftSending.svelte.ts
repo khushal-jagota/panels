@@ -18,8 +18,8 @@ const CHOICES: Partial<Record<DraftProposalView["state"], readonly Omit<DraftCho
 };
 
 /** Send, and what happened after it. Call it while a component starts. */
-export function draftSending(ticketId: string, proposal: Pick<PendingTicketProposal, "field" | "proposal_id">) {
-  const options = queries.draftProposal(ticketId, proposal.field);
+export function draftSending(ticketId: string, proposal: Pick<PendingTicketProposal, "proposal_id">, draftId: string) {
+  const options = queries.draftProposal(ticketId, draftId);
   const query = createQuery(() => options);
   let pressed = $state<DraftAnswer | null>(null);
   let error = $state<unknown>(null);

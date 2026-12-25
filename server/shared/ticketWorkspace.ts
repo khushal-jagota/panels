@@ -13,8 +13,8 @@ export interface WorkspaceProposal {
   body: string;
   /** Present when the proposal has parts. `body` is then the same proposal as plain text. */
   card?: ProposalCard;
-  /** The User sends this message from the card. */
-  draft?: boolean;
+  /** The ID of the message that the User sends from the card. */
+  draft?: string;
   proposed_by: string;
   created_at: number;
   proposal_id: number;
@@ -143,8 +143,8 @@ export interface WorkspaceFieldBody {
   editable_text?: string;
   /** The HTML that shows live in the result. */
   pages?: { address: string; byte_count: number }[];
-  /** A message that the User sent, or sent back. */
-  readonly draft?: true;
+  /** The ID of the message that the User sent, or sent back. */
+  readonly draft?: string;
 }
 
 export interface BrokenTicketProjection {

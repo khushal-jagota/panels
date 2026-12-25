@@ -22,6 +22,14 @@ export function draft_of(sql: ReadSql, ticket_id: string, field: string): Draft 
   return row && DRAFT_ID.test(row.card_id) ? read_draft(sql, row.card_id) : null;
 }
 
+/** The newest draft of the same request. An old version of a proposal still shows its own. */
+export function draft_for_ticket(sql: ReadSql, ticket_id: string, card_id: string): Draft {
+  const { draft, requester_kind, requester_id } = draft_row(sql, card_id);
+  if (requester_kind !== 'ticket' || requester_id !== ticket_id)
+    throw new PlannerError('not_found', 'There is no such draft.');
+  return draft.replaced_by ? draft_for_ticket(sql, ticket_id, draft.replaced_by) : draft;
+}
+
 /** Checks the draft that a Worker files, and gives the words of it that every reader gets. */
 export function take_draft(
   tx: TransactionSql,

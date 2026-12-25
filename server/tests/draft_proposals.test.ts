@@ -12,7 +12,7 @@ import {
   PromptDeliveryStarted,
 } from '../conversation/contracts.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
-import { drop_unused_drafts } from '../draft_proposals/filing.ts';
+import { draft_of, drop_unused_drafts } from '../draft_proposals/filing.ts';
 import { DraftProposals } from '../draft_proposals/index.ts';
 import { draft_proposal_routes } from '../draft_proposals/routes.ts';
 import { add_stand_in_account, StandInGmail } from '../draft_proposals/testing/stand_in_gmail.ts';
@@ -131,8 +131,9 @@ async function home() {
       apply(tx, 'propose', ticket.id, { body, principal: worker(ticket.id), now: 100, read_note }),
     );
   const base = `/api/tickets/${ticket.id}/drafts`;
-  const view = async (of = field) =>
-    (await app.inject({ method: 'GET', url: `${base}/${of}` })).json();
+  const shown = async (card_id: string) =>
+    (await app.inject({ method: 'GET', url: `${base}/${card_id}` })).json();
+  const view = (of = field) => shown(database.read((sql) => draft_of(sql, ticket.id, of))!.card_id);
   const press = async (path: 'send' | 'result', card_id: string, extra: object = {}, as = {}) =>
     await app.inject({
       ...{ method: 'POST', url: `${base}/${path}`, headers: as },
@@ -153,7 +154,7 @@ async function home() {
     vi.waitFor(async () => expect((await view(of)).state).toBe(state));
   return {
     ...{ database, ticket, stage, field, workflow, gmail, operations, proposals, headers },
-    ...{ save, file, view, press, decide, now, settled, worker_notes },
+    ...{ save, file, shown, view, press, decide, now, settled, worker_notes },
   };
 }
 
@@ -211,6 +212,9 @@ test('only the User sends the email of a proposal, one time, and that approves i
     body: 'Friday?',
     other: [{ name: 'importance', value: 'high' }],
   });
+
+  // An old version of the proposal can stay on screen, and it still shows its own email.
+  expect(await h.shown(old)).toMatchObject({ state: 'dropped', content: { body: MAIL.body } });
 
   // The old email, an agent, and an approval without a press send nothing.
   expect((await press('send', old)).statusCode).toBe(409);

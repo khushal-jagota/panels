@@ -23,6 +23,7 @@
   import { is_brief_field } from "../../../server/shared/workflow";
   import { ownAgentValue, reviewerLabel } from "../lib/ceilingHolder";
   import Button from "./Button.svelte";
+  import type { EndedPart } from "../lib/review/endedPart";
   import BriefConfiguration from "./BriefConfiguration.svelte";
   import { onDestroy, untrack, type Snippet } from "svelte";
   import StageReviewer from "./StageReviewer.svelte";
@@ -50,7 +51,7 @@
   import type { PendingTicketProposal, Principal, TicketDetail } from "../lib/types";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
 
-  let { ticketId, conversationId = null, revisionUploads = $bindable([]), proposal, lifecycle, stage, ceiling, holder, manager, onAccept, onScope, onReturn, canReturn = true, returnUnavailableReason = "This task has no conversation to send it back to.", disabled = false, revisionEditor, attachmentReadBusy = $bindable(false), holdDecisions = false, briefDetail, utilityActions, step, composerOnly = false }: {
+  let { ticketId, conversationId = null, revisionUploads = $bindable([]), proposal, lifecycle, stage, ceiling, holder, manager, onAccept, onScope, onReturn, canReturn = true, returnUnavailableReason = "This task has no conversation to send it back to.", disabled = false, revisionEditor, attachmentReadBusy = $bindable(false), holdDecisions = false, briefDetail, utilityActions, step, composerOnly = false, newVersion = false, ended }: {
     ticketId: string;
     conversationId?: string | null;
     revisionUploads?: PendingAttachment[];
@@ -69,6 +70,9 @@
     returnUnavailableReason?: string;
     briefDetail?: TicketDetail;
     composerOnly?: boolean;
+    newVersion?: boolean;
+    /** In Review, the proposal no longer waits. Its buttons make room for this line and button. */
+    ended?: EndedPart & { words: string };
     step?: boolean;
     utilityActions?: Snippet;
   } = $props();
@@ -123,6 +127,7 @@
   const offline = $derived($connectionStatus === "unreachable" || $connectionStatus === "offline");
   const canUndo = $derived(offline && made?.lastTryAt === null);
   $effect(() => {
+    if (ended) return;
     // A newer version of the proposal has its own box.
     for (const back of notesBack)
       if (firstTime(`panels:decision-put-back:${back.operationId}:${proposal.proposal_id}`)) untrack(() => void restore(back));
@@ -143,7 +148,7 @@
   let decisionKey = $derived(decisionIdentity(ticketId, proposal.proposal_id));
   let busy = $derived(decisionsInFlight.has(decisionKey));
   /** Send and its result, for a message that the User sends from here. */
-  const sending = $derived(proposal.draft ? draftSending(ticketId, proposal) : null);
+  const sending = $derived(proposal.draft ? draftSending(ticketId, proposal, proposal.draft) : null);
   const goesOut = $derived(sending?.goesOut ?? false);
   const locked = $derived(disabled || busy || resolved || !!waitingDecision || goesOut);
   let visibleError = $derived(error ?? decisionFailures.get(decisionKey));
@@ -188,6 +193,7 @@
       attachments: attachmentPieces
     }), message, onReturn);
   }
+  let pressedHere = $state(false);
   async function press(answer: "send" | "went_out" | "not_sent"): Promise<void> {
     if (!sending || locked || holdDecisions || attachmentReadBusy) return;
     if (hasAttachments && answer !== "not_sent") {
@@ -196,10 +202,18 @@
     }
     error = null;
     const submitted = note, text = note.text;
+    pressedHere = answer !== "not_sent";
     if (await sending.press(answer, text) && answer !== "not_sent") submitted.clearSubmitted(text);
   }
-  // Review goes on to its next card. The Ticket page shows its next step by itself.
-  $effect(() => { if (sending?.view?.state === "sent") void untrack(() => onAccept(false)); });
+  // Review goes on to its next card. What went out from another device stays, as each ended card does.
+  let movedOn = false;
+  $effect(() => {
+    if (!pressedHere || movedOn || !(ended || sending?.view?.state === "sent")) return;
+    movedOn = true;
+    void untrack(() => onAccept(false));
+  });
+  // An empty box keeps its height, so the text above it does not move. One with words stays to be read.
+  const noteStays = $derived(ended ? untrack(() => Boolean(note.text.trim() || hasAttachments)) : true);
   let revisionSlot = $state<HTMLElement | null>(null);
   let askingForNote = $state(false);
   $effect(() => { if (note.text.trim() || hasAttachments || answers.changed) askingForNote = false; });
@@ -242,13 +256,13 @@
 {/snippet}
 
 {#snippet notices()}
-  {#if !is_brief_field(proposal.field) && !canReturn}<p class="return-unavailable" data-return-unavailable>{returnUnavailableReason}</p>{/if}
-  {#if visibleError}<ErrorLine error={visibleError} />{/if}
+  {#if ended}{:else if !is_brief_field(proposal.field) && !canReturn}<p class="return-unavailable" data-return-unavailable>{returnUnavailableReason}</p>{/if}
+  {#if visibleError && !ended}<ErrorLine error={visibleError} />{/if}
 {/snippet}
 
 {#snippet content()}
   {#if !composerOnly && !step}
-  <div class="proposal-prose">{#if proposal.draft}<DraftMessage {ticketId} field={proposal.field} />{:else}<ProposalCard card={proposal.card ?? card_of_text(proposal.body)} />{/if}</div>
+  <div class="proposal-prose">{#if proposal.draft}<DraftMessage {ticketId} draftId={proposal.draft} />{:else}<ProposalCard card={proposal.card ?? card_of_text(proposal.body)} />{/if}</div>
   {/if}
   {#if !composerOnly && proposal.command_run}
     <p class="command-run" data-command-run>
@@ -257,11 +271,11 @@
       {#if proposal.command_run.checkout_changed}<span class="checkout-changed" data-checkout-changed>Checkout changed during the run</span>{/if}
     </p>
   {/if}
-  {#if !composerOnly && is_brief_field(proposal.field) && briefDetail?.employee_configuration_editable}<div class="context"><BriefConfiguration detail={briefDetail} /></div>{/if}
+  {#if !composerOnly && is_brief_field(proposal.field) && briefDetail?.employee_configuration_editable}<div class="context" inert={!!ended}><BriefConfiguration detail={briefDetail} /></div>{/if}
   {#if made?.command.message?.trim()}<p class="decision-kept">{made.command.message}</p>{/if}
   {#if answers.count && !made}<p class="answers-go" role="status" data-answers-go>{answers.count === 1 ? "1 answer goes" : `${answers.count} answers go`} with your decision</p>{/if}
   {#if sending && !made}<DraftSending {sending} />{/if}
-  <div class="revision" hidden={!!made || goesOut} bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
+  <div class="revision" hidden={!!made || goesOut} style:visibility={noteStays ? undefined : "hidden"} bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
     {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote, note)}{:else}
       <DraftComposer draftKey={`proposal:${ticketId}:${proposal.proposal_id}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={note.text} bind:intakeBusy={attachmentReadBusy}
         attachmentsHidden={commandStage}
@@ -269,10 +283,12 @@
         inputAttributes={{ "data-revision-note": "" }} onsubmit={flashDecisions} />
     {/if}
   </div>
-  <div class="actions" hidden={goesOut} data-made={made ? "" : undefined}>
+  <div class="actions" hidden={goesOut && !ended} data-made={made ? "" : undefined}>
     {#if utilityActions}<div class="utilities">{@render utilityActions()}</div>{/if}
     <div class="decision" bind:this={decisionRow} onanimationend={() => decisionRow?.classList.remove("flash")}>
-      {#if made}
+      {#if ended}
+        <Button variant="secondary" data-review-leave-ended onclick={ended.leave}>{ended.label}</Button>
+      {:else if made}
         <span class="decision-made" role="status">{@render mark(made.command.decision)}<b>{madeWord(made)}</b><span>{offline ? "Goes when you're back online." : made.held ? "Waits to be sent." : "Sending…"}</span></span>
         {#if canUndo}<Button variant="secondary" data-undo-decision onclick={() => void undo()}>Undo</Button>{/if}
       {:else}
@@ -294,7 +310,8 @@
       {/if}
     </div>
   </div>
-  {#if returnedDecision}
+  {#if ended}<p class="decision-line" role="status" data-review-ended>{ended.words}</p>
+  {:else if returnedDecision}
     <p class="decision-line" role="status" data-decision-returned>
       {#if holder.kind === "owner"}<b>{notMade(returnedDecision)}.</b> {returnedReason(returnedDecision, proposal.proposal_id)}
       {:else}{notApplied(returnedDecision)}{/if}
@@ -304,11 +321,11 @@
   {/if}
 {/snippet}
 
-<section inert={stepHeader.inert} class="worker-proposal" class:in-step={!!step} data-proposal-id={proposal.proposal_id} data-proposal-created-at={proposal.created_at} class:composer-only={composerOnly} data-approval-block={step ? undefined : ""} data-artifact-origin="proposal" data-answers-scope={answersScope} data-mode="pending" data-field={proposal.field}>
+<section inert={stepHeader.inert && !ended} class="worker-proposal" class:in-step={!!step} data-proposal-id={proposal.proposal_id} data-proposal-created-at={proposal.created_at} class:composer-only={composerOnly} data-approval-block={step || ended ? undefined : ""} data-artifact-origin="proposal" data-answers-scope={answersScope} data-mode="pending" data-field={proposal.field}>
   {#if !composerOnly && !step}
   <div class="proposal-line" data-proposal-header>
-    <h2>{fieldLabelFor(lifecycle, proposal.field)}</h2>
-    {#if briefDetail && onScope}<StageReviewer {stage} stageLabel={fieldLabelFor(lifecycle, proposal.field)} detail={briefDetail} pending save={onScope} />{/if}
+    <h2>{newVersion ? "New version – " : ""}{fieldLabelFor(lifecycle, proposal.field)}</h2>
+    {#if briefDetail && onScope && !ended}<StageReviewer {stage} stageLabel={fieldLabelFor(lifecycle, proposal.field)} detail={briefDetail} pending save={onScope} />{/if}
   </div>
   {/if}
   {#if step}

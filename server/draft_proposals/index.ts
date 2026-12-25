@@ -12,7 +12,13 @@ import { apply } from '../tickets/core/apply.ts';
 import { validate_request } from '../tickets/data/decision_messages.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import type { Ticket } from '../tickets/contracts.ts';
-import { draft_of, drop_unused_drafts, sent_proposals, show_next_draft } from './filing.ts';
+import {
+  draft_for_ticket,
+  draft_of,
+  drop_unused_drafts,
+  sent_proposals,
+  show_next_draft,
+} from './filing.ts';
 import type { DraftOutcome } from './filing.ts';
 import { view_of } from './views/index.ts';
 
@@ -37,23 +43,24 @@ export class DraftProposals {
     this.now = now;
   }
 
-  show(ticket_id: string, field: string): DraftProposalView {
-    const draft = this.database.read((sql) => draft_of(sql, ticket_id, field));
-    const content = draft && view_of(draft)?.read(draft);
+  show(ticket_id: string, card_id: string): DraftProposalView {
+    const draft = this.database.read((sql) => draft_for_ticket(sql, ticket_id, card_id));
+    const content = view_of(draft)?.read(draft);
     if (!content || typeof content === 'string')
       throw new PlannerError('not_found', 'This proposal has no message to send.');
-    const { card_id, state, reason, sent_at, account_id: id, service, service_name } = draft;
-    const block = state === 'waits' || state === 'failed' ? this.doors.drafts.block(card_id) : null;
+    const { state, reason, sent_at, account_id: id, service, service_name } = draft;
+    const block =
+      state === 'waits' || state === 'failed' ? this.doors.drafts.block(draft.card_id) : null;
     return {
-      ...{ card_id, state, reason, sent_at, block, content },
+      ...{ card_id: draft.card_id, state, reason, sent_at, block, content },
       account: { id, service, service_name },
     };
   }
   /** Null when the service does not give it. The card then says only that this is a reply. */
-  async earlier(ticket_id: string, field: string): Promise<EarlierMessage | null> {
-    const draft = this.database.read((sql) => draft_of(sql, ticket_id, field));
-    const { earlier } = (draft && view_of(draft)) ?? {};
-    const request = draft && earlier?.request(draft);
+  async earlier(ticket_id: string, card_id: string): Promise<EarlierMessage | null> {
+    const draft = this.database.read((sql) => draft_for_ticket(sql, ticket_id, card_id));
+    const { earlier } = view_of(draft) ?? {};
+    const request = earlier?.request(draft);
     if (!request) return null;
     const answer = await this.doors.read_for_draft({ account_id: draft.account_id, ...request });
     return earlier!.read(answer);

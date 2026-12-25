@@ -47,7 +47,7 @@
   hasData={body !== undefined} loadingText="Loading field...">
   {#if body !== undefined}
     {#if ticketId && field.data?.draft}
-      <DraftMessage {ticketId} field={name} settled />
+      <DraftMessage {ticketId} draftId={field.data.draft} settled />
     {:else if editing && draft && onSaveParts}
       <PartsEdit {draft} save={onSaveParts} />
     {:else if editable && onSave && !card}
