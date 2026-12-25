@@ -87,8 +87,9 @@ const LEAVE_ORDER: readonly HomePartRole[] = [
   'home_update',
   'machine_update',
   'schedule',
-  'machine',
+  // A home that stops waits for the answers of its machine code.
   'home',
+  'machine',
 ];
 const START_ORDER: readonly HomePartRole[] = ['home', 'machine', 'machine_update', 'schedule'];
 const in_order = (parts: readonly HomePart[], order: readonly HomePartRole[]) =>

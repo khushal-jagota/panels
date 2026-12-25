@@ -19,6 +19,7 @@ import {
   darwin_home_control,
   remove_darwin_home_service,
 } from './darwin.ts';
+import { is_record } from '../core/records.ts';
 import type { HomeControlDependencies } from './home_control.ts';
 import { stop_agents } from './stop_agents.ts';
 import { installed_sha } from '../environments/updates/installer/selection.ts';
@@ -166,9 +167,16 @@ export async function production_home_control_dependencies(
     async answers(root, port) {
       // The start can put the previous release back, so each try reads the selected one again.
       const sha = installed_sha(join(root, 'app'));
-      return (
-        typeof sha === 'string' && wait_for_ready_home(port, sha, 5, execution.signal, environment)
-      );
+      try {
+        const response = await fetch(`http://127.0.0.1:${port}/api/health?expected_sha=${sha}`, {
+          signal: AbortSignal.any([execution.signal, AbortSignal.timeout(5000)]),
+        });
+        const health: unknown = await response.json();
+        return is_record(health) && health.ready === true && health.app_sha === sha;
+      } catch {
+        execution.signal.throwIfAborted();
+        return false;
+      }
     },
     now_ms: Date.now,
   };
