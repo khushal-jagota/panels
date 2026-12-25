@@ -1,6 +1,7 @@
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
 import type { SelectionChange } from './logic/run_choice.ts';
+import { read_conversation_account } from './record/data/run_choice.ts';
 import { model_name } from './logic/model_name.ts';
 import { newest_of_same_line } from './logic/model_line.ts';
 import type { BackendModel, BackendSnapshotSource } from './snapshot/contracts.ts';
@@ -15,6 +16,7 @@ import {
   keep_card,
   keep_allowance,
 } from './account_readings/index.ts';
+import { account_for_start } from '../agent_accounts/index.ts';
 import { conversation_machine_id } from '../machines/conversation_machine.ts';
 import type { BackendCardRead, BackendSnapshot } from './snapshot/contracts.ts';
 import type {
@@ -30,8 +32,22 @@ import {
   usage_refresh_pair_key,
   type UsageRefreshView,
 } from './backend_usage/refresh_run.ts';
-function first(machine_id: string, backend_key: string) {
-  return { machine_id, backend_key, account_id: backend_key };
+/** Without an account ID, the first account: the login that the machine has itself. */
+function key_of(machine_id: string, backend_key: string, account_id = backend_key): AccountKey {
+  return { machine_id, backend_key, account_id };
+}
+/** The card that a choice of a model reads: of the named account, or of the default one. */
+function chosen_card(
+  sql: ReadSql,
+  machine: string,
+  program: string,
+  account_id: string | null = null,
+) {
+  const answer = account_for_start(sql, { program, account_id });
+  return read_account(
+    sql,
+    key_of(machine, program, 'account_id' in answer ? answer.account_id : account_id!),
+  );
 }
 
 export class BackendStateStore {
@@ -49,8 +65,14 @@ export class BackendStateStore {
           );
     });
   }
-  read_usage(backend_key: BackendInstanceId, machine_id?: string): CachedBackendUsage | null {
-    return this.database.read((sql) => backend_card_state(sql).read_usage(backend_key, machine_id));
+  read_usage(
+    backend_key: BackendInstanceId,
+    machine_id?: string,
+    account_id?: string,
+  ): CachedBackendUsage | null {
+    return this.database.read((sql) =>
+      backend_card_state(sql).read_usage(backend_key, machine_id, account_id),
+    );
   }
   read_account_usage(backend_key: BackendInstanceId, machine_id?: string): UsageAccount | null {
     return this.database.read((sql) =>
@@ -60,9 +82,13 @@ export class BackendStateStore {
       ),
     );
   }
-  read_card(backend_key: BackendInstanceId, machine_id?: string): BackendCardRead {
+  read_card(
+    backend_key: BackendInstanceId,
+    machine_id?: string,
+    account_id?: string,
+  ): BackendCardRead {
     return this.database.read((sql) =>
-      read_backend_card(sql, machine_id ?? home_machine_id(sql), backend_key),
+      read_backend_card(sql, machine_id ?? home_machine_id(sql), backend_key, account_id),
     );
   }
 
@@ -70,7 +96,9 @@ export class BackendStateStore {
     machine_id: string,
     backend_key: BackendInstanceId,
   ): { can_sign_in: boolean; reports_allowance_usage: boolean } | null {
-    return this.database.read((sql) => read_account(sql, first(machine_id, backend_key)).abilities);
+    return this.database.read(
+      (sql) => read_account(sql, key_of(machine_id, backend_key)).abilities,
+    );
   }
   capability_source(machine_id: string, backend_key: BackendInstanceId): string {
     return this.database.read((sql) => capability_source(sql, machine_id, backend_key));
@@ -99,7 +127,7 @@ export class BackendStateStore {
       return true;
     }
     const kept = this.database.write((tx) =>
-      keep_abilities(tx, first(machine_id, backend_key), value, source),
+      keep_abilities(tx, key_of(machine_id, backend_key), value, source),
     );
     if (kept) this.capability_sources.set(JSON.stringify([machine_id, backend_key]), source);
     return kept;
@@ -126,31 +154,34 @@ export class BackendStateStore {
     machine_id: string | undefined,
     failed_at = new Date(),
     account?: BackendUsageAccount,
+    account_id?: string,
   ): void {
     if (result.outcome === 'succeeded' || result.outcome === 'unsupported')
       throw new Error('only a refresh that failed is kept as a failure');
-    this.keep_usage_result(result, machine_id, account, failed_at);
+    this.keep_usage_result(result, machine_id, account, account_id, failed_at);
   }
   keep_usage_result(
     result: BackendUsageResult,
     machine_id: string | undefined,
     account?: BackendUsageAccount,
+    account_id?: string,
     failed_at?: Date,
   ): void {
     this.database.write((tx) =>
-      keep_allowance(tx, first(machine_id ?? home_machine_id(tx), result.backend_key), {
-        ...result,
-        account,
-        failed_at,
-      }),
+      keep_allowance(
+        tx,
+        key_of(machine_id ?? home_machine_id(tx), result.backend_key, account_id),
+        { ...result, account, failed_at },
+      ),
     );
   }
   read_failed_usage(
     backend_key: BackendInstanceId,
     machine_id?: string,
+    account_id?: string,
   ): FailedBackendUsage | null {
     return this.database.read((sql) =>
-      backend_card_state(sql).read_failed_usage(backend_key, machine_id),
+      backend_card_state(sql).read_failed_usage(backend_key, machine_id, account_id),
     );
   }
   read_disabled_models(backend_key: BackendInstanceId): ReadonlySet<string> {
@@ -170,6 +201,7 @@ export class BackendStateStore {
         backend_key,
         model_id,
         conversation_machine_id(sql, conversation_id) ?? home_machine_id(sql),
+        read_conversation_account(sql, conversation_id),
       ),
     );
   }
@@ -177,7 +209,7 @@ export class BackendStateStore {
     return this.database.read((sql) =>
       models_of_account(
         sql,
-        first(machine_id ?? home_machine_id(sql), snapshot.backend_key),
+        key_of(machine_id ?? home_machine_id(sql), snapshot.backend_key),
         snapshot,
       ),
     );
@@ -223,9 +255,9 @@ export function save_machine_model_list(
   tx: TransactionSql,
   machine: string,
   snapshot: BackendSnapshot,
-  read_at = new Date(),
+  account_id?: string,
 ): void {
-  keep_card(tx, first(machine, snapshot.backend_key), { snapshot, read_at });
+  keep_card(tx, key_of(machine, snapshot.backend_key, account_id), { snapshot });
 }
 /**
  * A read that the machine did not answer keeps the last card and marks it. With no card yet, it
@@ -236,16 +268,17 @@ export function keep_backend_card_failure(
   machine: string,
   backend_key: BackendInstanceId,
   reason: string,
-  failed_at = new Date(),
+  account_id?: string,
 ): void {
-  keep_card(tx, first(machine, backend_key), { reason, failed_at });
+  keep_card(tx, key_of(machine, backend_key, account_id), { reason, failed_at: new Date() });
 }
 export function read_backend_card(
   sql: ReadSql,
   machine: string,
   backend_key: BackendInstanceId,
+  account_id?: string,
 ): BackendCardRead {
-  return read_account(sql, first(machine, backend_key)).card;
+  return read_account(sql, key_of(machine, backend_key, account_id)).card;
 }
 /**
  * The account a machine's card names now: the one source of a backend's account on every
@@ -256,8 +289,9 @@ export function read_card_account(
   sql: ReadSql,
   machine: string,
   backend_key: BackendInstanceId,
+  account_id?: string,
 ): BackendUsageAccount | null {
-  return read_account(sql, first(machine, backend_key)).account;
+  return read_account(sql, key_of(machine, backend_key, account_id)).account;
 }
 /**
  * Whether Usage covers one machine's backend: it reports usage there and the owner uses it.
@@ -269,15 +303,17 @@ export function usage_covers_backend(
   sql: ReadSql,
   machine: string,
   backend_key: BackendInstanceId,
+  account_id?: string,
 ): boolean {
-  return read_account(sql, first(machine, backend_key)).covered;
+  return read_account(sql, key_of(machine, backend_key, account_id)).covered;
 }
 export function stored_catalog(
   sql: ReadSql,
   machine: string,
   backend_key: BackendInstanceId,
+  account_id?: string | null,
 ): BackendSnapshot | null {
-  return read_account(sql, first(machine, backend_key)).snapshot;
+  return chosen_card(sql, machine, backend_key, account_id).snapshot;
 }
 export function backend_is_ready(
   sql: ReadSql,
@@ -303,8 +339,9 @@ export function default_model_refusal(
       ? 'The tool did not identify its default. Choose an enabled model.'
       : null;
   const machine = conversation_machine_id(sql, conversation_id) ?? home_machine_id(sql);
+  const account_id = read_conversation_account(sql, conversation_id);
   for (const id of ids) {
-    const reason = model_refusal(sql, backend, id, machine);
+    const reason = model_refusal(sql, backend, id, machine, account_id);
     if (reason) return reason;
   }
   return null;
@@ -315,10 +352,11 @@ export function model_refusal(
   backend_key: BackendInstanceId,
   model_id: string,
   machine: string,
+  account_id?: string | null,
 ): string | null {
   const disabled = disabled_models(sql, backend_key);
   if (!disabled.size) return null;
-  const snapshot = stored_catalog(sql, machine, backend_key);
+  const snapshot = stored_catalog(sql, machine, backend_key, account_id);
   const target = model_id || snapshot?.default_model_id;
   if (!target) return null;
   const matches = (snapshot?.available_models ?? []).filter((m) => model_ids(m).includes(target));
@@ -369,13 +407,14 @@ export function newer_model(
   backend_key: BackendInstanceId,
   model_id: string,
   machine: string,
+  account_id: string,
 ): BackendModel | null {
-  const snapshot = stored_catalog(sql, machine, backend_key);
+  const snapshot = stored_catalog(sql, machine, backend_key, account_id);
   if (!snapshot) return null;
   const disabled = disabled_models(sql, backend_key);
   return newest_of_same_line(
     model_id,
-    models_of_account(sql, first(machine, snapshot.backend_key), snapshot).filter(
+    models_of_account(sql, key_of(machine, backend_key, account_id), snapshot).filter(
       (model) => !model_ids(model).some((id) => disabled.has(id)),
     ),
     model_ids,
@@ -390,6 +429,7 @@ export function replace_model(
   conversation: {
     readonly conversation_id: string;
     readonly backend_key: BackendInstanceId;
+    readonly account_id: string;
     readonly reasoning_effort: string | null;
   },
   model_id: string,
@@ -397,7 +437,7 @@ export function replace_model(
   const { backend_key, reasoning_effort } = conversation;
   const machine =
     conversation_machine_id(sql, conversation.conversation_id) ?? home_machine_id(sql);
-  const newer = newer_model(sql, backend_key, model_id, machine);
+  const newer = newer_model(sql, backend_key, model_id, machine, conversation.account_id);
   const tool = built_in_driver_of(backend_key)?.client.label ?? backend_key;
   const refused = `${tool} says that it cannot use the model "${model_name(model_id)}".`;
   if (newer === null)
@@ -431,22 +471,31 @@ export async function discover_model(
   machine: string,
   backend: BackendInstanceId,
   model: string,
+  account_id: string | null = null,
 ): Promise<string> {
   // A named model needs no list. Only the default comes from one.
   if (model) return model;
   const source = sources.get(database)?.(machine);
+  const account = database.read((sql) =>
+    account_for_start(sql, { program: backend, account_id, machine_id: machine }),
+  );
   return default_choice(
-    source
-      ? await source.snapshot(backend, { refresh: true, discover_update_advisory: false })
-      : database.read((sql) => stored_catalog(sql, machine, backend)),
+    source && 'account_id' in account
+      ? await source.snapshot(backend, {
+          refresh: true,
+          discover_update_advisory: false,
+          account_id: account.account_id,
+        })
+      : database.read((sql) => stored_catalog(sql, machine, backend, account_id)),
   );
 }
 export function stored_default_model(
   sql: ReadSql,
   machine: string,
   backend: BackendInstanceId,
+  account_id: string | null,
 ): string {
-  return default_choice(stored_catalog(sql, machine, backend));
+  return default_choice(stored_catalog(sql, machine, backend, account_id));
 }
 function default_choice(card: BackendSnapshot | null): string {
   const selected = card?.default_model_id;
@@ -462,8 +511,9 @@ export function require_usable_model(
   backend_key: BackendInstanceId,
   model_id: string,
   machine: string,
+  account_id: string | null = null,
 ): void {
-  const refusal = model_refusal(sql, backend_key, model_id, machine);
+  const refusal = model_refusal(sql, backend_key, model_id, machine, account_id);
   if (refusal !== null)
     throw new PlannerError('validation', refusal, {
       employee_backend: backend_key,
@@ -484,7 +534,7 @@ export function write_model_enablement(
 }
 
 export function capability_source(sql: ReadSql, machine_id: string, backend_key: string) {
-  return read_account(sql, first(machine_id, backend_key)).source;
+  return read_account(sql, key_of(machine_id, backend_key)).source;
 }
 export function backend_card_state(sql: ReadSql, usage_refresh: UsageRefreshView | null = null) {
   return {
@@ -493,18 +543,20 @@ export function backend_card_state(sql: ReadSql, usage_refresh: UsageRefreshView
     read_usage(
       backend_key: BackendInstanceId,
       machine_id = home_machine_id(sql),
+      account_id?: string,
     ): CachedBackendUsage | null {
-      return read_account(sql, first(machine_id, backend_key)).figures;
+      return read_account(sql, key_of(machine_id, backend_key, account_id)).figures;
     },
     read_failed_usage(
       backend_key: BackendInstanceId,
       machine_id = home_machine_id(sql),
+      account_id?: string,
     ): FailedBackendUsage | null {
-      return read_account(sql, first(machine_id, backend_key)).failure;
+      return read_account(sql, key_of(machine_id, backend_key, account_id)).failure;
     },
     read_disabled_models: (backend_key: BackendInstanceId) => disabled_models(sql, backend_key),
     models_of_account: (snapshot: BackendSnapshot, machine_id = home_machine_id(sql)) =>
-      models_of_account(sql, first(machine_id, snapshot.backend_key), snapshot),
+      models_of_account(sql, key_of(machine_id, snapshot.backend_key), snapshot),
     read_card: (backend_key: BackendInstanceId, machine_id = home_machine_id(sql)) =>
       read_backend_card(sql, machine_id, backend_key),
   };

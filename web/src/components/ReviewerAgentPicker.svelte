@@ -128,7 +128,8 @@
     const offered = effortsOf(provider, row).map((effort) => effort.value);
     const usual = backends.find((card) => card.backend_key === provider)?.default_reasoning_effort ?? null;
     const reasoning_effort = [choice.reasoning_effort, usual, offered[0] ?? null].find((effort) => effort && offered.includes(effort)) ?? null;
-    onchoose(agentReviewer({ backend_key: provider, model: row, reasoning_effort }).id);
+    const account_id = provider === choice.backend_key ? choice.account_id : undefined;
+    onchoose(agentReviewer({ backend_key: provider, account_id, model: row, reasoning_effort }).id);
     if (offered.length) void change(() => { showing = "efforts"; });
     else close();
   }

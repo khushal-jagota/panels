@@ -118,6 +118,8 @@ export class ConversationStartRequest {
   readonly conversation_id: string;
   readonly model: string;
   readonly backend_key: BackendInstanceId | null;
+  /** Null: the first account of the program. The caller finds the default account. */
+  readonly account_id: string | null;
   readonly reasoning_effort: string | null;
   readonly role_materials: ConversationRoleMaterials | null;
   readonly workspace_folder: string | null;
@@ -129,6 +131,7 @@ export class ConversationStartRequest {
     conversation_id: string;
     model: string;
     backend_key?: BackendInstanceId | null;
+    account_id: string | null;
     reasoning_effort?: string | null;
     role_materials?: ConversationRoleMaterials | null;
     workspace_folder?: string | null;
@@ -140,6 +143,7 @@ export class ConversationStartRequest {
     this.machine_id = values.machine_id ?? null;
     this.model = values.model;
     this.backend_key = values.backend_key === undefined ? null : values.backend_key;
+    this.account_id = values.account_id;
     this.reasoning_effort = values.reasoning_effort === undefined ? null : values.reasoning_effort;
     this.role_materials = values.role_materials === undefined ? null : values.role_materials;
     this.workspace_folder = values.workspace_folder === undefined ? null : values.workspace_folder;

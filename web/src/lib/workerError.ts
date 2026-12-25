@@ -44,6 +44,8 @@ const RERUN: WorkerErrorWords["retry"] = { label: "Rerun", busyLabel: "Rerunning
 function startCure(cause: string, detail: string): Pick<WorkerErrorWords, "line" | "body" | "action"> | null {
   if (cause === "output_line_limit" || cause === "resume_option_unsupported")
     return { line: "This task couldn’t start.", body: [detail] };
+  if (cause === "account_removed" || cause === "account_not_signed_in" || cause === "machine_code_old")
+    return { line: detail, body: ["This task couldn’t start."] };
   // A machine's own name can hold a full stop.
   const [, line = detail, rest = ""] = /^(.*?\.)(?: ((?:The Worker could not get|Git there uses) .*))?$/s.exec(detail) ?? [];
   if (cause === "git_missing")

@@ -298,9 +298,9 @@ const TURN_FAILURE_CAUSES: readonly [RegExp, string, (said: string) => string, (
 ];
 const TURN_FAILURE_UNNAMED = "The turn stopped because of an error.";
 
-/** The server's own sentence for a used-up allowance (`account_limit_message`). It names the tool
- *  and the reset time, so it is shown as it is. */
-const USAGE_LIMIT = /^(?:the turn failed: )?(([\w .-]+?) is at its usage limit( for this model)?\.(?: It resets on \d{1,2} [A-Z][a-z]+ at \d{2}:\d{2} UTC\.)?)$/;
+/** The server's own sentence for a used-up allowance (`account_limit_message`). It names the tool,
+ *  the account when the tool has several, and the reset time, so it is shown as it is. */
+const USAGE_LIMIT = /^(?:the turn failed: )?(([\w .-]+?)(?: account "[^"\n]+")? is at its usage limit( for this model)?\.(?: It resets on \d{1,2} [A-Z][a-z]+ at \d{2}:\d{2} UTC\.)?)$/;
 export type UsageLimit = { sentence: string; tool: string; thisModelOnly: boolean };
 export function usageLimit(said: string | null): UsageLimit | null {
   const match = USAGE_LIMIT.exec(said?.trim() ?? "");

@@ -1,7 +1,7 @@
 import { NEED_BY_GROUP } from './logic/status_presentation.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { NumericJSON } from '../core/http/numeric_json.ts';
-import type { LaunchConfiguration } from '../drivers/core/launch_configuration.ts';
+import type { AccountLaunchConfiguration } from '../drivers/core/launch_configuration.ts';
 import type { TicketWorkflowDefinition, StageOwnershipMode } from '../worker_types/contracts.ts';
 export type { StageOwnershipMode };
 export const TITLE_MAX_CHARS = 200;
@@ -112,7 +112,7 @@ export interface ProposalCommandRun {
   run_record: string;
   checkout_changed: boolean;
 }
-export type EmployeeLaunchConfiguration = LaunchConfiguration<string, string | null>;
+export type EmployeeLaunchConfiguration = AccountLaunchConfiguration<string, string | null>;
 export interface ResolvedTicketCreationContext {
   machine_id: string;
   locale: TicketLocale;

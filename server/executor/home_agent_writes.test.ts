@@ -542,6 +542,7 @@ async function chief_inbox(behavior?: NonNullable<Parameters<typeof core_setup>[
   await f.start();
   await f.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id: w.child.conversation_id,
       model: 'model',
       workspace_folder: '/workspace',
@@ -815,6 +816,7 @@ test('an interrupted recipient lifecycle refuses one inbox item and admits the n
   await f.start();
   await f.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id: w.child.conversation_id,
       model: 'model',
       workspace_folder: '/workspace',
@@ -865,6 +867,7 @@ test('a queued Ticket creation and proposal each record once in the chat that as
   await f.start();
   await f.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id: w.child.conversation_id,
       model: 'model',
       workspace_folder: '/workspace',

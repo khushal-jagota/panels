@@ -667,7 +667,11 @@ test('browser return addresses cross a one-time owner channel and never enter th
     },
     { is_present: () => true, supports_backend_controls: () => true },
   );
-  const action = relay.submit_return_url(key, 'session', 'http://loopback/?code=one-time-secret');
+  const action = relay.submit_return_url(
+    { backend_key: key },
+    'session',
+    'http://loopback/?code=one-time-secret',
+  );
   await waiting.promise;
   expect(JSON.stringify(command)).not.toContain('one-time-secret');
   const secret_id = command!.secret_id as string;

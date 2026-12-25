@@ -251,7 +251,7 @@ enum ConversationItemPresentation {
         let thisModelOnly: Bool
         /// The server's own sentence for a used-up allowance (`account_limit_message`).
         init?(_ said: String?) {
-            let form = /(?:the turn failed: )?(([\w .\-]+?) is at its usage limit( for this model)?\.(?: It resets on \d{1,2} [A-Z][a-z]+ at \d{2}:\d{2} UTC\.)?)/
+            let form = /(?:the turn failed: )?(([\w .\-]+?)(?: account "[^"\n]+")? is at its usage limit( for this model)?\.(?: It resets on \d{1,2} [A-Z][a-z]+ at \d{2}:\d{2} UTC\.)?)/
             guard let match = said?.trimmingCharacters(in: .whitespacesAndNewlines).wholeMatch(of: form) else { return nil }
             sentence = String(match.1)
             tool = String(match.2)

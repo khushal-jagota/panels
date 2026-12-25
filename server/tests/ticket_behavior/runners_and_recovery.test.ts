@@ -36,7 +36,7 @@ async function check_limit_is_named(world: World): Promise<void> {
   expect(deliveries[0]!.text).toContain(text);
   expect(deliveries[0]!.text).not.toContain('own words');
   expect(
-    account_limit_message('Codex', { resets_at: null, this_model_only: true }, new Date()),
+    account_limit_message('Codex', null, { resets_at: null, this_model_only: true }, new Date()),
   ).toBe('Codex is at its usage limit for this model.');
 }
 

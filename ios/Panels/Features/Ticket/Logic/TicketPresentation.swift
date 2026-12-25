@@ -121,8 +121,10 @@ struct WorkerErrorPresentation {
         let cause: String
         if reason.hasPrefix("could not start (") {
             line = "The Worker could not start."
-            cause = reason == "could not start (model_resolution_failed)"
-                ? "\(machine) could not find the Worker's model." : "\(machine) did not start the Worker."
+            // The server's own sentence about the account of the Worker, from `start_failures.ts`.
+            let account = /could not start \((?:account_removed|account_not_signed_in|machine_code_old)\): (.+)/
+            cause = reason.wholeMatch(of: account).map { String($0.1) } ?? (reason == "could not start (model_resolution_failed)"
+                ? "\(machine) could not find the Worker's model." : "\(machine) did not start the Worker.")
         } else {
             line = "The Worker stopped with an error."
             if let match = reason.firstMatch(of: /^the step was cut off (\d+) times in a row/) {

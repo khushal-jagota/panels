@@ -330,6 +330,7 @@ async function first_manager_reset_after_a_recovery(path: 'direct' | 'queued' | 
     expect(await reset_agent_conversation(f.core, f.database, key)).toBeNull();
     await f.core.start_conversation(
       new ConversationStartRequest({
+        account_id: null,
         conversation_id: 'fresh',
         model: 'model',
         workspace_folder: '/workspace',
@@ -376,6 +377,7 @@ test('durable admission releases two senders and another recipient before a nati
     ).toEqual(['first', 'second']);
     await f.core.start_conversation(
       new ConversationStartRequest({
+        account_id: null,
         conversation_id: 'other',
         model: 'model',
         workspace_folder: '/workspace',

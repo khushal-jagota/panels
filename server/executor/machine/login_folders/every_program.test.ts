@@ -32,6 +32,23 @@ import { production_bindings } from '../host/entry.ts';
 
 const drivers = await load_executor_drivers();
 const ACCOUNTS = ['acc_one', 'acc_two'];
+/** Names that a program itself reads for a login or for the address of its provider. */
+const LOGIN_NAMES = [
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  'ANTHROPIC_BASE_URL',
+  'CLAUDE_CODE_OAUTH_TOKEN',
+  'CODEX_ACCESS_TOKEN',
+  'CODEX_API_KEY',
+  'FACTORY_API_KEY',
+  'KIMI_API_KEY',
+  'KIMI_BASE_URL',
+  'OPENAI_API_KEY',
+  'OPENAI_BASE_URL',
+  'OPENROUTER_API_KEY',
+  'QODER_PERSONAL_ACCESS_TOKEN',
+  'XAI_API_KEY',
+];
 
 async function check(driver: LoadedExecutorDriver) {
   const root = mkdtempSync(join(tmpdir(), 'accounts-'));
@@ -72,6 +89,7 @@ process.exit(1);`,
     [
       manifest.home!.environment_name,
       ...manifest.launcher_environment_names,
+      ...LOGIN_NAMES,
       ...['CONFIG', 'DATA', 'STATE', 'CACHE'].map((kind) => `XDG_${kind}_HOME`),
     ]
       .filter((name) => name !== manifest.executable.override_environment_name)
@@ -80,16 +98,18 @@ process.exit(1);`,
   const child_processes = new ChildProcesses();
   const one_shot_children = new OneShotChildren(child_processes);
   const executor_root = join(root, 'executor');
-  const host = create_machine_adapter_host({
-    drivers: [driver],
-    executor_root,
-    environment: { HOME: root, PATH: process.env.PATH, ...machine },
-    executable_path: () => executable,
-    child_processes,
-    one_shot_children,
-    panels_server_url: 'http://127.0.0.1:9',
-    worker_supervision: uncontained_worker_supervision(one_shot_children),
-  });
+  const host_with = (environment: NodeJS.ProcessEnv) =>
+    create_machine_adapter_host({
+      drivers: [driver],
+      executor_root,
+      environment: { PATH: process.env.PATH, ...machine, ...environment },
+      executable_path: () => executable,
+      child_processes,
+      one_shot_children,
+      panels_server_url: 'http://127.0.0.1:9',
+      worker_supervision: uncontained_worker_supervision(one_shot_children),
+    });
+  const host = host_with({ HOME: root });
   const catalog = create_machine_catalog({
     host,
     child_processes,
@@ -115,7 +135,7 @@ process.exit(1);`,
     ).backend_result;
   const list = (account_id: string) =>
     answer(catalog.read_result('list', { backend_key: instance_id, account_id, refresh: true }));
-  const start = async (account_id: string) => {
+  const start = async (account_id: string, on = host) => {
     const resolved = new ResolvedConversationStart({
       conversation_id: 'conversation',
       backend_key: instance_id,
@@ -130,7 +150,7 @@ process.exit(1);`,
       workspace_path_policy: WorkspacePathPolicy.absolute,
       access: ConversationAccess.full,
     });
-    const child = host.factory(resolved)({
+    const child = on.factory(resolved)({
       resolved_start: resolved,
       event_sink: { report: async () => {} },
       message_files: {} as never,
@@ -155,6 +175,10 @@ process.exit(1);`,
       );
       expect(settings, label).not.toContain(other);
       expect(settings, label).not.toContain('of-the-machine');
+      // Claude without both of them reads the login of the machine account.
+      expect(settings, label).toMatch(/^HOME=.+/m);
+      if (instance_id === 'claude')
+        expect(settings, label).toMatch(/^CLAUDE_CONFIG_DIR=.+agent-accounts/m);
     }
   };
   try {
@@ -175,6 +199,8 @@ process.exit(1);`,
     for (const account_id of ACCOUNTS) {
       const { reports_allowance_usage } = await ask('capabilities', account_id);
       await uses('start', account_id, () => start(account_id));
+      const no_home = host_with({});
+      await uses('start without HOME', account_id, () => start(account_id, no_home));
       await uses('models', account_id, () => list(account_id));
       if (reports_allowance_usage)
         await uses('allowance', account_id, () => ask('refresh_usage', account_id));
@@ -267,6 +293,10 @@ async function check_usage() {
 test('each program uses the folder of the account that a request names, and its usage counts', async () => {
   // The programs here are fakes in a temporary folder, so the real process code can run them.
   vi.stubEnv('VITEST', undefined);
+  // This is where a machine without HOME looks.
+  const machine_home = mkdtempSync(join(tmpdir(), 'accounts-home-'));
+  onTestFinished(() => rmSync(machine_home, { recursive: true, force: true }));
+  vi.stubEnv('HOME', machine_home);
   vi.stubGlobal('fetch', () => Promise.reject(new Error('This test has no network.')));
   onTestFinished(() => {
     vi.unstubAllEnvs();

@@ -85,6 +85,7 @@ import {
   PromptDiscardedEventPayload,
 } from '../../events.ts';
 import { PromptDeliveryRefusedEventPayload, type ConversationEventPayload } from '../../events.ts';
+import { conversation_account } from './run_choice.ts';
 import { isDeepStrictEqual } from 'node:util';
 
 interface ConversationRow extends Omit<
@@ -102,8 +103,7 @@ const EVENT_COLUMNS = 'conversation_id,sequence,kind,payload,created_at';
 function record(row: ConversationRow): ConversationRecord {
   return new ConversationRecord({
     ...row,
-    // As on the wire, no ID means the first account.
-    account_id: row.account_id ?? row.backend_key,
+    account_id: conversation_account(row),
     identity_environment_variables: JSON.parse(row.identity_environment_variables) as [
       string,
       string,
@@ -1494,7 +1494,7 @@ export function ensure_started_conversation_record(
       ? null
       : [
           row.backend_key,
-          row.account_id,
+          conversation_account(row),
           row.workspace_folder,
           row.workspace_path_policy,
           row.role_text,

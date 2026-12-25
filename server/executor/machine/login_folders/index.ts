@@ -1,5 +1,6 @@
 /** Turns a program and an account into the folder and environment that the program starts with. */
 import { lstatSync, mkdirSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { BackendSpawnFailed } from '../../../conversation/backends/contracts.ts';
 import { default_instance_id_for_driver } from '../../../drivers/core/identity.ts';
@@ -7,6 +8,7 @@ import type { DriverKind } from '../../../drivers/core/identity.ts';
 import type { DriverManifest } from '../../../drivers/core/manifest.ts';
 import { home_stays_unset } from '../../../drivers/core/paths.ts';
 import { resolve_native_skill_path } from '../../../skills/native_publication.ts';
+import { ACCOUNT_NOT_SIGNED_IN } from '../../../ticket_workspaces/start_failures.ts';
 import { expand_executor_path } from '../platform.ts';
 
 export interface LoginFolder {
@@ -72,7 +74,8 @@ export function create_login_folders(options: LoginFolderOptions): LoginFolders 
     return path;
   }
   function added_environment({ executable, launcher_environment_names }: DriverManifest) {
-    const own: NodeJS.ProcessEnv = { ...environment };
+    // Without HOME, a program can look up the real home of the machine account, and its login.
+    const own: NodeJS.ProcessEnv = { ...environment, HOME: environment.HOME || homedir() };
     // A provider key of the machine can win over the login of the account.
     for (const name of launcher_environment_names)
       if (name !== executable.override_environment_name) delete own[name];
@@ -96,8 +99,7 @@ export function create_login_folders(options: LoginFolderOptions): LoginFolders 
     if (!ACCOUNT_ID.test(account_id)) throw new BackendSpawnFailed('The account ID is not valid.');
     const folder = join(root, program, account_id);
     if (make) mkdirSync(folder, { recursive: true, mode: 0o700 });
-    if (!is_folder(folder))
-      throw new NotSignedInHere('This account is not signed in on this machine.');
+    if (!is_folder(folder)) throw new NotSignedInHere(ACCOUNT_NOT_SIGNED_IN);
     return {
       environment: {
         ...added_environment(manifest),

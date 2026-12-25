@@ -1,3 +1,5 @@
+import { list_accounts } from '../../agent_accounts/index.ts';
+import type { ReadSql } from '../../core/database/contracts.ts';
 import { selected_machine } from '../snapshot/routes.ts';
 import { home_machine_id } from '../../machines/home.ts';
 import type { FastifyPluginAsync } from 'fastify';
@@ -105,6 +107,17 @@ function summary_input(raw: Record<string, unknown>): UsageSummaryInput {
   } as UsageSummaryInput;
 }
 
+/** The first account and each added one that has usage to read on this machine. */
+function covered_accounts(sql: ReadSql, machine_id: string, backend_key: BackendInstanceId) {
+  const accounts = new Set<string>([
+    backend_key,
+    ...list_accounts(sql, backend_key).map((account) => account.account_id),
+  ]);
+  return [...accounts]
+    .filter((account_id) => usage_covers_backend(sql, machine_id, backend_key, account_id))
+    .map((account_id) => ({ machine_id, backend_key, account_id }));
+}
+
 export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
     /** Each machine scans its own transcripts and returns only its aggregated buckets. */
@@ -189,11 +202,10 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
       services.database.read((sql) => {
         for (const { machine_id, is_home } of list_machines(sql))
           for (const backend_key of runtime.backend_ids) {
-            const covered =
-              backends.machine_backends === undefined
-                ? is_home && backends.reports_allowance_usage(backend_key)
-                : usage_covers_backend(sql, machine_id, backend_key);
-            if (covered) pairs.push({ machine_id, backend_key, account_id: backend_key });
+            if (backends.machine_backends === undefined) {
+              if (is_home && backends.reports_allowance_usage(backend_key))
+                pairs.push({ machine_id, backend_key, account_id: backend_key });
+            } else pairs.push(...covered_accounts(sql, machine_id, backend_key));
           }
       });
       // Shutdown waits for the run. The request does not.
@@ -204,7 +216,12 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
             async (pair) => {
               const backend_key = pair.backend_key as BackendInstanceId;
               try {
-                await refresh_backend_usage(backends, pair.machine_id, backend_key);
+                await refresh_backend_usage(
+                  backends,
+                  pair.machine_id,
+                  backend_key,
+                  pair.account_id,
+                );
               } catch (error) {
                 // A refresh that throws read nothing. Keep it as a failure, so no screen calls it new.
                 state.keep_failed_usage(
@@ -216,6 +233,9 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
                     windows: [],
                   },
                   pair.machine_id,
+                  undefined,
+                  undefined,
+                  pair.account_id,
                 );
                 throw error;
               }
@@ -236,15 +256,17 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
         const failures: Record<string, unknown>[] = [];
         const state = runtime.backend_state;
         if (state === null) return { readings, failures };
-        for (const machine of services.database.read((sql) => list_machines(sql)))
-          for (const backend_key of runtime.backend_ids) {
-            if (
-              !services.database.read((sql) =>
-                usage_covers_backend(sql, machine.machine_id, backend_key),
-              )
-            )
-              continue;
-            const failure = state.read_failed_usage(backend_key, machine.machine_id);
+        const machines = services.database.read((sql) =>
+          list_machines(sql).map((machine) => ({
+            ...machine,
+            accounts: runtime.backend_ids.flatMap((backend_key) =>
+              covered_accounts(sql, machine.machine_id, backend_key),
+            ),
+          })),
+        );
+        for (const machine of machines)
+          for (const { backend_key, account_id } of machine.accounts) {
+            const failure = state.read_failed_usage(backend_key, machine.machine_id, account_id);
             if (failure !== null)
               failures.push({
                 machine_id: machine.machine_id,
@@ -254,11 +276,11 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
                 detail: failure.detail,
                 failed_at: datetime_json(failure.failed_at),
               });
-            const observation = state.read_usage(backend_key, machine.machine_id);
+            const observation = state.read_usage(backend_key, machine.machine_id, account_id);
             if (observation === null) continue;
             const { account, card } = services.database.read((sql) => ({
-              account: read_card_account(sql, machine.machine_id, backend_key),
-              card: read_backend_card(sql, machine.machine_id, backend_key),
+              account: read_card_account(sql, machine.machine_id, backend_key, account_id),
+              card: read_backend_card(sql, machine.machine_id, backend_key, account_id),
             }));
             const current = account ?? observation;
             const previous =
