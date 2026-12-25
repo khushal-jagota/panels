@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Database } from '../../core/database/contracts.ts';
 import { list_accounts } from '../accounts/data.ts';
+import { service_catalog } from '../catalog/index.ts';
 import type { ServiceProgram } from '../contracts.ts';
 import type { Permissions } from '../permissions/index.ts';
 import type { Vault } from '../vault.ts';
@@ -9,10 +10,19 @@ import type { Replica } from './contracts.ts';
 import { login_for_machine } from './what_travels.ts';
 
 let version: string | undefined;
-/** The connector does not say its version, so this reads the package that runs. */
+/**
+ * The package that runs, because the connector does not say its version, and the names of the
+ * services. A release can add a service of our own without a new package.
+ */
 export function connector_version(): string {
+  return (version ??= read_version());
+}
+function read_version(): string {
   const file = new URL('../../package.json', import.meta.resolve('@oomol-lab/open-connector'));
-  return (version ??= (JSON.parse(readFileSync(file, 'utf8')) as { version: string }).version);
+  const { version } = JSON.parse(readFileSync(file, 'utf8')) as { version: string };
+  const services = service_catalog().services.map(({ service }) => service);
+  const names = createHash('sha256').update(services.sort().join()).digest('hex');
+  return `${version}-${names.slice(0, 12)}`;
 }
 
 export interface ReplicaSource {

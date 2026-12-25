@@ -54,6 +54,11 @@ export function check_what_travels(): void {
   // It signs each call with the setup, so without the secret the login is of no use.
   const signs = { ...login(HOUR), providerSecret: { appSecret: 'signing-secret' } };
   expect(login_for_machine('etsy', JSON.stringify(signs))).toBeNull();
+  const extra = { ...login(HOUR), metadata: { oauthClientSecretExtra: { appSecret: 'signs' } } };
+  expect(login_for_machine('bilibili', JSON.stringify(extra))).toBeNull();
+  // Tencent Docs sends the ID of the setup with each call, and an ID is no secret.
+  const names_setup = { ...login(HOUR), metadata: { ...login(HOUR).metadata, clientId: 'its-id' } };
+  expect(login_for_machine('tencent_docs', JSON.stringify(names_setup))).toContain('its-id');
 }
 
 function in_this_process(settings: () => ConnectorSettings): Connector & { starts: number } {
