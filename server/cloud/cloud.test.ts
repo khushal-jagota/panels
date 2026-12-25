@@ -216,6 +216,7 @@ test('a box is made for work, sleeps after it, wakes for the next work, and goes
       [at.ticket.id],
     ),
   )!;
+  at.database.write((tx) => turn_cloud(tx, false));
   at.edit(DONE);
   await at.until(() => expect(at.view()).toBeNull());
   expect([at.boxes.size, at.open.links]).toEqual([0, 0]);
@@ -235,6 +236,9 @@ test('a box is made for work, sleeps after it, wakes for the next work, and goes
       .map(([name, value]) => `${name}=${value === null ? 'NULL' : `'${value}'`}`)
       .join(','),
   );
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(at.boxes.size).toBe(0);
+  at.database.write((tx) => turn_cloud(tx, true));
   await at.until(() => expect(at.boxes.size).toBe(1));
   const { machine_id } = at.database.read((sql) => read_ticket(sql, at.ticket.id));
   expect(machine_id).not.toBe(at.machine_id);
@@ -355,8 +359,26 @@ test('three failed tries stop with the reason, a refusal of the seller is no fai
   at.set_up.mockImplementation(at.joins);
   at.cloud.try_again(at.machine_id);
   await at.until(() => expect(at.view()?.state).toBe('working'));
+  await check_silent_box();
   await check_cut_link();
 }, 30_000);
+
+/** Three links without an answer stop with the reason, also after Done, and the box stays. */
+async function check_silent_box() {
+  const at = home();
+  await at.until(() => expect(at.view()?.state).toBe('working'));
+  at.edit(DONE);
+  const stopped = { kind: 'setup_failed', reason: expect.stringContaining('did not answer') };
+  await vi.advanceTimersByTimeAsync(9 * 60_000);
+  expect(at.view()?.problem).toBeNull();
+  await vi.advanceTimersByTimeAsync(9 * 60_000);
+  expect(at.view()?.problem).toEqual(stopped);
+  expect([at.boxes.size, at.open.links]).toEqual([1, 0]);
+  at.cloud.try_again(at.machine_id);
+  await at.until(() => expect(at.open.links).toBe(1));
+  await at.lease(at.machine_id, true);
+  await at.until(() => expect(at.boxes.size).toBe(0));
+}
 
 /** A cut link opens again and asks. */
 async function check_cut_link() {

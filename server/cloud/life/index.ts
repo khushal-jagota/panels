@@ -46,7 +46,9 @@ import { cloud_is_on } from '../switch.ts';
 import { next_step } from './step.ts';
 import type { CloudFacts, CloudStep } from './step.ts';
 
-const SETUP_TRIES = 3;
+const START_TRIES = 3;
+/** A box that starts answers in seconds. An update of its machine code needs longer. */
+const SILENT_MS = 5 * 60_000;
 const LOOK_MS = 5_000;
 /** A burst of saves asks once. */
 const QUIET_MS = 200;
@@ -61,6 +63,7 @@ const LEASE_MARGIN_MS = 2_000;
 
 interface OpenLink {
   readonly link: HomeLink;
+  readonly opened_at_ms: number;
   readonly renew_at_ms: number;
 }
 export function box_name(sql: ReadSql, machine_id: string): string {
@@ -106,9 +109,13 @@ export class CloudLife {
   reserved_now(machine_id: string): void {
     this.reserved.set(machine_id, now_ms() + RESERVED_MS);
   }
-  /** Ends when the machine answers. It stays awake long enough for the caller's request. */
-  async awake(machine_id: string): Promise<void> {
+  /**
+   * Ends when the machine answers. It stays awake long enough for the caller's request.
+   * While the switch is off, only a deletion can wake a computer.
+   */
+  async awake(machine_id: string, for_deletion = false): Promise<void> {
     for (;;) {
+      const allowed = for_deletion || this.parts.database.read(cloud_is_on);
       const answer = this.parts.database.read((sql) => {
         const computer = read_cloud_computer(sql, machine_id);
         if (
@@ -117,10 +124,10 @@ export class CloudLife {
           this.is_present(sql, machine_id)
         )
           return 'ready';
-        if (stops_the_computer(computer.problem) || !cloud_is_on(sql)) return 'stopped';
+        if (stops_the_computer(computer.problem) || !allowed) return 'stopped';
         return computer.account_id === null && !accounts_connected(sql) ? 'stopped' : 'waits';
       });
-      this.held_awake.set(machine_id, now_ms() + HELD_AWAKE_MS);
+      if (allowed) this.held_awake.set(machine_id, now_ms() + HELD_AWAKE_MS);
       if (answer === 'ready') return;
       if (answer === 'stopped')
         throw new PlannerError(
@@ -150,23 +157,30 @@ export class CloudLife {
   private look(): void {
     if (this.stopping.signal.aborted || !this.parts.writes_open()) return;
     const { database } = this.parts;
-    if (!database.read(cloud_is_on)) {
-      // A box without a link ends its turn, keeps the result and sleeps.
-      for (const machine_id of [...this.links.keys()])
-        if (!this.steps.has(machine_id)) void this.close_links(machine_id);
-      for (const machine_id of [...this.failing.keys()]) this.no_alarm(machine_id);
-      return;
-    }
-    for (const ticket_id of database.read(tickets_without_their_computer)) this.replace(ticket_id);
+    const on = database.read(cloud_is_on);
+    if (on)
+      for (const ticket_id of database.read(tickets_without_their_computer))
+        this.replace(ticket_id);
     for (const computer of database.read(list_cloud_computers)) {
       const { machine_id } = computer;
       if (this.steps.has(machine_id)) continue;
       if ((this.retries.get(machine_id)?.at_ms ?? 0) > now_ms()) continue;
       try {
         if (this.lost_its_account(computer)) continue;
-        this.check_sign_in(computer);
-        this.continue_after_sign_in(machine_id);
-        const step = next_step(database.read((sql) => this.facts(sql, computer)));
+        if (on) {
+          this.check_sign_in(computer);
+          this.continue_after_sign_in(machine_id);
+        }
+        const facts = database.read((sql) => this.facts(sql, computer, on));
+        if (!on && facts.has_owner && !facts.waits) {
+          // A box without a link ends its turn, keeps the result and sleeps.
+          void this.close_links(machine_id);
+          this.no_alarm(machine_id);
+          continue;
+        }
+        if (facts.present && computer.failed_tries > 0)
+          database.write((tx) => write_failed_tries(tx, machine_id, 0));
+        const step = next_step(facts);
         if (step !== null) this.begin(computer, step);
       } catch (error) {
         // One bad record must not stop the other computers.
@@ -262,7 +276,7 @@ export class CloudLife {
   private is_present(sql: ReadSql, machine_id: string): boolean {
     return judge_presence(read_presence(sql, machine_id), now_ms()).presence === 'present';
   }
-  private facts(sql: ReadSql, computer: CloudComputer): CloudFacts {
+  private facts(sql: ReadSql, computer: CloudComputer, on: boolean): CloudFacts {
     const { machine_id, problem, problem_since_ms } = computer;
     const now = now_ms();
     const presence = read_presence(sql, machine_id);
@@ -272,6 +286,7 @@ export class CloudLife {
         [machine_id],
       )?.at ?? 0;
     const link = this.links.get(machine_id)?.at(-1);
+    const joined = machine_joined(sql, machine_id);
     const held = (this.held_awake.get(machine_id) ?? 0) > now;
     const moving = move_uses(sql, machine_id);
     const owned = work_on_machine(sql, machine_id).length > 0;
@@ -281,12 +296,16 @@ export class CloudLife {
     return {
       removed: machine_is_removed(sql, machine_id),
       has_owner: moving || owned || (this.reserved.get(machine_id) ?? 0) > now,
-      joined: machine_joined(sql, machine_id),
+      joined,
       ready: accounts_connected(sql) && this.missing_sign_in(sql, machine_id) === null,
-      waits: held || moving || waiting_work(sql, machine_id),
+      // While the switch is off, only a deletion holds a computer awake, and nothing makes one.
+      waits: on ? held || moving || waiting_work(sql, machine_id) : held && joined,
       problem: check_again ? null : (problem?.kind ?? null),
       link: link === undefined ? 'closed' : link.renew_at_ms <= now ? 'ends_soon' : 'open',
       present: judge_presence(presence, now).presence === 'present',
+      silent:
+        link !== undefined &&
+        Math.max(link.opened_at_ms, presence?.last_contact_at_ms ?? 0) + SILENT_MS < now,
       asleep: presence?.asleep_since_ms != null,
       can_sleep:
         presence?.lease?.can_sleep === true &&
@@ -326,6 +345,8 @@ export class CloudLife {
         return this.set_up(computer);
       case 'open_link':
         return this.open_link(computer.machine_id, computer.account_id!);
+      case 'end_silent_link':
+        return this.end_silent_link(computer.machine_id);
       case 'let_sleep':
         return this.let_sleep(computer.machine_id);
     }
@@ -419,7 +440,11 @@ export class CloudLife {
     );
     const { stream, ends_at } = await this.within_life(opening);
     const link = accept_link(stream, machine_id);
-    const open: OpenLink = { link, renew_at_ms: now + (ends_at * 1000 - now) * 0.8 };
+    const open: OpenLink = {
+      link,
+      opened_at_ms: now,
+      renew_at_ms: now + (ends_at * 1000 - now) * 0.8,
+    };
     this.links.set(machine_id, [...(this.links.get(machine_id) ?? []), open]);
     void link.closed.then(() => {
       const left = (this.links.get(machine_id) ?? []).filter((other) => other !== open);
@@ -441,6 +466,10 @@ export class CloudLife {
     for (const { link } of links) link.close();
     return Promise.all(links.map(({ link }) => link.closed));
   }
+  private async end_silent_link(machine_id: string): Promise<void> {
+    await this.close_links(machine_id);
+    throw new Error('The cloud computer started, but it did not answer.');
+  }
   private async let_sleep(machine_id: string): Promise<void> {
     await this.close_links(machine_id);
     (await this.parts.presence(machine_id)).fell_asleep();
@@ -454,7 +483,7 @@ export class CloudLife {
       const computer = read_cloud_computer(tx, machine_id);
       if (computer === null) return null;
       const problem = this.problem_after(computer, step, refusal, reason);
-      if (step === 'set_up' && refusal_is_final(refusal))
+      if (is_failed_try(step, refusal))
         write_failed_tries(tx, machine_id, computer.failed_tries + 1);
       if (problem !== null) write_problem(tx, machine_id, problem, now_ms());
       return problem;
@@ -468,7 +497,7 @@ export class CloudLife {
       wait_ms,
       at_ms: now_ms() + (asked == null ? wait_ms : asked * 1000),
     });
-    if (problem?.kind === 'setup_failed') this.drop_failed_box(machine_id);
+    if (problem?.kind === 'setup_failed' && step === 'set_up') this.drop_failed_box(machine_id);
     // A person sees a problem at the Ticket. Nobody sees tries that fail again and again.
     if (problem !== null) this.no_alarm(machine_id);
     else if (this.failing.has(machine_id)) this.failing.get(machine_id)!.set_detail(reason);
@@ -498,9 +527,7 @@ export class CloudLife {
         // The seller also says so for a moment after we removed a box ourselves.
         if (step === 'open_link') return { kind: 'lost' };
     }
-    return step === 'set_up' &&
-      refusal_is_final(refusal) &&
-      computer.failed_tries + 1 >= SETUP_TRIES
+    return is_failed_try(step, refusal) && computer.failed_tries + 1 >= START_TRIES
       ? { kind: 'setup_failed', reason }
       : null;
   }
@@ -538,6 +565,9 @@ function stops_the_computer(problem: StoredProblem | null): boolean {
   return problem.kind !== 'sign_in' || problem.account === CLOUD_ACCOUNT;
 }
 /** The other refusals end by themselves or after an act of the person, so they are no failed try. */
-function refusal_is_final(refusal: BoxRefusal | null): boolean {
-  return refusal === null || refusal.kind === 'other' || refusal.kind === 'gone';
+function is_failed_try(step: CloudStep, refusal: BoxRefusal | null): boolean {
+  if (step === 'end_silent_link') return true;
+  return (
+    step === 'set_up' && (refusal === null || refusal.kind === 'other' || refusal.kind === 'gone')
+  );
 }

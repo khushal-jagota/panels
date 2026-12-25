@@ -4,7 +4,7 @@ A cloud computer is one [box](cloud-boxes.md) that runs the work of one Ticket o
 
 ## The switch
 
-Cloud computers are off in a home until the User or The Boss turns them on. While they are off, the home makes no cloud computer, opens no link and offers no agent for them, and the screens do not offer "Cloud". Boxes that exist finish their turn, sleep and keep their work. A person still sees them.
+Cloud computers are off in a home until the User or The Boss turns them on. While they are off, the home makes no cloud computer, gives none new work and offers no agent for them, and the screens do not offer "Cloud". Boxes that exist finish their turn, sleep and keep their work. A person still sees them. A box whose Ticket is Done or deleted costs money, so the home still checks it and deletes it.
 
 ```sh
 echo '{"on":true}' | panels api PUT /api/cloud-computers/switch --input-json -
@@ -41,6 +41,7 @@ A problem is on the Ticket or the Manager, in the field `cloud`. The kinds are i
 - **The pushed work of a Ticket.** The home asks GitHub for the branches of the Ticket when the Ticket gets a new computer. So a reopened Ticket starts from its last branch. `server/github/branches.ts` answers this for every part of the home.
 - **The account is gone.** A person can disconnect an account that is signed out, also while it has boxes, because they can lose it for ever. Its boxes stay at the seller. A Ticket that had one shows a lost box, and a finished Ticket lets go of it. An active account cannot be disconnected before its boxes are deleted.
 - **A turn failed without a sign-in of the home.** The Ticket or the Manager shows that the agent needs a new sign-in. The box can sleep. After the new sign-in, the agent gets one message that tells it to go on, one time for each failed turn. If someone wrote to the agent after the failure, the home sends nothing. An agent that reviews a Ticket gets no such message, because the User or the Manager takes over its review.
+- **The link is open and the machine code does not answer.** After five minutes this is a failed try. After three failed tries the home stops, closes the link and shows the reason, also after Done. The box stays, because it can hold work. A person can try again, or delete it with its work.
 - **The link breaks while the box is not marked as asleep.** The home opens it again, because the box can hold a result.
 - **A step fails again and again.** If no problem is shown, the stall checker gives the alarm `cloud_computer_failing` after three minutes.
 

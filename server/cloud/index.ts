@@ -91,7 +91,7 @@ export class CloudComputers {
     const timer = setTimeout(() => late.reject(new Error('It did not answer.')), ANSWER_MS);
     try {
       const { removals } = this.parts;
-      const asked = this.awake(machine_id).then(() => removals.kept_work(machine_id));
+      const asked = this.life.awake(machine_id, true).then(() => removals.kept_work(machine_id));
       return await Promise.race([asked, late.promise]);
     } catch (error) {
       console.warn(`Cannot check the work of cloud computer ${machine_id}`, error);
