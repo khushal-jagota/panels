@@ -3,8 +3,9 @@ import {
   VoiceTranscriptionFailed,
   VoiceTranscriptionTransportError,
   VoiceTranscriptionUnconfigured,
+  VoiceTranscriptionUnreadable,
 } from './contracts.ts';
-import { without_whisper_hallucination } from './logic.ts';
+import { original_voice_file, without_whisper_hallucination } from './logic.ts';
 import { production_voice_transcription_adapters } from './production.ts';
 export { without_whisper_hallucination } from './logic.ts';
 export async function transcribe_conversation_audio(
@@ -17,17 +18,33 @@ export async function transcribe_conversation_audio(
     throw new VoiceTranscriptionUnconfigured(
       'voice transcription needs PLAN_GROQ_API_KEY, which is not set',
     );
-  const [trimmed, silent] = await adapters.trim_surrounding_silence(audio, {
+  const trim = await adapters.trim_surrounding_silence(audio, {
     signal: configuration.signal,
   });
   configuration.signal?.throwIfAborted();
-  if (silent) return '';
+  // Sizes and reasons only: never the words or the sound.
+  const log_no_words = (reason: 'silence_step' | 'phrase_filter' | 'empty_text' | 'read_error') =>
+    console.warn(
+      `voice transcription: no words, reason=${reason} bytes=${audio.byteLength} ` +
+        `seconds=${trim.seconds ?? 'unknown'}`,
+    );
+  if (trim.outcome === 'silent') {
+    log_no_words('silence_step');
+    return '';
+  }
+  if (trim.outcome === 'unreadable') {
+    log_no_words('read_error');
+    throw new VoiceTranscriptionUnreadable('The recording could not be read.');
+  }
   let response;
   try {
     response = await adapters.http_post({
       url: configuration.base_url.replace(/\/+$/, '') + '/audio/transcriptions',
       headers: { Authorization: `Bearer ${configuration.api_key}` },
-      file: { filename: 'audio.ogg', contents: trimmed, media_type: 'audio/ogg' },
+      file:
+        trim.outcome === 'trimmed'
+          ? { filename: 'audio.ogg', contents: trim.audio, media_type: 'audio/ogg' }
+          : original_voice_file(audio, configuration.media_type),
       data: { model: configuration.model, response_format: 'json' },
       signal: configuration.signal,
     });
@@ -61,6 +78,8 @@ export async function transcribe_conversation_audio(
       : undefined;
   if (typeof text !== 'string')
     throw new VoiceTranscriptionFailed("the transcription provider's answer carries no transcript");
-  return without_whisper_hallucination(text);
+  const words = without_whisper_hallucination(text);
+  if (!words) log_no_words(text.trim() ? 'phrase_filter' : 'empty_text');
+  return words;
 }
 export const transcribe_voice = transcribe_conversation_audio;
