@@ -1,4 +1,4 @@
-import { card_words } from '../../../connections/logic/card_words.ts';
+import { card_words } from '../../../connections/cards/logic/card_words.ts';
 import { current_attention } from '../../publication/attention.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import type { Database } from '../../../core/database/index.ts';
@@ -366,6 +366,9 @@ const EVENTS: [ConversationEventKind, object][] = [
     tool: 'send_email',
     description: 'Sends one email.',
     effect: 'change',
+    tools: [{ tool: 'send_email', effect: 'change' }],
+    done_by: 'connector',
+    used: false,
     input: '{"to":"sam@example.com","subject":"Hello","body":"One\\nTwo"}',
     outcome: null,
     failure: null,

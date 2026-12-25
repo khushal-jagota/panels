@@ -10,15 +10,7 @@ struct ConnectionCard: Equatable, Codable, Sendable {
     var reason: String? = nil
     /// Nil is a request to the service outside its list of tools.
     var tool: String? = nil
-    var description: String? = nil
     var input: String? = nil
-    var outcome: String? = nil
-    var failure: String? = nil
-    var scriptName: String? = nil
-    var before: String? = nil
-    var after: String? = nil
-    var tools: [ToolChange]? = nil
-    struct ToolChange: Equatable, Codable, Sendable { let tool: String; let before: String?; let after: String }
 }
 
 extension ConversationBody {

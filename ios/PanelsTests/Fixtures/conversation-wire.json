@@ -924,6 +924,14 @@
        "tool": "send_email",
        "description": "Sends one email.",
        "effect": "change",
+       "tools": [
+        {
+         "tool": "send_email",
+         "effect": "change"
+        }
+       ],
+       "done_by": "connector",
+       "used": false,
        "input": "{\"to\":\"sam@example.com\",\"subject\":\"Hello\",\"body\":\"One\\nTwo\"}",
        "outcome": null,
        "failure": null
@@ -1027,7 +1035,7 @@
     }
    }
   ],
-  "body_bytes": 6575,
+  "body_bytes": 6660,
   "older": null,
   "newer": null
  },
@@ -1956,6 +1964,14 @@
        "tool": "send_email",
        "description": "Sends one email.",
        "effect": "change",
+       "tools": [
+        {
+         "tool": "send_email",
+         "effect": "change"
+        }
+       ],
+       "done_by": "connector",
+       "used": false,
        "input": "{\"to\":\"sam@example.com\",\"subject\":\"Hello\",\"body\":\"One\\nTwo\"}",
        "outcome": null,
        "failure": null
@@ -2059,7 +2075,7 @@
     }
    }
   ],
-  "body_bytes": 6575,
+  "body_bytes": 6660,
   "older": null,
   "newer": null
  },
@@ -3492,6 +3508,14 @@
        "tool": "send_email",
        "description": "Sends one email.",
        "effect": "change",
+       "tools": [
+        {
+         "tool": "send_email",
+         "effect": "change"
+        }
+       ],
+       "done_by": "connector",
+       "used": false,
        "input": "{\"to\":\"sam@example.com\",\"subject\":\"Hello\",\"body\":\"One\\nTwo\"}",
        "outcome": null,
        "failure": null
@@ -3595,7 +3619,7 @@
     }
    }
   ],
-  "body_bytes": 7119,
+  "body_bytes": 7204,
   "older": null,
   "newer": null
  },
@@ -4643,6 +4667,14 @@
        "tool": "send_email",
        "description": "Sends one email.",
        "effect": "change",
+       "tools": [
+        {
+         "tool": "send_email",
+         "effect": "change"
+        }
+       ],
+       "done_by": "connector",
+       "used": false,
        "input": "{\"to\":\"sam@example.com\",\"subject\":\"Hello\",\"body\":\"One\\nTwo\"}",
        "outcome": null,
        "failure": null
@@ -4746,7 +4778,7 @@
     }
    }
   ],
-  "body_bytes": 7119,
+  "body_bytes": 7204,
   "older": null,
   "newer": null
  },
@@ -6461,6 +6493,14 @@
        "tool": "send_email",
        "description": "Sends one email.",
        "effect": "change",
+       "tools": [
+        {
+         "tool": "send_email",
+         "effect": "change"
+        }
+       ],
+       "done_by": "connector",
+       "used": false,
        "input": "{\"to\":\"sam@example.com\",\"subject\":\"Hello\",\"body\":\"One\\nTwo\"}",
        "outcome": null,
        "failure": null
@@ -6564,7 +6604,7 @@
     }
    }
   ],
-  "body_bytes": 7990,
+  "body_bytes": 8075,
   "older": null,
   "newer": null
  },
@@ -7894,6 +7934,14 @@
        "tool": "send_email",
        "description": "Sends one email.",
        "effect": "change",
+       "tools": [
+        {
+         "tool": "send_email",
+         "effect": "change"
+        }
+       ],
+       "done_by": "connector",
+       "used": false,
        "input": "{\"to\":\"sam@example.com\",\"subject\":\"Hello\",\"body\":\"One\\nTwo\"}",
        "outcome": null,
        "failure": null
@@ -7997,7 +8045,7 @@
     }
    }
   ],
-  "body_bytes": 7990,
+  "body_bytes": 8075,
   "older": null,
   "newer": null
  },
