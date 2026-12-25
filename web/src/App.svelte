@@ -1,7 +1,6 @@
 <script lang="ts">
   import { leavingManagers } from "./lib/managers/archive.svelte";
   import { createQuery } from "@tanstack/svelte-query";
-  import { arrive, leave } from "./lib/motion/presence";
   import { queries } from "./lib/queryCatalogue";
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "./lib/compactLayout";
   import LazyRegion from "./components/LazyRegion.svelte";
@@ -50,7 +49,6 @@
   import { savedSessionOnScreen } from "./lib/savedSession";
 
   import { parseShellDestination, type ShellDestination } from "./lib/shellDestination";
-  import { SHELL_DESTINATIONS } from "./lib/shellDestinations";
   import { cycleRailFocus } from "./lib/railFocus.svelte";
   import { rememberPlace, returnPlace, reviewReturnPlace } from "./lib/settings/returnPlace";
   import { settingsHref, type SettingsSection } from "./lib/settings/address";
@@ -61,9 +59,7 @@
   import ShortcutSheet from "./components/keyboard/ShortcutSheet.svelte";
   import Tooltip from "./components/Tooltip.svelte";
   import SettingsSectionList from "./components/settings/SettingsSectionList.svelte";
-  // VPS lives in Settings (owner): the phone's More sheet does not list it; #/vps still opens it.
-  const SHEET_DESTINATIONS = SHELL_DESTINATIONS.filter(destination => destination.key !== "vps");
-  import DestinationIcon from "./components/DestinationIcon.svelte";
+  import { closeSidebar, lookAtPhoneHistory, phonePlace, replaceAddress, startPhoneTravel } from "./lib/phone/travel.svelte";
   import { desktopBridge } from "./desktop/bridge";
   import AgentInstallCard from "./components/homeSetup/AgentInstallCard.svelte";
   import { officeLater } from "./lib/homeSetup/officeLater.svelte";
@@ -276,6 +272,7 @@
     offerStickers(presented.managers.filter(manager => !manager.settled), sidebar.dismiss);
   });
   $effect(() => stickerOfferShown($sidebar));
+  onDestroy(startPhoneTravel());
   let route = $state<ShellDestination>(parseRoute());
   let reviewTicket = $state<string | null>(null);
   const ticketPage = $derived(route.workspace?.selection.kind === "ticket" ? route.workspace.selection.id : null);
@@ -330,66 +327,35 @@
   });
   let routeShape = $derived(route.name === "review" ? "block" as const : "document" as const);
 
-  let moreOpen = $state(false);
-  let moreMenuElement = $state<HTMLDivElement | null>(null);
-  let moreButtonElement = $state<HTMLButtonElement | null>(null);
-
   function parseRoute(): ShellDestination {
-    const destination = parseShellDestination(window.location.hash);
-    if (destination.hash !== window.location.hash) window.location.replace(destination.hash);
+    let destination = parseShellDestination(window.location.hash);
+    // A phone has no page for "nothing selected", and an old icon on the Home Screen starts there.
+    if (untrack(() => phonePlace.on) && destination.workspace?.selection.kind === "none") destination = parseShellDestination("#/review");
+    replaceAddress(destination.hash);
     rememberPlace(destination.hash);
     return destination;
   }
   function selectReview(event: MouseEvent): void {
     if (route.name !== "review" || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    closeMore();
+    closeSidebar();
     reviewSelection += 1;
   }
   const emptyAddress: WorkspaceAddress = { selection: { kind: "none" }, openFile: null };
   let workspaceRouteAddress = $derived(route.workspace ?? emptyAddress);
   let settingsSection = $derived(route.name === "settings" ? route.params.section as SettingsSection : null);
-  let selectedDestination = $derived(settingsSection === "usage" ? "usage" : route.name);
   // The wide layout's places sit in the sidebar's bottom card.
   const desktopFoot = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-stage-bottom-row]");
-  let compactFoot = $state<HTMLElement | null>(null);
-  let compact = $state(false);
-
-  function closeMore(): void {
-    moreOpen = false;
-  }
-
-  function toggleMore(): void {
-    moreOpen = !moreOpen;
-  }
-
   let lastNavigationFocus: HTMLElement | null = null;
   function onWindowFocusIn(event: FocusEvent): void {
     const element = event.target as HTMLElement;
     if (element === document.body) return;
-    lastNavigationFocus = desktopFoot()?.contains(element) || compactFoot?.contains(element) ? element : null;
+    lastNavigationFocus = desktopFoot()?.contains(element) ? element : null;
   }
 
   function onWindowPointerDown(event: PointerEvent): void {
     const target = event.target as Node;
-    if (!desktopFoot()?.contains(target) && !compactFoot?.contains(target)) lastNavigationFocus = null;
-    if (
-      moreOpen &&
-      moreMenuElement &&
-      !moreMenuElement.contains(event.target as Node) &&
-      !moreButtonElement?.contains(event.target as Node)
-    ) {
-      closeMore();
-    }
-  }
-
-  function onWindowKeydown(event: KeyboardEvent): void {
-    if (shellBlocked) return;
-    if (event.key === "Escape" && moreOpen) {
-      event.preventDefault();
-      closeMore();
-      moreButtonElement?.focus();
-    }
+    if (!desktopFoot()?.contains(target)) lastNavigationFocus = null;
   }
 
   // The keys that work on every page. Pages register their own (lib/keyboard/layer.svelte.ts).
@@ -427,33 +393,18 @@
     const syncCompact = () => {
       const activeElement = document.activeElement as HTMLElement | null;
       // Hiding a focused control can blur it before the media change is delivered.
-      const focusedElement = activeElement === document.body && lastNavigationFocus
-        && lastNavigationFocus.getClientRects().length === 0 ? lastNavigationFocus : activeElement;
-      const focusedScreen = focusedElement?.closest<HTMLElement>("[data-screen]")?.dataset.screen;
-      const restoreFocus = moreOpen || desktopFoot()?.contains(focusedElement) || compactFoot?.contains(focusedElement);
-      compact = media.matches;
-      moreOpen = false;
-      if (restoreFocus) void tick().then(() => {
-        let target: HTMLElement | null = null;
-        if (focusedScreen === "review") {
-          target = Array.from(document.querySelectorAll<HTMLElement>('a[data-screen="review"]')).find(element => element.getClientRects().length > 0) ?? null;
-        } else if (!compact && focusedScreen === "workspace") {
-          target = document.querySelector<HTMLElement>('.workspace-rail [aria-current="page"]')
-            ?? document.querySelector<HTMLElement>(".workspace-rail [data-chief-destination]");
-        } else if (!compact && focusedScreen && focusedScreen !== "more") {
-          target = desktopFoot()?.querySelector<HTMLElement>(`[data-screen="${focusedScreen}"]`) ?? null;
-        }
-        (target ?? (compact ? moreButtonElement : desktopFoot()?.querySelector<HTMLElement>("a")))?.focus({ preventScroll: true });
+      const focused = activeElement === document.body ? lastNavigationFocus : activeElement;
+      if (focused && desktopFoot()?.contains(focused)) void tick().then(() => {
+        (media.matches ? document.querySelector<HTMLElement>("[data-phone-top-button]") : focused)?.focus({ preventScroll: true });
       });
     };
-    syncCompact();
     media.addEventListener("change", syncCompact);
     const onHash = () => {
+      lookAtPhoneHistory();
       setupMachine = joinedMachine(window.location.hash) ?? setupMachine;
       route = parseRoute();
       // "Open it" is for one visit. The next one opens where the owner left Review.
       if (route.name !== "review") reviewRequest = null;
-      closeMore();
     };
     const updateFailed = () => { updateError = "Regular Staff could not open the Mac update. Try again."; };
     window.addEventListener("panels-update-open-failed", updateFailed);
@@ -473,34 +424,13 @@
   });
 </script>
 
-<svelte:window onpointerdown={onWindowPointerDown} onkeydown={onWindowKeydown} onfocusin={onWindowFocusIn} />
+<svelte:window onpointerdown={onWindowPointerDown} onfocusin={onWindowFocusIn} />
 
 <div class="shell" inert={shellBlocked || officeOpen} aria-busy={shellBlocked}>
   <main class="shell-content">
     <BoardRoute address={workspaceRouteAddress} place={route.hash} externalPane={route.name === "workspace" ? undefined : destinationPane} {railStatus}
       {reviewCount} unreachable={update.state === "unreachable" || update.state === "offline"} onReview={route.name === "review"} {selectReview} {settingsSection} />
   </main>
-  <!-- Phone: the card stands on the page, the stage gap above the bar. -->
-  <div class="compact-status">{@render sidebarCard()}</div>
-  {#if moreOpen}<button type="button" class="compact-scrim" aria-label="Close navigation menu" onclick={closeMore} in:arrive={{ from: { opacity: 0 } }} out:leave={{ to: { opacity: 0 }, timing: "move" }}></button>{/if}
-  <nav class="compact-bar workspace-mobile-nav" aria-label="Destinations" bind:this={compactFoot}>
-    {#if moreOpen}
-      <div class="destination-sheet" bind:this={moreMenuElement} id="destination-sheet" data-shell-more-menu in:arrive={{ from: { opacity: 0, y: 16 } }} out:leave={{ to: { opacity: 0, y: 16 }, timing: "move" }}>
-        <div class="sheet-grab" aria-hidden="true"></div>
-        {#each ["System"] as group}
-          <div class="sheet-group">{group}</div>
-          {#each SHEET_DESTINATIONS.filter(destination => destination.group === group) as destination}
-            <a class="sheet-item" href={destination.href} aria-current={selectedDestination === destination.key ? "page" : undefined}><DestinationIcon name={destination.key} />{destination.label}</a>
-          {/each}
-        {/each}
-      </div>
-    {/if}
-    <div class="compact-bar-row">
-      <a href="#/review" class="bar-item" data-screen="review" onclick={selectReview} aria-current={selectedDestination === "review" ? "page" : undefined}>Review<span class="count-badge" data-review-badge class:hidden={reviewCount === 0}>{reviewCount > 0 ? reviewCount : ""}</span></a>
-      <a href="#/workspace" class="bar-item" data-screen="workspace" aria-current={selectedDestination === "workspace" ? "page" : undefined}>Workspace</a>
-      <button type="button" class="bar-item" data-screen="more" bind:this={moreButtonElement} aria-expanded={moreOpen} aria-controls="destination-sheet" onclick={toggleMore}>More <span class="bar-caret" aria-hidden="true">▾</span></button>
-    </div>
-  </nav>
 </div>
 
 {#if setupOpen && HomeSetup}<HomeSetup unfinishedStep={setupStep} joinedMachine={setupMachine} onjoined={() => { setupMachine = null; }} />{/if}
@@ -519,12 +449,8 @@
 <ShortcutSheet />
 <Tooltip />
 
-<!-- The desktop card sits at the foot of the list, over the bottom card. Phone has its own above the bar. -->
+<!-- The card sits at the foot of the list, over the bottom card. -->
 {#snippet railStatus()}
-  {@render sidebarCard()}
-{/snippet}
-
-{#snippet sidebarCard()}
   <ShellStatus connectionState={$shownConnection} request={$sidebar} ondismiss={sidebar.dismiss}
     attempt={updates.data?.attempt?.attempt_id} actionError={updateError}
     oninstall={openUpdate}
@@ -539,7 +465,7 @@
           {#await import("./routes/ReviewRoute.svelte") then view}<view.default selection={reviewSelection} request={reviewRequest} onTicket={(id) => reviewTicket = id} />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name === "settings"}
           <!-- A phone's first Settings screen is the section list; the wide layout opens it in the sidebar. -->
-          {#if compact && route.params.chosen !== "true"}<SettingsSectionList section={null} page />
+          {#if !wideLayout.current && route.params.chosen !== "true"}<SettingsSectionList section={null} page />
           {:else}{#await import("./routes/SettingsRoute.svelte") then view}<view.default section={route.params.section as SettingsSection} detail={route.params.detail ?? null} />{:catch error}<ErrorLine {error} />{/await}{/if}
         {:else if route.name === "preview"}
           {#await import("./routes/FilePreviewRoute.svelte") then view}<view.default />{:catch error}<ErrorLine {error} />{/await}

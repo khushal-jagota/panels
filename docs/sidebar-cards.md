@@ -1,6 +1,6 @@
 # Sidebar cards on web and iPhone
 
-Regular Staff shows one card above Review. At phone width, the browser shows it above the bottom bar. The iPhone app uses its sidebar. Connection and update covers take precedence over every card.
+Regular Staff shows one card above Review. At phone width, the browser shows it in the sidebar, which is a drawer. A red dot on the sidebar button says that Regular Staff cannot be reached. The iPhone app uses its sidebar. Connection and update covers take precedence over every card.
 
 ## Where Can’t reach appears
 
