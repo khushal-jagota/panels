@@ -48,14 +48,24 @@ export function account_readings_upgrade(tx: TransactionSql) {
       account_label,
     },
   });
-  tx.run(
-    'INSERT INTO machine_backend_snapshots(machine_id,backend_key,snapshot_json,read_at,refresh_failure_json) VALUES(?,?,?,?,?)',
-    [machine_id, backend_key, snapshot_json, read_at, refresh_failure_json],
+  const dated = tx.get(
+    "SELECT 1 FROM pragma_table_info('machine_backend_snapshots') WHERE name='read_at'",
   );
+  const has_state = tx.get("SELECT 1 FROM sqlite_schema WHERE name='machine_backend_state'");
   tx.run(
-    'INSERT INTO machine_backend_state(machine_id,backend_key,capabilities_json,usage_json) VALUES(?,?,?,?)',
-    [machine_id, backend_key, capabilities_json, usage_json],
+    'INSERT INTO machine_backend_snapshots(machine_id,backend_key,snapshot_json) VALUES(?,?,?)',
+    [machine_id, backend_key, snapshot_json],
   );
+  if (dated)
+    tx.run(
+      'UPDATE machine_backend_snapshots SET read_at=?,refresh_failure_json=? WHERE machine_id=? AND backend_key=?',
+      [read_at, refresh_failure_json, machine_id, backend_key],
+    );
+  if (has_state)
+    tx.run(
+      'INSERT INTO machine_backend_state(machine_id,backend_key,capabilities_json,usage_json) VALUES(?,?,?,?)',
+      [machine_id, backend_key, capabilities_json, usage_json],
+    );
   const key = { machine_id, backend_key, account_id: backend_key };
   return {
     read: (sql: ReadSql) => ({
@@ -69,8 +79,15 @@ export function account_readings_upgrade(tx: TransactionSql) {
       ),
     }),
     expected: {
-      cards: [{ ...key, snapshot_json, read_at, refresh_failure_json }],
-      state: [{ ...key, capabilities_json, usage_json }],
+      cards: [
+        {
+          ...key,
+          snapshot_json,
+          read_at: dated ? read_at : null,
+          refresh_failure_json: dated ? refresh_failure_json : null,
+        },
+      ],
+      state: has_state ? [{ ...key, capabilities_json, usage_json }] : [],
     },
   };
 }
