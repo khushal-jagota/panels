@@ -30,7 +30,7 @@ import { open_questions, type PendingTurn } from './questions.ts';
 export function pendingCredentialConversations(sql: ReadSql, ids: Set<string>): Set<string> {
   if (
     ids.size === 0 ||
-    sql.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='credential_requests'") ===
+    sql.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='connection_key_requests'") ===
       undefined
   )
     return new Set();
@@ -38,7 +38,7 @@ export function pendingCredentialConversations(sql: ReadSql, ids: Set<string>): 
     sql
       .all<{ conversation_id: string }>(
         // One parameter: server start names every conversation, past SQLite's parameter limit.
-        'SELECT conversation_id FROM credential_requests ' +
+        'SELECT conversation_id FROM connection_key_requests ' +
           'WHERE conversation_id IN (SELECT value FROM json_each(?)) ' +
           "AND json_extract(body,'$.state')='pending' " +
           'UNION SELECT conversation_id FROM connection_cards ' +

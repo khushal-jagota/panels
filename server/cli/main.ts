@@ -40,7 +40,7 @@ export async function run(
         return await (await import('../managers/page_cli/index.ts')).run_page_command(invocation);
       case 'credential':
         return await (
-          await import('../credentials/cli/index.ts')
+          await import('../connections/keys/cli/index.ts')
         ).run_credential_command(invocation);
       case 'measure':
         return await (await import('../measures/cli/index.ts')).run_measure_command(invocation);

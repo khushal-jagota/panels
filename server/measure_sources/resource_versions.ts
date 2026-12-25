@@ -1,7 +1,6 @@
 import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import type { ResourceSnapshot } from '../resource_versions/contracts.ts';
-import { list_metadata } from '../credentials/data.ts';
 import * as data from './data.ts';
 import * as views from './views.ts';
 
@@ -40,10 +39,5 @@ export function capture_source_resource(
   }
   if (parts[0] === 'measure-source-runs' && parts.length === 2)
     return { revision, read: () => data.read_run_detail(sql, parts[1]!) };
-  if (url.pathname === '/api/credentials')
-    return {
-      revision,
-      read: () => list_metadata(sql, limit, offset),
-    };
   return null;
 }

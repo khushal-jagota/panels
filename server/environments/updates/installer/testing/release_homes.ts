@@ -11,7 +11,10 @@ import { PYTHON_BASELINE_SEED } from '../../../../core/database/schema_steps/bas
 import { SCHEMA_STEPS } from '../../../../core/database/schema_steps/contracts.ts';
 import { seed_home_machine_row } from '../../../bootstrap.ts';
 import { export_goal_files, remove_goal_files } from '../../retired_goal_files.ts';
-import { prepare_assertions } from './upgrade_assertions.ts';
+import { old_saved_keys, prepare_assertions } from './upgrade_assertions.ts';
+import { connection_paths } from '../../../../connections/configuration.ts';
+import { move_old_values } from '../../../../connections/keys/old_store.ts';
+import { saved_key_resolver } from '../../../../connections/keys/resolver.ts';
 import { SEED_PATH } from '../../../release/migrations.ts';
 
 export function release_seeds(): ApplicationSchemaSeed[] {
@@ -41,6 +44,7 @@ export function release_seeds(): ApplicationSchemaSeed[] {
 
 export const manager_preparation = 'ts_20261217_manager_terms';
 const manager_report = 'artifacts/report.txt';
+const OLD_KEY_FILE = 'credential-secrets/key';
 
 export function prepare_legacy_home(
   path: string,
@@ -65,7 +69,7 @@ export function prepare_legacy_home(
 
 export function populate_home(path: string, revision: string, with_folders: boolean) {
   const data = dirname(path);
-  const put = (name: string, contents: string) => {
+  const put = (name: string, contents: string | Buffer) => {
     const file = join(data, name);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, contents);
@@ -106,6 +110,7 @@ export function populate_home(path: string, revision: string, with_folders: bool
         ('current','{}','new.txt',3,3,'ready',30,'f_new')`);
       return prepare_assertions(tx, revision);
     });
+    put(OLD_KEY_FILE, Buffer.from(old_saved_keys.key_hex, 'hex'));
     put('files/video-uploads/expired', 'old');
     put('files/video-uploads/current', 'new');
     put('executor-uploads/partial', 'partial');
@@ -125,6 +130,8 @@ export function check_saved_files(path: string, goals: boolean, legacy: boolean)
   const read = (file: string) => readFileSync(join(files, file), 'utf8');
   assert.equal(read('video-uploads/current'), 'new');
   assert.equal(read('tickets/t_garden/artifacts/report.txt'), 'ticket');
+  // A return to the old version needs this file for its own keys.
+  assert.equal(readFileSync(join(dirname(path), OLD_KEY_FILE), 'hex'), old_saved_keys.key_hex);
   if (goals) {
     const archive = 'chief/artifacts/goals/g/';
     assert(!existsSync(join(files, 'goals')));
@@ -158,6 +165,21 @@ export async function check_upgraded_home(path: string, before: ReturnType<typeo
         ],
       );
     });
+    move_old_values(
+      db,
+      {
+        db_path: path,
+        old_credential_key_path: join(data, OLD_KEY_FILE),
+        backup_dir: join(data, 'backups'),
+      },
+      20,
+    );
+    const [saved] = old_saved_keys.credentials;
+    const moved = db.read((sql) =>
+      saved_key_resolver(sql, connection_paths(path).key).resolve(saved!.metadata.reference),
+    );
+    assert.deepEqual(moved.secret, saved!.secret);
+    assert.equal(moved.metadata.revision, 4);
   } finally {
     db.close();
   }

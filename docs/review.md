@@ -6,7 +6,7 @@ Review shows everything waiting on the owner, oldest first. The Boss can [put ca
 
 - **Needs your review.** Only the current proposal and its Reviewer determine where it appears. The User, The Boss and the current Manager can decide it. A proposal that waits for [an agent](tickets.md#an-agent-as-reviewer) is not here. See [Ticket lifecycle](tickets.md).
 - **Unread messages to the owner** from a Ticket’s current conversation, a Manager, or Chief.
-- **Asks for the owner.** Anyone above the work can answer a question or permission request. Both end with the turn. A [key request](credentials.md) can outlast it.
+- **Asks for the owner.** Anyone above the work can answer a question or permission request. Both end with the turn. A [key request](connections.md#saved-keys) can outlast it.
 
 Review uses the same current conversation as replies. After a Worker restart, reset or machine move, old messages and asks stay in **Earlier conversations**, read-only. Only the original conversation can receive a key request’s outcome. The new Worker must ask again if needed. Proposals stay with the Ticket.
 

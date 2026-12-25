@@ -51,6 +51,8 @@ export interface ConnectionRuntime extends RequestCardRuntime {
   readonly client: ConnectorClient;
   /** What a service is called, and its MCP address when it signs in through one. */
   service(service: string): { name: string; mcp_address: string | null; google: boolean };
+  /** Removes the key file of the old key store when no backup needs it. */
+  remove_old_key_file(): void;
   seal(text: string): string;
   unseal(sealed: string): string | null;
 }
@@ -150,7 +152,9 @@ export class ConnectionOperations extends RequestCardOperations<
       const origin = ctx.conversationId;
       if (origin === null)
         throw invalid(
-          'This action needs an approval, and only an agent in its conversation can ask for one.',
+          request.script
+            ? `This script needs an approval for ${row.service_name}. An agent must run it, and then the request appears in the chat of that agent.`
+            : 'This action needs an approval, and only an agent in its conversation can ask for one.',
         );
       const card_id = await core.record_events_transaction(origin, (tx) =>
         this.ask(tx, ctx, row.account_id, tool, request),
@@ -945,6 +949,11 @@ export class ConnectionOperations extends RequestCardOperations<
   /** Runs by itself: after a start, and then once each day for each account. */
   start_checks(): void {
     const run = (): void => {
+      try {
+        this.runtime.remove_old_key_file();
+      } catch (error) {
+        console.warn('the old key file could not be removed', error);
+      }
       this.checking ??= this.shield_operation(() => this.check_accounts())
         .catch((error: unknown) => console.warn('connection check failed', String(error)))
         .finally(() => (this.checking = null));

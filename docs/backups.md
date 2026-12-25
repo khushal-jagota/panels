@@ -18,6 +18,8 @@ Restore only while the service is stopped. It checks the whole snapshot, then re
 
 The previous app refuses a database at a different schema revision. To go back by hand after a schema step, you need that update's snapshot, and **data written after the step is lost**.
 
+The logins and saved keys in a snapshot open only with the connections key of the same home. The key is not in the snapshot. Without it, each account shows "Signed out" and each saved key shows that it needs its value ([Connections](connections.md#files-and-the-key)).
+
 A snapshot can be older than the present credential of a machine. The home then refuses that machine until it has a new credential. The machine keeps its Tickets and folders.
 
 Test a snapshot on isolated copies, never on live, and never stop production for the test.

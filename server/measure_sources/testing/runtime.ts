@@ -10,7 +10,6 @@ import { read_source, read_run_detail } from '../data.ts';
 
 interface Spec {
   db_path: string;
-  key_path: string;
   source_id: string;
   run_id: string;
   now: number;
@@ -27,7 +26,6 @@ export async function run(spec: Spec) {
       config: loadConfig('/missing-unit13-config', {
         PLAN_DB_PATH: spec.db_path,
         PLAN_TEST_MODE: '1',
-        PLAN_CREDENTIAL_KEY_PATH: spec.key_path,
       }),
       assert_database_owned() {},
     },

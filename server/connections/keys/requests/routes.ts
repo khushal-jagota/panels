@@ -1,10 +1,11 @@
 import type { FastifyPluginAsync } from 'fastify';
-import type { AreaServices } from '../../core/authority/register.ts';
-import { PlannerError } from '../../core/contracts.ts';
-import { HttpError } from '../../core/http/errors.ts';
-import { private_body, read_private_body } from '../routes.ts';
+import type { AreaServices } from '../../../core/authority/register.ts';
+import { PlannerError } from '../../../core/contracts.ts';
+import { HttpError } from '../../../core/http/errors.ts';
+import { connection_paths } from '../../configuration.ts';
+import { open_key, private_body, read_private_body } from '../routes.ts';
 import * as actions from './actions.ts';
-import { credential_requests } from './data.ts';
+import { connection_key_requests } from './data.ts';
 import type { CredentialRequestOperations } from './service.ts';
 
 export function createCredentialRequestRoutes(
@@ -22,7 +23,7 @@ export function createCredentialRequestRoutes(
     };
     const origin_for = (current: CredentialRequestOperations, request_id: string): string =>
       current.runtime.database.read(
-        (sql) => credential_requests.row(sql, request_id).conversation_id,
+        (sql) => connection_key_requests.row(sql, request_id).conversation_id,
       );
 
     app.post('/credentials/requests', async (request) => {
@@ -35,7 +36,8 @@ export function createCredentialRequestRoutes(
           'agent_forbidden',
           'credential requests require the employee conversation identity',
         );
-      const { database, core, key_path } = current.runtime;
+      const { database, core } = current.runtime;
+      const key_path = connection_paths(services.config.db_path).key;
       database.read((sql) => actions.origin_conversation(sql, ctx));
       return await current.shield_operation(async () => {
         const [body, attempt] = await core.record_events_transaction(origin, (tx) =>
@@ -47,7 +49,9 @@ export function createCredentialRequestRoutes(
     app.get<{ Params: { request_id: string } }>(
       '/credentials/requests/:request_id',
       async (request) =>
-        services.database.read((sql) => credential_requests.read(sql, request.params.request_id)),
+        services.database.read((sql) =>
+          connection_key_requests.read(sql, request.params.request_id),
+        ),
     );
     app.post<{ Params: { request_id: string } }>(
       '/credentials/requests/:request_id/save',
@@ -58,6 +62,7 @@ export function createCredentialRequestRoutes(
         const request_id = request.params.request_id;
         const origin = origin_for(current, request_id);
         return await current.shield_operation(async () => {
+          const key_path = open_key(services);
           const [, attempt] = await current.runtime.core.record_events_transaction(origin, (tx) =>
             actions.save(tx, request_id, {
               name: raw.name,
@@ -65,7 +70,7 @@ export function createCredentialRequestRoutes(
               expected_revision: raw.expected_revision,
               principal: ctx.principal,
               now: current.runtime.now(),
-              key_path: current.runtime.key_path,
+              key_path,
             }),
           );
           return await current.dispatch(request_id, attempt);

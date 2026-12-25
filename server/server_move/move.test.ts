@@ -16,6 +16,7 @@ import {
   symlinkSync,
 } from 'node:fs';
 import type { SpawnOptions } from 'node:child_process';
+import { connection_paths } from '../connections/configuration.ts';
 import { request as http_request } from 'node:http';
 import type { IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -143,7 +144,7 @@ function coordinator(
     state_paths: () => ({
       server_root: folder.root,
       database_path: folder.database_path,
-      credential_key_path: join(folder.root, 'credential-secrets/key'),
+      connections_key_path: connection_paths(folder.database_path).key,
     }),
     revision,
     trusted_ingress: null,
@@ -206,7 +207,7 @@ test('the pause holds the server and lists the database copy with every earlier 
       secrets: () =>
         secrets_to_move(
           {
-            credential_key_path: join(folder.root, 'credential-secrets/key'),
+            db_path: folder.database_path,
             apns: { key_path: apple_key, key_id: 'KEY1', team_id: 'T', bundle_ids: ['b'] },
             voice_transcription_base_url: 'https://voice.example',
             voice_transcription_api_key: 'voice secret',

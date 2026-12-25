@@ -201,7 +201,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
 
   group(
     'credential',
-    'List and request credentials by name. Only a running command reads a value.',
+    'List and request saved keys by name. Only a running command reads a value. For a service in `panels service`, connect it instead.',
     'data',
   );
   command('credential list', 'List credential names and metadata without secret values.', [
@@ -225,29 +225,34 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     option('expected_revision', '--expected-revision <INTEGER>', integer(1), { required: true }),
     json_output(),
   ]);
-  command('credential request', 'Ask the User for a named API key in this conversation.', [
-    option('request_id', '--request-id <UUID>', uuid, { required: true }),
-    option('name', '--name <TEXT>', text, { required: true }),
-    option('provider', '--provider <TEXT>', text, { required: true }),
-    option('use_context', '--use <TEXT>', text, { required: true }),
-    option('auth_kind', '--auth-kind <CHOICE>', choice(['bearer', 'header', 'fields']), {
-      required: true,
-    }),
-    option('header_name', '--header-name <TEXT>', text, {}),
-    option('field_names', '--field <NAME>', text, {
-      description: 'A named value for --auth-kind fields. Repeat for each field.',
-      repeat: true,
-    }),
-    option('file_field_names', '--file-field <NAME>', text, {
-      description: 'A named value the User enters from a file, such as a .p8 key. Repeat for each.',
-      repeat: true,
-    }),
-    option('help_hint', '--help-text <TEXT>', text, {}),
-    option('help_url', '--help-url <TEXT>', text, {}),
-    option('replace_id', '--replace-id <TEXT>', text, {}),
-    option('expected_revision', '--expected-revision <INTEGER>', integer(1), {}),
-    json_output(),
-  ]);
+  command(
+    'credential request',
+    'Ask the User for a named key in this conversation. Use it only for a service that `panels service request` does not know.',
+    [
+      option('request_id', '--request-id <UUID>', uuid, { required: true }),
+      option('name', '--name <TEXT>', text, { required: true }),
+      option('provider', '--provider <TEXT>', text, { required: true }),
+      option('use_context', '--use <TEXT>', text, { required: true }),
+      option('auth_kind', '--auth-kind <CHOICE>', choice(['bearer', 'header', 'fields']), {
+        required: true,
+      }),
+      option('header_name', '--header-name <TEXT>', text, {}),
+      option('field_names', '--field <NAME>', text, {
+        description: 'A named value for --auth-kind fields. Repeat for each field.',
+        repeat: true,
+      }),
+      option('file_field_names', '--file-field <NAME>', text, {
+        description:
+          'A named value the User enters from a file, such as a .p8 key. Repeat for each.',
+        repeat: true,
+      }),
+      option('help_hint', '--help-text <TEXT>', text, {}),
+      option('help_url', '--help-url <TEXT>', text, {}),
+      option('replace_id', '--replace-id <TEXT>', text, {}),
+      option('expected_revision', '--expected-revision <INTEGER>', integer(1), {}),
+      json_output(),
+    ],
+  );
 
   group('service', 'Use the services that the User connected, such as mail or a calendar.', 'data');
   const SERVICE_ACCOUNT = () =>

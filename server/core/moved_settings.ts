@@ -61,7 +61,6 @@ export function settings_to_move(
 }
 
 /** Where a server in its own folder finds each secret when no setting names another place. */
-export const CREDENTIAL_KEY_FILE = 'credential-secrets/key';
 export const APNS_KEY_FILE = 'secrets/apns-key.p8';
 export const UPDATE_TOKEN_FILE = 'secrets/update-token';
 export const VOICE_KEY_FILE = 'secrets/voice-transcription-key';

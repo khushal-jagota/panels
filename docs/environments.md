@@ -28,7 +28,7 @@ Each development checkout installs its own Node dependencies with `npm ci`, sepa
 
 ## The server state folder
 
-The server state is one folder, normally `data/`. It holds the database, its credential key, served files, skill files, and private push and update secrets. Database rows also hold managed skill text. Disk copies of that text can accompany their supporting files.
+The server state is one folder, normally `data/`. It holds the database, the connections key and logins, served files, skill files, and private push and update secrets. Database rows also hold managed skill text. Disk copies of that text can accompany their supporting files.
 
 Settings describe the machine and are written again after a move. The state inventory excludes settings, provider logins, locks, sockets, process records, updates, metrics, caches, transfer uploads, and old backups. Private Ticket worktrees stay outside the served-file inventory. The server deletes abandoned transfer uploads before its first transfer service starts, while it holds exclusive runtime ownership.
 

@@ -1,15 +1,19 @@
 # Connections
 
-A connection is one account of an outside service, such as a mail account. The User connects it once, and every agent on every machine can use it. Agents never see the login. The home keeps it, renews it and sends each action itself.
+Connections holds every login and key that Regular Staff keeps for outside services. There are two kinds:
+
+- **An account** of a service, such as a mail account. The User connects it once, and every agent on every machine can use it. Agents never see the login. The home keeps it, renews it and sends each action itself.
+- **A saved key** with a name, for a service that is not in the list. A script or a command asks for it by name.
 
 ## The parts
 
 - **The connector.** The package `@oomol-lab/open-connector` in its own process. It opens no port. The home sends it each call as a message, and it starts at the first call. A screen never shows its name. The code is in `server/connections/connector/`.
 - **The accounts.** One row for each account in the database of the home: whose it is, what it allows and if its sign-in works. `server/connections/data.ts` holds them.
 - **The rule.** `server/connections/logic/permissions.ts` says what one tool does now. `decide` in `server/connections/service.ts` applies it. Only that function lets an action reach a service.
+- **The saved keys.** Names, fields and sealed values in the database of the home. `server/connections/keys/` holds them, with the requests for a key. They do not go through the connector.
 - **The cards.** An action that must ask, a sign-in that an agent needs and a permission change by The Boss each make a card in the chat of that agent. The code that delivers the answer is shared with key requests, in `server/request_cards/`.
 - **The list of services.** `server/connections/catalog/services.json` ships with Regular Staff. `server/connections/tools/build_catalog.ts` writes it.
-- **The command.** `panels service` lists accounts and tools, runs a tool and asks for a sign-in.
+- **The commands.** `panels service` lists accounts and tools, runs a tool and asks for a sign-in. `panels credential` lists the names of saved keys, asks for a key and renames one.
 
 ```
  agent ── panels service run ──► the rule ──► run ──► connector ──► service
@@ -36,6 +40,8 @@ A request outside the list of tools asks each time, and its card shows the whole
 
 The User and The Boss can change permissions. Only the User can answer a card. The Boss changes them with `panels service permissions`, and the chat shows the change with "Undo".
 
+A chart script calls `service(account, tool, input)` ([Project measures](measures.md)). It gets the same rule as an agent, so a reading tool runs with no ask. If the script needs something that asks, its run fails with the reason, and one card appears in the chat of the agent that asked for the run. After the answer, the agent runs it again. A daily run has no chat, so it fails and says that an agent must run the script first.
+
 **Dangerous mode for connections** is one switch for all accounts. While it is on, nothing asks, and it answers the cards that wait. A tool that is Off stays blocked. Only the User can change it. The usual Dangerous mode does not cover connections.
 
 ## Late answers
@@ -48,6 +54,57 @@ The connector renews a login when it uses it. The home checks each account after
 
 A sign-in ends at `/connections/oauth/callback` of the home. A sign-in that began in the iPhone app then goes to `panels://`, with no login, code or key in that address. If the service says that a new sign-in is the same person, the account keeps its permissions. If the service does not say who it is, the account keeps its permission choice and loses each tool that was on Allow.
 
+## Saved keys
+
+A key is a bearer token, a named header, basic authentication or a set of named values. Its name is descriptive and reusable, such as `Panels_posthog_production`. No Project owns it. Agents see names, never values. A script that asks for the name gets the value on the home, and a saved key never asks for permission. This keeps a key out of the text of a script. It is not a sandbox, because the running script receives the value.
+
+An agent asks with `panels credential request`, and a card appears in its chat. The User or The Boss can save the value. Anyone above the requesting work can decline. The request does not stop the agent, and it learns the result through an ordinary prompt. A saved value does not prove that the service accepts it. The User can also replace one value of a key and keep the others.
+
+Regular Staff does not know the token rules of a service. A script that needs a signed or exchanged token makes it from the saved values.
+
+### Keys for command runs
+
+A command stage declares the names of the keys that its command uses (see [Worker steps](worker-steps.md#command-stages)). The command reads one with `panels credential read NAME`, which prints the value with no newline, so `KEY="$(panels credential read NAME)"` gives it to the command without a file. A bearer key prints its token and a header key its value. A fields or basic key needs `--field` to name one value.
+
+The call goes to the command's machine code, which sends it to the home as "the command run of this Ticket and attempt". The home serves the value only when all of these hold:
+
+- it sent that run to the asking machine;
+- that machine is the home's own, because a saved key never leaves the home;
+- the run has not ended, and its attempt is still the Ticket's open attempt;
+- the stage declares the name.
+
+Otherwise the command gets the reason, for example "This command stage does not declare the credential". An agent that runs the command gets a refusal: agents use names only. Machine code writes `[redacted:NAME]` in place of each value that the command read, in its output and log, so a printed key never reaches the proposal body or the run record. It matches the exact value, with or without the newlines at its end: a key that the command encodes first, for example in base64, is not found. The machine check is where sending declared keys to another machine for one run would go, if the owner chooses it.
+
+## Keys that an agent prints
+
+Machine code replaces a key with `[redacted]` in every event of every agent, before the event leaves the machine. So the notebook, the live view and the search get the clean text. It knows these forms: GitHub, Anthropic, OpenAI, Slack (`xox…`) and AWS (`AKIA…`) keys, and private key blocks. A form needs its prefix and enough of the key, so a short example such as `gho_…` stays. It also replaces two exact values. `[redacted:PLAN_EXECUTOR_CAPABILITY]` stands for the private token that Regular Staff gives each agent process, and `[redacted:MACHINE_CREDENTIAL]` for the access key of the machine that runs the agent. The text of a failed delivery gets the check for the forms too.
+
+These stay as they are:
+
+- a key with no form in the list, such as a password or the access key of another machine;
+- a key that arrives in two pieces in the live view. The finished message is one text, and it is clean;
+- a piece of a key that an agent adapter cut before the check, such as the end of a long error text;
+- the agent's own files on the machine;
+- text that is saved already;
+- text that an agent sends with a `panels` command, such as a proposal or a message.
+
 ## Files and the key
 
 The logins are in `connections/` beside the database, encrypted with the key in `connection-secrets/key`. The database knows a fingerprint of that key. If the key is missing or is another key, the home still starts. It keeps the unreadable logins in `connections.no-key`, makes a new key and shows each account as signed out, with its permissions.
+
+The same key seals the values of the saved keys. If the key is lost, a saved key keeps its name and its fields, and each value shows that it is needed again. A new request for the same name fills it. A server move carries the key. A backup does not hold it.
+
+### The old key file
+
+Before this release, saved keys had their own table and their own key file, `credential-secrets/key`. The update copies the rows. The first start opens each value with the old file, seals it with the connections key and reads it again. A value that does not open keeps its name and shows that it is needed.
+
+The old file stays after the move, because a backup from before the update can only be read with it. Each hour the home looks at its backups. When no backup from before the update is left, and no value still waits to move, it deletes the old file. If it cannot read a backup, it keeps the file. Nothing saves or reads a key through the old file after the move. `PLAN_CREDENTIAL_KEY_PATH` only says where that file is.
+
+`server/connections/keys/fixtures/python-cipher.json` checks that the move can open old values. An earlier server made it, and nothing makes it again. Its key and values are public invented test data.
+
+## Code outside `server/connections/`
+
+- `server/command_runs/home.ts`: the checks of the home when a command run reads a key. `server/command_runs/redaction.ts`: the redaction of the values that it read.
+- `server/conversation/backends/known_keys.ts`: the key forms. `server/executor/machine/runner/logic/key_redaction.ts`: the redaction of agent events.
+- `web/src/components/conversation/ConversationCredentialRequestCard.svelte`: the web card for a key.
+- `ios/Panels/Features/Conversation/Views/ConversationCredentialCard.swift` and `ios/Panels/Features/Conversation/Logic/CredentialRequestEntry.swift`: the iPhone card.

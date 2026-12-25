@@ -1,7 +1,8 @@
 import type { Principal } from '../core/contracts.ts';
 import type { Observation, OutputMeasure } from '../measures/contracts.ts';
 import type { CandidateDatasetResult, OutputDataset } from '../datasets/contracts.ts';
-import type { CredentialResolver } from '../credentials/contracts.ts';
+import type { CredentialResolver } from '../connections/keys/contracts.ts';
+import type { ActionAnswer, ActionRequest } from '../connections/service.ts';
 import type { NumericJSON } from '../core/http/numeric_json.ts';
 export interface SourceScope {
   project_id: string;
@@ -48,6 +49,7 @@ export type FailureCode =
   | 'runtime_failure'
   | 'malformed_protocol'
   | 'credential_unavailable'
+  | 'service_failed'
   | 'transport_failure'
   | 'http_error'
   | 'invalid_json'
@@ -134,12 +136,15 @@ export interface RunResult {
   metrics: RunMetrics;
   dataset_results: NumericJSON<CandidateDatasetResult[]>;
 }
+/** Runs one tool of a connected service, or refuses with the reason. */
+export type ScriptService = (request: Omit<ActionRequest, 'script'>) => Promise<ActionAnswer>;
 export interface SourceRuntime {
   cancel(run_id: string): void;
   execute(
     admission: RunAdmission,
     credentials: CredentialResolver,
     agent_activity: (query: unknown) => unknown,
+    service: ScriptService,
   ): Promise<RunResult>;
 }
 export interface FailureEpisode {

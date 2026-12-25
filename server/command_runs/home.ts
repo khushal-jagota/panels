@@ -13,8 +13,9 @@ import type {
 } from './contracts.ts';
 import { command_run_record_path } from './contracts.ts';
 import { safe_component } from '../executor/files.ts';
-import type { CredentialResolver, CredentialSecret } from '../credentials/contracts.ts';
-import * as credential_data from '../credentials/data.ts';
+import type { CredentialResolver, CredentialSecret } from '../connections/keys/contracts.ts';
+import * as credential_data from '../connections/keys/data.ts';
+import { secret_values } from '../connections/keys/logic/values.ts';
 import { read_machine } from '../machines/data.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { is_running_command_attempt, read_open_attempt } from '../tickets/data/step_attempts.ts';
@@ -156,7 +157,7 @@ export function read_command_run_credential(
   sql: ReadSql,
   machine_id: string,
   read: CommandRunCredentialRead,
-  resolver: (sql: ReadSql) => CredentialResolver,
+  resolver: CredentialResolver,
 ): CommandRunCredentialValue {
   const forbidden = (message: string) =>
     new PlannerError('agent_forbidden', message, { attempt_id: read.attempt_id });
@@ -190,19 +191,12 @@ export function read_command_run_credential(
       `No credential is named "${read.name}". Ask the owner to save it.`,
     );
   return {
-    value: credential_value(read.name, resolver(sql).resolve(reference).secret, read.field),
+    value: credential_value(read.name, resolver.resolve(reference).secret, read.field),
   };
 }
 /** Each read returns one value. A key with several values needs the field that names one. */
 function credential_value(name: string, secret: CredentialSecret, field: string | null): string {
-  const values: Record<string, string> =
-    secret.kind === 'bearer'
-      ? { token: secret.token }
-      : secret.kind === 'header'
-        ? { value: secret.value }
-        : secret.kind === 'basic'
-          ? { username: secret.username, password: secret.password }
-          : secret.fields;
+  const values = secret_values(secret);
   const names = Object.keys(values);
   if (field === null) {
     if (names.length === 1) return values[names[0]!]!;
