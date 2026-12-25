@@ -40,6 +40,8 @@ const recovery: Record<string, string> = {
   'manager show': 'panels manager show [MANAGER_ID] [PART_NAMES...]',
   'project set': 'panels project set PROJECT_ID FIELD < VALUE_FILE',
   'page edit': 'panels page schema',
+  'review-page preview': 'panels review-page guide',
+  'review-page save': 'panels review-page guide',
   'page show': 'panels page show --manager MANAGER_ID|--chief',
   'skill edit': 'panels skill edit NAME --description TEXT < SKILL_FILE',
   'structure preview': 'panels structure schema',

@@ -48,23 +48,24 @@ import XCTest
         await fulfillment(of: [heldSend.started], timeout: 3)
 
         let bound = try XCTUnwrap(decision.acceptedReplyThrough)
-        session.resolve(shown, coverage: .reply(through: bound))
+        session.resolve(shown, coverage: .messages(through: bound))
         var newer = shown
         newer.latestOwnerMessageSequence = 67
         XCTAssertEqual(newer.id, shown.id)
         stub.newMessage = true
         session.update(review: .init(items: [newer]), store: store, savedWork: savedWork, connected: false)
-        XCTAssertEqual(session.cards, [newer])
+        var unseen = newer; unseen.ownerReadThroughSequence = 66
+        XCTAssertEqual(session.cards, [unseen])
         heldRead.release.signal()
         await refresh.value
         XCTAssertEqual(decision.through, 67)
         XCTAssertEqual(decision.acceptedReplyThrough, 66)
         decision.clearAcceptedDraft()
         session.finishExit(shown)
-        XCTAssertEqual(session.shown, newer)
+        XCTAssertEqual(session.shown, unseen)
         let reopened = session.messageDecisions.decision(for: newer, savedWork: savedWork)
-        await reopened.load(item: newer, api: api, shownAt: .now)
-        XCTAssertEqual(reopened.through, 67)
+        await reopened.load(item: unseen, api: api, shownAt: .now)
+        XCTAssertEqual(reopened.messages.map(\.sequence), [67], "Only the message that the reply did not cover")
         XCTAssertFalse(reopened.accepted)
         XCTAssertEqual(reopened.composer.draft, "")
         heldSend.release.signal()
@@ -255,6 +256,7 @@ import XCTest
         stub.newMessage = true
         await open.load(item: item(), api: api, shownAt: .now)
         XCTAssertEqual(open.messages.map(\.sequence), Array(2...67))
+        XCTAssertEqual(open.runs.map { $0.map(\.sequence) }, [Array(2...66), [67]], "The late message has a card of its own")
         XCTAssertEqual(open.skipThrough, 66)
         XCTAssertEqual(open.markReadThrough, 66)
         open.present(through: open.through)
@@ -267,6 +269,13 @@ import XCTest
         XCTAssertTrue(reopened.loaded)
         XCTAssertTrue(reopened.messages.isEmpty)
         XCTAssertNil(reopened.error)
+        // The queue raises the mark while the home still holds the finished messages.
+        stub.readMark = 1
+        let next = ReviewMessageDecision()
+        var finished = item(); finished.ownerReadThroughSequence = 66
+        await next.load(item: finished, api: api, shownAt: .now)
+        XCTAssertEqual(next.runs.map { $0.map(\.sequence) }, [[67]])
+        XCTAssertTrue(next.isCurrent(for: finished))
     }
 
     func testUnreadFaultDisablesUnseenMarkReadAndKeepsSavedText() async throws {
@@ -351,13 +360,13 @@ import XCTest
             resolved.fulfill()
         }, feedback: { XCTAssertTrue($0) })
         await fulfillment(of: [resolved, delivery.started], timeout: 3)
-        XCTAssertTrue(session.cards.isEmpty)
-        let server = LocalStore.server(api.baseURL)
-        XCTAssertEqual(Outbox.shared.entries(server).first?.readThroughSequence, 5)
         var remaining = card
         remaining.ownerReadThroughSequence = 5
+        XCTAssertEqual(session.shown, remaining, "The message that this phone never read still waits")
+        let server = LocalStore.server(api.baseURL)
+        XCTAssertEqual(Outbox.shared.entries(server).first?.readThroughSequence, 5)
         session.update(review: .init(items: [remaining]), store: app, savedWork: work, connected: true)
-        XCTAssertEqual(session.cards, [remaining], "Only the tapped mark can release the rest of the card")
+        XCTAssertEqual(session.cards, [remaining], "The applied mark changes nothing on the phone")
         delivery.release.signal()
         let deadline = ContinuousClock.now + .seconds(3)
         while stub.bodies.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }

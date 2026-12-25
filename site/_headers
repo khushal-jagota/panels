@@ -3,4 +3,4 @@
   Content-Type: application/json
 # web/site/build.mjs writes this line. A hash permits each inline script of our own pages.
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'sha256-qOhFsq0QMV2REqNwk5hGH5bZE9SkX6gt6yeyKdYPv+U=' 'sha256-qw5oqu3SvzooGazIco4MVFs0w6RARWkLR+deMJdLf9E=' 'sha256-dzTCP10m7o9TFYJmVx3nitKE+Q/TQHkXbnQSt4DC8Eg=' 'sha256-jyO4yne8MzMfzGWUDv8BAzz8FQcj2WeI5yOP1ZNxnX4=' 'sha256-3XlOHHVDCabjtUrtOS/g7bTl5QDvWs4ngx76vFvZlZA='; connect-src 'self' https://packages.regularstaff.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'sha256-qOhFsq0QMV2REqNwk5hGH5bZE9SkX6gt6yeyKdYPv+U=' 'sha256-qw5oqu3SvzooGazIco4MVFs0w6RARWkLR+deMJdLf9E=' 'sha256-dzTCP10m7o9TFYJmVx3nitKE+Q/TQHkXbnQSt4DC8Eg=' 'sha256-jyO4yne8MzMfzGWUDv8BAzz8FQcj2WeI5yOP1ZNxnX4=' 'sha256-HK8jm7ou5gSjdgoCbJG3vOGmdhDrEO0A6ZEJGy27vpY='; connect-src 'self' https://packages.regularstaff.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'none'

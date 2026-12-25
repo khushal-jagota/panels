@@ -13,7 +13,7 @@ import type { UsageRecord } from '../../../conversation/usage/usageTranscripts.t
 type FieldValue = number | bigint | Uint8Array;
 type Fields = Map<number, FieldValue[]>;
 
-function protobuf_fields(bytes: Uint8Array): Fields {
+export function protobuf_fields(bytes: Uint8Array): Fields {
   let offset = 0;
   const result: Fields = new Map();
   const varint = (): number | bigint => {
@@ -60,11 +60,11 @@ const bytes_at = (fields: Fields, key: number): Uint8Array | undefined => {
   const entry = fields.get(key)?.[0];
   return entry instanceof Uint8Array ? entry : undefined;
 };
-const nested = (fields: Fields, key: number): Fields => {
+export const nested = (fields: Fields, key: number): Fields => {
   const bytes = bytes_at(fields, key);
   return bytes === undefined ? new Map() : protobuf_fields(bytes);
 };
-const text_at = (fields: Fields, key: number): string => {
+export const text_at = (fields: Fields, key: number): string => {
   const bytes = bytes_at(fields, key);
   return bytes === undefined ? '' : new TextDecoder('utf-8', { fatal: true }).decode(bytes).trim();
 };

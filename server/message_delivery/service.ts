@@ -118,6 +118,8 @@ export interface SendMessageOptions {
   reconciles_sequence?: number | null;
   retain_created_conversation?: boolean;
   system_message?: boolean;
+  /** Only a message to the User can be urgent. */
+  urgent?: boolean;
   admission?: MessageAdmission | null;
   recording_receipt?: NativeMessageOperation | null;
   chief_admission_signal?: AbortSignal;
@@ -206,6 +208,7 @@ async function send_message_owned(
           sender_label: label,
           sender: caller,
           recipient,
+          urgent: options.urgent,
           sender_message_id: options.sender_message_id ?? null,
           sent_at_unix_milliseconds: options.sent_at_unix_milliseconds ?? null,
           recording_receipt: options.recording_receipt ?? null,
