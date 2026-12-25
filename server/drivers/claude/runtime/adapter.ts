@@ -87,9 +87,13 @@ import {
   normalized_failure_summary,
 } from '../../../conversation/backends/failure_summary.ts';
 
+import type { HomeSignInOnMachine } from '../../core/executor.ts';
+import { claude_key_settings, refused_key_words } from './home_sign_in.ts';
+
 export interface ClaudeAgentSdkChildLaunch {
   claude_executable: string;
   environment_overrides?: readonly (readonly [string, string])[];
+  home_sign_in?: HomeSignInOnMachine;
 }
 interface ChildOptions {
   child_processes: OwnedChildProcesses;
@@ -283,6 +287,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       ...(resume !== null ? { resume } : {}),
       ...(sessionId !== null ? { sessionId } : {}),
       env: environment,
+      ...claude_key_settings(this.launch.home_sign_in),
       includePartialMessages: true,
       canUseTool: this.asks.can_use_tool,
       hooks: native_timer_hooks((timers_can_fire) => this.report_native_timers(timers_can_fire)),
@@ -1009,7 +1014,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     ) {
       await this.end_turn(turn, ConversationTurnEnding.interrupted, null);
     } else if (message.is_error)
-      await this.end_turn(turn, ConversationTurnEnding.failed, result_error_summary(message));
+      await this.end_turn(turn, ConversationTurnEnding.failed, this.result_error_summary(message));
     else {
       await this.events.flush_replies(turn);
       await this.end_turn(turn, ConversationTurnEnding.completed, null);
@@ -1023,6 +1028,16 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       this.standard_error.length > 1
     )
       this.standard_error.shift();
+  }
+  private result_error_summary(message: Record<string, unknown>): string {
+    const status = typeof message.api_error_status === 'number' ? message.api_error_status : null;
+    if (status === 401)
+      return this.launch.home_sign_in === undefined
+        ? normalized_failure_summary(null, status)
+        : refused_key_words(this.launch.home_sign_in);
+    if (Array.isArray(message.errors) && message.errors.length)
+      return normalized_failure_summary(message.errors.map(display_text).join('; '), status);
+    return normalized_failure_summary(message.result || message.subtype, status);
   }
   private standard_error_tail(): string | null {
     if (!this.standard_error.length) return null;
@@ -1048,11 +1063,4 @@ export function create_claude_backend_child_factory(
   },
 ): B.BackendChildFactory {
   return (values) => new ClaudeAgentSdkBackendChild({ ...values, launch, ...options });
-}
-function result_error_summary(message: Record<string, unknown>): string {
-  const status = typeof message.api_error_status === 'number' ? message.api_error_status : null;
-  if (status === 401) return normalized_failure_summary(null, status);
-  if (Array.isArray(message.errors) && message.errors.length)
-    return normalized_failure_summary(message.errors.map(display_text).join('; '), status);
-  return normalized_failure_summary(message.result || message.subtype, status);
 }

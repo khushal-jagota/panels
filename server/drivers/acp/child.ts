@@ -310,6 +310,8 @@ export class AcpBackendChild implements BackendChild {
         binding.resolve();
       }
       this.require_running();
+      if (this.start_failure_without_secret !== null)
+        this.start_failure_without_secret = `${this.flavor.label} did not take the model ${resolved_start.model} or its reasoning effort.`;
       if (!this.flavor.use_agent_defaults) await config.start_values(resolved_start);
       if (!resolved_start.model && config.model) this.default_model_ids = [config.model];
       const agent = initialized.agentInfo;

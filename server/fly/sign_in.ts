@@ -5,7 +5,7 @@
 import { is_record } from '../core/records.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { BoxRefusal } from '../cloud/host/contracts.ts';
-import { fly_boxes, login_opens_links } from '../cloud/host/fly/index.ts';
+import { fly_boxes, link_key_seconds } from '../cloud/host/fly/index.ts';
 
 const FLY = 'https://fly.io';
 const ANSWER_MILLISECONDS = 30_000;
@@ -22,6 +22,8 @@ interface SavedLogin {
   readonly boxes_key: string;
   /** Gets the next login. */
   readonly identity: string;
+  /** When the person must sign in again, as Fly wrote it. Fly does not say how long this is. */
+  readonly identity_ends: unknown;
   /** Newest first. Fly ends a sign-in only when each of its logins is ended. */
   readonly logins: readonly string[];
 }
@@ -89,7 +91,11 @@ export class FlySignIn {
         if (answer.ok) {
           const login = saved(answer.body, null);
           if (!login) return { state: 'failed', message: NO_BOXES };
-          if (!(await this.opens_links(login))) {
+          const link_seconds = await this.link_key_seconds(login);
+          console.info(
+            `Fly.io sign-in: max_child_ttl ${link_seconds ?? 'unknown'}, ${sign_in_end(login)}`,
+          );
+          if (link_seconds === 0) {
             await this.end_login(login);
             return { state: 'failed', message: NO_LINK_KEYS };
           }
@@ -110,14 +116,16 @@ export class FlySignIn {
     });
     if (answer.error === 'invalid_grant') return { state: 'ended' };
     const next = answer.ok ? saved(answer.body, before) : null;
-    return next ? { state: 'renewed', login: next } : { state: 'no_answer' };
+    if (!next) return { state: 'no_answer' };
+    console.info(`Fly.io login renewed: ${sign_in_end(next)}`);
+    return { state: 'renewed', login: next };
   }
-  /** Only a clear no counts. Each link to a box needs a key of its own from this login. */
-  private async opens_links(login: string): Promise<boolean> {
+  /** Each link to a box needs a key of its own from this login. Null: Fly did not say. */
+  private async link_key_seconds(login: string): Promise<number | null> {
     try {
-      return await login_opens_links((request) => request(boxes_key(login)), this.boxes_address);
+      return await link_key_seconds((request) => request(boxes_key(login)), this.boxes_address);
     } catch {
-      return true;
+      return null;
     }
   }
   /** Null: Fly did not say. */
@@ -172,6 +180,10 @@ export class FlySignIn {
   }
 }
 
+/** For the log, so it holds no part of the login. */
+const sign_in_end = (login: string): string =>
+  `assertion_expires ${JSON.stringify((JSON.parse(login) as SavedLogin).identity_ends)}`;
+
 /** Null if the answer has no key for boxes. */
 function saved(body: Record<string, unknown>, before: SavedLogin | null): string | null {
   const { access_token, sprites_token } = body;
@@ -182,6 +194,9 @@ function saved(body: Record<string, unknown>, before: SavedLogin | null): string
     typeof identity !== 'string'
   )
     return null;
+  const identity_ends = body.assertion_expires ?? before?.identity_ends ?? null;
   const logins = [access_token, ...(before?.logins ?? [])].slice(0, LOGINS_AT_FLY);
-  return JSON.stringify({ boxes_key: sprites_token, identity, logins } satisfies SavedLogin);
+  return JSON.stringify({
+    ...{ boxes_key: sprites_token, identity, identity_ends, logins },
+  } satisfies SavedLogin);
 }

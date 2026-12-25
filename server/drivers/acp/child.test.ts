@@ -491,8 +491,8 @@ test('a signed-out agent fails its start and its prompt with the flavor sign-in 
   await with_key.child.start(with_key.resolved, { vendor_session_cursor: null });
   expect(with_key.requests('authenticate')).toMatchObject([{ params: message }]);
   await with_key.child.stop();
-  // The agent repeats the secret, first at its sign-in and then at its session.
-  for (const refused of ['authenticate', 'session/new']) {
+  // The agent repeats the secret at its sign-in, at its session or at its model.
+  for (const refused of ['authenticate', 'session/new', 'session/set_config_option']) {
     const repeats = scripted({ sign_in: async () => message }, (method) =>
       method === refused
         ? { error: { code: -32602, message: 'invalid params: invented' } }
@@ -502,7 +502,9 @@ test('a signed-out agent fails its start and its prompt with the flavor sign-in 
     );
     vi.spyOn(AcpLauncher.prototype, 'standard_error_tail').mockReturnValue('got invented');
     const error = await repeats.child
-      .start(repeats.resolved, { vendor_session_cursor: null })
+      .start(new ResolvedConversationStart({ ...repeats.resolved, model: 'other' }), {
+        vendor_session_cursor: null,
+      })
       .catch((failed: unknown) => failed);
     expect(error).toBeInstanceOf(
       refused === 'authenticate' ? BackendSpawnFailed : SessionLoadFailed,
