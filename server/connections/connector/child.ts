@@ -58,6 +58,7 @@ globalThis.fetch = async (input, init) => {
 
 const reply = (message: ConnectorReply): void => void process.send?.(message);
 
+const running_calls = new Set<Promise<void>>();
 async function call(message: ConnectorCall): Promise<void> {
   const seen: Seen = { refusal: null, unanswered: false };
   try {
@@ -90,7 +91,13 @@ async function call(message: ConnectorCall): Promise<void> {
 }
 
 process.on('message', (message: ConnectorMessage) => {
-  if (message.kind === 'call') return void call(message);
+  if (message.kind === 'call') {
+    const running = call(message);
+    running_calls.add(running);
+    return void running.finally(() => running_calls.delete(running));
+  }
+  if (message.kind === 'finish')
+    return void Promise.all([...running_calls]).finally(() => process.disconnect());
   origin = message.public_origin;
   createConnectorRuntime({
     dataDir: message.directory,

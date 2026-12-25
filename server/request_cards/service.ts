@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { PlannerError } from '../core/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
+import { NotTaken } from '../core/http/not_taken.ts';
 import {
   PromptDeliveryStarted,
   PromptDeliveryInjected,
@@ -54,7 +55,7 @@ export class RequestCardOperations<
     const task = this.runtime.writes.run(() =>
       Promise.resolve().then(() =>
         this.runtime.core.write_admission.lease('save', async (admitted) => {
-          if (!admitted) throw new Error('Writes are paused for an owner update.');
+          if (!admitted) throw new NotTaken('Writes are paused for an owner update.');
           return await this.inside.run(true, operation);
         }),
       ),

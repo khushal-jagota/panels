@@ -28,11 +28,11 @@ Connections holds every login and key that Regular Staff keeps for outside servi
 
 ## Permissions
 
-| Choice | Reading | Changing and deleting | Tools that do not say |
-| --- | --- | --- | --- |
-| No permissions | run | run | run |
-| Ask before changes | run | ask | ask |
-| Custom | per tool | per tool | per tool |
+| Choice             | Reading  | Changing and deleting | Tools that do not say |
+| ------------------ | -------- | --------------------- | --------------------- |
+| No permissions     | run      | run                   | run                   |
+| Ask before changes | run      | ask                   | ask                   |
+| Custom             | per tool | per tool              | per tool              |
 
 A new account starts on "Ask before changes". GitHub starts on "No permissions". The first Custom starts from what the account does at that moment, and a later Custom brings back its earlier choices. Under Custom, each tool is Allow, Ask or Off.
 
@@ -140,7 +140,7 @@ A [backup](backups.md) holds the encrypted logins and not the key. A restore by 
 
 A new sign-in and this check remove an old login only from the home. They do not tell the service, because a service such as Google then ends each login of that person. "Disconnect" tells the service, except when another account is the same person.
 
-A move of the server to another machine takes the logins and the key with it.
+A move of the server to another machine takes the logins and the key with it. The pause waits until the connector has ended every call, also one that the home gave up, because a call can renew a login. A sign-in that comes back during the pause saves nothing: its page tries again by itself. When the new server has taken over, the old one deletes its logins and their key.
 
 ### The old key file
 

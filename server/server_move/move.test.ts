@@ -132,6 +132,7 @@ function coordinator(
     now?: () => number;
     secrets?: () => Promise<Record<string, Buffer>>;
     emit_change?: () => void;
+    rest_connections?: () => Promise<void>;
   } = {},
 ) {
   const archive = join(folder.root, 'package.tar.gz');
@@ -162,6 +163,7 @@ function coordinator(
     },
     secrets: options.secrets ?? (async () => ({})),
     write_admission: folder.admission,
+    rest_connections: options.rest_connections ?? (async () => {}),
     update_running: () => false,
     packages,
     copy_state: options.copy_state ?? state_copy_in_child(new OneShotChildren()),
@@ -206,6 +208,7 @@ test('the pause holds the server and lists the database copy with every earlier 
   const apple_key = join(folder.root, '../', `${basename(folder.root)}.p8`);
   folders.push(apple_key);
   const states: (string | undefined)[] = [];
+  let rested_before_copy = false;
   const move: ServerMoveCoordinator = coordinator(
     folder,
     async () => answer,
@@ -220,6 +223,10 @@ test('the pause holds the server and lists the database copy with every earlier 
           null,
         ),
       emit_change: () => states.push(folder.database.read(read_server_location)?.state),
+      rest_connections: async () => {
+        const { move_id } = move.view()!;
+        rested_before_copy ||= !existsSync(join(folder.root, SERVER_MOVE_DIRECTORY, move_id));
+      },
     },
   );
   expect(() =>
@@ -375,6 +382,10 @@ test('the pause holds the server and lists the database copy with every earlier 
   expect(folder.admission.writes_closed && move.holds_work()).toBe(true);
   await move.stop();
   expect(existsSync(join(folder.root, SERVER_MOVE_DIRECTORY, second.move_id))).toBe(false);
+  // Risk: a login that changes after its copy is lost, or the old computer keeps the logins.
+  expect(rested_before_copy).toBe(true);
+  expect(existsSync(join(folder.root, 'connections'))).toBe(false);
+  expect(existsSync(join(folder.root, 'connection-secrets'))).toBe(false);
 });
 
 test('a restart fails a paused run and lifts nothing; a committing run stays held and follows the new address', async () => {
