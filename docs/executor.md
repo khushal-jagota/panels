@@ -150,10 +150,12 @@ A machine that supports preparation for attachment steers advertises it in its l
 
 ### Login folders
 
+[Several accounts of one agent](conversations.md#several-accounts-of-one-agent) says what an account is and which one a start uses.
+
 `server/executor/machine/login_folders/` turns a program and an account into the folder and environment that the program starts with. A start, its skills, sign-in and sign-out, model lists, allowance and recorded usage all get the folder there.
 
 - **The first account** is the login that the machine account has itself. A request without `account_id` means this one, never "the default account". It keeps its own folder and environment.
-- **An added account** has the folder `<executor root>/agent-accounts/<program>/<account_id>`. It gets none of the provider keys of the machine, because a key can win over a login. Only a sign-in makes the folder. Each other request for a missing folder is refused with "This account is not signed in on this machine."
+- **An added account** has the folder `<executor root>/agent-accounts/<program>/<account_id>`. It gets none of the provider keys of the machine, because a key can win over a login. It always gets `HOME`, because an agent without its folder and `HOME` uses the login of the machine. Only a sign-in makes the folder. Each other request for a missing folder is refused with "This account is not signed in on this machine."
 
 A driver manifest must say `accounts: 'several'` or `accounts: 'one'`. `several` needs proof that the whole login stays in the folder on Linux and on a Mac. `every_program.test.ts` then runs each such driver with two accounts and a fake program. Panels does not open the login files. A lease with `agent_accounts: true` says that the machine supports added accounts. Older machine code ignores the field and starts the first account.
 

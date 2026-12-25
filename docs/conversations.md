@@ -89,7 +89,7 @@ The picker uses the tool’s names. A tool’s list can be short: Claude can sho
 
 If Claude or Codex itself answers that it cannot use the model, the agent continues in the same session with the newest model of the same line in the picker’s list. It never goes to an older version. Two models are of one line if their IDs differ only in the version, a release date or a variant in brackets. The chat shows the change, and the new model becomes the saved choice. A Worker’s step stays open and follows the next turn. If the list has no newer model of that line, the failed turn says so and the agent waits for a choice. Other tools show their own error.
 
-If Claude, Codex or Antigravity ends a turn because the allowance of its login is used up, the failed turn says so, for example “Claude is at its usage limit. It resets on 26 December at 14:00 UTC.” If the limit covers only some models, it says “for this model”. If the tool reports no time, the text leaves it out. The conversation and the Ticket page show this sentence with the next step. Another model helps only after a limit “for this model”. The agent does not try again. A spend limit that a person must raise, and a limit whose scope is not clear, keep the tool’s own words.
+If Claude, Codex or Antigravity ends a turn because the allowance of its login is used up, the failed turn says so, for example “Claude is at its usage limit. It resets on 26 December at 14:00 UTC.” If the limit covers only some models, it says “for this model”. If the tool reports no time, the text leaves it out. If the program has [several accounts](#several-accounts-of-one-agent), the text names the account: “Claude account "Work" is at its usage limit.” The conversation and the Ticket page show this sentence with the next step. Another model helps only after a limit “for this model”. The agent does not try again. A spend limit that a person must raise, and a limit whose scope is not clear, keep the tool’s own words.
 
 ### Install an agent
 
@@ -102,6 +102,19 @@ The copy goes under `~/.local/share/panels/backends/`, and it is the last place 
 Closing the sheet does not stop an install, but no sign-in starts after it. The row in Settings then shows the install. If an install fails, the machine remembers why until it restarts. An install, its downloads included, ends after 10 minutes. What a vendor's script leaves running ends with the script, except a process that opened its own session: that one can stay.
 
 If a machine does not have the agent of a conversation, the message names that agent and the place in Settings where the person installs it. If the machine has another agent, the person can also choose another model. When home removes the conversation of a refused first message, the message stays in the recipient's chat until the person sends it again or dismisses it. Everything else in the home works.
+
+### Several accounts of one agent
+
+A person can use several of their own accounts of one agent. `server/agent_accounts/` holds their names and says which account a start uses. [Login folders](executor.md#login-folders) keep the logins apart on each machine, and no login comes to the home.
+
+- **The first account** of each agent is the login that the machine has already. The server adds it at startup with the name "Personal" and makes it the default. Its ID is the key of the agent.
+- **More accounts** get an ID that starts with `acc_`. An agent whose manifest says `accounts: 'one'` refuses a second account.
+- **A choice** can name an account or none: the settings of a Ticket, a Manager, The Boss, or an agent that reviews. None means the default account at the moment when a conversation starts.
+- **A conversation** always has an account and keeps it. A new default changes only later conversations. "Restart and retry" can name another account, because it starts a new conversation.
+- **An app that does not know accounts** sends none, and then the saved account stays while the agent stays the same. An explicit `null` goes back to the default.
+- **Names** show only while an agent has two or more accounts. Only the User can add or change an account.
+
+A start is refused if the account was removed, if it is not signed in on the machine, or if the machine code is too old to keep accounts apart. The Ticket page shows the reason, and the Ticket's supervisor gets the usual alert. A move of work checks the same before it stops the agent.
 
 ### Agents from an older release
 
