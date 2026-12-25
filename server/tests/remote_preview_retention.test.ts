@@ -68,9 +68,11 @@ test('replacement, stop, disconnect and recheck keep at most one generation and 
     expect(previews.check(record.ticket_id, record.generation).state).toBe('active');
     return accepted!;
   };
-  const clock = vi.spyOn(performance, 'now');
+  const real_now = performance.now.bind(performance);
+  let skipped_ms = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => real_now() + skipped_ms);
   const pass_return_deadline = () => {
-    clock.mockReturnValueOnce(performance.now() + CHANNEL_RETURN_SECONDS * 1000);
+    skipped_ms += CHANNEL_RETURN_SECONDS * 1000;
     expect(previews.recheck()).toHaveLength(1);
   };
   try {

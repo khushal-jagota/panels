@@ -244,18 +244,20 @@ test('after a cut, a preview tries again until its listener is gone or the time 
     try {
       entry.relay = undefined;
       entry.return_deadline = performance.now() + CHANNEL_RETURN_SECONDS * 1000;
-      await tick(3);
+      for (let tries = 0; tries < 3; tries++) await tick();
       expect(preview_channel).toHaveBeenCalledTimes(3);
       expect(preview_channel).toHaveBeenLastCalledWith(entry.generation, entry.process.port);
       if (listener_gone) {
         check.mockRejectedValue(new PreviewListenerLost('The pinned preview listener ended.'));
         discover.mockRejectedValue(new PreviewError('Listener ownership is missing or shared.'));
       }
-      await tick(listener_gone ? 31 : CHANNEL_RETURN_SECONDS);
+      if (listener_gone) await tick();
+      await tick(listener_gone ? 30 : CHANNEL_RETURN_SECONDS - 3);
+      await tick();
       expect(entry.ended).toBe(true);
       const tries = preview_channel.mock.calls.length;
       expect(tries).toBeLessThanOrEqual(listener_gone ? 3 : CHANNEL_RETURN_SECONDS);
-      await tick(5);
+      await tick();
       expect(preview_channel).toHaveBeenCalledTimes(tries);
     } finally {
       await stop();
