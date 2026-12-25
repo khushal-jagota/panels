@@ -38,6 +38,7 @@ import type {
   HomeServiceControl,
 } from './contracts.ts';
 import { refusal_words } from './refusal_words.ts';
+import { ServicesDidNotAnswer } from './service_answer.ts';
 import { home_job_file, unit_directory } from './service_definition.ts';
 import {
   HOME_LOCK_WAIT_SECONDS,
@@ -125,7 +126,13 @@ export async function control_home(
     return await (request.command === 'turn_off' ? turn_off : turn_on)(home, deps);
   } catch (error) {
     if (error instanceof Refusal) return { answer: 'refused', reason: error.message };
-    throw error;
+    if (!(error instanceof ServicesDidNotAnswer)) throw error;
+    const state = request.command === 'turn_off' ? 'off' : 'on';
+    return {
+      answer: 'not_finished',
+      reason: `Regular Staff is not ${state} yet. ${error.message}`,
+      still_running: [],
+    };
   }
 }
 
@@ -141,6 +148,8 @@ async function unless_damaged<T>(root: string, read: () => T | Promise<T>): Prom
   try {
     return await read();
   } catch (error) {
+    // Then no home has a state, and an empty list would say that there is none.
+    if (error instanceof ServicesDidNotAnswer) throw error;
     console.error(`Left out ${root}: ${refusal_words(error)}`);
     return null;
   }
@@ -324,7 +333,9 @@ async function refuse_live_work(
     throw new Refusal(
       'This home moved to another computer. Open Regular Staff there, and remove this computer in Settings.',
     );
-  const parts = await deps.services.parts(home);
+  const parts = await deps.services.parts(home).catch((error: unknown) => {
+    throw error instanceof ServicesDidNotAnswer ? new Refusal(error.message) : error;
+  });
   const home_runs = parts.some((part) => part.role === 'home' && part.runs);
   refuse_live_update(home, home_runs, deps.now_ms());
   refuse_live_move(home, home_runs, deps.now_ms());

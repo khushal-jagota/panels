@@ -54,6 +54,8 @@ function fixture(system: System) {
   /** Services that do not end in the time of a stop. */
   const stuck = new Set<string>();
   let crash_at = Infinity;
+  /** The number of commands that launchd or systemd still answers. */
+  let answers_left = Infinity;
   const label_of = (path: string) =>
     /<key>Label<\/key>\s*<string>([^<]+)/.exec(readFileSync(path, 'utf8'))![1]!;
   const changed = (argv: readonly string[]) => {
@@ -85,6 +87,7 @@ function fixture(system: System) {
     }
     if (verb === 'is-enabled') return ok(enabled.has(name) ? 'enabled' : 'disabled');
     if (verb === 'is-active') return ok(running.has(name) ? 'active' : 'inactive');
+    if (verb === 'show-environment') return ok();
     changed(argv);
     if (verb === 'enable') enabled.add(name);
     else if (verb === 'start') running.set(name, join(login, name));
@@ -103,7 +106,13 @@ function fixture(system: System) {
     account_home: account,
     uid: 501,
     environment: { HOME: account, PATH: '/usr/bin:/bin' },
-    command: async (argv) => (system === 'darwin' ? launchctl : systemctl)(argv),
+    command: async (argv, _execution, _seconds, allow_nonzero) => {
+      if (answers_left-- > 0) return (system === 'darwin' ? launchctl : systemctl)(argv);
+      if (!allow_nonzero) throw new Error('release command failed');
+      return system === 'darwin'
+        ? { code: 112, stdout: '', stderr: 'Could not find domain for user gui: 501' }
+        : { code: 1, stdout: '', stderr: 'Failed to connect to bus: No such file or directory' };
+    },
   };
   const execution = {
     child_processes: new ChildProcesses(),
@@ -219,6 +228,9 @@ function fixture(system: System) {
     crash: (at: number) => {
       crash_at = changes.length + at;
     },
+    answers_only: (commands: number) => {
+      answers_left = commands;
+    },
     ask: (command: HomeControlRequest['command'], root = usual) =>
       control_home(command === 'list' ? { command } : { command, root }, deps),
   };
@@ -312,6 +324,41 @@ for (const system of ['linux', 'darwin'] as const) {
     assert(answer.answer === 'refused' && answer.reason.includes('moved to another computer'));
   });
 }
+
+test.each(['linux', 'darwin'] as const)(
+  '%s: a system that does not answer, at any point, never makes a home off or on',
+  async (system) => {
+    const f = fixture(system);
+    await f.home(f.usual, 'com.panels.home', 45000, true);
+    for (const [command, back, end] of [
+      ['turn_off', 'turn_on', 'off'],
+      ['turn_on', 'turn_off', 'on'],
+    ] as const) {
+      if (command === 'turn_on') await f.ask('turn_off');
+      const before = f.snapshot();
+      const seen: string[] = [];
+      for (let commands = 0; ; commands++) {
+        f.answers_only(commands);
+        const answer = await f.ask(command);
+        f.answers_only(Infinity);
+        seen.push(answer.answer);
+        if (answer.answer === end) break;
+        assert(answer.answer === 'refused' || answer.answer === 'not_finished');
+        assert.match(answer.reason, /does not answer\. Log in to this computer again/);
+        if (answer.answer === 'refused') assert.deepEqual(f.snapshot(), before);
+        assert.equal((await f.ask(command)).answer, end);
+        await f.ask(back);
+      }
+      assert.equal(seen[0], 'refused');
+      assert(seen.includes('not_finished'));
+    }
+    // An empty list would say that there is no home.
+    for (const commands of [0, 1]) {
+      f.answers_only(commands);
+      await assert.rejects(f.ask('list'), /does not answer/);
+    }
+  },
+);
 
 test('turn off refuses a live update or move without any change, and goes on after a stuck one', async () => {
   const f = fixture('linux');

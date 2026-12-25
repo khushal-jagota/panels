@@ -260,10 +260,11 @@ echo "{\"command\":\"turn_on\",\"root\":\"$PWD\"}" | app/node/bin/node app/serve
 | `off` | The home is off. |
 | `on` | The home answers at `address`. |
 | `refused` | Nothing changed. `reason` says why and what to do. |
-| `not_finished` | A part or an agent still runs after its stop limit, or the home does not answer. `reason` says what is left. The same request goes on from there. |
+| `not_finished` | A part or an agent still runs after its stop limit, the home does not answer, or launchd or systemd stopped answering. `reason` says what is left. The same request goes on from there. |
 
 - Each request can run again, also after a crash. The home leaves the login before anything stops, so a restart in the middle starts nothing.
 - Both refuse while an update that a person started, an update of the machine code, or a move of the server runs. An update or move that is stuck does not stop them. After turn on, the home repairs it as after a crash. A background download of a release does not stop them.
+- If launchd or systemd does not answer, nobody knows what runs. Then both refuse, and the list ends with an error. On Linux, `systemctl --user` needs `XDG_RUNTIME_DIR`. The program sets it when the shell does not, for example after `su`.
 - Turn off refuses a home in a folder that a person chose. Both refuse a home that moved to another computer.
 - Turn off stops only the machine code that works for this home. A second home and a machine that works for a home elsewhere go on.
 - The install command turns on a home that is off.

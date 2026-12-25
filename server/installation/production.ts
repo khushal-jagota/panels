@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { realpath } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -150,11 +151,20 @@ export async function production_move_dependencies(
     remove_service: system === 'darwin' ? remove_darwin_home_service : remove_linux_home_service,
   };
 }
+/** `systemctl --user` needs this folder, and a shell of `su` or cron does not name it. */
+function with_runtime_folder(environment: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv {
+  const uid = process.getuid?.();
+  const folder = `/run/user/${uid}`;
+  const info = statSync(folder, { throwIfNoEntry: false });
+  return !environment.XDG_RUNTIME_DIR && info?.isDirectory() && info.uid === uid
+    ? { ...environment, XDG_RUNTIME_DIR: folder }
+    : environment;
+}
 export async function production_home_control_dependencies(
   execution: ReleaseExecution,
   environment: Readonly<NodeJS.ProcessEnv> = process.env,
 ): Promise<HomeControlDependencies> {
-  const host = await production_home_dependencies(execution, environment);
+  const host = await production_home_dependencies(execution, with_runtime_folder(environment));
   return {
     host,
     execution,

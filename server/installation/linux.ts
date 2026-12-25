@@ -9,6 +9,7 @@ import {
 } from '../environments/release/process.ts';
 import { first_machine_arguments } from './machine.ts';
 import { every_form, INSTALLED_NAMES } from './names.ts';
+import { service_answer } from './service_answer.ts';
 import { home_service_environment, machine_service_environment } from './environment.ts';
 import {
   HOME_SERVICE_COMMAND_TIMEOUT_SECONDS,
@@ -203,14 +204,38 @@ function linux_units(host: HomeInstallHost, execution: ReleaseExecution) {
       systemctl_seconds(args, observation),
       allow_nonzero,
     );
+  const ask = (
+    args: readonly string[],
+    is_answer: Parameters<typeof service_answer>[1] = (result) => result.code === 0,
+  ) => service_answer(command(args, true, true), is_answer, execution);
   const runs = async (name: string): Promise<boolean> => {
-    const result = await command(['is-active', name], true, true);
+    const result = await ask(['is-active', name], ({ stdout }) => stdout.trim() !== '');
     return !['inactive', 'failed'].includes(result.stdout.trim());
+  };
+  /** A change that fails because systemd is gone is no answer either. */
+  const change = async (args: readonly string[]): Promise<void> => {
+    assert_release_execution(execution);
+    try {
+      await command(args);
+    } catch (error) {
+      if (!(error instanceof ReleaseCommandTimedOut)) await ask(['show-environment']);
+      throw error;
+    }
   };
   return {
     directory,
-    command,
+    change,
     runs,
+    async enabled(name: string): Promise<boolean> {
+      const result = await ask(
+        ['is-enabled', name],
+        // systemd before version 253 names a missing file only here.
+        ({ stdout, stderr }) =>
+          stdout.trim() !== '' ||
+          /^Failed to get unit file state for .*: No such file or directory$/m.test(stderr),
+      );
+      return result.stdout.trim() === 'enabled';
+    },
     async read(name: string): Promise<string | null> {
       try {
         const info = await lstat(join(directory, name));
@@ -223,12 +248,8 @@ function linux_units(host: HomeInstallHost, execution: ReleaseExecution) {
     },
     /** False when systemd does not know the unit. Another file of the same name is an error. */
     async loaded(name: string, path = join(directory, name)): Promise<boolean> {
-      const result = await command(
-        ['show', name, '--property=FragmentPath', '--value'],
-        true,
-        true,
-      );
-      const fragment = result.code === 0 ? result.stdout.trim() : '';
+      const result = await ask(['show', name, '--property=FragmentPath', '--value']);
+      const fragment = result.stdout.trim();
       if (!fragment) return false;
       if ((await resolved_path(fragment)) !== (await resolved_path(path)))
         throw new Error(`The service belongs to another installation: ${name}`);
@@ -236,18 +257,14 @@ function linux_units(host: HomeInstallHost, execution: ReleaseExecution) {
     },
     /** False when the unit still runs after the stop limit. */
     async stop(name: string): Promise<boolean> {
-      assert_release_execution(execution);
       try {
-        await command(['stop', name]);
+        await change(['stop', name]);
       } catch (error) {
         if (!(error instanceof ReleaseCommandTimedOut)) throw error;
       }
       return !(await runs(name));
     },
-    async disable(name: string): Promise<void> {
-      assert_release_execution(execution);
-      await command(['disable', name]);
-    },
+    disable: (name: string) => change(['disable', name]),
   };
 }
 const timer_starts = (timer: string, name: string) =>
@@ -299,7 +316,7 @@ export const remove_linux_home_service: HomeServiceRemoval = async (
       await unlink(join(units.directory, name));
     }
   if (loaded.length || [...contents.values()].some((content) => content != null))
-    await units.command(['daemon-reload']);
+    await units.change(['daemon-reload']);
 };
 
 interface LoginUnit {
@@ -349,8 +366,6 @@ export function linux_home_control(
   const units = linux_units(host, execution);
   const known = new Map<string, LoginUnit>();
   const unit_of = (part: HomePart) => known.get(part.name)!;
-  const enabled = async (name: string) =>
-    (await units.command(['is-enabled', name], true, true)).stdout.trim() === 'enabled';
   const home_units_of = async (home: HomePlace): Promise<LoginUnit[]> => {
     const found: LoginUnit[] = [];
     for (const suffix of ['', ...SCHEDULED_SUFFIXES]) {
@@ -388,7 +403,7 @@ export function linux_home_control(
         parts.push({
           role: unit.role,
           name: unit.name,
-          at_login: loaded && (await enabled(unit.name)),
+          at_login: loaded && (await units.enabled(unit.name)),
           runs:
             loaded &&
             ((await units.runs(unit.name)) ||
@@ -398,7 +413,7 @@ export function linux_home_control(
       return parts;
     },
     async leave_login(part) {
-      if (await enabled(part.name)) await units.disable(part.name);
+      if (await units.enabled(part.name)) await units.disable(part.name);
     },
     async stop(part) {
       const { name, started, path } = unit_of(part);
@@ -407,18 +422,9 @@ export function linux_home_control(
       await units.stop(name);
       if (started !== null) await units.stop(started);
     },
-    async enter_login(part) {
-      assert_release_execution(execution);
-      await units.command(['enable', part.name]);
-    },
-    async start(part) {
-      assert_release_execution(execution);
-      // The job of a machine update waits for its own end, so nobody waits for it here.
-      await units.command([
-        'start',
-        ...(part.role === 'machine_update' ? ['--no-block'] : []),
-        part.name,
-      ]);
-    },
+    enter_login: (part) => units.change(['enable', part.name]),
+    // The job of a machine update waits for its own end, so nobody waits for it here.
+    start: (part) =>
+      units.change(['start', ...(part.role === 'machine_update' ? ['--no-block'] : []), part.name]),
   };
 }

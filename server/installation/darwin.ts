@@ -19,6 +19,7 @@ import {
 } from '../environments/release/process.ts';
 import { mac_installation_paths } from '../executor/machine/platform.ts';
 import { every_form, INSTALLED_NAMES } from './names.ts';
+import { service_answer } from './service_answer.ts';
 import {
   HOME_CLEANUP_TIMEOUT_SECONDS,
   HOME_SERVICE_COMMAND_TIMEOUT_SECONDS,
@@ -291,13 +292,15 @@ function darwin_login_jobs(host: HomeInstallHost, execution: ReleaseExecution) {
     throw new Error(`The LaunchAgent belongs to another installation: ${job.label}`);
   };
   const loaded = async (job: LoginJob): Promise<boolean> => {
-    const result = await command(['print', domain + '/' + job.label], true, true);
-    if (result.code !== 0 && result.stderr.includes('Could not find service')) return false;
-    if (result.code !== 0)
-      throw new Error(`macOS does not show the state of this LaunchAgent: ${job.label}`);
+    const { code, stdout } = await service_answer(
+      command(['print', domain + '/' + job.label], true, true),
+      (result) => result.code === 0 || result.stderr.includes('Could not find service'),
+      execution,
+    );
+    if (code !== 0) return false;
     if (
-      ![job.stored, job.login].includes(launchd_field(result.stdout, 'path') ?? '') ||
-      (job.folder !== null && launchd_field(result.stdout, 'working directory') !== job.folder)
+      ![job.stored, job.login].includes(launchd_field(stdout, 'path') ?? '') ||
+      (job.folder !== null && launchd_field(stdout, 'working directory') !== job.folder)
     )
       throw new Error(`The LaunchAgent belongs to another installation: ${job.label}`);
     return true;
@@ -328,7 +331,13 @@ function darwin_login_jobs(host: HomeInstallHost, execution: ReleaseExecution) {
     async start(job: LoginJob): Promise<void> {
       if (await loaded(job)) return;
       assert_release_execution(execution);
-      await command(['bootstrap', domain, job.linked ? job.stored : job.login]);
+      try {
+        await command(['bootstrap', domain, job.linked ? job.stored : job.login]);
+      } catch (error) {
+        // This fails with its own error when launchd is gone.
+        await loaded(job);
+        throw error;
+      }
     },
   };
 }
