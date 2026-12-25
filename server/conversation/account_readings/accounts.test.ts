@@ -17,7 +17,10 @@ import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { usage_window } from '../backend_usage/logic/windows.ts';
 import { read_usage_accounts, usage_accounts_json } from '../backend_usage/accounts.ts';
-import type { BackendSnapshot } from '../snapshot/contracts.ts';
+import type { BackendHttpRuntime, BackendSnapshot } from '../snapshot/contracts.ts';
+import type { BackendCard } from '../snapshot/presentation.ts';
+import { picker_cards } from '../snapshot/resource_versions.ts';
+import { add_account } from '../../agent_accounts/index.ts';
 
 const claude = parse_backend_instance_id('claude');
 const card = (account_label: string): BackendSnapshot => ({
@@ -207,6 +210,34 @@ test('machines share usage by account and keep failures with the account they ch
     [10, false],
     [20, true],
   ]);
+  // The apps draw one row for each account, so a card must tell apart no login and old machine code.
+  database.write((tx) => {
+    const { account_id } = add_account(tx, { program: claude, name: 'Work', now: 1 });
+    const program = { backend_key: claude, installed: true } as BackendCard;
+    const runtime = { driver_of: () => null } as unknown as BackendHttpRuntime;
+    const work = () => picker_cards(runtime, tx, HOME_MACHINE_ID, [program])[0]!.accounts?.[1];
+    expect(work()).toMatchObject({ name: 'Work', readiness: { selectable: false } });
+    expect(work()!.readiness.reason).toMatch(/^Update Regular Staff on .+ first\.$/);
+    seed_machine_lease(tx, HOME_MACHINE_ID);
+    tx.run(
+      "UPDATE machine_presence SET lease_json=json_set(lease_json,'$.agent_accounts',json('true'))",
+    );
+    expect(work()).toMatchObject({
+      readiness: { selectable: false, login: { state: 'signed_out' } },
+    });
+    const key = { ...primary, account_id };
+    keep_card(tx, key, { snapshot: current });
+    keep_allowance(tx, key, { ...figures(88, '2026-12-01T16:00:00Z'), account });
+    expect(work()).toMatchObject({
+      readiness: { selectable: true, login: { state: 'signed_in' } },
+      cached_usage: { windows: [{ remaining_percent: 12 }] },
+    });
+    keep_card(tx, primary, { snapshot: current });
+    const named = read_usage_accounts(tx, null).accounts.map((entry) => entry.account_names);
+    expect(named).toContainEqual(['Personal', 'Work']);
+    keep_card(tx, primary, { snapshot: { ...current, identity: null } });
+    forget(tx, { account_id });
+  });
   database.write((tx) => {
     forget(tx, { account_id: second.account_id });
     expect(list_readings(tx, { program: claude })).toMatchObject([

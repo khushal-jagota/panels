@@ -602,6 +602,7 @@
   data-conversation-id={conversationId}
   data-conversation-backend={backendKey ?? undefined}
   data-conversation-machine={machineId ?? undefined}
+  data-conversation-account={accountId ?? undefined}
   data-conversation-read-only={readOnly ? "true" : undefined}
   data-conversation-read-only-boundary={readOnly ? "true" : undefined}
   data-conversation-state={conversationState}
