@@ -416,7 +416,6 @@ export class Accounts {
       const { current, is_same } = account_of(of_service(tx));
       if (!current || is_same) return null;
       data.stop_account(tx, current.account_id, now());
-      this.runtime.drafts.end_for_account(tx, current.account_id, other_person(known.name));
       return current.account_id;
     });
     if (stopped) await cards.close_for_account(stopped, signed_in_again(known.name));
@@ -424,8 +423,11 @@ export class Accounts {
     const { row, replaced } = database.write((tx) => {
       const { current, is_same } = account_of(of_service(tx));
       if (current) {
-        // Here, because the User can still answer a card until the last card is closed.
-        if (!is_same) permissions.end_trust(tx, current.account_id);
+        // Here, because the User can still answer a card or save a draft until the last card is closed.
+        if (!is_same) {
+          permissions.end_trust(tx, current.account_id);
+          this.runtime.drafts.end_for_account(tx, current.account_id, other_person(known.name));
+        }
         data.use_login(tx, current.account_id, next, now());
         if (script) permissions.approve_built_in(tx, current.account_id, script, 'everything');
         const row = data.read_account(tx, current.account_id);

@@ -1281,11 +1281,27 @@ test('a draft without a clear result is unknown, and only a new press sends it a
   expect(went_out).toHaveLength(1);
   expect((await repeated(of_ada)).state).toBe('sent');
   went_out.pop();
-  // The press is saved, and the sign-in ends before the request leaves.
-  const change = () =>
-    f.database.write((tx) => tx.run("UPDATE connection_accounts SET provider_account_id='ben'"));
-  const press = await operations.drafts.send_draft(user, during, () => queueMicrotask(change));
-  expect(await press.ended).toMatchObject({ ...other, state: 'failed' });
+  // The press waits for the check of the account, and the sign-in ends in that wait.
+  const wait = vi
+    .spyOn(operations as any, 'checked')
+    .mockImplementationOnce(async () => await sign_in(''));
+  expect(await send(during)).toMatchObject(other);
+  wait.mockRestore();
+  // A press between the stop of the account and the new login.
+  const between = await draft();
+  const close = operations.cards.close_for_account.bind(operations.cards);
+  const gap = vi
+    .spyOn(operations.cards, 'close_for_account')
+    .mockImplementationOnce(async (...ends) => {
+      await expect(send(between)).rejects.toThrow('signed out');
+      await close(...ends);
+    });
+  await sign_in('');
+  expect(gap).toHaveBeenCalled();
+  gap.mockRestore();
+  expect(state(between)).toMatchObject(other);
+  await expect(send(between)).rejects.toThrow('changed');
+  expect(went_out).toHaveLength(1);
 
   // A backup can be older than a press.
   const waits = await draft();

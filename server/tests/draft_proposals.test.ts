@@ -377,4 +377,28 @@ test('an email that possibly went out stays unknown until the User says what hap
   expect(await other.shown(seen)).toMatchObject({ state: 'sent', sent_at: null });
   for (const words of ['The User says that it went out', 'Call Priya.'])
     expect(other.worker_notes()).toContain(words);
+
+  // Risk: the card of a reply shows a message that the home must not read.
+  const reply = await home();
+  reply.gmail.threads.set('t1', [{ sender: 'Priya', messageText: 'Lunch?' }]);
+  const { cc: _, ...answer } = MAIL;
+  const answers = await reply.save({ ...answer, threadId: 't1' }, 'reply_to_thread');
+  reply.file(answers);
+  const earlier = () => reply.proposals.earlier(reply.ticket.id, answers);
+  expect(await earlier()).toMatchObject({ text: 'Lunch?' });
+  const reads = reply.gmail.calls.length;
+  const change = (sql: string) => reply.database.write((tx) => tx.run(sql));
+  change("UPDATE connection_accounts SET permission='custom',custom_base='changes'");
+  change("INSERT INTO connection_tool_choices VALUES('main','fetch_message_by_thread_id','off')");
+  expect(await earlier()).toBeNull();
+  change('DELETE FROM connection_tool_choices');
+  expect(await earlier()).toMatchObject({ text: 'Lunch?' });
+  // Another person signed in, so the thread is one of another mailbox.
+  const [login] = reply.gmail.logins.values();
+  reply.gmail.logins.set('login2', { ...login!, person: 'other@person.example' });
+  change(
+    "UPDATE connection_accounts SET connector_id='login2',provider_account_id='other@person.example'",
+  );
+  expect(await earlier()).toBeNull();
+  expect(reply.gmail.calls).toHaveLength(reads + 1);
 });

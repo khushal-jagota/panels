@@ -192,7 +192,6 @@ export const queries = {
   // The mailbox can take a second, and the earlier message does not change.
   earlierMessage: (ticketId: string, draftId: string) => ({
     ...jsonQuery<{ message: import("../../../server/shared/draftProposal").EarlierMessage | null }>(["ticket", ticketId, "draft", draftId, "earlier"], `/api/tickets/${encodeURIComponent(ticketId)}/drafts/${draftId}/earlier`),
-    placeholderData: keepPreviousData,
     meta: { resourceBody: true, followsChangeStream: false }
   }),
   // What a conversation started right now would run on, for each owner that starts one.

@@ -65,7 +65,7 @@ export class DraftProposals {
     const { earlier } = view_of(draft) ?? {};
     const request = earlier?.request(draft);
     if (!request) return null;
-    const answer = await this.doors.read_for_draft({ account_id: draft.account_id, ...request });
+    const answer = await this.doors.read_for_draft(draft, request);
     return earlier!.read(answer);
   }
 

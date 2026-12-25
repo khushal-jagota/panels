@@ -39,7 +39,7 @@
       <summary><span><span class="name">{answered.from.replace(/\s*<.*>$/, "") || answered.from}</span> wrote{#if answered.at}, {dayAndTime(new Date(answered.at))}{/if}</span></summary>
       <div class="body">{answered.text}</div>
     </details>
-  {:else if email.is_reply && earlier.isFetched}<p class="other">The message that this answers cannot be shown now.</p>
+  {:else if email.is_reply && earlier.isFetched}<p class="other">This is a reply to an earlier message.</p>
   {/if}
 </article>
 

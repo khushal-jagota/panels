@@ -7,7 +7,8 @@ import { PlannerError } from '../../core/contracts.ts';
 import type { RequestContext } from '../../core/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { origin_conversation } from '../../request_cards/origin.ts';
-import { read_account } from '../accounts/data.ts';
+import { find_account, read_account } from '../accounts/data.ts';
+import { fits } from '../accounts/logic/made_for.ts';
 import type { MadeFor } from '../accounts/logic/made_for.ts';
 import type { ConnectionCards } from '../cards/index.ts';
 import { MAXIMUM_ASKED_INPUT_BYTES } from '../configuration.ts';
@@ -46,6 +47,7 @@ export interface DraftsRuntime {
   readonly permissions: Pick<Permissions, 'draft_block' | 'permit_for_draft' | 'is_unused'>;
   now(): number;
   perform(permit: Permit): Promise<ActionResult>;
+  /** The input rules are null when the home must not read them. */
   tool(account_id: string, name: string): Promise<{ asked: AskedTool; input_schema: unknown }>;
   unsettled_restore(): number | null;
 }
@@ -55,12 +57,9 @@ export const login_of = ({ provider_account_id, connector_id }: Draft): MadeFor 
   connector_id,
   sealed_login: null,
 });
-/** Without the name of a person, only the same login surely belongs to the same person. */
 function is_other_person(sql: ReadSql, draft: Draft): boolean {
-  const account = read_account(sql, draft.account_id);
-  return draft.provider_account_id === null
-    ? account.provider_account_id !== null || account.connector_id !== draft.connector_id
-    : account.provider_account_id !== draft.provider_account_id;
+  const account = find_account(sql, draft.account_id);
+  return account !== undefined && !fits(login_of(draft), account);
 }
 export const other_person = (service_name: string): string =>
   `${service_name} was connected again, and it can be another account.`;
@@ -95,7 +94,7 @@ export class Drafts {
   ): Promise<DraftAnswer> {
     const { database, cards, files, now, permissions } = this.runtime;
     const { asked, input_schema } = await this.runtime.tool(account_id, tool);
-    const refusal = input_refusal(input_schema, input);
+    const refusal = input_schema === null ? null : input_refusal(input_schema, input);
     if (refusal !== null)
       throw new PlannerError(
         'validation',
@@ -224,6 +223,10 @@ export class Drafts {
         if (result.state === 'done') {
           draft.state = 'sent';
           draft.sent_at = now();
+        } else if (result.code !== NO_ANSWER && is_other_person(tx, draft)) {
+          // The account changed after the press, so Send again can never work.
+          draft.state = 'ended';
+          draft.reason = other_person(draft.service_name);
         } else {
           const known = result.code !== NO_ANSWER;
           draft.state = known ? 'failed' : 'unknown';
@@ -248,9 +251,6 @@ export class Drafts {
       );
       const asker = { kind: requester_kind, id: requester_id } as RequestContext['principal'];
       const input = await this.files.hand_out(asker, draft);
-      // A sign-in can end while the files are copied.
-      if (database.read((sql) => is_other_person(sql, draft)))
-        return failed('not_done', other_person(draft.service_name));
       permit = permissions.permit_for_draft(ctx, draft, input, login_of(draft));
       return await perform(permit);
     } catch (error) {

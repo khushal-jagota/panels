@@ -13,8 +13,8 @@ import { connector_ways } from './accounts/ways/connector.ts';
 import { program_ways } from './accounts/ways/program.ts';
 import type { WaysToSignIn } from './accounts/ways/contracts.ts';
 import { ConnectionCards } from './cards/index.ts';
-import { Drafts } from './drafts/index.ts';
-import type { DraftRequest } from './drafts/index.ts';
+import { Drafts, login_of } from './drafts/index.ts';
+import type { Draft, DraftRequest } from './drafts/index.ts';
 import { ConnectionCopies } from './copies.ts';
 import type { ReplicaSource } from './replica/home.ts';
 import { tool_label } from './cards/logic/card_words.ts';
@@ -98,11 +98,12 @@ export class ConnectionOperations {
       permissions: this.rule,
       perform: async (permit) => await this.perform(permit),
       tool: async (account_id, name) => {
-        const { tool, description, effect, input_schema } = await this.find_tool(
-          this.accounts.find(account_id),
-          name,
-        );
-        return { asked: { tool, description, effect }, input_schema };
+        const row = this.accounts.find(account_id);
+        const { tool, description, effect, input_schema } = await this.find_tool(row, name);
+        return {
+          asked: { tool, description, effect },
+          input_schema: row.mcp_address === null ? input_schema : null,
+        };
       },
     });
     const { client, now, programs } = runtime;
@@ -288,13 +289,27 @@ export class ConnectionOperations {
   }
   /**
    * What the home itself reads to show a draft, such as the earlier message of a thread. Null when
-   * the service does not give it.
+   * the service does not give it, when reading is Off, or when another person signed in.
    */
-  async read_for_draft({ account_id, tool, input }: DraftRequest): Promise<unknown> {
+  async read_for_draft(
+    draft: Draft,
+    { tool, input }: Pick<DraftRequest, 'tool' | 'input'>,
+  ): Promise<unknown> {
+    const { account_id } = draft;
     return await this.cards.shield_operation(async () => {
-      const permit = await this.rule.for_regular_staff(account_id, [tool], input);
-      const result = await this.perform(permit);
-      return result.state === 'done' ? result.result : null;
+      try {
+        const [asked] = await this.tools_named(account_id, [tool]);
+        const { database } = this.runtime;
+        if (!asked || database.read((sql) => this.rule.draft_block(sql, account_id, asked)))
+          return null;
+        const made_for = login_of(draft);
+        const permit = await this.rule.for_regular_staff(account_id, [tool], input, made_for);
+        const result = await this.perform(permit);
+        return result.state === 'done' ? result.result : null;
+      } catch (error) {
+        if (error instanceof PlannerError) return null;
+        throw error;
+      }
     });
   }
   /** Gives the words for the agent. */

@@ -59,7 +59,8 @@ export class InventedConnector implements Connector {
       ['unlabelled', 'destructive'],
     ].map(([name, operationType]) => ({
       ...{ name: name!, operationType: operationType!, description: name! },
-      inputSchema: { type: 'object' },
+      // Rules that refuse each input. They come from an outside server, so the home must not use them.
+      inputSchema: { type: 'object', not: {} },
     }));
   }
   /** What the service answers to an action that it does. */

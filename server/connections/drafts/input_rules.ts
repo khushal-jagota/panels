@@ -8,13 +8,16 @@ const words = ({ instancePath, message, params }: ErrorObject): string => {
     ? `${field || 'The input'} ${message}`
     : `${field ? `${field} has` : 'There is'} no field ${extra}`;
 };
-/** Why the tool refuses this input each time, or null. */
+/**
+ * Why the tool refuses this input each time, or null. Only for the rules in the catalog of the
+ * connector: an outside server can give a pattern that never ends, and then the home stands still.
+ */
 export function input_refusal(schema: unknown, input: unknown): string | null {
   let accepts: ValidateFunction;
   try {
     accepts = new Ajv2020({ strict: false, validateFormats: false }).compile(schema as object);
   } catch (error) {
-    // Some MCP tools give rules that nobody can read. Then only the service knows.
+    // Then only the service knows.
     console.warn('the input rules of a tool could not be read', String(error));
     return null;
   }
