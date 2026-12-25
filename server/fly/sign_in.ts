@@ -5,7 +5,7 @@
 import { is_record } from '../core/records.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { BoxRefusal } from '../cloud/host/contracts.ts';
-import { fly_boxes } from '../cloud/host/fly/index.ts';
+import { fly_boxes, login_opens_links } from '../cloud/host/fly/index.ts';
 
 const FLY = 'https://fly.io';
 const ANSWER_MILLISECONDS = 30_000;
@@ -13,6 +13,8 @@ const ANSWER_MILLISECONDS = 30_000;
 const LOGINS_AT_FLY = 5;
 const NO_BOXES =
   'Fly.io made the sign-in, but it gave no access to cloud computers. Try again later.';
+const NO_LINK_KEYS =
+  'Fly.io made the sign-in, but its login cannot open a link to a cloud computer. Nothing is connected.';
 
 /** What Regular Staff saves, as one sealed text. */
 interface SavedLogin {
@@ -86,7 +88,12 @@ export class FlySignIn {
         ask_after = Date.now() + wait;
         if (answer.ok) {
           const login = saved(answer.body, null);
-          return login ? { state: 'approved', login } : { state: 'failed', message: NO_BOXES };
+          if (!login) return { state: 'failed', message: NO_BOXES };
+          if (!(await this.opens_links(login))) {
+            await this.end_login(login);
+            return { state: 'failed', message: NO_LINK_KEYS };
+          }
+          return { state: 'approved', login };
         }
         if (answer.error === 'slow_down') ask_after += wait += 5000;
         const ended = ['expired_token', 'invalid_grant', 'invalid_claim_token'];
@@ -104,6 +111,14 @@ export class FlySignIn {
     if (answer.error === 'invalid_grant') return { state: 'ended' };
     const next = answer.ok ? saved(answer.body, before) : null;
     return next ? { state: 'renewed', login: next } : { state: 'no_answer' };
+  }
+  /** Only a clear no counts. Each link to a box needs a key of its own from this login. */
+  private async opens_links(login: string): Promise<boolean> {
+    try {
+      return await login_opens_links((request) => request(boxes_key(login)), this.boxes_address);
+    } catch {
+      return true;
+    }
   }
   /** Null: Fly did not say. */
   async login_works(login: string): Promise<boolean | null> {

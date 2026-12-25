@@ -12,9 +12,17 @@ let revoked_by_person: boolean;
 let live: Set<string>;
 let made: number;
 let away: boolean;
+let makes_keys: boolean;
 
 beforeEach(async () => {
-  [approved, revoked_by_person, live, made, away] = [false, false, new Set(), 0, false];
+  [approved, revoked_by_person, live, made, away, makes_keys] = [
+    false,
+    false,
+    new Set(),
+    0,
+    false,
+    false,
+  ];
   const login = () => {
     live.add(`access-${++made}`);
     return {
@@ -26,6 +34,7 @@ beforeEach(async () => {
   const answer = (path: string, text: string, key: string): [number, unknown] => {
     if (away) return [503, { error: 'temporarily_unavailable' }];
     const form = new URLSearchParams(text);
+    if (path === '/tokens/self') return [200, { max_child_ttl: makes_keys ? 3600 : 0 }];
     if (path.startsWith('/sprites'))
       return live.has(key.replace('Bearer boxes', 'access'))
         ? [200, { sprites: [], next_continuation_token: null }]
@@ -75,11 +84,18 @@ test('a sign-in waits for the person, renews, and leaves no login at Fly when it
   expect(attempt).toMatchObject({ user_code: '123456', sign_in_url: 'https://fly.io/claim' });
   expect(await attempt.poll()).toEqual({ state: 'waiting' });
   approved = true;
+  // Each link needs a key that this login makes. The person must hear now that it cannot.
+  expect(await attempt.poll()).toMatchObject({
+    state: 'failed',
+    message: expect.stringContaining('cannot open a link'),
+  });
+  expect(live.size).toBe(0);
+  makes_keys = true;
   const first = await attempt.poll();
   if (first.state !== 'approved') throw new Error(first.state);
   const next = await sign_in.renew(first.login);
   if (next.state !== 'renewed') throw new Error(next.state);
-  expect(boxes_key(next.login)).toBe('boxes-2');
+  expect(boxes_key(next.login)).toBe('boxes-3');
   expect(await sign_in.login_works(next.login)).toBe(true);
   expect(await sign_in.end_login(next.login)).toBe(true);
   expect(live.size).toBe(0);
@@ -87,7 +103,7 @@ test('a sign-in waits for the person, renews, and leaves no login at Fly when it
 });
 
 test('only a clear answer of Fly ends a login', async () => {
-  approved = true;
+  approved = makes_keys = true;
   const first = await (await sign_in.start('mira@example.com')).poll();
   if (first.state !== 'approved') throw new Error(first.state);
   away = true;
