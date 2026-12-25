@@ -161,5 +161,7 @@ it("knows the root pages, and the parent of every other page", () => {
 
 it("lets a fast finger decide by its direction, a slow one by the nearer side, and leaves a scroll alone", () => {
   expect([dragGoesToEnd(0.1, 0.31), dragGoesToEnd(0.9, -0.31), dragGoesToEnd(0.6, 0.1), dragGoesToEnd(0.4, 0.1)]).toEqual([true, false, true, false]);
+  // Skip takes 30% of the width, and not half.
+  expect([dragGoesToEnd(0.71, 0, 0.7), dragGoesToEnd(0.69, 0, 0.7)]).toEqual([true, false]);
   expect([dragIsSideways(5, 2), dragIsSideways(12, 4), dragIsSideways(8, 9)]).toEqual([null, true, false]);
 });
