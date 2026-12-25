@@ -19,7 +19,7 @@ import { replace_cloud_computer } from '../work_moves/removed_machine.ts';
 import { create_operation } from '../work_moves/operations.ts';
 import { OWNER } from '../core/contracts.ts';
 import { bind_cloud_computers } from './bound.ts';
-import { CLOUD_ACCOUNT } from './data.ts';
+import { CLOUD_ACCOUNT, read_cloud_computer } from './data.ts';
 import { CloudComputers } from './index.ts';
 import { turn_cloud } from './switch.ts';
 
@@ -357,8 +357,18 @@ test('three failed tries stop with the reason, a refusal of the seller is no fai
   expect(at.view()?.problem).toEqual({ kind: 'setup_failed', reason: 'No disk.' });
   expect([at.set_up.mock.calls.length, at.boxes.size]).toEqual([3, 0]);
   at.set_up.mockImplementation(at.joins);
+  at.database.write((tx) => {
+    tx.run("UPDATE connection_accounts SET state='signed_out' WHERE service=?", [CLOUD_ACCOUNT]);
+    tx.run(
+      "INSERT INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,state,created_at,updated_at) SELECT 'later',service,service_name,connector_service,auth_type,permission,'active',1,1 FROM connection_accounts WHERE service=?",
+      [CLOUD_ACCOUNT],
+    );
+  });
   at.cloud.try_again(at.machine_id);
   await at.until(() => expect(at.view()?.state).toBe('working'));
+  expect(at.database.read((sql) => read_cloud_computer(sql, at.machine_id))?.account_id).toBe(
+    'later',
+  );
   await check_silent_box();
   await check_cut_link();
 }, 30_000);
