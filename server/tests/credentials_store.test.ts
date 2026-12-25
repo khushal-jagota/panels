@@ -83,7 +83,7 @@ test('the first start moves each old value, and the old key file stays while a b
   expect(waiting()).toBe(oracle.credentials.length);
   mkdirSync(dirname(old_file), { mode: 0o700 });
   writeFileSync(old_file, Buffer.from(oracle.key_hex, 'hex'), { mode: 0o600 });
-  saved_keys.remove_old_key_file();
+  saved_keys.remove_old_key_files();
   expect(existsSync(old_file)).toBe(true);
 
   saved_keys.move_old_values();
@@ -103,16 +103,20 @@ test('the first start moves each old value, and the old key file stays while a b
     saved.exec(`CREATE TABLE ${table}(id)`);
     saved.close();
   };
+  const old_setting = join(root, 'secrets/voice');
+  mkdirSync(dirname(old_setting));
+  writeFileSync(old_setting, 'synthetic');
+  saved_keys.move_in('voice', 'synthetic', old_setting);
   backup('snapshot-new', 'connection_keys');
   backup('snapshot-old', 'credentials');
-  saved_keys.remove_old_key_file();
-  expect(existsSync(old_file)).toBe(true);
+  saved_keys.remove_old_key_files();
+  expect(existsSync(old_file) && existsSync(old_setting)).toBe(true);
   writeFileSync(join(config.backup_dir, 'snapshot-old/database.sqlite'), 'damaged');
-  saved_keys.remove_old_key_file();
+  saved_keys.remove_old_key_files();
   expect(existsSync(old_file)).toBe(true);
   rmSync(join(config.backup_dir, 'snapshot-old'), { recursive: true });
-  saved_keys.remove_old_key_file();
-  expect(existsSync(dirname(old_file))).toBe(false);
+  saved_keys.remove_old_key_files();
+  expect(existsSync(dirname(old_file)) || existsSync(old_setting)).toBe(false);
 });
 
 // Risks: the provider refuses a pasted key that keeps its trailing spaces or its Bearer prefix. The
@@ -146,10 +150,10 @@ test('a saved key loses what a paste brings, and only a real loss counts as one'
     value: 'Bearer kept',
   });
 
-  saved_keys.move_in('from a setting', 'old_synthetic');
+  saved_keys.move_in('from a setting', 'old_synthetic', join(directory, 'none'));
   expect(saved_keys.get('from a setting')).toEqual({ kind: 'bearer', token: 'old_synthetic' });
   saved_keys.remove(saved_keys.resolve({ scheme: 'local', name: 'from a setting' }).metadata.id);
-  saved_keys.move_in('from a setting', 'old_synthetic');
+  saved_keys.move_in('from a setting', 'old_synthetic', join(directory, 'none'));
   expect(saved_keys.get('from a setting')).toBeNull();
 
   // The key file is gone. The next write makes a new one, and the logins that nothing opens go aside.

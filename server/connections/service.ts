@@ -40,8 +40,8 @@ export interface ConnectionRuntime
   readonly connector: Connector;
   /** Where the connector keeps its files. */
   readonly directory: string;
-  /** Removes the key file of the old key store when no backup needs it. */
-  remove_old_key_file(): void;
+  /** Removes each file that held a key before, when no backup needs it. */
+  remove_old_key_files(): void;
   readonly programs: Readonly<Record<string, ServiceProgram>>;
   /** The time of a restore whose work is not done. */
   unsettled_restore(): number | null;
@@ -184,9 +184,9 @@ export class ConnectionOperations {
     const { cards } = this;
     const run = (): void => {
       try {
-        this.runtime.remove_old_key_file();
+        this.runtime.remove_old_key_files();
       } catch (error) {
-        console.warn('the old key file could not be removed', error);
+        console.warn('an old key file could not be removed', error);
       }
       this.checking ??= cards
         .shield_operation(async () => {
