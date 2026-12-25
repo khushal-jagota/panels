@@ -27,7 +27,7 @@ export function requestLines(input: string): Array<{ name: string; value: string
   try { parsed = JSON.parse(input); } catch { parsed = null; }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return [{ name: "Request", value: visible(input) }];
   return Object.entries(parsed).map(([key, value]) => ({
-    name: visible(key).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/^./, first => first.toUpperCase()),
+    name: visible(key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/^./, first => first.toUpperCase())),
     value: visible(typeof value === "string" ? value : JSON.stringify(value, null, 2)),
   }));
 }

@@ -64,6 +64,7 @@ describe("the permission ask", () => {
     const [to, text] = requestLines(JSON.stringify({ to: "ada@\u202Egro.live\u200B", body: "Hi\r\n\t\u{1F469}\u200D\u{1F4BB} \u2764\uFE0F" }));
     expect(to!.value).toBe("ada@[U+202E]gro.live[U+200B]");
     expect(text!.value).toBe("Hi\r\n\t\u{1F469}\u200D\u{1F4BB} \u2764\uFE0F");
+    expect(requestLines(JSON.stringify({ "send\u202ETo": "x" }))[0]!.name).toBe("Send[U+202E]To");
     expect(requestLines("a\uFE0Fb\u200Dc")[0]!.value).toBe("a[U+FE0F]b[U+200D]c");
 
     const options = [
