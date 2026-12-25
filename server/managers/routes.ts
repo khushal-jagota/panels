@@ -1,5 +1,6 @@
 import type { ReadSql } from '../core/database/contracts.ts';
 import { with_saved_account } from '../agent_accounts/choice.ts';
+import { runs_on_first_account } from '../agent_accounts/index.ts';
 import { CHIEF_ID } from './supervisors.ts';
 import { discover_model } from '../conversation/backend_state.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
@@ -414,6 +415,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         model: values.model,
         reasoning_effort: values.reasoning_effort,
         account_id: values.account_id,
+        runs_on_first_account: database.read((sql) =>
+          runs_on_first_account(sql, values.machine_id),
+        ),
       };
     },
   );

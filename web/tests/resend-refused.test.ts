@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render } from "svelte/server";
 import UserMessage from "../src/components/conversation/UserMessage.svelte";
-import { promptOutcomeStatus, refusalOffersResend, type TranscriptRow } from "../src/lib/conversation/transcript";
+import { promptOutcomeStatus, refusalOffersResend, workerStepRefusal, type TranscriptRow } from "../src/lib/conversation/transcript";
 import {
   RESEND_RECORDED_MESSAGE,
   editableUploadsFromRecorded,
@@ -117,6 +117,16 @@ describe("sending again a message that was not delivered", () => {
     const missing = drawWith({ ...refused, savedSessionMissing: true }, { available: () => true, resend: async () => true });
     expect(missing).not.toContain("Try again");
     expect(missing).toMatch(/Not delivered. The saved session is missing/);
+    // The conversation keeps its account, so a cloud computer refuses it again.
+    const cloud = 'A cloud computer cannot use the account "Work".';
+    const said = `Not delivered. ${cloud} In a new conversation, choose the agent in the model menu.`;
+    const sentence = `${cloud} Choose the account "Personal" (--account "Personal").`;
+    expect(promptOutcomeStatus({ ...refused, sentence }).title).toBe(said);
+    expect(drawWith({ ...refused, sentence }, { available: () => true, resend: async () => true })).not.toContain("Try again");
+    expect(fateOfOwnerSend({ message_id: "m1", conversation_id: null, outcome: "refused", refusal_reason: "backend_did_not_start", refusal_code: null, reason: sentence, conversation_removed: false })).toMatchObject({ reason: said });
+    expect(promptOutcomeStatus({ ...refused, sentence: 'The account "Work" was removed.' })).toMatchObject({ title: 'Not delivered. The account "Work" was removed.', action: "choose-model" });
+    expect([workerStepRefusal("backend_did_not_start", sentence), workerStepRefusal("backend_did_not_start", "spawn claude EACCES")])
+      .toEqual([cloud.slice(0, -1), "the task did not start"]);
     // The browser's own copy, before the recorded row replaces it.
     const fate = fateOfOwnerSend({ message_id: "m1", conversation_id: "c1", outcome: "refused", refusal_reason: "backend_did_not_start", refusal_code: null, reason: "gone", conversation_removed: false, saved_session_missing: true })!;
     const local: SentMessage = { messageId: "m1", restored: false, conversationId: "c1", content: withFiles, senderLabel: "owner", mode: "queue", sentAtUnixMilliseconds: 1, fate };

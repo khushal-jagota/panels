@@ -608,6 +608,8 @@ export type ConversationStartValues = {
   reasoning_effort: string | null;
   /** Null: nobody chose an account, so the default runs. */
   account_id?: string | null;
+  /** On a cloud computer. Its cards show no account, and only the first one can run. */
+  runs_on_first_account?: boolean;
 };
 
 /** What happened to a message, and which conversation it happened in.

@@ -897,7 +897,7 @@
         // Keep the original until the replacement has a saved copy.
         const pieces = requestContent(message);
         const away = (await send(pieces, message.mode,
-          message.runSelection ?? null, message.displayMessageId ?? message.messageId,
+          (message.fate.kind === "refused" ? composerSelection : null) ?? message.runSelection ?? null, message.displayMessageId ?? message.messageId,
           { messageId: mintSentMessageId(), expectedConversationId: pinned, uploads: messageUploads(message) })) !== "refused";
         if (away) await target.apply({kind: "remove", messageId});
         return;
@@ -1174,6 +1174,7 @@
   conversationId={openedId ?? ""}
   {backendKey}
   {accountId}
+  runsOnFirstAccount={startValues?.runs_on_first_account === true}
   {accountLine}
   onSaveAccount={onSaveAccount ? (next) => void chooseNextAccount(next) : undefined}
   machineId={destinationMachineId ?? null}
