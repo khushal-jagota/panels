@@ -1,17 +1,7 @@
-import { dirname, join } from 'node:path';
-
-/** The connector keeps its database and passing files here. The key is kept apart. */
+/** The connector keeps its database and passing files here. */
 export const CONNECTIONS_DIRECTORY = 'connections';
 /** The database that the connector makes in it. It holds each login, encrypted. */
 export const CONNECTIONS_DATABASE_FILE = CONNECTIONS_DIRECTORY + '/connect.sqlite';
-export const CONNECTIONS_KEY_FILE = 'connection-secrets/key';
-export function connection_paths(database_path: string) {
-  const root = dirname(database_path);
-  return {
-    directory: join(root, CONNECTIONS_DIRECTORY),
-    key: join(root, CONNECTIONS_KEY_FILE),
-  };
-}
 /** The part of the home's address that the connector owns. A service sends the person back here. */
 export const CONNECTOR_MOUNT_PATH = '/connections';
 export const SIGN_IN_RETURN_PATH = '/connections/oauth/callback';

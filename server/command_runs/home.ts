@@ -13,9 +13,8 @@ import type {
 } from './contracts.ts';
 import { command_run_record_path } from './contracts.ts';
 import { safe_component } from '../executor/files.ts';
-import type { CredentialResolver, CredentialSecret } from '../connections/keys/contracts.ts';
-import * as credential_data from '../connections/keys/data.ts';
-import { secret_values } from '../connections/keys/logic/values.ts';
+import { secret_values } from '../connections/keys/index.ts';
+import type { CredentialSecret, SavedKeys } from '../connections/keys/index.ts';
 import { read_machine } from '../machines/data.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { is_running_command_attempt, read_open_attempt } from '../tickets/data/step_attempts.ts';
@@ -148,17 +147,16 @@ export function latest_ended_stage_run(
   return row === undefined ? null : (JSON.parse(row.result_json) as CommandRunEnded);
 }
 /**
- * One credential value for a running command. The home serves a name only to the machine it sent
+ * Refuses a credential that a running command must not read. The home serves a name only to the machine it sent
  * the run to, when that machine is the home's own, while the run's attempt is open, and when the
  * stage declares the name. A saved key never leaves the home: the machine check is where "send
  * declared keys to another machine for one run" would go.
  */
-export function read_command_run_credential(
+export function admit_command_run_credential(
   sql: ReadSql,
   machine_id: string,
   read: CommandRunCredentialRead,
-  resolver: CredentialResolver,
-): CommandRunCredentialValue {
+): void {
   const forbidden = (message: string) =>
     new PlannerError('agent_forbidden', message, { attempt_id: read.attempt_id });
   const run = read_command_run(sql, read.attempt_id);
@@ -184,15 +182,14 @@ export function read_command_run_credential(
     throw forbidden(
       `This command stage does not declare the credential "${read.name}". Add it to the stage's secret names.`,
     );
-  const reference = { scheme: 'local', name: read.name } as const;
-  if (credential_data.find_metadata(sql, reference) === null)
-    throw new PlannerError(
-      'validation',
-      `No credential is named "${read.name}". Ask the owner to save it.`,
-    );
-  return {
-    value: credential_value(read.name, resolver.resolve(reference).secret, read.field),
-  };
+}
+/** Only for a read that was admitted. */
+export function command_run_credential_value(
+  { name, field }: Pick<CommandRunCredentialRead, 'name' | 'field'>,
+  saved_keys: Pick<SavedKeys, 'resolve'>,
+): CommandRunCredentialValue {
+  const { secret } = saved_keys.resolve({ scheme: 'local', name });
+  return { value: credential_value(name, secret, field) };
 }
 /** Each read returns one value. A key with several values needs the field that names one. */
 function credential_value(name: string, secret: CredentialSecret, field: string | null): string {

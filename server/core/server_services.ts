@@ -43,7 +43,7 @@ import { bind_model_source } from '../conversation/backend_state.ts';
 import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
 import { CredentialRequestOperations } from '../connections/keys/requests/service.ts';
 import { ConnectionOperations } from '../connections/service.ts';
-import { move_old_values } from '../connections/keys/old_store.ts';
+import { SavedKeys } from '../connections/keys/index.ts';
 import { create_connections } from '../connections/compose.ts';
 import {
   createConnectionRoutes,
@@ -274,8 +274,10 @@ export class ServerServices {
     database.read((sql) => executor?.load(sql));
     // The Ticket core takes every machine's command results.
     executor?.bind_command_run_receiver(command_run_receiver(() => clock.nowUnix()));
+    const saved_keys = new SavedKeys(database, config, () => clock.nowUnix());
     const before_record: Omit<ConversationCompositionContext, 'record'> = {
       database,
+      saved_keys,
       config,
       clock,
       changes,
@@ -289,7 +291,7 @@ export class ServerServices {
     };
     const open_runs = options.readOpenRuns?.(before_record) ?? new Map();
     areas.initialize(database, config, clock, open_runs);
-    move_old_values(database, config, clock.nowUnix());
+    saved_keys.move_old_values();
     const context: ConversationCompositionContext = {
       ...before_record,
       record: areas.getRuntime(),
@@ -320,6 +322,7 @@ export class ServerServices {
           config,
           writes: conversationWrites,
           child_processes: context.child_processes,
+          saved_keys: context.saved_keys,
           now: () => clock.nowUnix(),
         })
       : undefined;
@@ -404,6 +407,7 @@ export class ServerServices {
     const { options } = this;
     const ownedContext: OwnedAreaContext = {
       database: context.database,
+      saved_keys: context.saved_keys,
       config: context.config,
       clock: context.clock,
       changes: context.changes,
@@ -465,6 +469,7 @@ export class ServerServices {
       },
       request_lifetime,
       database,
+      saved_keys: context.saved_keys,
       readers: this.readers,
       changes,
       previews: areas.previews,

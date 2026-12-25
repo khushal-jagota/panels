@@ -12,9 +12,7 @@ import { SCHEMA_STEPS } from '../../../../core/database/schema_steps/contracts.t
 import { seed_home_machine_row } from '../../../bootstrap.ts';
 import { export_goal_files, remove_goal_files } from '../../retired_goal_files.ts';
 import { old_saved_keys, prepare_assertions } from './upgrade_assertions.ts';
-import { connection_paths } from '../../../../connections/configuration.ts';
-import { move_old_values } from '../../../../connections/keys/old_store.ts';
-import { saved_key_resolver } from '../../../../connections/keys/resolver.ts';
+import { SavedKeys } from '../../../../connections/keys/index.ts';
 import { SEED_PATH } from '../../../release/migrations.ts';
 
 export function release_seeds(): ApplicationSchemaSeed[] {
@@ -165,19 +163,18 @@ export async function check_upgraded_home(path: string, before: ReturnType<typeo
         ],
       );
     });
-    move_old_values(
+    const saved_keys = new SavedKeys(
       db,
       {
         db_path: path,
         old_credential_key_path: join(data, OLD_KEY_FILE),
         backup_dir: join(data, 'backups'),
       },
-      20,
+      () => 20,
     );
+    saved_keys.move_old_values();
     const [saved] = old_saved_keys.credentials;
-    const moved = db.read((sql) =>
-      saved_key_resolver(sql, connection_paths(path).key).resolve(saved!.metadata.reference),
-    );
+    const moved = saved_keys.resolve(saved!.metadata.reference);
     assert.deepEqual(moved.secret, saved!.secret);
     assert.equal(moved.metadata.revision, 4);
   } finally {
