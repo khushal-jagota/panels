@@ -81,8 +81,10 @@ export function repositories_of_ticket(sql: ReadSql, ticket_id: string): string[
 export function github_blocker(sql: ReadSql, ticket_id: string, machine_id: string): string | null {
   const repositories = repositories_of_ticket(sql, ticket_id);
   if (repositories.length === 0) return null;
-  // Older machine code would use the login of a person on that machine.
-  if (read_presence(sql, machine_id)?.lease?.github_relay !== true)
+  // Older machine code would use the login of a person on that machine. A cloud computer that is not
+  // made yet has no report, and it is made only for a step that is due.
+  const lease = read_presence(sql, machine_id)?.lease;
+  if (lease != null && lease.github_relay !== true)
     return `Waiting for ${read_machine(sql, machine_id).name}: it needs an update before it works with GitHub`;
   const accounts = connected_accounts(sql, 'github').filter(({ state }) => state === 'active');
   const project_id = project_of_ticket(sql, ticket_id);

@@ -123,6 +123,10 @@ function home(signed_in: { agent: HomeSignInView['state'] } = { agent: 'signed_i
   expect(() => database.write((tx) => cloud.reserve(tx))).toThrow('are off');
   database.write((tx) => turn_cloud(tx, true));
   const machine_id = database.write((tx) => {
+    tx.run(
+      "INSERT INTO ticket_repositories(ticket_id,name,repository_url,created_at) VALUES(?,'shop','https://github.com/example/shop',0)",
+      [ticket.id],
+    );
     const id = cloud.reserve(tx);
     tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [id, ticket.id]);
     return id;
