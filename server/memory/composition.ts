@@ -21,6 +21,7 @@ import { memory_programs, shipped_gbrain_version } from './brain/programs.ts';
 import { MemoryFolder } from './folder.ts';
 import { Learning } from './learning/learning.ts';
 import { Memory } from './memory.ts';
+import { MemorySearch } from './search/search.ts';
 import { MemoryService } from './service.ts';
 
 export interface MemoryContext {
@@ -87,6 +88,7 @@ export function create_memory(context: MemoryContext): Memory {
       tools: brain,
     }),
     agent_tokens: new AgentTokens(database),
+    search: new MemorySearch({ refused_changed: context.announce }),
     agents_work: () => context.core?.any_turn_runs() ?? false,
     works_without: ({ kind, id }) =>
       kind === 'ticket' &&

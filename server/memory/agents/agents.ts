@@ -23,6 +23,9 @@ import { MemoryAnswers, type MemoryTools } from './answers.ts';
 import { ask_agent } from './ask.ts';
 import { full_model_id, newest_of_family } from './models.ts';
 
+/** An agent can need some time to start. */
+const CHECK_LIMIT_SECONDS = 120;
+
 export interface MemoryAgentsOptions {
   readonly backend_ids: readonly BackendInstanceId[];
   readonly driver_of: BackendHttpRuntime['driver_of'];
@@ -87,7 +90,7 @@ export class MemoryAgents {
       ? { kind: 'signed_out', agent_label: signed_out.label }
       : null;
     // After a start without a list of models, GBrain asks with a name that is not known here.
-    if (this.#asked.size === 0) this.#small_agent = choices.small.backend_key;
+    if (this.#asked.size === 0) this.#small_agent = choices.small?.backend_key ?? null;
     if (!small?.model_id || !middle?.model_id)
       return { models: null, problem: problem ?? { kind: 'no_model' } };
     const same_name =
@@ -106,6 +109,31 @@ export class MemoryAgents {
       },
       problem,
     };
+  }
+
+  /** Asks each chosen agent one short question. Null when they answer. */
+  async check(choices: ModelChoices): Promise<MemoryProblem | null> {
+    const { models, problem } = await this.models(choices);
+    if (models === null || problem !== null) return problem;
+    const asked = new Map([
+      [choices.middle!.backend_key, models.middle.name],
+      [choices.small!.backend_key, models.small.name],
+    ]);
+    const problems = await Promise.all(
+      [...asked].map(async ([backend_key, model]): Promise<MemoryProblem | null> => {
+        const signal = AbortSignal.timeout(CHECK_LIMIT_SECONDS * 1000);
+        try {
+          await this.#ask({ model, text: 'Answer with the one word: yes', signal });
+          return null;
+        } catch (error) {
+          console.error(`${backend_key} did not answer the memory`, error);
+          const agent_label = this.#options.driver_of(backend_key)?.client.label ?? backend_key;
+          const signed_out = error instanceof AgentAnswerRefused && error.refusal === 'signed_out';
+          return { kind: signed_out ? 'signed_out' : 'did_not_answer', agent_label };
+        }
+      }),
+    );
+    return problems.find((found) => found !== null) ?? null;
   }
 
   /** Opens the private address on this machine where GBrain asks. */
@@ -185,13 +213,13 @@ export class MemoryAgents {
     return { option, snapshot };
   }
   async #find(
-    { backend_key, model_id: chosen }: ModelChoice,
+    choice: ModelChoice | null,
     newest: 'newest_small_model' | 'newest_middle_model',
   ): Promise<FoundModel | null> {
-    const found = backend_key === null ? null : await this.#option(backend_key);
+    const found = choice === null ? null : await this.#option(choice.backend_key);
     if (found === null) return null;
     const { option, snapshot } = found;
-    const model_id = chosen ?? option[newest];
+    const model_id = choice!.model_id ?? option[newest];
     const model = snapshot.available_models.find((item) => item.model_id === model_id);
     return { option, model_id, full_id: model ? full_model_id(model) : model_id };
   }
