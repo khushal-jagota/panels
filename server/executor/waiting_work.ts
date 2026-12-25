@@ -39,7 +39,12 @@ export function waiting_work(sql: ReadSql, machine_id: string): boolean {
   return (
     (lease != null &&
       (lease.waiting_conversations.length > 0 || lease.waiting_conversations_truncated)) ||
-    // A queued command, a stop without proof, and an old process whose output still drains.
+    // Also a command that the machine took and did not finish, such as the start of an agent.
+    sql.get(
+      "SELECT 1 FROM executor_commands WHERE machine_id=? AND state IN ('waiting','delivered') LIMIT 1",
+      [machine_id],
+    ) !== undefined ||
+    // A stop without proof, and an old process whose output still drains.
     tracked_waits(sql, now, machine_id).length > 0 ||
     new ReplacementStallSource(machine_id).tracked_waits(sql, now).length > 0 ||
     open_step_tickets(sql, Math.floor(now / 1000)).some((id) => step_is_due(sql, id, machine_id)) ||
