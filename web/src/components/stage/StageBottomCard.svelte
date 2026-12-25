@@ -209,6 +209,7 @@
   .stage-place[aria-expanded="true"] { box-shadow:var(--key-bright-press-shadow); translate:0 var(--key-sink); }
   :is(.stage-review, .stage-place):focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:0; }
   @media (prefers-reduced-motion: reduce) { .stage-drawer, .stage-review, .stage-review-words, .stage-review-space, .stage-review-icon, .stage-place, .stage-card > *, .stage-card > .stage-review-words { transition:none; } }
+  @media (max-width: 265px) { .stage-review-count ~ .stage-review-icon { display:none; } }
   @media (max-width: 720px) {
     /* One Manager stays in view over an open drawer. */
     .stage-bottom-card { --stage-drawer-most:calc(100cqh - var(--stage-row-height) - 3 * var(--stage-gap) - 104px); margin-bottom:max(var(--stage-gap), env(safe-area-inset-bottom)); }

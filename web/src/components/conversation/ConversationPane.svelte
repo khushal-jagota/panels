@@ -839,6 +839,9 @@
     }
     .chat-head-identity:has([data-conversation-head-status="working"]) { display: contents; }
     .cv-state[data-conversation-head-status="working"] { grid-area: 2 / 1 / 3 / -1; }
+    .chat-panel:not([data-conversation-state="rest"]) .chat-head:has(> :global([data-phone-top-button])):has([data-conversation-head-status="working"]) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+    /* Focus does not show the status in the head (focus.css). */
+    .chat-panel[data-conversation-lens="focus"]:not([data-conversation-state="rest"]) .chat-head:has(> :global([data-phone-top-button])):has([data-conversation-head-status="working"]) { grid-template-rows: 56px; }
   }
   .cv-state :global(.cv-system-line-words) { overflow: hidden; text-overflow: ellipsis; }
 

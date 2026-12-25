@@ -15,4 +15,5 @@
 <style>
   .cv-lens-switch { display:inline-flex; flex:none; }
   .cv-lens-switch :global(.focus-switch) { margin:0; }
+  @media (max-width:319px) { .cv-lens-switch { display:none; } }
 </style>

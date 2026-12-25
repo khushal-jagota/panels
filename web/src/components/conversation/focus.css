@@ -158,6 +158,9 @@
 }
 
 @media (max-width: 720px) {
+  /* The line breaks that were typed. A Markdown break brings its own new line too, so only one counts. */
+  .chat-u .markdown :is(p, li) { white-space: pre-line; }
+  .chat-u .markdown br { display: none; }
   [data-conversation-pane][data-conversation-lens="focus"] {
     .conversation-transcript-region { margin-inline: -8px; }
     .chat-head [data-conversation-head-status="working"] { display: none; }
