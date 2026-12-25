@@ -70,7 +70,7 @@
   const PRESENT = "present";
   let version = $state(PRESENT);
   const older = $derived(versions.find((item) => String(item.version) === version));
-  const versionChoices = $derived(versions.map((item, index) => ({ value: index === 0 ? PRESENT : String(item.version), label: versionLabel(item) })));
+  const versionChoices = $derived(versions.map((item, index) => ({ value: index === 0 ? PRESENT : String(item.version), label: versionLabel(item), detail: versionReason(item) })));
   const waiting = $derived(known?.waiting ?? null);
   const learnedDraft: InlineEditDraft = { value: null, error: null, saving: false };
   let learningError = $state<string | null>(null);

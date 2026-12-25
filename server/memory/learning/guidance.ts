@@ -125,6 +125,7 @@ export class GuidanceWriter {
 Write one paragraph and the review questions.
 - The paragraph has at most ${WORD_LIMIT} words. Less is more. Write what the agent cannot know: the purpose, the facts, and what the User counts as good. Leave out how to do ordinary work well. Keep the reason with each point.
 - At most ${MAX_LEARNED_QUESTIONS} questions. A Reviewer answers each one from the result.
+- The next work of this stage is about something else. Write each point so that it helps there too, and leave out one that only fits the work that it came from.
 - Rewrite the text. Do not add at the end. If the paragraph is full, the weakest point leaves it.
 - A problem that still happens with the present version counts most: make its words sharper, move it up or make it a question. A problem from an older version counts little. So does a problem that only a model had which does not do this stage now. A problem that went away is no reason to remove its words.
 - The User's own sentence stays word for word until the User says something newer. Do not put back what the User removed. Do not change what is locked. The User's own sentences do not count for the limit.

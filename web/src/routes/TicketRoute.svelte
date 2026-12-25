@@ -538,7 +538,7 @@
 <style>
   .ticket-col { padding-top:0; }
   .command-running { margin:0; color:var(--tone-secondary); }
-  .slowed-down { margin:0; padding:0 var(--list-pad) var(--cv-s3) calc(var(--list-inset) + var(--cv-s4)); font:var(--list-row); color:var(--cv-t2); }
+  .slowed-down { margin:0; padding:var(--cv-s2) var(--list-pad) var(--cv-s3) calc(var(--list-inset) + var(--cv-s4)); font:var(--list-row); color:var(--cv-t2); }
   .ticket-doc { scrollbar-gutter:auto; isolation:isolate; }
   .ticket-head { padding-top:var(--page-top); }
   .ticket-title-row { display:block; }
