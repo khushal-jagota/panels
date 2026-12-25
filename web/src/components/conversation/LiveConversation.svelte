@@ -62,7 +62,7 @@
   import { isPanelsUnreachable, NOT_DONE_UNREACHABLE, NOT_SENT_UNREACHABLE, pressOnce, reachPanels, shownReadError } from "../../lib/connectionSign";
   import SystemLine from "./SystemLine.svelte";
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
-  import { hasNoConversation, isInEarlierHistory, isKnownFromItsRowOnly, isMessageOutcomeRowKind, isWaitingOnTheRecord } from "../../lib/conversation/sentMessages/fate";
+  import { hasNoConversation, isInEarlierHistory, isKnownFromItsRowOnly, isMessageOutcomeRowKind, isWaitingOnTheRecord, type SentMessage } from "../../lib/conversation/sentMessages/fate";
   import { messageUploads, requestContent } from "../../lib/conversation/sentMessages/parts";
   import { ASK_FIRST_WAIT_MILLISECONDS, sentMessageLedger, sentMessageLedgerKey, type SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
   import {
@@ -873,6 +873,16 @@
     return fate?.kind === "uncertain" || fate?.kind === "no_answer" ? "uncertain" : "accepted";
   }
 
+  /** A refused first message takes the choice in the box. A choice that names no account keeps the
+   *  account of the message: another one can mean another bill. A cloud computer has only one. */
+  function selectionToSendAgain(message: SentMessage, pinned: string | null): RunSelection | null {
+    const sent = message.runSelection ?? null;
+    if (message.fate.kind !== "refused" || pinned !== null || composerSelection === null) return sent;
+    if (composerSelection.accountId !== undefined || sent?.accountId === undefined
+      || sent.backendKey !== composerSelection.backendKey || startValues?.runs_on_first_account) return composerSelection;
+    return { ...composerSelection, accountId: sent.accountId };
+  }
+
   /** Try again on a message that has no settled answer, or one the server refused. Home is
    *  asked first. A refusal sends the words again as a new message from the same bubble; a
    *  send that never got an answer goes again under its own id, which home does not repeat. */
@@ -897,7 +907,7 @@
         // Keep the original until the replacement has a saved copy.
         const pieces = requestContent(message);
         const away = (await send(pieces, message.mode,
-          (message.fate.kind === "refused" ? composerSelection : null) ?? message.runSelection ?? null, message.displayMessageId ?? message.messageId,
+          selectionToSendAgain(message, pinned), message.displayMessageId ?? message.messageId,
           { messageId: mintSentMessageId(), expectedConversationId: pinned, uploads: messageUploads(message) })) !== "refused";
         if (away) await target.apply({kind: "remove", messageId});
         return;

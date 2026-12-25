@@ -17,10 +17,11 @@ import type { RefusedPromptRowBody } from "../src/lib/conversation/view/contract
 import { tabStorage } from "./support/tabStorage";
 import LiveConversationWithQueryClient from "./fixtures/LiveConversationWithQueryClient.svelte";
 
+const drawnFate = vi.hoisted(() => ({ conversationId: null as string | null }));
 vi.mock("../src/lib/conversation/ownerSend", async (original) => ({
   ...(await original<typeof import("../src/lib/conversation/ownerSend")>()),
-  readOwnerSend: vi.fn(async (_owner, message_id) => ({ message_id, conversation_id: null, outcome: "refused",
-    refusal_reason: "backend_did_not_start", refusal_code: null, reason: "gone", conversation_removed: true }))
+  readOwnerSend: vi.fn(async (_owner, message_id) => ({ message_id, conversation_id: drawnFate.conversationId, outcome: "refused",
+    refusal_reason: "backend_did_not_start", refusal_code: null, reason: "gone", conversation_removed: drawnFate.conversationId === null }))
 }));
 
 type ServerComponent = (renderer: unknown, props: Record<string, unknown>) => void;
@@ -171,23 +172,36 @@ describe("sending again a message that was not delivered", () => {
     await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
     expect(sendMessage.mock.calls[0]![0]).toMatchObject({ mode: expected, reconciles_sequence: 7 });
 
-    // Home accepts the first message and refuses it later. It goes again with the choice made after that.
-    const start = vi.fn(async (_body: OwnerSendBody) => ({ fate: "accepted", conversation_id: "c2" }) as unknown as DeliveredMessage);
-    const owner = { kind: "manager" as const, id: `m_${expected}` };
-    void render(LiveConversationWithQueryClient, { props: { persistenceKey: owner.id, label: "Manager", uploadOwner: owner, sendMessage: start } }).body;
-    const ledger = sentMessageLedger(sentMessageLedgerKey(owner), owner);
-    ledger.useTransport(start);
-    const first = { backendKey: "claude", model: "small", reasoningEffort: null };
-    await drawn.pane.onSend([{ piece: "text", text: "Hello." }], "steer", first);
-    const again = () => vi.waitFor(async () => {
-      expect(ledger.messages.map(message => message.fate.kind)).toEqual(["accepted"]);
-      const sends = start.mock.calls.length;
-      await drawn.pane.onSendHeldPromptAgain(ledger.messages[0]!.messageId);
-      expect(start).toHaveBeenCalledTimes(sends + 1);
-      return start.mock.lastCall![0];
-    });
-    expect(await again()).toMatchObject({ model: "small" });
-    drawn.pane.onPreviewRunSelection({ ...first, accountId: "claude", model: "large" });
-    expect(await again()).toMatchObject({ backend_key: "claude", account_id: "claude", model: "large" });
+    // Home accepts the first message and refuses it later. Then the person chooses, and tries again.
+    const first = { backendKey: "claude", accountId: "acc_work", model: "small", reasoningEffort: null };
+    const { accountId: _, ...model } = { ...first, model: "large" };
+    const sentAgain = async (id: string, choice: object | null, props: object = {}) => {
+      const start = vi.fn(async (_body: OwnerSendBody) => ({ fate: "accepted", conversation_id: "c2" }) as unknown as DeliveredMessage);
+      const owner = { kind: "manager" as const, id: `${id}_${expected}` };
+      void render(LiveConversationWithQueryClient, { props: { persistenceKey: owner.id, label: "Manager", uploadOwner: owner, sendMessage: start, ...props } }).body;
+      const ledger = sentMessageLedger(sentMessageLedgerKey(owner), owner);
+      ledger.useTransport(start);
+      await drawn.pane.onSend([{ piece: "text", text: "Hello." }], "steer", first);
+      drawn.pane.onPreviewRunSelection(choice);
+      return vi.waitFor(async () => {
+        expect(ledger.messages.map(message => message.fate.kind)).toEqual(["accepted"]);
+        await drawn.pane.onSendHeldPromptAgain(ledger.messages[0]!.messageId);
+        expect(start).toHaveBeenCalledTimes(2);
+        const { backend_key, account_id, model } = start.mock.lastCall![0];
+        return [backend_key, account_id, model];
+      });
+    };
+    expect(await sentAgain("none", null)).toEqual(["claude", "acc_work", "small"]);
+    expect(await sentAgain("account", { ...model, accountId: "claude" })).toEqual(["claude", "claude", "large"]);
+    // Only another model: the account of the message stays, or another one gets the bill.
+    expect(await sentAgain("model", model)).toEqual(["claude", "acc_work", "large"]);
+    expect(await sentAgain("agent", { ...model, backendKey: "codex" })).toEqual(["codex", undefined, "large"]);
+    // A cloud computer cannot run that account.
+    expect(await sentAgain("cloud", model, { startValues: { backend_key: "claude", model: "small", reasoning_effort: null, account_id: null, runs_on_first_account: true } }))
+      .toEqual(["claude", undefined, "large"]);
+    // The box of a conversation that exists holds the choice for its next message.
+    drawnFate.conversationId = "c1";
+    expect(await sentAgain("exists", { ...model, accountId: undefined }, { conversationId: "c1" })).toEqual(["claude", "acc_work", "small"]);
+    drawnFate.conversationId = null;
   });
 });
