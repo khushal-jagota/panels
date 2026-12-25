@@ -10,6 +10,7 @@ import type {
   SetupField,
   ToolChoice,
 } from '../shared/connections.ts';
+import { with_words } from './cards/data.ts';
 import { find_service, service_catalog, service_of_address } from './catalog/index.ts';
 import {
   CONNECTOR_MOUNT_PATH,
@@ -215,19 +216,16 @@ export function createConnectionRoutes(
       async (request) => {
         // An agent that can change permissions must still not answer its own ask.
         require_owner(request, 'Only the User can answer this.');
-        return await active().answer_card(
-          request.params.card_id,
-          one_of(ANSWERS, body_of(request).answer, 'answer'),
-        );
+        const answer = one_of(ANSWERS, body_of(request).answer, 'answer');
+        return with_words(await active().answer_card(request.params.card_id, answer));
       },
     );
-    app.post<{ Params: { card_id: string } }>(
-      '/connections/cards/:card_id/undo',
-      async (request) => await active().undo_change(request.params.card_id),
+    app.post<{ Params: { card_id: string } }>('/connections/cards/:card_id/undo', async (request) =>
+      with_words(await active().undo_change(request.params.card_id)),
     );
     app.post<{ Params: { card_id: string } }>(
       '/connections/cards/:card_id/retry-delivery',
-      async (request) => await active().retry_delivery(request.params.card_id),
+      async (request) => with_words(await active().retry_delivery(request.params.card_id)),
     );
     app.get<{ Params: { card_id: string } }>(
       '/connections/cards/:card_id/result',
