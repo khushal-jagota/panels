@@ -68,6 +68,8 @@ struct AccountUse: Decodable, Sendable {
     /// Empty if the account is not the default. A person chooses only when there is more than one.
     let newDefaultChoices: [Choice]
     var canSignOut: Bool? = nil
+    /// Older homes omit it.
+    var scheduleCount: Int? = nil
 
     var needsChoice: Bool { newDefaultChoices.count > 1 }
     var stops: (bold: String, names: String)? {
@@ -78,8 +80,10 @@ struct AccountUse: Decodable, Sendable {
     var lines: [String] {
         var named = managers.map(\.title)
         if openTicketCount > 0 { named.append(openTicketCount == 1 ? "1 task" : "\(openTicketCount) tasks") }
+        let schedules = scheduleCount ?? 0
+        if schedules > 0 { named.append(schedules == 1 ? "1 schedule" : "\(schedules) schedules") }
         if reviewingAgentCount > 0 { named.append(reviewingAgentCount == 1 ? "1 reviewing agent" : "\(reviewingAgentCount) reviewing agents") }
-        let several = named.count > 1 || (managers.isEmpty && openTicketCount + reviewingAgentCount > 1)
+        let several = named.count > 1 || (managers.isEmpty && openTicketCount + schedules + reviewingAgentCount > 1)
         var lines = named.isEmpty ? [] : ["\(Self.list(named)) \(several ? "use" : "uses") this account and cannot start until you choose another."]
         lines.append("Old conversations stay readable. Their text stays on the machine.")
         lines.append("Its login and settings are deleted." + (canSignOut == false ? " The provider can still list the login." : ""))
