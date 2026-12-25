@@ -12,7 +12,7 @@ import type {
   ServerMoveProbeJob,
   ServerMoveReportReply,
 } from '../../../server_move/contracts.ts';
-import { INSTALLED_NAMES } from '../../../installation/names.ts';
+import { every_form, INSTALLED_NAMES } from '../../../installation/names.ts';
 import { local_server_address } from '../../../server_link/logic.ts';
 import { parse_left_out } from '../../../server_move/logic/run.ts';
 import { is_record } from '../../../core/records.ts';
@@ -175,10 +175,14 @@ export function extra_staged_files(
 ): string[] {
   return staged.filter((path) => !Object.hasOwn(manifest, path));
 }
+const home_folder = (platform: ServerMovePlatform) =>
+  platform === 'darwin' ? INSTALLED_NAMES.mac_home_folder : INSTALLED_NAMES.linux_home_folder;
 export function server_install_root(platform: ServerMovePlatform, home: string): string {
-  return platform === 'darwin'
-    ? join(home, INSTALLED_NAMES.mac_home_folder.newest)
-    : join(home, INSTALLED_NAMES.linux_home_folder.newest);
+  return join(home, home_folder(platform).newest);
+}
+/** Every folder that an install has used without a choice of the person. */
+export function usual_server_roots(platform: ServerMovePlatform, home: string): string[] {
+  return every_form(home_folder(platform)).map((folder) => join(home, folder));
 }
 export function install_request(
   record: ServerMoveRunRecord,

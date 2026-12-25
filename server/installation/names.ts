@@ -38,3 +38,5 @@ export const INSTALLED_NAMES = {
   app_temporary_folder_prefix: { newest: 'panels-this-mac-', earlier: [] },
   command_temporary_folder_prefix: { newest: 'panels-install-', earlier: [] },
 } satisfies Record<string, InstalledName>;
+/** Every form that a reader must find, with the newest first. */
+export const every_form = (name: InstalledName): string[] => [name.newest, ...name.earlier];

@@ -9,8 +9,19 @@ import type { ReleaseExecution } from '../environments/release/contracts.ts';
 import { healthy } from '../environments/updates/installer/health.ts';
 import { installer_test_mode } from '../environments/updates/installer/configuration.ts';
 import { HOME_HEALTH_TIMEOUT_SECONDS, MOVED_HOME_HEALTH_TIMEOUT_SECONDS } from './configuration.ts';
-import { create_linux_home_service, remove_linux_home_service } from './linux.ts';
-import { create_darwin_home_service, remove_darwin_home_service } from './darwin.ts';
+import {
+  create_linux_home_service,
+  linux_home_control,
+  remove_linux_home_service,
+} from './linux.ts';
+import {
+  create_darwin_home_service,
+  darwin_home_control,
+  remove_darwin_home_service,
+} from './darwin.ts';
+import type { HomeControlDependencies } from './home_control.ts';
+import { stop_agents } from './stop_agents.ts';
+import { installed_sha } from '../environments/updates/installer/selection.ts';
 import type { HomeInstallDependencies, HomeCommand, HomeMoveDependencies } from './contracts.ts';
 import { prepare_first_machine, wait_for_first_machine } from './machine.ts';
 import { check_moved_home_database, initialize_candidate_home_database } from './database.ts';
@@ -136,5 +147,29 @@ export async function production_move_dependencies(
     check_database: (app, path, scope) =>
       check_moved_home_database(app, path, scope, join(app, 'node/bin/node')),
     remove_service: system === 'darwin' ? remove_darwin_home_service : remove_linux_home_service,
+  };
+}
+export async function production_home_control_dependencies(
+  execution: ReleaseExecution,
+  environment: Readonly<NodeJS.ProcessEnv> = process.env,
+): Promise<HomeControlDependencies> {
+  const host = await production_home_dependencies(execution, environment);
+  return {
+    host,
+    execution,
+    services: (host.system === 'darwin' ? darwin_home_control : linux_home_control)(
+      host,
+      execution,
+    ),
+    stop_agents: (machine_root, home_root) =>
+      stop_agents(machine_root, home_root, execution.signal),
+    async answers(root, port) {
+      // The start can put the previous release back, so each try reads the selected one again.
+      const sha = installed_sha(join(root, 'app'));
+      return (
+        typeof sha === 'string' && wait_for_ready_home(port, sha, 5, execution.signal, environment)
+      );
+    },
+    now_ms: Date.now,
   };
 }

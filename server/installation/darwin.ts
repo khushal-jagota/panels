@@ -1,6 +1,6 @@
-import { lstat, readlink, unlink } from 'node:fs/promises';
-import { realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { lstat, mkdir, readlink, rename, symlink, unlink } from 'node:fs/promises';
+import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as pause } from 'node:timers/promises';
 import type { ReleaseExecution } from '../environments/release/contracts.ts';
@@ -14,6 +14,8 @@ import {
 } from '../environments/updates/darwin/logic/launchd.ts';
 import { DARWIN_HOME_POLL_MILLISECONDS } from '../environments/updates/darwin/configuration.ts';
 import { assert_release_execution } from '../environments/release/process.ts';
+import { mac_installation_paths } from '../executor/machine/platform.ts';
+import { every_form, INSTALLED_NAMES } from './names.ts';
 import {
   HOME_CLEANUP_TIMEOUT_SECONDS,
   HOME_SERVICE_COMMAND_TIMEOUT_SECONDS,
@@ -25,12 +27,18 @@ import {
   home_jobs,
   home_machine_job,
   home_service_names,
+  home_update_label,
   login_link,
   MACHINE_SUFFIX,
 } from './service_definition.ts';
 import type {
   HomeInstallRequest,
   HomeInstallHost,
+  HomeMachine,
+  HomePart,
+  HomePartRole,
+  HomePlace,
+  HomeServiceControl,
   HomeServicePlan,
   HomeInstallationFile,
   HomeServiceRemoval,
@@ -231,6 +239,93 @@ export async function create_darwin_home_service(
     },
   };
 }
+/** One launchd job, and the two places of its plist. */
+interface LoginJob {
+  readonly label: string;
+  /** The path in the login folder. */
+  readonly login: string;
+  /** The plist in the home's folder. */
+  readonly stored: string;
+  /** Without a link, the login folder holds the plist itself. Turn off then moves it to `stored`. */
+  readonly linked: boolean;
+  /** Where the job works. Null for a job that names no folder. */
+  readonly folder: string | null;
+}
+const darwin_home_login_jobs = (root: string, service: string, account_home: string): LoginJob[] =>
+  darwin_home_labels(service).map((label) => ({
+    label,
+    login: login_link(account_home, label),
+    stored: home_job_file(root, label),
+    linked: true,
+    folder: root,
+  }));
+/** Reads and stops jobs. A job of another installation is an error, never a target. */
+function darwin_login_jobs(host: HomeInstallHost, execution: ReleaseExecution) {
+  const domain = `gui/${host.uid}`;
+  const command = (args: readonly string[], observation = false, allow_nonzero = false) =>
+    host.command(
+      ['/bin/launchctl', ...args],
+      execution,
+      Math.min(
+        launchctl_seconds(args, observation),
+        execution.deadline === null ? Infinity : execution.deadline - performance.now() / 1000,
+      ),
+      allow_nonzero,
+    );
+  const at_login = async (job: LoginJob): Promise<boolean> => {
+    try {
+      const info = await lstat(job.login);
+      if (
+        job.linked
+          ? info.isSymbolicLink() && (await readlink(job.login)) === job.stored
+          : info.isFile()
+      )
+        return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw error;
+    }
+    throw new Error(`The LaunchAgent belongs to another installation: ${job.label}`);
+  };
+  const loaded = async (job: LoginJob): Promise<boolean> => {
+    const result = await command(['print', domain + '/' + job.label], true, true);
+    if (result.code !== 0 && result.stderr.includes('Could not find service')) return false;
+    if (result.code !== 0)
+      throw new Error(`macOS does not show the state of this LaunchAgent: ${job.label}`);
+    if (
+      ![job.stored, job.login].includes(launchd_field(result.stdout, 'path') ?? '') ||
+      (job.folder !== null && launchd_field(result.stdout, 'working directory') !== job.folder)
+    )
+      throw new Error(`The LaunchAgent belongs to another installation: ${job.label}`);
+    return true;
+  };
+  return {
+    at_login,
+    loaded,
+    async stop(job: LoginJob): Promise<void> {
+      if (!(await loaded(job))) return;
+      assert_release_execution(execution);
+      await command(['bootout', domain + '/' + job.label]);
+      // launchd lists the job until its last process ended.
+      while (await loaded(job)) {
+        assert_release_execution(execution);
+        await pause(DARWIN_HOME_POLL_MILLISECONDS, undefined, { signal: execution.signal });
+      }
+    },
+    async start(job: LoginJob): Promise<void> {
+      if (await loaded(job)) return;
+      assert_release_execution(execution);
+      await command(['bootstrap', domain, job.linked ? job.stored : job.login]);
+    },
+  };
+}
+const cleanup_scope = (execution: ReleaseExecution): ReleaseExecution => ({
+  ...execution,
+  deadline: Math.min(
+    execution.deadline ?? Infinity,
+    performance.now() / 1000 + HOME_CLEANUP_TIMEOUT_SECONDS,
+  ),
+});
 /**
  * Boot out and remove the LaunchAgents of a moved home that did not take over. A job belongs to
  * `root` only when its descriptor is the root's own plist and it works in `root`. It never
@@ -243,69 +338,144 @@ export const remove_darwin_home_service: HomeServiceRemoval = async (
   execution,
 ) => {
   if (!/^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(service)) throw new Error('Use a valid launchd label');
-  const domain = `gui/${host.uid}`;
-  const scope = {
-    ...execution,
-    deadline: Math.min(
-      execution.deadline ?? Infinity,
-      performance.now() / 1000 + HOME_CLEANUP_TIMEOUT_SECONDS,
-    ),
-  };
-  const command = (args: readonly string[], observation = false, allow_nonzero = false) =>
-    host.command(
-      ['/bin/launchctl', ...args],
-      scope,
-      Math.min(launchctl_seconds(args, observation), scope.deadline - performance.now() / 1000),
-      allow_nonzero,
-    );
-  const missing = (result: { code: number; stderr: string }) =>
-    result.code !== 0 && result.stderr.includes('Could not find service');
-  const jobs = darwin_home_labels(service).map((label) => ({
-    label,
-    plist: home_job_file(root, label),
-    link: login_link(host.account_home, label),
-  }));
-  const belongs = (text: string, job: (typeof jobs)[number]) =>
-    [job.plist, job.link].includes(launchd_field(text, 'path') ?? '') &&
-    launchd_field(text, 'working directory') === root;
+  const scope = cleanup_scope(execution);
+  const jobs = darwin_login_jobs(host, scope);
   const links: string[] = [],
-    loaded: (typeof jobs)[number][] = [];
-  for (const job of jobs) {
-    try {
-      const info = await lstat(job.link);
-      if (!info.isSymbolicLink() || (await readlink(job.link)) !== job.plist)
-        throw new Error(`The LaunchAgent belongs to another installation: ${job.label}`);
-      links.push(job.link);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    }
-    const result = await command(['print', domain + '/' + job.label], true, true);
-    if (missing(result)) continue;
-    if (result.code !== 0 || !belongs(result.stdout, job))
-      throw new Error(`The LaunchAgent belongs to another installation: ${job.label}`);
-    loaded.push(job);
+    loaded: LoginJob[] = [];
+  for (const job of darwin_home_login_jobs(root, service, host.account_home)) {
+    if (await jobs.at_login(job)) links.push(job.login);
+    if (await jobs.loaded(job)) loaded.push(job);
   }
-  for (const job of loaded.reverse()) {
-    assert_release_execution(scope);
-    await command(['bootout', domain + '/' + job.label]);
-    for (;;) {
-      assert_release_execution(scope);
-      const after = await command(['print', domain + '/' + job.label], true, true);
-      if (missing(after)) break;
-      if (after.code !== 0 || !belongs(after.stdout, job))
-        throw new Error(`Cannot confirm that the moved home LaunchAgent stopped: ${job.label}`);
-      await pause(
-        Math.min(
-          DARWIN_HOME_POLL_MILLISECONDS,
-          Math.max(0, (scope.deadline - performance.now() / 1000) * 1000),
-        ),
-        undefined,
-        { signal: scope.signal },
-      );
-    }
-  }
+  for (const job of loaded.reverse()) await jobs.stop(job);
   for (const link of links) {
     assert_release_execution(scope);
     await unlink(link);
   }
 };
+
+const present = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+const names_of = (folder: string): string[] => (present(folder) ? readdirSync(folder) : []);
+/** The text of a value in a plist. */
+const plist_text = (value: string) =>
+  value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
+/** The job of a home update has the name of its attempt, and its login link has a fixed name. */
+function darwin_update_job(home: HomePlace, account_home: string): LoginJob | null {
+  const stored = join(home.root, 'data/update-agent/installer.plist');
+  if (!present(stored)) return null;
+  const label = /<key>Label<\/key>\s*<string>([^<]+)</.exec(readFileSync(stored, 'utf8'))?.[1];
+  if (!label?.startsWith(home.service + '.update-'))
+    throw new Error(`The job of the last update belongs to another installation: ${stored}`);
+  return {
+    label,
+    login: login_link(account_home, home_update_label(home.service)),
+    stored,
+    linked: true,
+    folder: join(home.root, 'data'),
+  };
+}
+function darwin_machine_jobs(
+  home: HomePlace,
+  machine: HomeMachine,
+  account_home: string,
+): { role: HomePartRole; job: LoginJob }[] {
+  const stored_here = (label: string) => home_job_file(home.root, label);
+  const login_folder = dirname(login_link(account_home, ''));
+  const found: { role: HomePartRole; job: LoginJob }[] = [];
+  if (machine.installed_with === null) {
+    const { job: label, plist: login } = mac_installation_paths(account_home);
+    const job = { label, login, stored: stored_here(label), linked: false, folder: null };
+    if (present(login) || present(job.stored)) found.push({ role: 'machine', job });
+  } else {
+    const { root, service } = machine.installed_with;
+    const label = service + MACHINE_SUFFIX,
+      stored = home_job_file(root, label);
+    if (present(stored))
+      found.push({
+        role: 'machine',
+        job: {
+          label,
+          login: login_link(account_home, label),
+          stored,
+          linked: true,
+          folder: join(root, 'machine'),
+        },
+      });
+  }
+  const updates = plist_text(join(machine.root, 'updates'));
+  const labels = new Set<string>();
+  for (const folder of [login_folder, dirname(stored_here(''))])
+    for (const name of names_of(folder))
+      if (
+        name.endsWith('.plist') &&
+        every_form(INSTALLED_NAMES.machine_update_job_prefix).some((form) =>
+          name.startsWith(form),
+        ) &&
+        readFileSync(join(folder, name), 'utf8').includes(`<string>${updates}</string>`)
+      )
+        labels.add(name.slice(0, -'.plist'.length));
+  for (const label of labels)
+    found.push({
+      role: 'machine_update',
+      job: {
+        label,
+        login: login_link(account_home, label),
+        stored: stored_here(label),
+        linked: false,
+        folder: null,
+      },
+    });
+  return found;
+}
+/** Off means that the login folder has no file of the home and launchd has no job of it. */
+export function darwin_home_control(
+  host: HomeInstallHost,
+  execution: ReleaseExecution,
+): HomeServiceControl {
+  const jobs = darwin_login_jobs(host, execution);
+  const known = new Map<string, LoginJob>();
+  const job_of = (part: HomePart) => known.get(part.name)!;
+  return {
+    async parts(home) {
+      const update = darwin_update_job(home, host.account_home);
+      const found: { role: HomePartRole; job: LoginJob }[] = [
+        ...darwin_home_login_jobs(home.root, home.service, host.account_home)
+          .filter((job) => present(job.stored))
+          .map((job) => ({
+            role: job.label === home.service ? ('home' as const) : ('schedule' as const),
+            job,
+          })),
+        ...home.machines.flatMap((machine) =>
+          darwin_machine_jobs(home, machine, host.account_home),
+        ),
+        ...(update === null ? [] : [{ role: 'home_update' as const, job: update }]),
+      ];
+      const parts: HomePart[] = [];
+      for (const { role, job } of found) {
+        known.set(job.label, job);
+        parts.push({
+          role,
+          name: job.label,
+          at_login: await jobs.at_login(job),
+          runs: await jobs.loaded(job),
+        });
+      }
+      return parts;
+    },
+    async leave_login(part) {
+      const job = job_of(part);
+      if (!(await jobs.at_login(job))) return;
+      assert_release_execution(execution);
+      await (job.linked ? unlink(job.login) : rename(job.login, job.stored));
+    },
+    stop: (part) => jobs.stop(job_of(part)),
+    async enter_login(part) {
+      const job = job_of(part);
+      if (await jobs.at_login(job)) return;
+      assert_release_execution(execution);
+      await mkdir(dirname(job.login), { recursive: true });
+      await (job.linked ? symlink(job.stored, job.login) : rename(job.stored, job.login));
+    },
+    start: (part) => jobs.start(job_of(part)),
+  };
+}

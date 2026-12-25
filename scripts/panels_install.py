@@ -144,6 +144,52 @@ def port_is_free(port: int) -> bool:
     return True
 
 
+def release_environment() -> dict[str, str]:
+    """The settings of this shell without those that change how a release runs."""
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("PLAN_", "LD_", "DYLD_"))
+        and key not in ("NODE_OPTIONS", "NODE_PATH")
+    }
+
+
+def ask_home(root: Path, request: dict[str, str]) -> dict[str, Any] | None:
+    """One answer of the home's own server/installation/home_control_main.ts. An older home has none."""
+    node = root / "app/node/bin/node"
+    program = root / "app/server/installation/home_control_main.ts"
+    if not (node.is_file() and program.is_file()):
+        return None
+    result = subprocess.run(
+        [node, program],
+        input=json.dumps(request),
+        stdout=subprocess.PIPE,
+        text=True,
+        env=release_environment(),
+        check=False,
+    )
+    if result.returncode:
+        raise ValueError("The home did not answer. Read the reason above, then try again.")
+    return dict(json.loads(result.stdout.splitlines()[-1]))
+
+
+def turn_on_if_off(root: Path) -> None:
+    """A home that a person turned off starts again. Any other state changes nothing."""
+    listed = ask_home(root, {"command": "list"})
+    homes = listed["homes"] if listed else ()
+    if not any(
+        home["root"] == str(root.resolve()) and home["state"] in ("off", "partly")
+        for home in homes
+    ):
+        return
+    say("Regular Staff is already on this computer, but it is off. Turning it on.")
+    answer = ask_home(root, {"command": "turn_on", "root": str(root)})
+    if answer is None or answer["answer"] != "on":
+        raise ValueError(answer["reason"] if answer else "The home did not answer.")
+    say(f"Regular Staff is on again. Open {answer['address']} on this machine.")
+    raise SystemExit(0)
+
+
 def refuse_existing(root: Path, service: str, port: int, target: str) -> NoReturn:
     """Say what is in the folder: an install that runs, one that is off, or one that broke off."""
     units = Path.home() / ".config/systemd/user"
@@ -164,6 +210,8 @@ def refuse_existing(root: Path, service: str, port: int, target: str) -> NoRetur
             "The last install did not finish. If no other install is running, remove what it left "
             f"with this command, then install again: {remove}"
         )
+    if (root / "data/planner.db").is_file():
+        turn_on_if_off(root)
     if not (root / "data/planner.db").is_file() or not definition.is_file():
         raise ValueError(
             f"This folder already exists: {root}. Move it away, or choose another folder with --root."
@@ -1080,12 +1128,7 @@ def main() -> None:
                 check_linux_contract(
                     json.loads((payload / "manifest.json").read_text())["runtime_contract"]
                 )
-            environment = {
-                key: value
-                for key, value in os.environ.items()
-                if not key.startswith(("PLAN_", "LD_", "DYLD_"))
-                and key not in ("NODE_OPTIONS", "NODE_PATH")
-            }
+            environment = release_environment()
             if args.command == "home":
                 node = payload / "node/bin/node"
                 if not node.is_file() or node.is_symlink() or not os.access(node, os.X_OK):

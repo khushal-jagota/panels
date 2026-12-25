@@ -1,9 +1,11 @@
-import { lstat, readFile, unlink } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { lstat, readdir, readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { resolved_path } from '../environments/paths.ts';
 import type { ReleaseExecution } from '../environments/release/contracts.ts';
 import { assert_release_execution } from '../environments/release/process.ts';
 import { first_machine_arguments } from './machine.ts';
+import { every_form, INSTALLED_NAMES } from './names.ts';
 import { home_service_environment, machine_service_environment } from './environment.ts';
 import {
   HOME_SERVICE_COMMAND_TIMEOUT_SECONDS,
@@ -14,14 +16,22 @@ import {
   environment_lines,
   home_machine_unit,
   home_units,
+  home_update_unit,
   MACHINE_SUFFIX,
   SCHEDULED_SUFFIXES,
+  unit_command,
   unit_directory,
+  unit_value,
   unit_works_in,
 } from './service_definition.ts';
 import type {
   HomeInstallRequest,
   HomeInstallHost,
+  HomeMachine,
+  HomePart,
+  HomePartRole,
+  HomePlace,
+  HomeServiceControl,
   HomeServicePlan,
   HomeServiceRemoval,
 } from './contracts.ts';
@@ -180,6 +190,60 @@ export async function create_linux_home_service(
     },
   };
 }
+/** Reads and stops units of one account. */
+function linux_units(host: HomeInstallHost, execution: ReleaseExecution) {
+  const directory = unit_directory(host.account_home);
+  const command = (args: readonly string[], observation = false, allow_nonzero = false) =>
+    host.command(
+      ['systemctl', '--user', ...args],
+      execution,
+      systemctl_seconds(args, observation),
+      allow_nonzero,
+    );
+  const runs = async (name: string): Promise<boolean> => {
+    const result = await command(['is-active', name], true, true);
+    return !['inactive', 'failed'].includes(result.stdout.trim());
+  };
+  return {
+    directory,
+    command,
+    runs,
+    async read(name: string): Promise<string | null> {
+      try {
+        const info = await lstat(join(directory, name));
+        if (!info.isFile()) throw new Error(`The service file is not a regular file: ${name}`);
+        return await readFile(join(directory, name), 'utf8');
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        throw error;
+      }
+    },
+    /** False when systemd does not know the unit. Another file of the same name is an error. */
+    async loaded(name: string, path = join(directory, name)): Promise<boolean> {
+      const result = await command(
+        ['show', name, '--property=FragmentPath', '--value'],
+        true,
+        true,
+      );
+      const fragment = result.code === 0 ? result.stdout.trim() : '';
+      if (!fragment) return false;
+      if ((await resolved_path(fragment)) !== (await resolved_path(path)))
+        throw new Error(`The service belongs to another installation: ${name}`);
+      return true;
+    },
+    async stop(name: string): Promise<void> {
+      assert_release_execution(execution);
+      await command(['stop', name]);
+      if (await runs(name)) throw new Error(`Cannot confirm that the service stopped: ${name}`);
+    },
+    async disable(name: string): Promise<void> {
+      assert_release_execution(execution);
+      await command(['disable', name]);
+    },
+  };
+}
+const timer_starts = (timer: string, name: string) =>
+  timer.split('\n').includes(`Unit=${name.replace(/\.timer$/, '.service')}`);
 /**
  * Stop and remove the home units of a moved home that did not take over. A service unit belongs
  * to `root` only when it works in `root`; a timer belongs only with its service. It never names
@@ -191,67 +255,161 @@ export const remove_linux_home_service: HomeServiceRemoval = async (
   host,
   execution,
 ) => {
-  const directory = unit_directory(host.account_home);
+  const units = linux_units(host, execution);
   // Timers first, so a service file never leaves before the timer that starts it.
   const names = [
     ...SCHEDULED_SUFFIXES.map((suffix) => service + suffix + '.timer'),
     ...SCHEDULED_SUFFIXES.map((suffix) => service + suffix + '.service'),
     service + '.service',
   ];
-  const command = (args: readonly string[], observation = false, allow_nonzero = false) =>
-    host.command(
-      ['systemctl', '--user', ...args],
-      execution,
-      systemctl_seconds(args, observation),
-      allow_nonzero,
-    );
-  const read = async (name: string): Promise<string | null> => {
-    try {
-      const info = await lstat(join(directory, name));
-      if (!info.isFile()) throw new Error(`The service file is not a regular file: ${name}`);
-      return await readFile(join(directory, name), 'utf8');
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-      throw error;
-    }
-  };
   const contents = new Map<string, string | null>();
-  for (const name of names) contents.set(name, await read(name));
+  for (const name of names) contents.set(name, await units.read(name));
   const owned = (name: string): boolean => {
     const content = contents.get(name);
     if (content == null) return false;
     if (name.endsWith('.service')) return unit_works_in(content, root, host.account_home);
-    return (
-      content.split('\n').includes(`Unit=${name.replace(/\.timer$/, '.service')}`) &&
-      owned(name.replace(/\.timer$/, '.service'))
-    );
+    return timer_starts(content, name) && owned(name.replace(/\.timer$/, '.service'));
   };
   const loaded: string[] = [];
   for (const name of names) {
     if (contents.get(name) != null && !owned(name))
       throw new Error(`The service belongs to another installation: ${name}`);
-    const result = await command(['show', name, '--property=FragmentPath', '--value'], true, true);
-    const fragment = result.code === 0 ? result.stdout.trim() : '';
-    if (!fragment) continue;
-    if ((await resolved_path(fragment)) !== (await resolved_path(join(directory, name))))
-      throw new Error(`The service belongs to another installation: ${name}`);
-    loaded.push(name);
+    if (await units.loaded(name)) loaded.push(name);
   }
   for (const name of loaded) {
-    assert_release_execution(execution);
-    await command(['stop', name]);
-    if (contents.get(name) != null) await command(['disable', name]);
+    await units.stop(name);
+    if (contents.get(name) != null) await units.disable(name);
   }
-  for (const name of names) {
-    const result = await command(['is-active', name], true, true);
-    if (!['inactive', 'failed'].includes(result.stdout.trim()))
+  // A timer can start its service again until the timer itself stopped.
+  for (const name of names)
+    if (await units.runs(name))
       throw new Error(`Cannot confirm that the moved home service stopped: ${name}`);
-  }
   for (const name of names)
     if (contents.get(name) != null) {
       assert_release_execution(execution);
-      await unlink(join(directory, name));
+      await unlink(join(units.directory, name));
     }
   if (loaded.length || [...contents.values()].some((content) => content != null))
-    await command(['daemon-reload']);
+    await units.command(['daemon-reload']);
 };
+
+interface LoginUnit {
+  readonly role: HomePartRole;
+  /** The unit that starts at login. */
+  readonly name: string;
+  /** The service of a timer. It can run while its timer is stopped. */
+  readonly started: string | null;
+  /** The file, when it is not in the unit folder itself. */
+  readonly path?: string;
+}
+async function linux_machine_units(
+  machine: HomeMachine,
+  host: HomeInstallHost,
+  read: (name: string) => Promise<string | null>,
+): Promise<LoginUnit[]> {
+  const found: LoginUnit[] = [];
+  const names =
+    machine.installed_with === null
+      ? every_form(INSTALLED_NAMES.linux_joined_machine_service)
+      : [machine.installed_with.service + MACHINE_SUFFIX + '.service'];
+  const state = 'Environment=' + unit_value('PLAN_EXECUTOR_ROOT=' + machine.root);
+  for (const name of names) {
+    const content = await read(name);
+    if (content === null) continue;
+    if (!content.includes(state)) {
+      if (machine.installed_with === null) continue;
+      throw new Error(`The service belongs to another installation: ${name}`);
+    }
+    found.push({ role: 'machine', name, started: null });
+  }
+  const updates = unit_command(['', join(machine.root, 'updates')]).slice(3);
+  for (const name of await readdir(unit_directory(host.account_home)))
+    if (
+      name.endsWith('.service') &&
+      every_form(INSTALLED_NAMES.machine_update_job_prefix).some((form) => name.startsWith(form)) &&
+      (await read(name))?.includes(` ${updates} `)
+    )
+      found.push({ role: 'machine_update', name, started: null });
+  return found;
+}
+/** Off means that no unit of the home is enabled or active. The unit files stay, with their ports and keys. */
+export function linux_home_control(
+  host: HomeInstallHost,
+  execution: ReleaseExecution,
+): HomeServiceControl {
+  const units = linux_units(host, execution);
+  const known = new Map<string, LoginUnit>();
+  const unit_of = (part: HomePart) => known.get(part.name)!;
+  const enabled = async (name: string) =>
+    (await units.command(['is-enabled', name], true, true)).stdout.trim() === 'enabled';
+  const home_units_of = async (home: HomePlace): Promise<LoginUnit[]> => {
+    const found: LoginUnit[] = [];
+    for (const suffix of ['', ...SCHEDULED_SUFFIXES]) {
+      const service = home.service + suffix + '.service';
+      const content = await units.read(service);
+      if (content === null) continue;
+      if (!unit_works_in(content, home.root, host.account_home))
+        throw new Error(`The service belongs to another installation: ${service}`);
+      if (suffix === '') {
+        found.push({ role: 'home', name: service, started: null });
+        continue;
+      }
+      const name = home.service + suffix + '.timer';
+      const timer = await units.read(name);
+      if (timer === null) continue;
+      if (!timer_starts(timer, name))
+        throw new Error(`The service belongs to another installation: ${name}`);
+      found.push({ role: 'schedule', name, started: service });
+    }
+    const data = join(home.root, 'data'),
+      update = home_update_unit(data),
+      path = join(data, update);
+    if (existsSync(path)) found.push({ role: 'home_update', name: update, started: null, path });
+    return found;
+  };
+  return {
+    async parts(home) {
+      const found = await home_units_of(home);
+      for (const machine of home.machines)
+        found.push(...(await linux_machine_units(machine, host, units.read)));
+      const parts: HomePart[] = [];
+      for (const unit of found) {
+        known.set(unit.name, unit);
+        const loaded = await units.loaded(unit.name, unit.path);
+        parts.push({
+          role: unit.role,
+          name: unit.name,
+          at_login: loaded && (await enabled(unit.name)),
+          runs:
+            loaded &&
+            ((await units.runs(unit.name)) ||
+              (unit.started !== null && (await units.runs(unit.started)))),
+        });
+      }
+      return parts;
+    },
+    async leave_login(part) {
+      if (await enabled(part.name)) await units.disable(part.name);
+    },
+    async stop(part) {
+      const { name, started, path } = unit_of(part);
+      // The unit of an update leaves systemd when its link goes.
+      if (path !== undefined && !(await units.loaded(name, path))) return;
+      await units.stop(name);
+      if (started !== null) await units.stop(started);
+    },
+    async enter_login(part) {
+      assert_release_execution(execution);
+      await units.command(['enable', part.name]);
+    },
+    async start(part) {
+      assert_release_execution(execution);
+      // The job of a machine update waits for its own end, so nobody waits for it here.
+      await units.command([
+        'start',
+        ...(part.role === 'machine_update' ? ['--no-block'] : []),
+        part.name,
+      ]);
+    },
+  };
+}
