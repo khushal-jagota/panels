@@ -76,7 +76,11 @@ export function connector_ways(runtime: ConnectorWaysRuntime): WaysToSignIn {
       const { connector_id } = logins.open(
         await permissions.for_regular_staff(account_id, [tool], {}),
       );
-      return login_state(await client.run(connector_service, tool, connector_id!, {})) === 'works';
+      return (
+        login_state(
+          await client.run(connector_service, tool, connector_id!, {}, mcp_address !== null),
+        ) === 'works'
+      );
     },
     end: async () => null,
   };

@@ -127,20 +127,19 @@ class InventedConnector implements Connector {
       return data(
         [...this.logins].filter(([, saved]) => saved.key === this.key).map(([id]) => login(id)),
       );
-    if (path.startsWith('/api/providers/')) return data({});
-    if (path.startsWith('/v1/actions?'))
-      return data(
-        [
-          ['list_notes', 'read'],
-          ['add_note', 'write'],
-          ['unlabelled', 'destructive'],
-        ].map(([name, operationType]) => ({
-          name,
-          operationType,
-          description: name,
-          inputSchema: { type: 'object' },
-        })),
-      );
+    if (path.startsWith('/api/providers/') || path.startsWith('/v1/actions?')) {
+      const actions = [
+        ['list_notes', 'read'],
+        ['add_note', 'write'],
+        ['unlabelled', 'destructive'],
+      ].map(([name, operationType]) => ({
+        name,
+        operationType,
+        description: name,
+        inputSchema: { type: 'object' },
+      }));
+      return data(path.startsWith('/api/') ? { actions } : actions);
+    }
     if (method === 'POST' && this.logins.has(headers['x-oo-connector-app-id']!)) {
       const called = path.startsWith('/v1/proxy/') ? 'direct' : path.split('.').at(-1)!;
       if (!this.accepts || called === this.refuses)

@@ -157,18 +157,19 @@ export class ConnectorClient {
     return tools;
   }
   private async read_tools(service: string, is_mcp: boolean): Promise<ConnectorTool[]> {
-    const raw = (await this.read(
-      'GET',
-      '/v1/actions?service=' + encodeURIComponent(service),
-    )) as Array<{
+    interface Action {
       name: string;
       description: string;
       operationType: string;
       inputSchema: Record<string, unknown>;
-    }>;
-    const provider = is_mcp
-      ? null
-      : ((await this.read('GET', '/api/providers/' + encodeURIComponent(service))) as {
+    }
+    const named = encodeURIComponent(service);
+    // The answer about a service of the list holds its actions and its checks. An MCP address has
+    // no checks and is not in that list.
+    const { actions: raw, triggers = [] } = is_mcp
+      ? { actions: (await this.read('GET', '/v1/actions?service=' + named)) as Action[] }
+      : ((await this.read('GET', '/api/providers/' + named)) as {
+          actions: Action[];
           triggers?: Parameters<typeof check_tools>[0];
         });
     const actions = raw.map((action) => ({
@@ -177,7 +178,7 @@ export class ConnectorClient {
       effect: tool_effect(service, action.name, action.operationType, is_mcp),
       input_schema: action.inputSchema,
     }));
-    return [...actions, ...check_tools(provider?.triggers ?? [])];
+    return [...actions, ...check_tools(triggers)];
   }
   /** A path of "" hides the whole input from the connector's own list of runs. */
   async run(
@@ -185,8 +186,10 @@ export class ConnectorClient {
     tool: string,
     login: string,
     input: unknown,
+    is_mcp: boolean,
   ): Promise<ConnectorOutcome> {
-    const check = check_request(service, tool, input);
+    // An MCP server can have a tool of its own whose name looks like a check.
+    const check = is_mcp ? null : check_request(service, tool, input);
     if (check) return outcome(await this.request('POST', check.path, check.body, { login }));
     return outcome(
       await this.request(

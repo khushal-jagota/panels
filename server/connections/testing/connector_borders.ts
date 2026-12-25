@@ -42,12 +42,22 @@ export async function check_connector_borders(
   );
   expect(checks.map(({ tool }) => tool)).toEqual(['check:on_message_received']);
   // An unknown login, and not an unknown check or a wrong input.
-  const no_login = await client.run('gmail', 'check:on_message_received', 'missing', {
-    config: { sender: 'invented' },
-  });
+  const no_login = await client.run(
+    'gmail',
+    'check:on_message_received',
+    'missing',
+    {
+      config: { sender: 'invented' },
+    },
+    false,
+  );
   expect(login_state(no_login)).toBe('dead');
 
-  const missing = await client.run('gmail', 'list_labels', 'missing', {});
+  // The same name at an MCP address is a tool of that server, and not a check.
+  const own = await client.run('gmail', 'check:on_message_received', 'missing', {}, true);
+  expect(own).toMatchObject({ ok: false, code: 'unknown_action' });
+
+  const missing = await client.run('gmail', 'list_labels', 'missing', {}, false);
   expect(login_state(missing)).toBe('dead');
   expect(
     login_state(await client.direct('gmail', 'missing', { method: 'GET', endpoint: '/x' })),
