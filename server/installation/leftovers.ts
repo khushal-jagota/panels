@@ -33,12 +33,19 @@ function is_leftover(parent: string, name: string): boolean {
   return maker ? !process_runs(Number(maker)) : info.mtimeMs < Date.now() - uptime() * 1000;
 }
 
+/** A folder that cannot go does not stop the install. */
 export function remove_leftovers(parent: string, execution: ReleaseExecution): void {
-  for (const name of readdirSync(parent).filter((name) => name.startsWith(HIDDEN_FOLDER))) {
+  let names: string[] = [];
+  try {
+    names = readdirSync(parent).filter((name) => name.startsWith(HIDDEN_FOLDER));
+  } catch {
+    // The installer can write in a folder that it cannot list.
+  }
+  for (const name of names) {
     try {
       if (is_leftover(parent, name)) remove_root(join(parent, name), execution);
     } catch {
-      // An app can remove the same folder now. What stays does not stop the install.
+      // An app can remove the same folder now.
       assert_release_execution(execution);
     }
   }
