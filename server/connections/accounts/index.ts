@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { EventMutation } from '../../conversation/record/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { RequestContext } from '../../core/contracts.ts';
-import type { Database } from '../../core/database/contracts.ts';
+import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import { origin_conversation } from '../../request_cards/origin.ts';
 import type {
   ConnectAttempt,
@@ -98,9 +98,10 @@ export class Accounts {
   }
   /** The one way to a login. It uses the permit up. */
   login_for(permit: Permit): AccountRow {
-    const account_id = this.runtime.permissions.redeem(permit);
-    const row = this.runtime.database.read((sql) => data.read_account(sql, account_id));
+    const row = this.runtime.database.read((sql) => data.read_account(sql, permit.account_id));
     if (row.state !== 'active') throw invalid(`${row.service_name} is signed out.`);
+    // Last, because a used permit says that the action can have happened.
+    this.runtime.permissions.redeem(permit);
     return row;
   }
   /** Shows the account as signed out, and "Sign in again". */
@@ -122,20 +123,28 @@ export class Accounts {
 
   /** Asks the service with a small read. Without one, only its 401 says that the login is dead. */
   private async login_is_refused(row: AccountRow, refused: ConnectorFailure): Promise<boolean> {
-    const { client } = this.runtime;
     try {
-      const tool = check_tool(
-        await this.runtime.client.tools(row.connector_service, row.mcp_address !== null),
-      );
-      if (tool === null) return refused.status === 401;
-      return (
-        login_state(await client.run(row.connector_service, tool, row.connector_id!, {})) !==
-        'works'
-      );
+      const outcome = await this.small_read(row);
+      return outcome === null ? refused.status === 401 : login_state(outcome) !== 'works';
     } catch (error) {
       console.warn('one connection check did not finish', row.service, String(error));
       return false;
     }
+  }
+
+  /** Null if the service has no read that is safe to call alone. */
+  private async small_read({
+    account_id,
+    connector_service,
+    mcp_address,
+  }: AccountRow): Promise<ConnectorOutcome | null> {
+    const { client, permissions } = this.runtime;
+    const tool = check_tool(await client.tools(connector_service, mcp_address !== null));
+    if (tool === null) return null;
+    const { connector_id } = this.login_for(
+      await permissions.for_regular_staff(account_id, [tool], {}),
+    );
+    return await client.run(connector_service, tool, connector_id!, {});
   }
 
   // Requests of agents
@@ -384,21 +393,34 @@ export class Accounts {
       auth_type: login.authType,
       sealed_setup: setup && this.runtime.seal(JSON.stringify(setup)),
     };
-    const { row, replaced } = database.write((tx) => {
-      const rows = data.list_accounts(tx).filter((row) => row.service === service);
-      const asked = rows.find((row) => row.account_id === target);
+    const account_of = (rows: AccountRow[]): { current?: AccountRow; is_same: boolean } => {
       const same =
         provider_account_id === null
           ? undefined
           : rows.find((row) => row.provider_account_id === provider_account_id);
+      const asked = rows.find((row) => row.account_id === target);
       const unverified =
-        asked && (provider_account_id === null || asked.provider_account_id === null)
-          ? asked
-          : undefined;
-      const current = same ?? unverified;
+        asked && (provider_account_id === null || asked.provider_account_id === null);
+      return { current: same ?? (unverified ? asked : undefined), is_same: same !== undefined };
+    };
+    const of_service = (sql: ReadSql) =>
+      data.list_accounts(sql).filter((row) => row.service === service);
+    // This can be another person's account. The account stops first, so no old answer reaches it.
+    const stopped = database.write((tx) => {
+      const { current, is_same } = account_of(of_service(tx));
+      if (!current || is_same) return null;
+      permissions.end_trust(tx, current.account_id);
+      data.stop_account(tx, current.account_id, now());
+      return current.account_id;
+    });
+    if (stopped)
+      await cards.close_for_account(
+        stopped,
+        `The User signed in to ${known.name} again, and it can be another account. So this did not happen. Look at the account before you ask again.`,
+      );
+    const { row, replaced } = database.write((tx) => {
+      const { current } = account_of(of_service(tx));
       if (current) {
-        // This can be another person's account.
-        if (!same) permissions.end_trust(tx, current.account_id);
         data.use_login(tx, current.account_id, next, now());
         return {
           row: data.read_account(tx, current.account_id),
@@ -456,10 +478,9 @@ export class Accounts {
         if (login) await this.runtime.client.disconnect(login, !shared);
       }
       this.runtime.database.write((tx) => data.delete_account(tx, account_id));
-      await this.runtime.cards.close(
-        (card) => card.type !== 'sign_in' && card.account_id === account_id,
+      await this.runtime.cards.close_for_account(
+        account_id,
         `The User disconnected ${row.service_name}, so this did not happen.`,
-        (body) => (body.state = 'canceled'),
       );
     });
   }
@@ -467,8 +488,8 @@ export class Accounts {
   // Checks
 
   /** The logins can be older or newer than the restored accounts, so an earlier check says nothing. */
-  after_restore(): void {
-    this.runtime.database.write((tx) => data.forget_checks(tx));
+  after_restore(restored_at: number): void {
+    this.runtime.database.write((tx) => data.forget_checks(tx, restored_at));
   }
   /** A home without accounts does not start the connector, except after a restore. */
   async check(restored = false): Promise<void> {
@@ -537,17 +558,11 @@ export class Accounts {
           console.warn('a login without an account could not be removed', String(error)),
         );
   }
-  /** Some services have no read that is safe to call alone. Those wait for their next use. */
+  /** A service without a small read waits for its next use. */
   private async check_account(row: AccountRow, login: ConnectorLogin): Promise<void> {
     if (row.mcp_address) await this.runtime.client.read_mcp_tools(row.connector_service, login.id);
-    const tool = check_tool(
-      await this.runtime.client.tools(row.connector_service, row.mcp_address !== null),
-    );
-    if (tool)
-      await this.heard(
-        row,
-        await this.runtime.client.run(row.connector_service, tool, login.id, {}),
-      );
+    const outcome = await this.small_read(row);
+    if (outcome) await this.heard(row, outcome);
     this.runtime.database.write((tx) => data.mark_checked(tx, row.account_id, this.runtime.now()));
   }
 }

@@ -36,8 +36,9 @@ export interface ConnectionRuntime
   /** Removes the key file of the old key store when no backup needs it. */
   remove_old_key_file(): void;
   readonly programs: Readonly<Record<string, ServiceProgram>>;
-  /** True once after a restore. */
-  was_restored(): boolean;
+  /** The time of a restore whose work is not done. */
+  unsettled_restore(): number | null;
+  restore_is_settled(): void;
 }
 
 /** Connected services. An agent or a script calls `run`. A program of a service asks `permissions`. */
@@ -150,12 +151,20 @@ export class ConnectionOperations {
       outcome =
         actions === 'request'
           ? await client.direct(row.connector_service, row.connector_id!, input)
-          : await client.run(row.connector_service, actions[0]!, row.connector_id!, input);
+          : await client.run(
+              row.connector_service,
+              actions[0]!,
+              row.connector_id!,
+              this.files.without_shown_name(input),
+            );
     } catch (error) {
       if (!(error instanceof ConnectorUnavailable)) throw error;
       return failed(NO_ANSWER, NO_ANSWER_MESSAGE);
     }
-    await this.accounts.heard(row, outcome);
+    // The service already answered, so a fault here must not hide that.
+    await this.accounts
+      .heard(row, outcome)
+      .catch((error: unknown) => console.error('a connection answer was not used', String(error)));
     return action_result(row, outcome);
   }
   private async perform_by_program(permit: Permit): Promise<ActionResult> {
@@ -174,12 +183,14 @@ export class ConnectionOperations {
       }
       this.checking ??= cards
         .shield_operation(async () => {
-          const restored = this.runtime.was_restored();
-          if (restored) {
-            this.accounts.after_restore();
-            await this.cards.close_after_restore();
+          const restored_at = this.runtime.unsettled_restore();
+          if (restored_at !== null) {
+            this.accounts.after_restore(restored_at);
+            await this.cards.close_after_restore(restored_at);
           }
-          await this.accounts.check(restored);
+          await this.accounts.check(restored_at !== null);
+          // Last, so a stop before this does the work again.
+          if (restored_at !== null) this.runtime.restore_is_settled();
         })
         .catch((error: unknown) => console.warn('connection check failed', String(error)))
         .finally(() => (this.checking = null));
