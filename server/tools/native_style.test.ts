@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { native_style_findings, server_diff } from './native_style.ts';
+import { goes_around_connections, native_style_findings, server_diff } from './native_style.ts';
 
 test('added imports and helper definitions fail while shared owners and service timers pass', () => {
   const fake_name = 'ValueError';
@@ -41,14 +41,56 @@ test('added imports and helper definitions fail while shared owners and service 
 +++ b/server/execution_identity.ts
 @@ -0,0 +1,1 @@
 +import { strip } from './core/whitespace.ts';
++++ b/server/github/example.ts
+@@ -0,0 +1,13 @@
++import { ConnectorClient } from '../connections/connector/client.ts';
++} from '../connections/accounts/data.ts';
++  tx.run('DELETE FROM connection_tool_choices');
++import type { Vault } from '../connections/vault.ts';
++import { read_metadata } from '../connections/keys/data.ts';
++  sql.all("SELECT * FROM connection_accounts");
++import { connection_cards } from '../connections/cards/data.ts';
++import type { Permit } from '../connections/permissions/index.ts';
++const { AccountStore } = await import('../connections/accounts/index.ts');
++import { secrets_for_a_new_home } from '../connections/home_files.ts';
++import { createConnectorRuntime } from '@oomol-lab/open-connector';
++  sql.all('SELECT * FROM tickets t, connection_accounts a');
++import { SavedKeys } from '../connections/keys/index.ts';
++++ b/server/connections/cards/example.ts
+@@ -0,0 +1,1 @@
++import { ConnectorClient } from '../connector/client.ts';
++++ b/server/connections/accounts/example.ts
+@@ -0,0 +1,1 @@
++import { ConnectorClient } from '../connector/client.ts';
 +++ b/server/core/locks/flock.ts
 @@ -0,0 +1,2 @@
 +import ffi from 'koffi';
 +function retry_flock() {}
 `;
-  expect(native_style_findings(diff).map(({ path, line }) => [path, line])).toEqual(
-    Array.from({ length: 17 }, (_, index) => index + 4).map((line) => ['server/example.ts', line]),
+  expect(native_style_findings(diff).map(({ path, line }) => [path, line])).toEqual([
+    ...Array.from({ length: 17 }, (_, index) => ['server/example.ts', index + 4]),
+    ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((line) => ['server/github/example.ts', line]),
+    ['server/connections/cards/example.ts', 1],
+  ]);
+
+  // The diff shows only new lines. Nothing in the whole server goes around Connections.
+  const root = join(import.meta.dirname, '../..');
+  const files = execFileSync('git', ['ls-files', 'server/*.ts'], { cwd: root, encoding: 'utf8' })
+    .trim()
+    .split('\n');
+  const around = files.flatMap((path) =>
+    readFileSync(join(root, path), 'utf8')
+      .split('\n')
+      .filter((text) =>
+        goes_around_connections(
+          path,
+          text,
+          /^\s*(?:import\b|export\s*[{*]|\}\s*from\b)/.test(text),
+        ),
+      )
+      .map((text) => `${path}: ${text.trim()}`),
   );
+  expect(around).toEqual([]);
 });
 
 test('reads a server diff larger than the 1 MiB child-process default', () => {

@@ -1,8 +1,29 @@
 # Self-improving staff
 
-Regular Staff can remember how the owner judges work, so that agents do not make the same mistake twice. The memory is [GBrain](https://github.com/garrytan/gbrain), which ships in the package and runs beside the server. It is off until the owner sets it up in Settings → Self-improving staff. The card in the sidebar opens that page. No screen shows the memory itself.
+Regular Staff can remember how the owner judges work, so that agents do not make the same mistake twice. The memory is [GBrain](https://github.com/garrytan/gbrain), which ships in the package and runs beside the server. It is off until the owner sets it up. No screen shows the memory itself.
 
-Nothing writes notes yet. An agent can read and save with `panels memory`, but no skill tells it to.
+Nothing writes notes yet. An agent gets pages without a search. It can also read and save with `panels memory`, but no skill tells it to.
+
+## What an agent gets without a search
+
+Regular Staff asks GBrain when a message goes to an agent. The same place does this for each Worker, each Manager and The Boss, for each agent program and each machine.
+
+- **At the start and after a compaction,** GBrain chooses the pages that fit what is said, and its `context_pack` gives a card for each. A compaction in the middle of a turn counts at the next message. Only Claude and Codex report a compaction.
+- **With each message,** GBrain chooses up to three pages with `volunteer_context`. A page comes once, until a compaction takes it away. If GBrain is not sure, nothing comes.
+
+GBrain chooses by names and titles, without a model. It sees the last 4 turns, and after a compaction the last 20. For a Worker step it sees the title, the Brief and the decision notes, but not the guide, whose capital letters hide the names of the work. A notice from Regular Staff and a slash command bring nothing with them.
+
+The text goes beside the message with the mark "From the memory" and says that it is data and that nobody says it. Its row in the chat is from Regular Staff, never from the User, so the notes can leave it out: `memory_pages` in the row holds the number of pages. Full shows the line "The memory added 2 pages", which opens. Focus and Team do not show it.
+
+Settings has one switch for the start and one for each message. Both are on from the start. With both off, agents can still search. If GBrain is off, the server does not even read the conversation. If it is broken or slow, the message goes without the text. The limits are those of GBrain's own hooks: 0.8 seconds for a message and 1.5 seconds for a start. If only the cards are slow, the agent gets the short list of pages.
+
+## The setup
+
+Settings → Self-improving staff has one row before the setup, and the card in the sidebar opens the same setup. It has five steps: what they get, what it learns, two models, search by meaning, and Turn on. Search can be skipped.
+
+- The server keeps the step and the choices, so the owner can leave and come back on another device. Nothing starts and nothing is read before Turn on.
+- At Turn on, each chosen agent gets one short question. If one does not answer, or GBrain does not start, the memory goes off again and the page says why. It names the agent. The next change of the owner clears that reason, and a restart of the server does too.
+- After the first good start the setup is over, and the page shows the settings.
 
 ## How it runs
 
@@ -25,7 +46,7 @@ GBrain counts the failures of a step and stops asking after three in a day. The 
 
 ## Which agent answers
 
-The owner chooses one agent of the home machine and two models. The small model reads the notes, and the middle one writes the pages. Claude, Codex and Antigravity have the newest models of a family filled in, so a new model takes over by itself. The families stand in the manifest of each driver. GBrain asks Claude by itself. For the other agents, the server answers at a private address in the usual OpenAI form. Codex and Antigravity get one question without a conversation. Every other agent gets a conversation that Regular Staff does not record. A tool that it asks for ends the question, but an agent that does not ask can use its tools, as in every conversation.
+The owner chooses two models, and each one can be of another agent of the home machine. The small model reads the notes (the row "Notes"), and the middle one writes the pages (the row "Memory"). Claude, Codex and Antigravity have the newest models of a family filled in, so a new model takes over by itself. The families stand in the manifest of each driver. GBrain asks Claude by itself. For the other agents, the server answers at a private address in the usual OpenAI form. Codex and Antigravity get one question without a conversation. Every other agent gets a conversation that Regular Staff does not record. A tool that it asks for ends the question, but an agent that does not ask can use its tools, as in every conversation.
 
 If the agent goes away or the owner switches its model off, searches and saves go on, because they need no model. No night starts, and the page says why. The night runs when the two models are there again.
 
@@ -37,13 +58,46 @@ By day, GBrain asks the small model one question for each saved page, to read it
 
 The token count comes from GBrain's record. It is not in the normal usage. It leaves out failed questions and search.
 
+## The accounts that it learns from
+
+The owner chooses them on the page of self-improving staff, or with "Learn from this account" on the page of the account in [Connections](connections.md). It is one switch in two places. The switch is the approval of the memory in Connections, and nothing else keeps a copy of it. An account that the owner connects from the page of self-improving staff is on at once. An account from the Connections page starts off. Only the User can change a switch. Off stops new reading, and the pages stay.
+
+- The memory only reads. Its list of allowed tools and requests is in `server/connections/permissions/logic/built_in_scripts.ts`.
+- The person chooses each Slack channel. A Slack Bot starts with every channel that it is in. Direct messages are not read.
+- If another person signs in to the account, its switch goes off and its channels are forgotten.
+- A pasted key of Slack or X cannot read, so the page asks for a sign-in.
+- Public links to videos, podcasts and blogs need no account.
+- X charges for each post that is read, and possibly for the author of each mention. The screens say so before a person turns it on. The first reading stops at 500 posts of the person and 500 mentions, and later ones read only what is new. Quo, Circleback and Fireflies name no charge for reading in their own documents (25 December 2026).
+- "Off" for agents on the page of the account does not stop the memory. Only "Learn from this account" does.
+- **All agents of the home can find what it read,** also a private Slack channel that the person chose and a private event. GBrain hides these pages from agents by itself, and the setting `search.remote_private_pages` shows them.
+
+**How it reads.** Each minute, `server/memory_sources` looks for what is due and reads at most three places at one time. The times are GBrain's own: 5 minutes for mail, calendar, contacts and GitHub, 30 minutes for Slack, X and Quo, one hour for Fireflies, 6 hours for public links, and 10, 16 and 21 h on weekdays for Circleback. If a service says "slow down", its account waits as long as the service asked. The first reading of a large account can take hours. A stop ends it, and the next one goes on.
+
+- **GBrain never gets a login.** Its process has `door/` as its proxy, and a pass that opens one service of one account. The door gives each request to Connections, which looks at the switch and the list of allowed reads each time.
+- GBrain has no reader for X, Quo and Circleback. `readers/` gives their new posts, messages, calls and meetings as pages. If a page was not saved, the next read gives it again.
+- The same person at the same service is always the same source of GBrain. An account that somebody connects again goes on where it stopped.
+- GBrain asks the small model one question for each new page, so a first reading uses tokens of the agent.
+
+## Search by meaning
+
+Without a key, GBrain searches by words. With a key of Voyage, OpenAI, Google or OpenRouter, it also finds pages that mean the same. Each service works with GBrain as it is.
+
+**GBrain never gets the key.** With a key of OpenAI, Google or OpenRouter, it can also ask paid questions, list models and write out audio. So `search/search.ts` holds the key and opens a private address on this machine. GBrain has that address and a pass for it. Only a search goes on to the service with the key: embeddings at all four, and the sorting of results at Voyage. Every other request ends there with 404.
+
+- A new key is checked with one very small search before anything is saved. A key that the service refuses, or an account without credit, changes nothing.
+- If the service refuses the saved key later, the page says so and searches go on by words. The next good search clears that. A restart of the server forgets it until the next search.
+- The first key and each change of the service send all pages to the service once, with `gbrain migrate embeddings`. Searches and saves work meanwhile. If it does not finish, each night tries again.
+- A service that is away does not keep the memory off.
+
 ## Files, backup and restore
 
 Everything is in `data/memory`. The pages are in `pages`, the database is in `database`, and `logs` holds the last night.
 
-- A [backup](backups.md) and a [move of the home](environments.md) hold only `data/memory/copy`: a database dump, the pages, the choices and the GBrain version. It has no password, token or search key, so the owner enters the search key again after a restore. If the copy fails, the backup goes on with the older copy and the log says so.
-- Before a new GBrain version changes the database, the server makes `copy-before-update`. If the owner goes back to the older release, that copy is loaded.
-- A restored memory starts as a new GBrain installation that takes over the pages, because GBrain ties a page folder to one machine and one path.
+- A [backup](backups.md) and a [move of the home](environments.md) hold only `data/memory/copy`: a database dump, the pages, the choices and the GBrain version. It has no password, token or search key, so the owner enters the search key again after a restore. Panels keeps a copy only if GBrain can load it: GBrain takes over no database with unfinished work, so a copy that caught a save is made again, for up to three minutes. Only the moment when the copy starts to read the database must be quiet, so saves can go on. After a large import, GBrain can have unfinished work for many minutes, and there is no new copy until it ends. Without a new copy, the backup goes on with the older one, and the page names its day until the next good copy. A move of the home stops instead. One copy is made or read at a time.
+- After a failed update, the live memory stays as it is, with each note from before the update. Only a restore that a person asks for loads the copy.
+- An update prepares its backup while the home still runs, possibly hours before. So the backup of an update can hold an older memory than its database. A person who restores it by hand later does not get the notes from between.
+- Before a new GBrain version changes the database, the server makes `copy-before-update` and writes down that the change starts. If the owner goes back to the older release, or if the change was cut off, that copy goes back into the same folders. It also holds GBrain's own files of each mailbox and repository, because GBrain refuses files that are newer than its database. So it takes the size of the last backup copy of the memory, and of all these files a second time, until the next new GBrain version replaces it. In a test, 20,000 files of 5 KB took 16 seconds, and the memory starts after that. Before an update with a new GBrain, the running home checks that the copy fits on the disk. If it does not fit, the update stops and nothing changes. If the disk fills up later, the half-made copy goes away, the old database stays as it was, and the memory stays off until there is room. GBrain finishes saves that a stop cut off about two minutes later, and new saves can wait that long.
+- A restored memory starts as a new GBrain installation that takes over the pages, because GBrain ties a page folder to one machine and one path. The outside sources go on there too. Their pages are in the database, and the copy leaves out their files.
 - **Never open a copy on the machine where its home still runs.** The take-over removes the marks of the living home, which then refuses to save.
 
 ## What we change in GBrain's settings
@@ -62,13 +116,16 @@ It shows no card and no page for this yet.
 
 ## Code
 
-`server/memory/` is one module with two submodules. Nothing goes around these entry points.
+`server/memory/` is one module with three submodules. Nothing goes around these entry points.
 
-| Part | Its one job | Entry points |
-|---|---|---|
-| `service.ts`, the front | What the owner chose, who can use the memory, when the night runs, what the page says | `view`, `change`, `try_again`, `commands`, `use`, `tokens`, `start`, `close` |
-| `brain/brain.ts` | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `night`, `try_again`, `tokens` |
-| `agents/agents.ts` | Knows which agent gives each model, and answers GBrain | `options`, `models`, `start`, `stop` |
-| `backup.ts` | The one door for a backup, a restore and a move of the home | `memory_backup(database_path)`: `folder`, `refresh`, `restored` |
+| Part                    | Its one job                                                                              | Entry points                                                                                     |
+| ----------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `service.ts`, the front | What the owner chose, who can use the memory, when the night runs, what the page says    | `view`, `change`, `try_again`, `commands`, `use`, `reading`, `bring`, `tokens`, `start`, `close` |
+| `search/search.ts`      | Holds the key of the search service, and lets only a search go out with it               | `check`, `start`, `stop`, `refused`                                                              |
+| `brain/brain.ts`        | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `read`, `bring`, `night`, `try_again`, `tokens`                |
+| `agents/agents.ts`      | Knows which agent gives each model, and answers GBrain                                   | `options`, `models`, `check`, `start`, `stop`                                                    |
+| `backup.ts`             | The one door for a backup, a restore and a move of the home                              | `memory_backup(database_path)`: `folder`, `refresh`, `read`, `restored`                          |
 
-Only `backup.ts` uses the one function of `brain/` that copies the database from another process. The front gives each model its own agent and search its service, but the saved choices hold one agent for both models. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page.
+`brain/copy.ts` makes each copy. From outside `brain/`, only `backup.ts` uses it. `server/conversation/runtime/memories.ts` is the one place in a conversation that asks for pages, for a prompt and for a steer. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page, and `web/src/components/memory/MemorySetup.svelte` is the setup.
+
+`server/memory_sources/` holds the accounts, the Slack channels and the public links. It has five ways in: `view`, `channels`, `change`, `start` and `close`. It gives its pages and accounts to the memory only through `reading()` of the front. `web/src/components/memory/MemorySources.svelte` is its list, for the setup and the page.

@@ -124,16 +124,21 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
 test('test_a_skip_on_one_device_reaches_another_and_a_new_message_returns_the_card_on_both', async ({ signalServer, newContext }) => {
   const server = signalServer;
   const tickets = await waitingMessages(server, 2);
-  const open = async () => {
-    const page = await openReviewPass(await newContext(), server, '[data-review-card][data-review-loaded="true"]');
+  const open = async (options?: Parameters<typeof newContext>[0]) => {
+    const page = await openReviewPass(await newContext(options), server, '[data-review-card][data-review-loaded="true"]');
     page.setDefaultTimeout(WAIT_MS);
     return page;
   };
-  const phone = await open(), desk = await open();
+  const phone = await open({ viewport: { width: 390, height: 820 }, hasTouch: true }), desk = await open();
   const title = (page: typeof phone) => page.locator(`${CARD} .review-ticket-title`).first();
   const first = ((await title(phone).textContent()) ?? '').trim();
   await expect(title(desk)).toHaveText(first);
-  await phone.locator(TOP_LINE).getByRole('button', { name: 'Skip', exact: true }).click();
+  // On a phone, a finger that goes left is Skip.
+  const finger = await phone.context().newCDPSession(phone);
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 320, y: 300 }] });
+  for (let step = 1; step <= 10; step += 1)
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 320 - 20 * step, y: 300 }] });
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await expect(title(phone)).not.toHaveText(first);
   await expect.poll(async () => (await api.get(server, '/api/review-skips')).entries.length, { timeout: WAIT_MS }).toBe(1);
   await desk.reload();

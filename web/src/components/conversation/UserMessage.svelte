@@ -36,7 +36,8 @@
   let busy = $state(false);
   const senderLabel = $derived(row?.senderLabel ?? local?.senderLabel ?? '');
   const label = $derived(isOwnMessage(row?.sender, senderLabel, ownSenderLabel) ? null : senderLabel);
-  const fromPanels = $derived(label !== null && sentByPanels(row?.sender, senderLabel));
+  const memoryPages = $derived(row?.kind === 'prompt' ? row.memoryPages : undefined);
+  const fromPanels = $derived(memoryPages !== undefined || label !== null && sentByPanels(row?.sender, senderLabel));
   const content = $derived(row?.content ?? local?.content.filter(part => !part.transfer || part.stored).map(part => part.stored ?? part) ?? []);
   const actions = getContext<TranscriptSendActions | undefined>(TRANSCRIPT_SEND_ACTIONS);
   // Focus moves surrounding messages once, after the caption takes its final size.
@@ -212,7 +213,7 @@
 <article bind:this={root} class={label === null ? 'chat-u' : 'chat-system'} class:restored={local?.restored && !row} data-undelivered={undelivered ? "" : undefined} data-conversation-accepted={row?.kind === "prompt" || (local && homeHasTheSend(local)) ? "true" : undefined} data-conversation-sending={local && !local.restored && isSending(local) ? "true" : undefined} data-conversation-row={row?.kind} data-conversation-outgoing={local?.messageId}
   data-conversation-held-row={held ? (held.heldPromptId ? `held:${held.heldPromptId}` : `local:${local?.messageId}`) : undefined} data-local-video-send={upload ? local?.messageId : undefined}>
   {#if fromPanels}
-    <ConversationItem icon="panels" label="Regular Staff system" details={panelsMessageWords} open={panelsMessageOpen}
+    <ConversationItem icon="panels" label={memoryPages === undefined ? "Regular Staff system" : `The memory added ${memoryPages} ${memoryPages === 1 ? "page" : "pages"}`} details={panelsMessageWords} open={panelsMessageOpen}
       onToggle={() => (panelsMessageOpen = !panelsMessageOpen)} data-conversation-message-from="panels"/>
   {:else if label !== null}
     <AgentMessageItem {lens} direction="received" principal={row?.sender} {senderLabel} {content} {conversationId} outcome={agentOutcome}

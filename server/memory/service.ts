@@ -5,43 +5,57 @@ import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { MemoryAgents } from './agents/agents.ts';
 import type { Brain } from './brain/brain.ts';
 import type {
+  BroughtPages,
   FrontState,
   MemoryChoices,
   MemoryCommandAnswer,
   MemoryCommandDescription,
   MemoryProblem,
+  MemoryReading,
   MemoryTokens,
   MemoryView,
+  ModelChoice,
   ModelChoices,
+  Talk,
+  SearchKey,
 } from './contracts.ts';
 import type { MemoryFolder } from './folder.ts';
+import type { MemorySearch } from './search/search.ts';
 import { days_after, first_night, local_time, night_is_due } from './night.ts';
 
 const NIGHT_CHECK_SECONDS = 60;
+/** GBrain's own hooks give up after these times. */
+const MESSAGE_LIMIT_MS = 800;
+const START_LIMIT_MS = 1500;
 
 export interface MemoryServiceOptions {
   readonly folder: MemoryFolder;
   readonly brain: Pick<Brain, keyof Brain>;
   readonly agents: Pick<MemoryAgents, keyof MemoryAgents>;
+  readonly search: Pick<MemorySearch, keyof MemorySearch>;
   agents_work(): boolean;
   now(): Date;
   announce(): void;
 }
-/** The page saves one agent for both models. */
-const model_choices = ({
-  backend_key,
-  small_model,
-  middle_model,
-}: MemoryChoices): ModelChoices => ({
-  small: { backend_key, model_id: small_model },
-  middle: { backend_key, model_id: middle_model },
+type WantedModel = { readonly backend_key: string; readonly model_id: string | null };
+/** As a page sends them, with agents that can be unknown here. */
+export type WantedChoices = Omit<MemoryChoices, 'notes_model' | 'memory_model'> & {
+  readonly notes_model: WantedModel | null;
+  readonly memory_model: WantedModel | null;
+};
+const model_choices = ({ notes_model, memory_model }: MemoryChoices): ModelChoices => ({
+  small: notes_model,
+  middle: memory_model,
 });
 
 /** What the person chose, who can use the memory, when the night runs and what the page says. */
 export class MemoryService {
   readonly #options: MemoryServiceOptions;
   #did_not_start = false;
+  /** Why the first start failed. The next change of the person clears it. */
+  #setup_problem: MemoryProblem | null = null;
   #models_are_missing = false;
+  #copy_failed = false;
   #night: Promise<void> | null = null;
   #work: Promise<void> = Promise.resolve();
   #timer: ReturnType<typeof setInterval> | undefined;
@@ -51,7 +65,7 @@ export class MemoryService {
   }
 
   async view(): Promise<MemoryView> {
-    const { brain, agents } = this.#options;
+    const { brain, agents, search } = this.#options;
     const choices = this.#choices;
     const [options, problem] = await Promise.all([
       brain.available ? agents.options() : [],
@@ -61,7 +75,8 @@ export class MemoryService {
     return {
       available: brain.available,
       choices,
-      search_key_saved: Boolean(state?.search_key),
+      search_service: state?.search_key?.service ?? null,
+      search_key_refused: Boolean(state?.search_key) && search.refused,
       activity: brain.activity,
       night_runs: this.#night !== null,
       next_night: choices?.enabled ? (state?.next_night ?? null) : null,
@@ -70,15 +85,18 @@ export class MemoryService {
       agents: options,
     };
   }
-  /** Undefined keeps the saved search key, and null removes it. */
-  async change(
-    wanted: Omit<MemoryChoices, 'backend_key'> & { readonly backend_key: string },
-    search_key?: string | null,
-  ): Promise<void> {
-    const backend_key = await this.#checked_agent(wanted);
-    const choices = { ...wanted, backend_key };
-    const { folder, announce } = this.#options;
+  /** Undefined keeps the saved search key, and null removes it. A refused key changes nothing. */
+  async change(wanted: WantedChoices, search_key?: SearchKey | null): Promise<void> {
+    const { folder, announce, search } = this.#options;
+    const saved = this.#choices;
+    const [notes_model, memory_model] = await Promise.all([
+      this.#checked_model(wanted.notes_model, saved?.notes_model),
+      this.#checked_model(wanted.memory_model, saved?.memory_model),
+    ]);
+    if (search_key) await search.check(search_key);
+    const choices = { ...wanted, notes_model, memory_model };
     const before = this.#choices;
+    this.#setup_problem = null;
     folder.write_choices(choices);
     const plan_again =
       choices.enabled &&
@@ -106,8 +124,41 @@ export class MemoryService {
     this.#admit(caller);
     return this.#options.brain.use(name, input);
   }
+  /**
+   * What an agent gets without a search. Null when there is nothing, and a problem is nothing.
+   * It reads the conversation only when the memory can bring something, so a memory that is off
+   * costs a message nothing.
+   */
+  async bring(
+    read: () => { readonly caller: Principal; readonly talk: Talk } | null,
+  ): Promise<BroughtPages | null> {
+    if (this.#options.brain.activity !== 'on') return null;
+    const choices = this.#choices;
+    if (!choices?.enabled || !(choices.brings_at_start || choices.brings_with_messages))
+      return null;
+    try {
+      const asks = read();
+      if (asks === null) return null;
+      const { caller, talk } = asks;
+      this.#admit(caller);
+      const opens = talk.moment !== 'message' && choices.brings_at_start;
+      if (!opens && !choices.brings_with_messages) return null;
+      const limit = AbortSignal.timeout(opens ? START_LIMIT_MS : MESSAGE_LIMIT_MS);
+      return await this.#options.brain.bring(talk, opens, limit);
+    } catch (error) {
+      console.error(`The memory brought no pages for a message: ${String(error)}`);
+      return null;
+    }
+  }
   tokens(): Promise<MemoryTokens | null> {
     return this.#options.brain.tokens();
+  }
+  /** The one way in for a source outside. Null while the memory is off, starts or stops. */
+  reading(): MemoryReading | null {
+    const { brain } = this.#options;
+    const choices = this.#choices;
+    if (this.#closed || !choices?.enabled || brain.activity !== 'on') return null;
+    return { time_zone: choices.time_zone, read: (source) => brain.read(source) };
   }
 
   start(): void {
@@ -120,7 +171,8 @@ export class MemoryService {
   async close(stop: StopOptions): Promise<void> {
     this.#closed = true;
     clearInterval(this.#timer);
-    await Promise.all([this.#options.brain.stop(stop), this.#options.agents.stop()]);
+    const { brain, agents, search } = this.#options;
+    await Promise.all([brain.stop(stop), agents.stop(), search.stop()]);
     await this.#night;
   }
   async settled(): Promise<void> {
@@ -147,33 +199,47 @@ export class MemoryService {
   }
   async #problem(choices: MemoryChoices | null): Promise<MemoryProblem | null> {
     const { brain, agents } = this.#options;
-    if (!choices?.enabled) return null;
+    if (choices === null) return null;
+    if (choices.setup_step !== null) return this.#setup_problem;
+    if (!choices.enabled) return this.#old_copy();
     if (!brain.available) return { kind: 'not_in_package' };
     const { problem } = await agents.models(model_choices(choices));
     if (problem !== null) return problem;
-    if (this.#did_not_start) return { kind: 'did_not_start' };
     const state = this.#state;
+    if (this.#did_not_start)
+      return {
+        kind: 'did_not_start',
+        copied_at: this.#options.folder.loads_copy ? this.#copied_at : null,
+      };
+    const old_copy = this.#old_copy();
+    if (old_copy !== null) return old_copy;
     return state?.last_night?.completed === false || state?.health_problem
       ? { kind: 'night_failed' }
       : null;
   }
+  get #copied_at(): string | null {
+    const { folder } = this.#options;
+    return folder.read_copy_facts(folder.copy)?.copied_at ?? null;
+  }
+  #old_copy(): MemoryProblem | null {
+    if (!existsSync(this.#options.folder.copy_failed_mark)) return null;
+    return { kind: 'old_copy', copied_at: this.#copied_at };
+  }
   /** An agent that is gone must not keep the person from turning the memory off. */
-  async #checked_agent(wanted: Parameters<MemoryService['change']>[0]) {
-    const { agents } = this.#options;
-    const saved = this.#choices;
-    if (
-      saved?.backend_key === wanted.backend_key &&
-      saved.small_model === wanted.small_model &&
-      saved.middle_model === wanted.middle_model
-    )
-      return saved.backend_key;
-    const agent = (await agents.options()).find((item) => item.backend_key === wanted.backend_key);
+  async #checked_model(
+    wanted: WantedModel | null,
+    saved: ModelChoice | null | undefined,
+  ): Promise<ModelChoice | null> {
+    if (wanted === null) return null;
+    const { backend_key, model_id } = wanted;
+    if (saved?.backend_key === backend_key && saved.model_id === model_id) return saved;
+    const options = await this.#options.agents.options();
+    const agent = options.find((item) => item.backend_key === backend_key);
     if (agent === undefined)
       throw new PlannerError('invalid', 'This agent is not on the home machine');
-    const { backend_key } = agent;
-    if ((await agents.models(model_choices({ ...wanted, backend_key }))).models === null)
-      throw new PlannerError('invalid', `Choose two models of ${agent.label}`);
-    return backend_key;
+    if (model_id !== null && !agent.models.some((model) => model.model_id === model_id))
+      throw new PlannerError('invalid', `${agent.label} does not have this model now`);
+    return { backend_key: agent.backend_key, model_id };
   }
 
   #queue(work: () => Promise<void>): Promise<void> {
@@ -190,14 +256,20 @@ export class MemoryService {
   #apply(): void {
     void this.#queue(async () => {
       if (this.#choices?.enabled) return this.#bring_up();
-      const { brain, agents, announce } = this.#options;
+      const { brain, agents, search, announce } = this.#options;
       await brain.stop();
-      await agents.stop();
+      await Promise.all([agents.stop(), search.stop()]);
       this.#did_not_start = false;
       announce();
     });
   }
   #check(): void {
+    // The backup is another process.
+    const copy_failed = existsSync(this.#options.folder.copy_failed_mark);
+    if (copy_failed !== this.#copy_failed) {
+      this.#copy_failed = copy_failed;
+      this.#options.announce();
+    }
     const choices = this.#choices;
     if (this.#closed || !choices?.enabled || this.#night !== null) return;
     const { activity } = this.#options.brain;
@@ -212,33 +284,50 @@ export class MemoryService {
     void this.#queue(() => this.#bring_up()).then(() => this.#start_night());
   }
 
-  /** Brings the memory to what the person chose. */
+  /** Brings the memory to what the person chose. The setup ends with the first good start. */
   async #bring_up(): Promise<void> {
-    const { brain, agents, announce } = this.#options;
-    if (!brain.available) return;
+    const { brain, agents, search, folder, announce } = this.#options;
     const choices = this.#choices!;
+    if (!brain.available || !choices.enabled) return;
+    const is_setup = choices.setup_step !== null;
+    let problem: MemoryProblem | null = null;
     try {
-      const { models } = await agents.models(model_choices(choices));
-      this.#models_are_missing = models === null;
+      if (is_setup) problem = await agents.check(model_choices(choices));
       if (this.#closed) return;
-      const key = this.#state?.search_key ?? null;
-      await brain.run({
-        time_zone: choices.time_zone,
-        models,
-        search: key === null ? null : { service: 'voyage', key },
-        answers: await agents.start(),
-      });
-      // A restored home has the choices of the old one, but no plan.
-      if (!this.#state?.next_night)
-        this.#update_state({ next_night: first_night(this.#local_time(choices)) });
+      if (problem === null) await this.#run_brain(choices);
       this.#did_not_start = false;
     } catch (error) {
       if (this.#closed) return;
       console.error('The memory did not start', error);
+      problem = { kind: 'did_not_start', copied_at: null };
       this.#did_not_start = true;
-      await agents.stop();
+      await Promise.all([agents.stop(), search.stop()]);
+    }
+    // A stop during the start says nothing about the setup, so the next start tries it again.
+    if (this.#closed) return;
+    if (is_setup) {
+      this.#setup_problem = problem;
+      const finished = problem === null ? { setup_step: null } : { enabled: false };
+      folder.write_choices({ ...this.#choices!, ...finished });
     }
     announce();
+  }
+  async #run_brain(choices: MemoryChoices): Promise<void> {
+    const { brain, agents, search } = this.#options;
+    const { models } = await agents.models(model_choices(choices));
+    this.#models_are_missing = models === null;
+    if (this.#closed) return;
+    const key = this.#state?.search_key ?? null;
+    await brain.run({
+      time_zone: choices.time_zone,
+      models,
+      search: key === null ? null : await search.start(key),
+      answers: await agents.start(),
+    });
+    if (key === null) await search.stop();
+    // A restored home has the choices of the old one, but no plan.
+    if (!this.#state?.next_night)
+      this.#update_state({ next_night: first_night(this.#local_time(choices)) });
   }
 
   #start_night(): void {

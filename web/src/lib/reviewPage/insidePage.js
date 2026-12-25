@@ -24,9 +24,32 @@
   const named = (name) => document.querySelectorAll(`[data-panels="${name}"]`);
   const text = (name, value) => { for (const one of document.querySelectorAll(`[data-panels-text="${name}"]`)) one.textContent = value; };
   let checking;
+  function check() {
+    clearTimeout(checking);
+    checking = setTimeout(() => grown || send({ panels: "missing", names: BUTTONS.filter((name) => ![...named(name)].some((one) => stands(name, one))) }), CHECK_MS);
+  }
+  /** What Panels says about the size of each chart. The page can draw its places again at any time. */
+  const sizes = new Map();
+  const places = () => [...document.querySelectorAll('[data-panels="chart"],[data-panels="figure"]')];
+  function keep(place) {
+    const figure = place.dataset.panels === "figure";
+    // A figure stands on the line of the words around it, and an empty place has no line.
+    if (figure && !place.firstChild) place.append("\u200b");
+    const size = sizes.get(place.dataset.chart);
+    if (!size) return;
+    const [name, value] = figure ? ["width", `${size.width}px`] : ["min-height", `${size.height}px`];
+    if (place.style.getPropertyValue(name) !== value) place.style.setProperty(name, value, "important");
+  }
   addEventListener("message", ({ source, data }) => {
     if (source !== parent) return;
     if (data?.panels === "theme") ask();
+    if (data?.panels === "message") grow(data.height);
+    if (data?.panels === "chart") {
+      sizes.set(data.id, data);
+      ask();
+      // A check while the page still gets its fit would miss a button.
+      check();
+    }
     if (data?.panels !== "facts") return;
     const { facts } = data;
     for (const name of ["new", "skipped", "total", "working"]) text(name, facts[name]);
@@ -34,8 +57,7 @@
     for (const one of named("review-skipped")) one.disabled = !facts.skipped;
     dispatchEvent(new CustomEvent("review", { detail: facts }));
     ask();
-    clearTimeout(checking);
-    checking = setTimeout(() => send({ panels: "missing", names: BUTTONS.filter((name) => ![...named(name)].some((one) => stands(name, one))) }), CHECK_MS);
+    check();
   });
   /** A person can see the button, press it and read what it does. */
   function stands(name, button) {
@@ -46,13 +68,27 @@
     return button.contains(over) && button.innerText.replace(/\s+/g, " ").toLowerCase().includes(LABELS[name].toLowerCase());
   }
 
-  /** The height that the page needs. A body as high as its window cannot say it. */
+  /** The height that the page needs. A body as high as its window cannot say it, and a row in it can
+   *  be lower than its content. */
   function needed() {
     const root = document.documentElement;
-    root.style.setProperty("height", "0", "important");
-    const height = Math.max(document.body.scrollHeight, root.scrollHeight === innerHeight ? 0 : root.scrollHeight);
-    root.style.removeProperty("height");
+    root.dataset.measured = "";
+    const height = Math.max(document.body.scrollHeight, document.body.getBoundingClientRect().height, root.scrollHeight === innerHeight ? 0 : root.scrollHeight);
+    delete root.dataset.measured;
     return height;
+  }
+
+  /** The place of the message box before it grew for a longer text. */
+  let line = 0;
+  let grown = false;
+  function grow(height) {
+    const [box] = named("message");
+    if (!box) return;
+    const more = height > line + 1;
+    if (more) box.style.setProperty("min-height", `${height}px`, "important");
+    else if (grown) box.style.removeProperty("min-height");
+    grown = more;
+    ask();
   }
   let asked = false;
   let last = "";
@@ -66,9 +102,20 @@
       if (box) {
         const { left, top, width, height } = box.getBoundingClientRect();
         const { color, fontFamily, fontSize } = getComputedStyle(box);
-        message = { left, top, width, height, color, fontFamily, fontSize };
+        if (!grown) line = height;
+        message = { line, left, top, width, height, color, fontFamily, fontSize };
       }
-      const layout = { panels: "layout", height: needed(), message };
+      const all = places();
+      // One place moves the next, so all of them get their size before the first is read.
+      all.forEach(keep);
+      const charts = all.flatMap((place) => {
+        const { left, top, width, height } = place.getBoundingClientRect();
+        const style = getComputedStyle(place);
+        // chartPlaces.ts reads these in the same order.
+        const look = [style.color, style.fontFamily, style.fontSize, style.fontStyle, style.fontWeight, style.letterSpacing];
+        return width && height || place.checkVisibility() ? [{ id: place.dataset.chart, figure: place.dataset.panels === "figure", left, top, width, height, look }] : [];
+      });
+      const layout = { panels: "layout", window: innerHeight, height: needed(), message, charts, fonts: document.fonts.size };
       const now = JSON.stringify(layout);
       if (now === last) return;
       last = now;

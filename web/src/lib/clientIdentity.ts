@@ -131,10 +131,10 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
   const refuseSignIn = () => Response.json({ error: {
     code: "update_in_progress", message: "Wait for the update to finish, then try again."
   } }, { status: 503 });
-  // A credential write waits in memory only. Its secret never goes to storage, also across a restart.
+  // A key or a sign-in waits in memory only. It never goes to storage, also across a restart.
   // The outbox keeps its own writes and sends them again, so a copy here would be a second sender.
   // A voice recording waits in memory too. `voiceNotes` keeps it, and words sent for later would reach no draft.
-  const keepable = !keptInOutbox && !path.startsWith("/api/credentials/") && path !== "/api/conversation/voice-transcriptions";
+  const keepable = !keptInOutbox && !/^\/api\/(credentials|connections)(\/|$)/.test(path) && path !== "/api/conversation/voice-transcriptions";
   let retained: string | null = null;
   try {
     for (;;) {

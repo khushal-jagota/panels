@@ -276,6 +276,7 @@ const TICKET_HEADER_KEYS = [
   'agent_state',
   'worker_error_reason',
   'worker_error_detail',
+  'github_wait',
   'is_backlogged',
   'record_sha256',
   'deadline',
@@ -1094,6 +1095,30 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
             .join('\n') +
           `\n\n${scalar(data.skill_names.length)} skills hold something this build does not have`;
       return emit(data, as_json, human);
+    }
+    case 'project repositories': {
+      data = await send(inv, 'GET', '/api/github/repositories');
+      const words = String(v.search ?? '')
+        .toLowerCase()
+        .split(/\s+/);
+      const repositories = data.repositories.filter(({ full_name }: Body) =>
+        words.every((word) => full_name.toLowerCase().includes(word)),
+      );
+      return emit(
+        { repositories, not_listed: data.not_listed },
+        as_json,
+        [
+          lines(repositories, (row) =>
+            [
+              row.full_name,
+              row.default_branch,
+              `account ${scalar(row.account)}`,
+              row.project_id ?? 'not in a Project',
+            ].join('\t'),
+          ),
+          ...data.not_listed.map((reason: string) => `Not listed. ${reason}`),
+        ].join('\n'),
+      );
     }
     case 'project list':
       data = await send(inv, 'GET', '/api/projects', {

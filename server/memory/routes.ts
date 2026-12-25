@@ -1,35 +1,55 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { NIGHT_INTERVALS } from './contracts.ts';
+import { NIGHT_INTERVALS, SEARCH_SERVICES, SETUP_STEPS } from './contracts.ts';
+import type { SearchKey } from './contracts.ts';
 import type { MemoryService } from './service.ts';
 
+const MODEL_SCHEMA = {
+  type: ['object', 'null'],
+  additionalProperties: false,
+  required: ['backend_key', 'model_id'],
+  properties: { backend_key: { type: 'string' }, model_id: { type: ['string', 'null'] } },
+} as const;
 const CHOICES_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   required: [
     'enabled',
     'only_my_taste',
-    'backend_key',
-    'small_model',
-    'middle_model',
+    'notes_model',
+    'memory_model',
     'days_between_nights',
     'time_zone',
+    'brings_at_start',
+    'brings_with_messages',
+    'setup_step',
   ],
   properties: {
     enabled: { type: 'boolean' },
     only_my_taste: { type: 'boolean' },
-    backend_key: { type: 'string' },
-    small_model: { type: ['string', 'null'] },
-    middle_model: { type: ['string', 'null'] },
+    notes_model: MODEL_SCHEMA,
+    memory_model: MODEL_SCHEMA,
     days_between_nights: { type: 'integer', enum: [...NIGHT_INTERVALS] },
     time_zone: { type: 'string', minLength: 1 },
+    brings_at_start: { type: 'boolean' },
+    brings_with_messages: { type: 'boolean' },
+    setup_step: { enum: [...SETUP_STEPS, null] },
     /** Absent keeps the saved key. Null removes it. */
-    search_key: { type: ['string', 'null'], minLength: 1 },
+    search_key: {
+      type: ['object', 'null'],
+      additionalProperties: false,
+      required: ['service', 'key'],
+      properties: {
+        service: { enum: Object.keys(SEARCH_SERVICES) },
+        // A header holds the key, so it has no space and no other line.
+        key: { type: 'string', pattern: '^[!-~]+$' },
+      },
+    },
   },
 } as const;
 type ChoicesBody = Parameters<MemoryService['change']>[0] & {
-  readonly search_key?: string | null;
+  readonly search_key?: SearchKey | null;
 };
 
 export function create_memory_routes(memory: MemoryService): FastifyPluginAsync<AreaServices> {

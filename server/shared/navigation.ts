@@ -1,5 +1,5 @@
 import type { TicketPresentation, TicketGroup } from '../tickets/logic/status_presentation.ts';
-import type { CredentialRequestRowBody } from './conversationView.ts';
+import type { ConnectionCardRowBody, CredentialRequestRowBody } from './conversationView.ts';
 import type { ConversationActivity } from '../conversation/activity.ts';
 import type { PrincipalValue } from './identity.ts';
 
@@ -186,7 +186,8 @@ export type PendingAsk =
   | {
       kind: 'credential_request';
       request: CredentialRequestRowBody;
-    };
+    }
+  | { kind: 'connection_card'; card: ConnectionCardRowBody };
 
 export interface ConversationValue {
   first_unread_owner_message_at: number | null;

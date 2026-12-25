@@ -10,7 +10,9 @@ const new_state = (): MemoryState => ({
   gbrain_version: null,
   applied_settings: {},
   search_key: null,
+  applied_search_service: null,
   applied_search_key: null,
+  database_is_changing: false,
   next_night: null,
   last_night: null,
   health_unknown: false,
@@ -33,6 +35,10 @@ export class MemoryFolder {
   get pages() {
     return join(this.root, 'pages');
   }
+  /** Pages of the outside sources that GBrain cannot read itself. GBrain keeps a page without its file. */
+  get outside_pages() {
+    return join(this.root, 'outside-pages');
+  }
   get audit() {
     return join(this.root, 'audit');
   }
@@ -49,9 +55,27 @@ export class MemoryFolder {
   get copy_before_update() {
     return join(this.root, 'copy-before-update');
   }
+  /** GBrain's files of a mailbox or a repository. It refuses files that are newer than its database. */
+  get clones() {
+    return join(this.brain, '.gbrain/clones');
+  }
   /** A restore leaves this file, so the next start loads the copy. */
   get load_copy_mark() {
     return join(this.root, 'load-copy');
+  }
+  /** The next start loads the copy. A moved home has no state yet. */
+  get loads_copy(): boolean {
+    return (
+      existsSync(this.load_copy_mark) ||
+      (!this.read_state()?.gbrain_version && existsSync(join(this.copy, 'database.dump')))
+    );
+  }
+  /** The last try for a new copy failed, so the copy is older. */
+  get copy_failed_mark() {
+    return join(this.root, 'copy-failed');
+  }
+  get copy_lock() {
+    return join(this.root, 'copy.lock');
   }
   get choices_file() {
     return join(this.root, 'choices.json');
@@ -66,10 +90,15 @@ export class MemoryFolder {
       mkdirSync(path, { recursive: true, mode: 0o700 });
   }
   read_choices(): MemoryChoices | null {
-    return read_json<MemoryChoices>(this.choices_file);
+    const saved = read_json<MemoryChoices>(this.choices_file);
+    // Choices that were saved before the two switches count as on.
+    return saved && { ...{ brings_at_start: true, brings_with_messages: true }, ...saved };
   }
   read_state(): MemoryState | null {
     return read_json<MemoryState>(this.state_file);
+  }
+  read_copy_facts(copy: string): CopyFacts | null {
+    return read_json<CopyFacts>(join(copy, 'version.json'));
   }
   write_choices(choices: MemoryChoices): void {
     this.make();
@@ -82,6 +111,11 @@ export class MemoryFolder {
     atomic_write_json(this.state_file, { ...state });
     return state;
   }
+}
+/** What a copy says about itself. */
+export interface CopyFacts {
+  readonly gbrain_version: string | null;
+  readonly copied_at: string;
 }
 function read_json<T>(path: string): T | null {
   return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as T) : null;

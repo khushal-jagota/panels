@@ -1,13 +1,14 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsSwitch from "./SettingsSwitch.svelte";
   import { createOptimisticSwitch, toggleOptimistically } from "../../lib/settings/optimisticSwitch";
 
-  let { label, description, rowId, checked, save, switchLabel = label, failureText = "Could not save. Regular Staff did not change this setting.", danger = false }: {
+  let { label, description, lead, rowId, checked, save, switchLabel = label, failureText = "Could not save. Regular Staff did not change this setting.", danger = false }: {
     label: string;
     danger?: boolean;
-    description?: string;
+    description?: string | Snippet;
+    lead?: Snippet;
     rowId?: string;
     checked: boolean;
     save: (next: boolean) => Promise<unknown>;
@@ -28,6 +29,6 @@
   }
 </script>
 
-<SettingsRow {label} {description} {rowId} {danger} error={switchState.error}>
+<SettingsRow {label} {description} {lead} {rowId} {danger} error={switchState.error}>
   {#snippet control()}<SettingsSwitch checked={switchState.shown} label={switchLabel} onchange={next => void toggle(next)} />{/snippet}
 </SettingsRow>

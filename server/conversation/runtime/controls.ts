@@ -47,7 +47,7 @@ import {
   PromptQueueReason,
 } from '../contracts.ts';
 import type { HeldPromptPromotionMode, PromptDeliveryFate } from '../contracts.ts';
-import { MessageText } from '../message_content.ts';
+import { message_content_starts_with_slash_token, MessageText } from '../message_content.ts';
 import type { LifecycleFact } from '../record/lifecycle.ts';
 import { ConversationRecord } from '../record/contracts.ts';
 import { LifecycleOperation as O, LifecycleStatus as S } from '../record/lifecycle.ts';
@@ -55,7 +55,8 @@ import { PlannerError } from '../../core/contracts.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { Message, ReservedTurn } from './contracts.ts';
-import { is_task_notice, user_queue_position } from '../logic/held_line.ts';
+import { is_task_notice, one_prompt_from, user_queue_position } from '../logic/held_line.ts';
+import { bring_memories } from './memories.ts';
 import {
   discarded_row,
   prompt_row,
@@ -524,6 +525,8 @@ export async function send_now(
   return host.deliver_and_finalize(state, reservation, [message], false);
 }
 interface SteerAttempt {
+  /** What the memory brought with the message. */
+  readonly memories: Message | null;
   readonly lifecycle: LifecycleFact;
   readonly outcome: BackendSteerOutcome | PromptDeliverySuppressed;
   readonly automatic_notice: boolean;
@@ -563,10 +566,16 @@ async function attempt_steer(
     return {
       lifecycle: attempt,
       outcome: new PromptDeliverySuppressed({ reason: decisions[0].suppression_reason }),
+      memories: null,
       automatic_notice: false,
       memory_notice_only: false,
       adapter_error: null,
     };
+  // The agent reads its own command only from a message that stands alone.
+  const memories = message_content_starts_with_slash_token(message.content)
+    ? null
+    : await bring_memories(host, state, [message]);
+  const content = one_prompt_from(memories === null ? [message] : [message, memories]);
   let outcome: BackendSteerOutcome;
   let adapter_error: unknown = null;
   host.start_admission.queue(message.sender_message_id);
@@ -583,8 +592,8 @@ async function attempt_steer(
     );
     outcome = await with_message_attempts(attempts, () =>
       host.native_operation(() =>
-        child.steer(token, message.content, {
-          sender_content: message.content,
+        child.steer(token, content, {
+          sender_content: content,
           sender_label: message.sender_label,
           ...(prepared_files_command_id === undefined ? {} : { prepared_files_command_id }),
         }),
@@ -614,6 +623,7 @@ async function attempt_steer(
   return {
     lifecycle: attempt,
     outcome,
+    memories,
     automatic_notice: decisions[0].is_manager_notice,
     memory_notice_only: decisions[0].is_memory_notice,
     adapter_error,
@@ -623,6 +633,7 @@ async function record_steer_outcome(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   message: Message,
+  memories: Message | null,
   outcome: BackendSteerAccepted | BackendSteerUncertain,
   token: TurnToken,
   attempt: LifecycleFact,
@@ -634,10 +645,14 @@ async function record_steer_outcome(
   const payload = accepted
     ? prompt_row(message, PromptDeliveryMode.steer)
     : uncertain_row(message, PromptDeliveryMode.steer);
+  const payloads =
+    accepted && memories !== null
+      ? [payload, prompt_row(memories, PromptDeliveryMode.steer)]
+      : [payload];
   let rows: Awaited<ReturnType<typeof host.options.store.append_events>>;
   try {
     rows = await host.persist(state, () =>
-      host.options.store.append_events(state.record.conversation_id, [payload], {
+      host.options.store.append_events(state.record.conversation_id, payloads, {
         lifecycle: [{ ...attempt, status: accepted ? S.injected : S.unknown }],
         native_message_admission: { fate },
         recording_receipt: message.recording_receipt,
@@ -866,7 +881,7 @@ async function steer_into_turn(
   state.steer_settlements.add(barrier);
   lease.release();
   try {
-    const { outcome, lifecycle, automatic_notice, memory_notice_only, adapter_error } =
+    const { outcome, memories, lifecycle, automatic_notice, memory_notice_only, adapter_error } =
       await attempt_steer(host, state, turn, child, message, files);
     if (outcome instanceof PromptDeliverySuppressed) return outcome;
     if (outcome instanceof BackendSteerRefused) {
@@ -887,6 +902,7 @@ async function steer_into_turn(
         host,
         state,
         message,
+        memories,
         outcome,
         turn,
         lifecycle,

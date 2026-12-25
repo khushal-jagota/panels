@@ -63,20 +63,6 @@ async function host() {
   return { database, turn, enabled, settle };
 }
 
-test('the owner turns Dangerous mode on and off, and each change settles the waiting asks', async () => {
-  const { turn, enabled, settle } = await host();
-  expect(await enabled()).toBe(false);
-  expect((await turn(OWNER_LOGIN, true)).statusCode).toBe(200);
-  expect(await enabled()).toBe(true);
-  expect(settle).toHaveBeenCalledTimes(1);
-  settle.mockRejectedValueOnce(new Error('a release failed'));
-  const off = await turn(OWNER_LOGIN, false);
-  expect(off.statusCode).toBe(200);
-  expect(off.json().enabled).toBe(false);
-  expect(await enabled()).toBe(false);
-  expect(settle).toHaveBeenCalledTimes(2);
-});
-
 const callers: [
   string,
   (database: Parameters<typeof launch_headers>[0]) => Record<string, string>,
@@ -92,7 +78,7 @@ const callers: [
     }),
   ],
 ];
-test('the Chief, a Manager, a Worker and the CLI cannot turn Dangerous mode on or off', async () => {
+test('only the owner turns Dangerous mode on and off, and each change settles the waiting asks', async () => {
   const { database, turn, enabled, settle } = await host();
   const refuse_all = async (wanted: boolean) => {
     for (const [name, headers] of callers) {
@@ -106,4 +92,10 @@ test('the Chief, a Manager, a Worker and the CLI cannot turn Dangerous mode on o
   expect((await turn(OWNER_LOGIN, true)).statusCode).toBe(200);
   await refuse_all(false);
   expect(settle).toHaveBeenCalledTimes(1);
+  settle.mockRejectedValueOnce(new Error('a release failed'));
+  const off = await turn(OWNER_LOGIN, false);
+  expect(off.statusCode).toBe(200);
+  expect(off.json().enabled).toBe(false);
+  expect(await enabled()).toBe(false);
+  expect(settle).toHaveBeenCalledTimes(2);
 });

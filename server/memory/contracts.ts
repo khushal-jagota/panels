@@ -3,16 +3,42 @@ import type { BackendInstanceId } from '../drivers/core/identity.ts';
 export const NIGHT_INTERVALS = [1, 2, 7] as const;
 export type NightInterval = (typeof NIGHT_INTERVALS)[number];
 
+export const SETUP_STEPS = ['memory', 'learn', 'models', 'accounts', 'search', 'on'] as const;
+export type SetupStep = (typeof SETUP_STEPS)[number];
+/** The services for search by meaning, with the names that a person sees. */
+export const SEARCH_SERVICES = {
+  voyage: 'Voyage',
+  openai: 'OpenAI',
+  google: 'Google',
+  openrouter: 'OpenRouter',
+} as const;
+export type SearchService = keyof typeof SEARCH_SERVICES;
+export interface SearchKey {
+  readonly service: SearchService;
+  readonly key: string;
+}
+/** The agent of one model. A null model is the newest one of the family that the agent names. */
+export interface ModelChoice {
+  readonly backend_key: BackendInstanceId;
+  readonly model_id: string | null;
+}
+
 /** What the person chose. The backup holds it. */
 export interface MemoryChoices {
   readonly enabled: boolean;
   readonly only_my_taste: boolean;
-  readonly backend_key: BackendInstanceId | null;
-  /** Null follows the newest model of the family that the agent names. */
-  readonly small_model: string | null;
-  readonly middle_model: string | null;
+  /** The small model. Null until the setup has it. */
+  readonly notes_model: ModelChoice | null;
+  /** The middle model. */
+  readonly memory_model: ModelChoice | null;
   readonly days_between_nights: NightInterval;
   readonly time_zone: string;
+  /** Panels brings pages at the start of a conversation and after it is compacted. */
+  readonly brings_at_start: boolean;
+  /** Panels brings pages with each message. */
+  readonly brings_with_messages: boolean;
+  /** Where the person is in the setup. Null after the first good start. */
+  readonly setup_step: SetupStep | null;
 }
 export interface MemoryNight {
   readonly started_at: string;
@@ -25,8 +51,13 @@ export interface BrainState {
   readonly gbrain_token: string | null;
   /** The GBrain that last changed the database. */
   readonly gbrain_version: string | null;
+  /** From the first change to the last one. Until then only `copy-before-update` is whole. */
+  readonly database_is_changing: boolean;
   /** The settings that GBrain has now. A difference means that they must be written again. */
   readonly applied_settings: Readonly<Record<string, string>>;
+  /** The service whose search data the database can hold now. */
+  readonly applied_search_service: SearchService | null;
+  /** The pass, not the key, with which GBrain last sent all pages to the service. */
   readonly applied_search_key: string | null;
   /** `doctor --alert` answered "unknown" the last time. The second time in a row counts. */
   readonly health_unknown: boolean;
@@ -34,7 +65,7 @@ export interface BrainState {
 /** What the front keeps for itself. */
 export interface FrontState {
   /** The backup does not hold the key, so a restored home asks for it again. */
-  readonly search_key: string | null;
+  readonly search_key: SearchKey | null;
   /** The date of the next night in the time zone of the person. */
   readonly next_night: string | null;
   readonly last_night: MemoryNight | null;
@@ -46,9 +77,13 @@ export type MemoryActivity = 'off' | 'starting' | 'on' | 'stopping';
 export type MemoryProblem =
   | { readonly kind: 'not_in_package' }
   | { readonly kind: 'signed_out'; readonly agent_label: string }
+  | { readonly kind: 'did_not_answer'; readonly agent_label: string }
   /** The agent is gone, or a model of it is switched off. Searches and saves still work. */
   | { readonly kind: 'no_model' }
-  | { readonly kind: 'did_not_start' }
+  /** With a time when the copy of that time did not load. */
+  | { readonly kind: 'did_not_start'; readonly copied_at: string | null }
+  /** Null when there is no copy at all. */
+  | { readonly kind: 'old_copy'; readonly copied_at: string | null }
   | { readonly kind: 'night_failed' };
 
 export interface MemoryModelOption {
@@ -73,7 +108,9 @@ export interface MemoryTokens {
 export interface MemoryView {
   readonly available: boolean;
   readonly choices: MemoryChoices | null;
-  readonly search_key_saved: boolean;
+  readonly search_service: SearchService | null;
+  /** The service refused the saved key at the last search. */
+  readonly search_key_refused: boolean;
   readonly activity: MemoryActivity;
   readonly night_runs: boolean;
   readonly next_night: string | null;
@@ -91,17 +128,63 @@ export interface MemoryCommandDescription {
   readonly input_schema: unknown;
 }
 
+// For the sources outside, such as mail.
+
+/** The same slug again replaces the page. GBrain takes facts only from these types. */
+export interface OutsidePage {
+  readonly slug: string;
+  readonly type: 'note' | 'tweet' | 'meeting';
+  readonly title: string;
+  readonly date: string;
+  readonly text: string;
+}
+/** One place that the memory learns from. GBrain keeps where it stopped, under this ID. */
+export interface OutsideSource {
+  /** At most 32 small letters, digits and hyphens. */
+  readonly id: string;
+  /** GBrain reads it itself, or it gets the new pages. */
+  readonly from:
+    | {
+        /** The options of `gbrain sources add`. */
+        readonly options: readonly string[];
+        /** Only the process of this reading gets it. */
+        readonly environment: Readonly<Record<string, string>>;
+      }
+    | { readonly pages: readonly OutsidePage[] };
+}
+export interface MemoryReading {
+  readonly time_zone: string;
+  /** Ends when GBrain has all that is new. */
+  read(source: OutsideSource): Promise<void>;
+}
+
+/** What is said in a conversation when a message goes to its agent. */
+export interface Talk {
+  readonly conversation_id: string;
+  readonly moment: 'start' | 'after_compaction' | 'message';
+  /** The last turns, with the message that goes now at the end. */
+  readonly turns: readonly { readonly by: 'user' | 'assistant'; readonly text: string }[];
+  /** What the memory already brought and the agent still has. */
+  readonly brought: readonly string[];
+}
+/** The text that the agent gets beside a message. */
+export interface BroughtPages {
+  readonly pages: number;
+  readonly text: string;
+}
+
 // Between the front, the brain and the agents.
 
-export type SearchService = 'voyage';
-/** The agent of one model. A null model is the newest one of the family. */
-export interface ModelChoice {
-  readonly backend_key: BackendInstanceId | null;
-  readonly model_id: string | null;
+/** Search by meaning, at a private address that holds the key. */
+export interface SearchAccess {
+  readonly service: SearchService;
+  /** A pass for this address only. */
+  readonly key: string;
+  readonly address: string;
 }
 export interface ModelChoices {
-  readonly small: ModelChoice;
-  readonly middle: ModelChoice;
+  readonly small: ModelChoice | null;
+  readonly middle: ModelChoice | null;
 }
 /** A model that answers now. */
 export interface AgentModel {

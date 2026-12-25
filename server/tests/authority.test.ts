@@ -67,7 +67,9 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       stop: async () => void (memory_activity = 'off'),
       commands: async () => [],
       use: async (name) => ({ is_error: false, text: name }),
+      bring: async () => null,
       night: async () => null,
+      read: async () => {},
       try_again: async () => {},
       tokens: async () => null,
     },
@@ -96,7 +98,14 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
               problem: null,
             }
           : { models: null, problem: { kind: 'no_model' } },
+      check: async () => null,
       start: async () => ({ address: '', key: '' }),
+      stop: async () => {},
+    },
+    search: {
+      refused: false,
+      check: async () => {},
+      start: async ({ service }) => ({ service, key: '', address: '' }),
       stop: async () => {},
     },
     agents_work: () => false,
@@ -207,11 +216,13 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     const choices = {
       enabled: true,
       only_my_taste: false,
-      backend_key: 'claude',
-      small_model: null,
-      middle_model: null,
+      notes_model: { backend_key: 'claude', model_id: null },
+      memory_model: { backend_key: 'claude', model_id: null },
       days_between_nights: 1,
       time_zone: 'UTC',
+      brings_at_start: true,
+      brings_with_messages: true,
+      setup_step: null,
     };
     const change_memory = async (change: Partial<typeof choices>) => {
       const payload = { ...choices, ...change };

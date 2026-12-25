@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, writeFileSync } from 'node:fs';
-import { cp, readdir, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { PlannerError } from '../../core/contracts.ts';
 import type { OwnedChildProcesses, StopOptions } from '../../lifecycle/contracts.ts';
@@ -9,13 +9,18 @@ import { child_lifetime, signal_child } from '../../lifecycle/owned_processes.ts
 import { monotonic_seconds } from '../../lifecycle/configuration.ts';
 import type {
   BrainState,
+  BroughtPages,
   ChosenModels,
   MemoryActivity,
   MemoryCommandAnswer,
   MemoryCommandDescription,
   MemoryTokens,
+  OutsideSource,
+  SearchAccess,
+  Talk,
 } from '../contracts.ts';
 import type { MemoryFolder } from '../folder.ts';
+import { bring_pages } from './bring.ts';
 import { GBrainClient } from './client.ts';
 import {
   DATABASE_FILES_STOP_SECONDS,
@@ -24,8 +29,8 @@ import {
   RESTART_WAITS_SECONDS,
   START_LIMIT_SECONDS,
 } from './configuration.ts';
-import { copy_version, write_memory_copy } from './copy.ts';
-import { GBrain, SEARCH_SERVICES, model_name, type SearchSettings } from './gbrain.ts';
+import { OWNER_MARKS, renew_copy, write_copy_before_update } from './copy.ts';
+import { GBrain, SEARCH_MODELS, model_name } from './gbrain.ts';
 import { MemoryPostgres } from './postgres.ts';
 import { RecordedProcesses, free_port } from './processes.ts';
 import type { MemoryPrograms } from './programs.ts';
@@ -34,7 +39,7 @@ export interface BrainSettings {
   readonly time_zone: string;
   /** Null keeps the last ones. Searches and saves need no model. */
   readonly models: ChosenModels | null;
-  readonly search: SearchSettings | null;
+  readonly search: SearchAccess | null;
   /** The private address where GBrain asks a model. */
   readonly answers: { readonly address: string; readonly key: string };
 }
@@ -55,7 +60,13 @@ interface RunningBrain {
   models: ChosenModels | null;
   gbrain: GBrain;
   client: GBrainClient;
-  night: Promise<unknown>;
+  /** What a stop ends and waits for: the night and the readings. */
+  readonly work: Set<Promise<unknown>>;
+  /** The sources outside that GBrain knows, asked one time. */
+  sources: Set<string> | null;
+  /** The pass for search that the programs have. */
+  search_key: string | null;
+  sending_pages: { readonly stop: AbortController; readonly ended: Promise<void> } | null;
 }
 const token_in = /gbrain_[A-Za-z0-9_-]+/;
 /** The answers of `gbrain doctor --alert`. */
@@ -110,12 +121,10 @@ export class Brain {
     if (running === null) return;
     this.#set_activity('stopping');
     running.stopping.abort(new Error('The memory was turned off'));
-    await Promise.all([
-      this.#stop_children(running, ['job_worker', 'server'], PROGRAMS_STOP_SECONDS),
-      running.night,
-    ]);
+    await Promise.all([...running.work, running.sending_pages?.ended]);
     try {
-      await write_memory_copy(this.#options.folder, running.postgres);
+      // GBrain still runs, so that it can finish its work. A copy needs that.
+      await renew_copy(this.#options.folder, running.postgres);
     } catch (error) {
       console.error('The memory has no new copy for the backup', error);
     }
@@ -130,15 +139,27 @@ export class Brain {
     const { client, stopping } = this.#ready();
     return client.use(name, input, stopping.signal);
   }
+  /** The pages that fit what is said now. With cards, GBrain also gives what it knows about each. */
+  async bring(talk: Talk, with_cards: boolean, limit: AbortSignal): Promise<BroughtPages | null> {
+    const { client, stopping } = this.#ready();
+    const signal = AbortSignal.any([stopping.signal, limit]);
+    return bring_pages((name, input) => client.use(name, input, signal), talk, with_cards);
+  }
   /** Null when a stop ended it. */
   async night(): Promise<{ readonly completed: boolean; readonly healthy: boolean } | null> {
     const running = this.#ready();
-    const night = this.#run_night(running).catch((error: unknown) => {
-      if (running.stopping.signal.aborted) return null;
-      throw error;
-    });
-    running.night = night.catch(() => {});
-    return night;
+    return this.#until_stop(
+      running,
+      this.#run_night(running).catch((error: unknown) => {
+        if (running.stopping.signal.aborted) return null;
+        throw error;
+      }),
+    );
+  }
+  /** Brings what is new in one source outside into the memory. */
+  async read(source: OutsideSource): Promise<void> {
+    const running = this.#ready();
+    return this.#until_stop(running, this.#read(running, source));
   }
   /** The steps that GBrain stopped after some failures can run again. */
   async try_again(): Promise<void> {
@@ -202,7 +223,10 @@ export class Brain {
       models: null,
       gbrain: undefined as unknown as GBrain,
       client: undefined as unknown as GBrainClient,
-      night: Promise.resolve(),
+      work: new Set(),
+      sources: null,
+      search_key: null,
+      sending_pages: null,
     };
     // A stop during the start must find the programs.
     this.#running = running;
@@ -231,44 +255,76 @@ export class Brain {
   async #open_database(running: RunningBrain, settings: BrainSettings): Promise<void> {
     const { folder, gbrain_version: shipped } = this.#options;
     const { postgres } = running;
-    const version = this.#state!.gbrain_version;
-    // The way back of a Panels update: this older GBrain gets the data that it had.
-    const went_back =
-      version !== null &&
-      version !== shipped &&
-      copy_version(folder.copy_before_update) === shipped;
-    const restored =
-      existsSync(folder.load_copy_mark) ||
-      (version === null && existsSync(join(folder.copy, 'database.dump')));
-    const copy = restored ? folder.copy : went_back ? folder.copy_before_update : null;
+    const { gbrain_version: version, database_is_changing } = this.#state!;
+    const restored = folder.loads_copy;
+    const version_before_update = folder.read_copy_facts(folder.copy_before_update)?.gbrain_version;
+    // The way back of a Panels update: this older GBrain gets the data that it had. Or a stop cut
+    // off a change of the database, and then only this copy is whole.
+    const goes_back =
+      !restored &&
+      (database_is_changing ||
+        (version !== null && version !== shipped && version_before_update === shipped));
     if (version === null && !restored) await rm(folder.database, { recursive: true, force: true });
     if (!existsSync(folder.database)) await postgres.make_folder();
     running.programs.set('postgres', await postgres.start(this.#recorded));
     this.#keep_on(running, 'postgres', () => postgres.start(this.#recorded));
-    if (copy !== null) {
+    if (restored || goes_back) {
+      if (goes_back) this.#update_state({ database_is_changing: true });
+      const copy = restored ? folder.copy : folder.copy_before_update;
       await postgres.replace_database(join(copy, 'database.dump'));
-      await this.#load_pages(join(copy, 'pages'));
-      this.#update_state({ applied_settings: {}, gbrain_token: null, applied_search_key: null });
+      if (restored) await this.#load_pages(join(copy, 'pages'));
+      else {
+        await this.#put_back(join(copy, 'pages'), folder.pages);
+        await this.#put_back(join(copy, 'clones'), folder.clones);
+      }
+      this.#update_state({
+        applied_settings: {},
+        gbrain_token: null,
+        applied_search_service: null,
+        applied_search_key: null,
+      });
     } else if (version === null) await postgres.create_database();
     const gbrain = (running.gbrain = this.#gbrain(postgres, settings, null));
     const init = ['init', '--url', postgres.url, '--no-embedding', '--non-interactive', '--json'];
-    if (copy !== null) {
-      await gbrain.must(init);
+    if (restored) {
+      // The setup refuses a database whose record still names the old page folder.
       await gbrain.take_over_pages();
+      await gbrain.must(init);
     } else if (!existsSync(join(folder.brain, '.gbrain/config.json')))
       await gbrain.must([...init, '--content-root', folder.pages]);
-    const present = copy === null ? version : copy_version(copy);
+    const present = restored
+      ? (folder.read_copy_facts(folder.copy)?.gbrain_version ?? null)
+      : goes_back
+        ? version_before_update
+        : version;
     if (present !== null && present !== shipped) {
-      if (copy === null) await write_memory_copy(folder, postgres, folder.copy_before_update);
+      if (!restored && !goes_back) {
+        await write_copy_before_update(folder, postgres);
+        this.#update_state({ database_is_changing: true });
+      }
       await gbrain.must(['apply-migrations', '--yes']);
     }
     this.#update_state({
       gbrain_version: shipped,
+      database_is_changing: false,
       ...(version === null ? { applied_settings: {} } : {}),
     });
     await rm(folder.load_copy_mark, { force: true });
   }
 
+  /** Into the same home. GBrain knows each folder itself and its marks, so both stay. */
+  async #put_back(copied: string, live: string): Promise<void> {
+    const wanted = new Set(existsSync(copied) ? await readdir(copied) : []);
+    for (const name of existsSync(live) ? await readdir(live) : [])
+      if (!wanted.has(name) && !OWNER_MARKS.has(name))
+        await rm(join(live, name), { recursive: true });
+    if (wanted.size) await mkdir(live, { recursive: true });
+    for (const name of wanted) {
+      const [from, to] = [join(copied, name), join(live, name)];
+      if ((await stat(from)).isDirectory()) await this.#put_back(from, to);
+      else await cp(from, to, { preserveTimestamps: true });
+    }
+  }
   /** GBrain starts as a new installation, because its record of the old page folder is false now. */
   async #load_pages(copied: string): Promise<void> {
     const { folder } = this.#options;
@@ -290,6 +346,12 @@ export class Brain {
       'agent.use_gateway_loop': 'true',
       'dream.patterns.source_slug_prefix': NOTES_FOLDER,
       'cycle.timezone': settings.time_zone,
+      // Such as a private Slack channel that the person chose. All agents here work for this person.
+      'search.remote_private_pages': 'visible',
+      'search.reranker.enabled': String(settings.search?.service === 'voyage'),
+      ...(settings.search?.service === 'voyage' && {
+        'provider_base_urls.voyage': settings.search.address,
+      }),
       ...(models && {
         'models.tier.utility': model_name(models.small),
         'models.tier.reasoning': model_name(models.middle),
@@ -312,18 +374,9 @@ export class Brain {
 
     let state = this.#state!;
     const { search } = settings;
+    const service = search?.service ?? null;
     const search_key = search?.key ?? null;
-    const new_search = search_key !== state.applied_search_key;
-    if (new_search && (search === null) !== (state.applied_search_key === null))
-      await gbrain.must([
-        'init',
-        '--force',
-        ...(search === null
-          ? ['--no-embedding']
-          : ['--embedding-model', SEARCH_SERVICES[search.service].model]),
-        '--non-interactive',
-        '--json',
-      ]);
+    const new_service = service !== state.applied_search_service;
     if (state.gbrain_token === null) {
       // A restored database has the token of the old home under this name.
       await gbrain.run(['auth', 'revoke', 'panels']);
@@ -331,10 +384,22 @@ export class Brain {
       if (token === undefined) throw new Error('GBrain gave no token');
       state = this.#update_state({ gbrain_token: token });
     }
-    if (changed.length === 0 && !new_search && !are_first_models && running.programs.has('server'))
-      return;
+    if (
+      changed.length === 0 &&
+      !new_service &&
+      search_key === running.search_key &&
+      !are_first_models &&
+      running.programs.has('server')
+    )
+      return this.#send_pages(running, search);
     this.#set_activity('starting');
-    await this.#stop_children(running, ['server', 'job_worker'], PROGRAMS_STOP_SECONDS);
+    running.sending_pages?.stop.abort(new Error('The search changes'));
+    await Promise.all([
+      this.#stop_children(running, ['server', 'job_worker'], PROGRAMS_STOP_SECONDS),
+      running.sending_pages?.ended,
+    ]);
+    running.sending_pages = null;
+    if (new_service) await this.#change_search_service(running, settings);
     const port = await free_port();
     const owner_token = randomBytes(32).toString('hex');
     running.client = new GBrainClient(port, state.gbrain_token!);
@@ -345,14 +410,44 @@ export class Brain {
     await this.#server_ready(running);
     running.programs.set('job_worker', await start_job_worker());
     this.#keep_on(running, 'job_worker', start_job_worker);
-    if (new_search) {
-      this.#update_state({ applied_search_key: search_key });
-      if (search !== null) {
-        // The page names the cost before the person saves the key. Each night tries again.
-        const { code, err } = await gbrain.run(['embed', '--stale', '--yes']);
-        if (code !== 0) console.error('Better search has no old pages yet', err.slice(-1000));
-      }
+    running.search_key = search_key;
+    this.#send_pages(running, search);
+  }
+  /** A service that is away must not keep the memory off. The next night tries again. */
+  async #change_search_service(running: RunningBrain, settings: BrainSettings): Promise<void> {
+    const service = settings.search?.service ?? null;
+    try {
+      const without_key = this.#gbrain(
+        running.postgres,
+        { ...settings, search: null },
+        running.models,
+      );
+      await without_key.allow_search_data(service !== null);
+      if (service !== null) await running.gbrain.move_search_data(service, 'prepare');
+      this.#update_state({ applied_search_service: service, applied_search_key: null });
+    } catch (error) {
+      this.#closing.signal.throwIfAborted();
+      console.error('The search service of the memory did not change', error);
     }
+  }
+  /** Searches and saves work meanwhile. A large memory can take long with a new key. */
+  #send_pages(running: RunningBrain, search: SearchAccess | null): void {
+    const { applied_search_service, applied_search_key } = this.#state!;
+    if (search === null || search.service !== applied_search_service) return;
+    if (search.key === applied_search_key || running.sending_pages !== null) return;
+    const stop = new AbortController();
+    const signal = AbortSignal.any([stop.signal, running.stopping.signal]);
+    const send = async () => {
+      try {
+        const options = { limit_seconds: null, signal };
+        await running.gbrain.move_search_data(search.service, 'send_pages', options);
+        this.#update_state({ applied_search_key: search.key });
+      } catch (error) {
+        if (!signal.aborted) console.error('Better search does not have all pages yet', error);
+      }
+      running.sending_pages = null;
+    };
+    running.sending_pages = { stop, ended: send() };
   }
   async #server_ready(running: RunningBrain): Promise<void> {
     const limit = monotonic_seconds() + START_LIMIT_SECONDS;
@@ -388,6 +483,44 @@ export class Brain {
     void watch(running.programs.get(name)!);
   }
 
+  async #until_stop<T>(running: RunningBrain, work: Promise<T>): Promise<T> {
+    const ended = work.catch(() => {});
+    running.work.add(ended);
+    void ended.then(() => running.work.delete(ended));
+    return work;
+  }
+  async #read(running: RunningBrain, { id, from }: OutsideSource): Promise<void> {
+    const { gbrain, stopping } = running;
+    const { signal } = stopping;
+    const own = 'pages' in from;
+    const extra = own ? {} : from.environment;
+    const folder = join(this.#options.folder.outside_pages, id);
+    if (own) {
+      // Without the folder, as after a restore, GBrain refuses the source.
+      await mkdir(folder, { recursive: true, mode: 0o700 });
+      for (const { slug, text, ...fields } of from.pages) {
+        const path = join(folder, `${slug}.md`);
+        const head = Object.entries(fields).map(
+          ([name, value]) => `${name}: ${JSON.stringify(value)}`,
+        );
+        await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+        await writeFile(path, ['---', ...head, '---', '', text, ''].join('\n'), { mode: 0o600 });
+      }
+    }
+    if (running.sources === null) {
+      const known = await gbrain.sources();
+      // Another reading that began at the same time can be first, and all must use one set.
+      running.sources ??= new Set(known.map((source) => source.id));
+    }
+    const { sources } = running;
+    if (!sources.has(id)) {
+      const options = own ? ['--path', folder, '--force'] : from.options;
+      // Agents search only the shared sources.
+      await gbrain.must(['sources', 'add', id, ...options, '--federated'], { extra, signal });
+      sources.add(id);
+    }
+    await gbrain.must(['sync', '--source', id], { extra, signal, limit_seconds: null });
+  }
   async #run_night({ gbrain, stopping: { signal } }: RunningBrain) {
     const { logs } = this.#options.folder;
     const night = await gbrain.run(['dream', '--source', 'default', '--json'], {
@@ -416,7 +549,8 @@ export class Brain {
     running.stopping.abort(new Error('The memory stops'));
     await Promise.all([
       this.#stop_children(running, ['job_worker', 'server'], seconds),
-      running.night,
+      ...running.work,
+      running.sending_pages?.ended,
     ]);
     await this.#stop_children(running, ['postgres'], DATABASE_FILES_STOP_SECONDS, 'SIGINT');
   }

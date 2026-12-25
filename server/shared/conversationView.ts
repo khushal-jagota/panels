@@ -1,6 +1,7 @@
 import type { ConversationActivity } from '../conversation/activity.ts';
 import type { PromptDeliveryMode, MessageOutcomeRowKind } from './conversation.ts';
 import type { PrincipalValue as ViewPrincipal } from './identity.ts';
+import type { ConnectionPermission, ToolChoice, ToolEffect } from './connections.ts';
 
 export const VIEW_PROTOCOL_VERSION = 1;
 export const VIEW_PROJECTION_VERSION = 9;
@@ -14,6 +15,7 @@ export type ViewRowKind =
   | 'background_task_started'
   | 'background_task_ended'
   | 'credential_request'
+  | 'connection_card'
   | 'prompt'
   | 'prompt_refused'
   | 'prompt_uncertain'
@@ -96,6 +98,8 @@ export interface PromptRowBody {
   mode: PromptDeliveryMode;
   sent_at_unix_milliseconds: number;
   worker_step?: ViewWorkerStepOpener;
+  /** Panels added this text from the memory, with so many pages. */
+  memory_pages?: number;
 }
 
 export interface ViewWorkerStepOpener {
@@ -372,11 +376,92 @@ export interface CredentialRequestRowBody {
   delivery: RequestDelivery | null;
 }
 
+export interface ConnectionCardAccount {
+  service: string;
+  service_name: string;
+  account_id: string;
+  account_name: string | null;
+}
+/** What the card asks or tells. */
+export type ConnectionCard =
+  | {
+      type: 'sign_in';
+      service: string;
+      service_name: string;
+      account_id: string | null;
+      account_name: string | null;
+      reason: string;
+    }
+  | (ConnectionCardAccount & {
+      type: 'action';
+      /** Null is a request to the service outside its list of tools. */
+      tool: string | null;
+      description: string | null;
+      effect: ToolEffect;
+      /** One `git` or `gh` request can use more tools. `tool` is the one that asks. */
+      tools: Array<{ tool: string; effect: ToolEffect }>;
+      /** The whole request, as JSON text. */
+      input: string;
+      /** Who does it after "Allow once". A program of the service is `git` or `gh`. */
+      done_by: 'connector' | 'program' | 'agent';
+      /** The agent did its one repeat. */
+      used: boolean;
+      outcome: 'running' | 'done' | 'failed' | 'unknown' | null;
+      failure: string | null;
+    })
+  | (ConnectionCardAccount & {
+      type: 'script';
+      script_id: string;
+      script_name: string;
+      script_sha256: string;
+    })
+  | (ConnectionCardAccount & {
+      type: 'permission_change';
+      change_id: string;
+      before: ConnectionPermission;
+      after: ConnectionPermission;
+      tools: Array<{ tool: string; before: ToolChoice | null; after: ToolChoice }>;
+    });
+
+/** The home chooses the words of a card, so that each app says the same. */
+export interface ConnectionCardWords {
+  title: string;
+  line: string | null;
+  /** What a person sees when the row opens, such as the reason of a failure. */
+  detail: string | null;
+  /** Null while the card waits. */
+  settled: string | null;
+  /** What a request is about, such as the subject of a mail. */
+  about: string | null;
+  /** Who gets it, with each cc and bcc. It starts with "To", or with "Cc" or "Bcc". */
+  recipients: string | null;
+}
+export interface ConnectionCardRowBody {
+  kind: 'connection_card';
+  card_id: string;
+  card: ConnectionCard;
+  words: ConnectionCardWords;
+  state:
+    | 'pending'
+    | 'connected'
+    | 'allowed_once'
+    | 'always_allowed'
+    | 'everything_allowed'
+    | 'allowed_by_dangerous_mode'
+    | 'declined'
+    /** The account went away, a permission now blocks it, or the conversation ended. */
+    | 'canceled'
+    | 'changed'
+    | 'undone';
+  delivery: RequestDelivery | null;
+}
+
 export type ViewRowBody =
   | AgentTurnStartedRowBody
   | BackgroundTaskStartedRowBody
   | BackgroundTaskEndedRowBody
   | CredentialRequestRowBody
+  | ConnectionCardRowBody
   | PromptRowBody
   | RefusedPromptRowBody
   | UndeliveredPromptRowBody

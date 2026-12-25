@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { canonical_principal } from '../agent_identity/data.ts';
 import { disabled_models } from '../conversation/backend_state.ts';
 import { backend_executable_path } from '../conversation/snapshot/environment.ts';
 import type { BackendHttpRuntime, BackendSnapshot } from '../conversation/snapshot/contracts.ts';
@@ -17,7 +18,9 @@ import { create_worker_supervision_runtime } from '../worker_supervision/composi
 import { MemoryAgents } from './agents/agents.ts';
 import { Brain } from './brain/brain.ts';
 import { memory_programs, shipped_gbrain_version } from './brain/programs.ts';
+import type { BroughtPages, Talk } from './contracts.ts';
 import { MemoryFolder } from './folder.ts';
+import { MemorySearch } from './search/search.ts';
 import { MemoryService } from './service.ts';
 
 export interface MemoryContext {
@@ -77,8 +80,22 @@ export function create_memory(context: MemoryContext): MemoryService {
       machine,
       question_folder: join(folder.root, 'empty'),
     }),
+    search: new MemorySearch({ refused_changed: context.announce }),
     agents_work: () => context.core?.any_turn_runs() ?? false,
     now: () => new Date(),
     announce: context.announce,
   });
+}
+/** What each conversation asks when a message goes to its agent. */
+export function bring_memories(context: {
+  readonly database: Database;
+  memory(): MemoryService | undefined;
+}): (read_talk: () => Talk | null) => Promise<BroughtPages | null> {
+  return async (read_talk) =>
+    (await context.memory()?.bring(() => {
+      const talk = read_talk();
+      const caller =
+        talk && context.database.read((sql) => canonical_principal(sql, talk.conversation_id));
+      return talk && caller && { caller, talk };
+    })) ?? null;
 }
