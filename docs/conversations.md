@@ -55,6 +55,14 @@ Factory Droid uses `droid exec --output-format acp-daemon` for discovery and con
 
 Cline uses `cline --acp` for discovery and conversations. Cline can acknowledge a model change after reload but still use its default model. Regular Staff sets the model before launch and checks the selection before prompt delivery. A model change restarts the client on the saved session. If Cline cannot load that session, Regular Staff refuses the prompt.
 
+In ACP mode Cline accepts only a Cline account, ClinePass or ChatGPT, and it takes a Cline account before the others. A key of another provider works in the Cline terminal app but not here, because Cline asks for the key itself and Regular Staff does not handle provider keys. So each start reads the present choice of the person (`server/drivers/cline/provider_choice.ts`):
+
+- **ChatGPT.** Regular Staff compares the first 54 bytes of Cline's `providers.json` with the text that Cline writes when ChatGPT is chosen. The provider keys come later in the file. Only yes or no leaves that function. On yes, it starts Cline with ChatGPT, also when an old login of a Cline account is saved.
+- **A local model.** `cline local --json` marks the model in use. Regular Staff starts Cline with it and gives Cline a settings folder of its own, `panels-local-models` in the Cline home. That folder holds no key. The command needs Cline 3.0.77, so an older Cline is never asked, and the person reads to update it.
+- **All else.** Cline starts unchanged.
+
+Cline accounts end on 15 January 2027. After that, Cline still opens a session on the account but no longer offers that login. Regular Staff then shows Cline as signed out, with the reason. Regular Staff has no sign-in or first install for Cline. The person does both in a terminal.
+
 Kimi Code CLI uses `kimi acp` for the model list and conversations. Regular Staff checks for version 2.9.0 or later before either operation because older versions can hide turn errors. Kimi keeps the session history and supplies the default model. Regular Staff waits for Kimi to load the saved session before it sends another prompt.
 
 Regular Staff checks that the `fx` command offers ACP because a JSON viewer uses the same name. The driver uses `fx acp` to list models and run conversations. Regular Staff sets the model for the session and leaves the provider and permission mode alone. A permission mode change in fx also affects later sessions. Regular Staff shows tool approval requests and waits for fx to load the saved session before it sends another prompt.

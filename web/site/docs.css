@@ -1,0 +1,137 @@
+:root{--font-ui:-apple-system,BlinkMacSystemFont,Inter,"Segoe UI",system-ui,sans-serif;color-scheme:dark;
+--page:#121212;--card:#1b1b1b;--inner:#1b1b1b;--hover:#272727;--selected:#353535;--control:#2a2a2a;--strong:#ececec;--text:#dadada;--soft:#a7a7a7;--quiet:#8c8c8c;--line:rgb(255 255 255/8%);--lift:none;
+--link:#de90ab;--link-line:color-mix(in srgb,#de90ab 60%,transparent);--good:#7fa564;--needs:#9aadd2;--pop:0 0 0 1px rgb(255 255 255/9%),0 10px 28px -4px rgb(0 0 0/60%);--ask-focus:#9aadd2;
+--key:inset 0 1px 0 rgb(255 255 255/7%),0 0 0 1px rgb(0 0 0/18%),0 1px 2px rgb(0 0 0/28%),0 5px 10px -5px rgb(0 0 0/40%)}
+@media (prefers-color-scheme:light){:root{color-scheme:light;
+--page:#fbf8f3;--card:#fbf8f3;--inner:#fffefd;--hover:#f2eee6;--selected:#e6e1d7;--control:#ece7de;--strong:#1b1812;--text:#302c24;--soft:#5f594d;--quiet:#6a6457;--line:rgb(42 35 24/10%);--lift:0 0 0 1px rgb(42 35 24/8%),0 1px 2px rgb(42 35 24/5%);
+--link:#aa3463;--link-line:color-mix(in srgb,#aa3463 45%,transparent);--good:#49772e;--needs:#4761a0;--pop:0 0 0 1px rgb(42 35 24/12%),0 10px 28px -4px rgb(42 35 24/24%);--ask-focus:#4761a0;
+--key:inset 0 1px 0 rgb(255 255 255/70%),0 0 0 1px rgb(42 35 24/7%),0 1px 2px rgb(42 35 24/8%),0 5px 10px -5px rgb(42 35 24/16%)}}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-padding-top:28px}
+body{font:16px/1.65 var(--font-ui);color:var(--text);-webkit-font-smoothing:antialiased;min-height:100vh;--gap:10px;--rail:268px}
+a{color:inherit;text-decoration:none}button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+:focus-visible{outline:2px solid var(--needs);outline-offset:2px}
+
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+
+/* The frame: the coloured seam of the app, cut from the felt of the website. */
+.frame{position:fixed;inset:0;z-index:-1;background-color:var(--ground);background-image:url(../pictures/felt-wall.webp);background-size:310px;background-blend-mode:soft-light}
+body{--ground:var(--deep);--mark:var(--light)}
+@media (prefers-color-scheme:light){body{--ground:oklch(from var(--fill) .82 min(c*.5,.085) h);--mark:var(--fill)}}
+
+.rail{position:fixed;left:var(--gap);top:var(--gap);bottom:var(--gap);width:var(--rail);display:flex;flex-direction:column;gap:8px;z-index:4}
+.brand{display:flex;align-items:center;gap:10px;height:52px;flex:none;padding:0 12px;border-radius:12px;background:var(--card);font-weight:600;font-size:16px;letter-spacing:-.01em;color:var(--strong)}
+.brand img{width:30px;height:30px;border-radius:8px}
+.list{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px;border-radius:12px;scrollbar-width:none;}
+.list section{flex:none;background:var(--card);border-radius:12px;padding:6px}
+/* One size and one row height. The name of the group is brighter, and its pages stand inside it. */
+.list h2,.list a{font-size:14px;line-height:20px;padding:5px 10px}
+.list h2{font-weight:600;color:var(--strong)}
+.list h2:has(a){padding:0}.list section h2 a{margin-left:0;font-weight:600;color:var(--strong)}
+.list a{display:block;margin-left:14px;border-radius:8px;font-weight:450;color:var(--soft);transition:background-color .15s ease-out,color .15s ease-out,box-shadow .15s ease-out,translate .15s ease-out}
+.list a[aria-current]{background:var(--selected);color:var(--strong);font-weight:500}
+@media (hover:hover) and (pointer:fine){.list a:not([aria-current]):hover{background:var(--hover);color:var(--strong);box-shadow:var(--key);translate:0 -1px}@media (prefers-color-scheme:light){.list a:not([aria-current]):hover{background:#fffefb}}}
+
+.sheet{margin:var(--gap) var(--gap) var(--gap) calc(var(--rail) + var(--gap)*2);background:var(--page);border-radius:14px;min-height:calc(100vh - var(--gap)*2);overflow:clip}
+.cols{display:grid;grid-template-columns:minmax(0,700px) 196px;gap:60px;justify-content:center;padding:0 40px}
+
+/* The top of a page has the colour of the page. */
+.head{position:relative;padding-top:22px}
+.crumb{font-size:14px;line-height:36px;font-weight:500;color:var(--soft)}
+.crumb a{transition:color .15s ease-out}.crumb a:hover{color:var(--strong)}
+h1{padding-top:14px;font-size:44px;line-height:1.08;font-weight:650;letter-spacing:-.04em;color:var(--strong);text-wrap:balance}
+h1:first-child{padding-top:50px}
+.get{position:absolute;right:22px;top:22px;display:flex;align-items:center;height:36px;padding:0 15px;border-radius:9px;background:var(--control);color:var(--strong);font-size:14px;font-weight:500;transition:background-color .15s ease-out,box-shadow .15s ease-out,translate .15s ease-out}
+.get:hover{background:var(--selected);box-shadow:var(--key);translate:0 -1px}.get:active{translate:0 1px}
+
+.body{padding-top:26px;padding-bottom:110px}
+.intro p:first-child{font-size:20px;line-height:1.5;letter-spacing:-.012em;color:var(--strong);text-wrap:pretty}
+.intro>*+*{margin-top:16px}
+article section{margin-top:52px}
+article h2{font-size:28px;line-height:1.2;font-weight:650;letter-spacing:-.03em;color:var(--strong);text-wrap:balance}
+/* The same rule as the sidebar: the header stands out, and its text stands inside it. */
+article .in{margin:14px 0 0 28px}
+.in>*+*{margin-top:16px}
+article :is(b,strong){color:var(--strong);font-weight:600}
+.w{color:var(--link);text-decoration:underline;text-decoration-color:var(--link-line);text-decoration-thickness:1px;text-underline-offset:3px;border-radius:4px;transition:background-color .15s ease-out,color .15s ease-out,box-shadow .15s ease-out}
+.w:hover,.w:focus-visible,.w.on{background:#1c48ff;color:#fff;box-shadow:0 0 0 3px #1c48ff;text-decoration-color:transparent;outline:0}
+h2 .n{display:inline-block;width:28px;color:var(--mark)}
+:is(.in,.intro) :is(ul,ol){list-style:none;display:grid;gap:11px}
+:is(.in,.intro) li{position:relative;padding-left:26px}
+:is(.in,.intro) ul>li::before{content:"";position:absolute;left:5px;top:.66em;width:7px;height:7px;border-radius:50%;background:var(--mark)}
+:is(.in,.intro) ol{counter-reset:n;gap:14px}
+:is(.in,.intro) ol>li{counter-increment:n;padding-left:40px;min-height:27px}
+:is(.in,.intro) ol>li::before{content:counter(n);position:absolute;left:0;top:0;display:grid;place-items:center;width:27px;height:27px;border-radius:8px;background:var(--mark);color:var(--page);font-size:14px;font-weight:700;line-height:1}
+.in>h3{margin-top:30px;font-size:18px;line-height:1.35;font-weight:600;letter-spacing:-.012em;color:var(--strong)}
+.in>h3+*{margin-top:8px}
+:is(.in,.intro) li>*+*{margin-top:10px}:is(.in,.intro) li>:is(ul,ol){margin-top:11px}
+:is(.in,.intro) code{padding:2px 6px;border-radius:6px;background:var(--control);color:var(--strong);font:.86em/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+:is(.in,.intro) pre{padding:14px 18px;border-radius:12px;background:var(--control);white-space:pre-wrap}
+:is(.in,.intro) pre code{padding:0;background:none}
+/* A link to a download, alone on its line, is a button. */
+:is(.in,.intro) p>.w[href$=".dmg"]:only-child{display:inline-flex;align-items:center;height:44px;padding:0 20px;border-radius:10px;background:var(--strong);color:var(--page);font-size:16px;letter-spacing:0;font-weight:500;text-decoration:none;box-shadow:none}
+/* A request looks like the words that you write in the app. */
+blockquote{margin:22px 0!important;padding:16px 20px;border-radius:18px 18px 5px 18px;background:var(--control);color:var(--strong)}
+.table{margin:22px 0!important;padding:6px;border-radius:14px;background:var(--inner);box-shadow:var(--lift)}
+table{width:100%;border-collapse:collapse;text-align:left}
+th{padding:9px 14px 7px;font-size:14px;font-weight:450;line-height:20px;color:var(--soft)}
+td{padding:12px 14px;line-height:1.5;vertical-align:top;border-top:1px solid var(--line)}
+td:first-child{width:132px;white-space:nowrap;font-size:15px;line-height:1.6}
+.sentences td:first-child{width:40%;white-space:normal;font-size:inherit;line-height:1.5}
+.back{margin-top:64px}@media (prefers-color-scheme:light){.back{margin-top:52px}}
+.back ul{list-style:none;display:grid;gap:8px;margin:14px 0 0 28px}
+.back .many{display:flex;flex-wrap:wrap}.back .many a{padding:8px 13px;border-radius:9px}.back .many b{font-size:14px;font-weight:500}
+.back a{display:flex;align-items:center;gap:13px;padding:12px 16px;border-radius:12px;background:var(--inner);box-shadow:var(--lift);transition:background-color .15s ease-out,box-shadow .15s ease-out,translate .15s ease-out}
+.back a:hover{box-shadow:var(--key);translate:0 -1px;background:var(--hover)}
+@media (prefers-color-scheme:light){.back a:hover{background:#fff}}
+.back a:active{translate:0 1px}
+.back b,.tip b{display:block;font-size:15px;line-height:1.35;font-weight:600;color:var(--strong)}
+.back small,.tip small{display:block;font-size:13.5px;line-height:1.45;color:var(--soft)}
+.out{position:sticky;top:44px;align-self:start;font-size:14px;line-height:20px}
+.out b{display:block;padding:4px 0;font-weight:600;color:var(--strong)}
+.out a{display:block;margin-left:14px;padding:4px 0;font-weight:450;color:var(--soft);transition:color .15s ease-out}
+.out a:hover,.out a.on{color:var(--strong)}.out a.on{font-weight:500}
+.tip{position:absolute;z-index:20;width:290px;padding:12px 14px 14px;border-radius:12px;overflow:hidden;background:var(--card);box-shadow:var(--pop);pointer-events:none;animation:tip .15s ease-out}
+@keyframes tip{from{opacity:0;translate:0 4px}}
+.top{display:none}
+@media (max-width:1180px){.cols{grid-template-columns:minmax(0,700px)}.out{display:none}}
+@media (max-width:820px){
+  html{scroll-padding-top:74px}
+  body{--gap:6px}
+  .top{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:7;height:56px;padding:0 6px 0 4px}
+  .top::before{content:"";position:absolute;inset:0;z-index:-1;background-color:var(--ground);background-image:url(../pictures/felt-wall.webp);background-size:310px;background-blend-mode:soft-light}
+  .top .brand{background:none;height:48px}
+  .bars{display:grid;place-items:center;width:44px;height:44px;border-radius:10px;color:var(--strong)}
+  .bars:active{background:rgb(128 128 128/20%)}.bars svg{width:22px;height:22px}
+  .rail{display:none;inset:56px 0 0;width:auto;padding:0 6px;z-index:6}
+  .rail .brand{display:none}
+  .menu .rail{display:block}.menu{overflow:hidden}
+  .menu .sheet,.menu .float{visibility:hidden}
+  .list{height:100%;padding-bottom:24px;-webkit-mask-image:none;mask-image:none}
+  .list h2,.list a{font-size:16px;line-height:22px;padding:9px 12px}
+  .sheet{margin:0 6px 6px;min-height:calc(100vh - 62px)}
+  .cols{padding:0 18px}
+  .head{padding-top:14px}
+  .get{display:none}
+  h1{padding-top:4px;font-size:34px}h1:first-child{padding-top:18px}
+  .body{padding-top:20px;padding-bottom:168px}
+  .intro p:first-child{font-size:18.5px}
+  article section{margin-top:44px}article h2{font-size:26px}
+  article .in,.back ul{margin-left:0;margin-top:12px}
+  thead{display:none}tr{display:block}tr+tr{border-top:1px solid var(--line)}td{display:block;border:0;padding:0 12px 12px}td:first-child,.sentences td:first-child{width:auto;padding:11px 12px 1px}
+  .sentences td:first-child{color:var(--strong);font-weight:500}
+  td.short{display:flex;justify-content:space-between;padding-bottom:5px}td.short:last-child{padding-bottom:12px}
+  td[data-column]::before{content:attr(data-column);display:block;font-size:13.5px;line-height:1.45;color:var(--soft)}
+  .tip{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media (prefers-color-scheme:dark){
+  .ask .ask-m{background:#242424;color:#ececec;box-shadow:0 0 0 1px rgb(255 255 255/11%),0 14px 34px -6px rgb(0 0 0/75%)}
+  .ask .ask-m :is(a,button):is(:hover,:focus-visible){background:rgb(255 255 255/9%)}
+}
+/* Where the button stands over the text, it goes away while you read down, and comes back when you scroll up. */
+@media (max-width:1180px){
+  .body{padding-bottom:168px}
+  .float{transition:translate .25s ease-out,visibility 0s}
+  .float.away:not(:has(:focus-visible)){translate:0 160px;visibility:hidden;transition:translate .25s ease-out,visibility 0s .25s}
+}

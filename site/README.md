@@ -10,16 +10,20 @@ The section "One person. A whole office." shows a chart of the tasks that one pe
 
 `packages.html`, served at `/packages`, is the packages page. It is the only page with an outside request: it asks `https://packages.regularstaff.com/packages` for the list, and for one package when a person opens it. [The list](../package_list/README.md) is a separate service. If it does not answer, the page still shows our own examples.
 
+`docs/`, served at `/docs/`, holds the docs. The build writes this whole folder, so do not edit it by hand. [How to write the docs](../web/site/docs.md) says how to add a page, link pages, hold a page and check a claim. The colours follow the light or dark setting of the reader's device.
+
+The **Ask AI** button floats on the docs and on the landing page. It opens Claude or ChatGPT with a first message, or copies the message. The message names `https://regularstaff.com/docs/all.txt`, which holds every page of the docs. It uses no key and no server of ours. On a small screen, the button in the docs goes away while you read down.
+
 ## The parts that come from the app
 
-`web/site/` builds the packages section of `index.html`, all of `packages.html`, `characters/` and `pictures/grain.png`. The characters, scenes and colours are the code of the app. After a change there, or in `web/site/`, run this and commit the result:
+`web/site/` builds the packages section of `index.html`, all of `packages.html`, all of `docs/`, `characters/` and `pictures/grain.png`. The characters, scenes and colours are the code of the app. It also writes the light colours of the app into `index.html`. Where the page draws the app, write `var(--app-<name>)` for the token `--<name>` in `assets/tokens.css`, never a colour value, and put no filter or gradient over the screen, because that changes its whites. The chart keeps its own blue and the ink of its dates. After a change there, or in `web/site/`, run this and commit the result:
 
 ```sh
 npm --prefix web ci
 node web/site/build.mjs
 ```
 
-The required web check runs it with `--check` and fails if `site/` is old. The build also writes the content security policy in `_headers`. It permits only our own scripts, by a hash for each inline one, and requests only to this website and the list. Edit the rest of `index.html` by hand, then run the build too, because the packages page takes its style, header mark and footer from there.
+The required web check runs it with `--check` and fails if `site/` is old. The build also writes the content security policy in `_headers`. It permits only our own scripts, by a hash for each inline one and as files of this website, and requests only to this website and the list. Edit the rest of `index.html` by hand, then run the build too, because the packages page takes its style, header mark and footer from there.
 
 - `examples.ts` holds the names, lines and workers of our eight packages, for both pages. `example_guides.ts` holds what stands inside them. An official package in the live list replaces the example with the same `id` on the packages page. The landing page always shows the examples.
 - `section.html` turns the lockers on: change `data-show="screen"` to `data-show="lockers"`. A visitor downloads the pictures of only the one that is on.
@@ -68,7 +72,7 @@ The domain setup in Cloudflare:
 - "Always Use HTTPS" is on.
 - Cloudflare Pages serves `privacy.html` at `/privacy`, and redirects `/privacy.html` there.
 
-After a publish, check the landing page, `/packages`, `/privacy` and a link preview over
+After a publish, open the docs, press Claude and ChatGPT in the Ask AI menu once each, and see that the answer comes from the docs. Check the landing page, `/packages`, `/docs/`, `/privacy` and a link preview over
 HTTPS while signed out. An unknown path shows `404.html` with status 404. Also check
 that `curl -sI https://regularstaff.com/.well-known/apple-app-site-association` shows
 `content-type: application/json` and that the body is the JSON file, and that `curl -sI https://regularstaff.com/` shows `content-security-policy`.
