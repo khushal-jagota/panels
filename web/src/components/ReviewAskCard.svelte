@@ -23,7 +23,7 @@
   import DeclineConfirm from "./conversation/DeclineConfirm.svelte";
   import { recallDraftUploads } from "../lib/conversation/attachmentUploads/localSends";
   import ConnectionCard from "./connections/ConnectionCard.svelte";
-  import ConversationCredentialRequestCard from "./conversation/ConversationCredentialRequestCard.svelte";
+  import KeyRequestCard from "./connections/KeyRequestCard.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { withinScreenWait } from "../lib/mutate";
   import type { ReviewAskItem } from "../lib/types";
@@ -336,7 +336,7 @@
       </section>
     {:else if credentialRequest}
       <div class="ask-credential" data-review-card data-review-ask="credential" data-review-key-request class:ask--alone={!embedded}>
-        <ConversationCredentialRequestCard request={credentialRequest} requester={`From ${linkLabels(item.title)}`} />
+        <KeyRequestCard request={credentialRequest} requester={`From ${linkLabels(item.title)}`} />
       </div>
     {:else if connectionCard}
       <div class="ask-credential" data-review-card class:ask--alone={!embedded}>
