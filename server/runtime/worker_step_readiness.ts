@@ -11,6 +11,7 @@ import { known_conversation_backend_key } from '../conversation/contracts.ts';
 import { now_ms } from '../executor/clock.ts';
 import * as locale_configuration from '../tickets/locale_configuration.ts';
 import { copies_due } from '../tickets/data/sent_back_files.ts';
+import { github_blocker } from '../github/data.ts';
 import { command_run_is_live } from '../command_runs/home.ts';
 export function worker_step_blocker(
   sql: ReadSql,
@@ -43,6 +44,8 @@ export function worker_step_blocker(
   // conversation holds its opener until that turn ends.
   if (command_run_is_live(sql, ticket.id, ticket.machine_id))
     return 'the last command is still being stopped';
+  const github = github_blocker(sql, ticket.id, ticket.machine_id);
+  if (github !== null) return github;
   // A command stage needs no model or backend: machine code runs it.
   if (stage_ownership_mode(ticket.stage, options) === 'command')
     return locale_configuration.command_run_blocker(sql, ticket.machine_id);

@@ -25,6 +25,8 @@ export interface GatewayOptions {
     readonly identity: ExecutorIdentity;
     status(admission_stopped: boolean): MacLocalStatus;
   };
+  /** The one part that knows if the home answers. */
+  readonly home: { near(): Promise<boolean> };
   readonly client:
     | (Pick<MachineHttpClient, 'read'> &
         Partial<
