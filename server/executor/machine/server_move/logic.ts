@@ -12,6 +12,7 @@ import type {
   ServerMoveProbeJob,
   ServerMoveReportReply,
 } from '../../../server_move/contracts.ts';
+import { INSTALLED_NAMES } from '../../../installation/names.ts';
 import { local_server_address } from '../../../server_link/logic.ts';
 import { parse_left_out } from '../../../server_move/logic/run.ts';
 import { is_record } from '../../../core/records.ts';
@@ -176,8 +177,8 @@ export function extra_staged_files(
 }
 export function server_install_root(platform: ServerMovePlatform, home: string): string {
   return platform === 'darwin'
-    ? join(home, 'Library', 'Application Support', 'PanelsHome')
-    : join(home, '.local', 'share', 'panels-home');
+    ? join(home, INSTALLED_NAMES.mac_home_folder.newest)
+    : join(home, INSTALLED_NAMES.linux_home_folder.newest);
 }
 export function install_request(
   record: ServerMoveRunRecord,

@@ -38,6 +38,7 @@ import {
 } from '../executor/machine/platform.ts';
 import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
 import { home_command_wrapper, home_install_request, validate_home_host } from './logic/home.ts';
+import { INSTALLED_NAMES } from './names.ts';
 import {
   NEW_DATABASE,
   UNFINISHED_FILE,
@@ -462,7 +463,9 @@ export async function admission_directory(
   root_path: string,
 ): Promise<DirectoryProof> {
   const ancestor = files.directory(await existing_ancestor(dirname(root_path)));
-  const temporary_path = await mkdtemp(join(ancestor.path, '.panels-home-admission-'));
+  const temporary_path = await mkdtemp(
+    join(ancestor.path, INSTALLED_NAMES.installer_hidden_folder_prefix.newest),
+  );
   return { ...files.directory(temporary_path), parent: ancestor };
 }
 export async function admit_release(

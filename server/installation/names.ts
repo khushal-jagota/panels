@@ -1,0 +1,40 @@
+/**
+ * The names that an install, a join or an update writes on a person's computer, and that other code
+ * must find again. A home keeps the names that it was made with, so a writer takes `newest` and a
+ * reader accepts `earlier` too.
+ *
+ * `desktop/src/installation_names.ts` and `scripts/panels_install.py` hold copies of the names that
+ * they use, and `scripts/panels_server_setup.sh` holds two. `names.test.ts` compares them.
+ */
+export interface InstalledName {
+  readonly newest: string;
+  readonly earlier: readonly string[];
+}
+export const INSTALLED_NAMES = {
+  // Below the account's home folder, unless a line says something else.
+  mac_home_folder: { newest: 'Library/Application Support/PanelsHome', earlier: [] },
+  linux_home_folder: { newest: '.local/share/panels-home', earlier: [] },
+  home_service: { newest: 'com.panels.home', earlier: [] },
+  command: { newest: '.local/bin/panels', earlier: [] },
+  linux_home_update_service_prefix: { newest: 'panels-home-update-', earlier: [] },
+  machine_update_job_prefix: { newest: 'panels-machine-update-', earlier: [] },
+  mac_joined_machine_data_folder: {
+    newest: 'Library/Application Support/Panels/executor-typescript',
+    earlier: [],
+  },
+  mac_joined_machine_program_folder: {
+    newest: 'Deployments/PanelsExecutorTypeScript',
+    earlier: [],
+  },
+  /** In `Applications`. */
+  mac_joined_machine_app: { newest: 'Panels TypeScript.app', earlier: [] },
+  mac_joined_machine_job: { newest: 'com.panels.executor.typescript', earlier: [] },
+  /** Below `XDG_DATA_HOME`, or `.local/share`. */
+  linux_joined_machine_folder: { newest: 'panels/executor-typescript', earlier: [] },
+  linux_joined_machine_service: { newest: 'panels-executor-typescript.service', earlier: [] },
+  /** Beside the home's folder. */
+  installer_hidden_folder_prefix: { newest: '.panels-home-admission-', earlier: [] },
+  // In the temporary folder of the system.
+  app_temporary_folder_prefix: { newest: 'panels-this-mac-', earlier: [] },
+  command_temporary_folder_prefix: { newest: 'panels-install-', earlier: [] },
+} satisfies Record<string, InstalledName>;
