@@ -11,6 +11,7 @@ import { send_message } from '../message_delivery/service.ts';
 import { new_conversation_id } from '../runtime/conversation_start.ts';
 import {
   current_conversation,
+  is_still_uncertain,
   move_position,
   next_conversation,
   next_event,
@@ -25,7 +26,7 @@ import {
   type BossEvent,
   type Position,
 } from './data.ts';
-import { line_for, NOT_REACHED, restore_line } from './logic/lines.ts';
+import { line_for, NOT_REACHED, NOT_SURE, restore_line } from './logic/lines.ts';
 import type { Place, Saved } from './place.ts';
 
 export interface PlaceMaker {
@@ -273,6 +274,13 @@ export class LinkedPlace {
       const act_of_the_user =
         payload.kind === 'prompt_discarded' && !was_dropped_by_reset(sql, event.conversation_id);
       return act_of_the_user ? null : NOT_REACHED;
+    }
+    if (payload.kind === 'prompt_delivery_uncertain') {
+      const { sender_message_id: message_id } = payload;
+      return message_id?.startsWith(from_here) &&
+        is_still_uncertain(sql, event.conversation_id, message_id)
+        ? NOT_SURE
+        : null;
     }
     const shown =
       payload.kind === 'turn_ended' && payload.ending === 'completed'

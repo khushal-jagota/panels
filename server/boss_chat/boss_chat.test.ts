@@ -9,6 +9,8 @@ import { text_message_content } from '../conversation/message_content.ts';
 import {
   AgentMessageEventPayload,
   CredentialRequestEventPayload,
+  PromptDeliveryUncertainEventPayload,
+  PromptEventPayload,
   UserInputQuestion,
   UserInputRequestedEventPayload,
   type ConversationEventPayload,
@@ -33,6 +35,8 @@ import type { Place, Saved } from './place.ts';
 
 const START = 1_783_166_400;
 const NOT_REACHED = 'This message did not reach The Boss. Send it again.';
+const NOT_SURE =
+  'I do not know if The Boss got this message. Look in Regular Staff before you send it again.';
 
 /** Keeps each text one time for its ID, as a real place does. `stuck` holds the next posts. */
 class ListPlace implements Place {
@@ -229,7 +233,7 @@ test('an answer follows the last message of the User before it, also when it is 
   await h.chat.close();
 });
 
-test('two resets keep the order, and a message that never reaches The Boss is said one time', async () => {
+test('two resets keep the order, and a message that did not surely reach The Boss is said one time', async () => {
   const h = home();
   h.link();
   await h.place_says('one');
@@ -263,6 +267,19 @@ test('two resets keep the order, and a message that never reaches The Boss is sa
   h.database.write((tx) => finish_recipient_lifecycle(tx, CHIEF, generation));
   expect(await h.place_says('at a closed door')).toBe('refused');
   await h.place_says('three');
+  // The home learns that it did arrive before the place can say anything.
+  const message = (id: string) => ({
+    content: text_message_content(id),
+    sender_label: 'owner, from List',
+    mode: 'steer' as const,
+    sender: OWNER,
+    recipient: CHIEF,
+    sender_message_id: id,
+  });
+  await h.event(new PromptDeliveryUncertainEventPayload(message('list:three')));
+  await h.event(new PromptEventPayload(message('list:three')));
+  await h.place_says('four');
+  await h.event(new PromptDeliveryUncertainEventPayload(message('list:four')));
   await h.boss_says('from the third');
   await h.repair();
   await h.texts([
@@ -270,11 +287,12 @@ test('two resets keep the order, and a message that never reaches The Boss is sa
     'late from the first',
     NOT_REACHED,
     'from the second',
+    NOT_SURE,
     'from the third',
   ]);
   // A repeat of a dropped message adds no second line.
   expect(await h.place_says('again', 'list:dropped')).toBe('taken');
-  expect(h.place.list).toHaveLength(5);
+  expect(h.place.list).toHaveLength(6);
   await h.chat.close();
 });
 
@@ -398,6 +416,9 @@ test('a home that stops in a restore or after a post says each text one time', a
 
   const restored_at = START + 60;
   const first = home({ restart_of: crashed_copy(before.database), restored_at });
+  // It stops while the line about the restore waits.
+  first.place.stuck = true;
+  await vi.waitFor(() => expect(first.gate.active).toBe(true));
   await first.chat.close();
   expect(first.place.list).toEqual([]);
   // The mark is still there after the stop, so the same time comes again.

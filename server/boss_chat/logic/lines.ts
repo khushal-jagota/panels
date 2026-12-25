@@ -3,6 +3,8 @@ import type { ConversationEventPayload } from '../../conversation/events.ts';
 import { MessageText, message_content_text } from '../../conversation/message_content.ts';
 
 export const NOT_REACHED = 'This message did not reach The Boss. Send it again.';
+export const NOT_SURE =
+  'I do not know if The Boss got this message. Look in Regular Staff before you send it again.';
 
 const open_link = (origin: string | null): string =>
   origin === null

@@ -35,10 +35,6 @@
   // What the User must do or know stands open.
   $effect(() => { if (slack && slack.state !== "not_connected" && slack.state !== "connected") open = true; });
 
-  // A code that ended or was canceled leaves the app in Slack, so the User does not make a second one.
-  let codeEnded = $state(false);
-  $effect(() => { if (slack && slack.state !== "not_connected") codeEnded = slack.state === "waiting_for_code"; });
-
   async function change(kind: "connect" | "disconnect", request: () => Promise<SlackState>): Promise<void> {
     if (busy) return;
     busy = kind;
@@ -64,8 +60,11 @@
     <ol>
       {#if hasApp}<li><p>Open “The Boss” in the list of your Slack apps.</p>
         <Button href={SLACK_APPS} target="_blank" rel="noopener noreferrer">Open your Slack apps ↗</Button></li>
-      {:else}<li><p>Create the app in Slack. Pick your workspace, press Next and then Create. On the next page, press Install to Workspace.</p>
-        <Button href={CREATE_SLACK_APP} target="_blank" rel="noopener noreferrer">Create the app in Slack ↗</Button></li>{/if}
+      {:else}<li><p>Create the app in Slack. Pick your workspace, press Next and then Create. On the next page, press Install to Workspace. If you made it before, open it in your Slack apps.</p>
+        <div class="apps">
+          <Button href={CREATE_SLACK_APP} target="_blank" rel="noopener noreferrer">Create the app in Slack ↗</Button>
+          <Button variant="ghost" href={SLACK_APPS} target="_blank" rel="noopener noreferrer">Your Slack apps ↗</Button>
+        </div></li>{/if}
       <li><p>Paste the bot token. In Slack, it is on the page OAuth &amp; Permissions.</p>{@render token("bot_token", "Bot token", "xoxb-")}</li>
       <li><p>Paste the app-level token. In Slack, open Basic Information and go to App-Level Tokens. Generate a token with the scope connections:write.</p>{@render token("app_token", "App-level token", "xapp-")}</li>
     </ol>
@@ -88,9 +87,8 @@
     <div class="slack" data-boss-in-slack={slack.state}>
       {#if slack.state === "not_connected"}
         {#if slack.problem}<p class="error" role="alert">Slack did not let the app post. Use the two tokens of the same app, and connect again.</p>
-        {:else if codeEnded}<p role="status">The code does not work any more. Paste the two tokens again to get a new one.</p>
         {:else}<p>Write to The Boss from Slack and get the answer there.</p>{/if}
-        {@render steps(slack.problem !== undefined || codeEnded)}
+        {@render steps(slack.problem !== undefined)}
       {:else if slack.state === "waiting_for_code"}
         <p>Send this code to “The Boss” in Slack:</p>
         <CopyLine text={`${slack.code.slice(0, 4)} ${slack.code.slice(4)}`} label="Code" large />
@@ -127,6 +125,7 @@
   .small { font-size:var(--type-small); color:var(--tone-tertiary); }
   .error { color:var(--accent-error); }
   .foot { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); }
+  .apps { display:flex; flex-wrap:wrap; gap:var(--space-2); }
   .waiting { display:flex; align-items:center; gap:var(--space-2); }
   .spin { flex:none; width:14px; height:14px; border:2px solid var(--border-raised); border-top-color:currentColor; border-radius:50%; animation:panels-spin var(--motion-loop-spin) linear infinite; }
   .note { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); min-height:42px; padding:0 var(--space-4); font-size:var(--type-row); color:var(--tone-tertiary); }
