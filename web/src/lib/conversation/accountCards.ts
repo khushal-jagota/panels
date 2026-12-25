@@ -19,9 +19,6 @@ export function chosenAccountId(cards: readonly BackendSnapshot[], program: Conv
   return accountId ?? cards.find(card => card.backend_key === program)?.accounts?.find(account => account.is_default)?.account_id ?? program;
 }
 
-export function severalAccounts(cards: readonly BackendSnapshot[]): boolean {
-  return cards.some(card => card.accounts?.length);
-}
 
 /** The limit that stops the account first. A limit that has reset waits for a new reading, so it says nothing. */
 export function lowestLimit(windows: readonly BackendUsageWindow[], now = Date.now()): BackendUsageWindow | null {
