@@ -45,7 +45,7 @@ Keep a second copy somewhere else. We have no tested steps yet to bring Regular 
 
 ## What to do
 
-1. **Include the Regular Staff folder in your usual backup**, for example Time Machine on a Mac. The folder holds your record, the nightly copies and the files of your work. On a Mac it is `~/Library/Application Support/PanelsHome`. On a Linux server it is `~/.local/share/panels-home`.
+1. **Include the Regular Staff folder in your usual backup**, for example Time Machine on a Mac. The folder holds your record, the nightly copies and the files of your work. On a Mac it is `~/Library/Application Support/PanelsHome`. On a Linux server it is `~/.local/share/panels-home`. Keep this copy as safe as the computer itself, because it can hold your keys.
 2. **Push your code** to GitHub, or to another place that is not this computer.
 3. **Save a file that you want to keep** in a place of your own. Regular Staff removes the files of a [[Tickets|Ticket]] seven days after it ends.
 

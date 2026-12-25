@@ -1,7 +1,7 @@
 ---
 description: Connect an account once, and decide what your agents must ask you about.
 ---
-Connections lets your agents use your mail, your calendar, your code on GitHub and other services. You connect an account once, every agent can use it without seeing the login, and you decide what must wait for you.
+Connections lets your agents use your mail, your calendar, your code on GitHub and other services. You connect an account once, every agent can use it, and you decide what must wait for you. Regular Staff uses the login for the agent and does not give it to the agent.
 
 ## Why it exists
 
@@ -51,7 +51,7 @@ For your mail, this can mean that agents read freely and ask before they send, a
 
 If you connected your mail inside your own Claude or ChatGPT account, your Claude or Codex agents can use it from there. It does not go through Connections, so no setting here stops it, not even Off. The same is true for an MCP server that you set up in those tools yourself. To put a service under these settings, remove it there and connect it here.
 
-These settings are also only about your services. What an agent can do on the computer itself is in [[Permissions]].
+These settings are not a lock against what an agent can reach on the computer itself. [[Permissions]] says what that is.
 
 ## Keys and voice input
 
