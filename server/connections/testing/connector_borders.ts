@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getConnectorAssetDirectory } from '@oomol-lab/open-connector';
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import { OWNER } from '../../core/contracts.ts';
 import { service_catalog } from '../catalog/index.ts';
 import {
@@ -97,6 +97,18 @@ export async function check_connector_borders(
   // Risk: a file or a large result that nobody can open, or that another agent can.
   const agent = { kind: 'ticket', id: 't_asks' } as const;
   const text = 'x'.repeat(MAXIMUM_ANSWER_BYTES);
+  // Another upload starts while the connector takes the large result.
+  let first!: Awaited<ReturnType<ServiceFiles['receive']>>;
+  const { save_file } = ConnectorClient.prototype;
+  vi.spyOn(ConnectorClient.prototype, 'save_file').mockImplementationOnce(async function (
+    this: ConnectorClient,
+    path,
+    name,
+  ) {
+    const part = { upload_id: null, name: 'a note.txt', base64: 'aGVs', last: false };
+    first = await files.receive(agent, part);
+    return await save_file.call(this, path, name);
+  });
   const large = await files.hand_over(agent, { state: 'done', result: text });
   const file_id = (large as { result: { result_file: string } }).result.result_file
     .split('/')
@@ -104,12 +116,6 @@ export async function check_connector_borders(
   expect(readFileSync(files.open(agent, file_id).path, 'utf8')).toBe(JSON.stringify(text));
   expect(files.open(OWNER, file_id).name).toBe('result.json');
   expect(() => files.open({ kind: 'ticket', id: 't_other' }, file_id)).toThrow('Only the agent');
-  const first = await files.receive(agent, {
-    upload_id: null,
-    name: 'a note.txt',
-    base64: 'aGVs',
-    last: false,
-  });
   const sent = await files.receive(agent, {
     upload_id: (first as { upload_id: string }).upload_id,
     name: 'a note.txt',
