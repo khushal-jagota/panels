@@ -258,7 +258,9 @@ async function home(programs: Record<string, ServiceProgram> = {}) {
 test('an action reaches the service only as the permissions of its account say', async () => {
   const { f, ticket_id, operations, connector, sent, call, agent, connect, card } = await home();
   connector.accepts = false;
-  expect((await connect()).json().error.message).toBe('The service did not accept this key.');
+  expect((await connect()).json().error.message).toBe(
+    'The service did not answer, or it did not accept this. Check what you entered.',
+  );
   expect(connector.logins.size).toBe(0);
   connector.accepts = true;
   const connected = await connect();
