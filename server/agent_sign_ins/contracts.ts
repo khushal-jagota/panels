@@ -13,7 +13,17 @@ export interface HomeSignInView {
   readonly state: 'signed_in' | 'ended' | 'none';
   readonly account_label: string | null;
 }
-export interface ListedSignIn extends HomeSignInView {
+/** What a screen needs to ask for a sign-in. */
+export interface HomeSignInFacts {
+  /** `address`: the person signs in at a page. `key`: the person makes a key at `page`. */
+  readonly kind: 'address' | 'key';
+  readonly company: string;
+  readonly page: string | null;
+  readonly pays: 'plan' | 'plan_first' | 'use';
+  /** In seconds. Null: it has no end, or the company does not tell it. */
+  readonly ends_at: number | null;
+}
+export interface ListedSignIn extends HomeSignInView, HomeSignInFacts {
   readonly backend_key: string;
   /** The tasks on machines that use this sign-in. While there is one, a sign-out is refused. */
   readonly task_count: number;
@@ -33,10 +43,7 @@ export interface OfferedAgent {
 export interface HomeSignIn {
   /** Inside a read or a write, give its `sql`. */
   view(sql?: ReadSql): HomeSignInView;
-  /** The address that the person opens. */
-  start(options: { another_account: boolean }): string;
-  /** Takes the address where the browser of the person ended. */
-  finish(return_address: string): Promise<HomeSignInView>;
+  facts(): HomeSignInFacts;
   sign_out(): Promise<void>;
   material(): Promise<AgentSignInMaterial>;
   models(): Promise<readonly OfferedModel[]>;
@@ -47,3 +54,5 @@ export interface HomeSignIn {
 export const AGENT_SIGN_IN_PATH = '/api/executor/agent-sign-ins';
 /** The answer to a machine when only a person can help. The machine then stops asking. */
 export const SIGN_IN_NEEDED_CODE = 'agent_sign_in_needed';
+/** The company does not take the key that a person gave. */
+export const KEY_REFUSED_CODE = 'agent_key_refused';
