@@ -175,10 +175,10 @@ export class MemoryService {
     void this.#queue(async () => {
       if (this.#running === null) return;
       const { gbrain } = this.#running;
-      const stopped = JSON.parse(await gbrain.must(['dream', 'reset-key', '--list', '--json'])) as {
-        keys?: { key: string }[];
-      };
-      for (const { key } of stopped.keys ?? []) await gbrain.must(['dream', 'reset-key', key]);
+      const { tripped } = JSON.parse(
+        await gbrain.must(['dream', 'reset-key', '--list', '--json']),
+      ) as { tripped: { base_key: string }[] };
+      for (const { base_key } of tripped) await gbrain.must(['dream', 'reset-key', base_key]);
     });
     this.#plan_night();
   }
