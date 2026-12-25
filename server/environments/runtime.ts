@@ -1,5 +1,5 @@
 import { dirname, join } from 'node:path';
-import { list_machines } from '../machines/data.ts';
+import { list_all_machines } from '../machines/data.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import { judge_presence } from '../executor/logic/presence.ts';
 import { now_ms } from '../executor/clock.ts';
@@ -102,7 +102,7 @@ export async function createEnvironmentRuntime(
       context.database.read((sql) => executor_platform(sql, machine_id)),
     machines: () =>
       context.database.read((sql) =>
-        list_machines(sql)
+        list_all_machines(sql)
           .filter((machine) =>
             Boolean(
               sql.get('SELECT 1 FROM machine_executor_credentials WHERE machine_id=?', [

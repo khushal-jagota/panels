@@ -7,6 +7,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Less to keep in your head (https://regularstaff.com/docs/less-to-keep-in-your-head): How Regular Staff is designed, shown on one day with many agents.
 - Install it (https://regularstaff.com/docs/install-it): On a Mac, download the app and press Set up. You need no terminal.
 - Your first piece of work (https://regularstaff.com/docs/your-first-piece-of-work): Give your agents one small real task, ask to see the plan, and answer what comes back.
+- Connections (https://regularstaff.com/docs/connections): Connect an account once, and decide what your agents must ask you about.
 - Who does what (https://regularstaff.com/docs/who-does-what): You, The Boss, Managers and Workers: who does which part, and whom to write to.
 - The Boss (https://regularstaff.com/docs/the-boss): The agent at the top. You do not have to know where work belongs.
 - Managers (https://regularstaff.com/docs/managers): An agent that looks after one line of work, so that you do not have to carry it all yourself.
@@ -83,6 +84,8 @@ All that waits for you is in one place, so you do not have to watch each agent.
 2. **Put it on your computer.** On a Mac, it is one download. Install it takes you through it.
 3. **Give it one small real task.** Your first piece of work helps you to choose one, and to answer what comes back.
 
+Connect GitHub or your mail, and your agents can do the job there, not only write about it. Connections shows how.
+
 ## Then learn two things
 
 - Who does what shows which agent to talk to.
@@ -137,6 +140,8 @@ You write to The Boss: "Let people reset their password from the app."
 
 You asked once and made two decisions. In between, you did something else.
 
+Your agents can also work with your mail, your calendar or your code on GitHub. You connect an account once, every agent can use it, and you decide what must wait for you.
+
 ## You choose when work stops for you
 
 Each step that ends with a result is a stage. You choose which stages need your yes. A Manager can check the others for you, or they go on by themselves.
@@ -172,7 +177,7 @@ You look for color, and pass over the rest. A gray ring means that an agent is a
 
 You know who it is before you read the name. Each Manager gets its own character and color, and its page and its marks have that color too. With twenty Managers some colors repeat, and then the character tells them apart.
 
-Picture: The list of staff. Each Manager has its own character. Finished work has a mark in the color of its Manager, and work in progress has a gray ring.
+Picture: Three Managers, each with its own character. Work that is for you has a mark in the color of its Manager, and work in progress has a gray ring.
 
 ## You see how the work goes
 
@@ -180,7 +185,7 @@ You open a Manager, and what matters for its work is in front of you. The Manage
 
 You do not have to remember to look up the numbers. Connect a service one time in Connections, and a chart can collect them from there by itself. New numbers come once a day, or when you ask. We gave up numbers to the minute.
 
-Picture: The page of the Manager "Online shop": one result to review, and a chart with the orders of each day.
+Picture: A chart on the page of a Manager: the orders of each day, and 37 today so far.
 
 ## Something comes to you
 
@@ -188,15 +193,11 @@ You do not read along to find out if something is for you. An agent must send yo
 
 You do one thing at a time. All that needs you is in Review, one card after the other. What arrives while you read goes below, so the line that you read stays where it is.
 
-Picture: One card in Review: a message from an agent. The letter is ready, and it asks which of two books goes at the top.
-
 ## You read
 
 You get the point first. Every agent gets the same rules for writing: the point and why it matters come first, the words are short and plain, and a guess is called a guess.
 
 You know where to look. If the choice, the reason and the cost move each time, you must read everything to find them, and you do not see it when one is missing. So a proposal can have a fixed place for each. The agent gets less freedom, and you can spend your attention on the decision.
-
-Picture: A proposal in fixed parts: the choice, the reason, the cost for the day, and what happens if it rains.
 
 ## You want to see more, or less
 
@@ -205,13 +206,13 @@ You choose how much of the work you see. Focus shows only what is for you. Full 
 A chat opens in Focus. The rest is one press away: look when you want to, and leave it when you do not.
 
 Picture: The chat in Focus: one message, with the question for you.
-Picture: The same chat in Full: the files that the agent read, its own notes, and then the message.
+Picture: The same chat in Full: the file that the agent edited, a note to itself, and then the message.
 
 ## You answer
 
 You try the real thing, and decide in the same place. A file opens inside the proposal, and what the agent made can work right there in the card. Pick one, and your pick goes along with your decision. You carry nothing from one window to the next.
 
-Picture: A proposal with three shop windows. A person tries "At sea" and "Night train", sees each one large, and moves to the button "Finish". The card says: 1 answer goes with your decision.
+Picture: Three shop windows in a proposal. A person tries "At sea" and "Night train", and sees each one large. Below them it says: 1 answer goes with your decision.
 
 ## What we left out
 
@@ -288,7 +289,7 @@ A real task matters here. A made-up one gives you a result that you cannot judge
 
 ## The setup asks for it
 
-After you install Regular Staff, the app opens its setup. You choose your agents, then a model and a look for The Boss, the agent that you give work to. You can add the Coding package, the only package that you can add now. It brings a Manager that looks after your code. With Coding, you also connect GitHub and choose your code.
+After you install Regular Staff, the app opens its setup. You choose your agents, then a model and a look for The Boss, the agent that you give work to. You can add the Coding package, the only package that you can add now. It brings a Manager that looks after your code. With Coding, you also connect GitHub. You choose your code later, in Settings, Projects.
 
 The last step says **Give The Boss a first task.** You can change the earlier choices later, so do not spend long on them. You can also skip the task, and The Boss then asks you what you want done.
 
@@ -314,7 +315,7 @@ Ask for the plan even if the task is small. Your agents can check small steps wi
 
 ## The Boss takes it from there
 
-The task goes out when your agent is ready and, with Coding, when your code is there. The Boss gives it to the right Manager, and the Manager starts a Worker to do it. You do not have to watch.
+The task goes out when your agent is ready and, with Coding, when GitHub is connected. The Boss gives it to the right Manager, and the Manager starts a Worker to do it. You do not have to watch.
 
 Without a package, the task can be anything, such as "Find the best week for our summer fair". The Boss works on it itself and answers you in the app.
 
@@ -336,7 +337,83 @@ That was one piece of work. Give the next one in the same way, and see Write a g
 
 ## If nothing happens
 
-Open the page of The Boss. If your task waits, it says why: an agent is not ready, or Coding has no code yet. A button there takes you to the step that is missing.
+Open the page of The Boss. If your task waits, it says why: an agent is not ready, or GitHub is not connected. A button there takes you to the step that is missing.
+
+---
+
+# Connections
+
+Address: https://regularstaff.com/docs/connections
+
+Connections lets your agents use your mail, your calendar, your code on GitHub and other services. You connect an account once, every agent can use it, and you decide what must wait for you. Regular Staff uses the login for the agent and does not give it to the agent.
+
+## Why it exists
+
+Say you want to tell Sam that Friday's meeting moved to 3 pm. An agent without your mail can only write the text. You copy it, paste it and send it yourself. With your mail connected, the agent sends it, and you can have it ask you first.
+
+## Connect an account
+
+Open **Settings**, then **Connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You do this once, and every agent on every computer can use the account. A machine that you added keeps a copy of the login, so its agents can use it for a time while your home is off.
+
+An agent can also ask you. If it needs your mail and no account is connected, a card appears in its chat, and you sign in from there.
+
+- **Google.** The first time, the app takes you through four steps, partly on a Google page. You do them once for each Google account, for Gmail, Calendar and Drive.
+- **GitHub.** The screen shows a code. Press **Open GitHub** and type the code there. `git` and `gh` then work for your agents on every computer. This is for github.com only.
+- **Slack.** Paste a key, or sign in with an app that you make.
+- **Not in the list.** Choose **Something else** and give the address of its MCP server.
+
+## When an agent must ask
+
+A new account starts on **Ask before changes**. The agent reads your mail without a question. Before it sends the email to Sam, a card shows you what goes out and to whom. The card is in the chat and in Review.
+
+| Answer | What happens |
+| --- | --- |
+| **Allow once** | This one email goes out. |
+| **Always allow** | Every agent can now send email with this account without asking. |
+| **Always allow everything in Gmail** | Nothing asks for this account any more. |
+| **No** | The email does not go out. |
+
+GitHub starts on **No permissions**, which means that nothing asks, so agents can push your code. If you want to be asked, change it to **Ask before changes**.
+
+## Choose how much asks
+
+Each account has one of three settings:
+
+| Setting | What happens |
+| --- | --- |
+| **No permissions** | Nothing asks. The agent can read, send, change and delete. |
+| **Ask before changes** | Reading goes ahead. A change asks first. A tool that may change something counts as a change. |
+| **Custom** | You set each tool to **Allow**, **Ask first** or **Off**. A tool that is Off is blocked. |
+
+For your mail, this can mean that agents read freely and ask before they send, and the tool that deletes is Off.
+
+The Boss can change what an account allows too. The change applies at once, the chat shows it, and you can press **Undo**. Only you can answer a card.
+
+**Dangerous mode for connections** stops the questions for all accounts at once. A tool that is Off stays blocked. Only you can turn it on, and it is separate from the Dangerous mode in Permissions.
+
+An agent can also save a script that watches an account. Through the connection, the script can only read.
+
+## Charts that update themselves
+
+Say you want to see the orders of your shop by week. Connect your shop here. Then ask your Manager:
+
+> Show the orders of our shop by week on your page.
+
+The Manager writes a small script that reads the orders through the connection. The next time that you open its page, the chart is there.
+
+The number comes new once a day. If you want it at once, ask the Manager. The script runs on your home, so while the home is off, the chart waits.
+
+## What these settings do not cover
+
+If you connected your mail inside your own Claude or ChatGPT account, your Claude or Codex agents can use it from there. It does not go through Connections, so the settings here do not apply to it. The same is true for an MCP server that you set up in those tools yourself. To put a service under these settings, remove it there and connect it here.
+
+These settings are for connected accounts. For the computer itself, see Permissions.
+
+## Keys and voice input
+
+**Keys**, on the same screen, holds keys that agents and scripts use by name. Permissions says what that protects.
+
+Voice input needs one of them, a Groq key. In **Settings**, **Connections**, under **Keys**, press **Add a key** and give it the exact name `Voice transcription`. If the key is missing, the app tells you after you record.
 
 ---
 
@@ -417,6 +494,8 @@ A Manager takes that job from you. It is an agent that looks after one line of w
 ## One place for what you know
 
 You talk to a Manager in its own chat. Tell it what the work is for, what matters and how you like things done. It keeps a goal, a page and its own files, so the next piece of work does not start from nothing.
+
+Its page can also show charts, such as the orders of your shop by week. A chart can read a connected account, and then it updates by itself once a day.
 
 ## From a wish to finished work
 
@@ -625,7 +704,7 @@ A Paired stage needs your answers, also when its Reviewer is None.
 
 Open a Worker to see its stages, one in each row, with the result and the Reviewer.
 
-To add or remove a stage that the Worker has not reached, ask the Manager or The Boss: "Before it builds, show me a picture of the screen." To change the stages for new Workers of one type, open Settings, Worker types.
+To add or remove a stage that the Worker has not reached, ask the Manager or The Boss: "Before it builds, show me a picture of the screen." To change the stages for new Workers of one type, open Settings, Task types.
 
 ---
 
@@ -701,6 +780,12 @@ For a result, you have three answers:
 You can add a note when you approve, too. The Worker reads it before the next stage.
 
 A message has a reply box, and **Mark read** if it needs no reply. A question shows its choices, or a field for your own words.
+
+## Answer in the result
+
+A result can hold a page where you pick or write. Say a Worker made three pictures for your website and asks which one to use. The three are in the result. You pick the second and press **Approve**, and your choice goes with it. It goes with **Send back** too.
+
+Files such as pictures, films and pages open right there in the result.
 
 ## What comes in, and what goes out
 
@@ -802,7 +887,10 @@ Never push secrets. A file that Git ignores, such as `.env` with your keys, is n
 
 ## Say which code
 
-A project is how Regular Staff knows which code to copy. Open Settings, GitHub, and press **Choose code**. Each repository that you choose becomes a project. The ones that you chose in the setup are there already.
+A project is how Regular Staff knows which code to copy.
+
+1. Connect GitHub once, in the setup or later. Open **Settings**, **Connections**, find GitHub and press **Connect**.
+2. Open **Settings**, **Projects**, press **Add repositories** and choose your code. Each repository that you choose becomes a project, unless you choose **One project together**.
 
 A Worker takes the project of its Manager. The Manager from the Coding package starts without one, so tell it in the chat which project is its job.
 
@@ -832,11 +920,11 @@ Choose a change that you can describe in a few sentences and check yourself. As 
 
 ## Before you start
 
-You need three things. If you chose them in the setup, you have them already.
+You need three things. If you chose the first two in the setup, you have them already.
 
 1. **The Coding package.** Open Settings, Packages, and add Coding. You get a Manager that knows how to plan, build and check code. It first asks you what the product is, where the code is, and what must always wait for you.
-2. **GitHub.** Open Settings, GitHub, and press **Connect** next to your computer.
-3. **Your code.** Press **Choose code** and pick it from the list. Each one that you choose becomes a project.
+2. **GitHub.** Open Settings, Connections, find GitHub and press **Connect**. With GitHub connected, your agents can push the change and open the pull request.
+3. **Your code.** Open Settings, Projects, press **Add repositories** and pick it from the list. Each one that you choose becomes a project.
 
 ## 1. Ask for the change
 
@@ -900,6 +988,8 @@ Write to your Coding Manager. Say what you did, what you saw and what you expect
 > When I save my profile on my phone, the app says "Saved", but my old name is still there after I open it again. It should keep the new name. On my laptop it works. Find out why. Show me the cause, then the fix, and change nothing before I approve the fix.
 
 Say when it happens and when it does not, if you know. "On my laptop it works" tells a lot.
+
+If fault reports come to your mail, connect it. The agent can then read the report itself.
 
 ## 2. Let it look
 
@@ -1430,7 +1520,7 @@ This page follows the first case: the home is a Linux server, and you add your M
 
 A second machine does not replace the home. The home starts each step of the work, so when it sleeps, nothing new starts on the other machine either.
 
-So a second machine does not keep work going after you close the laptop that is your home. For that, move the home to a server that is always on. Does my computer have to stay on? says more.
+An agent that already works on the other machine can [go on for a time](#when-the-home-is-away), but the next step does not start. So a second machine does not keep your work going after you close the laptop that is your home. For that, move the home to a server that is always on. Does my computer have to stay on? says more.
 
 ## What stays the same
 
@@ -1459,10 +1549,10 @@ If your home is a Mac that other devices cannot reach yet, start on the home: op
 
 ## Set it up
 
-The new machine does not get your sign-ins or your tools from the home. Set them up once:
+The new machine does not get your AI sign-ins or your tools from the home. It does use your Connections, GitHub too. Set up the rest once:
 
 1. **AI account.** Open Settings, Backends, choose the machine, and sign in. See AI accounts.
-2. **Code.** Open Settings, GitHub, and connect the machine. See Projects and code.
+2. **Code.** Install Git and the GitHub tool `gh`, if they are missing. You do not sign in to GitHub again. See Projects and code.
 3. **Tools.** Install what the job needs on the machine. For the iPhone app, that is Xcode.
 
 ## Send work to it
@@ -1473,6 +1563,16 @@ New work still goes to the home. To use the other machine:
 2. **For work that already started,** open the menu of the Worker and choose **Move machine…**. Its code changes must be on GitHub first. If they are not, ask the Worker to push them.
 
 A moved Worker starts a new conversation. It reads its Brief, results and decisions from the record, but what it only had in mind does not come along.
+
+## When the home is away
+
+Say the home is off, or your Mac cannot reach it. An agent on the Mac that already works goes on, and it can still use your connected accounts. It can, for example, push code to GitHub. You cannot see or answer it from the app until the home is back.
+
+The account settings still apply. What must ask you first waits for the home, and so does a file that an agent gives to a service. Keys saved under **Keys** stay on the home.
+
+This works because each machine that you add keeps a copy of your connection logins. The copy works for seven days at most after the machine last reached the home. Some logins end sooner, and then that account waits for the home. In Regular Staff on your computer, Settings, Machines says since when a machine is away and until when its copy can work.
+
+Your logins are on that machine too, so if you lose a machine, remove it. A removed machine deletes its copy when it next reaches the home. A lost one may never do that. Settings, Machines then lists the logins that it has. End each one on the website of its service, then press **Done**. **Done** only takes the list away. It does not end a login.
 
 ## When the machine is away
 
@@ -1526,7 +1626,29 @@ If the result is not what you meant, tell the agent that set the schedule. It ca
 
 Agents can set schedules too, and you see all of them in Settings, Schedules. Each one shows when it runs next and how the last run went.
 
-You do not change anything on that page. To change or stop a schedule, tell the Manager or The Boss that set it. To see the whole saved job, ask it to show you.
+You cannot change a schedule on that page. To change or stop one, tell the Manager or The Boss that set it. To see the whole saved job, ask it to show you. A script has its own switch there.
+
+## Let a script watch for you
+
+Some things you want to hear about soon after they happen. A schedule can have an agent look at set times, but each look uses tokens, also when nothing is new. A script makes that look without AI, and calls an agent only when it finds something.
+
+Say you want to act fast on fault reports from your customers. Tell The Boss or a Manager:
+
+> Watch my mail. When a customer reports a fault in the app, start a Worker that looks into it.
+
+The agent writes the script, tests it and turns it on. The script runs on a timer. When it finds something, it wakes the agent that saved it, or starts a Worker. It works with accounts that you connected in Connections, not with a key saved under **Keys**.
+
+Through the connection, a script can only read, and it follows the settings of the account. It is still a program that an agent wrote, with the same reach on the computer as that agent. See Permissions.
+
+A look costs no tokens. The script uses them when it asks a small agent a question, for example "Is this mail about a fault?". That is always Claude, with your Claude sign-in. The agent that it wakes and the Worker that it starts use tokens as usual.
+
+## See and stop a script
+
+In Regular Staff on your computer, open Settings, Schedules. A script has the tag **Script** and stands under its Manager or The Boss. A script of a Worker shows the title of that Worker. **Reads by scripts**, below, shows the most that your scripts read from each service in a minute and in an hour.
+
+To stop a script, turn off its switch. Only you can turn it on again. To change what it looks for, tell the agent that saved it. A script also rests while its Manager is archived, or its Worker is in the backlog or done.
+
+If a script breaks, Settings says why, and its agent is told. Scripts run on your home only. After the home was off, each one looks one time.
 
 ## Keep the computer awake
 
@@ -1640,9 +1762,9 @@ You do not have to use one model for everything. Give the strongest one to the h
 
 | For | Where you choose |
 | --- | --- |
-| The Boss | Settings, Managers and Workers |
-| New Managers | Settings, Managers and Workers |
-| New Workers of one type | Settings, Worker types |
+| The Boss | Settings, Managers and staff |
+| New Managers | Settings, Managers and staff |
+| New Workers of one type | Settings, Task types |
 
 A chat that already runs keeps its choice. To change its model, use the message box of that chat. To give a Manager or a Worker another agent, choose **New conversation**. This discards messages that still wait to be sent.
 
@@ -1721,7 +1843,8 @@ prefix_rule(pattern = ["npm", "publish"], decision = "forbidden")
 
 An agent works with the files, sign-ins and tools of the computer that it is on. So you can choose what is there:
 
-- **Sign in only to what the work needs.** An agent cannot use an account that is not signed in there.
+- **Sign in only to what the work needs.** An agent can use the sign-ins that are on its computer.
+- **Connect only what your agents need.** Every agent on every computer can use an account in Connections. Choose there what must ask you first.
 - **Give a key that can only read,** if the job only reads. When an agent needs a key, a card appears in its chat. What you type there stays out of the chat, and a script that uses the key can read it.
 - **Use a second GitHub account.** Invite it only to the code that the agents work on, and connect that one.
 - **Give the agents a computer of their own,** such as a spare Mac or a Linux server. Install it there, and use it from your own computer and phone.
@@ -1742,11 +1865,11 @@ We do not get your files, because your work stays on your computer. The AI compa
 
 ## Where your work is
 
-It is on the computer that you chose as the home of Regular Staff: your Mac, or a Linux server. Your Tickets, chats and files are kept there. You do not make a Regular Staff account, and no server of ours holds your work.
+It is on the computer that you chose as the home of Regular Staff: your Mac, or a Linux server. Your Tickets, chats and files are kept there. You do not make a Regular Staff account, and no server of ours holds your work. If you add a second machine, it also keeps a copy of your connection logins, so remove a machine that you lose.
 
 ## What your agents send
 
-To do a job, an agent sends what it reads to its AI company. It does this on your account and under that company's terms, as when you use the agent without Regular Staff. So choose a company and a plan whose terms suit you.
+To do a job, an agent sends what it reads to its AI company. It does this on your account and under that company's terms, as when you use the agent without Regular Staff. A script that asks a small agent a question sends that text to Anthropic in the same way. So choose a company and a plan whose terms suit you.
 
 An agent can also use the internet. Claude Code and Codex start with full access, so they rarely ask first. To keep some data on your computer only, keep it, and the keys to it, where your agents cannot reach it. Permissions shows how.
 
@@ -1755,6 +1878,8 @@ An agent can also use the internet. Claude Code and Codex start with full access
 These leave when you use them:
 
 - **Code on GitHub.** What your agents push goes to GitHub.
+- **Your connected services.** What an agent sends through Connections goes to that service.
+- **Voice input.** What you record goes to Groq, with your key, to become text.
 - **Browser notifications.** They go through the notification service of your browser's maker, encrypted on the way.
 - **A package that you publish.** Its text goes to our list, and everyone can read it.
 
@@ -1786,7 +1911,7 @@ For help or a privacy question, use GitHub Issues. Our [privacy page](https://re
 
 Address: https://regularstaff.com/docs/backups
 
-Each night Regular Staff saves a copy of its record. A copy can repair a damaged record. It cannot help if you lose the computer, and it does not hold your files or your code. Those are yours to keep.
+Each night Regular Staff saves a copy of its record, which can repair a damaged record. For a lost computer, you need your own copy of the Regular Staff folder. With it, you can bring your work back on a new one.
 
 ## What happens by itself
 
@@ -1803,6 +1928,7 @@ A copy brings back:
 - your Tickets, their stages and the text of each result
 - what you and your agents said
 - your Managers and your settings
+- your schedules and scripts
 - the skills of your agents
 
 A copy does not bring back:
@@ -1812,6 +1938,7 @@ A copy does not bring back:
 - the notes and files that Managers and The Boss keep
 - your code
 - the sign-ins of your AI accounts
+- on a new computer, the accounts and keys that you saved in Connections (a copy of the whole Regular Staff folder does bring them back)
 
 ## If your record is damaged
 
@@ -1821,19 +1948,51 @@ You see a **Backup failed** notification, or work that was there is gone or does
 
 Going back to a copy is a repair, not an undo. The record returns to the time of the copy, and you lose what you and your agents wrote in it after that. Regular Staff must be stopped while this happens.
 
-## If you lose the computer
+## Keep a copy for a new computer
 
-The copies are on the same computer as your work. If you lose it or it breaks, they go with it.
+The nightly copies are on the same computer as your work. So keep a copy of the whole Regular Staff folder somewhere else.
 
-Keep a second copy somewhere else. We have no tested steps yet to bring Regular Staff back on a new computer.
+- On a Mac, the folder is `~/Library/Application Support/PanelsHome`. Include it in your usual backup, for example Time Machine.
+- On a Linux server that you set up as in Install it, the folder is `/home/panels/.local/share/panels-home`. These commands stop Regular Staff, put the folder into one file, and start it again. Your agents do not work while it is stopped.
 
-## What to do
+```sh
+sudo systemctl --user -M panels@ stop com.panels.home.service com.panels.home.machine.service
+sudo tar -C /home/panels/.local/share/panels-home -cf regular-staff.tar .
+sudo systemctl --user -M panels@ start com.panels.home.service com.panels.home.machine.service
+```
 
-1. **Include the Regular Staff folder in your usual backup**, for example Time Machine on a Mac. The folder holds your record, the nightly copies and the files of your work. On a Mac it is `~/Library/Application Support/PanelsHome`. On a Linux server it is `~/.local/share/panels-home`. Keep this copy as safe as the computer itself, because it can hold your keys.
-2. **Push your code** to GitHub, or to another place that is not this computer.
-3. **Save a file that you want to keep** in a place of your own. Regular Staff removes the files of a Ticket seven days after it ends.
+Keep the copy as safe as the computer itself, because it holds your keys and sign-ins. Your code is not in it, so push your code to GitHub or another place. Regular Staff removes the files of a Ticket seven days after it ends, so save the ones that you want to keep.
 
-If you use a second machine, the code on it is on that machine. Push it too.
+## Move to a new Linux server
+
+These steps bring back your Tickets and their files, your Managers and their notes, your saved keys and your joined machines. Sign in again if an account asks for it. Use your copy of the whole folder, because a nightly copy alone is not enough for a new computer. These steps are tested on Linux, not on a Mac.
+
+1. Make sure that you have your copy, and that the old server is off.
+2. In Tailscale, remove the old server.
+3. Give the new server the same name as the old one, and install Regular Staff. The address then stays the same.
+4. Copy `regular-staff.tar` to the new server.
+5. Put your folder in the place of the new one:
+
+```sh
+sudo systemctl --user -M panels@ stop com.panels.home.service com.panels.home.machine.service
+sudo mv /home/panels/.local/share/panels-home /home/panels/.local/share/panels-home.new
+sudo mkdir -m 700 /home/panels/.local/share/panels-home
+sudo tar -C /home/panels/.local/share/panels-home -xpf regular-staff.tar
+sudo chown -R panels:panels /home/panels/.local/share/panels-home
+sudo systemctl --user -M panels@ daemon-reload
+sudo systemctl --user -M panels@ start com.panels.home.service com.panels.home.machine.service
+```
+
+After a minute, open your address. Your joined machines connect by themselves.
+
+### If the new server has another name
+
+The setup prints a new address. Put it in Regular Staff before you open it:
+
+1. Run `sudo systemctl --user -M panels@ stop com.panels.home.service com.panels.home.machine.service`.
+2. Open `/home/panels/.local/share/panels-home/data/config.yaml` as root, for example with `sudo nano`. Change the address after `trusted_ingress_canonical_origin` to the new one, and save.
+3. Run `sudo systemctl --user -M panels@ start com.panels.home.service com.panels.home.machine.service`.
+4. In Settings, open **Machines**. For each joined machine, copy the line that it shows and run it on that machine.
 
 ---
 
@@ -1896,7 +2055,7 @@ Yes, the computer that runs your agents must be on and awake while you want work
 
 ## Why
 
-Your agents work on that computer, with your files and your sign-ins. They do not work on a computer of ours. While it sleeps or is off, they wait, and you cannot open your work from your other devices. The record of your work stays on that computer. What you send from the iPhone app in the meantime stays on the phone, and goes when the app can reach your computer again.
+Your agents work on that computer, with your files and your sign-ins. They do not work on a computer of ours. While it sleeps or is off, they wait, scripts do not look, and you cannot open your work from your other devices. An agent on a second machine can finish what it already started, but nothing new starts. The record of your work stays on that computer. What you send from the iPhone app in the meantime stays on the phone, and goes when the app can reach your computer again.
 
 ## What to do
 
@@ -1904,7 +2063,7 @@ Choose the computer by when you want work done. When you set up Regular Staff wi
 
 **This Mac:** "It works while this Mac is awake." Choose it if that is enough. Stay logged in. After a restart, log in again, and a Worker that was cut off goes on with its stage. A laptop normally sleeps when you close it. A Mac at a desk can go on working while you are away: in System Settings, search for "sleep" and stop it from sleeping by itself. The screen can be off.
 
-**My server + this Mac:** "It works day and night." Choose it if work must go on at night or while you travel. It uses a Linux server that stays on, and Install it says what the server needs. You can move from your Mac to a server later, but that takes some setup. If you already know that work must go on at night, start with the server.
+**My server + this Mac:** "It works day and night." Choose it if work must go on at night or while you travel. It uses a Linux server that stays on, and Install it says what the server needs. You can move from your Mac to a server later, but that takes some setup. If you have other machines, keep the old server on until none of them is away. If you already know that work must go on at night, start with the server.
 
 ---
 
@@ -2101,6 +2260,8 @@ Choose a bot for these:
 - **Work while your computer is off.** Many bots run on a computer in the cloud. Regular Staff needs your computer or your server to be on.
 - **A quick start.** With many bots there is nothing to install on a computer.
 
+Regular Staff can use your mail, your calendar and other accounts too. You connect them, and you choose what must ask you first.
+
 ## One job: a booking form
 
 You want people to book a visit on your website.
@@ -2208,7 +2369,7 @@ Each job has a set of steps, called stages, and each step has a Reviewer: you, a
 
 With one job, this changes little. With ten, a Manager answers the small steps, and you see the ones that you kept. A Worker can still ask you a question. More agents. Less to watch.
 
-The work also does not have to be code. A Worker can look into a question or write a document. Coding is the one ready package today, so for other work you start without one.
+The work also does not have to be code. A Worker can look into a question or write a document. Coding is the one ready package today, so for other work you start without one. Such work can use your mail, your calendar and other accounts that you connect.
 
 ## When a coding app is better
 
@@ -3197,7 +3358,6 @@ Fix that cause first. Then press **Restart and retry**.
 | The provider would not accept the sign-in | Open Settings, Backends, and sign in again. |
 | The model's rate limit was reached | Wait until the limit resets. Costs and limits shows how to see what is left. |
 | GitHub is not connected | Press **Connect GitHub**, next to the message. |
-| Git uses another account | Press the button next to the message, which starts with **Use**. |
 | GitHub does not let your account open the code | Get access to it on GitHub. |
 | Git is missing | Install Git on that computer. |
 | The connection to the model dropped | Nothing. Restart it. |
@@ -3338,8 +3498,10 @@ Not you, for now:
 
 ## What you set up
 
+- **Connection.** An account of yours that your agents can use. See Connections.
 - **Project.** Code from GitHub that Workers can copy and change. See Projects and code.
 - **Package.** A ready-made Manager for one kind of work. See Packages.
 - **Schedule.** A time when a job starts, or a Manager wakes, without you. See Schedules.
+- **Script.** A small program of an agent that looks at a connected account on a timer. See Schedules.
 - **Machine.** A computer that your agents work on. See More machines.
 - **Home.** The machine that also keeps your work, so it must be on. See Does my computer have to stay on?

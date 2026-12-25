@@ -33,6 +33,8 @@ You write to The Boss: "Let people reset their password from the app."
 
 You asked once and made two decisions. In between, you did something else.
 
+Your agents can also work with your mail, your calendar or your code on GitHub. You [[Connections|connect an account]] once, every agent can use it, and you decide what must wait for you.
+
 ## You choose when work stops for you
 
 Each step that ends with a result is a [[Stages|stage]]. You choose which stages need your yes. A Manager can check the others for you, or they go on by themselves.

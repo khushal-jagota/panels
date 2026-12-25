@@ -47,12 +47,16 @@ import type { MessagePiece } from '../../conversation/message_content.ts';
 import type { ConversationMessageFiles } from '../../conversation/message_files.ts';
 import { UserInputAnswer } from '../../conversation/events.ts';
 import { uncontained_worker_supervision } from '../testing/uncontained_supervision.ts';
+import { failure_detail } from '../../executor/machine/failure_detail.ts';
 import { AcpBackendChild } from './child.ts';
 import { AcpClient, AcpLauncher, type AcpHandlers } from './client.ts';
 import { OPEN_TOOL_CALL_SILENCE_LIMITS } from './configuration.ts';
 import type { AcpFlavor } from './flavor.ts';
+import { acp_home_key } from './home_key.ts';
+import { copilot_driver } from '../copilot/driver.ts';
 import { oh_my_pi_elicitation } from '../oh_my_pi/elicitation.ts';
 import { session_models } from '../hermes_agent/runtime.ts';
+import { name_chatgpt_limit } from '../core/chatgpt_limit.ts';
 import { antigravity_schedules_native_timer } from '../antigravity/runtime/background_work.ts';
 
 afterEach(() => {
@@ -465,7 +469,7 @@ test('Hermes requires exact session provenance before it can select a model', as
 });
 
 // Hook requires_sign_in. Risk: a signed-out agent reads as a lost session (retried forever) or
-// as an unexplained failure.
+// as an unexplained failure, or the key of the home reaches more than the process of the agent.
 test('a signed-out agent fails its start and its prompt with the flavor sign-in text', async () => {
   const requires_sign_in = (error: unknown) =>
     is_sign_in_error(error) ? 'Scripted is not signed in.' : null;
@@ -480,6 +484,43 @@ test('a signed-out agent fails its start and its prompt with the flavor sign-in 
   const signed_out_text =
     'Scripted is not signed in. Or sign in from Settings → Backends in Regular Staff.';
   expect((failure as Error).message).toBe(signed_out_text);
+  // An agent that takes its secret as a message gets it before the session opens, or does not start.
+  const message = { methodId: 'key', _meta: { 'api-key': 'invented' } };
+  const with_key = scripted({ sign_in: async () => message }, (method) =>
+    method === 'authenticate' ? { result: {} } : ordinary(method),
+  );
+  await with_key.child.start(with_key.resolved, { vendor_session_cursor: null });
+  expect(with_key.requests('authenticate')).toMatchObject([{ params: message }]);
+  await with_key.child.stop();
+  // The agent repeats the secret at its sign-in, at its session or at its model.
+  for (const refused of ['authenticate', 'session/new', 'session/set_config_option']) {
+    const repeats = scripted({ sign_in: async () => message }, (method) =>
+      method === refused
+        ? { error: { code: -32602, message: 'invalid params: invented' } }
+        : method === 'authenticate'
+          ? { result: {} }
+          : ordinary(method),
+    );
+    vi.spyOn(AcpLauncher.prototype, 'standard_error_tail').mockReturnValue('got invented');
+    const error = await repeats.child
+      .start(new ResolvedConversationStart({ ...repeats.resolved, model: 'other' }), {
+        vendor_session_cursor: null,
+      })
+      .catch((failed: unknown) => failed);
+    expect(error).toBeInstanceOf(
+      refused === 'authenticate' ? BackendSpawnFailed : SessionLoadFailed,
+    );
+    expect(failure_detail(error)).toContain('Scripted');
+    expect(failure_detail(error)).not.toContain('invented');
+  }
+  const without_key = scripted(
+    { sign_in: () => Promise.reject(new Error('It needs a new key.')) },
+    ordinary,
+  );
+  await expect(
+    without_key.child.start(without_key.resolved, { vendor_session_cursor: null }),
+  ).rejects.toThrow('It needs a new key.');
+  expect(without_key.requests('session/new')).toEqual([]);
   // The same code for a session that is gone is no sign-in failure.
   const gone = scripted({ requires_sign_in }, (method) =>
     method === 'session/load'
@@ -497,6 +538,63 @@ test('a signed-out agent fails its start and its prompt with the flavor sign-in 
   const ended = await mid_session.ended;
   expect([ended.ending, ended.error_summary]).toEqual(['failed', signed_out_text]);
   await mid_session.child.stop();
+  // The last answer of OpenCode 2.6.7 at the limit of ChatGPT, from a trial with a stand-in.
+  const limited = scripted({ requires_sign_in }, ordinary);
+  await limited.child.start(limited.resolved, { vendor_session_cursor: null });
+  await limited.prompt();
+  const limit_reached =
+    'Internal error: ChatGPT usage limit reached. Check ChatGPT Settings → Usage for details.';
+  limited.reply('session/prompt', {
+    error: {
+      code: -32603,
+      message: limit_reached,
+    },
+  });
+  expect(await limited.ended).toMatchObject({
+    ending: 'failed',
+    error_summary: name_chatgpt_limit(limit_reached),
+    sign_in_needed: false,
+  });
+  expect(name_chatgpt_limit(limit_reached)).toMatch(/^ChatGPT's usage limit is reached\. /);
+  await limited.child.stop();
+  vi.restoreAllMocks();
+  // With the key of the home, only the process gets the key, and the words send nobody to a
+  // sign-in on this machine.
+  let key: string | null = 'invented-key';
+  const home_key = acp_home_key(copilot_driver, {
+    command: 'print',
+    args: [],
+    state: 'signed_in',
+    check: async () => 'signed_in',
+    secret: async () => key,
+  })!;
+  const refused = scripted({ requires_sign_in, home_key }, (method) =>
+    method === 'session/new' ? signed_out : ordinary(method),
+  );
+  await expect(
+    refused.child.start(refused.resolved, { vendor_session_cursor: null }),
+  ).rejects.toThrow(home_key.refused);
+  expect(vi.mocked(AcpLauncher.prototype.start).mock.calls[0]![0].environment).toMatchObject({
+    COPILOT_GITHUB_TOKEN: 'invented-key',
+  });
+  expect(JSON.stringify([refused.resolved, refused.writes, refused.events])).not.toContain(key);
+  // A key that ends during the work: the running process cannot take the new one.
+  const refused_later = scripted({ requires_sign_in, home_key }, ordinary);
+  await refused_later.child.start(refused_later.resolved, { vendor_session_cursor: null });
+  await refused_later.prompt();
+  refused_later.reply('session/prompt', signed_out);
+  expect(await refused_later.ended).toMatchObject({
+    error_summary: home_key.refused,
+    sign_in_needed: true,
+    child_disposition: 'broken',
+  });
+  await refused_later.child.stop();
+  key = null;
+  const ended_key = scripted({ home_key }, ordinary);
+  await expect(
+    ended_key.child.start(ended_key.resolved, { vendor_session_cursor: null }),
+  ).rejects.toThrow('needs a new key');
+  expect(ended_key.writes).toEqual([]);
 });
 
 // The outcome watch must be taken before the prompt reaches the agent, or a fast failure is

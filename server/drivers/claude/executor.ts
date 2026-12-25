@@ -1,6 +1,7 @@
 import { ClaudeUsageAdapter } from './runtime/allowance_usage.ts';
 import { conversation_settings } from '../core/environment.ts';
 import { claude_manifest } from './manifest.ts';
+import { parse_backend_instance_id } from '../core/identity.ts';
 import type { ExecutorDriver } from '../core/executor.ts';
 import { create_claude_backend_child_factory } from './runtime/adapter.ts';
 import { ClaudeModelCatalogUnavailable } from './runtime/contracts.ts';
@@ -20,6 +21,7 @@ export const claude_executor: ExecutorDriver = {
     return create_claude_backend_child_factory(
       {
         claude_executable: host.executable,
+        home_sign_in: host.home_sign_in,
         environment_overrides: [
           ...conversation_settings(host.environment, claude_manifest),
           ['PLAN_SERVER_URL', host.panels_server_url],
@@ -34,18 +36,30 @@ export const claude_executor: ExecutorDriver = {
   },
   catalog(host, custody) {
     const auth_paths = host.home === null ? null : claude_auth_paths(host.home, host.environment);
+    const allowance_usage = new ClaudeUsageAdapter({
+      read_usage: (options) =>
+        custody.probe((signal) =>
+          read_claude_usage(host.executable, host.one_shot_children, {
+            signal: options.signal ? AbortSignal.any([signal, options.signal]) : signal,
+            stop_options: () => custody.stop_options(),
+            environment: host.environment,
+          }),
+        ),
+      now: () => new Date(),
+    });
     return {
-      allowance_usage: new ClaudeUsageAdapter({
-        read_usage: (options) =>
-          custody.probe((signal) =>
-            read_claude_usage(host.executable, host.one_shot_children, {
-              signal: options.signal ? AbortSignal.any([signal, options.signal]) : signal,
-              stop_options: () => custody.stop_options(),
-              environment: host.environment,
-            }),
-          ),
-        now: () => new Date(),
-      }),
+      allowance_usage: {
+        refresh: async (options) =>
+          host.home_sign_in === undefined
+            ? allowance_usage.refresh(options)
+            : {
+                backend_key: parse_backend_instance_id('claude'),
+                outcome: 'unsupported',
+                detail: 'The Claude Console shows what a key uses.',
+                observed_at: null,
+                windows: [],
+              },
+      },
       status: create_claude_status({
         catalog: (executable, card_signal) =>
           custody.probe(async (signal) => {
@@ -54,6 +68,7 @@ export const claude_executor: ExecutorDriver = {
                 signal: card_signal ? AbortSignal.any([signal, card_signal]) : signal,
                 stop_options: () => custody.stop_options(),
                 environment: host.environment,
+                home_sign_in: host.home_sign_in,
               });
             } catch (error) {
               if (error instanceof NativeClaudeUnavailable)
@@ -61,6 +76,7 @@ export const claude_executor: ExecutorDriver = {
               throw error;
             }
           }),
+        home_sign_in: () => host.home_sign_in,
         read_freshness: auth_paths === null ? null : () => read_claude_auth_freshness(auth_paths),
       }),
     };

@@ -36,11 +36,11 @@ function name_cells(table) {
   });
   if (body.some(([first]) => words_in(first).length > 20)) table.properties.className = ["sentences"];
 }
-/** The size of a WebP file, so the page keeps the place of a picture that is not loaded yet. */
+/** The size of a WebP file on the page, so the page keeps its place. The file has two pixels for each one, for sharp screens. */
 function size(/** @type {Buffer} */ file) {
   const kind = file.toString("latin1", 12, 16);
-  if (kind === "VP8X") return { width: file.readUIntLE(24, 3) + 1, height: file.readUIntLE(27, 3) + 1 };
-  if (kind === "VP8 ") return { width: file.readUInt16LE(26) & 0x3fff, height: file.readUInt16LE(28) & 0x3fff };
+  if (kind === "VP8X") return { width: (file.readUIntLE(24, 3) + 1) / 2, height: (file.readUIntLE(27, 3) + 1) / 2 };
+  if (kind === "VP8 ") return { width: (file.readUInt16LE(26) & 0x3fff) / 2, height: (file.readUInt16LE(28) & 0x3fff) / 2 };
   throw new Error("it is not a lossy WebP file");
 }
 /** `![What it shows](focus "Focus")` is `focus-light.webp` and `focus-dark.webp`, with "Focus" below. If `focus-light-still.webp`

@@ -93,10 +93,10 @@ td{padding:12px 14px;line-height:1.5;vertical-align:top;border-top:1px solid var
 td:first-child{width:132px;white-space:nowrap;font-size:15px;line-height:1.6}
 .sentences td:first-child{width:40%;white-space:normal;font-size:inherit;line-height:1.5}
 /* A picture has a light and a dark file. The browser loads only the one that it shows. */
-.pictures{display:flex;gap:20px;justify-content:center;margin:26px 0 30px!important;padding:28px;border-radius:18px;background:var(--control)}
-figure{flex:0 1 390px;min-width:0}
-figure img{display:block;width:100%;height:auto;border-radius:14px;box-shadow:0 0 0 1px var(--line)}
-figcaption{margin-top:10px;text-align:center;font-size:14px;line-height:20px;font-weight:500;color:var(--soft)}
+.pictures{display:flex;gap:20px;margin:24px 0 28px!important}
+figure{min-width:0}
+figure img{display:block;max-width:100%;height:auto;border-radius:12px;box-shadow:0 0 0 1px var(--line)}
+figcaption{margin-top:8px;font-size:14px;line-height:20px;font-weight:500;color:var(--soft)}
 .dark:is(picture){display:none}
 :root[data-appearance=dark] .dark:is(picture){display:block}:root[data-appearance=dark] .light:is(picture){display:none}
 @media (prefers-color-scheme:dark){:root:not([data-appearance]) .dark:is(picture){display:block}:root:not([data-appearance]) .light:is(picture){display:none}}
@@ -144,8 +144,7 @@ figcaption{margin-top:10px;text-align:center;font-size:14px;line-height:20px;fon
   td.short{display:flex;justify-content:space-between;padding-bottom:5px}td.short:last-child{padding-bottom:12px}
   td[data-column]::before{content:attr(data-column);display:block;font-size:13.5px;line-height:1.45;color:var(--soft)}
   .tip{display:none}
-  .pictures{flex-direction:column;align-items:center;gap:22px;margin:22px 0 26px!important;padding:0;background:none}
-  figure{flex:none;width:100%;max-width:390px}
+  .pictures{flex-direction:column}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .ask .ask-m{background:light-dark(#fbf8f3,#242424);color:light-dark(#1b1812,#ececec);box-shadow:0 0 0 1px light-dark(rgb(42 35 24/12%),rgb(255 255 255/11%)),0 14px 34px -7px light-dark(rgb(42 35 24/42%),rgb(0 0 0/75%))}

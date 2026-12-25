@@ -50,6 +50,7 @@ test('the full inventory covers the five state classes and verifies the same byt
     'skills/example/.SKILL.md.tmp-123-01234567-89ab-cdef-0123-456789abcdef',
     'files/conversations/example/.0123456789abcdef0123456789abcdef',
     'providers/codex/auth.json',
+    'agent-sign-ins/opencode/data/opencode/auth.json',
     'files/tickets/example/worktree/node_modules/large',
     'files/tickets/example/.panels-workspace.json',
     'files/tickets/example/.panels-workspace.json.0123456789abcdef0123456789abcdef.tmp',

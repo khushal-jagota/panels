@@ -25,6 +25,12 @@ You can add a note when you approve, too. The Worker reads it before the next st
 
 A message has a reply box, and **Mark read** if it needs no reply. A question shows its choices, or a field for your own words.
 
+## Answer in the result
+
+A result can hold a page where you pick or write. Say a [[Workers|Worker]] made three pictures for your website and asks which one to use. The three are in the result. You pick the second and press **Approve**, and your choice goes with it. It goes with **Send back** too.
+
+Files such as pictures, films and pages open right there in the result.
+
 ## What comes in, and what goes out
 
 Three things come in:

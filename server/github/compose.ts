@@ -9,6 +9,7 @@ import type { MachineBackendControls } from '../executor/backend_control_relay.t
 import type { Database } from '../core/database/contracts.ts';
 import type { OwnedChildProcesses, StopOptions } from '../lifecycle/contracts.ts';
 import { HomeGitHubAccess, send_allowed } from './access.ts';
+import { bind_branch_reader } from './branches.ts';
 import { GITHUB_CONTROL_KEY } from './contracts.ts';
 import { facts_for_machine } from './data.ts';
 import { GitHubLine } from './line.ts';
@@ -51,7 +52,9 @@ export class HomeGitHub {
   };
   connect(database: Database, connections: ConnectionOperations): HomeGitHubAccess {
     const { client, relay } = this.line;
-    return new HomeGitHubAccess(database, { connections, client, relay });
+    const access = new HomeGitHubAccess(database, { connections, client, relay });
+    bind_branch_reader(database, access);
+    return access;
   }
   private async gh(): Promise<string> {
     const find = () => backend_executable_path('gh', this.options.environment ?? process.env);

@@ -29,7 +29,7 @@ Write the title of the page in the text: `[[Review]]`. To use other words, write
 
 ## Hold a page until its feature is out
 
-Put the title in `HELD` in `docs/list.mjs`. The website then has no trace of the page, and a link to it is plain text. When the feature is released, take the title out and build again. Each page can go live alone.
+Put the title in `HELD` in `docs/list.mjs`. The website then has no trace of the page, and a link to it is plain text. When a person with the newest `staging` can use the feature, take the title out and build again. Each page can go live alone.
 
 To see the whole website with the held pages, build a copy in a folder outside `site/` and open it with a static server that serves `/docs/review` from `review.html`:
 
@@ -39,11 +39,11 @@ node web/site/build.mjs --preview "$TMPDIR/website"
 
 ## Check a claim
 
-A page is true for the version that people can install now, not for `staging`.
+A page is true for `staging`. It goes live when a person with the newest `staging` can do what it says. A page for a feature that nobody can see yet stays in `HELD`.
 
-1. Find that version: `gh release list` shows the newest `server-` release that is not a draft. The commit is in its name.
-2. Read the code of that commit, for example `git grep "Move to backlog" <commit> -- web/src`. Use the words that the screen shows.
-3. Where you can, do the thing in the installed app.
+1. Get the newest `staging`: `git fetch`.
+2. Read its code, for example `git grep "Move to backlog" origin/staging -- web/src`. Use the words that the screen shows.
+3. Where you can, do the thing in an app that runs `staging`.
 4. If two pages say the same thing, let one page explain it and let the other link to it.
 
 Look at the page at computer and phone size, in dark and light.
