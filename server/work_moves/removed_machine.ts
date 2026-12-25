@@ -6,7 +6,10 @@ import { revoke_agents } from '../executor/data/agent_revocation.ts';
 import type { HomeGitHubAccess } from '../github/access.ts';
 import { github_repository } from '../github/logic/repository.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
-import { read_machine } from '../machines/data.ts';
+import { cloud_computers } from '../cloud/bound.ts';
+import { was_cloud_computer } from '../cloud/data.ts';
+import type { ConversationSystem } from '../conversation/contracts.ts';
+import { machine_is_removed, read_machine } from '../machines/data.ts';
 import {
   begin_recipient_lifecycle,
   finish_recipient_lifecycle,
@@ -206,4 +209,33 @@ export function leave_removed_machine(
   );
   // A stop that the lost machine never proved must not hold the messages back.
   finish_recipient_lifecycle(tx, target, begin_recipient_lifecycle(tx, target));
+}
+
+/** A cloud computer ends with its Ticket, so a Ticket that goes on needs a new one. */
+export function needs_new_cloud_computer(sql: ReadSql, ticket_id: string): boolean {
+  const machine_id = sql.get<{ machine_id: string }>('SELECT machine_id FROM tickets WHERE id=?', [
+    ticket_id,
+  ])?.machine_id;
+  return (
+    machine_id !== undefined &&
+    was_cloud_computer(sql, machine_id) &&
+    machine_is_removed(sql, machine_id)
+  );
+}
+/** The caller holds the lock of the Ticket's conversation. */
+export async function replace_cloud_computer(
+  database: Database,
+  system: Pick<ConversationSystem, 'leave_removed_machine'>,
+  ticket_id: string,
+  now: number,
+): Promise<void> {
+  const owner = { kind: 'ticket' as const, id: ticket_id };
+  const pushed = await pushed_branches(database, [owner]);
+  const { conversation_id } = database.write((tx) => {
+    const work = read_work(tx, owner);
+    leave_removed_machine(tx, owner, cloud_computers(database).reserve(tx), pushed, now);
+    return work;
+  });
+  if (conversation_id !== null)
+    await system.leave_removed_machine(conversation_id, { for_good: true });
 }

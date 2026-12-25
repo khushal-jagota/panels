@@ -1,3 +1,4 @@
+import { cloud_view } from '../cloud/view.ts';
 import { reviewerLabel, NO_FURTHER_REVIEW } from '../shared/identity.ts';
 import {
   CHIEF_ID,
@@ -270,6 +271,7 @@ export function ticket_detail(sql: ReadSql, id: string, now: number, reader: Pri
   const result = {
     ...detail,
     machine_name: ticket_machine_name(sql, ticket),
+    cloud: cloud_view(sql, ticket.machine_id),
     ...github_wait(sql, ticket),
     ...((card || pages.length) && {
       pending_proposal: {

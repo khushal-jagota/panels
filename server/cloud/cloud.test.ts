@@ -1,0 +1,288 @@
+import { PassThrough } from 'node:stream';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { ChangeSignal } from '../core/changes/index.ts';
+import type { Database } from '../core/database/contracts.ts';
+import { initialize_server_location } from '../server_link/data.ts';
+import { SqliteCommandMailbox } from '../executor/home_mailbox.ts';
+import { MachinePresenceService } from '../executor/home_presence.ts';
+import { machine_lease_request } from '../machines/fixture.ts';
+import { MachineRemovals } from '../machines/removal.ts';
+import { create, fixture } from '../tests/ticket_fixture.ts';
+import { read_ticket } from '../tickets/data/index.ts';
+import type { EmptyBox } from './contracts.ts';
+import { BoxRefusal } from './host/contracts.ts';
+import type { BoxSeller } from './host/contracts.ts';
+import { replace_cloud_computer } from '../work_moves/removed_machine.ts';
+import { create_operation } from '../work_moves/operations.ts';
+import { OWNER } from '../core/contracts.ts';
+import { bind_cloud_computers } from './bound.ts';
+import { CLOUD_ACCOUNT } from './data.ts';
+import { CloudComputers } from './index.ts';
+import { turn_cloud } from './switch.ts';
+
+const DONE =
+  "stage='done',stage_reviewers='{}',ceiling='done',ceiling_holder=json_object('kind','owner','id','owner'),pending_proposal=NULL";
+beforeEach(() => vi.useFakeTimers());
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup();
+  vi.useRealTimers();
+});
+/** One Ticket on a cloud computer. The seller and the machine code are false, and all else is real. */
+function home(signed_in = { agent: true }) {
+  const changes = new ChangeSignal();
+  const database: Database = fixture({ onChange: () => changes.emit() });
+  initialize_server_location(database);
+  const boxes = new Set<string>();
+  const calls: string[] = [];
+  const refuse: { make?: BoxRefusal; connect?: BoxRefusal } = {};
+  const seller: BoxSeller = {
+    stay_awake_command: ['true'],
+    async make(name) {
+      calls.push('make');
+      if (refuse.make) throw refuse.make;
+      boxes.add(name);
+    },
+    async remove(name) {
+      calls.push('remove');
+      boxes.delete(name);
+    },
+    async connect() {
+      calls.push('connect');
+      if (refuse.connect) throw refuse.connect;
+      return { stream: new PassThrough(), ends_at: Date.now() / 1000 + 3600 };
+    },
+    list: async () => [...boxes],
+    run: async () => ({ exit_code: 0, stdout: '', stderr: '' }),
+    write: async () => {},
+    start_link: async () => {},
+  };
+  const machines = new Map<string, MachinePresenceService>();
+  const presence = (machine_id: string) => {
+    let kept = machines.get(machine_id);
+    if (!kept) {
+      const mailbox = new SqliteCommandMailbox(database, { machine_id });
+      kept = new MachinePresenceService(database, mailbox, { changes, machine_id });
+      machines.set(machine_id, kept);
+    }
+    return kept;
+  };
+  const lease = (machine_id: string, can_sleep: boolean) =>
+    presence(machine_id).accept_lease({
+      ...machine_lease_request(),
+      removes_itself: true,
+      can_sleep,
+    });
+  const open = { links: 0 };
+  const kept = { count: 0, items: [] as never[] };
+  const joins = async (box: EmptyBox) => {
+    await box.open_link();
+    await lease(box.machine_id, false);
+  };
+  const set_up = vi.fn(joins);
+  const cloud = new CloudComputers({
+    database,
+    changes,
+    writes_open: () => true,
+    seller: () => seller,
+    accept_link(stream) {
+      open.links++;
+      const closed = Promise.withResolvers<void>();
+      void closed.promise.then(() => open.links--);
+      stream.once('close', () => closed.resolve());
+      return { closed: closed.promise, close: () => void stream.destroy() };
+    },
+    presence: async (machine_id) => presence(machine_id),
+    removals: new MachineRemovals({
+      database,
+      system: { leave_removed_machine: async () => {} } as never,
+      registry: {
+        get: () => null,
+        server_moves: () => false,
+        kept_work: async () => kept,
+      } as never,
+      now: () => Date.now() / 1000,
+    }),
+    sign_ins: { use_on: () => {}, offers: async () => [], is_signed_in: () => signed_in.agent },
+    start_moved: () => {},
+    replace: (ticket_id) =>
+      replace_cloud_computer(database, { leave_removed_machine: async () => {} }, ticket_id, 1),
+    set_up,
+  });
+  bind_cloud_computers(database, cloud);
+  database.write((tx) =>
+    tx.run(
+      "INSERT INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,state,created_at,updated_at) VALUES('account',?,'Fly.io','fly','sign_in','none','active',0,0)",
+      [CLOUD_ACCOUNT],
+    ),
+  );
+  const ticket = create(database);
+  expect(() => database.write((tx) => cloud.reserve(tx))).toThrow('are off');
+  database.write((tx) => turn_cloud(tx, true));
+  const machine_id = database.write((tx) => {
+    const id = cloud.reserve(tx);
+    tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [id, ticket.id]);
+    return id;
+  });
+  cloud.start();
+  cleanups.push(() => cloud.stop());
+  const edit = (sql: string) =>
+    database.write((tx) => tx.run(`UPDATE tickets SET ${sql} WHERE id=?`, [ticket.id]));
+  const view = () => database.read((sql) => cloud.view(sql, machine_id));
+  const until = async (check: () => void) => {
+    for (let looks = 0; looks < 300; looks++) {
+      await vi.advanceTimersByTimeAsync(200);
+      try {
+        return check();
+      } catch {
+        // Not yet.
+      }
+    }
+    check();
+  };
+  return {
+    cloud,
+    database,
+    signed_in,
+    ticket,
+    machine_id,
+    boxes,
+    calls,
+    refuse,
+    open,
+    kept,
+    set_up,
+    joins,
+    lease,
+    edit,
+    view,
+    until,
+  };
+}
+
+test('a box is made for work, sleeps after it, wakes for the next work, and goes with its Ticket', async () => {
+  const at = home();
+  expect(at.view()?.state).toBe('starting');
+  await at.until(() => expect(at.view()?.state).toBe('working'));
+  expect(at.boxes.size).toBe(1);
+
+  at.edit('is_backlogged=1');
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(at.open.links).toBe(1);
+  await at.lease(at.machine_id, true);
+  await at.until(() => expect(at.view()?.state).toBe('asleep'));
+  expect(at.open.links).toBe(0);
+
+  at.database.write((tx) => turn_cloud(tx, false));
+  at.edit('is_backlogged=0');
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect([at.boxes.size, at.open.links]).toEqual([1, 0]);
+  at.database.write((tx) => turn_cloud(tx, true));
+  await at.until(() => expect(at.open.links).toBe(1));
+  expect(at.view()?.state).toBe('waking');
+  await at.lease(at.machine_id, true);
+  expect(at.view()?.state).toBe('working');
+
+  const open = at.database.read((sql) =>
+    sql.get<Record<string, string | null>>(
+      'SELECT stage,stage_reviewers,ceiling,ceiling_holder,pending_proposal FROM tickets WHERE id=?',
+      [at.ticket.id],
+    ),
+  )!;
+  at.edit(DONE);
+  await at.until(() => expect(at.view()).toBeNull());
+  expect([at.boxes.size, at.open.links]).toEqual([0, 0]);
+
+  at.edit(
+    Object.entries(open)
+      .map(([name, value]) => `${name}=${value === null ? 'NULL' : `'${value}'`}`)
+      .join(','),
+  );
+  await at.until(() => expect(at.boxes.size).toBe(1));
+  const { machine_id } = at.database.read((sql) => read_ticket(sql, at.ticket.id));
+  expect(machine_id).not.toBe(at.machine_id);
+  await check_kept_work();
+});
+
+/** Work that only the box has keeps the box until a person looks. */
+async function check_kept_work() {
+  const at = home();
+  await at.until(() => expect(at.view()?.state).toBe('working'));
+  at.kept.count = 1;
+  at.edit(DONE);
+  await at.lease(at.machine_id, true);
+  await at.until(() =>
+    expect(at.view()?.problem).toEqual({ kind: 'work_not_pushed', kept: [], count: 1 }),
+  );
+  await at.until(() => expect(at.open.links).toBe(0));
+  expect(at.boxes.size).toBe(1);
+  const seen = { kept: [], count: 1 };
+  at.kept.count = 2;
+  const refused = expect(at.cloud.delete_with_work(at.machine_id, seen)).rejects.toMatchObject({
+    code: 'revision_conflict',
+    detail: { count: 2 },
+  });
+  await at.until(() => expect(at.open.links).toBe(1));
+  await at.lease(at.machine_id, true);
+  await vi.advanceTimersByTimeAsync(1_000);
+  await refused;
+  expect(at.boxes.size).toBe(1);
+  await vi.advanceTimersByTimeAsync(80_000);
+  await at.lease(at.machine_id, true);
+  await at.until(() => expect(at.open.links).toBe(0));
+  at.kept.count = 0;
+  at.cloud.try_again(at.machine_id);
+  await at.until(() => expect(at.open.links).toBe(1));
+  await at.lease(at.machine_id, true);
+  await at.until(() => expect(at.boxes.size).toBe(0));
+}
+
+test('three failed tries stop with the reason, a refusal of the seller is no failed try, and only its word makes a box lost', async () => {
+  const at = home({ agent: false });
+  await at.until(() =>
+    expect(at.view()?.problem).toEqual({ kind: 'sign_in', account: at.ticket.employee_backend }),
+  );
+  const move = () =>
+    create_operation({ database: at.database, principal: OWNER } as never, 'cloud', {
+      kind: 'ticket',
+      id: at.ticket.id,
+    });
+  expect(move).toThrow('not set up yet');
+  expect(await at.cloud.destination()).toMatchObject({ machine_id: 'cloud', ready: false });
+  at.signed_in.agent = true;
+  at.refuse.make = new BoxRefusal('plan_full', 'full');
+  await at.until(() => expect(at.view()?.state).toBe('waits_for_computer'));
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(at.view()?.state).toBe('waits_for_computer');
+  delete at.refuse.make;
+  at.set_up.mockRejectedValue(new Error('No disk.'));
+  await vi.advanceTimersByTimeAsync(30 * 60_000);
+  expect(at.view()?.problem).toEqual({ kind: 'setup_failed', reason: 'No disk.' });
+  expect([at.set_up.mock.calls.length, at.boxes.size]).toEqual([3, 0]);
+  at.set_up.mockImplementation(at.joins);
+  at.cloud.try_again(at.machine_id);
+  await at.until(() => expect(at.view()?.state).toBe('working'));
+  await check_cut_link();
+});
+
+/** A cut link opens again and asks. */
+async function check_cut_link() {
+  const at = home();
+  await at.until(() => expect(at.view()?.state).toBe('working'));
+  at.edit('is_backlogged=1');
+  at.refuse.connect = new BoxRefusal('other', 'not now');
+  // The key of the link ends after an hour, and the machine is not marked as asleep.
+  await vi.advanceTimersByTimeAsync(70 * 60_000);
+  expect(at.view()?.state).toBe('waking');
+  delete at.refuse.connect;
+  await vi.advanceTimersByTimeAsync(11 * 60_000);
+  await at.lease(at.machine_id, true);
+  await at.until(() => expect(at.view()?.state).toBe('asleep'));
+
+  at.refuse.connect = new BoxRefusal('gone', 'gone');
+  await expect(at.cloud.awake(at.machine_id)).rejects.toThrow('cannot start now');
+  expect(at.view()?.problem).toEqual({ kind: 'lost' });
+  const made = at.calls.filter((call) => call === 'make').length;
+  await vi.advanceTimersByTimeAsync(60 * 60_000);
+  expect(at.calls.filter((call) => call === 'make').length).toBe(made);
+}
