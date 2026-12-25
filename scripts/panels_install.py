@@ -98,28 +98,43 @@ HOME_UNITS = (
 )
 
 
-# The release's installer keeps 1 GiB free next to what it unpacks: ARCHIVE_SPACE_RESERVE_BYTES in
+# The most that an install holds in each folder, for each byte of the download. The temporary folder
+# has the download, the archive from it and one unpacked copy. The install folder has two copies.
+TEMPORARY_SPACE_PER_DOWNLOADED_BYTE = 5
+INSTALLED_SPACE_PER_DOWNLOADED_BYTE = 6
+# The release's installer keeps this free next to what it unpacks: ARCHIVE_SPACE_RESERVE_BYTES in
 # server/environments/release/configuration.ts.
-INSTALLED_BYTES = 1_800_000_000
-TEMPORARY_BYTES = 700_000_000
+KEPT_FREE_BYTES = 1024**3
 FULL_DISK = "The disk is full. Make space, then run the command again."
 
 
-def check_free_space(root: Path) -> None:
-    folder = next(parent for parent in root.parents if parent.is_dir())
+def temporary_folder(target: str) -> Path:
+    """Where the command downloads and unpacks. Many Linux systems keep /tmp in memory."""
+    if target == "linux" and not os.environ.get("TMPDIR"):
+        cache = Path(os.environ.get("XDG_CACHE_HOME", ""))
+        folder = cache if cache.is_absolute() else Path.home() / ".cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        return folder
     try:
-        temporary = Path(tempfile.gettempdir())
+        return Path(tempfile.gettempdir())
     except FileNotFoundError:
         raise ValueError(FULL_DISK) from None
-    needs = {folder: INSTALLED_BYTES, temporary: TEMPORARY_BYTES}
+
+
+def check_free_space(root: Path, temporary: Path, download: int) -> None:
+    folder = next(parent for parent in root.parents if parent.is_dir())
+    installed = download * INSTALLED_SPACE_PER_DOWNLOADED_BYTE + KEPT_FREE_BYTES
+    unpacked = download * TEMPORARY_SPACE_PER_DOWNLOADED_BYTE
+    needs = {folder: installed, temporary: unpacked}
     if folder.stat().st_dev == temporary.stat().st_dev:
-        needs = {folder: INSTALLED_BYTES + TEMPORARY_BYTES}
+        needs = {folder: installed + unpacked}
     for place, needed in needs.items():
         free = shutil.disk_usage(place).free
         if free < needed:
+            # Needed rounds up and free rounds down, so the two never look the same.
             raise ValueError(
-                f"The disk that holds {place} has {free / 1e9:.1f} GB free, and the install needs "
-                f"{needed / 1e9:.1f} GB. Make space, then run the command again."
+                f"The disk that holds {place} has {free // 10**8 / 10:.1f} GB free, and the install "
+                f"needs {-(-needed // 10**8) / 10:.1f} GB. Make space, then run the command again."
             )
 
 
@@ -249,7 +264,6 @@ def preflight(args: argparse.Namespace, target: str) -> None:
                 f"Another program uses port {args.port}. Close that program, or add "
                 f"--port {other} after the word home in the command."
             )
-        check_free_space(root)
     if args.command == "join" and target == "linux":
         node = shutil.which("node")
         if node is None:
@@ -608,12 +622,17 @@ def find_release(target: str, command: str, revision: str | None) -> dict[str, A
     raise ValueError("No release with a package for this machine exists yet.")
 
 
-def download_release(receipt: dict[str, Any], command: str, work: Path) -> Path:
+def download_release(
+    receipt: dict[str, Any], command: str, work: Path, root: Path | None = None
+) -> Path:
     """Fetch the sealed archive that a receipt from one of the two ways names."""
     # A join package names no contract here. Its check follows the download.
     contract = (receipt.get("manifest") or {}).get("runtime_contract") or {}
     if contract.get("system") == "linux":
         check_linux_contract(contract)
+    # A release from before artifact_size has no size here.
+    if root is not None and type(receipt.get("artifact_size")) is int:
+        check_free_space(root, work.parent, receipt["artifact_size"])
     artifact_zip = work / "artifact.zip"
     _get(
         receipt.get("address") or f"{REPOSITORY_API}/releases/assets/{receipt['artifact_id']}",
@@ -631,17 +650,17 @@ def download_release(receipt: dict[str, Any], command: str, work: Path) -> Path:
 
 
 def fetch_newest_release(
-    target: str, command: str, revision: str | None, work: Path
+    target: str, command: str, revision: str | None, work: Path, root: Path | None = None
 ) -> tuple[Path, dict[str, Any]]:
     """The fixed address first. GitHub's list, with all its checks, when GitHub gives nothing there."""
     receipt = find_fixed_release(target, command, revision)
     if receipt is not None:
         try:
-            return download_release(receipt, command, work), receipt
+            return download_release(receipt, command, work, root), receipt
         except NotGiven:
             pass
     receipt = find_release(target, command, revision)
-    return download_release(receipt, command, work), receipt
+    return download_release(receipt, command, work, root), receipt
 
 
 # --- End of release source ---------------------------------------------------------------
@@ -653,14 +672,18 @@ def select_publication(
     work: Path,
 ) -> tuple[Path, dict[str, Any]]:
     """A supplied archive and receipt, or the newest release from the release source."""
+    # Only a home install checks the space.
+    root = args.root if args.command == "home" else None
     if args.archive is not None:
         if args.receipt is None:
             raise ValueError("Supply --receipt with --archive.")
+        if root is not None:
+            check_free_space(root, work.parent, args.archive.stat().st_size)
         receipt = json.loads(args.receipt.read_text())
         return args.archive, select_receipt(receipt, target, args.command)
     if args.receipt is not None:
         raise ValueError("Supply --archive with --receipt.")
-    return fetch_newest_release(target, args.command, args.revision, work)
+    return fetch_newest_release(target, args.command, args.revision, work, root)
 
 
 def select_receipt(receipt: dict[str, Any], target: str, command: str) -> dict[str, Any]:
@@ -1051,7 +1074,9 @@ def main() -> None:
         if args.archive is None:
             # desktop/scripts/prove_server_setup.mjs waits for this line.
             say("Looking for the newest version.")
-        with tempfile.TemporaryDirectory(prefix="panels-install-") as temporary:
+        with tempfile.TemporaryDirectory(
+            prefix="panels-install-", dir=temporary_folder(target)
+        ) as temporary:
             # Node resolves the entry module. Keep argv on that same path even
             # when macOS supplies a /var alias for its /private/var temp folder.
             work = Path(temporary).resolve()
