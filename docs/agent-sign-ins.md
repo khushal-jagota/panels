@@ -41,6 +41,8 @@ The home does not ask the machine for the card of another agent. It makes that c
 
 A trial home, or a second home on the same data, does not renew a sign-in (`may_renew`), because each renewal uses up the last one. It gives the present token until its end.
 
+When the server stops, it starts no renewal. It waits up to 10 seconds for a renewal that runs (`RENEWAL_STOP_MS`), also when the program of an agent does it. After that a program is killed. On Linux this wait does not yet protect the program of an agent when systemd stops the home, as an update does. The unit has `KillMode=control-group`, so systemd ends each of its processes at once.
+
 ### ChatGPT
 
 - The sign-in is saved as a [private text](connections.md#the-parts), so the database holds only sealed text.

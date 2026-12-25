@@ -359,7 +359,7 @@ export function turnEndingStatus(
       next: limit.thisModelOnly
         ? limit.severalAccounts ? "Choose another model, use another account in a new conversation, or send a message after the limit resets."
           : "Choose another model, or send a message after the limit resets."
-        : `Send a message after the limit resets. Another ${limit.tool} model does not help, but another ${limit.severalAccounts ? "account or another " : ""}backend can, in a new conversation.`,
+        : `Send a message after the limit resets. Another ${limit.tool} model does not help, but ${limit.severalAccounts ? "another account, or " : ""}a backend that does not use this account${limit.severalAccounts ? "," : ""} can, in a new conversation.`,
       action: limit.thisModelOnly ? "choose-model" : "wait"
     };
     const cause = TURN_FAILURE_CAUSES.find(([pattern]) => pattern.test(said ?? ""));

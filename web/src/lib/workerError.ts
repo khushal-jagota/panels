@@ -114,6 +114,6 @@ export function workerErrorWords(
   const next = limit === null ? null
     : limit.thisModelOnly
       ? `Choose another model in the conversation${limit.severalAccounts ? " or another account here" : ""}, or press Restart and retry after the limit resets.`
-    : `Press Restart and retry after the limit resets${limit.severalAccounts ? ", or choose another account" : ""}. Another ${limit.tool} model does not help, but another backend can, in a new conversation.`;
+    : `Press Restart and retry after the limit resets${limit.severalAccounts ? ", or choose another account" : ""}. Another ${limit.tool} model does not help, but a backend that does not use this account can, in a new conversation.`;
   return { line: "This task is stuck.", body: [why, ...(next ? [next] : []), ...(resumeDetail ? [resumeDetail] : []), ...(reached ? [reached] : [])], warn: null, retry: RESTART };
 }

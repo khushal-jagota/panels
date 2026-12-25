@@ -143,8 +143,9 @@ export class ChatGptSignIn implements PageSignIn {
     });
     return this.view();
   }
-  close(): void {
+  async close(): Promise<void> {
     this.return_page.close();
+    await this.renewing?.catch(() => {});
   }
   async sign_out(): Promise<void> {
     const saved = this.read();

@@ -1,4 +1,5 @@
 /** The sign-ins that the home keeps for agents on machines that have none of their own. */
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { HomeKey } from '../drivers/core/home_key.ts';
 import type { PrivateTexts } from '../connections/private_texts.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -12,7 +13,7 @@ import { OpenAiRequests } from './chatgpt/requests.ts';
 import type { ProgramHost } from './own_program/contracts.ts';
 import { OwnProgramAtHome } from './own_program/index.ts';
 import { KeySignIn } from './key/index.ts';
-import { SIGN_IN_NEEDED_CODE } from './contracts.ts';
+import { RENEWAL_STOP_MS, SIGN_IN_NEEDED_CODE } from './contracts.ts';
 import type { OfferedAgent, OfferedModel } from '../shared/cloud.ts';
 import type {
   AgentSignInMaterial,
@@ -42,6 +43,7 @@ export class AgentSignIns {
   private readonly database: Database;
   private readonly sign_ins: ReadonlyMap<string, HomeSignIn>;
   private timer: ReturnType<typeof setInterval> | undefined;
+  private closing = false;
   constructor(
     database: Database,
     private_texts: PrivateTexts,
@@ -58,7 +60,7 @@ export class AgentSignIns {
     this.database = database;
     const now_ms = options.now_ms ?? Date.now;
     const addresses = options.openai ?? OPENAI;
-    const may_renew = options.may_renew ?? (() => true);
+    const may_renew = () => !this.closing && (options.may_renew?.() ?? true);
     // One account of ChatGPT serves each agent that takes it. A key belongs to one agent, if its
     // driver does not share it.
     const chatgpt = new ChatGptSignIn(private_texts, now_ms, addresses, may_renew);
@@ -173,9 +175,12 @@ export class AgentSignIns {
     this.timer.unref();
     keep();
   }
-  close(): void {
+  /** Starts no renewal any more, and waits a few seconds for one that runs. */
+  async close(): Promise<void> {
+    this.closing = true;
     clearInterval(this.timer);
-    for (const sign_in of this.sign_ins.values()) sign_in.close();
+    const closed = Promise.all([...this.sign_ins.values()].map((sign_in) => sign_in.close()));
+    await Promise.race([closed, sleep(RENEWAL_STOP_MS, undefined, { ref: false })]);
   }
   /** A company without a list of its own: the agent can have shown its models on another machine. */
   private with_seen(backend_key: string, models: readonly OfferedModel[]): readonly OfferedModel[] {
