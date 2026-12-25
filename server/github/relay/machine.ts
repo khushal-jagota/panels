@@ -118,7 +118,7 @@ export class MachineGitHubRelay {
           );
         if (unknown && is_push(request)) {
           response.writeHead(200, { 'content-type': 'application/x-git-receive-pack-result' });
-          return void response.end(cut_push(NO_ANSWER_MESSAGE));
+          return void response.end(cut_push(PUSH_AGAIN));
         }
         refuse(response, 502, unknown ? NO_ANSWER_MESSAGE : HOME_IS_AWAY);
       });
@@ -172,7 +172,7 @@ export class MachineGitHubRelay {
           try {
             yield* whole_packets(body);
           } catch {
-            yield cut_push(NO_ANSWER_MESSAGE);
+            yield cut_push(PUSH_AGAIN);
           }
         }, response);
       },
@@ -222,6 +222,8 @@ async function pass_outside(
   response.writeHead(reply.statusCode!, travelling_headers(reply.rawHeaders));
   await pipeline(reply, response);
 }
+/** Git sends only what GitHub does not have, so a second push does nothing twice. */
+const PUSH_AGAIN = 'The push was cut. Push again. That is safe, also if the first push arrived.';
 const is_push = ({ method, url }: IncomingMessage): boolean =>
   method === 'POST' && /\/git-receive-pack$/.test(url ?? '');
 const changes = ({ method, url }: IncomingMessage): boolean =>

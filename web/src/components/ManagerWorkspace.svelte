@@ -230,6 +230,7 @@
         senderLabel="owner"
         {sendMessage}
         onNewConversation={newConversation}
+        onSaveAccount={(choice) => mutateJson(`/api/managers/${encodeURIComponent(itemId)}/launch-defaults`, { method: "PUT", body: choice })}
       />
       </div>
     {/if}

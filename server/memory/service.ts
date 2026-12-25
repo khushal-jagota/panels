@@ -8,9 +8,11 @@ import type { AgentAnswer } from '../drivers/core/question.ts';
 import type { AgentTokens } from './agent_tokens.ts';
 import type { AgentWork, MemoryAgents } from './agents/agents.ts';
 import type { Brain } from './brain/brain.ts';
+import { Claims } from './claims.ts';
 import {
   MAC_SOURCES,
   type BroughtPages,
+  type FoundClaim,
   type FrontState,
   type MacChoice,
   type MacSource,
@@ -28,6 +30,7 @@ import {
   type ModelChoices,
   type SearchKey,
   type Talk,
+  type WaitingClaim,
 } from './contracts.ts';
 import type { MemoryFolder } from './folder.ts';
 import type { MacSources } from './mac/home.ts';
@@ -57,6 +60,8 @@ export interface MemoryServiceOptions {
   works_without(caller: Principal): boolean;
   /** As the search of Panels decides it, for a Ticket, a Manager or The Boss with this ID. */
   reads_conversations_of(caller: Principal, id: string): boolean;
+  /** For the card in Review. */
+  save_waiting_claims(claims: readonly FoundClaim[]): void;
   now(): Date;
   announce(): void;
 }
@@ -75,6 +80,7 @@ const FIRST_CHOICES: MemoryChoices = {
   time_zone: 'UTC',
   brings_at_start: true,
   brings_with_messages: true,
+  suggests_claims: false,
   setup_step: 'memory',
 };
 const model_choices = ({ notes_model, memory_model }: MemoryChoices): ModelChoices => ({
@@ -85,12 +91,15 @@ const model_choices = ({ notes_model, memory_model }: MemoryChoices): ModelChoic
 /** What the person chose, who can use the memory, when the night runs and what the page says. */
 export class MemoryService {
   readonly #options: MemoryServiceOptions;
+  readonly #claims: Claims;
   #did_not_start = false;
   /** Why the first start failed. The next change of the person clears it. */
   #setup_problem: MemoryProblem | null = null;
   #models_are_missing = false;
   #copy_failed = false;
   #night: Promise<void> | null = null;
+  /** Beside the other work, because many claims take some seconds. */
+  #claims_read: Promise<void> = Promise.resolve();
   #work: Promise<void> = Promise.resolve();
   #timer: ReturnType<typeof setInterval> | undefined;
   #closed = false;
@@ -104,6 +113,10 @@ export class MemoryService {
   readonly #watches = new Map<MacSource, object>();
   constructor(options: MemoryServiceOptions) {
     this.#options = options;
+    this.#claims = new Claims({
+      brain: options.brain,
+      save_waiting: options.save_waiting_claims,
+    });
   }
 
   async view(): Promise<MemoryView> {
@@ -168,8 +181,18 @@ export class MemoryService {
         : { on_since: choices.enabled ? this.#now : null }),
     });
     this.#looked_at.clear();
+    if (before?.suggests_claims && !(choices.enabled && choices.suggests_claims))
+      this.#claims.hide();
     announce();
     this.#apply();
+  }
+  /** What the nights found and the User did not judge yet. */
+  claims(): readonly WaitingClaim[] {
+    return this.#claims.list();
+  }
+  /** A claim that GBrain does not take comes back into the list with the reason. */
+  judge(claims: readonly number[], accepted: boolean): void {
+    this.#claims.judge(claims, accepted);
   }
   /** A source comes from one Mac. Null turns it off, and what the memory has stays. */
   connect(source: MacSource, machine_id: string | null): void {
@@ -311,16 +334,17 @@ export class MemoryService {
     this.#working.abort(new Error('Regular Staff stops'));
     clearInterval(this.#timer);
     this.#watches.clear();
+    this.#claims.drop_answers();
     const { brain, agents, search, mac } = this.#options;
     mac.close();
     await Promise.all([brain.stop(stop), agents.stop(), search.stop()]);
     await this.#night;
-    await Promise.all(this.#looks.values());
+    await Promise.all([this.#claims_read, this.#claims.settled(), ...this.#looks.values()]);
   }
   async settled(): Promise<void> {
     await this.#work;
     await this.#night;
-    await Promise.all(this.#looks.values());
+    await Promise.all([this.#claims_read, this.#claims.settled(), ...this.#looks.values()]);
   }
 
   get #now(): number {
@@ -421,6 +445,7 @@ export class MemoryService {
       const { brain, agents, search, mac, announce } = this.#options;
       this.#working.abort(new Error('The memory was turned off'));
       this.#working = new AbortController();
+      this.#claims.drop_answers();
       // This ends a read that still asks the Mac. The stop waits for one that already has its answers.
       mac.close();
       await brain.stop();
@@ -489,7 +514,9 @@ export class MemoryService {
       models,
       search: key === null ? null : await search.start(key),
       answers: await agents.start(),
+      suggests_claims: choices.suggests_claims,
     });
+    this.#read_claims();
     if (key === null) await search.stop();
     // A restored home has the choices of the old one, but no plan.
     if (!this.#state?.next_night)
@@ -525,6 +552,20 @@ export class MemoryService {
       },
       next_night: days_after(date, this.#choices!.days_between_nights),
       health_problem: !night.healthy,
+    });
+    this.#read_claims();
+  }
+  #read_claims(): void {
+    const wanted = () => this.#choices?.enabled && this.#choices.suggests_claims;
+    this.#claims_read = this.#claims_read.then(async () => {
+      if (this.#closed || !wanted()) return;
+      try {
+        await this.#claims.read();
+      } catch (error) {
+        if (!this.#closed) console.error('The claims of the memory could not be read', error);
+      }
+      // The person can turn them off during the read.
+      if (!wanted()) this.#claims.hide();
     });
   }
 

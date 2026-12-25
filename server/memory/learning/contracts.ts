@@ -61,11 +61,11 @@ export interface Remark {
 /** What the small model read in one piece of work. */
 export interface Reading {
   readonly note: Readonly<Record<(typeof REMARK_KINDS)[number], readonly Remark[]>>;
-  /** Where text that the User pasted from somebody else begins and ends, in a message of the User. */
-  readonly pasted: readonly {
-    readonly message: number;
-    readonly starts: string;
-    readonly ends: string;
-  }[];
   readonly slowed: readonly string[];
+}
+/** Where text that the User pasted from somebody else begins and ends, in a message of the User. */
+export interface PastedPart {
+  readonly message: number;
+  readonly starts: string;
+  readonly ends: string;
 }

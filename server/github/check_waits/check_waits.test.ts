@@ -80,8 +80,7 @@ function start() {
       data: Object.fromEntries(names.map((name) => [name, { pullRequest: home.shows }])),
     });
   };
-  const github = new HomeGitHubAccess({
-    database: db,
+  const github = new HomeGitHubAccess(db, {
     client: { call, access: async () => ({ push: true }) },
     connections: {
       use: async (

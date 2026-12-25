@@ -4,7 +4,7 @@
   import { queries } from "../../lib/queryCatalogue";
   import { settingsHref } from "../../lib/settings/address";
   import { saveFailureText } from "../../lib/settings/saveFailure";
-  import { allowRemoval, MEMORY_NAME, saveMemory, searchKeyFailure, searchService, SETUP_HREF, setupFailure, setupState, tryMemoryAgain,
+  import { allowRemoval, MEMORY_NAME, readNotesAgain, saveMemory, searchKeyFailure, searchService, SETUP_HREF, setupFailure, setupState, tryMemoryAgain,
     type ModelChoice, type MemoryChoices, type ModelUse, type SearchKey, type SearchServiceId } from "../../lib/memory/memory";
   import { formatTokens } from "../../lib/usage/usageFormat";
   import Button from "../Button.svelte";
@@ -48,12 +48,18 @@
   }
   let period = $state<string | null>("week");
   let trying = $state(false);
-  let error = $state<string | null>(null);
-  async function tryAgain(ask = tryMemoryAgain): Promise<void> {
+  const REQUESTS = {
+    all: { ask: tryMemoryAgain, refused: "Could not try again." },
+    notes: { ask: readNotesAgain, refused: "Could not try again." },
+    removal: { ask: allowRemoval, refused: "Could not start this. Nothing is removed." },
+  } as const;
+  let requestError = $state<{ row: keyof typeof REQUESTS; text: string } | null>(null);
+  const errorOf = (row: keyof typeof REQUESTS) => requestError?.row === row ? requestError.text : null;
+  async function send(row: keyof typeof REQUESTS): Promise<void> {
     trying = true;
-    error = null;
-    try { await ask(); await memory.refetch(); }
-    catch (failure) { error = saveFailureText(failure, "Could not try again."); }
+    requestError = null;
+    try { await REQUESTS[row].ask(); await memory.refetch(); }
+    catch (failure) { requestError = { row, text: saveFailureText(failure, REQUESTS[row].refused) }; }
     finally { trying = false; }
   }
 
@@ -108,23 +114,23 @@
       {#if view.problem && view.problem.kind !== "did_not_answer"}
         {@const problem = view.problem}
         <SettingsSection first>
-          <SettingsRow danger role="alert" {error}
+          <SettingsRow danger role="alert" error={errorOf("all")}
             label={problemText(problem)[0]}>
             {#snippet description()}{#if problem.kind === "signed_out"}Sign in under <a href={settingsHref("backends")}>Backends</a>, then try again.{:else}{problemText(problem)[1]}{/if}{/snippet}
-            {#snippet control()}{#if problem.kind !== "not_in_package" && problem.kind !== "old_copy"}<Button disabled={trying} onclick={() => void tryAgain()}>Try again</Button>{/if}{/snippet}
+            {#snippet control()}{#if problem.kind !== "not_in_package" && problem.kind !== "old_copy"}<Button disabled={trying} onclick={() => void send("all")}>Try again</Button>{/if}{/snippet}
           </SettingsRow>
         </SettingsSection>
       {/if}
       {#if view.learning.set_aside > 0 || view.learning.first_removal}
         <SettingsSection first={!view.problem}>
           {#if view.learning.set_aside > 0}
-            <SettingsRow label={view.learning.set_aside === 1 ? "One note could not be read" : `${view.learning.set_aside} notes could not be read`} description="Regular Staff tried five times. Nothing is lost." rowId="memory:set-aside" error={view.problem ? null : error}>
-              {#snippet control()}<Button disabled={trying} onclick={() => void tryAgain()}>Try again</Button>{/snippet}
+            <SettingsRow label={view.learning.set_aside === 1 ? "One note could not be read" : `${view.learning.set_aside} notes could not be read`} description="Regular Staff tried five times. Nothing is lost." rowId="memory:set-aside" error={errorOf("notes")}>
+              {#snippet control()}<Button disabled={trying} onclick={() => void send("notes")}>Try again</Button>{/snippet}
             </SettingsRow>
           {/if}
           {#if view.learning.first_removal}
-            <SettingsRow label="Remove weak ideas" description="Once a month, your staff removes ideas that say nothing. This is a test on a few of them. It can bring each one back." rowId="memory:removal">
-              {#snippet control()}<Button disabled={trying} onclick={() => void tryAgain(allowRemoval)}>Yes, remove</Button>{/snippet}
+            <SettingsRow label="Remove weak ideas" description="Once a month, your staff removes ideas that say nothing. This is a test on a few of them. It can bring each one back." rowId="memory:removal" error={errorOf("removal")}>
+              {#snippet control()}<Button disabled={trying} onclick={() => void send("removal")}>Yes, remove</Button>{/snippet}
               {#snippet after()}<pre class="memory-removal">{view.learning.first_removal}</pre>{/snippet}
             </SettingsRow>
           {/if}
@@ -151,6 +157,7 @@
           {#snippet control()}<ChoiceMenu label="How often it runs" variant="ghost" options={NIGHT_INTERVALS.map(days => ({ value: String(days), label: INTERVALS[days] }))}
             value={String(choices.days_between_nights)} onchange={value => void chooseInterval(value)} />{/snippet}
         </SettingsRow>
+        <SettingsSwitchRow label="Suggest claims" description="Each night it lists who believes what, and how sure they are. A claim counts only after you accept it in Review. Uses more tokens." rowId="memory:claims" checked={choices.suggests_claims} save={suggests_claims => save({ suggests_claims })} />
       </SettingsSection>
       <SettingsSection title="Tokens">
         {#snippet action()}<SegmentedControl name="Token period" options={[...PERIODS]} bind:value={period} />{/snippet}

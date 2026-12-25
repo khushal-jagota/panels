@@ -1,6 +1,7 @@
 import { mkdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BUILT_IN_DRIVERS } from '../drivers/built_in.ts';
+import { self_improving_staff_is_shown } from '../memory/shown.ts';
 
 export const LOGS_DIRECTORY = 'logs';
 export const RULES_DIRECTORY = 'rules';
@@ -66,7 +67,7 @@ This folder is your home in Regular Staff. It is your own. Regular Staff wrote t
 ${parts.page_section}## Read at the start of a session
 
 ${parts.rules_lines}
-`;
+${asks_for_problems(manager_section)}`;
 }
 
 function worker_home_text(mac = process.platform === 'darwin'): string {
@@ -82,7 +83,7 @@ This folder is your home in Regular Staff. You are the Worker for one Ticket. \`
 ## Pull requests
 
 Read the Ticket starting branch. If it is set, target that branch by default. Follow any explicit Ticket instruction that names another target.
-
+${asks_for_problems(worker_section('Regular Staff'))}
 ## Build output
 
 Put build output in \`build-cache/\` in this folder, for example xcodebuild -derivedDataPath build-cache/DerivedData. Keep only rebuildable output there. Regular Staff can clear the cache on backlog, Done or deletion. Rebuild missing output on resume or reopen. Build output that the repo reads in place, such as \`web/dist\`, stays in the worktree. Never link a worktree path into TMPDIR. Never put build output in artifacts/. Regular Staff sends everything in artifacts/ to the home server. Use TMPDIR only for files that you can lose.${zsh}
@@ -97,13 +98,14 @@ const bullets = `- Keep one Markdown file for each kind of problem. Give the fil
 const problem =
   'A problem is anything that went badly: a tool that failed, an instruction that was wrong or not clear, work that you had to do again, or time that you lost.';
 const manager_section = `## logs/\n\nWrite each problem in \`logs/\` the moment that it happens, so that it can be found and fixed later. ${problem}\n\n${bullets}`;
-const worker_section = `## logs/\n\nWrite down problems in \`logs/\`, so that they can be found and fixed later. ${problem}\n\n${bullets}`;
-/** Panels asked each agent for lists of problems. Now it reads the finished work instead. */
+const worker_section = (name: string) =>
+  `## logs/\n\nWrite down problems in \`logs/\`, so that they can be found and fixed later. ${problem}\n\n${bullets}\n${name} keeps \`logs/\` when it cleans up the rest of this home.\n`;
+/** The memory reads the finished work, so with it no agent writes lists of problems. */
+const asks_for_problems = (section: string): string =>
+  self_improving_staff_is_shown() ? '' : `\n${section}`;
 const RETIRED_SECTIONS = [
-  ...['Regular Staff', 'Panels'].map(
-    (name) =>
-      `${worker_section}\n${name} keeps \`logs/\` when it cleans up the rest of this home.\n`,
-  ),
+  worker_section('Regular Staff'),
+  worker_section('Panels'),
   manager_section,
 ];
 async function remove_retired_sections(path: string): Promise<void> {
@@ -124,15 +126,18 @@ export async function prepare_agent_home(
   role: AgentHomeRole,
   mac?: boolean,
 ): Promise<void> {
+  const is_shown = self_improving_staff_is_shown();
   // Panels writes its record of the checkouts of a Ticket in `logs/`.
-  const own = role === 'worker' ? LOGS_DIRECTORY : RULES_DIRECTORY;
-  await mkdir(join(folder, own), { recursive: true });
+  if (role === 'worker' || !is_shown)
+    await mkdir(join(folder, LOGS_DIRECTORY), { recursive: true });
+  if (role !== 'worker') await mkdir(join(folder, RULES_DIRECTORY), { recursive: true });
   const text = agent_home_text(role, mac);
   for (const name of instruction_file_names()) {
     const file = join(folder, name);
     await writeFile(file, text, { flag: 'wx' }).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'EEXIST') throw error;
-      return remove_retired_sections(file);
+      // This cannot be taken back, so a home keeps the section until the memory is there.
+      if (is_shown) return remove_retired_sections(file);
     });
   }
 }

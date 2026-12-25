@@ -4,7 +4,10 @@ import type {
   ReviewPlace,
   ReviewSkipEntry,
   ReviewSkipMarks,
+  WaitingClaimsCard,
 } from '../../review_skips/contracts.ts';
+import { self_improving_staff_is_shown } from '../../memory/shown.ts';
+import { read_claims_card } from '../../review_skips/claims.ts';
 import { read_review_places, read_review_skips } from '../../review_skips/data.ts';
 import { merge_marks, shows_newer } from '../../review_skips/logic/marks.ts';
 import { orderedReviewCards } from '../logic/review_cards.ts';
@@ -46,8 +49,14 @@ export interface ReviewCard {
   conversation_id: string | null;
 }
 export type ReviewBody =
-  | { available: true; total: number; skipped: number; cards: ReviewCard[] }
-  | { available: false; total: null; skipped: null; cards: [] };
+  | {
+      available: true;
+      total: number;
+      skipped: number;
+      cards: ReviewCard[];
+      claims: WaitingClaimsCard | null;
+    }
+  | { available: false; total: null; skipped: null; cards: []; claims: null };
 
 const EMPTY_MARKS: ReviewSkipMarks = { proposal: null, messages: {}, asks: {} };
 
@@ -381,6 +390,7 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
       scope: installation?.scope ?? null,
       counts,
       entries,
+      claims: self_improving_staff_is_shown() ? read_claims_card(sql) : null,
     };
   } catch (error) {
     const unprojected =
@@ -395,13 +405,15 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
       scope: null,
       counts: null,
       entries: [],
+      claims: null,
     };
   }
 }
 
 export function review_body(sql: ReadSql): ReviewBody {
   const queue = read_review_queue(sql);
-  if (!queue.available) return { available: false, total: null, skipped: null, cards: [] };
+  if (!queue.available)
+    return { available: false, total: null, skipped: null, cards: [], claims: null };
   const cards: ReviewCard[] = orderedReviewCards(queue.entries).map(
     ({ kind, place, part: entry }) => {
       const placed = place !== null;
@@ -438,5 +450,5 @@ export function review_body(sql: ReadSql): ReviewBody {
     },
   );
   const skipped = cards.filter((card) => card.skipped).length;
-  return { available: true, total: cards.length, skipped, cards };
+  return { available: true, total: cards.length, skipped, cards, claims: queue.claims };
 }

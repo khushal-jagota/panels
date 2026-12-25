@@ -8,6 +8,7 @@ export type NeedKind =
   | 'source_failure_notice'
   | 'schedule_wake'
   | 'schedule_failure'
+  | 'watch_notice'
   | 'delivery_failure_notice'
   | 'assignment_notice'
   | 'completion_notice'

@@ -78,6 +78,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       keep_file: async () => {},
       check_links: async () => [],
       read_mac: async () => {},
+      claims: async () => [],
+      judge: async () => true,
     },
     mac: {
       macs: () => [],
@@ -132,6 +134,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       db.read((sql) => searchesConversationsOf(sql, caller, id)),
     now: () => new Date(),
     announce: () => {},
+    save_waiting_claims: () => {},
   });
   const admitted = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
@@ -254,6 +257,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       time_zone: 'UTC',
       brings_at_start: true,
       brings_with_messages: true,
+      suggests_claims: false,
       setup_step: null,
     };
     const change_memory = async (change: Partial<typeof choices>) => {
@@ -286,8 +290,14 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         ['PUT', '/api/memory'],
         ['POST', '/api/memory/try-again'],
         ['POST', '/api/memory/allow-removal'],
+        ['POST', '/api/memory/claims/judge'],
       ] as const) {
-        const refused = await app.inject({ method, url, headers, payload: choices });
+        const refused = await app.inject({
+          method,
+          url,
+          headers,
+          payload: url.endsWith('judge') ? { claims: [7], accepted: true } : choices,
+        });
         expect(refused.json().error.code).toBe('agent_forbidden');
       }
     }

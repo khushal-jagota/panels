@@ -284,6 +284,8 @@ export class MachineCommandRuns {
       halt: new Deferred<void>(),
       task: null,
     };
+    // The command can print its own pass, for example with `env`.
+    run.secrets.add('run pass', run.capability);
     this.live.set(request.attempt_id, run);
     return run;
   }

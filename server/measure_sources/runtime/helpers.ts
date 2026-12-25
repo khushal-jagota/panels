@@ -1,11 +1,10 @@
-/** The private child entrypoint receives no database or credential-key capability. */
-import { Socket } from 'node:net';
-import { createInterface } from 'node:readline';
+/** What a chart script can call. This runs in the child process and receives no database or credential key. */
 import { registerHooks } from 'node:module';
-import { parse_runtime_json, stringify_runtime_json } from './json.ts';
-import { failure } from '../contracts.ts';
+import { ScriptFailure } from '../../script_runner/child_contracts.ts';
+import type { ChildHelpers, ChildKit } from '../../script_runner/child_contracts.ts';
+import { parse_runtime_json, stringify_runtime_json } from '../../script_runner/json.ts';
 import { FAILED_REPLY_EXCERPT_CHARACTERS } from '../configuration.ts';
-import type { RunFailure, RuntimeLimits } from '../contracts.ts';
+import { failure } from '../contracts.ts';
 
 // Stored collector scripts survive release-directory changes, so this built-in module resolves
 // against the active child runtime.
@@ -21,30 +20,15 @@ registerHooks({
   },
 });
 
-const output = new Socket({ fd: 3, readable: true, writable: true });
-const input = createInterface({ input: output });
-let sequence = 0;
-const pending = new Map<number, { resolve(value: unknown): void; reject(reason: unknown): void }>();
-function send(value: unknown): void {
-  output.write(stringify_runtime_json(value) + '\n');
-}
-function freeze(value: unknown): unknown {
-  if (value !== null && typeof value === 'object') {
-    for (const child of Object.values(value)) freeze(child);
-    Object.freeze(value);
-  }
-  return value;
-}
 interface FailedReply {
   status: number;
   bytes: Buffer;
 }
-class ScriptFailure extends Error {
-  detail: RunFailure;
-  reply?: FailedReply;
-  constructor(detail: RunFailure, message: string = detail.code) {
-    super(message);
-    this.detail = detail;
+class RefusedReply extends ScriptFailure {
+  readonly reply: FailedReply;
+  constructor(reply: FailedReply) {
+    super(failure('http_error', { http_status: reply.status }));
+    this.reply = reply;
   }
 }
 type CredentialRef = string | { scheme: string; name: string };
@@ -59,46 +43,25 @@ function failed_reply_excerpt(bytes: Buffer): string {
     text = text.replaceAll(form, '[redacted]');
   return text.slice(0, FAILED_REPLY_EXCERPT_CHARACTERS);
 }
-async function credential(credential_ref: CredentialRef): Promise<Record<string, unknown>> {
-  const reference =
-    typeof credential_ref === 'string' ? { scheme: 'local', name: credential_ref } : credential_ref;
-  const secret = (await call('credential', { reference })) as Record<string, unknown>;
-  const { kind: _kind, header_name: _header_name, fields, ...values } = secret;
-  for (const value of Object.values({ ...values, ...(fields as object | undefined) }))
-    if (typeof value === 'string') secrets.add(value);
-  return secret;
-}
-function call(op: string, values: Record<string, unknown>): Promise<unknown> {
-  const id = ++sequence;
-  return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
-    send({ op, id, ...values });
-  });
-}
-let initialized = false;
-input.on('line', (line) => {
-  const message = parse_runtime_json(line) as Record<string, unknown>;
-  if (!initialized) {
-    initialized = true;
-    void execute(message);
-    return;
-  }
-  const waiter = pending.get(message.id as number);
-  if (!waiter) process.exit(1);
-  pending.delete(message.id as number);
-  if (message.failure) waiter.reject(new ScriptFailure(message.failure as RunFailure));
-  else waiter.resolve(message.value);
-});
-input.on('close', () => process.exit(1));
-async function execute(config: Record<string, unknown>): Promise<void> {
-  const limits = config.limits as RuntimeLimits;
+
+export default function chart_helpers({ context, limits, call, freeze }: ChildKit): ChildHelpers {
   let requests = 0;
   let activeRequests = 0;
   let responseBytes = 0;
   let failedReply: FailedReply | undefined;
-  const cpu = process.cpuUsage();
+  async function credential(credential_ref: CredentialRef): Promise<Record<string, unknown>> {
+    const reference =
+      typeof credential_ref === 'string'
+        ? { scheme: 'local', name: credential_ref }
+        : credential_ref;
+    const secret = (await call('credential', { reference })) as Record<string, unknown>;
+    const { kind: _kind, header_name: _header_name, fields, ...values } = secret;
+    for (const value of Object.values({ ...values, ...(fields as object | undefined) }))
+      if (typeof value === 'string') secrets.add(value);
+    return secret;
+  }
   const helpers = {
-    context: freeze(config.context),
+    context,
     agent_activity: (query: unknown) => call('agent_activity', { query }),
     async service(account: string, tool: string | null, input: Record<string, unknown> = {}) {
       failedReply = undefined;
@@ -269,9 +232,7 @@ async function execute(config: Record<string, unknown>): Promise<void> {
           headers: Object.fromEntries(response.headers.entries()),
           raise_for_status() {
             if (!reply) return;
-            const error = new ScriptFailure(failure('http_error', { http_status: reply.status }));
-            error.reply = reply;
-            throw error;
+            throw new RefusedReply(reply);
           },
           async bytes() {
             return Buffer.from(bytes);
@@ -292,48 +253,15 @@ async function execute(config: Record<string, unknown>): Promise<void> {
       }
     },
   };
-  let result: RunFailure | null = null;
-  try {
-    const module = await import(config.script_url as string);
-    if (
-      Object.keys(module).length !== 1 ||
-      typeof module.default !== 'function' ||
-      Object.prototype.toString.call(module.default) !== '[object AsyncFunction]'
-    )
-      throw new TypeError();
-    await module.default(helpers);
-    if (pending.size || activeRequests) throw new ScriptFailure(failure('malformed_protocol'));
-  } catch (error) {
-    result =
-      error instanceof ScriptFailure
-        ? error.detail
-        : failure('runtime_failure', {
-            exception_type:
-              error instanceof SyntaxError
-                ? 'SyntaxError'
-                : error instanceof TypeError
-                  ? 'TypeError'
-                  : error instanceof ReferenceError
-                    ? 'ReferenceError'
-                    : error instanceof RangeError
-                      ? 'RangeError'
-                      : null,
-          });
-    const sourceLine =
-      error instanceof Error ? /source\.mjs:(\d+)/.exec(error.stack ?? '')?.[1] : undefined;
-    if (result && sourceLine) result.source_line = Number(sourceLine);
-    const reply = (error instanceof ScriptFailure && error.reply) || failedReply;
-    if (result && reply) {
-      result.http_status = reply.status;
-      result.response_body = failed_reply_excerpt(reply.bytes);
-    }
-  }
-  const used = process.cpuUsage(cpu);
-  send({
-    op: 'done',
-    failure: result,
-    request_count: requests,
-    response_bytes: responseBytes,
-    cpu_milliseconds: Math.trunc((used.user + used.system) / 1000),
-  });
+  return {
+    helpers,
+    busy: () => activeRequests > 0,
+    explain(error, detail) {
+      const reply = (error instanceof RefusedReply && error.reply) || failedReply;
+      if (!reply) return;
+      detail.http_status = reply.status;
+      detail.response_body = failed_reply_excerpt(reply.bytes);
+    },
+    used: () => ({ request_count: requests, response_bytes: responseBytes }),
+  };
 }

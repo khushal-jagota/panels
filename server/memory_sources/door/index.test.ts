@@ -4,8 +4,11 @@ import { request as secure_request } from 'node:https';
 import type { Socket } from 'node:net';
 import { connect } from 'node:tls';
 import { expect, onTestFinished, test } from 'vitest';
+import { is_listed_read } from '../../connections/permissions/logic/built_in_scripts.ts';
 import { Door } from './index.ts';
 
+/** The next page that the last answer named. */
+let next: string | undefined;
 /** Asks as GBrain does: through the proxy, with only the certificate that it got. */
 async function ask(settings: Record<string, string>, address: string, pass?: string) {
   const { host, pathname, search } = new URL(address);
@@ -25,6 +28,7 @@ async function ask(settings: Record<string, string>, address: string, pass?: str
     })
       .on('response', (response) => {
         response.resume();
+        next = /<([^>]+)>; rel="next"/.exec(String(response.headers.link))?.[1];
         resolve(response.statusCode);
       })
       .on('error', reject)
@@ -32,12 +36,17 @@ async function ask(settings: Record<string, string>, address: string, pass?: str
   });
 }
 
-// Risk: with its pass, a process reads another account or service, or finds a way to the internet.
+// Risk: with its pass, a process reads another account or service, or finds a way to the internet, or
+// a list of GitHub ends after its first page.
 test('a pass opens one service of one account', async () => {
   const asked: unknown[] = [];
-  const door = new Door(async ({ account_id }, { endpoint, query }) => {
+  const door = new Door(async ({ account_id, service }, { method, endpoint, query }) => {
     asked.push([account_id, endpoint, query]);
-    return { status: 200, headers: {}, body: {} };
+    if (!is_listed_read('memory', service, 'request', { method, endpoint }))
+      return { status: 403, headers: {}, body: {} };
+    const link = '<https://api.github.com/repositories/77/issues?page=2>; rel="next"';
+    const headers: Record<string, string> = service === 'github' ? { link } : {};
+    return { status: 200, headers, body: {} };
   });
   onTestFinished(() => door.close());
   const mail = await door.settings({
@@ -56,4 +65,11 @@ test('a pass opens one service of one account', async () => {
   expect(await ask(mail, messages, 'another')).toBe(401);
   expect(await ask(mail, 'https://example.com/')).toBe('no way out');
   expect(asked).toHaveLength(1);
+
+  // GitHub names the second page in its own way.
+  const github = await door.settings({ account_id: 'a3', service: 'github', person: 'mira' });
+  expect(await ask(github, 'https://api.github.com/repos/mira/site/issues')).toBe(200);
+  expect(await ask(github, next!)).toBe(200);
+  expect(asked.at(-1)).toEqual(['a3', '/repositories/77/issues', { page: '2' }]);
+  expect(await ask(github, 'https://api.github.com/repositories/77/contents/x')).toBe(403);
 });

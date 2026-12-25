@@ -1,4 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
+import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
@@ -14,7 +16,8 @@ function agents(
     string,
     {
       models: string[];
-      answers?: boolean;
+      /** True, or the models that answer. */
+      answers?: boolean | string[];
       signed_out?: boolean;
       keeps_its_tools?: boolean;
       asked_with?: (tools: AgentQuestion['tools']) => void;
@@ -50,7 +53,9 @@ function agents(
           answer_question: async (_host: unknown, { model, tools }: AgentQuestion) => {
             asked.push([name, model]);
             lists[name]!.asked_with?.(tools);
-            if (!lists[name]!.answers) throw new AgentAnswerRefused('usage_limit', 'limit');
+            const { answers } = lists[name]!;
+            if (!answers || (answers !== true && !answers.includes(model)))
+              throw new AgentAnswerRefused('usage_limit', 'limit');
             return { text: `from ${name}`, input_tokens: 1, output_tokens: 1 };
           },
         },
@@ -58,7 +63,8 @@ function agents(
     }),
     question_folder,
     tools: {
-      commands: async () => [{ name: 'search', description: 'Finds pages', input_schema: {} }],
+      commands: async () =>
+        ['search', 'new_command'].map((name) => ({ name, description: 'Finds', input_schema: {} })),
       use: async (name: string) => ({ is_error: false, text: `${name} was used`, notices: [] }),
       skills_folder: join(question_folder, 'skills'),
     },
@@ -71,7 +77,7 @@ function agents(
 test('each of two agents answers for its own model, also when both models have one name', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'memory-agents-'));
   const { memory, asked } = agents(folder, {
-    first: { models: ['shared-1'], answers: true },
+    first: { models: ['shared-1', 'silent-1'], answers: ['shared-1'] },
     second: { models: ['shared-1'], signed_out: true },
     third: { models: ['other-1'] },
   });
@@ -104,6 +110,10 @@ test('each of two agents answers for its own model, also when both models have o
         middle: { backend_key: key(middle), model_id },
       });
     expect(await checked('first', 'shared-1')).toBe(null);
+    expect(await checked('first', 'silent-1')).toEqual({
+      kind: 'did_not_answer',
+      agent_label: 'FIRST',
+    });
     expect(await checked('third', 'other-1')).toEqual({
       kind: 'did_not_answer',
       agent_label: 'THIRD',
@@ -115,6 +125,7 @@ test('each of two agents answers for its own model, also when both models have o
 });
 
 // Risk: a text from outside brings an agent of the memory to another file or command of this machine.
+// Risk: the agents share one address, and one request changes the answer to the next one.
 test('an agent that works in the memory has only the commands and the skills', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'memory-agents-'));
   mkdirSync(join(folder, 'skills'));
@@ -148,8 +159,26 @@ test('an agent that works in the memory has only the commands and the skills', a
     expect(await call('read_skill', { path: 'skills/ingest.md' })).toEqual(ok('How to file.'));
     for (const path of ['../secret', 'skills/../../secret', join(folder, 'secret')])
       expect(await call('read_skill', { path })).toMatchObject({ isError: true });
-    expect(await call('use_command', { name: 'submit_job' })).toMatchObject({ isError: true });
+    expect(await call('list_commands', {})).toEqual(ok('search: Finds'));
+    for (const name of ['new_command', 'submit_job'])
+      expect(await call('use_command', { name })).toMatchObject({ isError: true });
     expect(await call('list_commands', {}, 'false')).toBe(403);
+
+    const { hostname, port, pathname } = new URL(given!.address);
+    const send = async (body: string, length: number) => {
+      const socket = connect(Number(port), hostname);
+      await once(socket, 'connect');
+      socket.write(
+        `POST ${pathname} HTTP/1.1\r\nhost: x\r\nauthorization: Bearer ${given!.pass}\r\ncontent-length: ${length}\r\n\r\n${body}`,
+      );
+      return socket;
+    };
+    const cut = await send('{"id":', 100);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    cut.destroy();
+    const [answer] = (await once(await send('words', 5), 'data')) as [Buffer];
+    expect(answer.toString()).toContain(' 500 ');
+    expect(await call('read_skill', { path: 'skills/ingest.md' })).toEqual(ok('How to file.'));
   } finally {
     await memory.stop();
     rmSync(folder, { recursive: true, force: true });

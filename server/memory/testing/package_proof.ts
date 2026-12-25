@@ -29,6 +29,7 @@ const at = (path: string) => import(join(app, 'server', path));
 const { memory_backup } = await at('memory/backup.ts');
 const { stage_database_copy, create_database_backup } = await at('environments/backup/capture.ts');
 const { createDatabase } = await at('core/database/index.ts');
+const { AGENT_COMMANDS } = await at('memory/agents/tools.ts');
 const { issue_launch_token } = await at('agent_identity/data.ts');
 const t0 = Date.now();
 let passed = 0,
@@ -119,6 +120,7 @@ const environment = ({ root }: Home, port: number) => ({
   DATABASE_URL: 'postgres://false',
   OPENAI_API_KEY: 'false-key',
   PLAN_APP_ROOT: app,
+  PLAN_SHOW_SELF_IMPROVING_STAFF: '1',
   PLAN_CONFIG_PATH: join(root, 'config.yaml'),
   PLAN_DB_PATH: database_of({ root } as Home),
   PLAN_PORT: String(port),
@@ -229,12 +231,8 @@ const left = () =>
   execFileSync('ps', ['-axo', 'pid,args'])
     .toString()
     .split('\n')
-    .filter(
-      (l) =>
-        l.includes(work) ||
-        (l.includes(join(app, 'memory_programs')) && !l.includes('package-proof')),
-    )
-    .filter((l) => !l.includes('package-proof'));
+    .filter((l) => l.includes(work) || l.includes(join(app, 'memory_programs')))
+    .filter((l) => !/package[-_]proof\.ts/.test(l));
 
 /** Only the programs that this test wrote down in its own folder. It also runs when the test fails. */
 const stop_programs = () => {
@@ -457,6 +455,10 @@ note(
     (await use(m, 'list_skills', { schema_version: 2 })).text.includes('memory-care'),
   `${commands.length} commands`,
 );
+const gone = AGENT_COMMANDS.filter(
+  (name: string) => !commands.some((one: any) => one.name === name),
+);
+note('GBrain has each command of the agents of the memory', gone.length === 0, gone);
 if (claude) {
   await stop(m);
   note('A stop of the server leaves no program', left().length === 0, left());

@@ -1,4 +1,4 @@
-import { SEARCH_SERVICES, SETUP_STEPS, type MemoryAgentOption, type MemoryChoices, type MemoryProblem, type MemoryTokens, type MemoryPage, type ModelChoice, type SearchKey, type SearchService, type SetupStep } from "../../../../server/memory/contracts";
+import { SEARCH_SERVICES, SETUP_STEPS, type MemoryAgentOption, type MemoryChoices, type MemoryProblem, type MemoryTokens, type MemoryPage, type ModelChoice, type SearchKey, type SearchService, type SetupStep, type WaitingClaim } from "../../../../server/memory/contracts";
 import { PlannerFetchError } from "../api";
 import { mutateJson } from "../mutate";
 import { saveFailureText } from "../settings/saveFailure";
@@ -7,7 +7,8 @@ import { sidebarRequests, type SidebarCard } from "../sidebarCards";
 
 export type MemoryView = MemoryPage;
 export { SETUP_STEPS };
-export type { MemoryChoices, ModelChoice, SearchKey, SetupStep };
+export type { MemoryChoices, ModelChoice, SearchKey, SetupStep, WaitingClaim };
+export type ClaimsView = { claims: readonly WaitingClaim[] };
 export type SearchServiceId = SearchService;
 /** Where a person gets a key. */
 const KEY_PAGES: Record<SearchServiceId, string> = {
@@ -77,8 +78,21 @@ export function searchKeyFailure(error: unknown): string {
     ? error.message : saveFailureText(error, "Could not save the key.");
 }
 export const tryMemoryAgain = () => mutateJson<MemoryView>("/api/memory/try-again", { method: "POST" });
+/** Only the notes that could not be read. No night starts. */
+export const readNotesAgain = () => mutateJson<MemoryView>("/api/memory/learning/try-again", { method: "POST" });
 /** The User read the list of the first removal and said yes. */
 export const allowRemoval = () => mutateJson<MemoryView>("/api/memory/allow-removal", { method: "POST" });
+
+/** The answer holds the claims that still wait. */
+export const judgeClaims = (claims: readonly number[], accepted: boolean) => mutateJson<ClaimsView>("/api/memory/claims/judge", { method: "POST", body: { claims, accepted } });
+/** A claim that is newer than this one brings the card back. */
+export const skipClaims = (newest: number) => mutateJson("/api/review-skips/claims", { method: "POST", body: { newest } });
+/** Who believes it, and how sure they are. */
+export function claimHolder({ holder, weight }: WaitingClaim): string {
+  const name = holder === "brain" ? "Your staff" : holder === "world" ? "Common knowledge"
+    : holder.slice(holder.lastIndexOf("/") + 1).split("-").map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+  return `${name}, ${weight >= 0.8 ? "very sure" : weight >= 0.65 ? "fairly sure" : weight >= 0.5 ? "not very sure" : "a guess"}`;
+}
 
 /** The card stays until the memory is on or the person closes it. */
 export function offerMemory(view: MemoryView | undefined, setupIsOpen: boolean): void {

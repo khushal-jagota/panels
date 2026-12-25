@@ -1,3 +1,5 @@
+import { agent_accounts_upgrade } from '../../../../agent_accounts/testing/upgrade.ts';
+import { account_readings_upgrade } from '../../../../conversation/account_readings/upgrade.ts';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { CredentialMetadata, CredentialSecret } from '../../../../connections/keys/index.ts';
@@ -950,6 +952,8 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { html: 0 },
     };
   },
+  ts_20270216_agent_accounts: agent_accounts_upgrade,
+  ts_20270215_account_readings: account_readings_upgrade,
   ts_20270215_review_final_page() {
     // Review shows its own final page until The Boss makes one.
     return {
@@ -1022,6 +1026,13 @@ const assertions: Record<string, UpgradeAssertion> = {
         })),
         notes: [],
       },
+    };
+  },
+  ts_20270218_waiting_claims() {
+    // The switch is off after the update, so no claim waits.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS cards FROM waiting_claims'),
+      expected: { cards: 0 },
     };
   },
   ts_20270213_project_repositories(tx) {
@@ -1921,6 +1932,50 @@ const assertions: Record<string, UpgradeAssertion> = {
         waits: sql.all('SELECT * FROM check_waits'),
       }),
       expected: { wakes: has_shape ? [wake] : [], waits: [] },
+    };
+  },
+  ts_20270216_watch_scripts(tx) {
+    // A notice that waits, and one that is on its way, go on after the update as they were.
+    const columns =
+      'need_key,kind,ticket_id,recipient_kind,recipient_id,summary,state,submission_id,not_before,created_at,updated_at,turn_stop_origin';
+    const has_shape = !!tx.get(
+      "SELECT 1 FROM pragma_table_info('needs') WHERE name='turn_stop_origin'",
+    );
+    const needs = [
+      ['error_alert:t_moss:1:worker', 'open', null, 40],
+      ['error_alert:t_moss:2:worker', 'in_flight', 'notice_moss', null],
+    ].map(([key, state, submission, wait]) => ({
+      need_key: key,
+      kind: 'error_alert',
+      ticket_id: 't_moss',
+      recipient_kind: 'ticket',
+      recipient_id: 't_moss',
+      summary: 'Moss waits.',
+      state,
+      submission_id: submission,
+      not_before: wait,
+      created_at: 10,
+      updated_at: 20,
+      turn_stop_origin: null,
+    }));
+    for (const need of has_shape ? needs : [])
+      tx.run(
+        `INSERT INTO needs(${columns}) VALUES(${columns.replace(/\w+/g, '?')})`,
+        Object.values(need) as (string | number | null)[],
+      );
+    return {
+      read: (sql) => ({
+        needs: sql.all(`SELECT ${columns} FROM needs WHERE ticket_id='t_moss' ORDER BY rowid`),
+        scripts: sql.get('SELECT count(*) AS count FROM watch_scripts'),
+      }),
+      expected: { needs: has_shape ? needs : [], scripts: { count: 0 } },
+    };
+  },
+  ts_20270217_connection_copies() {
+    // No machine has a copy before this release.
+    return {
+      read: (sql) => sql.all('SELECT * FROM connection_copies'),
+      expected: [],
     };
   },
   // The new tables start empty. No older home could choose what the memory reads.

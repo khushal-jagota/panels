@@ -65,6 +65,7 @@ export const queries = {
       ["machine-removal", machineId], `/api/machines/${encodeURIComponent(machineId)}/removal`),
     retry: false, refetchInterval: MACHINE_REMOVAL_POLL_MS}),
   schedules: () => jsonQuery<import("../../../server/schedules/contracts").ScheduleGroup[]>(["schedules"], "/api/schedules"),
+  watches: () => jsonQuery<import("../../../server/watches/contracts").WatchList>(["watches"], "/api/watches"),
   devices: () => ({...jsonQuery<import("../../../server/devices/contracts").DevicesView>(["devices"], "/api/devices"), retry: false}),
   // The latest move of the server. The change signal can be held during the pause, so an
   // active run also polls; a settled one follows the change stream alone.
@@ -79,6 +80,7 @@ export const queries = {
     queryKey: ["drivers"], queryFn: readDrivers, staleTime: Infinity, retry: false,
     meta: { followsChangeStream: false }
   }),
+  agentAccounts: () => ({...jsonQuery<import("./agentAccounts").AgentAccounts>(["agent-accounts"], "/api/agent-accounts"), retry: false}),
   backends: (refresh = false) => backendQuery(["backends"], undefined, refresh),
   ticketBackends: (ticketId: string, machineId: string | undefined, locale: TicketLocale | undefined,
     values: ConversationStartValues | null | undefined, refresh = false) =>
@@ -116,6 +118,7 @@ export const queries = {
     retry: false
   }),
   memory: () => ({...jsonQuery<import("./memory/memory").MemoryView>(["memory"], "/api/memory"), retry: false}),
+  claims: () => ({...jsonQuery<import("./memory/memory").ClaimsView>(["claims"], "/api/memory/claims"), retry: false}),
   memorySources: () => jsonQuery<import("../../../server/memory_sources/contracts").MemorySourcesView>(["memory-sources"], "/api/memory/sources"),
   memoryTokens: () => ({...jsonQuery<import("./memory/memory").MemoryTokensView>(["memory-tokens"], "/api/memory/tokens"), retry: false}),
   projects: () => versionedJsonQuery<ProjectsResponse>(["projects"], "/api/projects?detail=full"),

@@ -17,6 +17,7 @@
   /** One save at a time, so that the last press is the last save. */
   let saves: Promise<void> = Promise.resolve();
   let saved: ReadonlySet<string> = new Set();
+  let lastPress: ReadonlySet<string> = saved;
 
   async function read(): Promise<void> {
     error = null;
@@ -30,11 +31,13 @@
   function toggle(id: string): void {
     const next = new Set(chosen);
     if (!next.delete(id)) next.add(id);
-    chosen = next;
+    chosen = lastPress = next;
     error = null;
     saves = saves.then(async () => {
-      try { await changeSources({ account_id: accountId, channels: [...next] }); saved = next; }
-      catch (problem) { chosen = saved; error = errorMessage(problem); }
+      try { await changeSources({ account_id: accountId, channels: [...next] }); saved = next; error = null; }
+      catch (problem) { error = errorMessage(problem); }
+      // A press that still waits has these channels too, so its own save decides.
+      if (lastPress === next) chosen = saved;
     });
   }
 </script>

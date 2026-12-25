@@ -71,6 +71,8 @@ Each result names the conversation and event sequence. For example, read sequenc
 
 A Manager or The Boss can use `schedule create` with a note or the same JSON as `ticket create`. `schedule list` shows the last result and next run. `schedule show` gives the full definition. `schedule edit` changes future runs. When the workflow changes, supply fresh choices for existing reviews and review questions. `schedule stop` removes the [schedule](managers.md#schedules).
 
+Each agent can use `watch` for [scripts that watch services](watches.md). `watch guide` shows how to write one. `watch save`, `test` and `on` bring it on its timer. `watch show` reads its text, its memory and its last test.
+
 A Manager writes its own [package](managers.md#packages) with `package guide` and `package draft`. `package list`, `show` and `add` read and add the packages of other people. Only the User can publish, so no command does it.
 
 ## One way to pass input

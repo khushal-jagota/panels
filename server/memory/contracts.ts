@@ -37,6 +37,8 @@ export interface MemoryChoices {
   readonly brings_at_start: boolean;
   /** Panels brings pages with each message. */
   readonly brings_with_messages: boolean;
+  /** Each night lists who believes what. The User judges each claim in Review. */
+  readonly suggests_claims: boolean;
   /** Where the person is in the setup. Null after the first good start. */
   readonly setup_step: SetupStep | null;
 }
@@ -180,6 +182,24 @@ export interface LearningView {
   readonly set_aside: number;
   /** The list of the first removal of weak ideas, while it waits for the yes of the User. */
   readonly first_removal: string | null;
+}
+/** What someone believes, as the night found it on a page. It counts only after a yes of the User. */
+export interface FoundClaim {
+  readonly id: number;
+  /** GBrain wants it back with the answer. */
+  readonly source_id: string;
+  readonly page: string;
+  readonly text: string;
+  /** `people/...` or `companies/...`, `brain` for the staff itself, or `world`. */
+  readonly holder: string;
+  /** From 0 to 1, how sure the holder is. */
+  readonly weight: number;
+  /** Unix seconds. */
+  readonly found_at: number;
+}
+export interface WaitingClaim extends FoundClaim {
+  /** Why GBrain did not take the last answer. */
+  readonly problem: string | null;
 }
 export interface MemoryCommandAnswer {
   readonly is_error: boolean;

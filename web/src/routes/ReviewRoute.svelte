@@ -19,6 +19,7 @@
   import ReviewProposalCard from "../components/ReviewProposalCard.svelte";
   import ReviewMessageCard from "../components/ReviewMessageCard.svelte";
   import ReviewMessagesCard from "../components/ReviewMessagesCard.svelte";
+  import ReviewClaimsCard from "../components/ReviewClaimsCard.svelte";
   import ReviewAskCard from "../components/ReviewAskCard.svelte";
   import ReviewFinalState from "../components/ReviewFinalState.svelte";
   import ReviewProposalRead from "../components/ReviewProposalRead.svelte";
@@ -38,7 +39,9 @@
   import { moveNote } from "../lib/review/proposalState";
   import { takenHere } from "../lib/review/ownActs";
   import { leavingManagers } from "../lib/managers/archive.svelte";
+  import { skipClaims } from "../lib/memory/memory";
   import { shownReadError } from "../lib/connectionSign";
+  import { installedOnPhone } from "../lib/phone/isInstalled";
   import { reviewSkips, skipCard } from "../lib/review/skipStore.svelte";
   import { readMark, readMarks } from "../lib/review/readMarks.svelte";
   import { cardReads, messagesOf, reviewMessages, reviewQuestion } from "../lib/review/prepare";
@@ -132,9 +135,11 @@
 
   // Query has finished its first read (whether available, empty, or unavailable).
   const queueLoaded = $derived(!reviewQueueQuery.isPending);
+  // The app on a phone shows its saved queue while the server is away. The line at the top says so.
+  const readFailed = $derived(reviewQueueQuery.isError && !(installedOnPhone() && shownReadError(reviewQueueQuery.error, reviewQueueQuery.data !== undefined) === null));
   // A cached queue keeps the open card and file in place, but cannot confirm the counts after a failed read.
   const queueAvailable = $derived(projected.available);
-  const finalSummary = $derived<ReviewSummary | null>(reviewQueueQuery.isError ? null : projected.summary);
+  const finalSummary = $derived<ReviewSummary | null>(readFailed ? null : projected.summary);
 
   // The deck: the one thing on screen moves out and the next moves in. See lib/review/deckMotion.
   const deck = new Deck();
@@ -158,11 +163,12 @@
   }
 
   function readAhead(item: ReviewItem): Promise<unknown> {
-    const { proposals, messages, questions } = cardReads(item);
+    const { proposals, messages, questions, claims } = cardReads(item);
     return Promise.allSettled([
       ...proposals.filter(({ queryKey }) => !holdsProposal(item, queryClient.getQueryData(queryKey)?.body)).map((read) => queryClient.fetchQuery(read)),
       ...messages.map((read) => queryClient.fetchQuery(read)),
       ...questions.map((read) => queryClient.fetchQuery(read)),
+      ...claims.map((read) => queryClient.fetchQuery(read)),
     ]);
   }
 
@@ -182,8 +188,9 @@
   let heldPage = $state.raw<ReviewPage | null>(returned);
   /** Parts that the owner answered or closed here. */
   const partsActedOn = new SvelteSet<string>();
-  function actedOn({ id, ask, proposal, message }: PagePart): boolean {
-    if (partsActedOn.has(id)) return true;
+  function actedOn({ id, ask, proposal, message, claims }: PagePart): boolean {
+    // After their end the claims have nothing to read, so the next card comes.
+    if (partsActedOn.has(id) || claims) return true;
     if (proposal) return isDecidedHere(decisionIdentity(proposal.ticket_id, proposal.proposal_id)) || takenHere(`proposal:${proposal.ticket_id}`) || takenHere(`ticket:${proposal.ticket_id}`);
     // Finished on another device before it showed here again.
     if (message && kept && message.item.conversation_id in kept.from && !(message.item.conversation_id in (keptOpen?.from ?? {}))
@@ -329,7 +336,7 @@
   const textReadFailed = $derived(!showFinal && currentItem?.review_item_type === 'ticket' && currentItem.proposal !== null && shownReadError(proposalReads[0]?.error, true) !== null);
   // A card that another device skipped stays on screen.
   const outOfDate = $derived(!reviewQueueQuery.isPending &&
-    (reviewQueueQuery.isError || !queueAvailable || textReadFailed || answerLate || (!showFinal && pass === 'new' && currentCard?.skipped === true)));
+    (readFailed || !queueAvailable || textReadFailed || answerLate || (!showFinal && pass === 'new' && currentCard?.skipped === true)));
   const approvalEnds = $derived.by(() => {
     if (currentItem?.review_item_type !== "ticket" || !currentItem.proposal) return false;
     const ticket = proposalReads[0]?.data;
@@ -451,9 +458,11 @@
     const key = itemKey(item);
     const card = cardsByKey.get(key);
     // Taken at the press: closing a file mounts the card again, and it reads its messages anew.
-    const target = card ? skipTargetShown(card.skipTarget, shownThrough()) : null;
+    const target = card?.skipTarget ? skipTargetShown(card.skipTarget, shownThrough()) : null;
     void afterTheFile(() => {
       if (skipScope !== null && target) skipCard(skipScope, target);
+      // If this fails, the card stays new.
+      if (item.review_item_type === 'claims') void skipClaims(item.newest).catch(() => undefined);
       skippedInVisit = { ...skippedInVisit, [key]: true };
       chooseNext(key);
     }, 'under');
@@ -466,7 +475,8 @@
 
   function openTicket(item: ReviewItem): void {
     if (messageBusy) return;
-    window.location.hash = reviewItemHref(item);
+    const href = reviewItemHref(item);
+    if (href) window.location.hash = href;
   }
 
   /** No other part of the card needs the owner. */
@@ -770,7 +780,7 @@
       }),
       registerShortcut({
         id: "openTicket",
-        available: () => !showFinal && !landing && currentItem !== null && !keysHeld(),
+        available: () => !showFinal && !landing && currentItem !== null && currentItem.review_item_type !== 'claims' && !keysHeld(),
         run: () => { if (currentItem) openTicket(currentItem); },
       }),
     ];
@@ -787,6 +797,8 @@
 {/snippet}
 
 {#snippet messageKeys()}{@render keyHints([["approve", "send"], ["skip", "skip"], ["openTicket", "open"]])}{/snippet}
+
+{#snippet claimsKeys()}{@render keyHints([["skip", "skip"]])}{/snippet}
 
 {#snippet askKeys()}{@render keyHints([["skip", "skip"], ["openTicket", "open"]])}{/snippet}
 
@@ -856,6 +868,9 @@
                   {@render messageKeys()}
                 </ReviewMessagesCard>
               {/key}
+            {:else if currentItem.review_item_type === "claims"}
+              {@const claims = currentItem}
+              <ReviewClaimsCard item={claims} onSkip={()=>skip(claims)} onDone={()=>chooseNext(itemKey(claims))} footer={claimsKeys}/>
             {:else if currentItem.review_item_type === "ask"}
               {@const ask = currentItem}
               {#key itemKey(ask)}

@@ -4,6 +4,8 @@ Regular Staff can remember how the owner judges work, so that agents do not make
 
 It learns from finished work. The next Workers get better guidance from it, and nobody has to do anything.
 
+**It is hidden for now.** `server/memory/shown.ts` is the one switch. While it is hidden, the server makes no memory, so nothing starts, the paths under `/api/memory` are not there, and no memory code loads. `/api/meta` tells the web app, which then leaves out the page and its row in Settings, the setup and its card in the sidebar, the card in Review, "Learn from this account", "Use the memory" in the menu of a Ticket, and the versions of a Worker type. `panels memory` is not in the help, but it works in a test home. The homes of agents keep [their request for lists of problems](environments.md#ticket-scratch). To show it to everyone, set `SHOWN_TO_EVERYONE` to `true`. A test home shows it with `PLAN_SHOW_SELF_IMPROVING_STAFF=1` in the environment of its server.
+
 ## How it learns
 
 ```
@@ -14,18 +16,18 @@ Ticket is Done, or a day ends
                  └► a version of the Worker type                 new Tickets get it from Regular Staff
 ```
 
-- **The page** (`sources/notes`) has what the User liked, disliked and had problems with, their exact words, what each one answers, the Brief, the guidance with its version, and facts. Only the User's own words count. Regular Staff chooses them by the saved sender, also for an answer to a question. An old answer has no saved sender, so it does not count. A remark on a proposal stands next to the text that it answers: a send back keeps its proposal whole, and older work says that the text is not kept. The small model marks text that the User pasted from somebody else.
+- **The page** (`sources/notes`) has what the User liked, disliked and had problems with, their exact words, what each one answers, the Brief, the guidance with its version, and facts. Only the User's own words count. Regular Staff chooses them by the saved sender, also for an answer to a question. An old answer has no saved sender, so it does not count. A remark on a proposal stands next to the text that it answers: a send back keeps its proposal whole, and older work says that the text is not kept. The middle model marks text that the User pasted from somebody else, in one question of its own that has only the User's messages and what each one answers.
 - **The original** is stored next to the page as raw data, which no search finds: the conversation without tool steps, each proposal of each round and its HTML files. Regular Staff opens it as its search opens conversations: The Boss reads each one, a Manager reads its own and those of its Tickets, and a Worker reads none. The page itself is open to all. A picture of the proposal is in `data/memory/files`. It exists only where the preview browser is installed.
 - **A lesson** (`lessons/<Worker type>/<stage>`) is one thing that matters in one stage of one Worker type. **A taste page** (`taste`) is true about the User anywhere. Each remark keeps its date, the version of the guidance and the model that did the work. A remark about which model fits a Worker type is in its folder `model`.
 - **Each text stays in its own part of the page** (`server/memory/learning/page_parts.ts`). The User's exact words of each note also stand in the table `learning_notes`, without the pasted and uncertain parts. The check of a filing reads only that table.
 - **Regular Staff checks each filing.** Before an agent works in the pages, their texts are kept in `data/memory/pages-before-agent.json`. After it, code looks at each changed page (`server/memory/learning/page_check.ts`). An old remark must still be there. A new one must name the note, with words that the User said in it, and not in a pasted or uncertain part. A changed text needs such a remark. The weekly join can only move remarks, and the agent that repairs links can only add links. A link has at most eight words around it. If one change does not fit, all pages go back and the work counts as failed. The start of the next work does the same after a stop in the middle. The User sees each version of the guidance with its reason.
 - **The guidance** is one paragraph of 80 words and at most five questions. An answer that is longer is asked for again, and the second one can have 90 words. Each point is a rule for the next work, and it does not name the work that it came from. The agent that writes it gets each lesson and taste page in two parts: the remarks with the User's exact words, and the summary that an agent wrote around them. Only the quoted words count as the User's. It also sees the framing, the hard facts, the User's own edits and the models that do the stage now. The writer of the advice on the model gets its lessons in the same form. It never changes the framing, the hard facts or a locked text.
-- **The first text of a stage waits.** The page of the Worker type shows it next to the text of today. The new text goes into use after the User presses "Use it", which counts for each stage of that type that waits then. Later versions of a stage go into use by themselves.
+- **The first text of a stage waits.** The page of the Worker type shows it next to the text of today. The new text goes into use after the User presses "Use it", which counts for each stage of that type that waits then. The press sends the texts that the page shows. If the memory wrote a newer one meanwhile, nothing changes and the page shows it. Later versions of a stage go into use by themselves.
 - **An edit in Settings** reaches new Tickets at once and makes a page with the text before and after. The agent does not put back what the User removed. It keeps the User's own sentences. When the model leaves one out two times, the text in use stays, and Settings shows the new one next to it with the reason. An edit by an agent makes no page.
 - **What slowed the Worker** is a short list on each finished Ticket. It never goes into the memory.
 - **Each Sunday** an agent joins pages that say the same. On the first Sunday of a month it removes weak idea pages. The first time it only makes a list, and Settings asks the User for a yes. It never removes a lesson or a taste page.
 
-The work stands in the table `learning_work`, one row for each piece, and runs one piece at a time. A Ticket does not know about it, so nothing here holds back Done. A failed piece tries again after 1 minute, 10 minutes, 1 hour and 4 hours. Then it is set aside, and Settings shows "Try again". At a usage limit or a login that ended, the work waits and loses nothing. Work that finished before the memory was on is not read.
+The work stands in the table `learning_work`, one row for each piece, and runs one piece at a time. A Ticket does not know about it, so nothing here holds back Done. A failed piece tries again after 1 minute, 10 minutes, 1 hour and 4 hours. Then it is set aside, and Settings shows "Try again". This tries only that work, and starts no night. At a usage limit or a login that ended, the work waits and loses nothing. Work that finished before the memory was on is not read.
 
 What the User writes in a Ticket after it is Done is read once more at the end of that day, if the memory knows the Ticket. The note of the Ticket then changes. A Ticket has one note, also when its first filing failed. The day of a Manager counts also when the Manager was settled or archived on that day. A deleted Manager stays out.
 
@@ -51,7 +53,7 @@ Settings has one switch for the start and one for each message. Both are on from
 Settings → Self-improving staff has one row before the setup, and the card in the sidebar opens the same setup. It has five steps: what they get, what it learns, two models, search by meaning, and Turn on. Search can be skipped.
 
 - The server keeps the step and the choices, so the owner can leave and come back on another device. Nothing starts and nothing is read before Turn on.
-- At Turn on, each chosen agent gets one short question. If one does not answer, or GBrain does not start, the memory goes off again and the page says why. It names the agent. The next change of the owner clears that reason, and a restart of the server does too.
+- At Turn on, each chosen model gets one short question, also when both are of one agent. If one does not answer, or GBrain does not start, the memory goes off again and the page says why. It names the agent. The next change of the owner clears that reason, and a restart of the server does too.
 - After the first good start the setup is over, and the page shows the settings.
 
 ## How it runs
@@ -73,18 +75,30 @@ GBrain's own night, `gbrain dream`, tidies the notes and writes pages about them
 
 GBrain counts the failures of a step and stops asking after three in a day. The page then shows "Try again", which clears that count.
 
+## The claims of the night
+
+A claim says who believes what, and how sure they are. The switch "Suggest claims" in Settings is off at first, and GBrain then skips the step and uses no tokens for it. With the switch on, the night reads new and changed pages of the types in `CLAIM_PAGE_TYPES` (`server/memory/brain/claims.ts`): email, Slack, iMessage, conversations, meetings, people and companies. The notes, the lessons, the taste and the guidance are not among them.
+
+- GBrain's night looks for claims only in its own pages. So after it, Regular Staff runs that one step again for each other source, for example a mail account.
+- A claim counts only after the User accepts it. They wait on [one card in Review](review.md#the-claims-of-the-night). Only the User can judge them, and no agent.
+- The words of a claim stay in GBrain. The database holds one row, `waiting_claims`: how many wait, the newest one, since when, and the skip.
+- The claims are read beside the other work, after each start, change and night, so that many of them hold nothing up. One call gives the titles of all pages of a source.
+- An answer leaves the card at once, and the server gives it to GBrain in the background, one after the other. If it fails, the claim comes back with "This did not work. Try again.", and the log keeps GBrain's reason. If its page is gone, the card says so, because then the User can only reject the claim.
+- A stop drops the answers that GBrain does not have, and those claims wait again. The one that runs ends first. GBrain loses a claim if an accept is cut off or its server ends meanwhile, so an answer and a restart of the server take turns.
+- With the switch off, the card goes away. The waiting claims stay in GBrain and come back with the switch.
+
 ## What the agents of the memory can do
 
 Each of them gets one question in an empty folder. It has no shell, no file, no network, and none of the owner's settings and connections.
 
-- The small model and the agent that writes the guidance have no tool at all. The same is true for a question of GBrain.
-- The agent that files notes, joins pages and removes ideas has three tools: it lists the commands of the memory, uses one, and reads a skill of GBrain. `server/memory/agents/tools.ts` answers them over MCP at a private address, with a pass that the agent program holds and the model does not see. It has the same list of commands as every agent, but it can also write the lessons and the taste.
+- The small model, the question about pasted parts and the agent that writes the guidance have no tool at all. The same is true for a question of GBrain.
+- The agent that files notes, joins pages and removes ideas has three tools: it lists the commands of the memory, uses one, and reads a skill of GBrain. `server/memory/agents/tools.ts` answers them over MCP at a private address, with a pass that the agent program holds and the model does not see. It can use only the commands in `AGENT_COMMANDS`, the ones that the skills of its work name, so a new GBrain gives it no new command. It can also write the lessons and the taste.
 
 So both rows offer only an agent that somebody tried without its own tools: `works_without_other_tools` in its manifest. Claude and Codex have it.
 
 ## Which agent answers
 
-The owner chooses two models, and each one can be of another agent of the home machine. The small model reads the notes (the row "Notes"), and the middle one writes the pages (the row "Memory"). Claude and Codex have the newest models of a family filled in, so a new model takes over by itself. The families stand in the manifest of each driver. GBrain asks Claude by itself. For Codex, the server answers at a private address in the usual OpenAI form.
+The owner chooses two models, and each one can be of another agent of the home machine. The small model reads the work for the notes (the row "Notes"). The middle one writes the pages, and says for each note which parts of the User's messages somebody else wrote (the row "Memory"). Claude and Codex have the newest models of a family filled in, so a new model takes over by itself. The families stand in the manifest of each driver. GBrain asks Claude by itself. For Codex, the server answers at a private address in the usual OpenAI form.
 
 If the agent goes away or the owner switches its model off, searches and saves go on, because they need no model. No night starts, and the page says why. The night runs when the two models are there again.
 
@@ -104,6 +118,7 @@ The owner chooses them on the page of self-improving staff, or with "Learn from 
 - The person chooses each Slack channel. A Slack Bot starts with every channel that it is in. Direct messages are not read.
 - If another person signs in to the account, its switch goes off and its channels are forgotten.
 - A pasted key of Slack or X cannot read, so the page asks for a sign-in.
+- GBrain reads only the main calendar of an account. The list of reads refuses a calendar with `#` in its name, such as Google's calendars of holidays. Change that before the page offers other calendars.
 - Public links to videos, podcasts and blogs need no account.
 - X charges for each post that is read, and possibly for the author of each mention. The screens say so before a person turns it on. The first reading stops at 500 posts of the person and 500 mentions, and later ones read only what is new. Each one reads at most 500 of both, and the older rest comes at the next readings. Quo, Circleback and Fireflies name no charge for reading in their own documents (25 December 2026).
 - "Off" for agents on the page of the account does not stop the memory. Only "Learn from this account" does.
@@ -165,7 +180,7 @@ Everything is in `data/memory`. The pages are in `pages`, the database is in `da
 
 ## What we change in GBrain's settings
 
-GBrain's list of claims in the night is off. Its reports about usage are off. It never updates itself. It keeps no archive of conversations. It reads the notes for themes from `sources/notes`. All other settings are GBrain's own. `server/memory/brain/brain.ts` holds the list.
+GBrain's list of claims in the night is off until the owner turns on "Suggest claims", and then reads only [some types of pages](#the-claims-of-the-night). Its reports about usage are off. It never updates itself. It keeps no archive of conversations. It reads the notes for themes from `sources/notes`. All other settings are GBrain's own. `server/memory/brain/brain.ts` holds the list.
 
 ## How a release gets the programs
 
@@ -175,7 +190,7 @@ Postgres is a build of theseus-rs. We pack it again without the parts that we do
 
 ## The iPhone app
 
-It shows no card and no page for this yet.
+It shows no card and no page for this yet, and it does not count the claims.
 
 ## Code
 
@@ -183,9 +198,9 @@ It shows no card and no page for this yet.
 
 | Part                    | Its one job                                                                              | Entry points                                                                                                                      |
 | ----------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `service.ts`, the front | What the owner chose, who can use the memory, when the night runs, what the page says    | `view`, `change`, `connect`, `allow`, `try_again`, `commands`, `use`, `use_for_learning`, `run_agent`, `reading`, `bring`, `tokens`, `start`, `close` |
+| `service.ts`, the front | What the owner chose, who can use the memory, when the night runs, what the page says    | `view`, `change`, `connect`, `allow`, `try_again`, `commands`, `use`, `use_for_learning`, `run_agent`, `reading`, `bring`, `claims`, `judge`, `tokens`, `start`, `close` |
 | `search/search.ts`      | Holds the key of the search service, and lets only a search go out with it               | `check`, `start`, `stop`, `refused`                                                                                               |
-| `brain/brain.ts`        | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `use_for_learning`, `read`, `read_mac`, `bring`, `night`, `try_again`, `tokens`                             |
+| `brain/brain.ts`        | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `use_for_learning`, `read`, `read_mac`, `bring`, `night`, `claims`, `judge`, `try_again`, `tokens`                             |
 | `agents/agents.ts`      | Knows which agent gives each model, and answers GBrain                                   | `options`, `models`, `check`, `run`, `start`, `stop`                                                                              |
 | `learning/learning.ts`  | Turns finished work into pages, lessons and guidance                                     | `start`, `close`, `try_again`, `allow_removal`, `view`                                                              |
 | `mac/home.ts` and `mac/machine.ts` | Get GBrain Helper onto a Mac, and carry the reads from there | Home: `macs`, `settle`, `state`, `show`, `address`, `close`. Machine: one request from the home, and the bytes |
@@ -193,6 +208,6 @@ It shows no card and no page for this yet.
 
 `memory.ts` holds the front and the learning together. The versions, the locks and the text that waits belong to the Worker types (`server/worker_types/versions.ts`), so the guidance works with the memory off.
 
-`brain/copy.ts` makes each copy. From outside `brain/`, only `backup.ts` uses it. `server/conversation/runtime/memories.ts` is the one place in a conversation that asks for pages, for a prompt and for a steer. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page, and `web/src/components/memory/MemorySetup.svelte` is the setup.
+`claims.ts` holds the claims that wait and the answers on their way, for the front. `brain/copy.ts` makes each copy. From outside `brain/`, only `backup.ts` uses it. `server/conversation/runtime/memories.ts` is the one place in a conversation that asks for pages, for a prompt and for a steer. `private_requests.ts` answers for each private address of the memory on this machine. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page, and `web/src/components/memory/MemorySetup.svelte` is the setup.
 
 `server/memory_sources/` holds the accounts, the Slack channels and the public links. It has five ways in: `view`, `channels`, `change`, `start` and `close`. It gives its pages and accounts to the memory only through `reading()` of the front. `web/src/components/memory/MemorySources.svelte` is its list, for the setup and the page. `MacSources.svelte` puts the two rows of the Mac there.

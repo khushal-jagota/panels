@@ -514,6 +514,7 @@ async function addWorker(peer: Companion, ordinal: number) {
   const conversation = 'preview_load_' + randomUUID().replaceAll('-', '');
   await core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id: conversation,
       backend_key: parse_backend_instance_id('codex'),
       model: 'sample-primary',

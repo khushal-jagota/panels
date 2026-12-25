@@ -15,6 +15,7 @@
   import { after_fail_words, type AfterFail } from "../../../../../server/shared/workflow";
   import type { WorkerTypeLearning } from "../../../../../server/shared/workflow";
   import { setLock, useLearned, versionLabel, versionReason } from "../../../lib/settings/stageLearning";
+  import { PlannerFetchError } from "../../../lib/api";
   import { saveFailureText } from "../../../lib/settings/saveFailure";
   import Button from "../../Button.svelte";
   import LearnedText from "./LearnedText.svelte";
@@ -70,7 +71,7 @@
   const PRESENT = "present";
   let version = $state(PRESENT);
   const older = $derived(versions.find((item) => String(item.version) === version));
-  const versionChoices = $derived(versions.map((item, index) => ({ value: index === 0 ? PRESENT : String(item.version), label: versionLabel(item), detail: versionReason(item) })));
+  const versionChoices = $derived(versions.map((item, index) => ({ value: index === 0 ? PRESENT : String(item.version), label: versionLabel(item), note: versionReason(item) })));
   const waiting = $derived(known?.waiting ?? null);
   const learnedDraft: InlineEditDraft = { value: null, error: null, saving: false };
   let learningError = $state<string | null>(null);
@@ -87,13 +88,22 @@
   async function useText(): Promise<void> {
     using = true;
     learningError = null;
-    try { await useLearned(saves.saved.worker_type); }
-    catch (error) { learningError = saveFailureText(error, "Could not use the new text."); }
+    try { await useLearned(saves.saved.worker_type, Object.fromEntries(waitingStages.map(one => [one.id, learning!.stages[one.id]!.waiting!]))); }
+    catch (error) { learningError = error instanceof PlannerFetchError && error.code === "revision_conflict" ? "Not used. Your staff wrote a newer text. It is here now." : saveFailureText(error, "Could not use the new text."); }
     finally { using = false; }
   }
   /** The first text of a stage waits for a yes. One yes counts for each stage that waits. */
   const waitsForYes = (one: WorkerTypeRecordStage) => { const item = learning?.stages[one.id]; return !!item?.waiting && !one.learned && !item.guidance_locked; };
-  const waitingStages = $derived(stage && waitsForYes(stage) ? saves.saved.stages.filter(waitsForYes).length : 0);
+  const waitingStages = $derived(stage && waitsForYes(stage) ? saves.saved.stages.filter(waitsForYes) : []);
+
+  /** Why the text is there, and what the person can do. */
+  const waitingNote = $derived.by(() => {
+    if (!waiting) return "";
+    const byHand = "If you like it better, put its words in the text above yourself. If not, do nothing.";
+    if (waitingStages.length) return `Your staff learned this text. If you use it, it takes the place of the text above${waitingStages.length > 1 ? `, in ${waitingStages.length} stages of this task type` : ""}. Later changes then come by themselves. Why this text: ${waiting.reason}`;
+    if (known?.guidance_locked) return `The text above is locked, so this newer text waits. ${learned ? byHand : "To use it, unlock the text above."} Why this text: ${waiting.reason}`;
+    return `This newer text waits, and the text above stays in use. ${waiting.reason}${/[.!?"]$/.test(waiting.reason) ? "" : "."} ${byHand}`;
+  });
 
   /* ---------- Name ---------- */
   let name = $state(untrack(() => stage?.label ?? ""));
@@ -216,8 +226,7 @@
     <LearnedText note={`${versionLabel(older)}. ${versionReason(older)}${older.problem ? ` It had to fix: ${older.problem}` : ""}`} text={older.learned} facts={older.instructions} questions={older.review_questions} />
   {/if}
   {#if waiting}
-    <LearnedText text={waiting.learned} facts={waiting.hard_facts} questions={waiting.review_questions} action={waitingStages ? useAction : undefined}
-      note={waitingStages ? `Your staff learned this text. If you use it, it takes the place of the text above${waitingStages > 1 ? `, in ${waitingStages} stages of this task type` : ""}. Later changes then come by themselves. Why this text: ${waiting.reason}` : known?.guidance_locked ? `The text above is locked. Your staff writes this now: ${waiting.reason}` : `Your staff wrote this text, but the text above stays in use. ${waiting.reason}`} />
+    <LearnedText text={waiting.learned} facts={waiting.hard_facts} questions={waiting.review_questions} action={waitingStages.length ? useAction : undefined} note={waitingNote} />
   {/if}
   {#if !stage && learning?.advice}<LearnedText note="Which model and effort fit, from what you said. It changes no setting." text={learning.advice} questions={[]} />{/if}
 {/snippet}

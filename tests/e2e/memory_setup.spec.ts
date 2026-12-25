@@ -13,7 +13,10 @@ const EMPTY: MemoryView = {
 };
 
 // The programs of the memory are only in a package, so this server gives its answers from here.
-test('the setup goes on after a refused key, a reload and a failed start, up to Review', async ({ signalServer: server, newContext }) => {
+test('the setup goes on after a refused key, a reload and a failed start, up to Review', async ({ serverFactory, newContext }) => {
+  const server = await serverFactory({
+    host: 'test_host', databaseName: 'conversation-signals-proof.db', environment: { PLAN_SHOW_SELF_IMPROVING_STAFF: '1' },
+  });
   const page = await (await newContext()).newPage();
   page.setDefaultTimeout(WAIT_MS);
   let view = EMPTY;

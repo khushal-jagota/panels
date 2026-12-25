@@ -12,6 +12,7 @@ import type {
   BrainState,
   BroughtPages,
   ChosenModels,
+  FoundClaim,
   MacAddress,
   MacSource,
   MemoryActivity,
@@ -24,6 +25,7 @@ import type {
 } from '../contracts.ts';
 import type { MemoryFolder } from '../folder.ts';
 import { bring_pages } from './bring.ts';
+import { CLAIM_PAGE_TYPES, judge_claim, read_claims } from './claims.ts';
 import { GBrainClient } from './client.ts';
 import {
   DATABASE_FILES_STOP_SECONDS,
@@ -52,6 +54,7 @@ export interface BrainSettings {
   readonly search: SearchAccess | null;
   /** The private address where GBrain asks a model. */
   readonly answers: { readonly address: string; readonly key: string };
+  readonly suggests_claims: boolean;
 }
 export interface BrainOptions {
   readonly folder: MemoryFolder;
@@ -73,6 +76,11 @@ interface RunningBrain {
   agents_client: GBrainClient;
   /** What a stop waits for: the night and the readings. It ends all but the reading of a Mac. */
   readonly work: Set<Promise<unknown>>;
+  /**
+   * An answer to a claim and an end of the server take turns. GBrain loses a claim whose accept has
+   * no server.
+   */
+  turn: Promise<unknown>;
   /** The sources outside that GBrain knows, asked one time. */
   sources: Set<string> | null;
   /** The pass for search that the programs have. */
@@ -86,6 +94,7 @@ const SOURCE_IDS: Readonly<Record<MacSource, string>> = {
 };
 const token_in = /gbrain_[A-Za-z0-9_-]+/;
 const OWNER = 'home-owner';
+const CLAIMS_SWITCH = 'cycle.propose_takes.enabled';
 /** The answers of `gbrain doctor --alert`. */
 const HEALTH_ACT = 17;
 const HEALTH_UNKNOWN = 18;
@@ -218,6 +227,20 @@ export class Brain {
       }),
     );
   }
+  /** The claims of all nights that wait for an answer. */
+  async claims(): Promise<readonly FoundClaim[]> {
+    const { gbrain, stopping } = this.#ready();
+    return read_claims(gbrain, stopping.signal);
+  }
+  /** False when the page of the claim is gone. A restart for a new setting makes it wait. */
+  async judge(claim: FoundClaim, accepted: boolean): Promise<boolean> {
+    const running = this.#running ?? this.#ready();
+    const answer = this.#in_turn(running, () => {
+      running.stopping.signal.throwIfAborted();
+      return judge_claim(running.gbrain, claim, accepted);
+    });
+    return this.#until_stop(running, answer);
+  }
   /** Brings what is new in one source outside into the memory. */
   async read(source: OutsideSource): Promise<void> {
     const running = this.#ready();
@@ -288,6 +311,7 @@ export class Brain {
       client: undefined as unknown as GBrainClient,
       agents_client: undefined as unknown as GBrainClient,
       work: new Set(),
+      turn: Promise.resolve(),
       sources: null,
       search_key: null,
       sending_pages: null,
@@ -363,7 +387,7 @@ export class Brain {
       });
     } else if (version === null) await postgres.create_database();
     const gbrain = (running.gbrain = this.#gbrain(postgres, settings, null));
-    const init = ['init', '--url', postgres.url, '--no-embedding', '--non-interactive', '--json'];
+    const init = ['init', '--no-embedding', '--non-interactive', '--json'];
     if (restored) {
       // The setup refuses a database whose record still names the old page folder.
       await gbrain.take_over_pages();
@@ -423,7 +447,8 @@ export class Brain {
     const gbrain = (running.gbrain = this.#gbrain(running.postgres, settings, models));
     const wanted: Record<string, string> = {
       'memory.auto_writeback': 'off',
-      'cycle.propose_takes.enabled': 'false',
+      [CLAIMS_SWITCH]: String(settings.suggests_claims),
+      'cycle.propose_takes.types': JSON.stringify(CLAIM_PAGE_TYPES),
       'agent.use_gateway_loop': 'true',
       'dream.patterns.source_slug_prefix': NOTES_FOLDER,
       'cycle.timezone': settings.time_zone,
@@ -479,6 +504,17 @@ export class Brain {
     )
       return this.#send_pages(running, search);
     this.#set_activity('starting');
+    return this.#in_turn(running, () => this.#start_programs(running, settings, new_service));
+  }
+  /** Again, when they run already. */
+  async #start_programs(
+    running: RunningBrain,
+    settings: BrainSettings,
+    new_service: boolean,
+  ): Promise<void> {
+    const { gbrain } = running;
+    const { search } = settings;
+    const state = this.#state!;
     running.sending_pages?.stop.abort(new Error('The search changes'));
     await Promise.all([
       this.#stop_children(running, ['server', 'job_worker'], PROGRAMS_STOP_SECONDS),
@@ -497,7 +533,7 @@ export class Brain {
     await this.#server_ready(running);
     running.programs.set('job_worker', start_job_worker());
     this.#keep_on(running, 'job_worker', start_job_worker);
-    running.search_key = search_key;
+    running.search_key = search?.key ?? null;
     this.#send_pages(running, search);
   }
   /** A service that is away must not keep the memory off. The next night tries again. */
@@ -608,6 +644,11 @@ export class Brain {
     void watch(running.programs.get(name)!);
   }
 
+  #in_turn<T>(running: RunningBrain, work: () => Promise<T>): Promise<T> {
+    const turn = running.turn.then(work);
+    running.turn = turn.catch(() => {});
+    return turn;
+  }
   async #until_stop<T>(running: RunningBrain, work: Promise<T>): Promise<T> {
     const ended = work.catch(() => {});
     running.work.add(ended);
@@ -653,7 +694,10 @@ export class Brain {
       signal,
     });
     signal.throwIfAborted();
-    writeFileSync(join(logs, 'last-night.json'), night.out + night.err, { mode: 0o600 });
+    const claims_failed = await this.#find_outside_claims(gbrain, signal);
+    writeFileSync(join(logs, 'last-night.json'), night.out + night.err + claims_failed, {
+      mode: 0o600,
+    });
     const health = await gbrain.run(['doctor', '--alert', '--json'], { signal });
     signal.throwIfAborted();
     if (health.code !== 0)
@@ -662,9 +706,25 @@ export class Brain {
     const was_unknown = this.#state!.health_unknown;
     this.#update_state({ health_unknown: unknown });
     return {
-      completed: night.code === 0,
+      completed: night.code === 0 && claims_failed === '',
       healthy: health.code !== HEALTH_ACT && !(unknown && was_unknown),
     };
+  }
+
+  /** The night reads claims only on the own pages of the memory. The answer is what failed. */
+  async #find_outside_claims(gbrain: GBrain, signal: AbortSignal): Promise<string> {
+    if (this.#state!.applied_settings[CLAIMS_SWITCH] !== 'true') return '';
+    let failed = '';
+    for (const { id } of await gbrain.sources()) {
+      if (id === 'default') continue;
+      const { code, out, err } = await gbrain.run(
+        ['dream', '--source', id, '--phase', 'propose_takes', '--json'],
+        { limit_seconds: null, signal },
+      );
+      signal.throwIfAborted();
+      if (code !== 0) failed += out + err;
+    }
+    return failed;
   }
 
   async #stop_programs(seconds: number): Promise<void> {
@@ -672,6 +732,7 @@ export class Brain {
     if (running === null) return;
     this.#running = null;
     running.stopping.abort(new Error('The memory stops'));
+    await running.turn;
     await Promise.all([
       this.#stop_children(running, ['job_worker', 'server'], seconds),
       ...running.work,

@@ -107,8 +107,13 @@ export class MemoryFolder {
   }
   read_choices(): MemoryChoices | null {
     const saved = read_json<MemoryChoices>(this.choices_file);
-    // Choices that were saved before the two switches count as on.
-    return saved && { ...{ brings_at_start: true, brings_with_messages: true }, ...saved };
+    // What each switch means in choices that were saved before it.
+    return (
+      saved && {
+        ...{ brings_at_start: true, brings_with_messages: true, suggests_claims: false },
+        ...saved,
+      }
+    );
   }
   read_state(): MemoryState | null {
     return read_json<MemoryState>(this.state_file);

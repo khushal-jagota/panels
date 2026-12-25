@@ -94,11 +94,23 @@ async function write_facts(folder: MemoryFolder, next: string, copied_at: Date):
     }) + '\n',
   );
 }
-async function make_empty(next: string): Promise<void> {
-  await rm(next, { recursive: true, force: true });
-  await mkdir(next, { recursive: true, mode: 0o700 });
+/** The old copy is whole at `destination` until `write` made the new one. */
+async function write_new(
+  destination: string,
+  write: (next: string) => Promise<void>,
+): Promise<void> {
+  const next = `${destination}.new`;
+  try {
+    await rm(next, { recursive: true, force: true });
+    await mkdir(next, { recursive: true, mode: 0o700 });
+    await write(next);
+    await replace(next, destination);
+  } catch (error) {
+    // It can have filled the disk of the whole home.
+    await rm(next, { recursive: true, force: true });
+    throw error;
+  }
 }
-/** The old copy is whole at `destination` until the new one is. */
 async function replace(next: string, destination: string): Promise<void> {
   if (existsSync(destination)) {
     exchange_names(next, destination);
@@ -133,28 +145,21 @@ export function write_copy_before_going_back(
   const time = new Date().toISOString().replaceAll(':', '-');
   return write_copy_as_it_is(folder, postgres, `${folder.copy_before_going_back}-${time}`);
 }
-async function write_copy_as_it_is(
+function write_copy_as_it_is(
   folder: MemoryFolder,
   postgres: CopySource,
   destination: string,
   add_more?: (next: string) => Promise<void>,
 ): Promise<void> {
-  const next = `${destination}.new`;
-  const copied_at = new Date();
-  try {
-    await make_empty(next);
+  return write_new(destination, async (next) => {
+    const copied_at = new Date();
     await copy_pages_before_agent(folder, next);
     await postgres.dump(join(next, 'database.dump'));
     await copy_pages_before_agent(folder, next);
     await copy_pages(folder, next, new Map());
     await add_more?.(next);
     await write_facts(folder, next, copied_at);
-    await replace(next, destination);
-  } catch (error) {
-    // It can have filled the disk of the whole home.
-    await rm(next, { recursive: true, force: true });
-    throw error;
-  }
+  });
 }
 
 async function unfinished_work(postgres: CopySource, dump: string): Promise<string | null> {
@@ -202,11 +207,13 @@ async function try_copy(
   if (!(await same_pages)) return 'a page changed';
   return unfinished_work(postgres, dump);
 }
-async function write_loadable_copy(folder: MemoryFolder, postgres: CopySource): Promise<void> {
-  const next = `${folder.copy}.new`;
+async function write_loadable_copy(
+  folder: MemoryFolder,
+  postgres: CopySource,
+  next: string,
+): Promise<void> {
   const limit = performance.now() + COPY_LIMIT_SECONDS * 1000;
   const copied: PageFiles = new Map();
-  await make_empty(next);
   for (;;) {
     // The learning did later work after this moment, so a restore must do it again.
     const copied_at = new Date();
@@ -215,20 +222,19 @@ async function write_loadable_copy(folder: MemoryFolder, postgres: CopySource): 
     const caught = await try_copy(folder, postgres, next, copied);
     if (caught === null) {
       await copy_pages_before_agent(folder, next);
-      await write_facts(folder, next, copied_at);
-      return replace(next, folder.copy);
+      return write_facts(folder, next, copied_at);
     }
-    if (performance.now() > limit) {
-      await rm(next, { recursive: true, force: true });
+    if (performance.now() > limit)
       throw new Error(`GBrain did not finish its work in time for a copy (${caught})`);
-    }
     await wait(COPY_RETRY_WAIT_SECONDS);
   }
 }
 /** The old copy stays when this fails, and the page tells the person until the next good copy. */
 export async function renew_copy(folder: MemoryFolder, postgres: CopySource): Promise<void> {
   try {
-    await with_copy_lock(folder, () => write_loadable_copy(folder, postgres));
+    await with_copy_lock(folder, () =>
+      write_new(folder.copy, (next) => write_loadable_copy(folder, postgres, next)),
+    );
     await rm(folder.copy_failed_mark, { force: true });
   } catch (error) {
     await writeFile(folder.copy_failed_mark, '');

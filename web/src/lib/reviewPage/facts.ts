@@ -10,7 +10,7 @@ export type ReviewPageFacts = {
   skipped: number;
   total: number;
   working: number;
-  cards: { key: string; title: string; kind: "proposal" | "question" | "message"; skipped: boolean; waiting_since: number; from: string }[];
+  cards: { key: string; title: string; kind: "proposal" | "question" | "message" | "claims"; skipped: boolean; waiting_since: number; from: string }[];
   /** The Boss, with the ID "chief", and each active Manager. */
   staff: { id: string; name: string; face: string; cards: number }[];
 };

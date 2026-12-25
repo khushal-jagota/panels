@@ -6,7 +6,8 @@ export function ticketMenuGroups(ticket: {
   busy: boolean;
   machineName: string;
   startingBranch: string | null;
-  withoutMemory: boolean;
+  /** Null while self-improving staff is hidden. */
+  withoutMemory: boolean | null;
 }, actions: {
   setBacklogged: (backlogged: boolean) => void;
   moveMachine: () => void;
@@ -19,8 +20,8 @@ export function ticketMenuGroups(ticket: {
     { id: "backlog", label: ticket.backlogged ? "Resume" : "Save for later", disabled: ticket.busy,
       run: () => actions.setBacklogged(!ticket.backlogged) },
     { id: "move", label: "Move machine…", value: ticket.machineName, run: actions.moveMachine },
-    { id: "memory", label: "Use the memory", value: ticket.withoutMemory ? "Off" : "On", disabled: ticket.busy,
-      run: () => actions.setWithoutMemory(!ticket.withoutMemory) }
+    ...(ticket.withoutMemory === null ? [] : [{ id: "memory", label: "Use the memory", value: ticket.withoutMemory ? "Off" : "On", disabled: ticket.busy,
+      run: () => actions.setWithoutMemory(!ticket.withoutMemory) }])
   ];
   const branch = ticket.startingBranch ?? "";
   return [

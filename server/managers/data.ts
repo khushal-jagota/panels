@@ -1,6 +1,7 @@
 import { CHIEF_ID, manager_agent_key } from './supervisors.ts';
 import { end_messages_without_conversation } from '../message_delivery/data/messages.ts';
 import { pause_schedules, resume_schedules, remove_schedules } from '../schedules/lifecycle.ts';
+import { remove_watches } from '../watches/lifecycle.ts';
 import { readProject } from '../projects/data/index.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
 import { apply } from '../tickets/core/apply.ts';
@@ -52,6 +53,7 @@ interface ManagerRow {
   manager_backend: string;
   manager_model: string;
   manager_reasoning_effort: string | null;
+  manager_account_id: string | null;
   settled: number;
   archived_at: number | null;
   created_at: number;
@@ -98,6 +100,7 @@ export function read_supervisor(sql: ReadSql, id: string): Manager {
       employee_backend: parse_backend_instance_id(row.manager_backend),
       employee_launch_model: row.manager_model,
       employee_launch_reasoning_effort: row.manager_reasoning_effort,
+      employee_account_id: row.manager_account_id,
     },
     manager_agent_key: manager_agent_key(id),
   };
@@ -121,13 +124,14 @@ export function update_manager_launch_configuration(
     return current;
   }
   tx.run(
-    'UPDATE managers SET manager_backend=?, manager_model=?, manager_reasoning_effort=?, ' +
+    'UPDATE managers SET manager_backend=?, manager_model=?, manager_reasoning_effort=?, manager_account_id=?, ' +
       'updated_at=?, launch_configuration_is_explicit=CASE WHEN ? THEN 1 ' +
       'ELSE launch_configuration_is_explicit END WHERE id=?',
     [
       configuration.employee_backend,
       configuration.employee_launch_model,
       configuration.employee_launch_reasoning_effort,
+      configuration.employee_account_id,
       options.clock.nowUnix(),
       Number(options.explicit_choice ?? false),
       id,
@@ -156,7 +160,7 @@ export function replace_manager_model(
 
 export function read_launch_defaults(sql: ReadSql): ManagerLaunchConfiguration {
   const row = sql.get<ManagerLaunchConfiguration>(
-    'SELECT employee_backend, employee_launch_model, employee_launch_reasoning_effort ' +
+    'SELECT employee_backend, employee_launch_model, employee_launch_reasoning_effort, employee_account_id ' +
       'FROM manager_launch_defaults WHERE singleton=1',
   );
   if (!row) throw new PlannerError('validation', 'Manager launch defaults are absent');
@@ -168,11 +172,12 @@ export function update_launch_defaults(
 ): ManagerLaunchConfiguration {
   validate_launch_configuration(tx, configuration);
   tx.run(
-    'UPDATE manager_launch_defaults SET employee_backend=?, employee_launch_model=?, employee_launch_reasoning_effort=? WHERE singleton=1',
+    'UPDATE manager_launch_defaults SET employee_backend=?, employee_launch_model=?, employee_launch_reasoning_effort=?, employee_account_id=? WHERE singleton=1',
     [
       configuration.employee_backend,
       configuration.employee_launch_model,
       configuration.employee_launch_reasoning_effort,
+      configuration.employee_account_id,
     ],
   );
   return read_launch_defaults(tx);
@@ -196,7 +201,7 @@ export function create_manager(
   const defaults = read_launch_defaults(tx);
   const avatar = new_manager_default_avatar(tx);
   tx.run(
-    'INSERT INTO managers (id, title, goal, project_id, manager_backend, manager_model, manager_reasoning_effort, created_at, updated_at, sidebar_position, avatar_default_character, avatar_default_eyes, colour_default) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sidebar_position),-1)+1 FROM managers), ?, ?, ?)',
+    'INSERT INTO managers (id, title, goal, project_id, manager_backend, manager_model, manager_reasoning_effort, manager_account_id, created_at, updated_at, sidebar_position, avatar_default_character, avatar_default_eyes, colour_default) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sidebar_position),-1)+1 FROM managers), ?, ?, ?)',
     [
       id,
       options.title,
@@ -205,6 +210,7 @@ export function create_manager(
       defaults.employee_backend,
       defaults.employee_launch_model,
       defaults.employee_launch_reasoning_effort,
+      defaults.employee_account_id,
       now,
       now,
       avatar.character,
@@ -483,6 +489,7 @@ export function delete_manager_rows(
 ): { manager_id: string; title: string } {
   const item = require_manager_can_delete(tx, id);
   remove_schedules(tx, id);
+  remove_watches(tx, { kind: 'manager', id });
   end_manager_agent(tx, id, now);
   end_messages_without_conversation(tx, { kind: 'manager', id }, 'refused');
   tx.run('DELETE FROM managers WHERE id=?', [id]);

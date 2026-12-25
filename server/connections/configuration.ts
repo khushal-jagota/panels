@@ -23,3 +23,11 @@ export const FILE_SECONDS = 24 * 60 * 60;
 export const SERVICE_CALL_SECONDS = CONNECTOR_CALL_MILLISECONDS / 1000 + 60;
 
 export const CHECK_INTERVAL_SECONDS = 24 * 60 * 60;
+
+/** Below `/api`. A machine sends it in order with the other writes of the agent. */
+export const CONNECTION_WAITS_PATH = '/connections/waits';
+/** Between a machine and its home. */
+export const CONNECTIONS_COPY_PATH = '/api/executor/connections';
+/** Each added service brings up to 512 KB of tools. */
+export const MAXIMUM_COPY_BYTES = 64 * 1024 * 1024;
+export const DONE_ALONE_PATH = '/api/executor/connections/done';

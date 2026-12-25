@@ -177,7 +177,7 @@ export type TicketFieldApproval = {
   sent_back?: { copies_due?: true; files_without_copy?: string[] };
 };
 
-export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, string | null> & {
+export type TicketDetail = Partial<ReviewChoices> & EmployeeConfigurationSnapshot & {
   /** Missing in an older decoded body means unobserved, never compatible. */
   machine_id?: string;
   machine_name?: string | null;
@@ -232,7 +232,10 @@ export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, 
   worker_setup?: import("./navigation/contracts").WorkerSetup | null;
 };
 
-export type EmployeeConfigurationSnapshot = LaunchConfiguration<string, string | null>;
+export type EmployeeConfigurationSnapshot = LaunchConfiguration<string, string | null> & {
+  /** Null: nobody chose an account, so the default runs. Absent: the owner has none, as a Worker type. */
+  employee_account_id?: string | null;
+};
 
 export type TicketDeletionResponse = {
   ok: true;
@@ -292,7 +295,7 @@ export type ManagerArtifact = {
 
 export type {
   ReviewProposalItem, NavigationReviewProposalItem, ReviewMessageItem, ReviewAskItem,
-  ReviewTicketItem, NavigationReviewTicketItem, NavigationReviewItem, ReviewItem,
+  ReviewTicketItem, NavigationReviewTicketItem, NavigationReviewClaimsItem, NavigationReviewItem, ReviewItem,
 } from "./navigation/contracts";
 
 // A Manager's own identity and its manager's conversation. No card answers for

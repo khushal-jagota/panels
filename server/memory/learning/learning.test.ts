@@ -23,6 +23,7 @@ import type { AgentWork } from '../agents/agents.ts';
 import { MemoryFolder } from '../folder.ts';
 import type { MemoryService } from '../service.ts';
 import { Learning } from './learning.ts';
+import type { PastedPart } from './contracts.ts';
 import {
   add_invented_day,
   add_invented_ticket,
@@ -33,13 +34,13 @@ import {
 
 const DAY = 86_400;
 const START = Date.UTC(2026, 2, 2, 12) / 1000;
-const READING = { note: { liked: [], disliked: [], problems: [] }, pasted: [], slowed: [] };
+const READING = { note: { liked: [], disliked: [], problems: [] }, slowed: [] };
 type Asked = Omit<AgentWork, 'signal'>;
 
 let close: () => Promise<void> = async () => {};
 afterEach(() => close());
 /** The learning with its real queue and records. The pages are a map, and each test plays the models. */
-function learning_with(answer: (asked: Asked) => unknown) {
+function learning_with(answer: (asked: Asked) => unknown, pasted: readonly PastedPart[] = []) {
   const database: Database = fixture();
   const pages = new Map<string, string>();
   const originals = new Map<string, { text?: string }>();
@@ -84,8 +85,9 @@ function learning_with(answer: (asked: Asked) => unknown) {
       return reply({});
     },
     run_agent: async (work: Asked) => {
-      asked.push(work);
-      const value = answer(work);
+      const finds_parts = work.text.includes('Find each such part');
+      if (!finds_parts) asked.push(work);
+      const value = finds_parts ? { pasted } : answer(work);
       const text = typeof value === 'string' ? value : JSON.stringify(value);
       return { text, input_tokens: 1, output_tokens: 1 };
     },
@@ -141,20 +143,20 @@ const ticket = (change: Partial<InventedTicket>): InventedTicket => ({
 // could not work. An agent that could not work still ends with an answer.
 test('a note has only the words of the User, and work that failed is done later', async () => {
   let agent_works = false;
-  const { database, pages, asked, work_after, state } = learning_with(({ size, text }) => {
-    if (size === 'middle') return agent_works ? 'Filed.\n\nDONE' : 'I could not write a file.';
-    return text.includes('Frost alerts')
-      ? {
-          ...READING,
-          pasted: [
-            // A model changes the order and the spaces, and copies only one end right.
-            { message: 1, starts: 'Never cut', ends: 'hedges.' },
-            { message: 1, starts: 'Always add', ends: 'add tables.' },
-            { message: 2, starts: 'Say what', ends: 'they do.' },
-          ],
-        }
-      : { ...READING, slowed: ['The key for git was missing.'] };
-  });
+  const { database, pages, asked, work_after, state } = learning_with(
+    ({ size, text }) => {
+      if (size === 'middle') return agent_works ? 'Filed.\n\nDONE' : 'I could not write a file.';
+      return text.includes('Frost alerts')
+        ? READING
+        : { ...READING, slowed: ['The key for git was missing.'] };
+    },
+    [
+      // A model changes the order and the spaces, and copies only one end right.
+      { message: 1, starts: 'Never cut', ends: 'hedges.' },
+      { message: 1, starts: 'Always add', ends: 'add tables.' },
+      { message: 2, starts: 'Say what', ends: 'they do.' },
+    ],
+  );
   const id = add_invented_ticket(
     database,
     ticket({
@@ -266,16 +268,17 @@ test('a lesson changes only with words of the User, and any other change goes ba
   const words = 'Talk like a neighbor: “Frost tonight.” Never shout.';
   type Change = (pages: Map<string, string>, note: string) => void;
   let change: Change = () => {};
-  const made = learning_with(({ size, text }) => {
-    if (size === 'middle') change(made.pages, NOTE_LINK.exec(text)?.[0] ?? '');
-    if (size === 'middle') return 'DONE';
-    const pasted = [
+  const made = learning_with(
+    ({ size, text }) => {
+      if (size === 'middle') change(made.pages, NOTE_LINK.exec(text)?.[0] ?? '');
+      return size === 'middle' ? 'DONE' : READING;
+    },
+    [
       { message: 1, starts: 'The aunt', ends: 'use red.' },
       // This is in the Brief and in no message.
       { message: 1, starts: 'Write the texts', ends: 'frost alerts.' },
-    ];
-    return { ...READING, pasted };
-  });
+    ],
+  );
   const { database, pages, work_after, state, turn } = made;
   pages.set(OLD, kept);
   const file = async (next: Change) => {
@@ -536,8 +539,10 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     '\nstate: "not in the guidance yet"\n---\n\nShow the flow.',
   );
 
+  const read_text = () => ({ needs_what_changes: learned().waiting! });
+  const first_text = read_text();
   edit({ instructions: 'By hand.' });
-  use_learned_guidance(database, 'coding', options());
+  use_learned_guidance(database, 'coding', {}, options());
   expect(stage()).toMatchObject({ instructions: 'By hand.', version: 2 });
   while_it_writes = () => edit({ instructions: 'By hand, again.' });
   await work_after(DAY);
@@ -546,7 +551,9 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   await work_after(DAY);
   expect(last_question()).toContain('By hand, again.');
 
-  use_learned_guidance(database, 'coding', options());
+  const older = { needs_what_changes: { ...first_text.needs_what_changes, learned: 'Older.' } };
+  expect(() => use_learned_guidance(database, 'coding', older, options())).toThrow('newer text');
+  use_learned_guidance(database, 'coding', read_text(), options());
   expect(stage()).toMatchObject({
     learned: 'Show the flow.',
     instructions: 'Use git.',

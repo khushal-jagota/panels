@@ -26,8 +26,14 @@
   import { addIPhone, continueAddIPhone, offerIPhone } from "./lib/iphone/addIPhone.svelte";
   import { showStoppedCard } from "./lib/connections/stopped";
   import { offerMemory, SETUP_HREF } from "./lib/memory/memory";
+  import { selfImprovingStaffIsShown } from "./lib/memory/shown";
   import { offerStickers, stickerOfferShown } from "./lib/stickers/offer";
   import { sidebarQueue, sidebarRequests, type SidebarCard } from "./lib/sidebarCards";
+  import ConnectionLine from "./components/phone/ConnectionLine.svelte";
+  import InstallSteps from "./components/phone/InstallSteps.svelte";
+  import { keepStart } from "./lib/phone/savedStart";
+  import { inviteToInstall, installSteps, offerNotifications, showWaiting } from "./lib/phone/installedApp.svelte";
+  import { pushIsOn } from "./lib/pushSubscription";
   import ShellStatus from "./components/ShellStatus.svelte";
   import UpdatePause from "./components/UpdatePause.svelte";
   import UpdateCover from "./components/UpdateCover.svelte";
@@ -68,6 +74,7 @@
   import { officeLater } from "./lib/homeSetup/officeLater.svelte";
   import { joinedMachine } from "./lib/homeSetup/address";
   import DeviceRemovedCover from "./components/DeviceRemovedCover.svelte";
+  import { claimsCards } from "./lib/review/claimsCards";
   import { browserRemoved } from "./lib/deviceRemoval";
   // Capture shortcuts before bubble listeners. Inert does not stop window listeners.
   const blockUpdateKeys = (event: KeyboardEvent): void => {
@@ -110,7 +117,7 @@
       return ticket?.awaiting_approval && !ticket.conversation_signal?.message_for_owner && ticket.group !== "awaiting_answer";
     });
     const archiving = presented?.messages.filter(message => message.kind === "manager" && leavingManagers.has(message.id)).length ?? 0;
-    return Math.max(0, (presented?.globalCounts?.review ?? 0) - left.length - archiving);
+    return Math.max(0, (presented?.globalCounts?.review ?? 0) - left.length - archiving) + $claimsCards;
   });
 
   // A server receipt can predate the Mac restart, or a dismissed failure.
@@ -275,10 +282,15 @@
     offerStickers(presented.managers.filter(manager => !manager.settled), sidebar.dismiss);
   });
   $effect(() => stickerOfferShown($sidebar));
+  $effect(() => { if (phonePlace.on) { inviteToInstall(closeSidebar); offerNotifications($pushIsOn); } });
+  // The page and the sidebar come first.
+  $effect(() => { if (startRead) void keepStart().catch((error) => console.warn("The app was not saved for a start with no connection:", error)); });
+  // A count from a saved session can be old.
+  $effect(() => { if (phonePlace.on && navigation.selectors.effective?.runtimeCurrent) showWaiting(reviewCount); });
   const connections = createQuery(() => queries.connections());
   $effect(() => { if (connections.data) showStoppedCard(connections.data.accounts); });
   // The iPhone's step goes first, for the same reason.
-  const memory = createQuery(() => ({ ...queries.memory(), enabled: iPhoneOffered && !!presented }));
+  const memory = createQuery(() => ({ ...queries.memory(), enabled: iPhoneOffered && !!presented && $selfImprovingStaffIsShown === true }));
   $effect(() => offerMemory(memory.data, memorySetupOpen));
   onDestroy(startPhoneTravel());
   let route = $state<ShellDestination>(parseRoute());
@@ -437,6 +449,7 @@
 <svelte:window onpointerdown={onWindowPointerDown} onfocusin={onWindowFocusIn} />
 
 <div class="shell" inert={shellBlocked || officeOpen} aria-busy={shellBlocked}>
+  <ConnectionLine />
   <main class="shell-content">
     <BoardRoute address={workspaceRouteAddress} place={route.hash} externalPane={route.name === "workspace" ? undefined : destinationPane} {railStatus}
       {reviewCount} unreachable={update.state === "unreachable" || update.state === "offline"} onReview={route.name === "review"} {selectReview} {settingsSection} />
@@ -449,6 +462,7 @@
 <UpdatePause covered={!!cover || coverOnScreen || waitsForNewerApp} />
 {#if $browserRemoved}<DeviceRemovedCover />{/if}
 {#if addIPhone.phase !== "closed"}<AddIPhone />{/if}
+{#if installSteps.open}<InstallSteps onclose={() => installSteps.open = false} />{/if}
 <UpdateConfirm bind:this={confirmDialog} onconfirm={(status) => { if (status) void runUpdate(confirmAction, status); }} />
 <UpdateCover view={cover} boot={coverBoot} error={updateError} onretry={() => void runUpdate("retry")} oncontinue={continueAfterFailure}
   onhidden={() => { if (!cover) { coverOnScreen = false; coverBoot = false; } }} />
@@ -474,13 +488,13 @@
       {#snippet selectedRoute()}
         {#if route.name === "review"}
           {#await import("./routes/ReviewRoute.svelte") then view}<view.default selection={reviewSelection} request={reviewRequest} onTicket={(id) => reviewTicket = id} />{:catch error}<ErrorLine {error} />{/await}
-        {:else if route.name === "settings"}
+        {:else if route.name === "settings" && !(route.params.section === "self-improving" && !$selfImprovingStaffIsShown)}
           <!-- A phone's first Settings screen is the section list; the wide layout opens it in the sidebar. -->
           {#if !wideLayout.current && route.params.chosen !== "true"}<SettingsSectionList section={null} page />
           {:else}{#await import("./routes/SettingsRoute.svelte") then view}<view.default section={route.params.section as SettingsSection} detail={route.params.detail ?? null} />{:catch error}<ErrorLine {error} />{/await}{/if}
         {:else if route.name === "preview"}
           {#await import("./routes/FilePreviewRoute.svelte") then view}<view.default />{:catch error}<ErrorLine {error} />{/await}
-        {:else}<div class="quiet-line">no such screen</div>{/if}
+        {:else if route.name !== "settings" || $selfImprovingStaffIsShown === false}<div class="quiet-line">no such screen</div>{/if}
       {/snippet}
       {#if routeModule}<LazyRegion promise={routeModule} shape={routeShape} layout="fill">{@render selectedRoute()}</LazyRegion>{:else}{@render selectedRoute()}{/if}
     </div>

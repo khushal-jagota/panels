@@ -32,6 +32,8 @@ import {
   edit_page,
   note_page,
   original_parts,
+  pasted_question,
+  read_pasted,
   reading_questions,
   read_reading,
   text_parts,
@@ -258,7 +260,7 @@ export class Learning {
       this.#queue.add({ kind: 'remove', subject_id: IDEAS, moment: date }, now);
   }
 
-  /** The small model reads the work. Without a word of the User there is no note. */
+  /** The models read the work. Without a word of the User there is no note. */
   async #take_note(work: QueuedWork, { time_zone }: Ready): Promise<void> {
     const { kind, subject_id, moment } = work;
     const { memory } = this.#options;
@@ -270,9 +272,10 @@ export class Learning {
         : read_day_work(sql, subject_id, moment, time_zone);
     });
     if (found === null) return this.#queue.done(work, this.#now);
+    const ask = async (size: 'small' | 'middle', text: string) =>
+      (await memory.run_agent({ size, text, uses_memory: false })).text;
     const answers: string[] = [];
-    for (const text of reading_questions(found))
-      answers.push((await memory.run_agent({ size: 'small', text, uses_memory: false })).text);
+    for (const text of reading_questions(found)) answers.push(await ask('small', text));
     const reading = read_reading(answers);
     if (kind === 'ticket')
       this.#options.database.write((tx) =>
@@ -285,7 +288,8 @@ export class Learning {
     if (!is_new) return this.#queue.done(work, this.#now, note ?? undefined);
     const slug =
       work.note ?? note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
-    const { page, own_words } = note_page(found, reading, time_zone);
+    const pasted = read_pasted(await ask('middle', pasted_question(found)));
+    const { page, own_words } = note_page(found, reading, pasted, time_zone);
     await this.#pages.write(slug, page);
     await this.#keep_original(slug, found);
     this.#queue.file(work, this.#now, slug, own_words);
