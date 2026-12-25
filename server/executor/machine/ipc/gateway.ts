@@ -32,7 +32,7 @@ import type { GatewayOptions, Publication } from './contracts.ts';
 import { GatewayListener } from './listener.ts';
 import { child_ticket_id } from '../runner/logic/child_owner.ts';
 import { COMMAND_RUN_CREDENTIAL_READ_PATH } from '../../../command_runs/contracts.ts';
-import type { CommandRunIdentity } from '../../../command_runs/machine.ts';
+import type { CommandRunIdentity } from '../../../command_runs/contracts.ts';
 const monotonic = () => {
   const [seconds, nanoseconds] = process.hrtime();
   return seconds + nanoseconds / 1_000_000_000;
