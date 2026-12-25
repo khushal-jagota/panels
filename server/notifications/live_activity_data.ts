@@ -287,7 +287,8 @@ export function finish_live_activity(
         registration_version,
       ],
     );
-  } else if (result.dead_token) {
+  } else if (result.dead_token || (result.malformed && plan.kind === 'end')) {
+    // Without its token, an end that the service can never accept is not sent again.
     const column = plan.kind === 'start' ? 'push_to_start_token' : 'update_token';
     sql.run(
       `UPDATE notification_live_activities SET ${column}=NULL,updated_at=? WHERE device_id=? AND generation=? AND state_version=? AND ${column}=? AND EXISTS (SELECT 1 FROM notification_apns_devices d WHERE d.device_id=? AND d.registration_version=?)`,

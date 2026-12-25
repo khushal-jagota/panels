@@ -34,7 +34,7 @@ export function plan_live_activity(
   if (device.pending_attempt_id !== null) return null;
   if (device.last_attempt_at !== null && now - device.last_attempt_at < LIVE_ACTIVITY_RETRY_SECONDS)
     return null;
-  // An end does not wait, because the service lets it pass its limit.
+  // An end does not wait, because the service permits 50 of them above its limit.
   const waits = device.next_attempt_at !== null && now < device.next_attempt_at;
   const content: ReviewActivityContent = {
     count: cards.length,

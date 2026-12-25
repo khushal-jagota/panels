@@ -255,6 +255,8 @@ export function loadConfig(
   if (file !== null && (typeof file !== 'object' || Array.isArray(file)))
     throw new PlannerError('validation', `config root must be a mapping: ${path}`);
   const values = (file ?? {}) as Record<string, unknown>;
+  // A person who empties this line turns the service off, and YAML reads an empty value as null.
+  if (values.push_service_url === null) values.push_service_url = '';
   const raw = (key: string, variable: string, fallback?: unknown): unknown =>
     env[variable] ?? values[key] ?? fallback;
   const text = (key: string, variable: string, fallback: string): string =>

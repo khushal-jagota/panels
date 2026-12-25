@@ -140,9 +140,9 @@ and the app both test. A text that is too long is cut at a complete character.
 | `gone` | The home removes the phone, unless it registered after the time that Apple names. | The home removes the token. |
 | `limit` | Dropped. | Waits for `retry_after`. An end does not wait. |
 | `unavailable`, or no answer | Tried again for five minutes. | Waits for `retry_after`, or one minute. |
-| `bad_request` | Dropped, with a line in the log. | An update waits for the next change of Review. |
+| `bad_request` | Dropped, with a line in the log. | An update waits for the next change of Review. An end is not sent again. |
 
-**Turn it off.** Set `push_service_url: ''` in `data/config.yaml` of the home and restart the server. Use this file and
+**Turn it off.** Set `push_service_url: ''` in `data/config.yaml` of the home, or leave its value empty, and restart the server. Use this file and
 not only the variable `PLAN_PUSH_SERVICE_URL` of the server. The stall watchdog and the backup run as jobs of their own,
 and a variable of the server does not reach them. They all read the file. From then on the home sends nothing to the
 service. It keeps the rows of its phones and makes no card attempts for them. If the setting comes back, their cards

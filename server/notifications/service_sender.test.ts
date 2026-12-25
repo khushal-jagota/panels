@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
@@ -241,7 +241,7 @@ test('each answer of the service keeps, retries or removes the phone', async () 
   expect(database.read(read_phones)).toEqual([]);
 });
 
-test('a malformed update waits for a change of Review', () => {
+test('a malformed update waits for a change of Review, and a malformed end stops', () => {
   const { database } = start();
   const waits = [{ key: 'a', title: 'a', skipped: false }];
   database.write((sql) => {
@@ -271,6 +271,15 @@ test('a malformed update waits for a change of Review', () => {
         now + 100,
       ),
     ).toMatchObject({ plan: { kind: 'update' } });
+    sql.run('UPDATE notification_live_activities SET pending_attempt_id=NULL');
+    const end = cards.reserve_live_activity(sql, device_id, [], now + 200)!;
+    expect(end.plan.kind).toBe('end');
+    cards.finish_live_activity(sql, end, { delivered: false, malformed: true }, now + 200);
+    expect(cards.reserve_live_activity(sql, device_id, [], now + 300)).toBeNull();
+    expect(cards.live_activity_devices(sql)[0]).toMatchObject({
+      update_token: null,
+      push_to_start_token: ADDRESS,
+    });
   });
 });
 
@@ -292,6 +301,15 @@ test('a home sends only through a way that it has', async () => {
   expect(open_phone_sender({ ...home(), trusted_ingress_canonical_origin: null })).toBeNull();
   expect(loadConfig('/none', {}).push_service_url).toBe('https://push.regularstaff.com');
   expect(loadConfig('/none', { PLAN_TEST_MODE: '1' }).push_service_url).toBe('');
+  // An emptied line in the settings file turns the service off, also after a server move.
+  mkdirSync(folder, { recursive: true });
+  const file = join(folder, 'config.yaml');
+  for (const line of ['push_service_url:', "push_service_url: ''"]) {
+    writeFileSync(file, line + '\n');
+    const settings = loadConfig(file, {});
+    expect(settings.push_service_url).toBe('');
+    expect(settings.moved_settings.settings.push_service_url).toBe('');
+  }
 
   // An open Apple token never goes to the service.
   const { database, loop } = start(null);
@@ -311,17 +329,35 @@ test('a home sends only through a way that it has', async () => {
     clock: new TestClock(new Date(now * 1000).toISOString()),
     config,
   } as unknown as AreaServices);
+  /** No answer of the home gives the key back. */
+  const call = async (options: { method?: 'PUT'; url: string; payload?: object }) => {
+    const response = await app.inject(options);
+    expect(response.body).not.toContain(KEY);
+    return response;
+  };
   const register = async (payload: object) =>
-    (await app.inject({ method: 'PUT', url: '/api/notifications/apns/devices', payload }))
-      .statusCode;
+    (await call({ method: 'PUT', url: '/api/notifications/apns/devices', payload })).statusCode;
   const iphone_push = async () =>
-    (await app.inject({ url: '/api/notifications/settings' })).json().iphone_push;
+    (await call({ url: '/api/notifications/settings' })).json().iphone_push;
   try {
     expect(await iphone_push()).toBe('service');
     expect(await register(phone)).toBe(503);
     expect(await register({ ...phone, message_key: 'short' })).toBe(400);
     expect(await register({ ...phone, message_key: KEY })).toBe(200);
     expect(database.read(read_phones)).toMatchObject([{ device_token: ADDRESS, message_key: KEY }]);
+    const report = {
+      ...phone,
+      registration_version: 2,
+      revision: 1,
+      observed_generation: 0,
+      activities: [],
+      selected_activity_id: null,
+      push_to_start_token: ADDRESS,
+    };
+    const url = '/api/notifications/apns/live-activity';
+    expect((await call({ method: 'PUT', url, payload: report })).statusCode).toBe(200);
+    expect((await call({ url: `${url}/history` })).json().events).toHaveLength(1);
+    expect(await iphone_push()).toBe('service');
     config.push_service_url = '';
     expect(await iphone_push()).toBe('off');
     expect(await register({ ...phone, message_key: KEY })).toBe(503);
