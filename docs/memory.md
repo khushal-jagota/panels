@@ -111,6 +111,7 @@ The owner chooses them on the page of self-improving staff, or with "Learn from 
 
 - **GBrain never gets a login.** Its process has `door/` as its proxy, and a pass that opens one service of one account. The door gives each request to Connections, which looks at the switch and the list of allowed reads each time.
 - GBrain has no reader for X, Quo and Circleback. `readers/` gives their new posts, messages, calls and meetings as pages, in parts, with days in the time zone of the owner. Each part is saved before the next one is read, so a reading that is cut goes on from there. The server keeps a part that GBrain did not take and gives it again, so X is not asked twice. A restart forgets that part.
+- A meeting or a conversation that fails does not hold up the others. It is tried again after 1 hour, 6 hours, 1 day and 3 days. After that it is asked only when it changed at the service. The row of the account says how many could not be read. If three fail one after the other, the service itself has the fault, so the reading stops and goes on from there later.
 - The same person at the same service is always the same source of GBrain. An account that somebody connects again goes on where it stopped.
 - GBrain asks the small model one question for each new page, so a first reading uses tokens of the agent.
 
