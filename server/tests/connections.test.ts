@@ -16,7 +16,7 @@ import { ConnectorProcess } from '../connections/connector/process.ts';
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
 import { is_raw_read } from '../connections/permissions/logic/raw_reads.ts';
-import { mark_restored } from '../connections/restored.ts';
+import { mark_restored, unsettled_restore } from '../connections/restored.ts';
 import { reads_that_nobody_looked_at } from '../connections/tools/doubtful_reads.ts';
 import { tool_effect } from '../connections/connector/tool_effect.ts';
 import { MATCHED_TOOLS } from '../github/logic/tools.ts';
@@ -50,6 +50,8 @@ class InventedConnector implements Connector {
   accepts = true;
   /** The one tool that the service refuses, while the login still works. */
   refuses = '';
+  /** The one tool that the service does, before the home gets an error that nobody expected. */
+  breaks = '';
   /** The person who signs in next, and the ID that the last sign-in used. */
   person = '';
   client = '';
@@ -147,6 +149,7 @@ class InventedConnector implements Connector {
           }),
         };
       this.calls.push(called);
+      if (called === this.breaks) throw new Error('invented fault');
       return data({ done: path, sent: sent.input });
     }
     throw new Error(`unexpected ${method} ${path}`);
@@ -282,6 +285,16 @@ test('an action reaches the service only as the permissions of its account say',
   expect(connector.calls).toEqual(['list_notes', 'add_note']);
   expect(JSON.stringify(sent.mock.calls.at(-1))).toContain('invented.add_note');
   expect(JSON.stringify(sent.mock.calls)).not.toContain(KEY);
+
+  // A fault after the action began ends the card, and nobody says that the action failed.
+  connector.breaks = 'add_note';
+  const broken = await run('add_note');
+  await answer(broken.card_id, 'once');
+  await operations.cards.settled();
+  connector.breaks = '';
+  expect((await card(broken.card_id)).card.outcome).toBe('unknown');
+  expect(JSON.stringify(sent.mock.calls.at(-1))).toContain('It can have happened.');
+  connector.calls.pop();
 
   // "Always allow" opens this one tool and shows the list.
   const again = await run('add_note');
@@ -545,7 +558,7 @@ test('a chart script uses a service through the same permissions as its agent', 
 });
 
 test('a refused login and a lost key show signed out, and a new sign-in continues the agent', async () => {
-  const { f, operations, connector, runtime, config, sent, call, agent, connect, card } =
+  const { ticket_id, f, operations, connector, runtime, config, sent, call, agent, connect, card } =
     await home();
   const { account_id: account, service: name } = (await connect()).json();
   await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
@@ -566,19 +579,47 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   await operations.accounts.check();
   expect(operations.accounts.list()[0]!.state).toBe('signed_out');
 
-  // After a restore, an old ask ends and each account waits for its own check.
+  // A new sign-in can be another person's, so an ask and an unused "Allow once" end.
   connector.accepts = true;
   await connect({ account_id: account });
   await call('PATCH', `/accounts/${account}/permissions`, { permission: 'changes' });
+  const waits = (await agent('/run', { account, tool: 'add_note', input: {} })).json();
+  const push = async () =>
+    await operations.permissions.ask({
+      ctx: {
+        principal: { kind: 'ticket', id: ticket_id },
+        conversationId: 'connections-conversation',
+      },
+      account_id: account,
+      actions: ['push'],
+      input: {},
+      after_allow: 'agent_repeats_it',
+    });
+  const allowed = (await push()) as { card_id: string };
+  await call('POST', `/cards/${allowed.card_id}/answer`, { answer: 'once' });
+  await connect({ account_id: account });
+  for (const { card_id } of [waits, allowed]) expect((await card(card_id)).state).toBe('canceled');
+  expect(JSON.stringify(sent.mock.calls.at(-1))).toContain('it can be another account');
+  expect((await push()).state).toBe('waiting');
+
+  // After a restore, an old ask ends and each account waits for its own check.
   const old = (await agent('/run', { account, tool: 'add_note', input: {} })).json();
   await mark_restored(connection_paths(config.db_path).directory);
   connector.accepts = false;
   const earlier = connector.calls.length;
+  // A stop before the work of the restore is done must not lose it.
+  const stopped = vi.spyOn(operations.accounts, 'check').mockRejectedValueOnce(new Error('stop'));
+  operations.start_checks();
+  await operations.cards.settled();
+  expect(unsettled_restore(connection_paths(config.db_path).directory)).not.toBeNull();
+  stopped.mockRestore();
   operations.start_checks();
   await vi.waitFor(async () => expect((await card(old.card_id)).state).toBe('canceled'));
   expect((await agent('/run', { account, tool: 'list_notes', input: {} })).statusCode).toBe(400);
   expect(connector.calls).toHaveLength(earlier);
   connector.accepts = true;
+  await operations.cards.settled();
+  expect(unsettled_restore(connection_paths(config.db_path).directory)).toBeNull();
 
   // A Google setup works for one Google account, so each account signs in with its own.
   const sign_in = async (service: string, person: string, extra: object = {}) => {

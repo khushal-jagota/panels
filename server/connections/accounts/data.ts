@@ -146,9 +146,9 @@ export function mark_checked(tx: TransactionSql, account_id: string, now: number
 export function forget_check(tx: TransactionSql, account_id: string): void {
   tx.run('UPDATE connection_accounts SET checked_at=NULL WHERE account_id=?', [account_id]);
 }
-/** The next check then asks the service about each account. */
-export function forget_checks(tx: TransactionSql): void {
-  tx.run('UPDATE connection_accounts SET checked_at=NULL');
+/** The next check then asks the service about each account that had its last check before this time. */
+export function forget_checks(tx: TransactionSql, before: number): void {
+  tx.run('UPDATE connection_accounts SET checked_at=NULL WHERE checked_at<=?', [before]);
 }
 export function delete_account(tx: TransactionSql, account_id: string): void {
   tx.run('DELETE FROM connection_accounts WHERE account_id=?', [account_id]);

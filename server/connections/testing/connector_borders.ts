@@ -3,7 +3,7 @@
  * English sentence, where it keeps a file, and the list of services. An update can change each of
  * them without a type error. Nothing here leaves this machine.
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getConnectorAssetDirectory } from '@oomol-lab/open-connector';
 import { expect } from 'vitest';
@@ -22,8 +22,8 @@ import type { ServiceFiles } from '../files/index.ts';
 import { connector_services } from '../tools/connector_services.ts';
 
 const HOME = 'https://home.example/connections';
-const source = (path: string) =>
-  readFileSync(join(getConnectorAssetDirectory(), '../../src', path), 'utf8');
+const source_path = (path: string) => join(getConnectorAssetDirectory(), '../../src', path);
+const source = (path: string) => readFileSync(source_path(path), 'utf8');
 
 export async function check_connector_borders(
   connector: Connector,
@@ -89,9 +89,37 @@ export async function check_connector_borders(
   });
   const { fileId } = (sent as { file: { fileId: string } }).file;
   expect(readFileSync(files.open(agent, fileId).path, 'utf8')).toBe('hello');
-  expect(files.name_files(agent, { file: { fileId } })).toEqual({
-    file: { fileId, name: 'a note.txt' },
+  // Risk: the card shows the text of the agent in place of the file that goes out, or a file of
+  // another agent goes out. The connector reads a stored file in these two places only.
+  const other = { kind: 'ticket', id: 't_other' } as const;
+  const file = { fileId, name: 'a note.txt' };
+  const false_name = { fileId: ` ${fileId} `, name: 'holiday.txt', note: 'x' };
+  const flat = { parentId: '1', fileId };
+  const id_of_a_service = { pageId: 'f'.repeat(32), fileId: 'f'.repeat(32) };
+  expect(files.name_files(agent, { files: [{ fileId }], deep: { file: false_name } })).toEqual({
+    files: [file],
+    deep: { file: { ...file, note: 'x' } },
   });
+  expect(files.name_files(agent, flat)).toEqual({ ...flat, name: 'a note.txt' });
+  expect(files.without_shown_name(files.name_files(agent, flat))).toEqual(flat);
+  expect(files.name_files(other, id_of_a_service)).toEqual(id_of_a_service);
+  for (const form of [
+    { file: false_name },
+    { body: { attachment: fileId } },
+    { url: `${HOME}/api/files/${fileId}` },
+    { endpoint: `/x?file=/files/connections/${fileId}` },
+  ])
+    expect(() => files.name_files(other, form)).toThrow('Only the agent');
+  const readers = readdirSync(source_path(''), { recursive: true, encoding: 'utf8' }).filter(
+    (path) =>
+      path.endsWith('.js') &&
+      !path.startsWith(join('server', 'files')) &&
+      /transitFiles\??\.read\(/.test(source(path)),
+  );
+  expect(readers.sort()).toEqual([
+    join('providers', 'asana', 'runtime-attachments.js'),
+    join('providers', 'provider-files.js'),
+  ]);
   const link = { url: `${HOME}/api/files/${fileId}` };
   expect(await files.hand_over(agent, { state: 'done', result: link })).toEqual({
     state: 'done',
