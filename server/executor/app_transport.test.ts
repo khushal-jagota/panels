@@ -30,6 +30,7 @@ import { duplexPair } from 'node:stream';
 import { accept_machine_link } from '../machine_link/home.ts';
 import { MachineLink } from '../machine_link/multiplexer.ts';
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { fileURLToPath } from 'node:url';
@@ -1051,13 +1052,15 @@ test('machine code on the home account reaches executor routes, and only those, 
       }),
     ).toBe('403 Executor credential is required or invalid');
     // Over the link of a computer, a correct credential works only for the machine of that link.
-    const linked = async (machine_id: string, path: string) => {
+    const linked = async (machine_id: string, path: string, leaves = false) => {
       const [home_end, box_end] = duplexPair();
       const accepted = accept_machine_link(app.server, home_end, machine_id);
       const box = new MachineLink(box_end);
       try {
         const sent = request({ path, headers: client.headers, createConnection: () => box.open() });
+        if (leaves) sent.on('error', () => {});
         sent.end();
+        if (leaves) return void (await delay(200));
         const [response] = (await once(sent, 'response')) as [IncomingMessage];
         const body = JSON.parse(String(await read_bounded(response, 64 * 1024)));
         return `${response.statusCode} ${body.error?.message ?? ''}`;
@@ -1071,6 +1074,15 @@ test('machine code on the home account reaches executor routes, and only those, 
     expect(await linked('another-machine', '/api/executor/commands?after=0')).toBe(
       '403 this link belongs to another machine',
     );
+    // A computer that goes to sleep closes its link while it waits for commands.
+    const logged = vi.spyOn(console, 'error');
+    const { newest } = database.read((sql) =>
+      sql.get<{ newest: number }>('SELECT MAX(command_sequence) AS newest FROM executor_commands'),
+    )!;
+    await linked(own, `/api/executor/commands?after=${newest}&wait=5`, true);
+    await delay(200);
+    expect(logged).not.toHaveBeenCalled();
+    logged.mockRestore();
     expect(await linked(own, '/api/tickets')).toBe(
       '403 a machine link serves executor routes only',
     );
