@@ -1,5 +1,7 @@
 import { routes as action_buttons } from './action_buttons/routes.ts';
 import { routes as schedules } from './schedules/routes.ts';
+import { routes as watches } from './watches/routes.ts';
+import { WatchRunner } from './watches/runner.ts';
 import { routes as packages } from './packages/routes.ts';
 import { schedule_clock } from './schedules/clock.ts';
 import { observe_move_delivery } from './work_moves/delivery_events.ts';
@@ -62,6 +64,8 @@ import { routes as ticketCode } from './ticket_workspaces/routes.ts';
 import { finalize as artifactLinks } from './files/catalog/links.ts';
 import type { ConversationEventPayload } from './conversation/events.ts';
 import type { Config } from './core/config.ts';
+import { add_first_accounts } from './agent_accounts/index.ts';
+import { routes as agentAccounts } from './agent_accounts/routes.ts';
 import { initialize_worker_settings } from './worker_settings/startup.ts';
 import { routes as proposalEditor } from './proposal_editor/routes.ts';
 import { routes as workerSettings } from './worker_settings/routes.ts';
@@ -171,6 +175,7 @@ export function createAreasRuntime(
       open_runs: ReadonlyMap<string, OpenRunTurn> = new Map(),
     ): void {
       database.write((tx) => initialize_notifications(tx, clock.nowUnix()));
+      database.write((tx) => add_first_accounts(tx, clock.nowUnix()));
       // A Home setup ran inside the previous server process, which is gone.
       database.write((tx) => close_orphaned_home_worker_setups(tx, clock.nowUnix()));
       initialize_worker_settings(database, config);
@@ -209,10 +214,12 @@ export function createAreasRuntime(
         { prefix: '/api', routes: managers },
         { prefix: '/api', routes: action_buttons },
         { prefix: '/api', routes: schedules },
+        { prefix: '/api', routes: watches },
         { prefix: '/api', routes: packages },
         { prefix: '/api', routes: machines },
         { prefix: '/api', routes: cloudComputers },
         { prefix: '/api', routes: devices },
+        { prefix: '/api', routes: agentAccounts },
         { prefix: '/api', routes: workMoves },
         { prefix: '/api', routes: messageDelivery },
         { prefix: '/api', routes: notifications },
@@ -272,6 +279,7 @@ export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOpt
       participants: [
         ...source_participants(context, new SourceRuntime()),
         schedule_clock,
+        new WatchRunner(context),
         ...(context.check_waits ? [context.check_waits] : []),
       ],
       assert_database_owned: context.assert_database_owned,

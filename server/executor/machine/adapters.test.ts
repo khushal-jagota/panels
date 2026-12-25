@@ -67,6 +67,7 @@ function mac_host(
 ) {
   return create_machine_adapter_host({
     agent_sign_ins,
+    executor_root: '/synthetic/executor',
     drivers,
     panels_server_url: 'http://127.0.0.1:9',
     child_processes: {} as OwnedChildProcesses,
@@ -88,7 +89,7 @@ function claude_launch(environment: NodeJS.ProcessEnv, platform: NodeJS.Platform
   };
 }
 
-test('a Claude launch in the default folder omits CLAUDE_CONFIG_DIR but publishes to ~/.claude', () => {
+test('Claude gets CLAUDE_CONFIG_DIR unchanged, but not for the default folder on Linux or when it is unset', () => {
   for (const [platform, environment] of [
     ['darwin', {}],
     ['darwin', { CLAUDE_CONFIG_DIR: '' }],
@@ -104,6 +105,26 @@ test('a Claude launch in the default folder omits CLAUDE_CONFIG_DIR but publishe
       skills_directory: 'skills',
       skill_form: 'links',
     });
+  }
+  const configured = '/synthetic/configured-claude';
+  const launch = claude_launch({
+    CLAUDE_CONFIG_DIR: configured,
+    ANTHROPIC_API_KEY: 'selected',
+    OPENAI_API_KEY: 'other',
+  });
+  expect(launch.environment.get('ANTHROPIC_API_KEY')).toBe('selected');
+  expect(launch.environment.has('OPENAI_API_KEY')).toBe(false);
+  expect(launch.environment.has('CODEX_HOME')).toBe(false);
+  expect(launch.environment.get('CLAUDE_CONFIG_DIR')).toBe(configured);
+  expect(launch.host.environment.CLAUDE_CONFIG_DIR).toBe(configured);
+  expect(launch.host.native_skill_home('claude').path).toBe(configured);
+  for (const [platform, folder] of [
+    ['linux', configured],
+    ['darwin', join(home, '.claude')],
+  ] as const) {
+    const other = claude_launch({ CLAUDE_CONFIG_DIR: folder }, platform);
+    expect(other.environment.get('CLAUDE_CONFIG_DIR')).toBe(folder);
+    expect(other.host.native_skill_home('claude').path).toBe(folder);
   }
   // Nobody signed in on a machine that uses the sign-ins of the home, so no folder exists yet.
   const folder = mkdtempSync(join(tmpdir(), 'adapters-'));
@@ -141,29 +162,6 @@ function check_missing_sign_in() {
   expect(ended('signed_out', 'completed')).toEqual([false, false]);
 }
 
-test('a CLAUDE_CONFIG_DIR that is set goes to Claude unchanged, except the default folder on Linux', () => {
-  const configured = '/synthetic/configured-claude';
-  const launch = claude_launch({
-    CLAUDE_CONFIG_DIR: configured,
-    ANTHROPIC_API_KEY: 'selected',
-    OPENAI_API_KEY: 'other',
-  });
-  expect(launch.environment.get('ANTHROPIC_API_KEY')).toBe('selected');
-  expect(launch.environment.has('OPENAI_API_KEY')).toBe(false);
-  expect(launch.environment.has('CODEX_HOME')).toBe(false);
-  expect(launch.environment.get('CLAUDE_CONFIG_DIR')).toBe(configured);
-  expect(launch.host.environment.CLAUDE_CONFIG_DIR).toBe(configured);
-  expect(launch.host.native_skill_home('claude').path).toBe(configured);
-  for (const [platform, folder] of [
-    ['linux', configured],
-    ['darwin', join(home, '.claude')],
-  ] as const) {
-    const other = claude_launch({ CLAUDE_CONFIG_DIR: folder }, platform);
-    expect(other.environment.get('CLAUDE_CONFIG_DIR')).toBe(folder);
-    expect(other.host.native_skill_home('claude').path).toBe(folder);
-  }
-});
-
 test('a backend this build has no driver for is refused, not launched as another', () => {
   const host = mac_host({});
   const kinds = host.drivers.map((driver) => driver.driver_kind);
@@ -180,6 +178,7 @@ test('a backend this build has no driver for is refused, not launched as another
   );
   let installed: string | null = null;
   const empty = create_machine_adapter_host({
+    executor_root: '/synthetic/executor',
     drivers,
     panels_server_url: 'http://127.0.0.1:9',
     child_processes: {} as OwnedChildProcesses,
@@ -207,6 +206,7 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
   antigravity_flavors.length = 0;
   let executable = '/synthetic/bin/agy';
   const host = create_machine_adapter_host({
+    executor_root: '/synthetic/executor',
     drivers,
     panels_server_url: 'http://127.0.0.1:9',
     child_processes: {} as OwnedChildProcesses,

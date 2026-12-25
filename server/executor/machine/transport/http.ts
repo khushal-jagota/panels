@@ -34,7 +34,13 @@ import type {
 } from '../../wire.generated.ts';
 import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import * as settings from '../configuration.ts';
-import { SERVICE_CALL_SECONDS } from '../../../connections/configuration.ts';
+import {
+  CONNECTIONS_COPY_PATH,
+  DONE_ALONE_PATH,
+  MAXIMUM_COPY_BYTES,
+  SERVICE_CALL_SECONDS,
+} from '../../../connections/configuration.ts';
+import type { DoneAlone, Replica } from '../../../connections/replica/contracts.ts';
 import { SERVICE_CALL_PATH } from '../../service_calls.ts';
 import { validate_server_address } from '../../../server_link/logic.ts';
 import type { Readable } from 'node:stream';
@@ -405,6 +411,32 @@ export class MachineHttpClient {
         return decode_bounded(bytes, 'JsonObject');
       },
     );
+  }
+  /** The copy of the connections. It can be large, because it has the tools of added services. */
+  async connections_copy(signal?: AbortSignal): Promise<Replica> {
+    const reply = await this.compressed_json(
+      {
+        loop: 'services',
+        method: 'GET',
+        path: CONNECTIONS_COPY_PATH,
+        timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+        signal,
+      },
+      MAXIMUM_COPY_BYTES,
+    );
+    if (reply.status !== 200) throw http_error(reply.status, reply.body);
+    return JSON.parse(reply.body.toString('utf8')) as Replica;
+  }
+  async connections_done(done: readonly DoneAlone[], signal?: AbortSignal): Promise<void> {
+    const reply = await this.json({
+      loop: 'services',
+      method: 'POST',
+      path: DONE_ALONE_PATH,
+      body: encode_bounded({ done } as unknown as JsonObject, 'JsonObject'),
+      timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+      signal,
+    });
+    if (reply.status !== 204) throw http_error(reply.status, reply.body);
   }
   /** Fails if the home does not answer in this time. */
   async ping(milliseconds: number): Promise<void> {

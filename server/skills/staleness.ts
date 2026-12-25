@@ -4,11 +4,11 @@ import { is_record } from '../core/records.ts';
 import type { Command } from 'commander';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { create_commands } from '../cli/commands.ts';
-import { TICKET_CREATE_KEYS } from '../tickets/logic/body_keys.ts';
+import { WRITTEN_CREATE_KEYS } from '../tickets/logic/body_keys.ts';
 import type { CommandNode, StaleReference } from './contracts.ts';
 import { PACKAGED_SKILLS_ROOT, read_all_skill_sources } from './data.ts';
 import { RETIRED_PANELS_SKILL_NAMES } from './sources.ts';
-const CREATE_KEYS = new Set<string>(TICKET_CREATE_KEYS);
+const CREATE_KEYS = new Set<string>(WRITTEN_CREATE_KEYS);
 function command_tree(command: Command): CommandNode | null {
   if (!command.commands.length) return null;
   return Object.fromEntries(command.commands.map((child) => [child.name(), command_tree(child)]));

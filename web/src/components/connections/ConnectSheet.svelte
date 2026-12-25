@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
-  import type { ConnectWay, ServiceSetup, SetupField } from "../../../../server/shared/connections";
+  import type { ConnectStarted, ConnectWay, ServiceSetup, SetupField } from "../../../../server/shared/connections";
   import { attemptProblem, CONNECT_EVENT, connectWithKey, readAttempt, readSetup, startSignIn, type ConnectRequest } from "../../lib/connections/connect";
   import { move, release } from "../../lib/motion/engine";
   import { closeDialog, dialogClosing, openDialog } from "../../lib/motion/presence";
@@ -142,7 +142,7 @@
       if (page) page.location.href = started.sign_in_url;
       else if (inApp) window.open(started.sign_in_url);
       void change(() => { pageUrl = started.sign_in_url; phase = "waiting"; });
-      timer = setTimeout(() => void follow(started.attempt_id, mine), POLL_MS);
+      timer = setTimeout(() => void follow(started, mine), POLL_MS);
     } catch (problem) {
       page?.close();
       if (mine !== turn) return;
@@ -161,7 +161,7 @@
       const started = await startSignIn(target());
       if (mine !== turn) return;
       void change(() => { userCode = started.user_code ?? null; pageUrl = started.sign_in_url; phase = "waiting"; });
-      timer = setTimeout(() => void follow(started.attempt_id, mine), POLL_MS);
+      timer = setTimeout(() => void follow(started, mine), POLL_MS);
     } catch (problem) {
       if (mine === turn) void change(() => { phase = "form"; error = connectionProblem(problem); });
     }
@@ -172,10 +172,13 @@
     void change(() => { way = next; phase = "form"; error = null; entered = {}; userCode = null; });
     if (next === "github") void showCode();
   }
-  async function follow(attemptId: string, mine: number): Promise<void> {
-    const attempt = await readAttempt(attemptId).catch(() => null);
+  async function follow(started: ConnectStarted, mine: number): Promise<void> {
+    const read = await readAttempt(started.attempt_id).catch(() => null);
     if (mine !== turn) return;
-    if (attempt === null || attempt.state === "waiting") { timer = setTimeout(() => void follow(attemptId, mine), POLL_MS); return; }
+    // The home says itself when the time is over. If it does not answer, the sheet says it.
+    const over = Date.now() / 1000 >= started.expires_at;
+    const attempt = read ?? { state: over ? "timed_out" as const : "waiting" as const, message: undefined };
+    if (attempt.state === "waiting") { timer = setTimeout(() => void follow(started, mine), POLL_MS); return; }
     void change(() => {
       if (attempt.state === "connected") finish(); else phase = "form";
       error = attemptProblem(attempt);

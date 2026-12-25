@@ -119,6 +119,7 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
     employee_backend: ticket.employee_backend,
     employee_launch_model: ticket.employee_launch_model,
     employee_launch_reasoning_effort: ticket.employee_launch_reasoning_effort,
+    employee_account_id: ticket.employee_account_id,
     stage: ticket.stage,
     deadline: ticket.deadline,
     starting_branch: ticket.starting_branch,

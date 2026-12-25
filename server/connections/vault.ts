@@ -4,6 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { CONNECTIONS_DATABASE_FILE, CONNECTIONS_DIRECTORY } from './configuration.ts';
+import type { CopiedLogin, CopiedMcpService } from './replica/contracts.ts';
 
 /** Kept apart from the logins, so that a backup never holds both. */
 export const CONNECTIONS_KEY_FILE = 'connection-secrets/key';
@@ -40,49 +41,46 @@ export class Vault {
   seal(tx: TransactionSql, text: string): string {
     const known = known_fingerprint(tx);
     const key = this.current(known) ?? this.renew(tx, known);
-    const iv = randomBytes(SEAL_IV_BYTES);
-    const cipher = createCipheriv(SEAL, key, iv);
-    const sealed = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);
-    return Buffer.concat([iv, cipher.getAuthTag(), sealed]).toString('base64');
+    return seal_with(key, text);
   }
   /** Null when the key is missing or changed since. The person then gives the secret again. */
   unseal(sealed: string): string | null {
-    const bytes = Buffer.from(sealed, 'base64');
-    const text = SEAL_IV_BYTES + SEAL_TAG_BYTES;
-    try {
-      const decipher = createDecipheriv(
-        SEAL,
-        readFileSync(this.paths.key),
-        bytes.subarray(0, SEAL_IV_BYTES),
-      );
-      decipher.setAuthTag(bytes.subarray(SEAL_IV_BYTES, text));
-      return decipher.update(bytes.subarray(text), undefined, 'utf8') + decipher.final('utf8');
-    } catch {
-      return null;
-    }
+    const key = read_key(this.paths.key);
+    return key && unseal_with(key, sealed);
   }
   /** When each login that can be renewed ends, and how long it lives, in milliseconds. */
   renewable_logins(): Map<string, { ends_at: number; lifetime: number }> {
+    const found = new Map<string, { ends_at: number; lifetime: number }>();
+    for (const { id, value } of this.saved_logins().logins) {
+      const login = JSON.parse(value) as SavedLogin;
+      const ends_at = Date.parse(login.expiresAt ?? '');
+      const lifetime = Number(login.metadata?.expires_in) * 1000;
+      if (login.refreshToken && ends_at > 0 && lifetime > 0) found.set(id, { ends_at, lifetime });
+    }
+    return found;
+  }
+  /** Each login that the key opens, and the services that a person added by an address. */
+  saved_logins(): { logins: CopiedLogin[]; mcp_services: CopiedMcpService[] } {
     const key = this.database.read((sql) => this.current(known_fingerprint(sql)));
     const file = logins_file(this.paths.directory);
-    const found = new Map<string, { ends_at: number; lifetime: number }>();
-    if (key === null || !existsSync(file)) return found;
-    const logins = new BetterSqlite3(file, { readonly: true, fileMustExist: true });
+    if (key === null || !existsSync(file)) return { logins: [], mcp_services: [] };
+    const store = new BetterSqlite3(file, { readonly: true, fileMustExist: true });
     try {
       const opened_by = this.connector_key(key);
-      for (const { id, value } of logins
-        .prepare('SELECT id,value FROM connections')
-        .all() as Array<{ id: string; value: string }>) {
-        const text = open_connector_value(value, opened_by);
-        const login = text === null ? null : (JSON.parse(text) as SavedLogin);
-        const ends_at = Date.parse(login?.expiresAt ?? '');
-        const lifetime = Number(login?.metadata?.expires_in) * 1000;
-        if (login?.refreshToken && ends_at > 0 && lifetime > 0)
-          found.set(id, { ends_at, lifetime });
-      }
-      return found;
+      const rows = store
+        .prepare('SELECT id,service,connection_name,value FROM connections ORDER BY id')
+        .all() as CopiedLogin[];
+      return {
+        logins: rows.flatMap((row) => {
+          const value = open_connector_value(row.value, opened_by);
+          return value === null ? [] : [{ ...row, value }];
+        }),
+        mcp_services: store
+          .prepare('SELECT * FROM custom_mcp ORDER BY service')
+          .all() as CopiedMcpService[],
+      };
     } finally {
-      logins.close();
+      store.close();
     }
   }
   /** Kept, because it takes the home 60 milliseconds to make. */
@@ -132,6 +130,26 @@ export class Vault {
     return key;
   }
 }
+function sealed_parts(key: Buffer, text: string): [iv: Buffer, tag: Buffer, sealed: Buffer] {
+  const iv = randomBytes(SEAL_IV_BYTES);
+  const cipher = createCipheriv(SEAL, key, iv);
+  const sealed = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);
+  return [iv, cipher.getAuthTag(), sealed];
+}
+export const seal_with = (key: Buffer, text: string): string =>
+  Buffer.concat(sealed_parts(key, text)).toString('base64');
+/** Null when another key made it. */
+export function unseal_with(key: Buffer, sealed: string): string | null {
+  const bytes = Buffer.from(sealed, 'base64');
+  const text = SEAL_IV_BYTES + SEAL_TAG_BYTES;
+  try {
+    const decipher = createDecipheriv(SEAL, key, bytes.subarray(0, SEAL_IV_BYTES));
+    decipher.setAuthTag(bytes.subarray(SEAL_IV_BYTES, text));
+    return decipher.update(bytes.subarray(text), undefined, 'utf8') + decipher.final('utf8');
+  } catch {
+    return null;
+  }
+}
 /** What this file reads of a login that the connector saved. */
 interface SavedLogin {
   refreshToken?: string;
@@ -141,13 +159,13 @@ interface SavedLogin {
 const known_fingerprint = (sql: ReadSql): string | undefined =>
   sql.get<{ key_fingerprint: string }>('SELECT key_fingerprint FROM connection_store')
     ?.key_fingerprint;
-function read_key(path: string): Buffer | null {
+export function read_key(path: string): Buffer | null {
   const key = existsSync(path) ? readFileSync(path) : null;
   return key?.length === KEY_BYTES ? key : null;
 }
 const logins_file = (directory: string): string =>
   join(directory, basename(CONNECTIONS_DATABASE_FILE));
-const passphrase = (key: Buffer): string => key.toString('base64');
+export const passphrase = (key: Buffer): string => key.toString('base64');
 
 /** True if the logins on this home are whole and their key opens them. Nothing else may run then. */
 export function saved_logins_open(paths: { directory: string; key: string }): boolean {
@@ -193,6 +211,46 @@ function open_connector_value(value: string, key: Buffer): string | null {
     return null;
   }
 }
+/** Rows for a store that a connector just made with this key. */
+export function fill_store(
+  directory: string,
+  key: Buffer,
+  { logins, mcp_services }: { logins: readonly CopiedLogin[]; mcp_services: CopiedMcpService[] },
+): void {
+  const store = new BetterSqlite3(logins_file(directory), { fileMustExist: true });
+  const insert = (table: string, row: Record<string, string | number | null>) =>
+    store
+      .prepare(
+        `INSERT INTO ${table}(${Object.keys(row).join()}) VALUES(${Object.keys(row)
+          .map(() => '?')
+          .join()})`,
+      )
+      .run(...Object.values(row));
+  try {
+    const sealed_by = connector_key(key);
+    store.transaction(() => {
+      for (const service of mcp_services)
+        insert('custom_mcp', { ...service, sync_connection_id: null });
+      for (const { id, service, connection_name, value } of logins)
+        insert('connections', {
+          id,
+          service,
+          connection_name,
+          value: seal_connector_value(value, sealed_by),
+          updated_at: new Date().toISOString(),
+          revision: '1',
+        });
+    })();
+  } finally {
+    store.close();
+  }
+}
+const seal_connector_value = (text: string, key: Buffer): string =>
+  CONNECTOR_PREFIX +
+  sealed_parts(key, text)
+    .map((part) => part.toString('base64url'))
+    .join('.');
+export const new_key = (): Buffer => randomBytes(KEY_BYTES);
 const connector_key = (key: Buffer): Buffer =>
   scryptSync(passphrase(key), CONNECTOR_SALT, KEY_BYTES);
 function fingerprint(key: Buffer): string {

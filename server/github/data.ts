@@ -3,7 +3,9 @@ import type { Database, ReadSql, TransactionSql } from '../core/database/contrac
 import { connected_accounts } from '../connections/connected.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import { read_machine } from '../machines/data.ts';
-import type { ChoiceFacts } from './account_choice.ts';
+import { choice_facts } from './account_choice.ts';
+import type { ChoiceFacts, ProjectFacts } from './account_choice.ts';
+import { work_on_machine } from '../work_moves/removed_machine.ts';
 import { github_repository, same_repository } from './logic/repository.ts';
 
 export function require_github_account(sql: ReadSql, account_id: string | undefined): void {
@@ -36,9 +38,6 @@ export function account_of_repository(
 ): string | null {
   const kept = rows_of(sql, repository).filter((row) => row.github_account_id !== null);
   return (kept.find((row) => row.project_id === project_id) ?? kept[0])?.github_account_id ?? null;
-}
-function is_project_repository(sql: ReadSql, repository: string): boolean {
-  return rows_of(sql, repository).length > 0;
 }
 /** Each Project that has this repository without an account keeps this one. */
 export function keep_account_of_repository(
@@ -98,23 +97,41 @@ export function github_blocker(sql: ReadSql, ticket_id: string, machine_id: stri
   });
   return closed === undefined ? null : `Waiting for a sign-in to GitHub, to get ${closed}`;
 }
-/** What the home knows for the choice of an account. */
-export function choice_facts(database: Database): ChoiceFacts {
-  const project = (sql: ReadSql, ticket_id: string | null) =>
-    ticket_id && project_of_ticket(sql, ticket_id);
+/** What a choice needs of the Projects. Without `ticket_ids`, no Ticket is in it. */
+export function read_project_facts(sql: ReadSql, ticket_ids: readonly string[]): ProjectFacts {
   return {
-    accounts: () => database.read((sql) => connected_accounts(sql, 'github')),
-    project_account: (ticket_id) =>
-      database.read((sql) => {
-        const [main] = ticket_id ? repositories_of_ticket(sql, ticket_id) : [];
-        return main ? account_of_repository(sql, main, project(sql, ticket_id)) : null;
+    repositories: sql
+      .all<RepositoryRow>(
+        'SELECT id,project_id,repository_url,github_account_id FROM project_repositories ORDER BY rowid',
+      )
+      .flatMap(({ project_id, repository_url, github_account_id }) => {
+        const name = github_repository(repository_url);
+        return name === null ? [] : [{ project_id, name, account_id: github_account_id }];
       }),
-    repository: (name, ticket_id) =>
-      database.read((sql) => ({
-        account_id: account_of_repository(sql, name, project(sql, ticket_id)),
-        in_project: is_project_repository(sql, name),
-      })),
-    keep: (name, account_id) =>
-      database.write((tx) => keep_account_of_repository(tx, name, account_id)),
+    tickets: Object.fromEntries(
+      ticket_ids.map((ticket_id) => [
+        ticket_id,
+        {
+          project_id: project_of_ticket(sql, ticket_id),
+          repository: repositories_of_ticket(sql, ticket_id)[0] ?? null,
+        },
+      ]),
+    ),
   };
 }
+export const home_choice_facts = (database: Database): ChoiceFacts =>
+  choice_facts({
+    accounts: () => database.read((sql) => connected_accounts(sql, 'github')),
+    projects: (ticket_id) =>
+      database.read((sql) => read_project_facts(sql, ticket_id === null ? [] : [ticket_id])),
+    keep: (name, account_id) =>
+      database.write((tx) => keep_account_of_repository(tx, name, account_id)),
+  });
+/** For the copy of a machine: its own open Tickets. */
+export const facts_for_machine = (sql: ReadSql, machine_id: string): ProjectFacts =>
+  read_project_facts(
+    sql,
+    work_on_machine(sql, machine_id).flatMap((owner) =>
+      owner.kind === 'ticket' ? [owner.id] : [],
+    ),
+  );

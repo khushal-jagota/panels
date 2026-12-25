@@ -136,12 +136,19 @@ test.skipIf(!admitted)(
     let case_children_settled = true;
     try {
       if (system === 'darwin') {
-        mini_builds = await build_native_mini_homes(base, {
-          child_processes: build_processes,
-          signal: AbortSignal.timeout(MINI_BUILD_MS),
-          deadline: (performance.now() + MINI_BUILD_MS) / 1000,
-        });
-        report.mini_builds = mini_builds;
+        const phases: Record<string, unknown>[] = [];
+        // A build that stops at its limit still leaves its times.
+        report.mini_builds = { phases };
+        mini_builds = await build_native_mini_homes(
+          base,
+          {
+            child_processes: build_processes,
+            signal: AbortSignal.timeout(MINI_BUILD_MS),
+            deadline: (performance.now() + MINI_BUILD_MS) / 1000,
+          },
+          phases,
+        );
+        report.mini_builds = { ...mini_builds, phases };
         report.boundary =
           'Sealed mini-home archives exercise database initialization, package admission, launchd and the retained installer. The package build also boots the full production archive.';
       }

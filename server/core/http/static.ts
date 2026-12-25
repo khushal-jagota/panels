@@ -259,7 +259,10 @@ export async function mountStatic(
           ? /^assets\/[^/]+-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9.]+$/.test(raw)
             ? 'public, max-age=31536000, immutable'
             : 'no-cache, must-revalidate'
-          : undefined;
+          : // These keep their names from release to release. Without this, a browser shows a new release in old styles.
+            raw.endsWith('.css')
+            ? 'no-cache'
+            : undefined;
         await sendFile(request, reply, file, { cache, conditional: true });
       } catch (error) {
         if (!['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? ''))

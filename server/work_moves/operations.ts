@@ -1,3 +1,4 @@
+import { require_account } from '../agent_accounts/choice.ts';
 import { require_home_sign_in } from '../agent_sign_ins/agents.ts';
 import { isAbove, requireAbove } from '../core/authority/service.ts';
 import { panels, workTarget } from '../core/authority/logic.ts';
@@ -170,7 +171,11 @@ export function create_operation(
 function refuse_without_setup(database: Database, tx: ReadSql, owner?: WorkMoveOwner): void {
   const cloud = cloud_computers(database);
   require_cloud_on(tx);
-  if (owner !== undefined) require_home_sign_in(read_work(tx, owner).backend);
+  if (owner !== undefined) {
+    const { backend, account_id } = read_work(tx, owner);
+    require_home_sign_in(backend);
+    require_account(tx, backend, account_id, CLOUD_DESTINATION);
+  }
   if (owner !== undefined && cloud.needs_setup(tx, read_work(tx, owner).backend))
     throw new PlannerError(
       'validation',

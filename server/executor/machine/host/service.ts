@@ -57,7 +57,7 @@ import { order_removal } from '../removal/order.ts';
 import { HomeDepartures } from '../transport/home_departure.ts';
 import { MachineInputs } from '../inputs.ts';
 import { AgentGateway } from '../ipc/gateway.ts';
-import { GatewayOutbox } from '../ipc/outbox.ts';
+import { GatewayOutbox, waiting_agent } from '../ipc/outbox.ts';
 import { MachinePreviews } from '../../../previews/machine.ts';
 import { DeletedManagerFolders } from '../runner/deleted_manager_folders.ts';
 import { work_folders_are_served } from '../server_folders.ts';
@@ -66,6 +66,11 @@ import type { MachineServerMove } from '../server_move/runner.ts';
 import { MachineSignIns } from '../../../agent_sign_ins/machine/index.ts';
 import { GitHubMachine } from '../../../github/machine.ts';
 import { MachineGitHubAccess } from '../../../github/relay/machine_access.ts';
+import { GitHubAtMachine } from '../../../github/relay/at_machine.ts';
+import { GIT_TOOLS } from '../../../github/logic/tools.ts';
+import { child_ticket_id } from '../runner/logic/child_owner.ts';
+import { copy_folder, MachineDoor } from '../../../connections/replica/door.ts';
+import { home_fault } from '../transport/errors.ts';
 import type { MachineCatalog } from '../catalog/index.ts';
 import { failure_detail } from '../failure_detail.ts';
 import { StayAwake, stay_awake_command_path } from './stay_awake.ts';
@@ -112,6 +117,8 @@ export class MachineHostService {
   readonly agent_sign_ins: MachineSignIns;
   readonly github: GitHubMachine;
   readonly github_access: MachineGitHubAccess;
+  readonly connections: MachineDoor;
+  readonly github_door: GitHubAtMachine;
   readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
   readonly lease: MachineLeaseLoop;
@@ -207,7 +214,7 @@ export class MachineHostService {
       identify: (id, secret) => this.runner.github_caller(id, secret),
       send: (request, body, reply, signal) => {
         this.catalog.github_used();
-        return this.client.github(request, body, reply, signal);
+        return this.github_door.send(request, body, reply, signal);
       },
     });
     this.catalog = bindings.catalog(adapters, this, on_failure, this.client);
@@ -297,7 +304,7 @@ export class MachineHostService {
         paths: configuration.paths,
         workspace_home: expand_executor_path('~', adapters.environment),
         factory: (start, launch) => adapters.factory(start, launch),
-        native_skill_home: (backend) => adapters.native_skill_home(backend),
+        native_skill_home: (backend, account_id) => adapters.native_skill_home(backend, account_id),
         bring_ticket_files: (ticket_id, move, signal) =>
           this.ticket_file_sync.bring_before_start(ticket_id, move, signal, {
             served: this.work_folders_are_served(),
@@ -345,12 +352,53 @@ export class MachineHostService {
       on_failure,
     });
     this.gateway_outbox = new GatewayOutbox(outbox);
+    this.connections = new MachineDoor({
+      folder: copy_folder(configuration.paths.root),
+      child_processes: this.child_processes,
+      programs: { github: GIT_TOOLS },
+      home: {
+        near: () => this.lease.near(),
+        fault: home_fault,
+        fetch_copy: () => this.client.connections_copy(this.controller.signal),
+        log_done: (done) => this.client.connections_done(done, this.controller.signal),
+      },
+    });
+    this.github_door = new GitHubAtMachine({
+      door: this.connections,
+      at_home: (request, body, reply, signal) => this.client.github(request, body, reply, signal),
+      caller: ({ child, command_run }) => {
+        if (command_run)
+          return {
+            ctx: {
+              principal: { kind: 'ticket', id: command_run.ticket_id },
+              conversationId: null,
+            },
+            ticket_id: command_run.ticket_id,
+            waits: null,
+          };
+        if (child === null) return null;
+        const running = this.runner.native_children.get(child.child_id);
+        if (!running) throw new Error('The agent of this GitHub request ended.');
+        const { owner, reference } = running;
+        return {
+          ctx: {
+            principal: {
+              kind: owner.kind === 'conversation' ? 'unidentified' : owner.kind,
+              id: 'id' in owner ? owner.id : owner.kind,
+            },
+            conversationId: reference.conversation_id,
+          },
+          ticket_id: child_ticket_id(owner),
+          waits: waiting_agent(running, this.runner, this.gateway_outbox),
+        };
+      },
+    });
     this.gateway = new AgentGateway({
       simulators,
       runner: this.runner,
       outbox: this.gateway_outbox,
       presence: this.presence,
-      home: { near: () => this.lease.near() },
+      connections: this.connections,
       client: this.client,
       request_exit: () => this.request_exit(0),
       settle_catalogs: () => this.catalog.settle(),
@@ -437,7 +485,10 @@ export class MachineHostService {
       updates: this.updates,
       server_move: this.server_move,
       use_home_sign_ins: (in_use) => this.agent_sign_ins.use(in_use),
-      after_lease: () => this.follow_file_sync(),
+      after_lease: (connections_copy) => {
+        this.follow_file_sync();
+        this.connections.leased(connections_copy);
+      },
       driver_kinds: adapters.drivers.map((driver) => driver.driver_kind),
       replaced: () => this.request_exit(1),
       holds_old_server:
@@ -684,8 +735,10 @@ export class MachineHostService {
       this.controller.abort();
       for (const owner of [
         this.gateway,
+        this.connections,
         this.github_access,
         this.agent_sign_ins,
+        this.github_door,
         this.previews,
         this.mailbox,
         this.stay_awake,

@@ -83,15 +83,18 @@ export interface Question {
    * does is looked up here, and the strictest one counts.
    */
   actions: Actions;
+  /** As in `ProgramAction`. */
+  unclear?: boolean;
   /** The card shows all of it. */
   input: Input;
   script?: ConnectionScript | null;
+  only_reads?: boolean;
   /** Only for a program of the service, such as `git`. */
   after_allow?: AfterAllow;
 }
 export type PermissionAnswer =
   | { state: 'run'; permit: Permit }
-  | { state: 'blocked'; reason: string }
+  | { state: 'blocked'; reason: string; signed_out?: true }
   | { state: 'waiting'; card_id: string };
 /** The switch answers a waiting card without a grant that stays. */
 type Settlement = CardAnswer | 'dangerous_mode';
@@ -128,12 +131,14 @@ export class Permissions {
     const decision = database.read((sql) =>
       decide(data.read_facts(sql, account_id), {
         actions,
+        unclear: question.unclear,
         input,
         script: 'built_in' in ctx ? ctx : (question.script ?? null),
+        only_reads: question.only_reads,
       }),
     );
     if (decision.state === 'run') return { state: 'run', permit: this.valid(permit) };
-    if (decision.state === 'blocked') return { state: 'blocked', reason: decision.reason };
+    if (decision.state === 'blocked') return decision;
     if ('built_in' in ctx || ctx.conversationId === null) {
       const { service_name } = database.read((sql) => read_account(sql, account_id));
       return {
@@ -383,12 +388,14 @@ export class Permissions {
     try {
       // The account can be gone, signed out, or a tool Off since the question.
       const input = JSON.parse(card.input) as Record<string, unknown>;
+      const actions = card.tools.length ? card.tools : 'request';
       const decision = this.runtime.database.read((sql) =>
         decide(data.read_facts(sql, card.account_id), {
           actions:
-            card.tool === null
-              ? 'request'
-              : card.tools.map((tool) => ({ ...tool, description: null })),
+            actions === 'request'
+              ? actions
+              : actions.map((tool) => ({ ...tool, description: null })),
+          unclear: card.tool === null,
           input,
           script: null,
         }),
@@ -400,7 +407,7 @@ export class Permissions {
       permit = this.valid(
         this.permit(
           card.account_id,
-          card.tool === null ? 'request' : card.tools.map(({ tool }) => tool),
+          actions === 'request' ? actions : actions.map(({ tool }) => tool),
           input,
         ),
       );

@@ -137,10 +137,15 @@ test('one sign-in gives each marked machine a token, one renewal serves all that
     Response.json({}, { headers: { 'github-authentication-token-expiration': '2100-01-01 UTC' } });
   await sign_ins.save_key('copilot', 'invented-key');
   database.write((tx) =>
-    save_machine_model_list(tx, machine_id, {
-      ...empty_machine_snapshot(parse_backend_instance_id('copilot')),
-      available_models: ['auto', 'seen'].map((model_id) => model({ model_id })),
-    }),
+    save_machine_model_list(
+      tx,
+      machine_id,
+      {
+        ...empty_machine_snapshot(parse_backend_instance_id('copilot')),
+        available_models: ['auto', 'seen'].map((model_id) => model({ model_id })),
+      },
+      'copilot',
+    ),
   );
   const copilot = (await sign_ins.offers()).find(({ backend_key }) => backend_key === 'copilot');
   expect(copilot!.models.map(({ model_id }) => model_id)).toEqual(['auto', 'seen']);
@@ -267,6 +272,7 @@ async function only_agents_that_work_there(database: Database, sign_ins: AgentSi
       employee_backend: 'claude',
       employee_launch_model: 'model',
       employee_launch_reasoning_effort: null,
+      employee_account_id: null,
       now: 1,
     }),
   );

@@ -17,7 +17,7 @@
 {#if lines}
   <CardRow {icon} label={settled ?? body.words.about ?? "The request"} preview={settled ? body.words.title : body.words.recipients} wholePreview={!settled} bind:open>
     {#if settled && body.words.detail}<p class="detail">{body.words.detail}</p>{/if}
-    <div class="lines">{#each lines as line (line.name)}<div><span>{line.name}</span>{line.value}</div>{:else}<div>This tool gets no data.</div>{/each}</div>
+    <div class="lines">{#each lines as line, position (position)}<div><span>{line.name}</span>{line.value}</div>{:else}<div>This tool gets no data.</div>{/each}</div>
   </CardRow>
 {:else if settled}<CardRow {icon} label={settled} preview={body.words.title} />{/if}
 

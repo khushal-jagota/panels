@@ -1,0 +1,432 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { admitCommand } from '../core/authority/intake.ts';
+import { PlannerError, type Principal } from '../core/contracts.ts';
+import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import { FROM_OUTSIDE, write_watch_notice } from '../needs/data.ts';
+import { CHIEF_ID } from '../managers/supervisors.ts';
+import { CHIEF_LABEL } from '../shared/identity.ts';
+import { write_create_ticket } from '../tickets/routes.ts';
+import { SCRIPT_TEXT_BYTES, SHORTEST_TIMER_SECONDS } from './configuration.ts';
+import type {
+  GoodLook,
+  LastTicket,
+  Look,
+  WatchDetails,
+  WatchEffect,
+  WatchFault,
+  WatchList,
+  WatchNews,
+  WatchOwner,
+  WatchOwnerKind,
+  WatchReads,
+  WatchSummary,
+  WatchTest,
+} from './contracts.ts';
+import { sentence, tells_agent } from './logic/faults.ts';
+import { most_reads, service_reads } from './logic/totals.ts';
+
+export interface WatchRow {
+  id: string;
+  actor_kind: WatchOwnerKind;
+  actor_id: string;
+  name: string;
+  text: string;
+  tested_text: string | null;
+  every_seconds: number;
+  enabled: number;
+  off_by: 'owner' | 'agent' | null;
+  off_at: number | null;
+  memory: string;
+  next_at: number | null;
+  last_at: number | null;
+  last_good_at: number | null;
+  news_at: number | null;
+  news: WatchNews | null;
+  failures: number;
+  failed_since: number | null;
+  fault: string | null;
+  told_at: number | null;
+  waits_until: number | null;
+  last_ticket_id: string | null;
+  reads: string;
+  test: string | null;
+}
+interface NamedRow extends WatchRow {
+  ticket_title: string | null;
+  manager_id: string;
+  manager: string;
+}
+const NAMED = `SELECT s.*,t.title AS ticket_title,COALESCE(t.manager_id,s.actor_id) AS manager_id,
+ CASE COALESCE(t.manager_id,s.actor_id) WHEN '${CHIEF_ID}' THEN '${CHIEF_LABEL}' ELSE COALESCE(m.title,'') END AS manager
+ FROM watch_scripts s
+ LEFT JOIN tickets t ON s.actor_kind='ticket' AND t.id=s.actor_id
+ LEFT JOIN managers m ON m.id=COALESCE(t.manager_id,s.actor_id)`;
+/** A script rests while its Manager is settled or archived, and while its Ticket waits or is done. */
+const ACTIVE =
+  "(s.actor_kind='chief' OR (s.actor_kind='manager' AND m.settled=0) OR (s.actor_kind='ticket' AND t.stage!='done' AND t.is_backlogged=0))";
+
+const fail = (message: string): never => {
+  throw new PlannerError('validation', message);
+};
+export const text_sha = (text: string) => createHash('sha256').update(text).digest('hex');
+export function owner_of(row: Pick<WatchRow, 'actor_kind' | 'actor_id'>): WatchOwner {
+  return { kind: row.actor_kind, id: row.actor_id };
+}
+function summary(row: NamedRow): WatchSummary {
+  const reads: WatchReads = JSON.parse(row.reads);
+  return {
+    id: row.id,
+    name: row.name,
+    owner: row.actor_kind,
+    ticket:
+      row.actor_kind === 'ticket' ? { id: row.actor_id, title: row.ticket_title ?? '' } : null,
+    every_seconds: row.every_seconds,
+    services: [...new Set(Object.values(reads).map(({ name }) => name))],
+    on: !!row.enabled,
+    off_by: row.off_by,
+    off_at: row.off_at,
+    last_at: row.last_at,
+    last_good_at: row.last_good_at,
+    news_at: row.news_at,
+    news: row.news,
+    broken:
+      row.fault === null
+        ? null
+        : {
+            since: row.failed_since!,
+            reason: (JSON.parse(row.fault) as WatchFault).message,
+            told_at: row.told_at,
+          },
+    waits_until: row.waits_until,
+  };
+}
+/** Names that a person reads as the same one: capitals, spaces and invisible marks do not count. */
+const same_name = (name: string) =>
+  name
+    .normalize('NFKC')
+    .replace(/[\s\p{Cf}]/gu, '')
+    .toLowerCase();
+/** An agent names its own script by name. A person has the ID from the list. */
+function find(sql: ReadSql, actor: Principal, named: string): NamedRow | undefined {
+  if (actor.kind === 'owner') return sql.get<NamedRow>(NAMED + ' WHERE s.id=?', [named]);
+  return sql
+    .all<NamedRow>(NAMED + ' WHERE s.actor_kind=? AND s.actor_id=?', [actor.kind, actor.id])
+    .find(({ name }) => same_name(name) === same_name(named));
+}
+function require_row(sql: ReadSql, actor: Principal, named: string): NamedRow {
+  const row = find(sql, actor, named);
+  if (!row) throw new PlannerError('not_found', 'Script not found.');
+  return row;
+}
+export function show(sql: ReadSql, actor: Principal, named: string): WatchDetails {
+  const row = require_row(sql, actor, named);
+  return {
+    ...summary(row),
+    text: row.text,
+    tested: row.text === row.tested_text,
+    memory: row.memory,
+    test: row.test === null ? null : JSON.parse(row.test),
+  };
+}
+/** An agent sees its own scripts. The reads count all scripts, because they share the services. */
+export function list(sql: ReadSql, actor: Principal): WatchList {
+  const rows =
+    actor.kind === 'owner'
+      ? sql.all<NamedRow>(
+          `${NAMED} WHERE ${ACTIVE} AND (s.enabled=1 OR s.off_by IS NOT NULL)
+ ORDER BY m.id<>'${CHIEF_ID}',m.sidebar_position,m.id,s.name,s.id`,
+        )
+      : sql.all<NamedRow>(`${NAMED} WHERE s.actor_kind=? AND s.actor_id=? ORDER BY s.name`, [
+          actor.kind,
+          actor.id,
+        ]);
+  const groups: WatchList['groups'] = [];
+  for (const row of rows) {
+    if (groups.at(-1)?.manager_id !== row.manager_id)
+      groups.push({ manager: row.manager, manager_id: row.manager_id, scripts: [] });
+    groups.at(-1)!.scripts.push(summary(row));
+  }
+  const running = sql.all<NamedRow>(`${NAMED} WHERE ${ACTIVE} AND s.enabled=1`);
+  return {
+    groups,
+    reads: service_reads(
+      running.map(({ every_seconds, reads }) => ({ every_seconds, reads: JSON.parse(reads) })),
+    ),
+  };
+}
+
+export function save(
+  tx: TransactionSql,
+  actor: Principal,
+  name: string,
+  body: Record<string, unknown>,
+  now: number,
+): WatchDetails {
+  if (!name.trim() || name.trim() !== name || /[\r\n/]/.test(name) || name === '.' || name === '..')
+    fail('Use a script name without slashes or outer whitespace.');
+  for (const key of Object.keys(body))
+    if (key !== 'text' && key !== 'every_minutes') fail('Unknown script field: ' + key);
+  const before = find(tx, actor, name);
+  const text = 'text' in body ? body.text : before?.text;
+  if (typeof text !== 'string' || !text.trim()) return fail('Supply the text of the script.');
+  if (Buffer.byteLength(text) > SCRIPT_TEXT_BYTES)
+    fail(`A script can have ${SCRIPT_TEXT_BYTES / 1024} KB.`);
+  const minutes =
+    'every_minutes' in body
+      ? body.every_minutes
+      : before
+        ? before.every_seconds / 60
+        : fail('Supply the minutes between two looks.');
+  if (!Number.isInteger(minutes) || (minutes as number) * 60 < SHORTEST_TIMER_SECONDS)
+    fail('Use whole minutes between two looks. The shortest timer is one minute.');
+  const every = (minutes as number) * 60;
+  if (before)
+    // The old text goes on until the new one passes its test.
+    tx.run(
+      'UPDATE watch_scripts SET text=?,every_seconds=?,next_at=MIN(next_at,?),test=CASE WHEN text=? THEN test ELSE NULL END WHERE id=?',
+      [text, every, now + every, text, before.id],
+    );
+  else
+    tx.run(
+      'INSERT INTO watch_scripts(id,actor_kind,actor_id,name,text,every_seconds,created_at) VALUES(?,?,?,?,?,?,?)',
+      [randomUUID(), actor.kind, actor.id, name, text, every, now],
+    );
+  return show(tx, actor, name);
+}
+export function switch_script(
+  tx: TransactionSql,
+  actor: Principal,
+  named: string,
+  on: boolean,
+  now: number,
+): WatchSummary {
+  const row = require_row(tx, actor, named);
+  const by_owner = actor.kind === 'owner';
+  if (on && !row.enabled) {
+    if (row.off_by === 'owner' && !by_owner)
+      throw new PlannerError(
+        'agent_forbidden',
+        'The User turned this script off. Only the User can turn it on again.',
+      );
+    if (row.tested_text === null)
+      fail('Test this script first. Only a script with a good test can go on the timer.');
+    tx.run(
+      'UPDATE watch_scripts SET enabled=1,off_by=NULL,off_at=NULL,next_at=?,failures=0,failed_since=NULL,fault=NULL,told_at=NULL,waits_until=NULL WHERE id=?',
+      [now, row.id],
+    );
+  } else if (!on && (row.enabled || (by_owner && row.off_by !== 'owner')))
+    tx.run('UPDATE watch_scripts SET enabled=0,off_by=?,off_at=?,next_at=NULL WHERE id=?', [
+      by_owner ? 'owner' : 'agent',
+      now,
+      row.id,
+    ]);
+  return summary(require_row(tx, actor, named));
+}
+export function remove(tx: TransactionSql, actor: Principal, named: string): { name: string } {
+  const row = require_row(tx, actor, named);
+  if (row.off_by === 'owner' && actor.kind !== 'owner')
+    throw new PlannerError(
+      'agent_forbidden',
+      'The User turned this script off, so you cannot delete it: only the User can turn it on again, and you must ask them.',
+    );
+  tx.run('DELETE FROM watch_scripts WHERE id=?', [row.id]);
+  return { name: row.name };
+}
+/** The runner takes the test. It wakes nobody, starts no Ticket and saves no memory. */
+export function ask_for_test(
+  tx: TransactionSql,
+  actor: Principal,
+  named: string,
+  memory: string | null,
+  now: number,
+): WatchTest {
+  const row = require_row(tx, actor, named);
+  const test: WatchTest = { state: 'waiting', id: randomUUID(), asked_at: now, memory };
+  tx.run('UPDATE watch_scripts SET test=? WHERE id=?', [JSON.stringify(test), row.id]);
+  return test;
+}
+
+/** A test that a stop of the home cut starts again. It has no effects. */
+export function restart_tests(tx: TransactionSql): void {
+  tx.run(
+    "UPDATE watch_scripts SET test=json_set(test,'$.state','waiting') WHERE json_extract(test,'$.state')='running'",
+  );
+}
+export function waiting_tests(sql: ReadSql): WatchRow[] {
+  return sql.all<WatchRow>(
+    "SELECT * FROM watch_scripts WHERE json_extract(test,'$.state')='waiting' ORDER BY json_extract(test,'$.asked_at'),id",
+  );
+}
+export function due_scripts(sql: ReadSql, now: number): WatchRow[] {
+  return sql.all<WatchRow>(
+    `${NAMED} WHERE s.enabled=1 AND s.next_at<=? AND ${ACTIVE} ORDER BY s.next_at,s.id`,
+    [now],
+  );
+}
+/** Null if somebody deleted, changed or asked again since. */
+export function start_test(tx: TransactionSql, id: string, test_id: string): WatchRow | null {
+  tx.run(
+    "UPDATE watch_scripts SET test=json_set(test,'$.state','running') WHERE id=? AND json_extract(test,'$.id')=? AND json_extract(test,'$.state')='waiting'",
+    [id, test_id],
+  );
+  return (
+    tx.get<WatchRow>(
+      "SELECT * FROM watch_scripts WHERE id=? AND json_extract(test,'$.id')=? AND json_extract(test,'$.state')='running'",
+      [id, test_id],
+    ) ?? null
+  );
+}
+export function last_ticket(sql: ReadSql, row: WatchRow): LastTicket | null {
+  if (row.last_ticket_id === null) return null;
+  const ticket = sql.get<{ id: string; title: string; stage: string }>(
+    'SELECT id,title,stage FROM tickets WHERE id=?',
+    [row.last_ticket_id],
+  );
+  return ticket ? { id: ticket.id, title: ticket.title, open: ticket.stage !== 'done' } : null;
+}
+
+/** Does what a good look asks for. A test calls it too, in a write that it then throws away. */
+export function act_on(
+  tx: TransactionSql,
+  row: WatchRow,
+  good: GoodLook,
+  now: number,
+): { effect: WatchEffect; ticket_id: string | null } {
+  const actor = owner_of(row);
+  const notes = [...good.notes];
+  let news: WatchNews | null = notes.length ? 'woke' : null;
+  let ticket_id: string | null = null;
+  let ticket_title: string | null = null;
+  if (good.ticket) {
+    if (actor.kind === 'ticket') fail('Only a script of a Manager or The Boss can start a Ticket.');
+    ticket_title = typeof good.ticket.title === 'string' ? good.ticket.title : null;
+    const last = last_ticket(tx, row);
+    if (last?.open) {
+      news = 'held';
+      const { title, brief } = good.ticket;
+      notes.unshift(
+        [
+          `It started no new Ticket, because its last Ticket “${last.title}” (${last.id}) is still open. Decide what to do with this news. It does not come again.`,
+          typeof title === 'string' ? title : '',
+          typeof brief === 'string' ? brief : '',
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+      );
+    } else {
+      const { brief } = good.ticket;
+      const ticket =
+        typeof brief === 'string' && brief.trim()
+          ? { ...good.ticket, brief: `${FROM_OUTSIDE}\n\n${brief}` }
+          : good.ticket;
+      admitCommand(tx, actor, 'POST', '/api/tickets', {}, ticket);
+      ticket_id = write_create_ticket(tx, ticket, actor, now).id as string;
+      news = 'ticket';
+    }
+  }
+  const note = notes.length
+    ? `Your script “${row.name}” found something.\n${FROM_OUTSIDE}\n\n${notes.join('\n\n')}`
+    : null;
+  if (note) write_watch_notice(tx, row.id, actor, note, now);
+  return { effect: { news, note, ticket_title }, ticket_id };
+}
+export function finish_test(
+  tx: TransactionSql,
+  id: string,
+  test: WatchTest,
+  text: string,
+  now: number,
+): void {
+  const row = tx.get<WatchRow>(
+    "SELECT * FROM watch_scripts WHERE id=? AND text=? AND json_extract(test,'$.id')=?",
+    [id, text, test.id],
+  );
+  if (!row) return;
+  tx.run('UPDATE watch_scripts SET test=? WHERE id=?', [JSON.stringify(test), id]);
+  if (test.state !== 'passed') return;
+  tx.run(
+    'UPDATE watch_scripts SET tested_text=?,reads=?,failures=0,failed_since=NULL,fault=NULL,told_at=NULL WHERE id=?',
+    [text, JSON.stringify(test.reads), id],
+  );
+}
+/** Null if the script changed, stopped or went away during the look. Its result does not count. */
+function still_runs(tx: TransactionSql, looked: WatchRow): WatchRow | null {
+  const row = tx.get<WatchRow>(`${NAMED} WHERE s.id=? AND s.enabled=1 AND ${ACTIVE}`, [looked.id]);
+  return row && row.tested_text === looked.tested_text ? row : null;
+}
+/** The next look keeps its rhythm. After a long absence there is one look, not many. */
+function next_look(row: WatchRow, now: number): number {
+  const planned = (row.next_at ?? now) + row.every_seconds;
+  return planned > now ? planned : now + row.every_seconds;
+}
+/** Memory, note and Ticket go in one write, or none of them does. */
+export function finish_good_look(
+  tx: TransactionSql,
+  looked: WatchRow,
+  look: Extract<Look, { state: 'good' }>,
+  now: number,
+): void {
+  const row = still_runs(tx, looked);
+  if (!row) return;
+  const { effect, ticket_id } = act_on(tx, row, look.good, now);
+  tx.run(
+    'UPDATE watch_scripts SET memory=?,next_at=?,last_at=?,last_good_at=?,news_at=?,news=?,last_ticket_id=?,reads=?,failures=0,failed_since=NULL,fault=NULL,told_at=NULL,waits_until=NULL WHERE id=?',
+    [
+      look.good.memory ?? row.memory,
+      next_look(row, now),
+      now,
+      now,
+      effect.news === null ? row.news_at : now,
+      effect.news ?? row.news,
+      ticket_id ?? row.last_ticket_id,
+      JSON.stringify(most_reads(JSON.parse(row.reads), look.reads)),
+      row.id,
+    ],
+  );
+}
+export function finish_failed_look(
+  tx: TransactionSql,
+  looked: WatchRow,
+  fault: WatchFault,
+  now: number,
+): void {
+  const row = still_runs(tx, looked);
+  if (!row) return;
+  const failures = row.failures + 1;
+  const tells = tells_agent(fault, failures, row.told_at !== null);
+  if (tells)
+    write_watch_notice(
+      tx,
+      row.id,
+      owner_of(row),
+      [
+        `Your script “${row.name}” is broken. Its memory is safe, and it tries again ${row.every_seconds === 60 ? 'each minute' : `every ${row.every_seconds / 60} minutes`}. You hear this one time until it works again.`,
+        ...(fault.next_step ? [fault.next_step] : []),
+        `${FROM_OUTSIDE}\n\n${sentence(fault.message)}`,
+      ].join('\n'),
+      now,
+    );
+  tx.run(
+    'UPDATE watch_scripts SET next_at=?,last_at=?,failures=?,failed_since=?,fault=?,told_at=?,waits_until=NULL WHERE id=?',
+    [
+      next_look(row, now),
+      now,
+      failures,
+      row.failed_since ?? now,
+      JSON.stringify(fault),
+      tells ? now : row.told_at,
+      row.id,
+    ],
+  );
+}
+/** For a look whose end cannot be saved. Without this it would start again at once. */
+export function skip_look(tx: TransactionSql, looked: WatchRow, now: number): void {
+  const row = still_runs(tx, looked);
+  if (row) tx.run('UPDATE watch_scripts SET next_at=? WHERE id=?', [next_look(row, now), row.id]);
+}
+/** A pause that the service asked for is not a fault. */
+export function wait_for_service(tx: TransactionSql, looked: WatchRow, until: number): void {
+  const row = still_runs(tx, looked);
+  if (row)
+    tx.run('UPDATE watch_scripts SET next_at=?,waits_until=? WHERE id=?', [until, until, row.id]);
+}

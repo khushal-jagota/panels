@@ -4,10 +4,13 @@
   import SettingsSwitch from "./SettingsSwitch.svelte";
   import { createOptimisticSwitch, toggleOptimistically } from "../../lib/settings/optimisticSwitch";
 
-  let { label, description, rowId, checked, save, switchLabel = label, failureText = "Could not save. Regular Staff did not change this setting.", danger = false }: {
+  let { label, tag, description, problem = null, rowId, checked, save, switchLabel = label, failureText = "Could not save. Regular Staff did not change this setting.", danger = false }: {
     label: string;
+    tag?: string;
     danger?: boolean;
     description?: string;
+    /** What is wrong with the thing itself. A failed save shows in its place. */
+    problem?: string | null;
     rowId?: string;
     checked: boolean;
     save: (next: boolean) => Promise<unknown>;
@@ -28,6 +31,6 @@
   }
 </script>
 
-<SettingsRow {label} {description} {rowId} {danger} error={switchState.error}>
+<SettingsRow {label} {tag} {description} {rowId} {danger} error={switchState.error ?? problem}>
   {#snippet control()}<SettingsSwitch checked={switchState.shown} label={switchLabel} onchange={next => void toggle(next)} />{/snippet}
 </SettingsRow>

@@ -1,6 +1,7 @@
 import { get } from "svelte/store";
 import { errorMessage } from "../ui";
 import { pushIsOn, turnOnPush } from "../pushSubscription";
+import { installed } from "./isInstalled";
 import { sidebarRequests, type SidebarCard } from "../sidebarCards";
 
 /** What Chrome on Android gives the page when it can install it. No type library has it. */
@@ -10,8 +11,6 @@ const FIRST_DAY_KEY = "panels:first-day-in-this-browser";
 const INSTALL = "install-phone-app";
 const NOTIFY = "phone-notifications";
 
-/** The app opened from the Home Screen. */
-export const installed = () => window.matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
 export const installSteps = $state({ open: false });
 
 let installPrompt = $state.raw<InstallPrompt | null>(null);

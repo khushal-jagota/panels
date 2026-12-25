@@ -1,3 +1,4 @@
+import { accounts_on_machine } from '../agent_accounts/index.ts';
 import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { workspace_from_wire, workspace_to_wire } from './workspace_wire.ts';
@@ -6,6 +7,7 @@ import {
   EXECUTOR_MESSAGE_ATTACHMENT_PATH,
 } from '../message_delivery/attachment_transport.ts';
 import { receive_message_attachment } from '../message_delivery/message_attachments.ts';
+import { reply_over_http } from '../github/relay/home.ts';
 import type { HomeGitHubAccess } from '../github/access.ts';
 import {
   GITHUB_RELAY_PATH,
@@ -13,6 +15,9 @@ import {
   read_request,
 } from '../github/relay/contracts.ts';
 import { SERVICE_CALL_PATH } from './service_calls.ts';
+import { CONNECTIONS_COPY_PATH, DONE_ALONE_PATH } from '../connections/configuration.ts';
+import type { ConnectionCopies } from '../connections/copies.ts';
+import type { DoneAlone } from '../connections/replica/contracts.ts';
 import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 /** Machine credentials select an executor owner before work-incarnation admission. */
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
@@ -95,6 +100,7 @@ export interface ExecutorHttpServices {
   readonly previews?: PreparedPreviewRoutes;
   readonly uploads?: AttachmentUploadService;
   readonly github?: Pick<HomeGitHubAccess, 'serve'>;
+  readonly copies?: Pick<ConnectionCopies, 'take' | 'log_done'>;
 }
 function header_map(request: IncomingMessage): Map<string, string[]> {
   const headers = new Map<string, string[]>();
@@ -432,9 +438,13 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
           (request.params as { backend_key: string }).backend_key,
         );
         if (!built_in_driver_of(key)) throw new HttpError(404, 'Unknown backend.');
-        void endpoint.catalog
-          .snapshot(key, { refresh: true, after_change: true })
-          .catch(() => console.warn('Could not read the changed backend', key));
+        const accounts = services.database.read((sql) =>
+          accounts_on_machine(sql, endpoint.catalog.machine_id, key),
+        );
+        for (const account_id of accounts)
+          void endpoint.catalog
+            .snapshot(key, { refresh: true, after_change: true, account_id })
+            .catch(() => console.warn('Could not read the changed backend', key));
         return reply.code(202).send({});
       }),
     );
@@ -815,10 +825,15 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
               caller,
               wanted,
               source(request),
-              reply.raw,
-              reply.getHeaders() as OutgoingHttpHeaders,
+              reply_over_http(reply.raw, reply.getHeaders() as OutgoingHttpHeaders),
             );
           } catch (error) {
+            if (error instanceof NotTaken && !reply.raw.headersSent) {
+              const { code, message } = error;
+              reply.raw.writeHead(503, { ...NOT_TAKEN, 'content-type': 'application/json' });
+              reply.raw.end(JSON.stringify({ error: { code, message } }));
+              return reply;
+            }
             // The machine has no answer yet, or only a part of one, so only a break is honest.
             if (!reply.raw.destroyed) console.warn('A GitHub request broke off:', String(error));
             reply.raw.destroy();
@@ -838,6 +853,29 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         return reply.type('application/json').send(JSON.stringify(value));
       }),
     );
+    if (services.copies !== undefined) {
+      const copies = services.copies;
+      app.get(
+        CONNECTIONS_COPY_PATH,
+        work(async (request, reply) => {
+          const { endpoint } = await current_for(request);
+          return reply.header('Cache-Control', 'no-store').send(copies.take(endpoint.machine_id));
+        }),
+      );
+      app.post(
+        DONE_ALONE_PATH,
+        work(async (request, reply) => {
+          const { endpoint } = await current_for(request);
+          const { done } = decode(
+            await body(request, MAX_ENVELOPE_BYTES),
+            'JsonObject',
+            MAX_ENVELOPE_BYTES,
+          );
+          copies.log_done(endpoint.machine_id, done as unknown as DoneAlone[]);
+          return reply.code(204).send();
+        }),
+      );
+    }
     app.post(
       SERVICE_CALL_PATH,
       work(async (request, reply) => {

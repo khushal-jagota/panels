@@ -5,7 +5,10 @@ import { ConnectorUnavailable } from './connector/process.ts';
 import { failed, NO_ANSWER, NO_ANSWER_MESSAGE, unclear_message } from './contracts.ts';
 import type { ActionResult } from './contracts.ts';
 
-type ActingAccount = Pick<AccountRow, 'service' | 'service_name' | 'connector_service'>;
+type ActingAccount = Pick<
+  AccountRow,
+  'service' | 'service_name' | 'connector_service' | 'mcp_address'
+>;
 export interface Acted {
   result: ActionResult;
   /** What the connector said. Null if it did not answer. */
@@ -27,7 +30,13 @@ export async function act(
     const outcome =
       tool === null
         ? await client.direct(account.connector_service, login, input)
-        : await client.run(account.connector_service, tool, login, input);
+        : await client.run(
+            account.connector_service,
+            tool,
+            login,
+            input,
+            account.mcp_address !== null,
+          );
     const is_unclear = !outcome.ok && outcome.unclear && !(await only_reads());
     return { result: action_result(account, outcome, is_unclear), outcome };
   } catch (error) {

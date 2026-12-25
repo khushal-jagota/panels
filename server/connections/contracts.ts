@@ -23,6 +23,8 @@ export interface ActionRequest {
   tool: string | null;
   input: Record<string, unknown>;
   script?: ConnectionScript | null;
+  /** Refuses each tool that does not say that it reads, whatever the account allows. */
+  only_reads?: boolean;
 }
 export interface FailedAction {
   state: 'failed';
@@ -70,6 +72,11 @@ export interface ProgramAction {
   readonly account_id: string;
   /** All tools that this request uses. The strictest one counts. */
   readonly tools: readonly string[];
+  /**
+   * Nobody can say what this does. It asks like a request outside the list of tools, and an Off of
+   * one of the tools still stops it.
+   */
+  readonly unclear?: boolean;
   /** The card shows all of it. */
   readonly input: Readonly<Record<string, unknown>>;
   readonly after_allow: AfterAllow;
@@ -78,7 +85,7 @@ export interface ProgramAction {
 }
 export type ProgramAnswer<T> =
   | { readonly state: 'done'; readonly value: T }
-  | { readonly state: 'blocked'; readonly reason: string }
+  | { readonly state: 'blocked'; readonly reason: string; readonly signed_out?: true }
   | { readonly state: 'waiting'; readonly card_id: string }
   /** `message` is for the agent. The account shows "Signed out" already. */
   | { readonly state: 'signed_out'; readonly message: string };
@@ -86,6 +93,11 @@ export type ProgramAnswer<T> =
 export interface ServiceProgram {
   /** Lines in the list of tools that only the program can use. One of them only reads. */
   readonly tools: readonly ConnectorTool[];
+  /**
+   * What the program must know beside the login to work on a machine whose home is away. The login
+   * of a program goes into a copy only if the program has this.
+   */
+  facts_for_machine?(sql: ReadSql, machine_id: string): unknown;
   /** What to use in place of `panels service run` for these tools. */
   readonly use_instead: string;
   /** Does one request that a person allowed after the question. */

@@ -309,6 +309,7 @@ export function _restart_result(
       employee_backend: restarted.employee_backend,
       employee_launch_model: restarted.employee_launch_model,
       employee_launch_reasoning_effort: restarted.employee_launch_reasoning_effort,
+      employee_account_id: restarted.employee_account_id,
     },
     ticket_status: restarted.ticket_status,
     conversation_id: restarted.conversation_id,

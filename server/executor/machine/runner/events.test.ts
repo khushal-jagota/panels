@@ -204,7 +204,7 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     stop_options(),
     () => {},
   );
-  const { GatewayOutbox } = await import('../ipc/outbox.ts');
+  const { GatewayOutbox, waiting_agent } = await import('../ipc/outbox.ts');
   const gateway = new GatewayOutbox(store);
   const reference = { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'one' };
   const token = { conversation_id: 'one', turn_number: 2 };
@@ -370,6 +370,16 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     );
     expect(fresh_copy_delivered).toHaveBeenCalledOnce();
     expect(cancelled_tokens).toEqual([token]);
+    // Risk: an agent waits for the home again, and its new request counts as one that arrived.
+    const agent = waiting_agent({ ...child, owner: { kind: 'chief' } }, sources, gateway);
+    const wait = () => agent.write_later('/api/invented', {}, 'one-wait');
+    expect([await wait(), await wait()]).toEqual([true, true]);
+    expect(store.pending_count()).toBe(1);
+    const told = { ...receipt, submission_id: 'one-wait' };
+    await store.acknowledge('one-wait', store.sender_id, Buffer.from(JSON.stringify(told)), () =>
+      gateway.notify_confirmed(told),
+    );
+    expect(await wait()).toBe(false);
     const stale_cancel = await commands.run({ ...cancel_command, command_id: 'late-cancel' });
     expect(report_failure).not.toHaveBeenCalled();
     expect(stale_cancel).toMatchObject({
