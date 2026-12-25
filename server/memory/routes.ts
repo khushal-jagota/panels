@@ -49,6 +49,7 @@ export function create_memory_routes(runtime: MemoryRuntime): FastifyPluginAsync
       const { choices, state } = service;
       const agent = agents.find(({ backend_key }) => backend_key === choices?.backend_key);
       return {
+        available: service.available,
         choices,
         search_key_saved: Boolean(state?.search_key),
         activity: service.activity,

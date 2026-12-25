@@ -1,3 +1,4 @@
+import { disabled_models } from '../conversation/backend_state.ts';
 import { backend_executable_path } from '../conversation/snapshot/environment.ts';
 import type { BackendHttpRuntime, BackendSnapshot } from '../conversation/snapshot/contracts.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
@@ -51,7 +52,11 @@ export function create_memory_runtime(context: MemoryRuntimeContext): MemoryRunt
     const catalog =
       backends.machine_catalog(context.database.read(home_machine_id)) ??
       backends.backend_snapshots;
-    return catalog.retained(key) ?? (await catalog.snapshot(key).catch(() => null));
+    const snapshot = catalog.retained(key) ?? (await catalog.snapshot(key).catch(() => null));
+    if (snapshot === null) return null;
+    const off = context.database.read((sql) => disabled_models(sql, key));
+    const available_models = snapshot.available_models.filter(({ model_id }) => !off.has(model_id));
+    return { ...snapshot, available_models };
   };
   const option = (snapshot: BackendSnapshot): MemoryAgentOption => {
     const driver = backends.driver_of(snapshot.backend_key);
@@ -123,9 +128,14 @@ export function create_memory_runtime(context: MemoryRuntimeContext): MemoryRunt
     }),
     async agents() {
       const cards = await Promise.all(backends.backend_ids.map(card));
-      return cards.flatMap((snapshot) =>
-        snapshot?.installed && snapshot.available_models.length ? [option(snapshot)] : [],
-      );
+      const asks_itself = ({ backend_key }: MemoryAgentOption) =>
+        backends.driver_of(backend_key)?.manifest.memory?.gbrain_provider ? 0 : 1;
+      // The page fills in the first agent, and GBrain itself knows how to ask some agents.
+      return cards
+        .flatMap((snapshot) =>
+          snapshot?.installed && snapshot.available_models.length ? [option(snapshot)] : [],
+        )
+        .sort((a, b) => asks_itself(a) - asks_itself(b));
     },
   };
 }

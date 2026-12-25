@@ -588,7 +588,3 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.receipt.outputs.release_tag }}
         run: node server/environments/release/installation_files_main.ts "$RELEASE_TAG"
-      # A build can then still get the exact files of GBrain, Postgres and pgvector if a maker removes one.
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: node server/memory/keep_release_files_main.ts

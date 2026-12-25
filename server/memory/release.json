@@ -1,8 +1,9 @@
 {
+  "address": "https://github.com/khushal-jagota/gbrain/releases/download/build-0.60.886.0-1",
   "gbrain": {
     "version": "0.60.886.0",
     "commit": "95ac71fc894dd18ce35a1fd6c1d9b020b140b111",
-    "address": "https://github.com/garrytan/gbrain/releases/download/v0.60.886.0",
+    "maker": "https://github.com/garrytan/gbrain/releases/download/v0.60.886.0",
     "files": {
       "linux": {
         "name": "gbrain-linux-x64.tar.xz",
@@ -16,7 +17,7 @@
   },
   "postgres": {
     "version": "17.12.0",
-    "address": "https://github.com/theseus-rs/postgresql-binaries/releases/download/17.12.0",
+    "maker": "https://github.com/theseus-rs/postgresql-binaries/releases/download/17.12.0",
     "files": {
       "linux": {
         "name": "postgresql-17.12.0-x86_64-unknown-linux-gnu.tar.gz",
@@ -30,10 +31,10 @@
   },
   "pgvector": {
     "version": "0.8.7",
-    "address": "https://github.com/pgvector/pgvector/archive/refs/tags",
+    "maker": "https://github.com/pgvector/pgvector/archive/refs/tags",
     "files": {
       "source": {
-        "name": "v0.8.7.tar.gz",
+        "name": "pgvector-0.8.7.tar.gz",
         "sha256": "cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85"
       }
     }

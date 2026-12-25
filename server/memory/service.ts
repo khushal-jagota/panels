@@ -105,6 +105,9 @@ export class MemoryService {
   get state(): MemoryState | null {
     return this.folder.read_state();
   }
+  get available(): boolean {
+    return this.#options.programs !== null;
+  }
   get activity(): MemoryActivity {
     return this.#activity;
   }

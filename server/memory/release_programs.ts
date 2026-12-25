@@ -6,7 +6,7 @@ import type { ReleaseExecution, RuntimeTarget } from '../environments/release/co
 import { MAC_HOME_MINIMUM_OS } from '../environments/release/mac_home_configuration.ts';
 import { run_release_command } from '../environments/release/process.ts';
 import { MEMORY_PROGRAMS_DIRECTORY } from './programs.ts';
-import { PINNED_FILES, read_pinned_file, type PinnedFile } from './release_files.ts';
+import { PINNED, read_pinned_file, type PinnedFile } from './release_files.ts';
 
 const POSTGRES_PROGRAMS = [
   'createdb',
@@ -54,9 +54,9 @@ export async function add_memory_programs(
   };
   try {
     const [gbrain, postgres, pgvector] = await Promise.all([
-      unpack(PINNED_FILES.gbrain[system], 0),
-      unpack(PINNED_FILES.postgres[system], 1),
-      unpack(PINNED_FILES.pgvector.source, 1),
+      unpack(PINNED.gbrain.files[system], 0),
+      unpack(PINNED.postgres.files[system], 1),
+      unpack(PINNED.pgvector.files.source, 1),
     ]);
     // Without OPTFLAGS the compiler tunes for the build machine. LLVM is not in this Postgres.
     const make = [
