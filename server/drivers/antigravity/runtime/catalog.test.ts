@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
-import type { ExecutorCatalogCustody } from '../../core/executor.ts';
+import type { ExecutorCatalogCustody, HomeSignInOnMachine } from '../../core/executor.ts';
 import { RecordingBackendProbeEnvironment } from '../../../conversation/snapshot/recording_environment.ts';
 import { answer, model } from '../../../conversation/snapshot/catalogs/readers.ts';
 import { AntigravityModelCatalog } from './catalog.ts';
@@ -35,13 +35,18 @@ const levels = (model) => model === choices[1].value ? ['low', 'medium', 'high',
 const options = (model) => recorded.configOptions.flatMap((option) =>
   option.category !== 'thought_level' ? [{ ...option, currentValue: option.category === 'model' ? model : option.currentValue }]
   : levels(model) === null ? [] : [{ ...option, options: levels(model).map((value) => ({ value, name: value })) }]);
+let given;
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n');
 createInterface({ input: process.stdin }).on('line', (line) => {
   const { id, method, params } = JSON.parse(line);
   if (method === 'initialize')
-    send({ id, result: { protocolVersion: 1, agentCapabilities: {}, agentInfo: { name: 'Antigravity ACP Server', version: '1.5.10' } } });
+    send({ id, result: { protocolVersion: 1, agentCapabilities: {}, agentInfo: { name: 'Antigravity ACP Server', version: '1.5.10' }, authMethods: existsSync(join(home, 'takes_key')) ? [{ id: 'gemini-api-key', name: 'Gemini API key' }] : [] } });
+  else if (method === 'authenticate') {
+    given = params._meta['api-key'];
+    send({ id, result: {} });
+  }
   else if (method === 'session/new') {
-    if (existsSync(join(home, 'signed_out')))
+    if (existsSync(join(home, 'signed_out')) && given !== 'invented-key')
       return send({ id, error: { code: -32000, message: 'Authentication required' } });
     writeFileSync(join(home, 'session_cwd'), params.cwd);
     mkdirSync(join(state, 'conversations'), { recursive: true });
@@ -55,9 +60,17 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 let home: string;
 let agy: string;
 const children = new ChildProcesses();
-const catalog = (custody?: Pick<ExecutorCatalogCustody, 'probe'>) =>
+const catalog = (
+  custody?: Pick<ExecutorCatalogCustody, 'probe'>,
+  home_sign_in?: HomeSignInOnMachine,
+) =>
   new AntigravityModelCatalog(
-    { home, worker_process_root: home, panels_server_url: 'http://127.0.0.1:9' },
+    {
+      home,
+      worker_process_root: home,
+      panels_server_url: 'http://127.0.0.1:9',
+      home_sign_in: () => home_sign_in,
+    },
     { child_processes: children, one_shot_children: new OneShotChildren(children), custody },
   );
 beforeEach(() => {
@@ -107,6 +120,20 @@ test('the catalog reads each model from a throwaway session it then removes', as
 
   writeFileSync(join(home, 'signed_out'), '');
   expect(await catalog().read(agy)).toEqual({ signed_in: false });
+
+  // The key of the home opens the session. An agy that does not take it fails, and never goes on
+  // without it.
+  const home_key: HomeSignInOnMachine = {
+    command: process.execPath,
+    args: ['-e', "process.stdout.write('invented-key')"],
+    state: 'signed_in',
+    check: async () => 'signed_in',
+  };
+  await expect(catalog(undefined, home_key).read(agy)).rejects.toThrow(
+    'does not take a Gemini key',
+  );
+  writeFileSync(join(home, 'takes_key'), '');
+  expect(await catalog(undefined, home_key).read(agy)).toMatchObject({ signed_in: true });
 
   // A cancelled read says nothing about the login.
   const cancelled = AbortSignal.abort(new DOMException('over', 'AbortError'));
