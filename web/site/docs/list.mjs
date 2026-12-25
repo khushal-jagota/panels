@@ -44,4 +44,4 @@ export const MENU_TITLES = { "Regular Staff and AI bots": "AI bots", "Regular St
  * These pages describe features that are not released. The website leaves them out, and a link to one is
  * plain text. A preview shows them. To publish a page, take its name out of this list.
  */
-export const HELD = ["Cloud computers", "Self-improving staff"];
+export const HELD = ["Several accounts", "Cloud computers", "Self-improving staff"];
