@@ -1,7 +1,7 @@
 import type { CloudComputerRow, CloudProblem, CloudView } from "../../../../server/shared/cloud";
-import type { ListedSignIn } from "../../../../server/agent_sign_ins/contracts";
 import type { KeptWorkView } from "../../../../server/machines/contracts";
 import type { DriverPresentation } from "../drivers/contracts";
+import type { AgentSignIn } from "./setupSteps";
 import { backendLabel, driverFor } from "../drivers/presentation";
 
 export type Drivers = readonly DriverPresentation[] | undefined;
@@ -82,15 +82,19 @@ export function cloudComputersLine(computers: readonly Pick<CloudComputerRow, "s
   return [working && `${working} working`, asleep && `${asleep} asleep`].filter(Boolean).join(", ") || "Starts one for each task";
 }
 /** What the work of an agent costs, before a person gives its key. */
-export function whoPays({ company, pays }: Pick<ListedSignIn, "company" | "pays">): string {
+export function whoPays({ company, pays }: Pick<AgentSignIn, "company" | "pays">): string {
   switch (pays) {
     case "use": return `You pay ${company} for what you use. This does not use your ${company} plan.`;
     case "plan": return `This uses your ${company} plan.`;
     case "plan_first": return `This uses your ${company} plan first. After that, you pay for what you use.`;
   }
 }
+/** Who is signed in. A key names nobody, but can have an end. */
+export function signInLabel({ account_label, ends_at }: Pick<AgentSignIn, "account_label" | "ends_at">): string | null {
+  return account_label ?? (ends_at === null ? null : `Until ${new Date(ends_at * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`);
+}
 /** What the sign-in or the key of an agent does, in the list of connections. */
-export function agentWorksLine(signIn: Pick<ListedSignIn, "company" | "pays" | "kind">): string {
+export function agentWorksLine(signIn: Pick<AgentSignIn, "company" | "pays" | "kind">): string {
   const works = "Works on cloud computers.";
   return signIn.kind === "address" ? works : `${works} ${signIn.pays === "use" ? "You pay for what you use." : whoPays(signIn)}`;
 }

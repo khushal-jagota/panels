@@ -1,8 +1,12 @@
 import type { CloudAccount, ConnectionAccount } from "../../../../server/shared/connections";
-import type { ListedSignIn } from "../../../../server/agent_sign_ins/contracts";
 import { cloudAccount, CLOUD_SELLER, type Drivers } from "./words";
 
-export type SetupFacts = { accounts: readonly ConnectionAccount[]; cloudAccounts: readonly CloudAccount[]; signIns: readonly ListedSignIn[]; drivers: Drivers };
+/** The sign-in or the key that the home keeps for one agent (server/agent_sign_ins/contracts.ts). */
+export type AgentSignIn = {
+  backend_key: string; kind: "address" | "key"; state: "signed_in" | "ended" | "none"; account_label: string | null; task_count: number;
+  company: string; page: string | null; pays: "plan" | "plan_first" | "use"; /** In seconds. */ ends_at: number | null;
+};
+export type SetupFacts = { accounts: readonly ConnectionAccount[]; cloudAccounts: readonly CloudAccount[]; signIns: readonly AgentSignIn[]; drivers: Drivers };
 
 export type SetupStep = {
   key: string;
@@ -18,7 +22,7 @@ export type SetupStep = {
   /** The person signs in on the page of the agent, and brings back the address of its last page. */
   | { kind: "address" }
   /** The person makes a key at `page` and pastes it. */
-  | ({ kind: "key" } & Pick<ListedSignIn, "company" | "page" | "pays">)
+  | ({ kind: "key" } & Pick<AgentSignIn, "company" | "page" | "pays">)
 );
 
 const CODE_HOST = "github";

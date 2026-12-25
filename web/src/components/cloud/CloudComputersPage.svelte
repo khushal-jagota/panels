@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
   import { readSetupFacts } from "../../lib/cloud/setupFacts.svelte";
-  import { cloudAccount, cloudComputerState, CLOUD_SELLER } from "../../lib/cloud/words";
+  import { cloudAccount, cloudComputerState, CLOUD_SELLER, signInLabel } from "../../lib/cloud/words";
   import { CLOUD } from "../../lib/machines/knownMachines.svelte";
   import { queries } from "../../lib/queryCatalogue";
   import { settingsHref } from "../../lib/settings/address";
@@ -18,7 +18,7 @@
   const inReview = $derived(new Set((review.data?.entries ?? []).flatMap(entry => entry.kind === "ticket" ? [entry.id] : [])));
   const accounts = $derived(!setup.facts ? [] : [
     ...setup.facts.cloudAccounts.map(account => ({ key: account.account_id, name: CLOUD_SELLER.name, account: account.name })),
-    ...setup.facts.signIns.filter(({ state }) => state !== "none").map(item => ({ key: item.backend_key, name: cloudAccount(item.backend_key, setup.facts!.drivers).name, account: item.account_label })),
+    ...setup.facts.signIns.filter(({ state }) => state !== "none").map(item => ({ key: item.backend_key, name: cloudAccount(item.backend_key, setup.facts!.drivers).name, account: signInLabel(item) })),
   ]);
 </script>
 
