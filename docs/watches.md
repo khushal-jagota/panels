@@ -41,7 +41,7 @@ A note, the Brief of a Ticket that a script starts, and the notice of a broken s
 
 ## The small agent
 
-`ask_agent` asks one question about a text. The small agent has no tools, no settings, no files and no saved chat. The script always names the model and the reasoning. Only Claude can do this now, because the other agent programs have no mode without tools. It runs on the computer of the home, with the login that Claude has there. It uses the [first account](conversations.md#several-accounts-of-one-agent) of the agent, which is the login that the computer of the home has itself.
+`ask_agent` asks one question about a text. The small agent has no tools, no settings, no files and no saved chat. The script always names the model and the reasoning. Only Claude can do this now, because the other agent programs have no mode without tools. It runs on the computer of the home, with the login that Claude has there.
 
 ## Reads by scripts
 
