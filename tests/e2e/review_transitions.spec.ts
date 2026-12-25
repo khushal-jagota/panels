@@ -147,8 +147,11 @@ test('the final page of The Boss follows the queue and a real press only, and gi
   await context.route(queue, (route) => route.abort());
   await page.locator('[data-stage-top-line] button', { hasText: /^Skip$/ }).first().click();
   await expect(reviewFront(page).locator('[data-review-final-status]')).toContainText('Unavailable', { timeout: 30_000 });
+  const refresh = page.locator('[data-review-refresh]');
+  await expect(refresh).toBeVisible();
   await context.unroute(queue);
-  await page.locator('[data-review-refresh]').click();
+  // The page can repair itself before the press, and the button then goes.
+  await refresh.click().catch(() => expect(refresh).toHaveCount(0));
   await expect(made.locator('#cards')).toHaveText('Ticket 1, skipped');
   await expect(made.getByText('Review new')).toBeDisabled();
 
