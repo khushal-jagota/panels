@@ -1,5 +1,5 @@
 /** Runs the program of an agent in a private folder. Its output never reaches a log or an error. */
-import { chmod, mkdir, readdir } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { executable_in_use } from '../../conversation/snapshot/environment.ts';
 import { driver_environment } from '../../drivers/core/environment.ts';
@@ -7,6 +7,7 @@ import type { AgentDriverManifest, ProgramHost } from './contracts.ts';
 import type { HomeProgram } from '../../drivers/core/own_program.ts';
 
 const RUN_MS = 60_000;
+const AGENT_HOME = 'agent';
 
 export class ProgramFailed extends Error {}
 
@@ -22,7 +23,7 @@ export function program_environment(
   return {
     ...driver_environment(host.environment, undefined, ['LANG', 'LC_ALL', 'TMPDIR']),
     HOME: folder,
-    ...(manifest.home ? { [manifest.home.environment_name]: join(folder, 'agent') } : {}),
+    ...(manifest.home ? { [manifest.home.environment_name]: join(folder, AGENT_HOME) } : {}),
     XDG_CONFIG_HOME: join(folder, 'config'),
     XDG_DATA_HOME: join(folder, 'data'),
     XDG_STATE_HOME: join(folder, 'state'),
@@ -42,7 +43,7 @@ export function program_in(
   host: ProgramHost,
 ): HomeProgram {
   return {
-    folder,
+    read: (name) => readFile(join(folder, AGENT_HOME, name), 'utf8'),
     async run(...args) {
       const executable = program_path(manifest, host);
       if (executable === null) throw new ProgramFailed('The program is not on this computer.');
