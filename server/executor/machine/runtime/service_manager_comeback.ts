@@ -19,16 +19,16 @@ const NAME = '# Regular Staff starts the service manager again for ';
  *
  * Only a manager that ended while lingering is on needs help: without lingering it ends at each
  * logout. systemd 257 starts it only when lingering goes off and on, and a half-done change must
- * not leave lingering off.
+ * not leave lingering off. The lock keeps the lines of a home and a joined machine apart.
  */
 export function comeback_line(unit: string, { username, uid }: { username: string; uid: number }) {
   const wanted = [unit, `/var/lib/systemd/linger/${username}`]
     .map((path) => `test -e ${shell_quote(path)}`)
     .join(' && ');
   const command =
-    `test ! -e /etc/cron.d/regular-staff-${uid} && ${wanted} && case $(systemctl show --property=ActiveState --value user@${uid}.service) in ` +
+    `test ! -e /etc/cron.d/regular-staff-${uid} && ${wanted} && ( flock -n 9 || exit; case $(systemctl show --property=ActiveState --value user@${uid}.service) in ` +
     `inactive|failed) loginctl disable-linger ${uid} && ` +
-    `until loginctl enable-linger ${uid}; do sleep 1; done;; esac >/dev/null 2>&1`;
+    `until loginctl enable-linger ${uid}; do sleep 1; done;; esac ) 9<"$HOME" >/dev/null 2>&1`;
   // cron reads a plain % as the end of the command.
   return '* * * * * ' + `${command} ${NAME}${unit}`.replaceAll('%', '\\%');
 }

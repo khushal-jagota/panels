@@ -268,7 +268,7 @@ async function survive_manager_end() {
   for (;;) {
     await delay(1_000);
     const seconds = (performance.now() - killed) / 1000;
-    const answers = await fetch(`http://127.0.0.1:${port}/api/health`, {
+    const answers = await fetch(`http://127.0.0.1:${port}/api/health?expected_sha=${revision}`, {
       signal: AbortSignal.timeout(2_000),
     }).then(
       ({ ok }) => ok,
