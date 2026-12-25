@@ -197,7 +197,10 @@ export class MachineHostService {
       folder: join(configuration.paths.run, 'github'),
       home: expand_executor_path('~', adapters.environment),
       identify: (id, secret) => this.runner.github_caller(id, secret),
-      send: (request, body, reply, signal) => this.client.github(request, body, reply, signal),
+      send: (request, body, reply, signal) => {
+        this.catalog.github_used();
+        return this.client.github(request, body, reply, signal);
+      },
     });
     this.catalog = bindings.catalog(adapters, this, on_failure, this.client);
     let warming: { url: string; done: Promise<void> } | undefined;

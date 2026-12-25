@@ -1080,6 +1080,41 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           `\n\n${scalar(data.skill_names.length)} skills hold something this build does not have`;
       return emit(data, as_json, human);
     }
+    case 'project repositories': {
+      data = await send(inv, 'GET', '/api/github/repositories');
+      const words = scalar(v.search).toLowerCase().split(/\s+/);
+      const repositories = data.repositories.filter(({ full_name }: Body) =>
+        words.every((word) => full_name.toLowerCase().includes(word)),
+      );
+      return emit(
+        { repositories },
+        as_json,
+        lines(repositories, (row) => `${row.full_name}\t${row.project_id ?? 'not a Project'}`) ||
+          'No repository matches.',
+      );
+    }
+    case 'project add': {
+      const { repositories } = await send(inv, 'GET', '/api/github/repositories');
+      const chosen = v.repositories.map(
+        (name: string) =>
+          repositories.find(
+            ({ full_name }: Body) => full_name.toLowerCase() === name.toLowerCase(),
+          ) ??
+          fail_validation(
+            inv,
+            `no connected GitHub account can push to ${name}. See \`panels project repositories\``,
+          ),
+      );
+      data = await send(inv, 'POST', '/api/github/projects', {
+        json_body: { repositories: chosen },
+      });
+      return emit(
+        data,
+        as_json,
+        lines(data.projects, (row) => `${scalar(row.id)} ${scalar(row.name)}`) ||
+          'These repositories are Projects already.',
+      );
+    }
     case 'project list':
       data = await send(inv, 'GET', '/api/projects', {
         params: { detail: 'summary', limit: v.limit, offset: v.offset },

@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { judge, mutations } from '../logic/request.ts';
+import { graphql_facts, judge, mutations } from '../logic/request.ts';
 import { git_environment, git_settings } from './agent_settings.ts';
 import {
   from_header,
@@ -189,6 +189,13 @@ it('reads what an API request changes, and calls each unclear one a change', () 
   expect(
     graphql('mutation { ...Hidden } fragment Hidden on Mutation { deleteRef { x } }').effect,
   ).toBe('change');
+  // A quotation mark in a comment must not hide the change after it.
+  expect(
+    graphql('mutation { # """\n deleteRef(input:{refId:"x"}) { clientMutationId } # """\n }'),
+  ).toMatchObject({ effect: 'delete', actions: ['deleteRef'] });
+  expect(graphql('query { viewer { login }').effect).toBe('change');
+  const inline = { query: '{repository(owner:"a",name:"b"){issue(number:1){id}}}' };
+  expect(graphql_facts(Buffer.from(JSON.stringify(inline))).repository).toBe('a/b');
   expect(graphql('query A{viewer{login}} mutation B{createIssue{x}}').actions).toEqual([
     'createIssue',
   ]);

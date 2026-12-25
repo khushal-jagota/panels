@@ -1,3 +1,5 @@
+import { Kind, parse, valueFromASTUntyped, visit as visit_graphql } from 'graphql';
+import type { ArgumentNode, DocumentNode } from 'graphql';
 import type { ToolEffect } from '../../shared/connections.ts';
 
 /** GitHub hosts that take the login. A request to another host goes out without one. */
@@ -82,7 +84,7 @@ export function judge(request: GitHubRequest, body: Buffer | null): JudgedReques
     if (/\/info\/lfs\/(?:objects\/batch|locks\/verify)$/.test(name)) return read();
   }
   if (host === 'api.github.com' && name === '/graphql') {
-    const actions = mutations(json(body)?.query);
+    const actions = path === name ? mutations(json(body)?.query) : null;
     if (actions?.length === 0) return read(null);
     return {
       kind: 'api',
@@ -104,12 +106,12 @@ export function judge(request: GitHubRequest, body: Buffer | null): JudgedReques
 
 /** GitHub's IDs in GraphQL: a short type, a line and a code. */
 const NODE_ID = /^[A-Z][A-Za-z]{0,11}_[A-Za-z0-9_-]{6,}$/;
-/** The repository that the variables of a GraphQL request name, and the IDs of things in one. */
+/** The repository that a GraphQL request names, and the IDs of things in one. */
 export function graphql_facts(body: Buffer | null): {
   readonly repository: string | null;
   readonly ids: readonly string[];
 } {
-  const { variables } = (json(body) ?? {}) as { variables?: unknown };
+  const { query, variables } = (json(body) ?? {}) as { query?: unknown; variables?: unknown };
   const ids = new Set<string>();
   let repository: string | null = null;
   const visit = (value: unknown): void => {
@@ -124,10 +126,19 @@ export function graphql_facts(body: Buffer | null): {
     }
   };
   visit(variables);
+  const document = graphql_document(query);
+  // Agents also write the names into the text itself.
+  if (document)
+    visit_graphql(document, {
+      Field: (field) => visit(Object.fromEntries((field.arguments ?? []).map(literal))),
+    });
   // GitHub takes at most 100 at a time, and any one of them names the repository.
   return { repository, ids: [...ids].slice(0, 100) };
 }
 
+function literal({ name, value }: ArgumentNode): [string, unknown] {
+  return [name.value, valueFromASTUntyped(value)];
+}
 function json(body: Buffer | null): { query?: unknown } | null {
   try {
     const value: unknown = body && JSON.parse(body.toString('utf8'));
@@ -137,30 +148,30 @@ function json(body: Buffer | null): { query?: unknown } | null {
   }
 }
 
+function graphql_document(query: unknown): DocumentNode | null {
+  if (typeof query !== 'string') return null;
+  try {
+    return parse(query, { noLocation: true });
+  } catch {
+    return null;
+  }
+}
 /** The changes that a GraphQL text asks for. Null means that the text is not clear. */
 export function mutations(query: unknown): string[] | null {
-  if (typeof query !== 'string') return null;
-  const text = query.replace(/"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"/g, '""').replace(/#[^\n]*/g, '');
+  const document = graphql_document(query);
+  if (document === null) return null;
   const found: string[] = [];
-  let depth = 0;
-  let parentheses = 0;
-  let operation = '';
-  for (const [token] of text.matchAll(/[{}()]|\.\.\.|[A-Za-z_]\w*\s*:?/g)) {
-    if (token === '(') parentheses += 1;
-    else if (token === ')') parentheses -= 1;
-    else if (parentheses > 0) continue;
-    else if (token === '{') depth += 1;
-    else if (token === '}') {
-      depth -= 1;
-      if (depth === 0) operation = '';
-    } else if (depth === 0) operation ||= token.trim();
-    else if (operation === 'mutation' && depth === 1) {
+  for (const definition of document.definitions) {
+    if (definition.kind === Kind.FRAGMENT_DEFINITION) continue;
+    if (definition.kind !== Kind.OPERATION_DEFINITION) return null;
+    if (definition.operation === 'query') continue;
+    for (const selection of definition.selectionSet.selections) {
       // A fragment can hold changes that this does not follow.
-      if (token === '...') return null;
-      if (!token.endsWith(':')) found.push(token.trim());
+      if (selection.kind !== Kind.FIELD) return null;
+      found.push(selection.name.value);
     }
   }
-  return depth === 0 && parentheses === 0 ? found : null;
+  return found;
 }
 
 /** Where the list of branches in a push ends, or null when more bytes must come first. */

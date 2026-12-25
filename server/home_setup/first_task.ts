@@ -26,7 +26,7 @@ import { agent_is_ready } from './ready_agent.ts';
 const TRY_AGAIN_MS = 30_000;
 const MOST_STARTS = 3;
 
-/** Holds the first task until the agent of The Boss can answer and Coding has its code, and sends it once. */
+/** Holds the first task until the agent of The Boss can answer and Coding can reach code, and sends it once. */
 export class FirstTaskSender {
   private readonly services: AreaServices;
   private note: SetupNote | null;
@@ -127,7 +127,10 @@ function waits_for(sql: ReadSql): FirstTask['waits_for'] {
   if (boss_has_conversation(sql)) return null;
   if (!is_ready(sql, boss_agent(sql))) return 'agent';
   const has_coding = packages_here(sql)('coding').added_manager_id !== null;
-  const has_code = sql.get('SELECT 1 FROM projects WHERE repository_url IS NOT NULL LIMIT 1');
+  // The Boss makes the project himself, from any repository that this account opens.
+  const has_code = sql.get(
+    "SELECT 1 FROM projects WHERE repository_url IS NOT NULL UNION ALL SELECT 1 FROM connection_accounts WHERE service='github' AND state='active' LIMIT 1",
+  );
   return has_coding && has_code === undefined ? 'code' : null;
 }
 const boss_agent = (sql: ReadSql): string =>

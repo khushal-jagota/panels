@@ -282,6 +282,18 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Send one request to a service outside its list of tools. Use the tool instead if one does the same thing. The input has method, endpoint, and optionally query, headers and body.',
     [SERVICE_ACCOUNT(), json_input(), SCRIPT(), json_output()],
   );
+  command(
+    'service as',
+    'Run git or gh with one GitHub account. Use it only if the wrong account was used.',
+    [
+      argument('account', '<ACCOUNT>', text, {
+        description: 'The name or the ID of the account in `panels service list`.',
+      }),
+      argument('program', '<PROGRAM...>', text, {
+        description: 'The command after --, for example: -- git push origin fix',
+      }),
+    ],
+  );
   command('service request', 'Ask the User to connect a service or to sign in again.', [
     argument('service', '<SERVICE>', text, {}),
     option('reason', '--reason <TEXT>', text, {
@@ -934,6 +946,16 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     option('default_branch', '--default-branch <TEXT>', text, {
       description: 'Default Git branch for Ticket checkouts.',
+    }),
+    json_output(),
+  ]);
+  command('project repositories', 'List the repositories of the connected GitHub accounts.', [
+    option('search', '--search <TEXT>', text, { description: 'Only names with these words.' }),
+    json_output(),
+  ]);
+  command('project add', 'Add repositories of the connected GitHub accounts as Projects.', [
+    argument('repositories', '<REPOSITORY...>', text, {
+      description: 'The full name of each repository, for example: acorn-books/shop',
     }),
     json_output(),
   ]);

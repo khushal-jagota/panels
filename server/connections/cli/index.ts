@@ -1,10 +1,14 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
-import { basename } from 'node:path';
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { constants, tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { emit as emit_text, fail_validation, send } from '../../cli/http.ts';
 import { emit } from '../../cli/measure_io.ts';
 import { read_json_input } from '../../cli/input.ts';
+import { settings_for_account } from '../../github/relay/agent_settings.ts';
 import type { ConnectionAccount, ConnectionTool } from '../../shared/connections.ts';
 import type { ActionAnswer, SignInAsked } from '../contracts.ts';
 
@@ -54,6 +58,34 @@ async function run(inv: Invocation, tool: string | null): Promise<CommandResult>
         : 'After the answer, Regular Staff does it one time and sends you the result. Do not send it again.'),
   );
 }
+/** Runs `git` or `gh` with one GitHub account, when a home has more than one. */
+async function run_as(inv: Invocation): Promise<CommandResult> {
+  const [program, ...args] = inv.values.program as string[];
+  if (!program) fail_validation(inv, 'give the command after --');
+  const folder = await mkdtemp(join(tmpdir(), 'panels-github-account-'));
+  try {
+    const settings = await settings_for_account(process.env, inv.values.account, folder);
+    if (settings === null)
+      fail_validation(inv, 'only an agent of Regular Staff can use a GitHub account this way');
+    const child = spawn(program!, args, {
+      stdio: 'inherit',
+      env: { ...process.env, ...settings },
+    });
+    const exit_code = await new Promise<number>((resolve, reject) => {
+      child.once('error', (error: NodeJS.ErrnoException) =>
+        error.code === 'ENOENT' ? resolve(127) : reject(error),
+      );
+      child.once('exit', (code, signal) => resolve(code ?? 128 + constants.signals[signal!]));
+    });
+    return {
+      stdout: '',
+      stderr: exit_code === 127 ? `${program} was not found.\n` : '',
+      exit_code,
+    };
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}
 export async function run_service_command(inv: Invocation): Promise<CommandResult> {
   const v = inv.values;
   const account_path = `/api/connections/accounts/${encodeURIComponent(String(v.account))}`;
@@ -92,6 +124,8 @@ export async function run_service_command(inv: Invocation): Promise<CommandResul
           .join('\n') || 'No tool matches.',
       );
     }
+    case 'as':
+      return await run_as(inv);
     case 'run':
       return await run(inv, v.tool);
     case 'direct':

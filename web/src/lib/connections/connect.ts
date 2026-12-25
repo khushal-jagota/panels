@@ -31,7 +31,8 @@ export const startSignIn = (body: ConnectTarget & { account_id?: string; client?
 export const readAttempt = (attemptId: string): Promise<ConnectAttempt> => fetchJson(`${ROOT}/sign-ins/${attemptId}`);
 export const connectWithKey = (body: ConnectTarget & { account_id?: string; auth_type: string; fields: Record<string, string> }): Promise<ConnectionAccount> =>
   mutateJson(`${ROOT}/keys`, { method: "POST", body, limitMs: CONNECT_LIMIT_MS });
-export const disconnect = (accountId: string): Promise<unknown> =>
+/** `ended` is false when the service did not confirm that the login ended there too. */
+export const disconnect = (accountId: string): Promise<{ ended: boolean | null }> =>
   mutateJson(`${ROOT}/accounts/${accountId}`, { method: "DELETE", limitMs: CONNECT_LIMIT_MS });
 export const changePermissions = (accountId: string, body: { permission?: ConnectionPermission; choices?: Record<string, ToolChoice> }): Promise<ConnectionAccount> =>
   mutateJson(`${ROOT}/accounts/${accountId}/permissions`, { method: "PATCH", body });

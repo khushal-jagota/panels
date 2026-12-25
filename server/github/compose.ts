@@ -2,6 +2,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import type { ConnectionOperations, ServiceProgram } from '../connections/service.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -16,6 +17,9 @@ import { HomeGitHubRelay } from './relay/home.ts';
 import { GitHubOutgoing } from './relay/outgoing.ts';
 import { PROGRAM_TOOLS } from './logic/tools.ts';
 import { GitHubShortCode } from './short_code.ts';
+
+/** The connect sheet waits one minute for its code. */
+const INSTALL_WAIT_MS = 45_000;
 
 export interface HomeGitHubOptions {
   readonly child_processes: OwnedChildProcesses;
@@ -79,11 +83,24 @@ export class HomeGitHub {
     const machine = this.options.home_machine();
     if (machine === null)
       throw new PlannerError('retry_later', 'The home machine is away. Try again.');
-    const { detail } = await machine.request({
+    const install = {
       backend_key: GITHUB_CONTROL_KEY,
       operation: 'install_backend',
       update_id: randomUUID(),
-    });
+    } as const;
+    const until = Date.now() + INSTALL_WAIT_MS;
+    let answer = await machine.request(install);
+    // The machine answers at once, and the same question again gives the result.
+    while (answer.outcome === 'queued' && Date.now() < until) {
+      await delay(500);
+      answer = await machine.request(install);
+    }
+    if (answer.outcome === 'queued')
+      throw new PlannerError(
+        'retry_later',
+        "GitHub's own tool is still being installed. Try again.",
+      );
+    const { detail } = answer;
     const installed = find();
     if (installed === null)
       throw new PlannerError(

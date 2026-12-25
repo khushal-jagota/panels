@@ -1,12 +1,11 @@
 <script lang="ts">
-  /** Connects GitHub in the one connect sheet, then the person chooses the code. Only Coding needs it. */
+  /** Connects GitHub in the one connect sheet, and then the setup goes on. Only Coding needs it. */
   import { createQueries, createQuery } from "@tanstack/svelte-query";
   import { connectService, signInAgain } from "../../lib/connections/connect";
-  import { addProjects, installGit, programsQuery, readRepositories, type GitHubRepository } from "../../lib/github/github";
+  import { installGit, programsQuery } from "../../lib/github/github";
   import { queries } from "../../lib/queryCatalogue";
   import { errorMessage } from "../../lib/ui";
   import Button from "../Button.svelte";
-  import GitHubCodeList from "../github/GitHubCodeList.svelte";
   import StageMark from "../StageMark.svelte";
   import OfficeStep from "../office/OfficeStep.svelte";
 
@@ -17,7 +16,9 @@
   const accounts = $derived((connections.data?.accounts ?? []).filter(account => account.service === "github"));
   const connected = $derived(accounts.filter(account => account.state === "active"));
   const names = $derived(connected.flatMap(({ name }) => name ?? []).join(" and "));
+  let connecting = $state(false);
   function connect(): void {
+    connecting = true;
     if (accounts[0]) signInAgain(accounts[0]); else connectService({ service: "github", name: "GitHub" });
   }
 
@@ -36,42 +37,19 @@
     catch (cause) { problem = errorMessage(cause); installing = false; }
   }
 
-  let repositories = $state.raw<GitHubRepository[] | null>(null);
-  let chosen = $state<string[]>([]);
-  async function readCode(): Promise<void> {
-    problem = null;
-    try { repositories = await readRepositories(); } catch (cause) { problem = errorMessage(cause); }
-  }
-  const source = $derived(connected.map(account => account.account_id).join());
-  $effect(() => { if (source) void readCode(); });
-
   let continuing = $state(false);
-  async function next(add: boolean): Promise<void> {
+  async function next(): Promise<void> {
     continuing = true;
     problem = null;
-    try {
-      if (add) await addProjects((repositories ?? []).filter(item => chosen.includes(item.full_name)));
-      await ondone();
-    } catch (cause) { problem = errorMessage(cause); }
+    try { await ondone(); } catch (cause) { problem = errorMessage(cause); }
     continuing = false;
   }
+  // A person who comes back to this step stays on it.
+  $effect(() => { if (connecting && connected.length) { connecting = false; void next(); } });
 </script>
 
-{#snippet problemLine()}{#if problem}<p class="office-problem" role="alert">{problem}</p>{/if}{/snippet}
-
-{#if connected.length}
-  <OfficeStep name="code" title="Choose your code." lead={`Connected${names ? ` as ${names}` : ""}. Each one becomes a project.`} {onback} wide>
-    {#if repositories}<div class="code"><GitHubCodeList {repositories} bind:chosen /></div>
-    {:else if !problem}<p class="looks" role="status"><StageMark state="current-running" aria-hidden="true" />Loading your code</p>{/if}
-    {#snippet buttons()}
-      {#if repositories === null && problem}<Button variant="primary" onclick={() => void readCode()}>Try again</Button>{/if}
-      <Button variant={chosen.length ? "primary" : "secondary"} disabled={continuing} onclick={() => void next(chosen.length > 0)}>{chosen.length ? "Continue" : skip}</Button>
-      {#if chosen.length > 1}<span>{chosen.length} chosen</span>{/if}
-      {@render problemLine()}
-    {/snippet}
-  </OfficeStep>
-{:else}
-  <OfficeStep name="github" title="Connect GitHub." lead="The Boss, Managers and staff can then read and change your code on GitHub." {onback}>
+<OfficeStep name="github" title={connected.length ? "GitHub is connected." : "Connect GitHub."}
+  lead={names ? `As ${names}.` : "The Boss, Managers and staff can then read and change your code on GitHub."} {onback}>
     {#if withoutGit}
       <p class="looks" role="status">
         {#if installing}<StageMark state="current-running" aria-hidden="true" />Installing Git
@@ -80,16 +58,16 @@
       </p>
     {/if}
     {#snippet buttons()}
-      <Button variant="primary" onclick={connect}>Connect GitHub</Button>
-      <Button disabled={continuing} onclick={() => void next(false)}>{skip}</Button>
-      {@render problemLine()}
+      {#if connected.length}<Button variant="primary" disabled={continuing} onclick={() => void next()}>Continue</Button>
+      {:else}
+        <Button variant="primary" onclick={connect}>Connect GitHub</Button>
+        <Button disabled={continuing} onclick={() => void next()}>{skip}</Button>
+      {/if}
+      {#if problem}<p class="office-problem" role="alert">{problem}</p>{/if}
     {/snippet}
   </OfficeStep>
-{/if}
 
 <style>
-  .code { --tone-secondary: var(--office-card-secondary); --tone-tertiary: var(--office-card-secondary); border-radius: var(--radius-lg); background: var(--surface-1); }
   .looks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; color: var(--tone-secondary); font: 14px/20px var(--font-ui); }
   .looks :global(.office-link) { margin: 0; font-size: 14px; }
-  span { color: var(--tone-secondary); font: 14px/20px var(--font-ui); }
 </style>

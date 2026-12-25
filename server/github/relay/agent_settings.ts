@@ -72,6 +72,34 @@ export async function write_gh_settings(
   );
   return { GH_CONFIG_DIR: folder, GH_NO_UPDATE_NOTIFIER: '1', GH_PROMPT_DISABLED: '1' };
 }
+/** The same settings with the name of one account behind the caller. `gh` gets a copy in `folder`. */
+export async function settings_for_account(
+  environment: NodeJS.ProcessEnv,
+  account: string,
+  folder: string,
+): Promise<Record<string, string> | null> {
+  const caller = new RegExp(`${CALLER_PREFIX}([^.@"]+\\.[^.@"%]+)`, 'g');
+  const found = Object.entries(environment).filter(
+    ([name, value]) => name.startsWith('GIT_CONFIG_VALUE_') && value?.includes(CALLER_PREFIX),
+  );
+  const { GH_CONFIG_DIR: own } = environment;
+  if (!found.length || !own) return null;
+  const name = encodeURIComponent(account);
+  for (const file of ['config.yml', 'hosts.yml']) {
+    const text = await readFile(join(own, file), 'utf8');
+    await writeFile(join(folder, file), text.replace(caller, `$&@${name}`), { mode: 0o600 });
+  }
+  return {
+    // Git reads this name out of an address first, and the relay reads it a second time.
+    ...Object.fromEntries(
+      found.map(([key, value]) => [
+        key,
+        value!.replace(caller, `$&%40${encodeURIComponent(name)}`),
+      ]),
+    ),
+    GH_CONFIG_DIR: folder,
+  };
+}
 /** The connection is for github.com. A GitHub Enterprise server keeps the login of this machine. */
 function other_hosts(hosts: string): string {
   return hosts
