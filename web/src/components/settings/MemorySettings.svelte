@@ -96,7 +96,7 @@
   const PROBLEMS = {
     not_in_package: ["this installation does not have its programs.", ""],
     did_not_start: ["it could not start.", "Regular Staff tries again each minute."],
-    night_failed: ["the last night did not finish.", ""],
+    night_failed: ["the last night did not finish.", "It runs again next night. Your agent can be at its usage limit."],
   } as const;
 </script>
 
