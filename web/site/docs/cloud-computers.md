@@ -1,0 +1,44 @@
+---
+description: Give a task its own computer in the cloud, so its work runs away from yours.
+---
+A task or a [[Managers|Manager]] can run on its own computer in the cloud. Use it when you do not want the work on your own computer, or when you want the step that is running to go on after you close it.
+
+For example, you give your Manager a change and have to leave: "Let people reset their password. Run this task in the cloud." The task gets a computer of its own and works there, not on yours.
+
+## What goes on when your computer is off
+
+Your own computer is still the home of Regular Staff. If you close it, the cloud computer goes on with the step that is running, for a time. A Codex task can also pause in the middle of that step. New messages and the next step wait for your computer. Nothing fails: the work waits, and goes on by itself when your computer is back.
+
+You need your computer on to see the work and to answer it. If work must go on all night or while you travel, see [[Does my computer have to stay on?]]
+
+## Start a task in the cloud
+
+Ask an agent to run the task in the cloud. You can also open the task or the Manager, press **Move machine** and choose **Cloud**.
+
+The first time, you set up the cloud. Press **Set up**, and one sheet takes you through three steps:
+
+1. **Fly.io**, the company that runs the cloud computers. You give your email and confirm a code. If you have no account, you make one there.
+2. **GitHub**, where the computer gets your [[Projects and code|code]].
+3. **Your agent**, such as Codex, with your [[AI accounts|AI account]].
+
+You do this once. A task that was waiting then starts by itself.
+
+## You do not look after the computer
+
+Regular Staff makes one computer for each task or Manager that runs in the cloud. It sleeps when there is nothing to do and wakes when you send a message. When a task is done, its computer goes away.
+
+To see your cloud computers and what each one does, open Settings, Machines, **Cloud**. To use a second computer that you own, see [[More machines]].
+
+## What is on it
+
+It gets your code from GitHub, the files of the task and your access to GitHub, so push the code that it must start from. Your lasting sign-ins to ChatGPT and Fly.io stay at home, but an agent that uses a key can read that key while it runs. [[Permissions]] tells you what an agent can do.
+
+## Push what you want to keep
+
+Ask the agent to push its work, so that a copy is on GitHub. Until then, the work is only on the cloud computer.
+
+Regular Staff does not delete a computer that holds work which is not pushed. Only you can delete it, after you see the list of that work. But if the computer itself is lost, the work that was not pushed is lost with it.
+
+## What you pay
+
+You pay Fly.io for the computers and your AI company for the agent: a ChatGPT plan for Codex, or pay by use with a key. Regular Staff cannot limit what you spend at Fly.io, so watch it there. See [[Costs and limits]].
