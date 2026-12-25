@@ -1,6 +1,7 @@
 import { BackgroundCommands } from '../../core/background_commands.ts';
 import { conversation_settings } from '../../core/environment.ts';
 import { codex_manifest } from '../manifest.ts';
+import { codex_account_limit } from './account_limit.ts';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { StopOptions, OwnedChildProcesses } from '../../../lifecycle/contracts.ts';
@@ -991,7 +992,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     turn: TurnInFlight,
     ending: E,
     summary: string | null,
-    model_not_found = false,
+    error: P.TurnError | null = null,
   ): Promise<void> {
     if (this.turn !== turn) return;
     if (ending === E.failed) await this.client.settle_standard_error();
@@ -1015,7 +1016,8 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         error_summary: summary,
         standard_error_tail: ending === E.failed ? this.client.standard_error_tail() : null,
         child_disposition: this.client.is_alive ? 'reusable' : 'broken',
-        model_not_found,
+        model_not_found: error?.codexErrorInfo === 'modelNotFound',
+        account_limit: codex_account_limit(error, new Date()),
       }),
     );
     turn.ended.resolve();
@@ -1239,12 +1241,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
               ? normalized_failure_summary(turn.last_error_summary)
               : error_summary(value.turn.error)
             : null;
-        await this.end_turn(
-          turn,
-          ending,
-          summary,
-          ending === E.failed && value.turn.error?.codexErrorInfo === 'modelNotFound',
-        );
+        await this.end_turn(turn, ending, summary, ending === E.failed ? value.turn.error : null);
         return;
       }
       case 'item/agentMessage/delta': {

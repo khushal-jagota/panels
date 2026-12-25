@@ -39,12 +39,13 @@
     const control = over?.control;
     if (!control?.isConnected || !tip) return;
     const next = tooltipWords(control, over!.title.text());
-    // A link has its own preview, whose buttons have tooltips. An open popover speaks only through what is in it.
+    // One thing shows one box, so a thing with its own preview has no tooltip, on it or inside it. It says
+    // so with `data-has-preview`, or it is a link. An open popover speaks only through what is in it.
     const panel = control.closest<HTMLElement>(".popover-panel:not(.rail-hover-panel)");
     // Beside a menu, so that it covers no row. In any other popover it stands at its control.
     const menu = panel?.matches('[role="menu"], .listbox-picker-panel') ? panel : null;
     const open = document.querySelector(".popover-panel:popover-open:not(.rail-hover-panel, .link-hover)");
-    if (!next || (linkHover.link && !control.closest("[data-link-hover]")) || (open && !panel)) return hide();
+    if (!next || control.closest("[data-has-preview]") || (linkHover.link && !control.closest("[data-link-hover]")) || (open && !panel)) return hide();
     const moves = !shown && performance.now() - hiddenAt >= SWITCH_GRACE_MS;
     clearTimeout(closing);
     words = next;
