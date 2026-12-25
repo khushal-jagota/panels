@@ -152,9 +152,17 @@ export class RecordedProcesses {
     }
   }
 }
-async function runs(pid: number, program: string): Promise<boolean> {
+/** True while the command line of the process holds this text. */
+export async function runs(pid: number, program: string): Promise<boolean> {
   try {
-    const { stdout } = await promisify(execFile)('ps', ['-o', 'command=', '-p', String(pid)]);
+    // Without -ww, a Mac cuts a long line.
+    const { stdout } = await promisify(execFile)('ps', [
+      '-ww',
+      '-o',
+      'command=',
+      '-p',
+      String(pid),
+    ]);
     return stdout.includes(program);
   } catch {
     return false;

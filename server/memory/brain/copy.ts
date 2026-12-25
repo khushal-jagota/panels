@@ -111,15 +111,36 @@ export async function write_copy_before_update(
   folder: MemoryFolder,
   postgres: CopySource,
 ): Promise<void> {
-  const next = `${folder.copy_before_update}.new`;
+  await write_copy_as_it_is(folder, postgres, folder.copy_before_update, async (next) => {
+    if (existsSync(folder.clones))
+      await cp(folder.clones, join(next, 'clones'), { recursive: true, preserveTimestamps: true });
+  });
+}
+/**
+ * The notes that a newer release saved, before an older copy takes their place. Each one stays.
+ * GBrain can read the files of its mailboxes again, so they are not in it.
+ */
+export function write_copy_before_going_back(
+  folder: MemoryFolder,
+  postgres: CopySource,
+): Promise<void> {
+  const time = new Date().toISOString().replaceAll(':', '-');
+  return write_copy_as_it_is(folder, postgres, `${folder.copy_before_going_back}-${time}`);
+}
+async function write_copy_as_it_is(
+  folder: MemoryFolder,
+  postgres: CopySource,
+  destination: string,
+  add_more?: (next: string) => Promise<void>,
+): Promise<void> {
+  const next = `${destination}.new`;
   try {
     await make_empty(next);
     await postgres.dump(join(next, 'database.dump'));
     await copy_pages(folder, next, new Map());
-    if (existsSync(folder.clones))
-      await cp(folder.clones, join(next, 'clones'), { recursive: true, preserveTimestamps: true });
+    await add_more?.(next);
     await write_facts(folder, next);
-    await replace(next, folder.copy_before_update);
+    await replace(next, destination);
   } catch (error) {
     // It can have filled the disk of the whole home.
     await rm(next, { recursive: true, force: true });
@@ -204,7 +225,7 @@ export async function renew_copy(folder: MemoryFolder, postgres: CopySource): Pr
 /** For `memory_backup`, which is another process. While the memory is off, the last copy stays. */
 export async function copy_running_brain(folder: MemoryFolder): Promise<void> {
   const state = folder.read_state();
-  const port = MemoryPostgres.running_port(folder);
+  const port = await MemoryPostgres.running_port(folder);
   const programs = memory_programs();
   // A database that is not whole yet has its good state in the copy from which it is made.
   const whole =

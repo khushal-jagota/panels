@@ -2,7 +2,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import type { MemoryAccount } from "../../../../server/memory_sources/contracts";
   import { signInAgain } from "../../lib/connections/connect";
-  import { changeSources, connectSource, costOf, FIRST_OFFERED, OFFERED, signInWithoutKey, WHAT_IT_LEARNS } from "../../lib/memory/sources";
+  import { changeSources, connectSource, costOf, COULD_NOT_READ, FIRST_OFFERED, OFFERED, signInWithoutKey, WHAT_IT_LEARNS } from "../../lib/memory/sources";
   import { queries } from "../../lib/queryCatalogue";
   import Button from "../Button.svelte";
   import ServiceIcon from "../connections/ServiceIcon.svelte";
@@ -50,7 +50,7 @@
       {:else}
         <SettingsSwitchRow label={account.service_name} switchLabel={`Learn from ${account.service_name}${account.name ? `, ${account.name}` : ""}`} {lead} rowId={`memory:${account.account_id}`}
           checked={account.learns} save={learns => changeSources({ account_id: account.account_id, learns })}>
-          {#snippet description()}{[account.name, costOf(account.service)].filter(Boolean).join(". ")}{#if account.channels !== null && account.learns}{account.name ? ", " : ""}<ChannelsButton {account} />{/if}{/snippet}
+          {#snippet description()}{@const about = [account.unreadable && COULD_NOT_READ, costOf(account.service)].filter(Boolean).join(" ")}{account.name ?? ""}{#if account.channels !== null && account.learns}{account.name ? ", " : ""}<ChannelsButton {account} />{/if}{#if about}{account.name || account.channels !== null ? ". " : ""}{about}{/if}{/snippet}
         </SettingsSwitchRow>
       {/if}
     {/each}

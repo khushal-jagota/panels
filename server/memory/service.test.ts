@@ -80,6 +80,8 @@ test('the night waits for a quiet moment until five, and for the models', async 
 });
 
 // Risk: the memory reads before the person turns it on, or a failed setup hides its cause or stays on.
+// Risk: an unknown time zone is saved, and then each check of the night throws.
+// Risk: an old page changes one thing, and its old choices come back with it.
 // Risk: a key that the service refuses is saved, so the person sees the fault much later or never.
 test('the setup starts nothing before the last step, and a failed one names the agent', async () => {
   const root = mkdtempSync(join(tmpdir(), 'memory-front-'));
@@ -129,7 +131,10 @@ test('the setup starts nothing before the last step, and a failed one names the 
     await expect(
       change({ ...half, setup_step: 'on' }, { service: 'openai', key: 'wrong' }),
     ).rejects.toThrow();
+    await expect(change({ time_zone: 'Mars/Base' })).rejects.toThrow('Mars/Base');
     expect(folder.read_choices()).toEqual(half);
+    await change({ only_my_taste: true });
+    expect(folder.read_choices()).toEqual({ ...half, only_my_taste: true });
     expect(await change(half, { service: 'openai', key: 'good' })).toMatchObject({
       search_service: 'openai',
       problem: null,

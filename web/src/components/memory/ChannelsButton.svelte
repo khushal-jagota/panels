@@ -11,8 +11,9 @@
   let open = $state(false);
 </script>
 
-<button type="button" class="channels-button" aria-label={`Channels of ${account.name ?? account.service_name}`} onclick={() => { open = true; sheet.open(); }}>{channelsText(account.channels ?? 0)}</button>
-<SettingsSheet title="Channels" scrimCancels bind:this={sheet} onCancel={() => void sheet.close()} onClosed={() => { open = false; }}>
+<button type="button" class="channels-button" aria-label={`Channels of ${account.name ?? account.service_name}`} onclick={() => { open = true; sheet.open(); }}>{channelsText(account.channels ?? 0)}</button><!--
+  No space here, because a full stop can follow.
+--><SettingsSheet title="Channels" scrimCancels bind:this={sheet} onCancel={() => void sheet.close()} onClosed={() => { open = false; }}>
   <p>{account.service_name}{account.name ? `, ${account.name}` : ""}</p>
   {#if open}<div><ChannelList accountId={account.account_id} /></div>{/if}
   <div class="settings-actions"><Button variant="primary" onclick={() => void sheet.close()}>Done</Button></div>

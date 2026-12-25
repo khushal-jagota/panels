@@ -29,7 +29,12 @@ import {
   RESTART_WAITS_SECONDS,
   START_LIMIT_SECONDS,
 } from './configuration.ts';
-import { OWNER_MARKS, renew_copy, write_copy_before_update } from './copy.ts';
+import {
+  OWNER_MARKS,
+  renew_copy,
+  write_copy_before_going_back,
+  write_copy_before_update,
+} from './copy.ts';
 import { GBrain, SEARCH_MODELS, model_name } from './gbrain.ts';
 import { write_page_types_and_file_store } from './page_types.ts';
 import { MemoryPostgres } from './postgres.ts';
@@ -246,6 +251,7 @@ export class Brain {
       children,
       this.#update_state({}).database_password,
       this.#closing.signal,
+      await free_port(),
     );
     await postgres.stop_leftover();
     const running: RunningBrain = {
@@ -299,10 +305,16 @@ export class Brain {
         (version !== null && version !== shipped && version_before_update === shipped));
     if (version === null && !restored) await rm(folder.database, { recursive: true, force: true });
     if (!existsSync(folder.database)) await postgres.make_folder();
-    running.programs.set('postgres', await postgres.start(this.#recorded));
+    const started = postgres.start(this.#recorded);
+    running.programs.set('postgres', started);
+    await postgres.ready(started);
     this.#keep_on(running, 'postgres', () => postgres.start(this.#recorded));
     if (restored || goes_back) {
-      if (goes_back) this.#update_state({ database_is_changing: true });
+      if (goes_back) {
+        // During a change the memory is not on, and its copy is there already.
+        if (!database_is_changing) await write_copy_before_going_back(folder, postgres);
+        this.#update_state({ database_is_changing: true });
+      }
       const copy = restored ? folder.copy : folder.copy_before_update;
       await postgres.replace_database(join(copy, 'database.dump'));
       if (restored) await this.#load_pages(copy);
@@ -443,12 +455,12 @@ export class Brain {
     const owner_token = randomBytes(32).toString('hex');
     running.client = new GBrainClient(port, state.gbrain_token!);
     running.agents_client = new GBrainClient(port, state.agents_login!);
-    const start_server = async () => gbrain.start_server(port, owner_token, this.#recorded);
-    const start_job_worker = async () => gbrain.start_job_worker(this.#recorded);
-    running.programs.set('server', await start_server());
+    const start_server = () => gbrain.start_server(port, owner_token, this.#recorded);
+    const start_job_worker = () => gbrain.start_job_worker(this.#recorded);
+    running.programs.set('server', start_server());
     this.#keep_on(running, 'server', start_server);
     await this.#server_ready(running);
-    running.programs.set('job_worker', await start_job_worker());
+    running.programs.set('job_worker', start_job_worker());
     this.#keep_on(running, 'job_worker', start_job_worker);
     running.search_key = search_key;
     this.#send_pages(running, search);
@@ -499,7 +511,7 @@ export class Brain {
   }
 
   /** A program that ends without our request starts again, with a longer wait each time. */
-  #keep_on(running: RunningBrain, name: ProgramName, start: () => Promise<ChildProcess>): void {
+  #keep_on(running: RunningBrain, name: ProgramName, start: () => ChildProcess): void {
     const watch = async (child: ChildProcess): Promise<void> => {
       let attempt = 0;
       for (let current = child; ;) {
@@ -513,7 +525,8 @@ export class Brain {
         await new Promise((resolve) => setTimeout(resolve, wait * 1000));
         if (running.programs.get(name) !== current) return;
         try {
-          current = await start();
+          // Without a wait between the two, so that a stop always finds the new program.
+          current = start();
           running.programs.set(name, current);
         } catch (error) {
           console.error(`The ${name} of the memory did not start again`, error);

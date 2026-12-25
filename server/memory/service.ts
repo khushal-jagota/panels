@@ -23,7 +23,7 @@ import type {
 } from './contracts.ts';
 import type { MemoryFolder } from './folder.ts';
 import type { MemorySearch } from './search/search.ts';
-import { days_after, first_night, local_time, night_is_due } from './night.ts';
+import { days_after, first_night, is_time_zone, local_time, night_is_due } from './night.ts';
 
 const NIGHT_CHECK_SECONDS = 60;
 const AGENT_LIMIT_SECONDS = 1800;
@@ -44,10 +44,21 @@ export interface MemoryServiceOptions {
   announce(): void;
 }
 type WantedModel = { readonly backend_key: string; readonly model_id: string | null };
-/** As a page sends them, with agents that can be unknown here. */
-export type WantedChoices = Omit<MemoryChoices, 'notes_model' | 'memory_model'> & {
-  readonly notes_model: WantedModel | null;
-  readonly memory_model: WantedModel | null;
+/** Only what the person changes, with agents that can be unknown here. */
+export type WantedChoices = Partial<Omit<MemoryChoices, 'notes_model' | 'memory_model'>> & {
+  readonly notes_model?: WantedModel | null;
+  readonly memory_model?: WantedModel | null;
+};
+const FIRST_CHOICES: MemoryChoices = {
+  enabled: false,
+  only_my_taste: false,
+  notes_model: null,
+  memory_model: null,
+  days_between_nights: 1,
+  time_zone: 'UTC',
+  brings_at_start: true,
+  brings_with_messages: true,
+  setup_step: 'memory',
 };
 const model_choices = ({ notes_model, memory_model }: MemoryChoices): ModelChoices => ({
   small: notes_model,
@@ -93,17 +104,24 @@ export class MemoryService {
       agents: options,
     };
   }
-  /** Undefined keeps the saved search key, and null removes it. A refused key changes nothing. */
+  /** What is absent stays as it is saved. A null key is removed, and a refused one changes nothing. */
   async change(wanted: WantedChoices, search_key?: SearchKey | null): Promise<void> {
     const { folder, announce, search } = this.#options;
+    const { notes_model, memory_model, ...others } = wanted;
+    if (others.time_zone !== undefined && !is_time_zone(others.time_zone))
+      throw new PlannerError('validation', `The home does not know the zone ${others.time_zone}`);
     const saved = this.#choices;
-    const [notes_model, memory_model] = await Promise.all([
-      this.#checked_model(wanted.notes_model, saved?.notes_model),
-      this.#checked_model(wanted.memory_model, saved?.memory_model),
-    ]);
+    const models = {
+      ...(notes_model !== undefined && {
+        notes_model: await this.#checked_model(notes_model, saved?.notes_model),
+      }),
+      ...(memory_model !== undefined && {
+        memory_model: await this.#checked_model(memory_model, saved?.memory_model),
+      }),
+    };
     if (search_key) await search.check(search_key);
-    const choices = { ...wanted, notes_model, memory_model };
     const before = this.#choices;
+    const choices: MemoryChoices = { ...(before ?? FIRST_CHOICES), ...others, ...models };
     this.#setup_problem = null;
     folder.write_choices(choices);
     const plan_again =

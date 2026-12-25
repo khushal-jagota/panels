@@ -15,17 +15,6 @@ const MODEL_SCHEMA = {
 const CHOICES_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: [
-    'enabled',
-    'only_my_taste',
-    'notes_model',
-    'memory_model',
-    'days_between_nights',
-    'time_zone',
-    'brings_at_start',
-    'brings_with_messages',
-    'setup_step',
-  ],
   properties: {
     enabled: { type: 'boolean' },
     only_my_taste: { type: 'boolean' },

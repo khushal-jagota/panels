@@ -28,6 +28,8 @@ export interface MemoryAccount {
   readonly learns: boolean;
   /** A pasted key of this service cannot read, so the person must sign in. */
   readonly needs_sign_in: boolean;
+  /** The last reading failed, for one of its channels at least. */
+  readonly unreadable: boolean;
   /** How many channels the person chose. Null for a service without channels. */
   readonly channels: number | null;
 }
