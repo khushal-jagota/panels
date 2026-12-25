@@ -458,7 +458,7 @@
             {/each}
           </div>
           <div class="page-list worker-bands">
-            <CodeBand ticketId={detail.id} />
+            <CodeBand ticketId={stableId} ticketReadAt={ticket.dataUpdatedAt} />
             <ArtifactsBand owner={{ kind: "ticket", id: detail.id }} />
           </div>
         </div>

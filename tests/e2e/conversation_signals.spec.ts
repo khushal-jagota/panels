@@ -516,6 +516,8 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
     { timeout: WAIT_MS },
   );
   await expect(worker.locator('.rail-mark-name')).toHaveText('Needs your permission');
+  await worker.locator('.rail-mark').hover();
+  await expect(worker.locator('.rail-mark-name')).toBeHidden();
   await expect(preview.locator('.doing .current')).toContainText('Needs your permission at');
   await captureSuccess(page, join(evidence, 'permission-sidebar.png'));
   const group = page.locator('[data-manager-children="chief:chief"] [data-workspace-group="awaiting_answer"]');
@@ -579,6 +581,11 @@ test("test_a_created_ticket_line_opens_the_workspace_hover_card", async ({
   );
   await expect(card.locator("[data-request-recap]")).toBeVisible();
   await expect(page.locator("[data-link-hover]")).toHaveCount(0);
+  // The title has a `title` of its own, whose tooltip would stand beside the card.
+  await line.locator("[data-conversation-item-preview]").hover();
+  await page.waitForTimeout(1200); // Longer than the tooltip takes.
+  await expect(card).toBeVisible();
+  await expect(page.locator("[data-tooltip]:popover-open")).toHaveCount(0);
   await captureSuccess(page, join(evidence, "created-ticket-card.png"));
   await post(server, `/api/test/signals/${chat}/finish`);
 });

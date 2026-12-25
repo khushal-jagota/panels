@@ -82,6 +82,7 @@ import { review_places_step } from './ts_20270210_review_places.ts';
 import { agent_reviewers_step } from './ts_20270211_agent_reviewers.ts';
 import { page_html_step } from './ts_20270212_page_html.ts';
 import { project_repositories_step } from './ts_20270213_project_repositories.ts';
+import { urgent_message_preference_step } from './ts_20270214_urgent_message_preference.ts';
 import { device_notifications_step } from './ts_20270104_device_notifications.ts';
 import { manager_archive_step } from './ts_20270105_manager_archive.ts';
 import { one_attention_step } from './ts_20270106_one_attention.ts';
@@ -235,6 +236,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   agent_reviewers_step,
   page_html_step,
   project_repositories_step,
+  urgent_message_preference_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

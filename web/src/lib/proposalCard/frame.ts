@@ -61,7 +61,30 @@ export type FramePress = {
   href?: string;
   /** In a design: the press was in HTML of an agent, inside a part. */
   inPart?: boolean;
+} & Partial<FrameAct>;
+
+/** A press on a button that names an action, `<button data-panels="name">`. The HTML wrote all but
+ *  `direct`, so the page finds the name in its own saved actions and checks the words. */
+export type FrameAct = {
+  /** The name in `data-panels`. */
+  act: string;
+  /** The `value` of the button. */
+  value: string;
+  /** The words that the button shows. */
+  words: string;
+  /** True only if a pointer went down and up on this button. Enter, Space and a label can come from
+   *  a focus that the HTML moved, so an action that creates or sends something asks first. */
+  direct: boolean;
+  /** The place of the button in the frame. */
+  at: { left: number; top: number; width: number; height: number };
 };
+
+const plainWords = (text: string) => text.replace(/…|\.{3}/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+/** The saved action that a press names, if its button shows the saved words. */
+export function pressedAction<Action extends { name: string; label: string }>(saved: readonly Action[], press: FrameAct): Action | null {
+  const action = saved.find((one) => one.name === press.act);
+  return action && plainWords(press.words).includes(plainWords(action.label)) ? action : null;
+}
 
 /** What a press on a link in a frame opens. HTML of an agent leads only to other sites. An author's
  *  design stands in place of the whole card, so it also opens the files that the card names. */
