@@ -5,8 +5,9 @@ import type { ReadSql } from '../core/database/contracts.ts';
 import { usage_refresh_pair_key } from '../conversation/backend_usage/refresh_run.ts';
 import {
   BackendPickerResources,
-  type picker_cards,
+  account_cards,
 } from '../conversation/snapshot/resource_versions.ts';
+import type { BackendCard } from '../conversation/snapshot/presentation.ts';
 import { start_allowance_refresh } from '../conversation/usage/allowance_refresh.ts';
 import type { UsageHttpRuntime } from '../conversation/usage/contracts.ts';
 import { KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built_in_manifests.ts';
@@ -16,8 +17,6 @@ import { list_accounts } from './index.ts';
 
 const OLD_AFTER_SECONDS = 5 * 60;
 const WAIT_MS = 15_000;
-
-type Card = ReturnType<typeof picker_cards>[number];
 
 function read_list(
   runtime: UsageHttpRuntime,
@@ -32,10 +31,17 @@ function read_list(
     const { machine_id } = machine;
     const saved = cards
       .capture(sql, request, `/api/conversation/backends?machine_id=${machine_id}`)!
-      .read() as { backends: Card[] };
+      .read() as { backends: BackendCard[] };
     return {
       ...machine,
-      cards: new Map(saved.backends.map((card) => [card.backend_key as string, card])),
+      cards: new Map(
+        saved.backends
+          .filter((card) => card.installed)
+          .map((card) => [
+            card.backend_key as string,
+            account_cards(backends, sql, machine_id, card),
+          ]),
+      ),
       available: backends.machine_backends?.(machine_id)?.available ?? machine.is_home,
     };
   });
@@ -43,13 +49,8 @@ function read_list(
     const known = list_accounts(sql, program);
     return known.flatMap(({ account_id, name, is_default }) => {
       const places = machines.flatMap(({ machine_id, name: machine_name, cards, available }) => {
-        const card = cards.get(program);
-        if (!card?.installed) return [];
-        // A card has no `accounts` while its program has one account.
-        const account =
-          ('accounts' in card
-            ? card.accounts?.find((one) => one.account_id === account_id)
-            : undefined) ?? card;
+        const account = cards.get(program)?.find((card) => card.account_id === account_id);
+        if (account === undefined) return [];
         const { cached_usage: figures } = account;
         const observed = figures?.observed_at ?? null;
         const place: AccountOnMachine = {
