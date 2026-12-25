@@ -1,18 +1,22 @@
 import { randomUUID } from 'node:crypto';
-import type { Principal, RequestContext } from '../../core/contracts.ts';
-import { PlannerError } from '../../core/contracts.ts';
-import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
-import { numeric_kind, numeric_value } from '../../core/http/numeric_json.ts';
-import type { EventMutation } from '../../conversation/record/contracts.ts';
+import type { Principal, RequestContext } from '../../../core/contracts.ts';
+import { PlannerError } from '../../../core/contracts.ts';
+import type { ReadSql, TransactionSql } from '../../../core/database/contracts.ts';
+import { numeric_kind, numeric_value } from '../../../core/http/numeric_json.ts';
+import type { EventMutation } from '../../../conversation/record/contracts.ts';
 import type { CredentialMetadata, CredentialSecret } from '../contracts.ts';
 import * as credential_actions from '../actions.ts';
 import * as credential_data from '../data.ts';
 import { invalid, text } from '../logic/validation.ts';
-import { DatabaseCredentialResolver, FileCredentialCipher } from '../store.ts';
+import { read_secret } from '../resolver.ts';
 import * as data from './data.ts';
-import { credential_requests } from './data.ts';
-import { origin_conversation } from '../../request_cards/origin.ts';
-import type { CredentialRequestRowBody, RequestCredential } from './contracts.ts';
+import { connection_key_requests } from './data.ts';
+import { origin_conversation } from '../../../request_cards/origin.ts';
+import type {
+  CredentialRequestRowBody,
+  RequestCredential,
+  RequestReplacement,
+} from './contracts.ts';
 import { validate_request } from './logic/validation.ts';
 
 type Result = EventMutation<readonly [CredentialRequestRowBody, string | null]>;
@@ -45,7 +49,7 @@ function attempt(tx: TransactionSql, body: CredentialRequestRowBody, now: number
     message +
     '. Continue the authorized work with this outcome. ' +
     'A saved value does not prove that a service accepts it.';
-  return credential_requests.add_attempt(tx, body, {
+  return connection_key_requests.add_attempt(tx, body, {
     attempt_id,
     sender_message_id: 'credential-request:' + attempt_id,
     prompt,
@@ -65,7 +69,7 @@ export function create(
   const requested = validate_request(raw);
   const request_id = requested.request_id;
   const previous = tx.get<data.CredentialRequestRow>(
-    'SELECT * FROM credential_requests WHERE request_id=?',
+    'SELECT * FROM connection_key_requests WHERE request_id=?',
     [request_id],
   );
   if (previous !== undefined) {
@@ -76,9 +80,9 @@ export function create(
       previous.request_json !== data.encoded(requested)
     )
       throw invalid('request_id already names a different credential request');
-    return { value: [credential_requests.read(tx, request_id), null], payloads: [] };
+    return { value: [connection_key_requests.read(tx, request_id), null], payloads: [] };
   }
-  const replacement = requested.replacement;
+  let replacement: RequestReplacement | null = requested.replacement;
   let credential: RequestCredential | null = null;
   if (replacement !== null) {
     const metadata = credential_data.read_metadata(tx, replacement.credential_id);
@@ -92,41 +96,41 @@ export function create(
     if (existing !== null) {
       if (existing.auth_kind !== requested.auth_kind)
         throw invalid('credential authentication type differs');
-      if (requested.auth_kind === 'header' || requested.auth_kind === 'fields') {
-        const resolver = new DatabaseCredentialResolver(
-          tx,
-          new FileCredentialCipher(options.key_path, true),
-        );
-        const saved = resolver.resolve(existing.reference).secret;
-        if (
-          requested.auth_kind === 'header' &&
-          (saved.kind !== 'header' || saved.header_name !== requested.header_name)
-        )
+      const saved = read_secret(tx, existing, options.key_path);
+      if (saved === null)
+        // The value is lost, so the person gives it again for the same key.
+        replacement = {
+          credential_id: existing.id,
+          name: existing.reference.name,
+          revision: existing.revision,
+        };
+      else {
+        if (saved.kind === 'header' && saved.header_name !== requested.header_name)
           throw invalid('saved credential header differs. Request an explicit replacement');
         if (
-          requested.auth_kind === 'fields' &&
-          (saved.kind !== 'fields' ||
-            Object.keys(saved.fields).sort().join() !==
-              requested
-                .fields!.map((field) => field.name)
-                .sort()
-                .join())
+          saved.kind === 'fields' &&
+          Object.keys(saved.fields).sort().join() !==
+            requested
+              .fields!.map((field) => field.name)
+              .sort()
+              .join()
         )
           throw invalid('saved credential fields differ. Request an explicit replacement');
+        credential = public_credential(existing);
       }
-      credential = public_credential(existing);
     }
   }
   const body: CredentialRequestRowBody = {
     kind: 'credential_request',
     ...requested,
+    replacement,
     state: credential !== null ? 'reused' : 'pending',
     credential,
     delivery: null,
   };
   tx.run(
     `
-    INSERT INTO credential_requests
+    INSERT INTO connection_key_requests
       (request_id,conversation_id,requester_kind,requester_id,request_json,body,created_at,updated_at)
     VALUES(?,?,?,?,?,?,?,?)
   `,
@@ -142,7 +146,10 @@ export function create(
     ],
   );
   const delivery = credential !== null ? attempt(tx, body, options.now) : null;
-  return { value: [body, delivery], payloads: [credential_requests.update(tx, body, options.now)] };
+  return {
+    value: [body, delivery],
+    payloads: [connection_key_requests.update(tx, body, options.now)],
+  };
 }
 function requested_secret(body: CredentialRequestRowBody, value: unknown): CredentialSecret {
   if (body.auth_kind === 'bearer') return { kind: 'bearer', token: text(value) };
@@ -176,7 +183,7 @@ export function save(
     key_path: string;
   },
 ): Result {
-  const body = credential_requests.read(tx, request_id);
+  const body = connection_key_requests.read(tx, request_id);
   if (body.state !== 'pending') return { value: [body, null], payloads: [] };
   const name = text(options.name, 200).trim();
   const secret = requested_secret(body, options.value);
@@ -219,21 +226,27 @@ export function save(
   body.name = metadata.reference.name;
   body.credential = public_credential(metadata);
   const delivery = attempt(tx, body, options.now);
-  return { value: [body, delivery], payloads: [credential_requests.update(tx, body, options.now)] };
+  return {
+    value: [body, delivery],
+    payloads: [connection_key_requests.update(tx, body, options.now)],
+  };
 }
 export function reject(tx: TransactionSql, request_id: string, options: OwnerOptions): Result {
-  const body = credential_requests.read(tx, request_id);
+  const body = connection_key_requests.read(tx, request_id);
   if (body.state !== 'pending') return { value: [body, null], payloads: [] };
   body.state = 'rejected';
   const delivery = attempt(tx, body, options.now);
-  return { value: [body, delivery], payloads: [credential_requests.update(tx, body, options.now)] };
+  return {
+    value: [body, delivery],
+    payloads: [connection_key_requests.update(tx, body, options.now)],
+  };
 }
 export function review(
   tx: TransactionSql,
   request_id: string,
   options: OwnerOptions,
 ): EventMutation<CredentialRequestRowBody> {
-  const body = credential_requests.read(tx, request_id);
+  const body = connection_key_requests.read(tx, request_id);
   const replacement = body.replacement;
   if (body.state !== 'pending' || replacement === null) return { value: body, payloads: [] };
   const metadata = credential_data.read_metadata(tx, replacement.credential_id);
@@ -245,12 +258,15 @@ export function review(
     revision: metadata.revision,
   };
   body.name = metadata.reference.name;
-  return { value: body, payloads: [credential_requests.update(tx, body, options.now)] };
+  return { value: body, payloads: [connection_key_requests.update(tx, body, options.now)] };
 }
 export function retry(tx: TransactionSql, request_id: string, options: OwnerOptions): Result {
-  const body = credential_requests.read(tx, request_id);
+  const body = connection_key_requests.read(tx, request_id);
   if (body.delivery === null || body.delivery.status !== 'refused')
     return { value: [body, null], payloads: [] };
   const delivery = attempt(tx, body, options.now);
-  return { value: [body, delivery], payloads: [credential_requests.update(tx, body, options.now)] };
+  return {
+    value: [body, delivery],
+    payloads: [connection_key_requests.update(tx, body, options.now)],
+  };
 }

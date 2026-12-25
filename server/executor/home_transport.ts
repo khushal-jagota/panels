@@ -34,7 +34,7 @@ import { MachineRuns } from './home_runs.ts';
 import { MachineInbox } from './home_inbox.ts';
 import { COMMAND_RUN_STREAM_PREFIX } from '../command_runs/contracts.ts';
 import { read_command_run_credential } from '../command_runs/home.ts';
-import { DatabaseCredentialResolver, FileCredentialCipher } from '../credentials/store.ts';
+import { saved_key_resolver } from '../connections/keys/resolver.ts';
 import {
   agent_request_context,
   agent_response_json,
@@ -361,8 +361,7 @@ export class HomeExecutor {
             sql,
             this.machine_id,
             read,
-            (scope) =>
-              new DatabaseCredentialResolver(scope, new FileCredentialCipher(key_path, true)),
+            saved_key_resolver(sql, key_path),
           );
         }),
       LIVE_READ_SERVER_LIMIT_SECONDS,

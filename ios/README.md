@@ -585,6 +585,10 @@ done, so the app always asks the home for the result, also after a window that t
 where a person makes a key or a Google setup open in Safari, because the person can be signed in there.
 The app keeps the step and the ID of a Google setup on the phone, and never the secret or a key. If iOS
 closes the app, the person pastes the secret again.
+GitHub shows a short code in place of a return. The page of GitHub opens in the same window, and the person
+closes it. The app asks the home every two seconds while the sheet is open, and the home ends the sign-in
+itself when it is not. A Ticket that waits for GitHub says so under its title.
+The page of an account also lists its approved scripts, and each one can be taken back.
 
 Diagnostics, the VPS page, shows six readings of the home machine with their trends, then the
 services and the processes. One control sets the period of every trend: 5 minutes, 24 hours

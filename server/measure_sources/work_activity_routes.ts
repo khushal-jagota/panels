@@ -6,7 +6,8 @@ import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { raw_header_map } from '../core/http/middleware.ts';
-import { DatabaseCredentialResolver, FileCredentialCipher } from '../credentials/store.ts';
+import { connection_paths } from '../connections/configuration.ts';
+import { saved_key_resolver } from '../connections/keys/resolver.ts';
 import { scalarQueries } from '../list_reads/http.ts';
 import { WORK_ACTIVITY_CREDENTIAL } from './configuration.ts';
 import type { WorkActivityJob } from './contracts.ts';
@@ -26,8 +27,8 @@ function allowed(request: FastifyRequest, services: AreaServices): boolean {
   // This credential authorizes only this read and never becomes a Panels identity.
   try {
     return services.database.read((sql) => {
-      const cipher = new FileCredentialCipher(services.config.credential_key_path, true);
-      const { secret } = new DatabaseCredentialResolver(sql, cipher).resolve({
+      const { key } = connection_paths(services.config.db_path);
+      const { secret } = saved_key_resolver(sql, key).resolve({
         scheme: 'local',
         name: WORK_ACTIVITY_CREDENTIAL,
       });

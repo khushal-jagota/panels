@@ -360,6 +360,9 @@
     "ts_20270212_connections": [
       "ts_20270211_agent_reviewers"
     ],
+    "ts_20270213_connection_keys": [
+      "ts_20270212_connections"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

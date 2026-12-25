@@ -160,7 +160,7 @@ The result goes through the ordered outbox on its own stream, keyed by the attem
 
 The command's `PATH` holds the release's `panels` and the machine's agent CLIs.
 
-A `panels` call from a running command has its own identity, the Ticket and the attempt. Machine code lets one request through with it: `panels credential read`, which asks the home for one key by name (see [Credentials](credentials.md#keys-for-command-runs)). It refuses every other request. Machine code keeps each key value that it passed to a run, in memory only. It writes `[redacted:NAME]` in its place in `output.md` and `log.txt`, so the result and the proposal body never hold it either.
+A `panels` call from a running command has its own identity, the Ticket and the attempt. Machine code lets one request through with it: `panels credential read`, which asks the home for one key by name (see [Connections](connections.md#keys-for-command-runs)). It refuses every other request. Machine code keeps each key value that it passed to a run, in memory only. It writes `[redacted:NAME]` in its place in `output.md` and `log.txt`, so the result and the proposal body never hold it either.
 
 ## Restarts and recovery
 

@@ -1,7 +1,9 @@
 import Fastify from 'fastify';
+import { connection_paths } from '../connections/configuration.ts';
+import { open_connector_key } from '../connections/connector/key.ts';
 import { registerArea } from '../core/authority/register.ts';
 import { installCompatibility } from '../core/http/compatibility.ts';
-import { create_credential_in_transaction } from '../credentials/actions.ts';
+import { create_credential_in_transaction } from '../connections/keys/actions.ts';
 import type { WorkActivityDay } from './contracts.ts';
 import { work_activity_routes } from './work_activity_routes.ts';
 import { expect, test } from 'vitest';
@@ -228,8 +230,9 @@ test('a source reads daily work starts and a page sees corrected Wednesday activ
   const config = loadConfig('/missing-activity-test-config', {
     PLAN_DB_PATH: fixture_path(database),
     PLAN_TEST_MODE: '1',
-    PLAN_CREDENTIAL_KEY_PATH: fixture_path(database) + '.key',
   });
+  const key_path = connection_paths(config.db_path).key;
+  open_connector_key(database, connection_paths(config.db_path), 1);
   const dispatcher = new SourceDispatcher({
     context: {
       database,
@@ -319,7 +322,7 @@ test('a source reads daily work starts and a page sees corrected Wednesday activ
         auth_kind: 'bearer',
         secret: { kind: 'bearer', token: 'fixture-only' },
       },
-      { now, key_path: config.credential_key_path },
+      { now, key_path },
     ),
   );
   // The Ticket's own Project wins over the Manager's, and each date counts on its own UTC day.

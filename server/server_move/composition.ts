@@ -1,3 +1,4 @@
+import { CONNECTIONS_KEY_FILE, connection_paths } from '../connections/configuration.ts';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import type { FastifyPluginAsync } from 'fastify';
@@ -5,7 +6,6 @@ import type { AreaServices } from '../core/authority/register.ts';
 import type { Config } from '../core/config.ts';
 import {
   APNS_KEY_FILE,
-  CREDENTIAL_KEY_FILE,
   is_loopback_address,
   UPDATE_TOKEN_FILE,
   VOICE_KEY_FILE,
@@ -52,13 +52,13 @@ export async function probe_new_address(origin: string, path: string): Promise<u
 export async function secrets_to_move(
   config: Pick<
     Config,
-    'credential_key_path' | 'apns' | 'voice_transcription_base_url' | 'voice_transcription_api_key'
+    'db_path' | 'apns' | 'voice_transcription_base_url' | 'voice_transcription_api_key'
   >,
   update_token: string | null,
 ): Promise<Record<string, Buffer>> {
   const secrets: Record<string, Buffer> = {};
-  if (existsSync(config.credential_key_path))
-    secrets[CREDENTIAL_KEY_FILE] = await readFile(config.credential_key_path);
+  const connections_key = connection_paths(config.db_path).key;
+  if (existsSync(connections_key)) secrets[CONNECTIONS_KEY_FILE] = await readFile(connections_key);
   if (config.apns) secrets[APNS_KEY_FILE] = await readFile(config.apns.key_path);
   if (update_token && existsSync(update_token))
     secrets[UPDATE_TOKEN_FILE] = await readFile(update_token);
@@ -91,7 +91,7 @@ export function create_server_move(input: {
     state_paths: () => ({
       server_root: data_directory,
       database_path: input.database_path,
-      credential_key_path: config.credential_key_path,
+      connections_key_path: connection_paths(config.db_path).key,
     }),
     settings: config.moved_settings,
     secrets: () => secrets_to_move(config, update_token ?? null),
