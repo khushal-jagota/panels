@@ -230,9 +230,13 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ sig
   await expect(final).toHaveText('1 skipped. Nothing new.');
 
   // Skip under a file skips what the card showed, though closing the file makes the card read again.
-  const skipUnderFile = async () => {
+  const skipUnderFile = async (behindTheFile?: string) => {
     await page.locator('a[href*="unseen.md"]').last().click();
     await expect(page.locator('[data-artifact-bar] [data-review-mark-read]')).toBeVisible();
+    if (behindTheFile) {
+      await arrivesWhileOpen(page, server, conversation, ticket, behindTheFile);
+      await expect(cards.filter({ hasText: behindTheFile })).toHaveCount(1);
+    }
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press('s');
   };
@@ -241,11 +245,10 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ sig
   await expect(page.locator(FRONT).getByText('Unseen question two?')).toBeVisible();
   await skipUnderFile();
   await expect(final).toHaveText('1 skipped. Nothing new.');
-  // And it leaves a message that arrived while the card was open new.
+  // And a message that came in behind the file stays new.
   await reviewFront(page).locator('[data-review-return="skipped"]').click();
   await expect(page.locator(FRONT).getByText('Unseen question two?')).toBeVisible();
-  await arrivesWhileOpen(page, server, conversation, ticket, 'Unseen question three?');
-  await skipUnderFile();
+  await skipUnderFile('Unseen question three?');
   await expect(final).toHaveText('1 new. Ready to review.');
 
   // Read on its own page, the message leaves the queue, and the card still shows it on the way back.
