@@ -417,6 +417,7 @@ export type LeaseRequest = {
   command_runs?: boolean;
   driver_kinds?: ConversationBackendKey[];
   github?: boolean;
+  github_relay?: boolean;
   going_to_sleep?: boolean;
   holds_old_server?: boolean;
   identity: ExecutorIdentity;

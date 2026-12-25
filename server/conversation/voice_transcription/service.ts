@@ -15,7 +15,7 @@ export async function transcribe_conversation_audio(
   configuration.signal?.throwIfAborted();
   if (configuration.api_key === null)
     throw new VoiceTranscriptionUnconfigured(
-      'voice transcription needs PLAN_GROQ_API_KEY, which is not set',
+      'voice needs a key. Add a key with the name "Voice transcription" in Settings, Connections',
     );
   const [trimmed, silent] = await adapters.trim_surrounding_silence(audio, {
     signal: configuration.signal,

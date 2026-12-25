@@ -38,6 +38,7 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 - [Conversations](conversations.md): the path into an agent.
 - [Connections](connections.md): accounts of outside services that every agent can use, and what each one allows.
 - [Cloud boxes](cloud-boxes.md): the small computers at Fly that a Ticket can run on, and what a seller of boxes must do.
+- [GitHub](github.md): the one GitHub sign-in, and how `git` and `gh` of agents use it.
 - [Extra machines](executor.md): Workers on other Mac and Linux machines.
 - [The command line](cli.md): how people and agents use `panels`.
 

@@ -77,12 +77,16 @@ export interface ServiceSetup {
 export interface ConnectStarted {
   attempt_id: string;
   sign_in_url: string;
+  /** The person types this on the page at `sign_in_url`. Only GitHub uses it. */
+  user_code?: string;
   expires_at: number;
 }
 export interface ConnectAttempt {
   attempt_id: string;
   state: 'waiting' | 'connected' | 'not_approved' | 'timed_out' | 'failed';
   account_id: string | null;
+  /** Why it failed, when the service or its program says so. */
+  message?: string;
 }
 export interface PermissionSnapshot {
   permission: ConnectionPermission;
