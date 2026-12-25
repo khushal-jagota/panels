@@ -296,6 +296,17 @@ test('a script runs only while the User and the state of its owner allow it', as
   expect(h.show()).toMatchObject({ on: false, off_by: 'owner', memory: '{}' });
   expect(() => h.turn(true)).toThrow('Only the User can turn it on again');
   h.service.answer = async () => NEWS([]);
+  // Its agent cannot delete it, and the same name with other capitals or spaces is the same script.
+  expect(() => h.database.write((tx) => watches.remove(tx, h.manager, 'news'))).toThrow(
+    'only the User can turn it on again',
+  );
+  for (const name of ['news', 'News', 'ne ws', 'ne\u200bws']) {
+    h.save(script, name);
+    expect(await h.try_it(name)).toMatchObject({ state: 'passed' });
+    expect(() => h.turn(true, h.manager, name)).toThrow('Only the User can turn it on again');
+  }
+  const seen = h.database.read((sql) => watches.list(sql, OWNER_CALLER)).groups;
+  expect(seen.flatMap(({ scripts }) => scripts)).toMatchObject([{ name: 'news', off_by: 'owner' }]);
   h.turn(true, OWNER_CALLER);
   h.turn(false);
   h.turn(true);
