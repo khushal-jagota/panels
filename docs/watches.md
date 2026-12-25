@@ -8,7 +8,7 @@ A script belongs to the Manager, The Boss or the Worker that saved it, and a not
 
 A script rests while its Manager is settled or archived, and while its Ticket is in the backlog or done. It goes when its Manager or Ticket is deleted.
 
-The User can turn each script off and on. If the User turned it off, only the User can turn it on again. If its agent turned it off, both can.
+The User can turn each script off and on. If the User turned it off, only the User can turn it on again. If its agent turned it off, both can. The agent cannot delete a script that the User turned off, and a new save keeps it off. Capitals and spaces do not make another name.
 
 ## A script is not in a sandbox
 

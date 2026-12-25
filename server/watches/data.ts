@@ -100,15 +100,18 @@ function summary(row: NamedRow): WatchSummary {
     waits_until: row.waits_until,
   };
 }
+/** Names that a person reads as the same one: capitals, spaces and invisible marks do not count. */
+const same_name = (name: string) =>
+  name
+    .normalize('NFKC')
+    .replace(/[\s\p{Cf}]/gu, '')
+    .toLowerCase();
 /** An agent names its own script by name. A person has the ID from the list. */
 function find(sql: ReadSql, actor: Principal, named: string): NamedRow | undefined {
-  return actor.kind === 'owner'
-    ? sql.get<NamedRow>(NAMED + ' WHERE s.id=?', [named])
-    : sql.get<NamedRow>(NAMED + ' WHERE s.actor_kind=? AND s.actor_id=? AND s.name=?', [
-        actor.kind,
-        actor.id,
-        named,
-      ]);
+  if (actor.kind === 'owner') return sql.get<NamedRow>(NAMED + ' WHERE s.id=?', [named]);
+  return sql
+    .all<NamedRow>(NAMED + ' WHERE s.actor_kind=? AND s.actor_id=?', [actor.kind, actor.id])
+    .find(({ name }) => same_name(name) === same_name(named));
 }
 function require_row(sql: ReadSql, actor: Principal, named: string): NamedRow {
   const row = find(sql, actor, named);
@@ -221,6 +224,11 @@ export function switch_script(
 }
 export function remove(tx: TransactionSql, actor: Principal, named: string): { name: string } {
   const row = require_row(tx, actor, named);
+  if (row.off_by === 'owner' && actor.kind !== 'owner')
+    throw new PlannerError(
+      'agent_forbidden',
+      'The User turned this script off, so you cannot delete it: only the User can turn it on again, and you must ask them.',
+    );
   tx.run('DELETE FROM watch_scripts WHERE id=?', [row.id]);
   return { name: row.name };
 }
