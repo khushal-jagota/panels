@@ -88,7 +88,6 @@
 .sp-file { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; color: var(--sp-text); text-decoration: none; }
 .sp-file small { color: var(--sp-quiet); font-size: 12.5px; }
 .sp-file .sp-icon { color: var(--sp-quiet); }
-.sp-card a:not(.sp-file) { color: var(--link-ink, var(--strong)); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
 
 .sp-item { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .sp-item-title { color: var(--sp-strong); font-size: 15px; font-weight: 600; line-height: 21px; }

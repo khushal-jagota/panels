@@ -163,6 +163,7 @@ export function ticket_creation_options(
     project_id: project?.id ?? null,
     deadline,
     starting_branch: body_opt_str(raw, 'starting_branch'),
+    repositories: body_str_list(raw, 'repositories'),
     manager_id: manager.id,
     worker_type,
     workflow,

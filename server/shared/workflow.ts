@@ -16,6 +16,19 @@ export interface CommandStageDeclaration {
   /** An interrupted run starts again on its own. Off for a command that sends or deploys. */
   readonly safe_to_rerun: boolean;
 }
+/**
+ * What a command stage does after a fail. Its stages come after the failed one, and then the
+ * command runs again. `repair` is one ready stage. Without a value, the supervisor is told.
+ */
+export type AfterFail = 'repair' | readonly StageDefinition[];
+/** The third fail stops the Ticket. */
+export const MAX_REPAIRS = 2;
+/** For a line that says what the stage does after a fail. */
+export function after_fail_words(after_fail: AfterFail | undefined): string {
+  if (after_fail === undefined) return 'Tell the Manager';
+  const stages = after_fail === 'repair' ? ['Repair'] : after_fail.map((stage) => stage.label);
+  return `${stages.join(', ')}, then run again`;
+}
 /** The Brief, or a new round of it. */
 export const is_brief_field = (field: string) => /^brief(_\d+)?$/.test(field);
 export interface ManifestStage {
@@ -24,9 +37,11 @@ export interface ManifestStage {
   gating_field: string | null;
   is_terminal: boolean;
   ownership_mode: StageOwnershipMode | null;
-  /** On a new round after a send back: the ID of the first round. Only a Ticket's own stage has it. */
+  /** On a new round after a send back or a failed command: the ID of the first round. Only a Ticket's own stage has it. */
   repeats?: string;
   instructions?: string;
+  /** What a command stage does after a fail. */
+  after_fail?: AfterFail;
 }
 export interface StageDefinition extends Readonly<ManifestStage> {
   readonly instructions: string;

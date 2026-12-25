@@ -184,6 +184,14 @@ export interface TextBlock {
   text: string;
 }
 
+export interface HtmlBlock {
+  type: 'html';
+  id: string;
+  title?: string;
+  /** The address of the copy that the home keeps. */
+  file: string;
+}
+
 export interface ChecklistBlock {
   type: 'checklist';
   id: string;
@@ -233,6 +241,7 @@ export interface SectionBlock {
 
 export type Block =
   | TextBlock
+  | HtmlBlock
   | ChecklistBlock
   | ChartBlock
   | TableBlock

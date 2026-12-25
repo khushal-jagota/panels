@@ -24,7 +24,7 @@
 
   import { workspaceAddress } from "../lib/workspaceAddress";
   import { errorCode, labelize, workerTypeName } from "../lib/ui";
-  import { canSendBack, isCommandStage } from "../lib/lifecycle";
+  import { afterFailWords, canSendBack, isCommandStage } from "../lib/lifecycle";
   import ConversationSignalMark from "../components/ConversationSignalMark.svelte";
   import { conversationDock } from "../lib/conversation/layout/dock";
   import LiveConversation from "../components/conversation/LiveConversation.svelte";
@@ -49,6 +49,7 @@
   import { forgetReturnedDecisions, returnedDecisions } from "../lib/review/decision";
   import TicketStageSection from "../components/TicketStageSection.svelte";
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
+  import CodeBand from "../components/CodeBand.svelte";
   import ArtifactsBand from "../components/ArtifactsBand.svelte";
   import WorkerProposalCard from "../components/WorkerProposalCard.svelte";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
@@ -440,7 +441,7 @@
                 {#if sectionFacts?.agent_state === "running_command"}<p class="command-running" role="status" data-command-running>Running command</p>{/if}
                 {#if detail.employee_configuration_editable}<BriefConfiguration {detail} />{/if}
               {/snippet}
-              <TicketStageSection {name} ticketId={stableId} draft={fieldDraft(name)} value={detail.field_values[name]}
+              <TicketStageSection {name} afterFail={afterFailWords(detail, lc.gatedStage[name])} ticketId={stableId} draft={fieldDraft(name)} value={detail.field_values[name]}
                 approval={detail.field_approvals?.[name]} note={detail.sent_back_notes?.[name]} stageState={ticketSectionFieldState(section,sectionFacts ?? {group:"empty"},name)}
                 lifecycle={lc} ticketStage={detail.stage} {work}
                 proposalCard={current && pageProposal ? {
@@ -457,6 +458,7 @@
             {/each}
           </div>
           <div class="page-list worker-bands">
+            <CodeBand ticketId={detail.id} />
             <ArtifactsBand owner={{ kind: "ticket", id: detail.id }} />
           </div>
         </div>

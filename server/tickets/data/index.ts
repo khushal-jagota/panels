@@ -42,6 +42,12 @@ import { keep_stage_designs } from '../../worker_types/stage_designs.ts';
 import { forget_notification_subject } from '../../notifications/attention.ts';
 import { capture_gate, record_approval } from '../../attention/history.ts';
 import * as decision_messages from './decision_messages.ts';
+import {
+  add_ticket_repository,
+  NEVER_STARTED,
+  take_project_repositories,
+  write_published_repositories,
+} from './repositories.ts';
 import * as step_attempts from './step_attempts.ts';
 import { StoredTicketIntegrityError, TITLE_MAX_CHARS } from '../contracts.ts';
 import * as blocks from './blocks.ts';
@@ -309,12 +315,6 @@ function manager_project(sql: ReadSql, manager_id: string): string | null {
   if (!row) throw new PlannerError('not_found', 'manager not found', { manager_id });
   return row.project_id;
 }
-/** The Tickets whose Worker never started. A started Worker can have a checkout of its project.
- * A start that is taken back leaves its workspace row, and an opener that never left stays prepared. */
-const NEVER_STARTED = `NOT EXISTS(SELECT 1 FROM ticket_conversations c WHERE c.ticket_id=tickets.id)
-  AND NOT EXISTS(SELECT 1 FROM ticket_workspace_conversations w WHERE w.ticket_id=tickets.id)
-  AND NOT EXISTS(SELECT 1 FROM ticket_step_attempts a WHERE a.ticket_id=tickets.id AND a.opener_message_id IS NOT NULL
-    AND NOT (a.state='closed' AND a.opener_dispatch='prepared'))`;
 function never_started(sql: ReadSql, ticket_id: string): boolean {
   return !!sql.get(`SELECT 1 FROM tickets WHERE id=? AND ${NEVER_STARTED}`, [ticket_id]);
 }
@@ -331,10 +331,10 @@ function require_same_code(sql: ReadSql, t: Ticket, project_id: string | null): 
   const repository = (id: string | null) =>
     id === null
       ? null
-      : sql.get<{ repository_url: string | null }>(
-          'SELECT repository_url FROM projects WHERE id=?',
+      : (sql.get<{ repository_url: string }>(
+          "SELECT repository_url FROM project_repositories WHERE project_id=? AND ticket_use='main'",
           [id],
-        )!.repository_url;
+        )?.repository_url ?? null);
   if (repository(t.project_id) !== repository(project_id) && !never_started(sql, t.id))
     throw new PlannerError(
       'validation',
@@ -369,6 +369,8 @@ export interface CreationOptions {
   saved_preset?: TicketWorkflowDefinition;
   brief?: string | null;
   starting_branch?: string | null;
+  /** Further repositories of the Project that this Ticket needs too, by name. */
+  repositories?: string[];
   project_id?: string | null;
   deadline?: string | null;
   /** Absent for The Boss. */
@@ -464,15 +466,7 @@ function workflow_reviewers(
 ): Record<string, Principal | null> {
   const reviewers: Record<string, Principal | null> = {};
   for (const { id, reviewer } of workflow.stages)
-    if (reviewer !== undefined)
-      reviewers[id] =
-        reviewer === 'none'
-          ? null
-          : reviewer === 'owner'
-            ? OWNER
-            : reviewer === 'supervisor'
-              ? supervisor_with_id(manager_id)
-              : { kind: 'agent', id: reviewer };
+    if (reviewer !== undefined) reviewers[id] = review.stage_reviewer(reviewer, manager_id);
   return reviewers;
 }
 /** The Ticket has its own review plan, so its stages do not name a Reviewer too. */
@@ -595,6 +589,9 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
       normalizeDefaultBranch(o.starting_branch),
       id,
     ]);
+  take_project_repositories(tx, id, context.project_id, o.now);
+  for (const name of o.repositories ?? [])
+    add_ticket_repository(tx, id, { project_id: context.project_id, name, now: o.now });
   if (o.brief?.trim()) {
     const { plain } = keep_filed_text(tx, {
       ticket_id: id,
@@ -916,6 +913,26 @@ export function reject_proposal(
   step_attempts.add_decision_note(tx, id, { operation_id: o.decision_id, text: note });
   return load_ticket_for_write(tx, id);
 }
+/** The stages before a change, so that the Worker hears of it with its next message. */
+function remember_known_stages(tx: TransactionSql, before: Ticket): void {
+  tx.run(
+    'UPDATE ticket_conversations SET known_stages=? WHERE conversation_id=? AND known_stages IS NULL',
+    [stages_for_worker(before.workflow), before.conversation_id],
+  );
+}
+/** False when the Ticket has nothing to do after a fail, or did it often enough. */
+export function continue_after_fail(
+  tx: TransactionSql,
+  id: string,
+  o: { body: string; now: number },
+): boolean {
+  const t = load_ticket_for_write(tx, id);
+  const next = decisions.decide_after_fail(t, o.body);
+  if (next === null) return false;
+  _apply_decision(tx, next.planned, next.decision, o.now);
+  remember_known_stages(tx, t);
+  return true;
+}
 /** The copies of a sent back proposal are made, so its next round can start. */
 export function finish_sent_back_files(
   tx: TransactionSql,
@@ -997,6 +1014,9 @@ function write_ticket_edit(
     require_manager_takes_tickets(tx, manager_id);
     changes.manager_id = manager_id;
   }
+  const { project_id = t.project_id } = changes as { project_id?: string | null };
+  if (project_id !== t.project_id && never_started(tx, t.id))
+    take_project_repositories(tx, t.id, project_id, now);
 
   const { planned, rest } =
     edit.add_stages || edit.remove_stages
@@ -1068,11 +1088,7 @@ function write_ticket_edit(
       .join(',')},updated_at=? WHERE id=?`,
     [...Object.values(changes), now, t.id],
   );
-  if (planned !== t)
-    tx.run(
-      'UPDATE ticket_conversations SET known_stages=? WHERE conversation_id=? AND known_stages IS NULL',
-      [stages_for_worker(t.workflow), t.conversation_id],
-    );
+  if (planned !== t) remember_known_stages(tx, t);
   return load_ticket_for_write(tx, t.id);
 }
 /** Keep the new text of a settled result. Returns its plain text. */
@@ -1646,7 +1662,11 @@ export function move_ticket(
   id: string,
   o: {
     machine_id: string;
-    proof: { published_branch: string | null; published_revision: string | null };
+    proof: {
+      published_branch: string | null;
+      published_revision: string | null;
+      further?: Parameters<typeof write_published_repositories>[2];
+    };
     now: number;
     note?: string;
   },
@@ -1674,6 +1694,7 @@ export function move_ticket(
       id,
     ],
   );
+  write_published_repositories(tx, id, o.proof.further ?? []);
   if (ticket.step_attempt !== null)
     step_attempts.release_for_move(tx, id, ticket.step_attempt.attempt_id, o.now);
 }
@@ -1789,10 +1810,14 @@ export function follow_manager_project(
   manager_id: string,
   o: { from: string | null; to: string; now: number },
 ): void {
-  tx.run(
-    `UPDATE tickets SET project_id=?,updated_at=? WHERE manager_id=? AND project_id IS ? AND ${NEVER_STARTED}`,
-    [o.to, o.now, manager_id, o.from],
+  const followers = tx.all<{ id: string }>(
+    `SELECT id FROM tickets WHERE manager_id=? AND project_id IS ? AND ${NEVER_STARTED}`,
+    [manager_id, o.from],
   );
+  for (const { id } of followers) {
+    tx.run('UPDATE tickets SET project_id=?,updated_at=? WHERE id=?', [o.to, o.now, id]);
+    take_project_repositories(tx, id, o.to, o.now);
+  }
 }
 export function start_queued_step(
   tx: TransactionSql,

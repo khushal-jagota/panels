@@ -7,6 +7,7 @@ import { model_name } from '../conversation/logic/model_name.ts';
 import { capped_failure_text } from '../conversation/logic/backend_events.ts';
 import type { WorkingAgents } from '../navigation/views/contracts.ts';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
 import { upload_message_files } from './message_attachments.ts';
 import { send_proposal_files } from './proposal_files.ts';
@@ -136,6 +137,7 @@ function caller(inv: Invocation): Caller {
   if (actor === 'manager' && mid) return { kind: 'manager', id: mid };
   return null;
 }
+const REPOSITORY_POLL_MS = 2_000;
 function rerun_text(data: Body): string {
   const id = scalar(data.ticket_id);
   if (!data.step_queued)
@@ -180,6 +182,18 @@ const principal_text = (value: Body | null | undefined): string =>
           : value.kind === 'agent'
             ? `${reviewerLabel(value as Principal)} (${scalar(value.id)})`
             : scalar(value.kind);
+/** Who reviews the proposal that waits, from the answer of the write that filed it. */
+function review_notice(filed: Body): string {
+  const stage = (filed.workflow as { stages: { id: string; label: string }[] }).stages.find(
+    (s) => s.id === filed.filed_stage,
+  )!;
+  const holder = filed.ceiling_holder as Principal;
+  const reviewer =
+    holder.kind === 'manager'
+      ? scalar(filed.manager_title)
+      : `${holder.kind === 'owner' ? 'the ' : ''}${reviewerLabel(holder)}`;
+  return `Your ${stage.label} went to ${reviewer} for review. They have been notified.`;
+}
 /** The paging facts, for a page that does not hold every match. */
 function paging_lines(page: Body): string[] {
   const facts = `Returned ${scalar(page.return_count)} of ${scalar(page.match_count)} matches. Omitted ${scalar(page.omitted_before)} before and ${scalar(page.omitted_after)} after. Complete: ${scalar(page.complete ? 'yes' : 'no')}.`;
@@ -1087,7 +1101,9 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         data,
         as_json,
         paged(
-          lines(data.projects, (row) => `${scalar(row.id)} ${scalar(row.name)}`),
+          lines(data.projects, (row) =>
+            [scalar(row.id), scalar(row.name), ...(row.repository_urls ?? [])].join(' '),
+          ),
           data.page,
         ),
       );
@@ -1100,7 +1116,39 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           .filter((key) => key in data)
           .map((key) => [key, data[key]]),
       );
+      header.repositories = data.repositories.map((item: Body) =>
+        Object.fromEntries(
+          ['name', 'repository_url', 'default_branch', 'ticket_use'].map((key) => [key, item[key]]),
+        ),
+      );
       return emit_record(inv, header, new Map([['summary', part(data.summary)]]), v.part_names);
+    }
+    case 'project repository add':
+    case 'project repository set':
+    case 'project repository remove': {
+      const address = `/api/projects/${v.project_id}/repositories`;
+      const json_body = drop_none({
+        repository_url: v.repository_url,
+        default_branch: v.default_branch,
+        ticket_use: v.use?.replace('-', '_'),
+      });
+      if (path === 'project repository add') data = await send(inv, 'POST', address, { json_body });
+      else {
+        const project = await send(inv, 'GET', '/api/projects', {
+          params: { detail: 'full', id: v.project_id },
+        });
+        const found = project.repositories.find((item: Body) => item.name === v.repository);
+        if (!found) fail_validation(inv, `The project has no repository ${v.repository}.`);
+        data =
+          path === 'project repository set'
+            ? await send(inv, 'PATCH', `${address}/${found.id}`, { json_body })
+            : await send(inv, 'DELETE', `${address}/${found.id}`);
+      }
+      return emit(
+        data,
+        as_json,
+        lines(data.repositories, (row) => `${scalar(row.name)} ${scalar(row.ticket_use)}`),
+      );
     }
     case 'project create':
       data = await send(inv, 'POST', '/api/projects', {
@@ -1271,11 +1319,10 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         data.stage && data.stage !== data.filed_stage
           ? `\nThe Ticket is now at ${scalar(data.stage)}.`
           : '';
-      return emit(
-        data,
-        as_json,
-        `proposed on ${scalar(data.id)} at ${scalar(data.filed_stage)}${parts.length ? '.' : ''}${parts.join('')}${left_out}${now_at}`,
-      );
+      const answer = data.pending_proposal
+        ? review_notice(data)
+        : `proposed on ${scalar(data.id)} at ${scalar(data.filed_stage)}${parts.length ? '.' : ''}`;
+      return emit(data, as_json, `${answer}${parts.join('')}${left_out}${now_at}`);
     }
     case 'ticket approve':
       return approve(inv);
@@ -1358,6 +1405,40 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         json_body: { rerun_command: true },
       });
       return emit(data, as_json, rerun_text(data));
+    case 'ticket repository add': {
+      const tid = ticket_id(inv, v.ticket_id);
+      const named = (item: Body) => item.name.toLowerCase() === v.name.toLowerCase();
+      data = await send(inv, 'POST', `/api/tickets/${tid}/repositories`, {
+        json_body: { name: v.name },
+      });
+      // The first copy of a large repository takes minutes.
+      while (data.repositories.find(named)?.state === 'getting') {
+        await delay(REPOSITORY_POLL_MS);
+        data = await send(inv, 'GET', `/api/tickets/${tid}/code`);
+      }
+      const added = data.repositories.find(named);
+      if (!added)
+        fail_validation(
+          inv,
+          `${v.name} was not added. ${data.addable.find(named)?.failure ?? 'Try again.'}`,
+        );
+      return emit(
+        added,
+        as_json,
+        added.state === 'waiting'
+          ? `${added.name} is part of ${tid}. Its machine did not answer, so the next start of the Worker gets the checkout.`
+          : `${added.name} is part of ${tid}. Its folder is ${added.folder}/ in the Ticket folder, beside worktree/.`,
+      );
+    }
+    case 'ticket repository remove': {
+      const tid = ticket_id(inv, v.ticket_id);
+      data = await send(
+        inv,
+        'DELETE',
+        `/api/tickets/${tid}/repositories/${encodeURIComponent(v.name)}`,
+      );
+      return emit(data, as_json, `${v.name} is not part of ${tid} now.`);
+    }
     case 'ticket restart-worker': {
       if ((v.backend == null) !== (v.model == null))
         fail_validation(inv, 'restart-worker needs --backend and --model together, or neither');

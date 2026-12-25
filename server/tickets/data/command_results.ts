@@ -1,17 +1,24 @@
 /**
  * The core's receiver for a command run's result, keyed by its attempt. A pass files the output as
  * the stage's proposal through the same writer and checks as a Worker's proposal, so the ceiling
- * decides what happens next. A check that refuses the output turns the run into a fail. A fail
- * errors the attempt, with the end of the command's log or its run record in the reason, and wakes
+ * decides what happens next. A check that refuses the output turns the run into a fail. After a fail,
+ * the Ticket gets the stages that its stage sets. Without them, or after the last repair, the
+ * attempt errors, with the end of the command's log or its run record in the reason, and wakes
  * nobody but the supervisor. A result for an attempt that moved on, such as a run that a send back
  * stopped, changes nothing.
  */
 import { PlannerError } from '../../core/contracts.ts';
 import type { TransactionSql } from '../../core/database/contracts.ts';
 import type { CommandRunEnded } from '../../command_runs/contracts.ts';
-import { judge_command_run, run_record_links } from '../logic/rules/command_results.ts';
+import { MAX_REPAIRS } from '../../worker_types/contracts.ts';
+import {
+  failed_stage_text,
+  judge_command_run,
+  reason_text,
+  run_record_links,
+} from '../logic/rules/command_results.ts';
 import { stage_definition } from '../logic/rules/stages.ts';
-import { file_current_proposal, read_ticket } from './index.ts';
+import { continue_after_fail, file_current_proposal, read_ticket } from './index.ts';
 import * as step_attempts from './step_attempts.ts';
 
 export type CommandRunFacts = Pick<
@@ -35,14 +42,14 @@ export function receive_command_result(
 ): void {
   if (!step_attempts.is_running_command_attempt(tx, attempt_id)) return;
   const ticket = read_ticket(tx, result.ticket_id);
-  const { command, structure } = stage_definition(ticket.workflow, ticket.stage);
+  const { command, structure, after_fail } = stage_definition(ticket.workflow, ticket.stage);
   const links = run_record_links(ticket.id, result.run_record);
   let judged = judge_command_run(result, command!, links);
   if (judged.kind === 'passed' && structure && result.output_too_large)
     judged = {
       kind: 'failed',
       reason: 'the output is too large, so parts of it are missing',
-      ends: `Output: ${links.output}`,
+      ends: { file: 'Output', link: links.output },
     };
   if (judged.kind === 'passed') {
     const body = judged.body;
@@ -71,8 +78,11 @@ export function receive_command_result(
       };
     }
   }
-  // Machine code's detail can end in its own period.
-  const reason = `${judged.reason.replace(/\.+$/, '')}. ${judged.ends ?? `Run record: ${links.record}`}`;
+  if (judged.kind === 'failed' && after_fail) {
+    if (continue_after_fail(tx, ticket.id, { body: failed_stage_text(judged, links), now })) return;
+    judged = { ...judged, reason: `${judged.reason}, after ${MAX_REPAIRS} repairs` };
+  }
+  const reason = reason_text(judged, links);
   // The step is due again, as when an opener was never handed over.
   if (judged.kind === 'not_started') step_attempts.opener_not_sent(tx, attempt_id, now);
   else if (judged.kind === 'interrupted')
