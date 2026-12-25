@@ -95,8 +95,6 @@ struct FieldApproval: Codable, Sendable {
     let method: String; let principal: Principal?; let displayLabel: String
     var sentBack: SentBack? = nil
     var wasSentBack: Bool { method == "sent_back" }
-    /// The record of a command that failed, before the stages that repair it.
-    var commandFailed: Bool { method == "failed" }
     struct SentBack: Codable, Sendable { var filesWithoutCopy: [String]? = nil }
 }
 struct TicketProposal: Codable, Sendable, Hashable {
