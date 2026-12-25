@@ -10,6 +10,7 @@ import type { ChangeSignal } from './changes/index.ts';
 import type { Database } from './database/index.ts';
 import { acquireRuntimeOwnership } from './locks/index.ts';
 import type { Area } from './authority/register.ts';
+import type { ConnectionOperations } from '../connections/service.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import type { ConversationViewRuntime } from '../conversation/views/routes.ts';
 import type { OpenRunTurn } from '../conversation/record/contracts.ts';
@@ -71,6 +72,7 @@ export interface TestCompositionContext extends ConversationCompositionContext {
   backendServices?: BackendHttpRuntime;
   core?: SqliteProcessConversationSystem;
   conversationSystem?: ConversationSystem;
+  connections?: ConnectionOperations;
 }
 export interface MemoryCompositionContext extends ConversationCompositionContext {
   readonly core: SqliteProcessConversationSystem | undefined;

@@ -950,6 +950,13 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { html: 0 },
     };
   },
+  ts_20270215_review_final_page() {
+    // Review shows its own final page until The Boss makes one.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS pages FROM review_final_page'),
+      expected: { pages: 0 },
+    };
+  },
   ts_20270213_project_repositories(tx) {
     // The code of each project from before the update becomes its main repository.
     const has_columns = tx.get(
@@ -1004,7 +1011,7 @@ const assertions: Record<string, UpgradeAssertion> = {
               {
                 project_id: 'fern_logs',
                 name: 'logs-2',
-                repository_url: 'git@github.com:fern/logs',
+                repository_url: 'https://github.com/fern/logs.git',
                 default_branch: null,
                 ticket_use: 'main',
                 created_at: 7,
@@ -1764,16 +1771,27 @@ const assertions: Record<string, UpgradeAssertion> = {
     };
   },
   ts_20270214_github_connection(tx) {
-    // A home with code on GitHub asks once for the sign-in. The Project keeps its address.
-    const address = 'git@github.com:invented/garden.git';
-    // It is the newest Project, because the colour step numbers the Projects by age.
+    // A home with code on GitHub asks once for the sign-in. An SSH address
+    // becomes the HTTPS address. An address with a login and one of another host stay.
+    const garden = 'https://github.com/invented/garden.git';
+    const addresses: [before: string, after: string][] = [
+      ['ssh://git@ssh.github.com:443/invented/garden', garden],
+      ['git@github.com:invented/garden.git', garden],
+      [garden, garden],
+      ...[
+        'https://invented@github.com/invented/garden',
+        'https://mira:invented@git.example/garden.git',
+        'git@github.example.com:invented/garden',
+      ].map((address): [string, string] => [address, address]),
+    ];
+    // They are the newest Projects, because the colour step numbers the Projects by age.
     const has_address = tx.get(
       "SELECT 1 FROM pragma_table_info('projects') WHERE name='repository_url'",
     );
-    if (has_address)
+    for (const [index, [address]] of has_address ? addresses.entries() : [])
       tx.run(
-        "INSERT INTO projects(id,name,summary,folder_path,repository_url,default_branch,created_at,updated_at) VALUES('github_garden','GitHub garden','',NULL,?,'main',4000000000,4000000000)",
-        [address],
+        "INSERT INTO projects(id,name,summary,folder_path,repository_url,default_branch,created_at,updated_at) VALUES(?,?,'',NULL,?,'main',4000000000,4000000000)",
+        [`github_garden_${index}`, `GitHub garden ${index}`, address],
       );
     return {
       read: (sql) => ({
@@ -1781,7 +1799,7 @@ const assertions: Record<string, UpgradeAssertion> = {
           "SELECT service,service_name,permission,state,connector_id,sealed_login,checked_at FROM connection_accounts WHERE service='github'",
         ),
         repositories: sql.all(
-          "SELECT repository_url,ticket_use,github_account_id FROM project_repositories WHERE project_id='github_garden'",
+          "SELECT repository_url,ticket_use,github_account_id FROM project_repositories WHERE project_id LIKE 'github_garden_%' ORDER BY project_id",
         ),
         private_repositories: sql.all('SELECT * FROM private_github_repositories'),
       }),
@@ -1800,7 +1818,11 @@ const assertions: Record<string, UpgradeAssertion> = {
             ]
           : [],
         repositories: has_address
-          ? [{ repository_url: address, ticket_use: 'main', github_account_id: null }]
+          ? addresses.map(([, repository_url]) => ({
+              repository_url,
+              ticket_use: 'main',
+              github_account_id: null,
+            }))
           : [],
         private_repositories: [],
       },

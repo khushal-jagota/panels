@@ -23,6 +23,7 @@ const CHILD_ENVIRONMENT_KEYS = [
 ];
 const START_MILLISECONDS = 60_000;
 
+export const NOT_ANSWERED = 'The service did not answer. Try again.';
 /** The connector went away or did not answer in time. The service can have done the work. */
 export class ConnectorUnavailable extends HttpError {
   constructor(message: string) {
@@ -53,6 +54,8 @@ interface Running {
 export type ConnectorSettings = Omit<ConnectorSetup, 'kind' | 'public_origin'>;
 export interface Connector {
   call(public_origin: string | null, call: ConnectorRequest): Promise<ConnectorAnswer>;
+  /** Ends after every running call. The next call starts it again. */
+  rest(): Promise<void>;
   stop(): Promise<void>;
 }
 /** Starts the connector process at the first call, and again at the next call if it stopped. */
@@ -93,7 +96,7 @@ export class ConnectorProcess implements Connector {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         waiting.delete(id);
-        reject(new ConnectorUnavailable('The service did not answer in time.'));
+        reject(new ConnectorUnavailable(NOT_ANSWERED));
       }, CONNECTOR_CALL_MILLISECONDS);
       waiting.set(id, { resolve, reject, timer });
       send(child, { kind: 'call', id, ...call });
@@ -130,16 +133,17 @@ export class ConnectorProcess implements Connector {
         clearTimeout(start_timer);
         return ready.resolve();
       }
-      if (message.kind === 'refused')
-        return ready.reject(
-          new ConnectorUnavailable(`Connections did not start: ${message.message}`),
-        );
+      if (message.kind === 'refused') {
+        console.error('the connector did not start', message.message);
+        return ready.reject(new ConnectorUnavailable('Connections did not start. Try again.'));
+      }
       const call = waiting.get(message.id);
       if (!call) return;
       waiting.delete(message.id);
       clearTimeout(call.timer);
-      if (message.kind === 'broken') call.reject(new ConnectorUnavailable(message.message));
-      else call.resolve(message);
+      if (message.kind !== 'broken') return call.resolve(message);
+      console.error('the connector could not do a call', message.message);
+      call.reject(new ConnectorUnavailable(NOT_ANSWERED));
     });
     const running: Running = {
       child,
@@ -152,7 +156,7 @@ export class ConnectorProcess implements Connector {
     void child_lifetime(child).exited.then(() => {
       clearTimeout(start_timer);
       if (this.running === running) this.running = null;
-      const stopped = new ConnectorUnavailable('The connections process stopped.');
+      const stopped = new ConnectorUnavailable(NOT_ANSWERED);
       ready.reject(stopped);
       for (const call of waiting.values()) {
         clearTimeout(call.timer);
@@ -174,6 +178,13 @@ export class ConnectorProcess implements Connector {
     clearTimeout(force);
   }
 
+  async rest(): Promise<void> {
+    const { running } = this;
+    if (!running) return;
+    this.running = null;
+    send(running.child, { kind: 'finish' });
+    await child_lifetime(running.child).exited;
+  }
   async stop(): Promise<void> {
     this.closed = true;
     if (this.running) await this.stop_child(this.running);

@@ -3,7 +3,7 @@
   import { changePermissions, disconnect, PERMISSION_LABEL } from "../../lib/connections/connect";
   import { loginNotEnded } from "../../lib/connections/loginNotEnded";
   import { nextChoice } from "../../lib/connections/nextChoice";
-  import { errorMessage } from "../../lib/ui";
+  import { connectionProblem } from "../../lib/connections/problem";
   import type { Snippet } from "svelte";
   import ApprovedScripts from "./ApprovedScripts.svelte";
   import DangerButton from "./DangerButton.svelte";
@@ -31,7 +31,7 @@
     pressed = permission;
     error = null;
     try { await changePermissions(account.account_id, { permission }); }
-    catch (problem) { if (pressed === permission) pressed = null; error = errorMessage(problem); }
+    catch (problem) { if (pressed === permission) pressed = null; error = connectionProblem(problem); }
   }
   function keydown(event: KeyboardEvent): void {
     const next = nextChoice(event.key, at, CHOICES.length);
@@ -44,7 +44,7 @@
     leaving = true;
     error = null;
     try { if ((await disconnect(account.account_id)).ended === false) loginNotEnded.set(true); }
-    catch (problem) { error = errorMessage(problem); leaving = false; }
+    catch (problem) { error = connectionProblem(problem); leaving = false; }
   }
 </script>
 

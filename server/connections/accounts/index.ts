@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { EventMutation } from '../../conversation/record/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { RequestContext } from '../../core/contracts.ts';
+import { NotTaken } from '../../core/http/not_taken.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import { origin_conversation } from '../../request_cards/origin.ts';
 import type {
@@ -21,7 +22,6 @@ import * as data from './data.ts';
 import type { AccountRow } from './data.ts';
 import type { Logins } from './logins.ts';
 import { own_account_id } from './logic/account_identity.ts';
-import { KEY_REFUSED } from './ways/connector.ts';
 import type { NewLogin, StartedSignIn, WaysToSignIn } from './ways/contracts.ts';
 
 interface Attempt {
@@ -226,18 +226,7 @@ export class Accounts {
     const connected = this.runtime.cards.shield_operation(async () => {
       const { service, account_id } = request;
       const mcp_address = request.mcp_address ?? this.saved_address(account_id);
-      const login = await this.runtime
-        .ways(service)
-        .connect({ ...request, mcp_address })
-        .catch((error: unknown) => {
-          // The service can repeat the key in its own words.
-          if (
-            error instanceof PlannerError &&
-            error.detail.connector_code === 'credential_verification_failed'
-          )
-            throw invalid(KEY_REFUSED);
-          throw error;
-        });
+      const login = await this.runtime.ways(service).connect({ ...request, mcp_address });
       return await this.adopt(service, account_id, login);
     });
     return await connected.finally(() => (this.connecting -= 1));
@@ -315,10 +304,14 @@ export class Accounts {
       ) ?? [];
     const from_iphone = attempt?.from_iphone ?? false;
     try {
-      await this.runtime.client.finish_sign_in(query, public_origin);
-      const result = attempt_id ? await this.attempt(attempt_id) : null;
-      return { connected: result?.state === 'connected', from_iphone };
+      // A move copies the logins during a pause, so a login that is saved then is lost.
+      return await this.runtime.cards.shield_operation(async () => {
+        await this.runtime.client.finish_sign_in(query, public_origin);
+        const result = attempt_id ? await this.attempt(attempt_id) : null;
+        return { connected: result?.state === 'connected', from_iphone };
+      });
     } catch (error) {
+      if (error instanceof NotTaken) throw error;
       console.warn('a sign-in did not finish', error instanceof Error ? error.name : '');
       return { connected: false, from_iphone };
     }

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ConnectionAccount } from "../../../../server/shared/connections";
   import { takeBackScript } from "../../lib/connections/connect";
-  import { errorMessage } from "../../lib/ui";
+  import { connectionProblem } from "../../lib/connections/problem";
   import Button from "../Button.svelte";
 
   /* The scripts that a person approved for one account. */
@@ -13,7 +13,7 @@
     busy = approvalId;
     error = null;
     try { await takeBackScript(account.account_id, approvalId); }
-    catch (problem) { error = errorMessage(problem); }
+    catch (problem) { error = connectionProblem(problem); }
     finally { busy = null; }
   }
 </script>

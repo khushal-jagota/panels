@@ -135,7 +135,7 @@ export function currentAttention(sql: ReadSql, id: string): CurrentAttentionKnow
   if (!is_complete_attention(current))
     throw new Error('Signal attention requires exact complete facts');
   // The clients read the flags. Only the shown question goes out, as the record's pending ask.
-  const { open_questions: _, ...flags } = current;
+  const { open_questions: _, unread_urgent_message: __, ...flags } = current;
   return {
     current: flags,
     durable: {
