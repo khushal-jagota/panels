@@ -1,6 +1,7 @@
 /** Joins the cloud computers to the other parts of one running home. */
 import type { FastifyInstance } from 'fastify';
 import { dirname, join } from 'node:path';
+import type { ConnectionOperations } from '../connections/service.ts';
 import { OWNER } from '../core/contracts.ts';
 import type { Clock } from '../core/clock.ts';
 import type { Config } from '../core/config.ts';
@@ -30,6 +31,8 @@ export interface CloudHome extends Pick<CloudParts, 'database' | 'changes'> {
   readonly write_admission: WriteAdmission;
   /** The sign-ins that the home keeps for its cloud computers. */
   readonly sign_ins: CloudParts['sign_ins'];
+  /** Gives the login of the seller's account for each request. */
+  readonly connections: ConnectionOperations;
 }
 export interface CloudAccounts extends Pick<CloudParts, 'seller' | 'sign_ins'> {
   /** Null when this home knows no releases. */

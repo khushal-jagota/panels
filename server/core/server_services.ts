@@ -601,10 +601,10 @@ export class ServerServices {
     if (executor && core) {
       const { write_admission } = this;
       const sign_ins = this.agent_sign_ins.value!;
-      const home = { database, changes, config, clock, app, write_admission, sign_ins };
-      this.cloud.own(
-        options.createCloudComputers?.({ ...home, system: core, registry: executor }) ?? undefined,
-      );
+      const connections = this.connections.value!;
+      const home = { database, changes, config, clock, app, write_admission };
+      const parts = { sign_ins, connections, system: core, registry: executor };
+      this.cloud.own(options.createCloudComputers?.({ ...home, ...parts }) ?? undefined);
     }
     core?.start_admission.configure_destinations(
       // Scripted test hosts have no executor. Normal production always needs a present machine.
