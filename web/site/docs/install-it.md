@@ -18,7 +18,7 @@ The app asks where Regular Staff should live. The computer that you choose runs 
 
 ## This Mac
 
-Choose **This Mac** and press **Set up**. The app downloads about 800 MB and sets up everything itself. This can take a few minutes.
+Choose **This Mac**. The app downloads about 800 MB and sets up everything itself. This can take a few minutes.
 
 ## My server and this Mac
 
@@ -30,7 +30,7 @@ The server needs:
 - 2 GB of memory and 9 GB of free disk
 - no Regular Staff on it yet. A new server is simplest.
 
-1. The app first asks for [Tailscale](https://tailscale.com) on your Mac. Tailscale is a free app that links your own devices privately.
+1. If your Mac does not have [Tailscale](https://tailscale.com) on, the app asks for it first. Tailscale is a free app that links your own devices privately.
 2. Give the server's address and password. Leave the password empty if your Mac already has an SSH key for the server.
 3. Your browser opens a Tailscale page, where you confirm the server. It can open a second page, to turn on HTTPS.
 
