@@ -50,6 +50,8 @@ h1{text-wrap:balance;font-weight:600;letter-spacing:-.045em;line-height:.98;font
 .ctas{display:flex;align-items:center;gap:22px;flex-wrap:wrap}
 .btn{display:inline-flex;align-items:center;height:48px;padding:0 24px;border-radius:999px;font-size:16px;font-weight:500;text-decoration:none;white-space:nowrap;background:var(--ink);color:var(--paper);transition:transform .15s}
 .btn:active{transform:scale(.97)}
+.fine{flex-basis:100%;margin-top:-10px;font-size:13.5px;line-height:1.5;color:var(--ink-soft);text-wrap:pretty}
+.fine a{text-decoration:underline;text-underline-offset:3px}
 .link{font-size:16px;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
 
 .room{position:relative;height:min(66.6vw,100vh);min-height:600px;overflow:hidden;background:var(--wall)}
@@ -273,12 +275,12 @@ h2{font-size:clamp(36px,3.9vw,60px);font-weight:600;letter-spacing:-.04em;line-h
 @media (max-width:700px){
   :root{--edge:20px}
   .room .txt{padding-top:52px!important;padding-bottom:24px!important}
-  .night .ctas{gap:14px;flex-wrap:nowrap}
-  .night .btn{padding:0 18px}
+  .night .ctas{gap:12px;flex-wrap:nowrap}
+  .night .btn{padding:0 14px}
   .night .link{font-size:15px;white-space:nowrap}
   /* The first picture is upright and has its own wall for the words. */
   /* The office starts under the words, and the page scrolls down to the rest of the desk. */
-  .hero{display:block;height:max(100svh,calc(372px + 164.6vw));min-height:0}
+  .hero{display:block;height:max(100svh,calc(404px + 164.6vw));min-height:0}
   .hero .scene{position:absolute;inset:0}
   .hero .stage{position:absolute}
   .hero .copy{padding-top:86px}
@@ -303,7 +305,8 @@ h2{font-size:clamp(36px,3.9vw,60px);font-weight:600;letter-spacing:-.04em;line-h
   .night .txt{flex:none!important;padding-bottom:8px!important}
   .night{min-height:0!important}
 }
-@media (max-width:379px){.night .ctas{flex-wrap:wrap}.room.steps h2{font-size:32px}}
+@media (max-width:389px){.night .ctas{flex-wrap:wrap}}
+@media (max-width:379px){.room.steps h2{font-size:32px}}
 @media (prefers-reduced-motion:reduce){.js .room.illustrated .stage{transform:none}}
 /* On a phone the screens are small, so a tap brings one to the front at the size of the app. */
 .look-open{position:absolute;z-index:4;border-radius:12px;-webkit-tap-highlight-color:transparent}
@@ -342,12 +345,12 @@ html:has(.look[open]){overflow:hidden}
   </div>
   <header class="bar">
     <a class="brand" href="./"><img src="data:image/webp;base64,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" alt="" width="42" height="42">Regular Staff</a>
-    <nav><a class="ghost" href="https://testflight.apple.com/join/xggptFBx"><span class="long">Regular Staff for iPhone</span><span class="short">iPhone app</span></a><a class="solid" href="https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md">Get Regular Staff</a></nav>
+    <nav><a class="ghost" href="https://testflight.apple.com/join/xggptFBx"><span class="long">Regular Staff for iPhone</span><span class="short">iPhone app</span></a><a class="solid" href="https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg">Download for macOS</a></nav>
   </header>
   <div class="copy">
     <h1>More agents. Less to watch.</h1>
     <p class="sub">Give work to as many agents as you like. They do it, and come to you only when they need you.</p>
-    <div class="ctas"><a class="btn" href="https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md">Get Regular Staff</a></div>
+    <div class="ctas"><a class="btn" href="https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg">Download for macOS</a><p class="fine">For Apple Silicon Macs with macOS 15 or newer.<br>On Linux? <a href="https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md">Read the install guide</a>.</p></div>
   </div>
 
   </section>
@@ -796,7 +799,7 @@ document.querySelector(".keys").addEventListener("click", (event) => {
   <div class="stage" data-w="1536" data-h="1024" data-pos=".7,.5" data-focus="640,292,860,732" role="img" aria-label="The office at night, with the staff at work in the light of their screens.">
   <div class="canvas" inert aria-hidden="true" style="width:1536px;height:1024px">
   <img class="plate" src="./pictures/night.webp" width="1536" height="1024" alt="" loading="lazy"></div></div>
-  <div class="txt"><h2>Always on.<br>Often working.<br>Occasionally needs&nbsp;a&nbsp;word.</h2><div class="ctas"><a class="btn" href="https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md">Get Regular Staff</a><a class="link" href="https://testflight.apple.com/join/xggptFBx">Regular Staff for iPhone</a></div></div>
+  <div class="txt"><h2>Always on.<br>Often working.<br>Occasionally needs&nbsp;a&nbsp;word.</h2><div class="ctas"><a class="btn" href="https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg">Download for macOS</a><a class="link" href="https://testflight.apple.com/join/xggptFBx">Regular Staff for iPhone</a></div></div>
   </section>
 </main>
 <footer class="footer"><span>Regular Staff</span><nav aria-label="Site information"><a href="./packages.html">Packages</a><a href="./privacy.html">Privacy</a><a href="https://github.com/khushal-jagota/panels/issues">Support</a></nav></footer>
