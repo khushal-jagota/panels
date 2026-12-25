@@ -88,6 +88,11 @@ Check the local health endpoint and a known record. A new snapshot leaves the li
 `files/` tree untouched. A legacy snapshot that captured it restores that content.
 If verification fails, keep live stopped and select another snapshot.
 
+The restore keeps the logins in `connections/` if the key in `connection-secrets/key` opens
+them. It takes the copy from the snapshot only if they are missing or cannot be read. If you
+also go back to an older release by hand, move `connections/` aside before the restore, because
+the older release cannot always read what the newer one wrote.
+
 ### A machine that the home refuses after a restore
 
 When a credential was replaced after the snapshot, the restored home knows only the old one and
