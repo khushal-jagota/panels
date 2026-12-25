@@ -17,9 +17,9 @@ export function compose_review_prompt(ticket: Ticket): string {
   const number = `--proposal-id ${ticket.proposal_id}`;
   return [
     `Review the ${stage.label} of Ticket \`${id}\` (${ticket.title}). Its proposal waits for your decision.`,
-    ...(stage.instructions
+    ...(stage.learned || stage.instructions
       ? [
-          `[Instructions that the Worker got for ${first_round(workflow, stage).label}]\n${stage.instructions}\n[/Instructions]`,
+          `[Instructions that the Worker got for ${first_round(workflow, stage).label}]\n${[stage.learned, stage.instructions].filter(Boolean).join('\n\n')}\n[/Instructions]`,
         ]
       : []),
     `[Proposal #${ticket.proposal_id}]\n${proposal.body}\n[/Proposal]`,

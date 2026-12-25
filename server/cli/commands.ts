@@ -1,3 +1,4 @@
+import { self_improving_staff_is_shown } from '../memory/shown.ts';
 import { NO_FURTHER_REVIEW } from '../shared/identity.ts';
 import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 /** Runtime handlers load only after selection. */
@@ -56,10 +57,15 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   const by_path = new Map<string, CliCommand>([['', root]]);
   const group_audiences = new Map<string, Audience>();
-  const group = (path: string, description: string, audience: Audience | null = null) => {
+  const group = (
+    path: string,
+    description: string,
+    audience: Audience | null = null,
+    settings: { hidden?: boolean } = {},
+  ) => {
     const words = path.split(' ');
     const current = new CliCommand(words, description);
-    by_path.get(words.slice(0, -1).join(' '))!.addCommand(current);
+    by_path.get(words.slice(0, -1).join(' '))!.addCommand(current, settings);
     by_path.set(path, current);
     if (audience) group_audiences.set(path, audience);
     return current;
@@ -1010,6 +1016,19 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       default: false,
       description: 'Read the page for The Boss.',
     }),
+    json_output(),
+  ]);
+
+  group('memory', 'Use the memory of this Regular Staff (GBrain), when it is on.', 'everyone', {
+    hidden: !self_improving_staff_is_shown(),
+  });
+  command('memory commands', 'List the commands of GBrain, or show one with its fields.', [
+    argument('name', '[NAME]', text, {}),
+    json_output(),
+  ]);
+  command('memory use', 'Run one command of GBrain with its fields as a JSON object.', [
+    argument('name', '<NAME>', text, { required: true }),
+    json_input(),
     json_output(),
   ]);
 

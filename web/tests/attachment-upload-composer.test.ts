@@ -82,7 +82,7 @@ describe("video attachment send intent", () => {
     let attempts = 0;
     const adapter: AttachmentUploadAdapter = {
       reserve: vi.fn(async () => status(`upload-${++attempts}`)),
-      transfer: vi.fn(async (_id, _file, _signal, progress) => {progress(100); if (attempts === 1) return transfer.promise; return status("upload-2");}),
+      transfer: vi.fn(async (_id, _file, _signal, progress) => {progress(100); if (attempts === 1) return transfer.promise; return {...status("upload-2"), notice: "ffmpeg is missing"};}),
       status: vi.fn(async () => status()), copy: vi.fn(), cancel: vi.fn(async () => undefined)
     };
     const ledger = new SentMessageLedger("retry", null, adapter);
@@ -103,6 +103,7 @@ describe("video attachment send intent", () => {
       await vi.waitFor(() => expect(sent).toEqual(["first"]));
       // The whole file went again under a new reservation, and the dropped one was let go.
       expect(adapter.transfer).toHaveBeenCalledTimes(2);
+      expect(attachment.notice).toBe("ffmpeg is missing");
       expect(adapter.cancel).toHaveBeenCalledWith("upload-1");
     } finally { vi.useRealTimers(); }
   });
@@ -217,7 +218,7 @@ describe("video attachment send intent", () => {
 });
 // Generic tokens must survive the same ready-reference reload boundary as video did.
 it("accepts arbitrary and empty files under one cap, and restores ready refs without file bytes", async () => {
-  const transfers = new AttachmentTransfers({ reserve: vi.fn(), transfer: vi.fn(), status: vi.fn(async () => ({ ...status("binary-token"), filename: "archive.bin", byte_count: 24 * 1024 * 1024, received_bytes: 24 * 1024 * 1024, media_type: "application/octet-stream" })), copy: vi.fn(), cancel: vi.fn() }, () => {});
+  const transfers = new AttachmentTransfers({ reserve: vi.fn(), transfer: vi.fn(), status: vi.fn(async () => ({ ...status("binary-token"), filename: "archive.bin", notice: "ffmpeg is missing", byte_count: 24 * 1024 * 1024, received_bytes: 24 * 1024 * 1024, media_type: "application/octet-stream" })), copy: vi.fn(), cancel: vi.fn() }, () => {});
   const empty = transfers.create({ name: "empty.unknown", size: 0, type: "" } as File, 1, destination);
   expect(empty.byteCount).toBe(0);
   const selected = transfers.create({ name: "archive.bin", size: 24 * 1024 * 1024, type: "application/octet-stream" } as File, 2, destination);
@@ -228,7 +229,7 @@ it("accepts arbitrary and empty files under one cap, and restores ready refs wit
   const [restored] = restoredPendingUploads(pieces, destination);
   expect(restored.phase).toBe("validating"); expect(restored.file).toBeUndefined();
   await transfers.validate(restored);
-  expect(restored.fileName).toBe("archive.bin"); expect(restored.byteCount).toBe(24 * 1024 * 1024);
+  expect(restored.notice).toBe("ffmpeg is missing"); expect(restored.fileName).toBe("archive.bin"); expect(restored.byteCount).toBe(24 * 1024 * 1024);
   expect(pendingUploadsAsPieces([restored])).toEqual(pieces);
 });
 

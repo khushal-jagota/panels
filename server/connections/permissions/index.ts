@@ -36,6 +36,7 @@ import type {
   FailedAction,
 } from '../contracts.ts';
 import * as data from './data.ts';
+import { has_own_switch } from './logic/built_in_scripts.ts';
 import { decide } from './logic/decide.ts';
 import type { Facts } from './logic/decide.ts';
 import {
@@ -531,7 +532,15 @@ export class Permissions {
   /** Under "No permissions" a script that an agent runs never asks, so its approval says nothing. */
   scripts(sql: ReadSql, account_id: string): ApprovedScript[] {
     const asks = this.permission(sql, account_id) !== 'none';
-    return data.approved_scripts(sql, account_id).filter((script) => asks || script.built_in);
+    return data
+      .approved_scripts(sql, account_id)
+      .filter(({ script_id, built_in }) => (built_in ? !has_own_switch(script_id) : asks))
+      .map(({ script_id: _, ...script }) => script);
+  }
+  built_in_is_approved(sql: ReadSql, account_id: string, script: BuiltInScript): boolean {
+    return data
+      .approved_scripts(sql, account_id)
+      .some((approved) => approved.built_in && approved.script_id === script.built_in);
   }
   /** The User approves a script of Regular Staff on its own screen. It never makes a card. */
   approve_built_in(
@@ -541,6 +550,9 @@ export class Permissions {
     covers: ScriptCovers,
   ): void {
     data.approve_script(tx, account_id, script, covers, this.runtime.now());
+  }
+  take_back_built_in(tx: TransactionSql, account_id: string, script: BuiltInScript): void {
+    data.forget_built_in(tx, account_id, script);
   }
   /** The script asks again. A built-in script is blocked until a person approves it again. */
   async take_back(account_id: string, approval_id: string): Promise<void> {

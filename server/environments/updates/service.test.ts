@@ -4,12 +4,15 @@ import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import type { ConversationSystem } from '../../conversation/contracts.ts';
 import type { Database } from '../../core/database/contracts.ts';
+import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { HOME_MACHINE_ID } from '../../execution_identity.ts';
 import { FileUpdateAttemptStore } from './attempts.ts';
+import { SUPPORTED_UPDATE_SCHEMA_FLOOR } from './configuration.ts';
 import { UpdateProviderUnavailable } from './contracts.ts';
 import type { MachineUpdateState, PublishedUpdate } from './contracts.ts';
 import { GitHubUpdateProvider } from './provider.ts';
-import { UpdateService } from './service.ts';
+import { UpdateService, staged_app_path } from './service.ts';
+import { create_release_staging } from './staging.ts';
 import { UntrustedRelease } from '../release/source.ts';
 import { press_deadline_seconds } from './logic/install_deadline.ts';
 import { attempt_body } from './routes.ts';
@@ -270,6 +273,61 @@ test('a newer offer retains machine failure and recomputes interruption at the p
       device_id: 'owner-browser',
       version: 'web',
     });
+
+    // Risk: a press while GitHub answers loses its files, because the real staging deletes every
+    // other release than the one that it gets.
+    attempts.change(retried.attempt_id, new Set(['preparing']), (current) => ({
+      ...current,
+      state: 'failed',
+    }));
+    admission.reopen('update');
+    vi.mocked(service.ready_release).mockRestore();
+    const files = staged_app_path(root, 'b'.repeat(40));
+    stage.mockImplementationOnce(async () => {
+      mkdirSync(files);
+      return files;
+    });
+    // The saved attempt is read back, so its release needs a full runtime contract.
+    const pressed_release = {
+      ...release,
+      schema_floor: SUPPORTED_UPDATE_SCHEMA_FLOOR,
+      manifest: {
+        ...release.manifest,
+        runtime_contract: {
+          version: 2 as const,
+          system: 'linux' as const,
+          architecture: 'x86_64' as const,
+          node_major: 22,
+          minimum_node_version: '22.18.0',
+          inventory_sha256: 'c'.repeat(64),
+          platforms: [],
+          cpu_features: [],
+          external_libraries: [],
+          external_executables: [],
+        },
+      },
+    } as unknown as PublishedUpdate;
+    available.mockResolvedValue(pressed_release);
+    await service.prefetch();
+    const real = create_release_staging(
+      new ChildProcesses(),
+      new AbortController().signal,
+      async () => {},
+    );
+    stage.mockImplementation(real.stage);
+    vi.spyOn(provider, 'download_artifact').mockRejectedValue(new Error('no download'));
+    let answer!: (release: PublishedUpdate) => void;
+    available.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const check = service.prefetch().catch(() => {});
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    const second = service.install('b'.repeat(40), browser);
+    answer({
+      ...pressed_release,
+      manifest: { ...pressed_release.manifest, app_sha: 'f'.repeat(40) },
+    });
+    await check;
+    expect(existsSync(files)).toBe(true);
+    expect(attempts.read()).toMatchObject({ attempt_id: second.attempt_id, state: 'preparing' });
   } finally {
     await service.stop({ deadline: performance.now() + 30_000 });
     rmSync(root, { recursive: true, force: true });

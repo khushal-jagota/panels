@@ -36,6 +36,8 @@ const STAGE_PARTS: readonly string[] = [
   'is_terminal',
   'ownership_mode',
   'instructions',
+  'learned',
+  'version',
   'review_questions',
   'structure',
   'design',

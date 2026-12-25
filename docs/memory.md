@@ -1,0 +1,224 @@
+# Self-improving staff
+
+Regular Staff can remember how the owner judges work, so that agents do not make the same mistake twice. The memory is [GBrain](https://github.com/garrytan/gbrain), which ships in the package and runs beside the server. It is off until the owner sets it up. No screen shows the pages of the memory.
+
+It learns from finished work. The next Workers get better guidance from it, and nobody has to do anything.
+
+**It is hidden for now.** `server/memory/shown.ts` is the one switch. While it is hidden, the server makes no memory, so nothing starts, the paths under `/api/memory` are not there, and no part of the memory runs. `/api/meta` tells the web app, which then leaves out the page and its row in Settings, the setup and its card in the sidebar, the card in Review, "Learn from this account", "Use the memory" in the menu of a Ticket, and the versions of a Worker type. `panels memory` is not in the help, but it works in a test home. The homes of agents keep [their request for lists of problems](environments.md#ticket-scratch). To show it to everyone, set `SHOWN_TO_EVERYONE` to `true`. A test home shows it with `PLAN_SHOW_SELF_IMPROVING_STAFF=1` in the environment of its server.
+
+## How it learns
+
+```
+Ticket is Done, or a day ends
+  └► page + original   small model reads, Regular Staff writes    each Ticket or day where the User said something
+       └► lessons and taste   middle model files one page        with GBrain's own skills
+            └► guidance of a stage   middle model writes         once a day, for each stage whose lessons changed
+                 └► a version of the Worker type                 new Tickets get it from Regular Staff
+```
+
+- **The page** (`sources/notes`) has what the User liked, disliked and had problems with, their exact words, what each one answers, the Brief, the guidance with its version, and facts. Only the User's own words count. Regular Staff chooses them by the saved sender, also for an answer to a question. An old answer has no saved sender, so it does not count. A remark on a proposal stands next to the text that it answers: a send back keeps its proposal whole, and older work says that the text is not kept. The middle model marks text that the User pasted from somebody else, in one question of its own that has only the User's messages and what each one answers. Without a complete answer there is no note: the work fails and waits, also after its last try.
+- **The original** is stored next to the page as raw data, which no search finds: the conversation without tool steps, each proposal of each round and its HTML files. Regular Staff opens it as its search opens conversations: The Boss reads each one, a Manager reads its own and those of its Tickets, and a Worker reads none. The page itself is open to all. A picture of the proposal is in `data/memory/files`. It exists only where the preview browser is installed.
+- **A lesson** (`lessons/<Worker type>/<stage>`) is one thing that matters in one stage of one Worker type. **A taste page** (`taste`) is true about the User anywhere. Each remark keeps its date, the version of the guidance and the model that did the work. A remark about which model fits a Worker type is in its folder `model`.
+- **Each text stays in its own part of the page** (`server/memory/learning/page_parts.ts`). The User's exact words of each note also stand in the table `learning_notes`, without the pasted and uncertain parts. The check of a filing reads only that table.
+- **Regular Staff checks each filing.** Before an agent works in the pages, their texts are kept in `data/memory/pages-before-agent.json`. After it, code looks at each changed page (`server/memory/learning/page_check.ts`). An old remark must still be there. A new one must name the note, with words that the User said in it, and not in a pasted or uncertain part. A changed text needs such a remark. The weekly join can only move remarks, and the agent that repairs links can only add links. A link has at most eight words around it. If one change does not fit, all pages go back and the work counts as failed. The start of the next work does the same after a stop in the middle. The User sees each version of the guidance with its reason.
+- **The guidance** is one paragraph of 80 words and at most five questions. An answer that is longer is asked for again, and the second one can have 90 words. Each point is a rule for the next work, and it does not name the work that it came from. The agent that writes it gets each lesson and taste page in two parts: the remarks with the User's exact words, and the summary that an agent wrote around them. Only the quoted words count as the User's. It also sees the framing, the hard facts, the User's own edits and the models that do the stage now. The writer of the advice on the model gets its lessons in the same form. It never changes the framing or a locked text. Only the first text of a stage chooses which lines of today's text stay as hard facts, and it waits for the User's yes.
+- **The first text of a stage waits.** The page of the Worker type shows it next to the text of today. The new text goes into use after the User presses "Use it", which counts for each stage of that type that waits for its first text. The press sends the texts that the page shows. If the memory wrote a newer one meanwhile, nothing changes and the page shows it. Later versions of a stage go into use by themselves, except in the next two cases.
+- **Going back to a version** puts back its paragraph, hard facts and questions, and what is locked stays. The next text for that stage then waits for "Use it". After that press, later texts go into use by themselves again. It makes no page, because it has no words of the User. [Open Tickets follow](worker-types.md#go-back-to-a-version).
+- **A text against an edit of the User waits.** It leaves out a sentence that they wrote, or it brings back a sentence that they removed. The model gets one more try first. Then the text in use stays, and Settings shows the new one next to it with the reason and "Use it".
+- **An edit in Settings** reaches new Tickets at once and makes a page with the text before and after. The agent does not put back what the User removed. It keeps the User's own sentences. An edit by an agent makes no page.
+- **What slowed the Worker** is a short list on each finished Ticket. It never goes into the memory.
+- **Each Sunday** an agent joins pages that say the same. On the first Sunday of a month it removes weak idea pages. The first time it only makes a list, and Settings asks the User for a yes. It never removes a lesson or a taste page.
+
+The work stands in the table `learning_work`, one row for each piece, and runs one piece at a time. A Ticket does not know about it, so nothing here holds back Done. A failed piece tries again after 1 minute, 10 minutes, 1 hour and 4 hours. Then it is set aside, and Settings shows "Try again". This tries only that work, and starts no night. At a usage limit or a login that ended, the work waits and loses nothing. Work that finished before the memory was on is not read.
+
+What the User writes in a Ticket after it is Done is read once more at the end of that day, if the memory knows the Ticket. The note of the Ticket then changes. A Ticket has one note, also when its first filing failed. The day of a Manager counts also when the Manager was settled or archived on that day. A deleted Manager stays out.
+
+A Ticket can work without the memory: the switch is in its menu, or `without_memory` in the CLI. Its Worker cannot use the commands, and no pages come to it. It still gets the guidance of its stages. The memory still learns from that Ticket.
+
+## What an agent gets without a search
+
+Regular Staff asks GBrain when a message goes to an agent. The same place does this for each Worker, each Manager and The Boss, for each agent program and each machine.
+
+- **At the start and after a compaction,** GBrain chooses the pages that fit what is said, and its `context_pack` gives a card for each. A compaction in the middle of a turn counts at the next message. Only Claude and Codex report a compaction.
+- **With each message,** GBrain chooses up to three pages with `volunteer_context`. A page comes once, until a compaction takes it away. If GBrain is not sure, nothing comes.
+
+GBrain chooses by names and titles, without a model. It sees the last 4 turns, and after a compaction the last 20. For a Worker step it sees the title, the Brief and the decision notes, but not the guide, whose capital letters hide the names of the work. A notice from Regular Staff and a slash command bring nothing with them.
+
+The text goes beside the message with the mark "From the memory" and says that it is data and that nobody says it. Its row in the chat is from Regular Staff, never from the User, so the notes can leave it out: `memory_pages` in the row holds the number of pages. Full shows the line "The memory added 2 pages", which opens. Focus and Team do not show it.
+
+**Text from outside does not come by itself.** Any person can write a mail or a message. GBrain keeps each account, link and Mac source apart from the memory's own notes. It chooses pages only from the own notes, and what it reads in a mail stays with that mail. So mail, Slack, calls, events, posts, messages and contacts come only with a search. An agent that found such a page can save a note from it, and that note can come. `package_proof.ts` checks this with each GBrain version.
+
+Settings has one switch for the start and one for each message. Both are on from the start. With both off, agents can still search. If GBrain is off, the server does not even read the conversation. If it is broken or slow, the message goes without the text. The limits are those of GBrain's own hooks: 0.8 seconds for a message and 1.5 seconds for a start. If only the cards are slow, the agent gets the short list of pages.
+
+## The setup
+
+Settings → Self-improving staff has one row before the setup, and the card in the sidebar opens the same setup. It has six steps: what they get, what it learns, two models, the accounts, search by meaning, and Turn on. The accounts and search can be skipped.
+
+- The server keeps the step and the choices, so the owner can leave and come back on another device. Nothing is read before Turn on. Only GBrain Helper can start before, when the owner connects a Mac.
+- At Turn on, each chosen model gets one short question, also when both are of one agent. If one does not answer, or GBrain does not start, the memory goes off again and the page says why. It names the agent. The next change of the owner clears that reason, and a restart of the server does too.
+- After the first good start the setup is over, and the page shows the settings.
+
+## How it runs
+
+```
+agent ── panels memory ──► server ──► GBrain server ──┐
+                             │        job worker ─────┼──► Postgres
+                             │        the night ──────┘
+                             └◄── a question of GBrain, answered by the agent of the owner
+```
+
+- The server starts three programs when the memory is on: Postgres, one GBrain server and GBrain's job worker. They listen on this machine only. A program that ends starts again. With the memory off, none of them runs.
+- An agent reaches GBrain only through `panels memory commands` and `panels memory use`. The server is therefore the one place that can refuse. Every Worker, every Manager and The Boss can search and read everything, and can save pages in the folders of `AGENT_FOLDERS` in `server/memory/brain/page_types.ts`. The lessons, the taste, the guidance and the notes that they come from are written only by the learning. For this, the server has two logins at GBrain: a full one, and one for the agents that GBrain itself holds to those folders. With that login GBrain also leaves out the commands for its owner, such as its jobs and its sources. Only the User can change the settings of the memory. A command gets GBrain's answer without a change.
+- After a sudden stop of the machine, searches and saves work again within seconds. The job worker waits up to a few minutes, because GBrain keeps the lock of the old one that long.
+
+## The night
+
+GBrain's own night, `gbrain dream`, tidies the notes and writes pages about themes that come back. It starts at a quiet moment between 01:00 and 05:00 in the time zone of the owner. A moment is quiet when no agent works. If no moment is quiet, the night starts at 05:00. If the home was off, it starts when the home is back. A night that a stop cut short runs again. Searches and saves work during the night.
+
+GBrain counts the failures of a step and stops asking after three in a day. The page then shows "Try again", which clears that count.
+
+## The claims of the night
+
+A claim says who believes what, and how sure they are. The switch "Suggest claims" in Settings is off at first, and GBrain then skips the step and uses no tokens for it. With the switch on, the night reads new and changed pages of the types in `CLAIM_PAGE_TYPES` (`server/memory/brain/claims.ts`): email, Slack, iMessage, conversations, meetings, people and companies. The notes, the lessons, the taste and the guidance are not among them.
+
+- GBrain's night looks for claims only in its own pages. So after it, Regular Staff runs that one step again for each other source, for example a mail account.
+- A claim counts only after the User accepts it. They wait on [one card in Review](review.md#the-claims-of-the-night). Only the User can judge them, and no agent.
+- The words of a claim stay in GBrain. The database holds one row, `waiting_claims`: how many wait, the newest one, since when, and the skip.
+- The claims are read beside the other work, after each start, change and night, so that many of them hold nothing up. One call gives the titles of all pages of a source.
+- An answer leaves the card at once, and the server gives it to GBrain in the background, one after the other. If it fails, the claim comes back with "This did not work. Try again.", and the log keeps GBrain's reason. If its page is gone, the card says so, because then the User can only reject the claim.
+- A stop drops the answers that GBrain does not have, and those claims wait again. The one that runs ends first. GBrain loses a claim if an accept is cut off or its server ends meanwhile, so an answer and a restart of the server take turns.
+- With the switch off, the card goes away. The waiting claims stay in GBrain and come back with the switch.
+
+## What the agents of the memory can do
+
+Each of them gets one question in an empty folder. It has no shell, no file, no network, and none of the owner's settings and connections.
+
+- The small model, the question about pasted parts and the agent that writes the guidance have no tool at all. The same is true for a question of GBrain.
+- The agent that files notes, joins pages and removes ideas has three tools: it lists the commands of the memory, uses one, and reads a skill of GBrain. `server/memory/agents/tools.ts` answers them over MCP at a private address, with a pass that the agent program holds and the model does not see. It can use only the commands in `AGENT_COMMANDS`, the ones that the skills of its work name, so a new GBrain gives it no new command. It can also write the lessons and the taste.
+
+So both rows offer only an agent that somebody tried without its own tools: `works_without_other_tools` in its manifest. Claude and Codex have it.
+
+## Which agent answers
+
+The owner chooses two models, and each one can be of another agent of the home machine. The small model reads the work for the notes (the row "Notes"). The middle one writes the pages, and says for each note which parts of the User's messages somebody else wrote (the row "Memory"). Claude and Codex have the newest models of a family filled in, so a new model takes over by itself. The families stand in the manifest of each driver. GBrain asks Claude by itself. For Codex, the server answers at a private address in the usual OpenAI form.
+
+If the agent goes away or the owner switches its model off, searches and saves go on, because they need no model. No night starts, and the page says why. The night runs when the two models are there again.
+
+An agent that is signed in on another machine only cannot answer. The questions run on the account of the home, in an empty folder.
+
+At a usage limit, the server gives GBrain the answer 429, and GBrain waits and tries again. For a login that ended, it gives 401, and GBrain stops at once.
+
+By day, GBrain asks the small model one question for each page that the learning or an account saved, to read its facts. For a page that an agent saved it does not ask, because its login is held to folders. For agents other than Claude it is the middle model. GBrain's limit in dollars for this work counts only for its built-in database, so with Postgres there is no limit for a day.
+
+The token count comes from GBrain's record and from our own count of the agents that learn. It is not in the normal usage. It leaves out failed questions and search.
+
+## The accounts that it learns from
+
+The owner chooses them on the page of self-improving staff, or with "Learn from this account" on the page of the account in [Connections](connections.md). It is one switch in two places. The switch is the approval of the memory in Connections, and nothing else keeps a copy of it. An account that the owner connects from the page of self-improving staff is on at once. An account from the Connections page starts off. Only the User can change a switch. Off stops new reading, and the pages stay.
+
+- The memory only reads. Its list of allowed tools and requests is in `server/connections/permissions/logic/built_in_scripts.ts`.
+- The person chooses each Slack channel. A Slack Bot starts with every channel that it is in. Direct messages are not read.
+- If another person signs in to the account, its switch goes off and its channels are forgotten.
+- A pasted key of Slack or X cannot read, so the page asks for a sign-in.
+- GBrain reads only the main calendar of an account. The list of reads refuses a calendar with `#` in its name, such as Google's calendars of holidays. Change that before the page offers other calendars.
+- Public links to videos, podcasts and blogs need no account.
+- X charges for each post that is read, and possibly for the author of each mention. The screens name the charge for posts before a person turns it on. The first reading stops at 500 posts of the person and 500 mentions, and later ones read only what is new. Each one reads at most 500 of both, and the older rest comes at the next readings. Quo, Circleback and Fireflies name no charge for reading in their own documents (25 December 2026).
+- "Off" for agents on the page of the account does not stop the memory. Only "Learn from this account" does.
+- **All agents of the home can find what it read,** also a private Slack channel that the person chose and a private event. GBrain shows these pages only to its owner, so each login of the memory belongs to the owner.
+
+**How it reads.** Each minute, `server/memory_sources` looks for what is due and reads at most three places at one time. The times are GBrain's own: 5 minutes for mail, calendar, contacts and GitHub, 30 minutes for Slack, X and Quo, one hour for Fireflies, 6 hours for public links, and 10, 16 and 21 h on weekdays for Circleback. If a service says "slow down", its account waits as long as the service asked. The first reading of a large account can take hours. A stop ends it, and the next one goes on. After each failure the wait doubles, up to 6 hours, but a reading that brought something starts that count again. After a failure, the row of the account or the link says that the last reading failed.
+
+- **GBrain never gets a login.** Its process has `door/` as its proxy, and a pass that opens one service of one account. The door gives each request to Connections, which looks at the switch and the list of allowed reads each time.
+- GBrain has no reader for X, Quo and Circleback. `readers/` gives their new posts, messages, calls and meetings as pages, in parts, with days in the time zone of the owner. Each part is saved before the next one is read, so a reading that is cut goes on from there. The server keeps a part that GBrain did not take and gives it again, so X is not asked twice. A restart forgets that part.
+- A meeting or a conversation that fails does not hold up the others. It is tried again after 1 hour, 6 hours, 1 day and 3 days. After that it is asked only when it changed at the service. The row of the account says how many could not be read. If three fail one after the other, the service itself has the fault, so the reading stops and goes on from there later.
+- The same person at the same service is always the same source of GBrain. An account that somebody connects again goes on where it stopped.
+- GBrain asks the small model one question for each new page, so a first reading uses tokens of the agent.
+
+## Search by meaning
+
+Without a key, GBrain searches by words. With a key of Voyage, OpenAI, Google or OpenRouter, it also finds pages that mean the same. Each service works with GBrain as it is.
+
+**GBrain never gets the key.** With a key of OpenAI, Google or OpenRouter, it can also ask paid questions, list models and write out audio. So `search/search.ts` holds the key and opens a private address on this machine. GBrain has that address and a pass for it. Only a search goes on to the service with the key: embeddings at all four, and the sorting of results at Voyage. Every other request ends there with 404.
+
+- A new key is checked with one very small search before anything is saved. A key that the service refuses, or an account without credit, changes nothing.
+- If the service refuses the saved key later, the page says so and searches go on by words. The next good search clears that. A restart of the server forgets it until the next search.
+- The first key and each change of the service send all pages to the service once, with `gbrain migrate embeddings`. Searches and saves work meanwhile. If it does not finish, each night tries again.
+- A service that is away does not keep the memory off.
+
+## iMessage and Apple Contacts
+
+The owner turns each one on for one Mac, on the page of self-improving staff. Both start off. GBrain reads them with its own small app, GBrain Helper, which comes unchanged in the Mac package.
+
+```
+GBrain ──► local address ──► home end ══► machine end ──► GBrain Helper ──► messages, contacts
+ (home)      (mac/home.ts)                 (mac/machine.ts)      (the Mac)
+```
+
+- **All agents can read them.** GBrain shows messages and contacts only to its owner, so the login of the agents belongs to that owner. The page says so before the owner connects.
+- **Only four reads can pass.** GBrain Helper also sends messages and changes contacts, and it trusts each question from its own Mac. So the machine end lets four reads through and answers all others itself.
+- "Connect" puts the app in the Applications folder of the person and starts it. macOS then asks for the contacts. For messages, the person turns on GBrain Helper under Full Disk Access. Nothing is read while the memory is off.
+- The server reads every 15 minutes. It asks nothing when the source is off or the Mac is away. The first read takes 30 days of messages.
+- "Away" is a Mac that does not answer the home. "No access" is an answer of GBrain Helper. A Mac that is the home takes the same path.
+- Off stops the reads, and the pages stay. If a read already has its answers from the Mac, the memory goes off only when GBrain has saved them. After a cut-off read, GBrain can keep unfinished work for minutes, and then there is no new copy for the backup. When both are off, GBrain Helper stops, and the next Connect starts it. If the Mac was away, it hears this when it is back.
+- **To remove GBrain Helper and its access from a Mac,** first turn off iMessage and Apple Contacts on the page. If Regular Staff is gone from there already, start with the next step. In System Settings, turn it off under Login Items, remove it under Full Disk Access and switch it off under Contacts. Then delete `GBrain Helper` in the folders `Applications` and `Library/Application Support` of the person. The pages stay in the memory.
+- **An agent that works on that Mac can use GBrain Helper too.** It runs as the same person, so it can read all messages and change contacts, without Touch ID. To send a message, the helper asks for Touch ID. The page says this before the person allows the access.
+- **A source stays with its Mac.** GBrain takes the last 7 days of messages again at each read, and removes the pages of messages that it does not find. So a new Mac without the messages of the last week removes those pages. If macOS gives a group another internal name on the new Mac, its older days come twice. We did not check on real Macs if this happens. To change the Mac all the same, remove the old one under Machines, and connect when Messages on the new Mac shows the last week.
+- The Mac has only a check value of the key, and gets a new one with each key. The backup holds which Mac was chosen, without the key.
+- GBrain cannot change the address of the contacts, so a new address removes that source and reads all contacts again.
+
+GBrain Helper must carry our signature, because macOS ties the access to it. [Take in a new GBrain](../ops/runbooks/gbrain-update.md#sign-gbrain-helper) says how. Without a signed helper in `release.json`, the release has no helper, and the page shows nothing about iMessage and Apple Contacts.
+
+## Files, backup and restore
+
+Everything is in `data/memory`. The pages are in `pages`, the database is in `database`, and `logs` holds the last night.
+
+- A [backup](backups.md) and a [move of the home](environments.md) hold only `data/memory/copy`: a database dump, the pages, the choices and the GBrain version. It has no password, token or search key, so the owner enters the search key again after a restore. Panels keeps a copy only if GBrain can load it: GBrain takes over no database with unfinished work, so a copy that caught a save is made again, for up to three minutes. Only the moment when the copy starts to read the database must be quiet, so saves can go on. After a large import, GBrain can have unfinished work for many minutes, and there is no new copy until it ends. Without a new copy, the backup goes on with the older one, and the page names its day until the next good copy. A move of the home stops instead. One copy is made or read at a time.
+- After a restore or a way back, the learning does all work again that ended after the time of the copy (`copied_at`). A note keeps its address, so it does not come twice.
+- After a failed update, the live memory stays as it is, with each note from before the update. Only a restore that a person asks for loads the copy.
+- An update prepares its backup while the home still runs, possibly hours before. So the backup of an update can hold an older memory than its database. After a restore by hand, the learning writes the notes from between again. What agents saved themselves in that time is gone.
+- Before a new GBrain version changes the database, the server makes `copy-before-update` and writes down that the change starts. If the owner goes back to the older release, or if the change was cut off, that copy goes back into the same folders. The notes from after the update are not lost: before an older release puts the copy back, it writes the newest database and pages to `data/memory/copy-before-going-back-<time>`. Nothing deletes these folders. If there is no room for one, nothing is put back and the memory stays off. `copy-before-update` also holds GBrain's own files of each mailbox and repository, because GBrain refuses files that are newer than its database. So it takes the size of the last backup copy of the memory, and of all these files a second time, until the next new GBrain version replaces it. In a test, 20,000 files of 5 KB took 16 seconds, and the memory starts after that. Before an update with a new GBrain, the running home checks that the copy fits on the disk. If it does not fit, the update stops and nothing changes. If the disk fills up later, the half-made copy goes away, the old database stays as it was, and the memory stays off until there is room. GBrain finishes saves that a stop cut off about two minutes later, and new saves can wait that long.
+- A restored memory starts as a new GBrain installation that takes over the pages, because GBrain ties a page folder to one machine and one path. The outside sources go on there too. Their pages are in the database, and the copy leaves out their files.
+- **Never open a copy on the machine where its home still runs.** The take-over removes the marks of the living home, which then refuses to save.
+
+## What we change in GBrain's settings
+
+GBrain's list of claims in the night is off until the owner turns on "Suggest claims", and then reads only [some types of pages](#the-claims-of-the-night). Its reports about usage are off. It never updates itself. It keeps no archive of conversations. It reads the notes for themes from `sources/notes`. All other settings are GBrain's own. `server/memory/brain/brain.ts` holds the list.
+
+## How a release gets the programs
+
+`server/memory/release.json` names each file with its version and checksum. They come from the public repository [khushal-jagota/gbrain](https://github.com/khushal-jagota/gbrain). The build stops if a checksum differs. The skills of GBrain come word for word from its own source, at the commit of the program that we ship, with a checksum too. Each agent that works in the memory gets a copy. Our own few words for it are in `server/memory/learning/instructions.ts`. [Take in a new GBrain](../ops/runbooks/gbrain-update.md) says how to change them.
+
+Postgres is a build of theseus-rs. We pack it again without the parts that we do not ship. The Mac files carry an ad hoc signature of their makers. A Mac accepts that, because the package comes through the Mac app or the install script and never through a browser.
+
+The package holds the programs as one file, `memory_programs/programs.tar.zst`, with its checksum beside it. Packed so, they take about 116 MB on Linux and not 172 MB. While the memory is off, the home only looks if the file is there.
+
+At each start of the memory, `brain/programs.ts` looks for `data/memory/programs/<GBrain version>-<start of the checksum>` and unpacks the file if that folder is missing. This takes a second or two.
+
+- The files go to a folder with another name first. It gets its own name after the checksum was right and all is on the disk. So a sudden stop leaves nothing that counts, and the next start begins again.
+- The server first looks for 1 GB of free space. If there is less, or if the disk fills up meanwhile, nothing stays, the page says so, and the server tries again each minute.
+- The programs of an older release go away only after the new ones are complete. A new release has another file, so the memory goes on with the new programs after an update, and with the old ones after a way back. Both need no internet.
+- A backup does not hold the programs. Its own process uses the ones that the memory runs with, because during an update it is the new release already.
+
+## The iPhone app
+
+It shows no card and no page for this yet, and it does not count the claims.
+
+## Code
+
+`server/memory/` is one module with five submodules. Nothing goes around these entry points.
+
+| Part                    | Its one job                                                                              | Entry points                                                                                                                      |
+| ----------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `service.ts`, the front | What the owner chose, who can use the memory, when the night runs, what the page says    | `view`, `change`, `connect`, `allow`, `try_again`, `commands`, `use`, `use_for_learning`, `run_agent`, `reading`, `bring`, `claims`, `judge`, `tokens`, `start`, `close` |
+| `search/search.ts`      | Holds the key of the search service, and lets only a search go out with it               | `check`, `start`, `stop`, `refused`                                                                                               |
+| `brain/brain.ts`        | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `use_for_learning`, `read`, `read_mac`, `bring`, `night`, `claims`, `judge`, `try_again`, `tokens`                             |
+| `agents/agents.ts`      | Knows which agent gives each model, and answers GBrain                                   | `options`, `models`, `check`, `run`, `start`, `stop`                                                                              |
+| `learning/learning.ts`  | Turns finished work into pages, lessons and guidance                                     | `start`, `close`, `try_again`, `allow_removal`, `view`                                                              |
+| `mac/home.ts` and `mac/machine.ts` | Get GBrain Helper onto a Mac, and carry the reads from there | Home: `macs`, `settle`, `state`, `show`, `address`, `close`. Machine: one request from the home, and the bytes |
+| `backup.ts`             | The one door for a backup, a restore and a move of the home                              | `memory_backup(database_path)`: `folder`, `refresh`, `read`, `restored`                                                           |
+
+`memory.ts` holds the front and the learning together. The versions, the locks and the text that waits belong to the Worker types (`server/worker_types/versions.ts`), so the guidance works with the memory off.
+
+`claims.ts` holds the claims that wait and the answers on their way, for the front. `brain/copy.ts` makes each copy. From outside `brain/`, only `backup.ts` uses it. `server/conversation/runtime/memories.ts` is the one place in a conversation that asks for pages, for a prompt and for a steer. `private_requests.ts` answers for each private address of the memory on this machine. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page, and `web/src/components/memory/MemorySetup.svelte` is the setup.
+
+`server/memory_sources/` holds the accounts, the Slack channels and the public links. It has five ways in: `view`, `channels`, `change`, `start` and `close`. It gives its pages and accounts to the memory only through `reading()` of the front. `web/src/components/memory/MemorySources.svelte` is its list, for the setup and the page. `MacSources.svelte` puts the two rows of the Mac there.

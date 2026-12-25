@@ -1,0 +1,78 @@
+import type { AgentsLogin, MemoryCommandAnswer, MemoryCommandDescription } from '../contracts.ts';
+
+/** The MCP address of the one GBrain server. Its commands and their fields pass unchanged. */
+export class GBrainClient {
+  readonly #address: string;
+  readonly #login: string | AgentsLogin;
+  /** The pass that GBrain gave for the login. It ends after some time. */
+  #pass: { readonly token: string; readonly renew_at: number } | null = null;
+  #request = 0;
+  /** With a token, or with the login of a client. */
+  constructor(port: number, login: string | AgentsLogin) {
+    this.#address = `http://127.0.0.1:${port}`;
+    this.#login = login;
+  }
+  async healthy(): Promise<boolean> {
+    try {
+      return (await fetch(`${this.#address}/health`, { signal: AbortSignal.timeout(3000) })).ok;
+    } catch {
+      return false;
+    }
+  }
+  async #token(signal?: AbortSignal): Promise<string> {
+    if (typeof this.#login === 'string') return this.#login;
+    if (this.#pass === null || Date.now() > this.#pass.renew_at) {
+      const response = await fetch(`${this.#address}/token`, {
+        method: 'POST',
+        signal,
+        body: new URLSearchParams({ grant_type: 'client_credentials', ...this.#login }),
+      });
+      if (!response.ok) throw new Error(`GBrain gave no pass: ${await response.text()}`);
+      const pass = (await response.json()) as { access_token: string; expires_in: number };
+      this.#pass = {
+        token: pass.access_token,
+        renew_at: Date.now() + (pass.expires_in * 1000) / 2,
+      };
+    }
+    return this.#pass.token;
+  }
+  async #call<T>(method: string, params: unknown, signal?: AbortSignal): Promise<T> {
+    const response = await fetch(`${this.#address}/mcp`, {
+      method: 'POST',
+      signal,
+      headers: {
+        authorization: `Bearer ${await this.#token(signal)}`,
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: ++this.#request, method, params }),
+    });
+    const text = await response.text();
+    const event = text.split('\n').find((line) => line.startsWith('data:'));
+    const answer = JSON.parse(event ? event.slice(5) : text) as {
+      result?: T;
+      error?: { message: string };
+    };
+    if (answer.result === undefined)
+      throw new Error(answer.error?.message ?? `GBrain answered with ${response.status}`);
+    return answer.result;
+  }
+  async commands(signal?: AbortSignal): Promise<readonly MemoryCommandDescription[]> {
+    const { tools } = await this.#call<{
+      tools: { name: string; description?: string; inputSchema: unknown }[];
+    }>('tools/list', {}, signal);
+    return tools.map((tool) => ({
+      name: tool.name,
+      description: tool.description ?? '',
+      input_schema: tool.inputSchema,
+    }));
+  }
+  async use(name: string, input: unknown, signal?: AbortSignal): Promise<MemoryCommandAnswer> {
+    const { content, isError } = await this.#call<{
+      content: { type: string; text?: string }[];
+      isError?: boolean;
+    }>('tools/call', { name, arguments: input }, signal);
+    const [text = '', ...notices] = content.map((part) => part.text ?? '');
+    return { is_error: isError === true, text, notices };
+  }
+}

@@ -140,6 +140,22 @@ if the key changed. The server must join the same Tailscale account as the Mac.
 
 Make the first project with the Chief, because a terminal on the server is not the owner.
 
+## Keep Linux services running
+
+On Linux, the home and the machine code run under the service manager of their user (`systemd --user`). If a program ends that manager, everything under it ends. Two parts help:
+
+- **Comeback.** The machine code keeps one line in the user's crontab. Each minute, cron looks if the manager ended and starts it again. This needs no password, but it needs cron. Without the protection below, it can wait until you log out of that computer, for example from an SSH connection. If you stop the manager on purpose, it comes back too, unless you first run `loginctl disable-linger`. A normal stop of one service stays a stop.
+- **Protection.** After one administrator command, the manager ignores a plain `kill` and `systemctl --user exit`. The command restarts nothing, and installs cron if it is missing. It also gives the comeback to root (`/etc/cron.d/`), which then works while you are logged in to that computer too:
+
+```sh
+curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_keep_running.sh | sudo sh -s -- USER
+```
+
+`USER` is the user that runs Regular Staff on that computer. The server setup above and the setup of a cloud computer run it for you. The installer prints it on other Linux computers. A home from before this change gets the comeback with its next update, and you run the command once.
+A forced kill (`kill -9`) still ends everything, and then the comeback helps. The removal of a machine takes its crontab line away. The protection stays, because other services of the user can need it. `--remove` before `USER` undoes it.
+
+A Mac needs neither part. There the manager is launchd, which belongs to the system.
+
 ## After the install
 
 The installer prints the local address. Do these steps in this order. Each step names how to check it.

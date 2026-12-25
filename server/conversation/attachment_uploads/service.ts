@@ -41,7 +41,7 @@ import {
 } from './logic/rules.ts';
 import { ATTACHMENT_UPLOAD_LIMITS } from './configuration.ts';
 import type { AttachmentUploadLimits } from './configuration.ts';
-import { probe_media_size, probe_video } from './probe.ts';
+import { missing_probe_notice, probe_media_size, probe_video } from './probe.ts';
 import { known_safe_file_media_type, validated_image_media_type } from '../file_validation.ts';
 
 export interface AttachmentUploadServiceOptions {
@@ -93,6 +93,7 @@ function remove_if_present(path: string): void {
     if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
   }
 }
+const VIDEO_NAME = /\.(mp4|mov|webm)$/i;
 export class AttachmentUploadService {
   private sealed = false;
   private readonly transfers = new Set<Promise<AttachmentUploadStatus>>();
@@ -176,6 +177,12 @@ export class AttachmentUploadService {
         media_type: row.media_type,
         expires_at: row.expires_at,
         error: row.error,
+        notice:
+          row.state === 'ready' &&
+          VIDEO_NAME.test(row.filename) &&
+          !row.media_type?.startsWith('video/')
+            ? missing_probe_notice()
+            : null,
       };
     };
     return sql ? read(sql) : this.database.read(read);
@@ -404,7 +411,7 @@ export class AttachmentUploadService {
   }
 
   private async classify(path: string, filename: string): Promise<string> {
-    if (/\.(mp4|mov|webm)$/i.test(filename)) {
+    if (VIDEO_NAME.test(filename)) {
       try {
         return await this.probe(path, filename, { signal: this.signal });
       } catch {

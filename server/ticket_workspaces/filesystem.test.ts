@@ -544,8 +544,8 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
         options,
       ),
     ).toBe(checkout);
-    expect(readFileSync(join(path, 'AGENTS.md'), 'utf8')).toContain('## logs/');
-    expect(readFileSync(join(path, 'CLAUDE.md'), 'utf8')).toContain('## logs/');
+    expect(readFileSync(join(path, 'AGENTS.md'), 'utf8')).toContain('## Build output');
+    expect(readFileSync(join(path, 'CLAUDE.md'), 'utf8')).toContain('## Build output');
     const marker = read_workspace_identity(path);
     const branch = await command(checkout, ['branch', '--show-current']);
     writeFileSync(join(path, 'artifacts', 'keep.txt'), 'review evidence');

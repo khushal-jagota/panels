@@ -18,9 +18,9 @@ import { check_sign_in_faults } from '../connections/testing/sign_in_faults.ts';
 import { check_early_renewal } from '../connections/testing/early_renewal.ts';
 import { check_machine_without_home, check_what_travels } from '../connections/testing/replica.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
+import { is_listed_read, named_tools } from '../connections/permissions/logic/built_in_scripts.ts';
 import { check_tool_addresses } from '../connections/testing/plain_addresses.ts';
 import { check_request_words } from '../connections/testing/request_words.ts';
-import { is_raw_read } from '../connections/permissions/logic/raw_reads.ts';
 import { mark_restored, unsettled_restore } from '../connections/restored.ts';
 import { reads_that_nobody_looked_at } from '../connections/tools/doubtful_reads.ts';
 import { tool_effect } from '../connections/connector/tool_effect.ts';
@@ -127,7 +127,8 @@ class InventedConnector implements Connector {
     }
     if (path.endsWith('/connect/api-key')) {
       const id = 'login-' + ++this.made;
-      this.logins.set(id, { key: this.key, service: 'github', person: this.person });
+      const service = path.split('/')[3]!;
+      this.logins.set(id, { key: this.key, service, person: this.person });
       return data(login(id));
     }
     if (path.endsWith('/connect/custom-credential')) {
@@ -148,6 +149,7 @@ class InventedConnector implements Connector {
     if (path.startsWith('/api/providers/') || path.startsWith('/v1/actions?')) {
       const actions = [
         ['list_notes', 'read'],
+        ['list_conversations', 'read'],
         ['add_note', 'write'],
         ['unlabelled', 'destructive'],
       ].map(([name, operationType]) => ({
@@ -289,6 +291,24 @@ test('an action reaches the service only as the permissions of its account say',
   );
   expect(connector.logins.size).toBe(0);
   connector.accepts = true;
+  // A service that nobody tried yet is not there, until the home has an account of it.
+  const untried = { mcp_address: null, service: 'Google Contacts' };
+  const offered = async () =>
+    (await call('GET', '/catalog'))
+      .json()
+      .services.some(({ service }: { service: string }) => service === 'googlecontacts');
+  expect((await connect(untried)).statusCode).toBe(404);
+  expect(
+    (await agent('/sign-in-requests', { service: 'googlecontacts', reason: 'x' })).statusCode,
+  ).toBe(404);
+  expect(await offered()).toBe(false);
+  vi.stubEnv('PLAN_SHOW_UNTRIED_SERVICES', '1');
+  const older = await connect(untried);
+  vi.unstubAllEnvs();
+  expect(older.statusCode, older.body).toBe(200);
+  expect(await offered()).toBe(true);
+  expect((await call('DELETE', `/accounts/${older.json().account_id}`)).statusCode).toBe(200);
+  expect(await offered()).toBe(false);
   const connected = await connect();
   expect(connected.statusCode, connected.body).toBe(200);
   const { account_id: account, permission } = connected.json();
@@ -379,7 +399,7 @@ test('an action reaches the service only as the permissions of its account say',
   expect((await run('unlabelled')).state).toBe('waiting');
   const listed = (await call('GET', `/accounts/${account}/tools`)).json();
   expect(listed.account.permission).toBe('custom');
-  expect(listed.tools.map((tool: any) => tool.choice)).toEqual(['allow', 'allow', 'ask']);
+  expect(listed.tools.map((tool: any) => tool.choice)).toEqual(['allow', 'allow', 'allow', 'ask']);
 
   // Off also stops an ask that waited, and Dangerous mode does not open it.
   const held = await run('unlabelled');
@@ -416,31 +436,73 @@ test('an action reaches the service only as the permissions of its account say',
   expect((await call('DELETE', taken)).json().scripts).toEqual([]);
   expect((await run(null, { script })).state).toBe('waiting');
 
-  // A script of the home never asks. Its approval for reading holds back all else, also under
-  // "No permissions", and an agent cannot use its name.
+  // A script of the home never asks. Only its approval counts, and its own list holds back all else,
+  // also a tool that says it reads. An agent cannot use its name.
+  const slack = (await connect({ mcp_address: undefined, service: 'slack' })).json<{
+    account_id: string;
+  }>().account_id;
   const memory = { built_in: 'memory', name: 'Memory' };
-  const home_run = (tool: string | null) =>
-    operations.run(memory, { account, tool, input: { method: 'GET', endpoint: '/notes' } });
-  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
-  await expect(home_run('list_notes')).rejects.toThrow('not approved');
-  f.database.write((tx) => operations.permissions.approve_built_in(tx, account, memory, 'reading'));
-  expect((await home_run('list_notes')).state).toBe('done');
-  for (const blocked of ['add_note', 'unlabelled', null])
-    await expect(home_run(blocked)).rejects.toThrow('can only read');
+  const home_run = (tool: string | null, endpoint = '/auth.test') =>
+    operations.run(memory, { account: slack, tool, input: { method: 'GET', endpoint } });
+  await call('PATCH', `/accounts/${slack}/permissions`, { permission: 'none' });
+  await expect(home_run(null)).rejects.toThrow('not approved');
+  const approve = (covers: 'reading' | 'everything') =>
+    f.database.write((tx) => operations.permissions.approve_built_in(tx, slack, memory, covers));
+  approve('everything');
+  await expect(home_run('list_notes')).rejects.toThrow('not in its list');
+  approve('reading');
+  await call('PATCH', `/accounts/${slack}/permissions`, { permission: 'custom' });
+  const off = { choices: { list_conversations: 'off' } };
+  // The page of the account shows the memory as a switch, and not as one more script.
+  expect((await call('PATCH', `/accounts/${slack}/permissions`, off)).json().scripts).toEqual([]);
+  expect((await home_run('list_conversations')).state).toBe('done');
+  expect((await home_run(null)).state).toBe('done');
+  for (const blocked of ['list_notes', 'add_note'])
+    await expect(home_run(blocked)).rejects.toThrow('not in its list');
+  await expect(home_run(null, '/chat.delete')).rejects.toThrow('not in its list');
   await call('PATCH', `/accounts/${account}/permissions`, { permission: 'changes' });
-  // The home runs a chart script itself, so no request can take its name and its approval.
-  const of_the_home = { script_id: 'source_1', name: 'Memory', sha256: 'c'.repeat(64) };
+  const direct = (service: string, endpoint: string, more: object = {}) =>
+    is_listed_read('memory', service, 'request', { method: 'GET', endpoint, ...more });
+  expect(is_listed_read('memory', 'slack', [], {})).toBe(false);
+  const calendar = (name: string) => direct('googlecalendar', `/calendars/${name}/events`);
+  expect(calendar('nora%40northwind.example')).toBe(true);
+  for (const name of ['..', '%2e%2e', 'a%2Fb', 'a%5cb', '%252e', 'a?b', '%', '', 'a/b'])
+    expect([name, calendar(name)]).toEqual([name, false]);
+  expect(direct('gmail', '/users/me/labels', { method: 'POST' })).toBe(false);
   expect(
-    (await agent('/run', { account, tool: null, input: {}, script: of_the_home })).statusCode,
-  ).toBe(400);
-  const reads = { invented: [{ method: 'GET', endpoint: '/notes/*' }] } as const;
-  const raw = (endpoint: string, method = 'GET', headers = {}) =>
-    is_raw_read('invented', { method, endpoint, headers }, reads);
-  expect(raw('/notes/1')).toBe(true);
-  expect([raw('/notes/..'), raw('/notes/1/x'), raw('/notes/1?a'), raw('/notes/1', 'POST')]).toEqual(
-    [false, false, false, false],
-  );
-  expect(raw('/notes/1', 'GET', { 'X-HTTP-Method-Override': 'DELETE' })).toBe(false);
+    direct('gmail', '/users/me/labels', { headers: { 'X-HTTP-Method-Override': 'DELETE' } }),
+  ).toBe(false);
+  for (const name of ['$httpMethod', 'x-http-METHOD', '_Override', 'q'])
+    expect([name, direct('gmail', '/users/me/labels', { query: { [name]: 'DELETE' } })]).toEqual([
+      name,
+      name === 'q',
+    ]);
+  // Both names of a repository on GitHub have the same reads, and no others.
+  for (const repository of ['/repos/nora/site', '/repositories/77']) {
+    expect(direct('github', `${repository}/issues`)).toBe(true);
+    expect(direct('github', `${repository}/contents/x`)).toBe(false);
+    expect(direct('github', `${repository}/issues`, { method: 'POST' })).toBe(false);
+  }
+  for (const name of ['nora', '77a', '%37', '', '7/7'])
+    expect([name, direct('github', `/repositories/${name}/issues`)]).toEqual([name, false]);
+  const fireflies = (query: unknown) =>
+    direct('fireflies', '/graphql', { method: 'POST', body: { query } });
+  expect(fireflies('query A { user { name } } # mutation')).toBe(true);
+  for (const text of [
+    'mutation { deleteTranscript(id: 1) { id } }',
+    'query A { user { name } } mutation B { x }',
+    'subscription { x }',
+    'not a query',
+    ['{ user { name } }'],
+  ])
+    expect([text, fireflies(text)]).toEqual([text, false]);
+  // The home runs its own scripts, so no request can take the name of one and its approval.
+  for (const script_id of ['source_1', 'memory']) {
+    const of_the_home = { script_id, name: 'Memory', sha256: 'c'.repeat(64) };
+    expect(
+      (await agent('/run', { account, tool: null, input: {}, script: of_the_home })).statusCode,
+    ).toBe(400);
+  }
   await check_login_of_a_decision();
 });
 
@@ -1084,7 +1146,7 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   cleanups.push(() => real.close({ deadline: monotonic_seconds() + 10 }));
   const { tools } = await real.tools(ada);
   expect(tools.find(({ tool }) => tool === 'send_email')!.effect).toBe('change');
-  await check_connector_borders(process, real.files, { github: MATCHED_TOOLS });
+  await check_connector_borders(process, real.files, { github: MATCHED_TOOLS }, named_tools());
   await check_tool_addresses(runtime.child_processes);
   await check_early_renewal();
   await check_sign_in_faults();
