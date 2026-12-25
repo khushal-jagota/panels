@@ -516,7 +516,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         now = services.clock.nowUnix();
       if (expected_stage !== null && typeof expected_stage !== 'string')
         throw new PlannerError('validation', 'expected_stage must be text');
-      const files = request.body.files;
+      const { files, card } = request.body;
       const uploads = () => new AttachmentUploadService(services.database, services.config.db_path);
       const propose = (tx: TransactionSql) =>
         apply(tx, 'propose', id, {
@@ -526,6 +526,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           expected_stage,
           read_note,
           files: sent_files(tx, uploads, id, files),
+          card,
         });
       const answer = ({ ticket, filed_stage, parts }: ReturnType<typeof propose>) => ({
         ...ticket_json(ticket, now),

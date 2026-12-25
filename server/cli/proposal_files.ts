@@ -14,7 +14,11 @@ import {
   whole_reference,
 } from '../tickets/logic/proposal_parts/addresses.ts';
 import { holds_content, LONG_TEXT, shown_kind } from '../tickets/logic/proposal_parts/content.ts';
-import { shape_of } from '../tickets/logic/proposal_parts/contracts.ts';
+import {
+  ANYTHING,
+  shape_of,
+  type ProposalStructure,
+} from '../tickets/logic/proposal_parts/contracts.ts';
 import { change_references } from '../tickets/logic/proposal_parts/filing.ts';
 import type { Invocation } from './contracts.ts';
 import { send } from './http.ts';
@@ -22,7 +26,7 @@ import { upload_message_files } from './message_attachments.ts';
 import { pack_page, read_page_file } from './pack_page.ts';
 
 /** `artifacts/name` in the Worker's own folder, else in this folder or in one above it. */
-function find_artifact(inv: Invocation, path: string): string | null {
+export function find_artifact(inv: Invocation, path: string): string | null {
   if (!path.startsWith(`${ARTIFACTS_DIRECTORY}/`)) return null;
   const own = inv.environment.PLAN_TICKET_ARTIFACTS_DIR;
   const in_own = own && join(own, path.slice(ARTIFACTS_DIRECTORY.length + 1));
@@ -49,6 +53,8 @@ export async function send_proposal_files(
   inv: Invocation,
   ticket_id: string,
   body: string,
+  /** The parts of the card that comes with this text. The home checks them. */
+  new_parts?: ProposalStructure,
 ): Promise<ProposalToFile> {
   const written = new Map<string, string>();
   const named = new Set<string>();
@@ -57,7 +63,10 @@ export async function send_proposal_files(
   if (/^\s*===/m.test(body) || holds_content(body)) {
     const ticket = await send(inv, 'GET', `/api/tickets/${ticket_id}/worker-self`);
     const stage = ticket.workflow.stages.find((s: { id: string }) => s.id === ticket.stage);
-    text = change_references(shape_of(stage), body, {
+    // The Worker can go back from its own parts to one text, which has no headings.
+    const structure =
+      new_parts ?? (stage.structure && /^===/m.test(body) ? shape_of(stage) : ANYTHING);
+    text = change_references(structure, body, {
       html(html, path) {
         written.set(path, html);
         return path;

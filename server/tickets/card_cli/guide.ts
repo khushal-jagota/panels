@@ -24,7 +24,7 @@ export const STRUCTURE_EXAMPLE = {
   design: { layout: ['flats', { part: 'pick', label: false }] },
 };
 
-export const STRUCTURE_GUIDE = `A structure says what a proposal holds. A design says how its card looks. Both are optional keys on a Stage.
+const HOW_TO_WRITE = `A structure says what a proposal holds. A design says how its card looks. Both are optional keys on a Stage.
 A Stage with no structure takes anything: text, pictures, films and HTML, in any mix, as one text.
 One part of the kind text makes a Stage that takes words and Markdown links only. One text needs no === line.
 A structure with no design gets the standard look, which is good for most work.
@@ -63,6 +63,9 @@ THE STANDARD LOOK
   Items with pictures become cards to swipe. Items without pictures stand below each other. The first text of an item is its title.
   Neighbouring numbers and choices share one row. Each other part has its label above it.
 
+A Stage can also have "design": {"by": "worker"}. Then its Worker designs the card of each proposal, and brings parts if the
+Stage has none.
+
 DESIGN 1, arrange the standard parts:
   {"layout": [ITEM, ...]}
   ITEM is a part id, or one of:
@@ -95,7 +98,35 @@ DESIGN 2, draw the card yourself:
   Make it work at 340 pixels wide, and use the space when it is 720 pixels wide.
   Scripts work. A mark cannot stand in a script or in onclick: put it in data-value="{{reason}}" and read that attribute
   there. Other files load over https only, and no form is sent. A link opens another site or a file on the card.
-  The note field, Send back and Approve stay outside your design. The limit is 100 KB.
+  The note field, Send back and Approve stay outside your design. The limit is 100 KB.`;
+
+/** One taste for both ways to design a card. */
+const TASTE = `WHAT MAKES A CARD GOOD
+  The reader decides from this card in a few seconds, often on a phone. Help with the decision, and stop there.
+  1. One thing leads: what you ask the reader to accept, in one plain sentence. Everything else is smaller.
+  2. Let the content give the form. Options that compete stand side by side with the same facts on the same lines.
+     A change shows before and after. A result shows its number, what the number means, and a chart only if the
+     shape of the data matters. A sequence of steps is a list. If no form fits, use the standard look.
+  3. Leave out. No title that repeats the Ticket, no icons, no badges, no small capitals, no words about the card
+     itself, no middle dot between two texts. Do not say a thing twice.
+  4. Space groups things. Use no boxes, no lines between sections and no filled bands.
+  5. Colour has a meaning or is not there: good, bad, or a series in a chart. Never one for decoration.
+  6. The words of the proposal are in the parts. The design adds short labels only, so that the text stays complete
+     without it.
+  7. Put the proof beside the claim: the picture beside the change, the source beside the number.
+  Then look at each picture and ask: what do I see first, and is it the decision? What can go? Does the phone still
+  have the same order? Correct the design until the answers are good. Two rounds are normal.`;
+
+const FOR_A_STAGE = `ONE LOOK FOR A STAGE
+  Each later proposal of the Stage uses it, so it must fit content that you have not seen. Take this as its own work:
+  1. Read the last approved results of the Stage: panels ticket list --all --worker-type NAME, then panels ticket show ID RESULT.
+     Take three that differ: a short one, a long one, and one with something missing or bad.
+  2. Name what the reader decides from them each time. Make a part for each thing that comes back. What comes only
+     sometimes is optional. Free words go in one text part, not in ten small ones.
+  3. Write each of the three results again as a filing, in files such as one.txt, with the === lines.
+  4. Draw the card and run structure preview with each file. Correct the design until all three are good. A long name,
+     a missing part and one item more must not break it.
+  5. Show the User the pictures of all three. Save after a yes.
 
 COMMANDS
   panels structure preview --input-json shape.json --out DIR [--content filing.txt]
@@ -111,3 +142,18 @@ COMMANDS
       New Tickets get the new card. Existing Tickets keep what they have.
       First show the User the images and say what changes. Save only after the User says yes. If the file changes
       after that yes, ask again.`;
+
+const FOR_ONE_PROPOSAL = `THE LOOK OF YOUR OWN PROPOSAL
+  1. Write the words as a filing in filing.txt, with a === line above each part. Pictures and pages are in artifacts/.
+  2. Write card.json with "structure" and "design". If your Stage has parts already, write only "design".
+     The design is for this one proposal, so it can use what is special in it.
+  3. panels structure preview --input-json card.json --content filing.txt --out DIR
+     draws web and phone, light and dark. Open the pictures and correct the design. Nothing is filed.
+  4. panels ticket propose --card card.json --body-file filing.txt
+     files the words and the look together. It refuses a design that does not show a part that has words.
+  After Send back, your parts and your design are still there. File only the parts that change, and send --card
+  again only if the look changes. "design": null in it gives the standard look. A text without === lines and without
+  --card takes the place of everything.`;
+
+export const card_guide = (what: 'stage' | 'proposal'): string =>
+  [HOW_TO_WRITE, TASTE, what === 'stage' ? FOR_A_STAGE : FOR_ONE_PROPOSAL].join('\n\n');

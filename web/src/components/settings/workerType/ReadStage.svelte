@@ -4,6 +4,7 @@
   import PackageSection from "../../packages/PackageSection.svelte";
   import { proposalText } from "../../../lib/packages/proposal";
   import { sampleValues } from "../../../lib/proposalCard/exampleValues";
+  import { design_of } from "../../../../../server/tickets/logic/proposal_parts/contracts.ts";
   import ProposalCard from "../../proposalCard/ProposalCard.svelte";
   import PackageText from "../../packages/PackageText.svelte";
   import StageParts from "./StageParts.svelte";
@@ -31,7 +32,7 @@
         {#key stage}
           <svelte:boundary>
             <div class="paper">
-              <ProposalCard card={{ structure, values: sampleValues(structure, 2), design: stage.design ?? null, edited_at: null }} />
+              <ProposalCard card={{ structure, values: sampleValues(structure, 2), design: design_of(stage), edited_at: null }} />
             </div>
             {#snippet failed()}<p class="paper">The sample card is unavailable.</p>{/snippet}
           </svelte:boundary>

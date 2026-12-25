@@ -335,6 +335,13 @@ async function card_design(inv: Invocation, data: Body, field: string): Promise<
   const html = card?.design?.html;
   return html ? (await read_served_file(inv, html)).toString('utf8') : null;
 }
+/** The parts and the design of one proposal, with the HTML in place of its file name. */
+async function read_card_file(inv: Invocation, file: string) {
+  const from_file = { ...inv, values: { ...inv.values, input_json: file } };
+  const card = await read_json_input(from_file, 'card file');
+  await read_design_files(from_file, [card]);
+  return card;
+}
 const read_design = async (inv: Invocation, sha256: string) =>
   (await read_served_file(inv, design_address(sha256))).toString('utf8');
 /** One part of a result, such as `price.model`, or `design.flats.2.photo` inside an item. */
@@ -1303,9 +1310,16 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'ticket propose': {
       const tid = own_ticket(inv);
       const body = await read_text(inv, { inline: 'message', label: 'proposal' });
-      const { missing = [], ...filed } = await send_proposal_files(inv, tid, body!);
+      const card = v.card == null ? null : await read_card_file(inv, v.card);
+      const { missing = [], ...filed } = await send_proposal_files(
+        inv,
+        tid,
+        body!,
+        card?.structure,
+      );
       const json_body: Record<string, unknown> = {
         ...filed,
+        ...(card && { card }),
         // Always sent: a request without it comes from a CLI that cannot name a note.
         read_note: v.read_note ?? null,
       };

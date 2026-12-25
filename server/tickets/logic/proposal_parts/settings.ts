@@ -1,6 +1,6 @@
 /** Read what an author writes on a stage: its structure and its design. Names every mistake at once. */
 import { is_record } from '../../../core/records.ts';
-import type { ItemsPart, ProposalPart, StageDesign } from './contracts.ts';
+import type { ItemsPart, PartValues, ProposalPart, StageDesign } from './contracts.ts';
 import { DESIGN_LIMIT_BYTES, type ProposalStructure } from './contracts.ts';
 import type { PartProblem } from './text.ts';
 
@@ -166,6 +166,41 @@ function read_template(html: string, structure: ProposalStructure, report: Repor
   for (const { id } of scopes.slice(1)) report(where, `{{#${id}}} is not closed. Add {{/${id}}}.`);
 }
 
+/**
+ * The filled parts that the HTML of a design does not name. `flats.rent` is a part of an item.
+ * A section alone shows a table or images, but not a text, because it can hold other words.
+ */
+export function parts_not_drawn(
+  html: string,
+  structure: ProposalStructure,
+  values: PartValues,
+): string[] {
+  const drawn = new Set<string>();
+  const items = new Map(structure.filter((part) => part.kind === 'items').map((p) => [p.id, p]));
+  let inside: string | null = null;
+  const marks = [...html.matchAll(TEMPLATE_MARK), ...html.matchAll(TEMPLATE_PART)];
+  for (const mark of marks.sort((a, b) => a.index - b.index)) {
+    const [sign, id] = mark[0].startsWith('<') ? ['', mark[1]!] : [mark[1]!, mark[2]!];
+    if (items.has(id) && !inside && sign === '#') inside = id;
+    else if (sign === '/' && id === inside) inside = null;
+    else if (!sign || sign === '#') drawn.add(`${inside ? `${inside}.` : ''}${sign}${id}`);
+  }
+  const is_drawn = (part: ProposalPart, before: string) =>
+    drawn.has(before + part.id) ||
+    (['table', 'images'].includes(part.kind) && drawn.has(`${before}#${part.id}`));
+  return structure.flatMap((part) => {
+    const value = values[part.id];
+    if (value === undefined || is_drawn(part, '')) return [];
+    if (part.kind !== 'items') return [part.id];
+    const filled = part.parts.filter((inner) =>
+      (value as readonly PartValues[]).some((item) => item[inner.id] !== undefined),
+    );
+    return filled
+      .filter((inner) => !is_drawn(inner, `${part.id}.`))
+      .map((inner) => `${part.id}.${inner.id}`);
+  });
+}
+
 const TAG_REST = `(?:"[^"]*"|'[^']*'|[^'"<>])*>`;
 /** Comments first, so that a script inside one does not count. */
 const CODE_PLACES = new RegExp(
@@ -238,6 +273,34 @@ function read_design(raw: unknown, structure: ProposalStructure, report: Report)
   read_template(html, structure, report);
 }
 
+/** The Worker designs each card. The author says no more about the look. */
+const is_by_worker = (design: unknown) =>
+  is_record(design) && design.by === 'worker' && Object.keys(design).length === 1;
+
+/** What a Worker sends to design one proposal. A key that it leaves out stays as it is. */
+export interface WorkerCard extends Omit<StageSettings, 'design'> {
+  /** Null is the standard look. */
+  readonly design?: StageDesign | null;
+}
+export function read_worker_card(
+  raw: unknown,
+  /** The parts that the author gave the stage, or that an earlier proposal brought. */
+  now: { readonly structure?: ProposalStructure; readonly parts_are_fixed: boolean },
+): { card: WorkerCard; problems: readonly PartProblem[] } {
+  const problems: PartProblem[] = [];
+  const report: Report = (where, what) => void problems.push([where, what]);
+  if (!is_record(raw)) report('card', 'must be an object.');
+  const card = (is_record(raw) ? raw : {}) as WorkerCard;
+  unknown_keys(card, ['structure', 'design'], 'card', report);
+  const structure = card.structure ?? now.structure;
+  if (card.structure !== undefined && now.parts_are_fixed)
+    report('structure', 'this Stage has its own parts. Send only a design.');
+  else if (!structure) report('structure', 'is missing. This Stage has no parts, so bring them.');
+  else if (card.structure !== undefined) read_parts(structure, 'structure', false, report);
+  if (!problems.length && card.design != null) read_design(card.design, structure!, report);
+  return { card, problems };
+}
+
 export interface StageSettings {
   readonly structure?: ProposalStructure;
   readonly design?: StageDesign;
@@ -251,7 +314,7 @@ export function read_stage_settings(raw: {
   const report: Report = (where, what) => void problems.push([where, what]);
   const { structure, design } = raw;
   if (structure !== undefined) read_parts(structure, 'structure', false, report);
-  if (design !== undefined) {
+  if (design !== undefined && !is_by_worker(design)) {
     if (structure === undefined) report('design', 'needs a structure on the same stage.');
     // The names in a design mean nothing while the parts have mistakes.
     else if (!problems.length) read_design(design, structure as ProposalStructure, report);
