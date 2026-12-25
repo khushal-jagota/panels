@@ -1,0 +1,95 @@
+import { ConnectionCardEventPayload } from '../../conversation/events.ts';
+import type { ConversationEventPayload } from '../../conversation/events.ts';
+import { connection_card_snapshot } from '../../conversation/record/codec.ts';
+import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import { RequestCards, encoded } from '../../request_cards/delivery.ts';
+import type { CardRow } from '../../request_cards/delivery.ts';
+import type { ConnectionCardRowBody } from '../../shared/conversationView.ts';
+
+export interface ConnectionCardRow extends CardRow {
+  card_id: string;
+  account_id: string | null;
+  result: string | null;
+}
+export const connection_cards = new RequestCards<ConnectionCardRowBody, ConnectionCardRow>({
+  cards: 'connection_cards',
+  attempts: 'connection_card_delivery_attempts',
+  key: 'card_id',
+  missing: 'connection card not found',
+  decode: connection_card_snapshot,
+  id: (body) => body.card_id,
+  event: (body) => new ConnectionCardEventPayload({ card: body }),
+});
+
+export function insert_card(
+  tx: TransactionSql,
+  body: ConnectionCardRowBody,
+  row: Omit<ConnectionCardRow, 'card_id' | 'body' | 'result' | 'updated_at'>,
+): void {
+  tx.run(
+    `INSERT INTO connection_cards
+      (card_id,conversation_id,requester_kind,requester_id,account_id,body,created_at,updated_at)
+    VALUES(?,?,?,?,?,?,?,?)`,
+    [
+      body.card_id,
+      row.conversation_id,
+      row.requester_kind,
+      row.requester_id,
+      row.account_id,
+      encoded(body),
+      row.created_at,
+      row.created_at,
+    ],
+  );
+}
+export function pending_cards(
+  sql: ReadSql,
+  conversation_id: string | null = null,
+): ConnectionCardRow[] {
+  return sql.all<ConnectionCardRow>(
+    `SELECT * FROM connection_cards WHERE json_extract(body,'$.state')='pending'
+      AND conversation_id=coalesce(?,conversation_id)
+      ORDER BY created_at,card_id`,
+    [conversation_id],
+  );
+}
+export function pending_connection_card(
+  sql: ReadSql,
+  conversation_id: string,
+): { card: ConnectionCardRowBody; created_at: number } | null {
+  const row = pending_cards(sql, conversation_id)[0];
+  return row
+    ? { card: connection_cards.tables.decode(JSON.parse(row.body)), created_at: row.created_at }
+    : null;
+}
+/** An action that waits for a person. It alerts like the permission ask of an agent program. */
+export function has_connection_permission_ask(sql: ReadSql, conversation_id: string): boolean {
+  return (
+    sql.get(
+      `SELECT 1 FROM connection_cards WHERE conversation_id=?
+        AND json_extract(body,'$.state')='pending'
+        AND json_extract(body,'$.card.type') IN ('action','script')`,
+      [conversation_id],
+    ) !== undefined
+  );
+}
+/** The server stopped during an approved action. Nobody knows if the service did it. */
+export function reconcile_running_actions(
+  tx: TransactionSql,
+): ReadonlyMap<string, readonly ConversationEventPayload[]> {
+  const events = new Map<string, ConversationEventPayload[]>();
+  if (!tx.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='connection_cards'"))
+    return events;
+  const rows = tx.all<ConnectionCardRow>(
+    "SELECT * FROM connection_cards WHERE json_extract(body,'$.card.outcome')='running'",
+  );
+  const now = tx.get<{ now: number }>('SELECT unixepoch() AS now')!.now;
+  for (const row of rows) {
+    const body = connection_cards.tables.decode(JSON.parse(row.body));
+    if (body.card.type !== 'action') continue;
+    body.card.outcome = 'unknown';
+    const event = connection_cards.update(tx, body, now);
+    events.set(row.conversation_id, [...(events.get(row.conversation_id) ?? []), event]);
+  }
+  return events;
+}

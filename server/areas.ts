@@ -25,10 +25,9 @@ import { routes as conversationHistory } from './conversation/history/routes.ts'
 import { configure_headline_resources } from './pages/resource_versions.ts';
 import { configure_page_documents } from './pages/manager_documents.ts';
 import { routes as credentials } from './credentials/routes.ts';
-import {
-  observe_events as observe_credential_requests,
-  reconcile_deliveries as reconcile_credential_requests,
-} from './credentials/requests/data.ts';
+import { credential_requests } from './credentials/requests/data.ts';
+import { connection_cards } from './connections/cards/data.ts';
+import { reconcile_running_actions } from './connections/cards/data.ts';
 import { pre_dispatch_validate, is_notice_submission } from './needs/data.ts';
 import { report_ticket_turns } from './tickets/turn_reports.ts';
 import { report_review_turns } from './tickets/review_turns.ts';
@@ -58,6 +57,7 @@ import { may_start_turn } from './tickets/data/index.ts';
 import { is_memory_notice_sender_message_id } from './runtime/worker_memory.ts';
 import { routes as tickets } from './tickets/routes.ts';
 import { finalize as artifactLinks } from './files/catalog/links.ts';
+import type { ConversationEventPayload } from './conversation/events.ts';
 import type { Config } from './core/config.ts';
 import { initialize_worker_settings } from './worker_settings/startup.ts';
 import { routes as proposalEditor } from './proposal_editor/routes.ts';
@@ -84,9 +84,21 @@ export function createAreasRuntime(
       ...deployment_participants(config.db_path),
       event_participant(tx, conversation_id, payloads) {
         observe_move_delivery(tx, conversation_id, payloads, clock.now().getTime());
-        return observe_credential_requests(tx, conversation_id, payloads);
+        return [
+          ...credential_requests.observe_events(tx, conversation_id, payloads),
+          ...connection_cards.observe_events(tx, conversation_id, payloads),
+        ];
       },
-      startup_participant: reconcile_credential_requests,
+      startup_participant(tx) {
+        const grouped = new Map<string, ConversationEventPayload[]>();
+        for (const part of [
+          credential_requests.reconcile_deliveries(tx),
+          reconcile_running_actions(tx),
+          connection_cards.reconcile_deliveries(tx),
+        ])
+          for (const [id, events] of part) grouped.set(id, [...(grouped.get(id) ?? []), ...events]);
+        return grouped;
+      },
       integer_now: () => clock.nowUnix(),
       all_are_notices: (_sql, _conversation_id, sender_message_ids) =>
         sender_message_ids.every(is_notice_submission),

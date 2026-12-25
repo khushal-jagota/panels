@@ -184,6 +184,11 @@ export function commandTarget(
     if (read || !params.request_id) return null;
     return route.endsWith('/save') ? panels : facts.credentialRequest(params.request_id);
   }
+  if (family === 'connections') {
+    // Each agent acts through the permissions of the account, and it asks in its own name.
+    if (read) return section === 'sign-ins' ? panels : null;
+    return section === 'run' || section === 'sign-in-requests' ? null : panels;
+  }
   if (family === 'conversation') {
     if (section === 'search') return owned(actor);
     if (route.endsWith('/sign-in')) return panels;

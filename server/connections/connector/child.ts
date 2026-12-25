@@ -1,0 +1,59 @@
+/**
+ * OpenConnector in its own process. It opens no port: the home sends each call as a message. It
+ * never writes to its output, because a line could hold a key.
+ */
+import { randomBytes } from 'node:crypto';
+import { createConnectorRuntime, type ConnectorRuntime } from '@oomol-lab/open-connector';
+import type { ConnectorCall, ConnectorMessage, ConnectorReply } from './messages.ts';
+
+const ADMIN = randomBytes(32).toString('hex');
+let runtime: ConnectorRuntime | undefined;
+let origin = '';
+
+const reply = (message: ConnectorReply): void => void process.send?.(message);
+
+async function call(message: ConnectorCall): Promise<void> {
+  try {
+    const response = await runtime!.fetch(
+      new Request(origin + message.path, {
+        method: message.method,
+        headers: { ...message.headers, authorization: `Bearer ${ADMIN}` },
+        body: message.body,
+      }),
+    );
+    reply({
+      kind: 'answer',
+      id: message.id,
+      status: response.status,
+      body: await response.text(),
+    });
+  } catch {
+    reply({ kind: 'broken', id: message.id, message: 'The call did not finish.' });
+  }
+}
+
+process.on('message', (message: ConnectorMessage) => {
+  if (message.kind === 'call') return void call(message);
+  origin = message.public_origin;
+  createConnectorRuntime({
+    dataDir: message.directory,
+    publicOrigin: message.public_origin,
+    encryptionKey: message.encryption_key,
+    adminToken: ADMIN,
+    runtimeToken: ADMIN,
+    customMcpOAuthClient: { clientName: 'Regular Staff' },
+  }).then(
+    (created) => {
+      runtime = created;
+      reply({ kind: 'ready' });
+    },
+    (error: unknown) => {
+      reply({ kind: 'refused', message: error instanceof Error ? error.name : 'unknown' });
+      process.exit(1);
+    },
+  );
+});
+// The home went away. Nothing else can stop this process then.
+process.on('disconnect', () => {
+  void Promise.resolve(runtime?.close()).finally(() => process.exit(0));
+});

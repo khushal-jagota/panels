@@ -1,0 +1,53 @@
+# Connections
+
+A connection is one account of an outside service, such as a mail account. The User connects it once, and every agent on every machine can use it. Agents never see the login. The home keeps it, renews it and sends each action itself.
+
+## The parts
+
+- **The connector.** The package `@oomol-lab/open-connector` in its own process. It opens no port. The home sends it each call as a message, and it starts at the first call. A screen never shows its name. The code is in `server/connections/connector/`.
+- **The accounts.** One row for each account in the database of the home: whose it is, what it allows and if its sign-in works. `server/connections/data.ts` holds them.
+- **The rule.** `server/connections/logic/permissions.ts` says what one tool does now. `decide` in `server/connections/service.ts` applies it. Only that function lets an action reach a service.
+- **The cards.** An action that must ask, a sign-in that an agent needs and a permission change by The Boss each make a card in the chat of that agent. The code that delivers the answer is shared with key requests, in `server/request_cards/`.
+- **The list of services.** `server/connections/catalog/services.json` ships with Regular Staff. `server/connections/tools/build_catalog.ts` writes it.
+- **The command.** `panels service` lists accounts and tools, runs a tool and asks for a sign-in.
+
+```
+ agent ── panels service run ──► the rule ──► run ──► connector ──► service
+                                    │                    ▲
+                                    ├──► blocked         │
+                                    └──► card ── Allow ──┘──► result prompt ──► agent
+```
+
+## Permissions
+
+| Choice | Reading | Changing and deleting | Tools that do not say |
+| --- | --- | --- | --- |
+| No permissions | run | run | run |
+| Ask before changes | run | ask | ask |
+| Custom | per tool | per tool | per tool |
+
+A new account starts on "Ask before changes". GitHub starts on "No permissions". The first Custom starts from what the account does at that moment, and a later Custom brings back its earlier choices. Under Custom, each tool is Allow, Ask or Off.
+
+"Always allow" on a card opens that one tool, for every agent. If the account was on "Ask before changes", it goes to Custom, and older choices do not come back with it. "Always allow everything" sets the account to "No permissions".
+
+A tool of an MCP address counts as reading or changing only if the service says so. The connector calls every other such tool "destructive", so Regular Staff shows "does not say".
+
+A request outside the list of tools asks each time, and its card shows the whole request. Under "No permissions" it runs. A script gets one approval for one account, until the script changes. The home gets the name and the SHA-256 of the script from the machine, so this shows a changed script and does not stop an agent that lies.
+
+The User and The Boss can change permissions. Only the User can answer a card. The Boss changes them with `panels service permissions`, and the chat shows the change with "Undo".
+
+**Dangerous mode for connections** is one switch for all accounts. While it is on, nothing asks, and it answers the cards that wait. A tool that is Off stays blocked. Only the User can change it. The usual Dangerous mode does not cover connections.
+
+## Late answers
+
+A card stays open after the turn of the agent ends. After "Allow once", the home checks again that the account is there and the tool is not Off. Then it does exactly that action one time and tells the agent the result. If the connector stops in the middle, the card says that the outcome is not known, and the home does not try again.
+
+## Sign-in and renewal
+
+The connector renews a login when it uses it. The home checks each account after a start and then once each day with a small read that needs no input. If the service refuses the login, the account shows "Signed out". Some services have no such read. Their next real use shows the fault.
+
+A sign-in ends at `/connections/oauth/callback` of the home. A sign-in that began in the iPhone app then goes to `panels://`, with no login, code or key in that address. If the service says that a new sign-in is the same person, the account keeps its permissions. If the service does not say who it is, the account keeps its permission choice and loses each tool that was on Allow.
+
+## Files and the key
+
+The logins are in `connections/` beside the database, encrypted with the key in `connection-secrets/key`. The database knows a fingerprint of that key. If the key is missing or is another key, the home still starts. It keeps the unreadable logins in `connections.no-key`, makes a new key and shows each account as signed out, with its permissions.

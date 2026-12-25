@@ -1,0 +1,72 @@
+/** What the screens and the server say to each other about connections. */
+export type ConnectionPermission = 'none' | 'changes' | 'custom';
+export type ToolChoice = 'allow' | 'ask' | 'off';
+export type ToolEffect = 'read' | 'change' | 'delete' | 'unknown';
+export type AccountState = 'active' | 'signed_out';
+/** How a person connects a service. `service_setup` needs an ID and a secret that the person makes. */
+export type ConnectWay = 'sign_in' | 'key' | 'google' | 'github' | 'service_setup' | 'open';
+
+export interface CatalogService {
+  service: string;
+  name: string;
+  aliases: string[];
+  categories: number[];
+  /** The place of the icon in the sprite, in pixels. Null shows the first letter. */
+  icon: [number, number] | null;
+  /** The recommended way first. */
+  ways: ConnectWay[];
+}
+export interface ServiceCatalog {
+  categories: string[];
+  services: CatalogService[];
+}
+export interface ConnectionAccount {
+  account_id: string;
+  service: string;
+  service_name: string;
+  /** The address that the service gives. Null when the service gives none. */
+  name: string | null;
+  auth_type: string;
+  permission: ConnectionPermission;
+  state: AccountState;
+  stopped_at: number | null;
+}
+export interface ConnectionTool {
+  tool: string;
+  description: string;
+  effect: ToolEffect;
+  choice: ToolChoice;
+  /** Only a read of one named tool brings this. */
+  input_schema?: Record<string, unknown>;
+}
+export interface SetupField {
+  key: string;
+  label: string;
+  input_type: string;
+  required: boolean;
+  secret: boolean;
+  placeholder: string | null;
+  description: string | null;
+}
+export interface ServiceSetup {
+  service: string;
+  key_ways: Array<{ auth_type: 'api_key' | 'custom_credential'; fields: SetupField[] }>;
+  client_fields: SetupField[];
+  return_address: string;
+}
+export interface ConnectStarted {
+  attempt_id: string;
+  sign_in_url: string;
+  expires_at: number;
+}
+export interface ConnectAttempt {
+  attempt_id: string;
+  state: 'waiting' | 'connected' | 'not_approved' | 'timed_out' | 'failed';
+  account_id: string | null;
+}
+export interface PermissionSnapshot {
+  permission: ConnectionPermission;
+  /** What a tool without its own choice does under Custom. Null before the first Custom. */
+  custom_base: 'none' | 'changes' | null;
+  choices: Record<string, ToolChoice>;
+}

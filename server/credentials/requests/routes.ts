@@ -4,7 +4,7 @@ import { PlannerError } from '../../core/contracts.ts';
 import { HttpError } from '../../core/http/errors.ts';
 import { private_body, read_private_body } from '../routes.ts';
 import * as actions from './actions.ts';
-import * as data from './data.ts';
+import { credential_requests } from './data.ts';
 import type { CredentialRequestOperations } from './service.ts';
 
 export function createCredentialRequestRoutes(
@@ -21,7 +21,9 @@ export function createCredentialRequestRoutes(
       return operations;
     };
     const origin_for = (current: CredentialRequestOperations, request_id: string): string =>
-      current.runtime.database.read((sql) => data.row_for(sql, request_id).conversation_id);
+      current.runtime.database.read(
+        (sql) => credential_requests.row(sql, request_id).conversation_id,
+      );
 
     app.post('/credentials/requests', async (request) => {
       const current = active();
@@ -44,7 +46,8 @@ export function createCredentialRequestRoutes(
     });
     app.get<{ Params: { request_id: string } }>(
       '/credentials/requests/:request_id',
-      async (request) => services.database.read((sql) => data.read(sql, request.params.request_id)),
+      async (request) =>
+        services.database.read((sql) => credential_requests.read(sql, request.params.request_id)),
     );
     app.post<{ Params: { request_id: string } }>(
       '/credentials/requests/:request_id/save',

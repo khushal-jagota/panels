@@ -29,7 +29,7 @@ const metadata = (request_id: string) => ({
   replacement: null,
 });
 
-test('snapshot validation rejects a nonfinite nullable member without JSON coercion', () => {
+test('request parsing refuses a nonfinite nullable member and a hexadecimal UUID prefix', () => {
   const snapshot = {
     ...metadata('synthetic'),
     kind: 'credential_request',
@@ -41,6 +41,10 @@ test('snapshot validation rejects a nonfinite nullable member without JSON coerc
     'invalid credential request snapshot',
   );
   expect(decode_snapshot(snapshot).fields).toBeNull();
+  // This parser refuses some UUID spellings, such as a 0x prefix, on purpose.
+  expect(() => validate_request(metadata('0x000000000000000000000000000001'))).toThrow(
+    'request_id must be a UUID',
+  );
 });
 
 async function credential_routes(conversation_id: string) {
@@ -179,13 +183,6 @@ test('a sealed shared write scope refuses late requests and drains an admitted s
     await app.close();
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
-});
-
-// This parser refuses some UUID spellings, such as a 0x prefix, on purpose.
-test('credential metadata refuses a hexadecimal UUID prefix', () => {
-  expect(() => validate_request(metadata('0x000000000000000000000000000001'))).toThrow(
-    'request_id must be a UUID',
-  );
 });
 
 // Risk: A fields save stores a partial or different set of values, or a refused save echoes one.

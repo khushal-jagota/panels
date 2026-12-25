@@ -42,6 +42,9 @@ import type { BackendHttpRuntime } from '../conversation/snapshot/contracts.ts';
 import { bind_model_source } from '../conversation/backend_state.ts';
 import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
 import { CredentialRequestOperations } from '../credentials/requests/service.ts';
+import { ConnectionOperations } from '../connections/service.ts';
+import { create_connections } from '../connections/compose.ts';
+import { createConnectionRoutes, createSignInReturnRoute } from '../connections/routes.ts';
 import { createCredentialRequestRoutes } from '../credentials/requests/routes.ts';
 import { makeUsageService } from '../conversation/usage/composition.ts';
 import { createUsageRoutes } from '../conversation/usage/routes.ts';
@@ -148,6 +151,11 @@ export class ServerServices {
   readonly credentials = this.resources.service<CredentialRequestOperations>(
     'credential requests',
     (value, stop) => value.finish_operations(stop),
+    (value) => value.settled(),
+  );
+  readonly connections = this.resources.service<ConnectionOperations>(
+    'connections',
+    (value, stop) => value.close(stop),
     (value) => value.settled(),
   );
   database: ReturnType<typeof createDatabase> | undefined;
@@ -300,6 +308,17 @@ export class ServerServices {
         })
       : undefined;
     this.credentials.own(credentials);
+    const connections = core
+      ? create_connections({
+          database,
+          core,
+          config,
+          writes: conversationWrites,
+          child_processes: context.child_processes,
+          now: () => clock.nowUnix(),
+        })
+      : undefined;
+    this.connections.own(connections);
     const uploads = new AttachmentUploadService(database, config.db_path, {
       signal: media_lifetime.signal,
     });
@@ -349,6 +368,7 @@ export class ServerServices {
     return {
       core,
       credentials,
+      connections,
       uploads,
       conversation_http,
       backendServices,
@@ -415,6 +435,7 @@ export class ServerServices {
     const {
       core,
       credentials,
+      connections,
       uploads,
       conversation_http,
       backendServices,
@@ -450,6 +471,8 @@ export class ServerServices {
           routes: createConversationSearchRoutes(this.lifetime.one_shot_children),
         },
         { prefix: '/api', routes: createCredentialRequestRoutes(credentials ?? null) },
+        { prefix: '/api', routes: createConnectionRoutes(connections ?? null) },
+        { prefix: '', routes: createSignInReturnRoute(connections ?? null) },
         {
           prefix: '/api/conversation/usage',
           routes: createUsageRoutes({
@@ -672,6 +695,7 @@ export class ServerServices {
         const background_ready = begin_startup_phase('background services');
         await background.start();
         background_ready();
+        this.connections.value?.start_checks();
         this.assert_startup_open();
         normal_started = true;
       });

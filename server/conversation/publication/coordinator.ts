@@ -38,10 +38,13 @@ export function pendingCredentialConversations(sql: ReadSql, ids: Set<string>): 
     sql
       .all<{ conversation_id: string }>(
         // One parameter: server start names every conversation, past SQLite's parameter limit.
-        'SELECT DISTINCT conversation_id FROM credential_requests ' +
+        'SELECT conversation_id FROM credential_requests ' +
+          'WHERE conversation_id IN (SELECT value FROM json_each(?)) ' +
+          "AND json_extract(body,'$.state')='pending' " +
+          'UNION SELECT conversation_id FROM connection_cards ' +
           'WHERE conversation_id IN (SELECT value FROM json_each(?)) ' +
           "AND json_extract(body,'$.state')='pending'",
-        [JSON.stringify([...ids])],
+        [JSON.stringify([...ids]), JSON.stringify([...ids])],
       )
       .map((row) => row.conversation_id),
   );

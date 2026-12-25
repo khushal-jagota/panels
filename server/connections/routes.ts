@@ -1,0 +1,258 @@
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import type { AreaServices } from '../core/authority/register.ts';
+import { PlannerError } from '../core/contracts.ts';
+import { HttpError } from '../core/http/errors.ts';
+import { requestOrigin } from '../core/http/origin.ts';
+import { is_record } from '../core/records.ts';
+import type {
+  ConnectionPermission,
+  ServiceSetup,
+  SetupField,
+  ToolChoice,
+} from '../shared/connections.ts';
+import { find_service, service_catalog, service_of_address } from './catalog/index.ts';
+import {
+  CONNECTOR_MOUNT_PATH,
+  IPHONE_RETURN_ADDRESS,
+  SIGN_IN_RETURN_PATH,
+} from './configuration.ts';
+import { read_dangerous_mode } from './data.ts';
+import type { ConnectorField } from './connector/client.ts';
+import type { CardAnswer, ConnectionOperations, ConnectionScript } from './service.ts';
+
+const invalid = (message: string): PlannerError => new PlannerError('validation', message);
+const PERMISSIONS: readonly ConnectionPermission[] = ['none', 'changes', 'custom'];
+const CHOICES: readonly ToolChoice[] = ['allow', 'ask', 'off'];
+const ANSWERS: readonly CardAnswer[] = ['once', 'always', 'everything', 'decline'];
+
+function body_of(request: FastifyRequest): Record<string, unknown> {
+  if (!is_record(request.body)) throw invalid('Send a JSON object.');
+  return request.body;
+}
+function text(body: Record<string, unknown>, key: string): string {
+  const value = body[key];
+  if (typeof value !== 'string' || !value.trim()) throw invalid(`${key} is required.`);
+  return value.trim();
+}
+function optional_text(body: Record<string, unknown>, key: string): string | null {
+  return body[key] == null ? null : text(body, key);
+}
+function one_of<T extends string>(allowed: readonly T[], value: unknown, key: string): T {
+  if (!allowed.includes(value as T)) throw invalid(`${key} is ${allowed.join(', ')}.`);
+  return value as T;
+}
+/** Values can be secret, so an error names only the field. */
+function fields(value: unknown): Record<string, string> {
+  if (!is_record(value)) throw invalid('fields is required.');
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entered]) => {
+      if (typeof entered !== 'string') throw invalid(`${key} must be text.`);
+      return [key, entered.trim()];
+    }),
+  );
+}
+function script(value: unknown): ConnectionScript | null {
+  if (value == null) return null;
+  if (!is_record(value)) throw invalid('script must be an object.');
+  const sha256 = text(value, 'sha256');
+  if (!/^[0-9a-f]{64}$/.test(sha256)) throw invalid('script.sha256 is not a SHA-256.');
+  return { script_id: text(value, 'script_id'), name: text(value, 'name'), sha256 };
+}
+const setup_field = (field: ConnectorField): SetupField => ({
+  key: field.key,
+  label: field.label,
+  input_type: field.inputType,
+  required: field.required,
+  secret: field.secret,
+  placeholder: field.placeholder ?? null,
+  description: field.description ?? null,
+});
+
+export function createConnectionRoutes(
+  operations: ConnectionOperations | null,
+): FastifyPluginAsync<AreaServices> {
+  return async (app, services) => {
+    const active = (): ConnectionOperations => {
+      if (operations === null) throw new HttpError(503, 'the conversation system is unavailable');
+      return operations;
+    };
+    const home_origin = (request: FastifyRequest): string =>
+      services.config.trusted_ingress_canonical_origin ?? requestOrigin(request);
+    const public_origin = (request: FastifyRequest): string =>
+      home_origin(request) + CONNECTOR_MOUNT_PATH;
+    const require_owner = (request: FastifyRequest, message: string): void => {
+      if (services.identity(request).principal.kind !== 'owner')
+        throw new PlannerError('agent_forbidden', message);
+    };
+    /** The service and, for a service that a person adds, its address. */
+    const wanted = (body: Record<string, unknown>) => {
+      const mcp_address = optional_text(body, 'mcp_address');
+      return {
+        service: mcp_address
+          ? service_of_address(mcp_address)
+          : find_service(text(body, 'service')),
+        mcp_address,
+        account_id: optional_text(body, 'account_id'),
+      };
+    };
+
+    app.get('/connections', async () => ({ accounts: active().accounts() }));
+    app.get('/connections/dangerous-mode', () => services.database.read(read_dangerous_mode));
+    app.put('/connections/dangerous-mode', async (request) => {
+      require_owner(request, 'Only the User can change Dangerous mode for connections.');
+      const { enabled } = body_of(request);
+      if (typeof enabled !== 'boolean') throw invalid('enabled is true or false.');
+      return await active().set_dangerous_mode(enabled);
+    });
+    app.get('/connections/catalog', async (_request, reply) => {
+      reply.header('cache-control', 'private, max-age=3600');
+      return service_catalog();
+    });
+    app.get<{ Params: { service: string } }>(
+      '/connections/services/:service/setup',
+      async (request): Promise<ServiceSetup> => {
+        const service = find_service(request.params.service);
+        const ways = await active().runtime.client.setup(service);
+        return {
+          service,
+          key_ways: ways.flatMap((way) =>
+            way.type === 'api_key' || way.type === 'custom_credential'
+              ? [{ auth_type: way.type, fields: (way.fields ?? []).map(setup_field) }]
+              : [],
+          ),
+          client_fields: (ways.find((way) => way.type === 'oauth2')?.clientFields ?? []).map(
+            setup_field,
+          ),
+          return_address: home_origin(request) + SIGN_IN_RETURN_PATH,
+        };
+      },
+    );
+    app.get<{ Params: { account: string }; Querystring: { tool?: string } }>(
+      '/connections/accounts/:account/tools',
+      async (request) => await active().tools(request.params.account, request.query.tool),
+    );
+    app.post('/connections/run', async (request) => {
+      const body = body_of(request);
+      if (!is_record(body.input)) throw invalid('input must be a JSON object.');
+      return await active().run(services.identity(request), {
+        account: text(body, 'account'),
+        tool: optional_text(body, 'tool'),
+        input: body.input,
+        script: script(body.script),
+      });
+    });
+    app.post('/connections/sign-in-requests', async (request) => {
+      const body = body_of(request);
+      return await active().request_sign_in(
+        services.identity(request),
+        find_service(text(body, 'service')),
+        text(body, 'reason'),
+      );
+    });
+    app.post('/connections/sign-ins', async (request) => {
+      const body = body_of(request);
+      return await active().start_sign_in(
+        {
+          ...wanted(body),
+          client: body.client == null ? null : fields(body.client),
+          from_iphone: body.return_to === 'iphone_app',
+        },
+        public_origin(request),
+      );
+    });
+    app.get<{ Params: { attempt_id: string } }>(
+      '/connections/sign-ins/:attempt_id',
+      async (request) => await active().attempt(request.params.attempt_id),
+    );
+    app.post('/connections/keys', async (request) => {
+      const body = body_of(request);
+      return await active().connect_with_fields({
+        ...wanted(body),
+        auth_type: one_of(['api_key', 'custom_credential'], body.auth_type, 'auth_type'),
+        fields: fields(body.fields),
+      });
+    });
+    app.delete<{ Params: { account_id: string } }>(
+      '/connections/accounts/:account_id',
+      async (request) => {
+        await active().disconnect(request.params.account_id);
+        return { disconnected: true };
+      },
+    );
+    app.patch<{ Params: { account: string } }>(
+      '/connections/accounts/:account/permissions',
+      async (request) => {
+        const body = body_of(request);
+        const choices = body.choices ?? {};
+        if (!is_record(choices)) throw invalid('choices must be an object.');
+        return await active().change_permissions(
+          services.identity(request),
+          request.params.account,
+          {
+            permission:
+              body.permission == null ? null : one_of(PERMISSIONS, body.permission, 'permission'),
+            choices: Object.fromEntries(
+              Object.entries(choices).map(([tool, choice]) => [
+                tool,
+                one_of(CHOICES, choice, tool),
+              ]),
+            ),
+          },
+        );
+      },
+    );
+    app.post<{ Params: { card_id: string } }>(
+      '/connections/cards/:card_id/answer',
+      async (request) => {
+        // An agent that can change permissions must still not answer its own ask.
+        require_owner(request, 'Only the User can answer this.');
+        return await active().answer_card(
+          request.params.card_id,
+          one_of(ANSWERS, body_of(request).answer, 'answer'),
+        );
+      },
+    );
+    app.post<{ Params: { card_id: string } }>(
+      '/connections/cards/:card_id/undo',
+      async (request) => await active().undo_change(request.params.card_id),
+    );
+    app.post<{ Params: { card_id: string } }>(
+      '/connections/cards/:card_id/retry-delivery',
+      async (request) => await active().retry_delivery(request.params.card_id),
+    );
+    app.get<{ Params: { card_id: string } }>(
+      '/connections/cards/:card_id/result',
+      async (request) => active().card_result(services.identity(request), request.params.card_id),
+    );
+  };
+}
+
+/** The service sends the browser of the person here, after they approve or refuse. */
+export function createSignInReturnRoute(
+  operations: ConnectionOperations | null,
+): FastifyPluginAsync<AreaServices> {
+  return async (app, services) => {
+    app.get(SIGN_IN_RETURN_PATH, async (request, reply) => {
+      const origin = services.config.trusted_ingress_canonical_origin ?? requestOrigin(request);
+      const query = request.url.indexOf('?');
+      const { connected, from_iphone } = operations
+        ? await operations.finish_sign_in(
+            query < 0 ? '' : request.url.slice(query),
+            origin + CONNECTOR_MOUNT_PATH,
+          )
+        : { connected: false, from_iphone: false };
+      if (from_iphone) return reply.redirect(IPHONE_RETURN_ADDRESS, 302);
+      reply
+        .type('text/html; charset=utf-8')
+        .header('cache-control', 'no-store')
+        .header('referrer-policy', 'no-referrer');
+      return return_page(
+        connected ? 'You can close this page.' : 'The sign-in did not finish.',
+        connected ? 'Regular Staff shows the result.' : 'Go back to Regular Staff and try again.',
+      );
+    });
+  };
+}
+function return_page(title: string, line: string): string {
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Regular Staff</title><style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;display:grid;place-content:center;min-height:90vh;text-align:center;margin:24px}h1{font-size:20px;margin:0}p{margin:4px 0;opacity:.7}</style><h1>${title}</h1><p>${line}</p></html>`;
+}

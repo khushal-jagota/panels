@@ -12,6 +12,7 @@ import type {
 import { PENDING_ASK_MAXIMUM_BYTES, RECAP_PREVIEW_CHARACTERS } from './derivation_configuration.ts';
 import { digest } from '../logic/json.ts';
 import { PlannerError } from '../../core/contracts.ts';
+import { pending_connection_card } from '../../connections/cards/data.ts';
 import { decode_snapshot } from '../../credentials/requests/logic/validation.ts';
 export type Row = Record<string, any>;
 import type { ManifestStage as WorkflowStage } from '../../shared/workflow.ts';
@@ -152,10 +153,27 @@ interface WaitingAsk {
 }
 
 export function pendingAsk(sql: ReadSql, id: string): WaitingAsk | null {
-  const ask = openTurnAsk(sql, id) ?? pendingCredentialAsk(sql, id);
+  const ask =
+    openTurnAsk(sql, id) ?? firstCard(pendingCredentialAsk(sql, id), pendingConnectionAsk(sql, id));
   if (ask && Buffer.byteLength(JSON.stringify(ask.body)) > PENDING_ASK_MAXIMUM_BYTES)
     ask.body = null;
   return ask;
+}
+
+function firstCard(left: WaitingAsk | null, right: WaitingAsk | null): WaitingAsk | null {
+  if (!left || !right) return left ?? right;
+  return right.created_at < left.created_at ? right : left;
+}
+
+function pendingConnectionAsk(sql: ReadSql, id: string): WaitingAsk | null {
+  const waiting = pending_connection_card(sql, id);
+  return (
+    waiting && {
+      identity: digest([id, 'connection_card', waiting.card.card_id]),
+      created_at: waiting.created_at,
+      body: { kind: 'connection_card', card: waiting.card },
+    }
+  );
 }
 
 function pendingCredentialAsk(sql: ReadSql, id: string): WaitingAsk | null {
