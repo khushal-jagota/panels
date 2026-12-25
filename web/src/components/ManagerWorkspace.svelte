@@ -27,6 +27,7 @@
   import { restoreManager } from "../lib/managers/restore";
   import { archivedDay } from "../lib/settings/statusText";
   import Button from "./Button.svelte";
+  import CloudProblemLine from "./cloud/CloudProblemLine.svelte";
   import ErrorLine from "./ErrorLine.svelte";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import LiveConversation from "./conversation/LiveConversation.svelte";
@@ -180,6 +181,7 @@
       {#if whole && workspace.data && page !== "package"}
         {@const item = workspace.data}
           <div class:page-arrives={bodyComesLate}>
+          <CloudProblemLine cloud={item.cloud} owner={{kind:"manager",id:itemId}} machineId={item.machine_id} conversationId={conversationId} agent={startValues.data?.backend_key ?? ""} />
 
           {#snippet tickets()}
             <section class="manager-workers" aria-label="Tasks">
@@ -218,6 +220,7 @@
         composerPlaceholder={workspace.data?.title ? `Message ${linkLabels(workspace.data.title)}…` : "Message this manager…"}
         bind:backends
         startValues={startValues.data ?? null}
+        cloud={selectedPastConversationId === null ? workspace.data?.cloud : null}
         senderLabel="owner"
         {sendMessage}
         onNewConversation={newConversation}
