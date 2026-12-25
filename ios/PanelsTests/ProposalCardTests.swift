@@ -94,12 +94,13 @@ final class ProposalCardTests: XCTestCase {
             return SealedPage.panelsPage(of: link, home: home)
         }
         for (written, hash) in ["#/workspace/t_1": "/workspace/t_1", "/#/workspace/manager/m_1": "/workspace/manager/m_1", "https://panels.test/?updated=1#/review": "/review",
-                                "#/ticket/t_1": "/workspace/t_1", "#/workspace/chief-of-staff": "/workspace/chief-of-staff", "#/review?ticket=t_1": "/review?ticket=t_1"] {
+                                "#/ticket/t_1": "/workspace/t_1", "#/workspace/chief-of-staff": "/workspace/chief-of-staff", "#/review?ticket=t_1": "/review?ticket=t_1",
+                                "#/settings": "/settings", "#/settings/usage": "/settings"] {
             XCTAssertEqual(page(written), .opens(URL(string: "https://panels.test/#" + hash)!), written)
             XCTAssertNil(page(written, inPart: true), written)
             XCTAssertNil(page(written, direct: false), written)
         }
-        XCTAssertEqual(["#/settings", "#/settings/usage", "#/workspace"].map { page($0) }, [.onlyOnTheWeb, .onlyOnTheWeb, .onlyOnTheWeb])
+        XCTAssertEqual(["#/workspace", "#/board"].map { page($0) }, [.onlyOnTheWeb, .onlyOnTheWeb])
         for refused in ["#/setup/agents?machine=m_1", "/#//setup/agents?machine=m_1", "https://panels.test/#/setup", "#/nothing", "#part", "/api/x#/review",
                         "#/preview?source=ticket&ticket=t_1&path=artifacts/a.html", "#/workspace/t_abcd2345?source=ticket&ticket=t_abcd2345&path=artifacts/a.html",
                         "http://panels.test/#/review", "https://panels.test:8443/#/review", "https://panels.test./#/review", "https://example.com/#/review"] {

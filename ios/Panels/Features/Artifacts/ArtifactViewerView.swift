@@ -183,6 +183,7 @@ struct ArtifactViewerView: View {
             case .ticket(let id): route = .ticket(id)
             case .orchestrator(let id): route = .orchestrator(id)
             case .chief: route = .chief
+            case .settings: route = .settings
             case .review:
                 guard let server = NotificationRouting.origin(baseURL.absoluteString) else { UIApplication.shared.open(url); return }
                 textEntry.endEditingBeforeNavigation {

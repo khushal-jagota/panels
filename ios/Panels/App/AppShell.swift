@@ -388,6 +388,9 @@ struct AppShell: View {
         case .chief:
             paths[.chief] = conversation.map { [.conversation(owner: .chief, id: $0)] } ?? []
             showDestination(.chief)
+        case .settings:
+            paths[.settings] = []
+            showDestination(.settings)
         }
     }
 }

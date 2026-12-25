@@ -140,7 +140,8 @@ struct SealedPage: Sendable {
         switch path.first {
         case nil: return opens("/review")
         case "review" where path.count == 1: return opens("/review" + query)
-        case "settings", "board", "backlog": return .onlyOnTheWeb
+        case "settings": return opens("/settings")
+        case "board", "backlog": return .onlyOnTheWeb
         case "workspace" where path.count == 1, "agents" where path.count == 1: return .onlyOnTheWeb
         case "workspace":
             let opensFile = URLComponents(string: query)?.queryItems?.contains { $0.name == "source" } ?? !query.isEmpty

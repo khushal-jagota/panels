@@ -171,6 +171,8 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertEqual(ArtifactLink.pageFile(linkedFile, baseURL: base)?.id, "ticket:t_42:a.md")
         XCTAssertEqual(ArtifactLink.screen(URL(string: "/#/workspace/item/m_9", relativeTo: document)!.absoluteURL, baseURL: base), .orchestrator("m_9"))
         XCTAssertEqual(ArtifactLink.screen(URL(string: "https://panels.example/#/review")!, baseURL: base), .review(ticketID: nil))
+        XCTAssertEqual(ArtifactLink.screen(URL(string: "https://panels.example/#/settings/usage")!, baseURL: base), .settings)
+        XCTAssertNil(NotificationRouting.destination("#/settings"), "A notification does not lead to Settings")
         XCTAssertNil(ArtifactLink.screen(URL(string: "https://elsewhere.example/#/workspace/t_42")!, baseURL: base))
         XCTAssertNil(ArtifactLink.screen(URL(string: "#section", relativeTo: document)!.absoluteURL, baseURL: base))
         XCTAssertNil(ArtifactLink.screen(URL(string: "https://panels.example/#/preview?source=ticket&ticket=t_a&path=a.md")!, baseURL: base),
