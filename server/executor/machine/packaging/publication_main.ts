@@ -1,4 +1,4 @@
-import { mkdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
@@ -32,8 +32,6 @@ export function publication_main(args: string[]): Promise<0 | 1> {
     const names = [
       'source',
       'node-distribution',
-      'node-modules',
-      'repeat-node-modules',
       'output',
       'revision',
       'launcher-app',
@@ -55,24 +53,16 @@ export function publication_main(args: string[]): Promise<0 | 1> {
     const package_options = {
       source_root: text('source'),
       node_distribution: text('node-distribution'),
-      production_node_modules: text('node-modules'),
       output: text('output'),
       revision: text('revision'),
       launcher_app: text('launcher-app'),
     };
-    const repeat_node_modules = text('repeat-node-modules');
-    if (
-      (await realpath(package_options.production_node_modules)) ===
-      (await realpath(repeat_node_modules))
-    )
-      throw new Error('Darwin repeat builds require independent dependency inputs');
-    const built = await build_mac_package(package_options);
+    const built = await build_mac_package(package_options, execution);
     const repeat_output = text('output') + '-repeat';
-    const repeated = await assemble_mac_runtime({
-      ...package_options,
-      production_node_modules: repeat_node_modules,
-      output: repeat_output,
-    });
+    const repeated = await assemble_mac_runtime(
+      { ...package_options, output: repeat_output },
+      execution,
+    );
     if (built.build_id !== repeated.build_id) {
       const differences = await machine_build_differences(
         join(text('output'), 'runtime'),
