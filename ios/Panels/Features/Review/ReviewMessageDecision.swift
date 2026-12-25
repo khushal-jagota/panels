@@ -108,15 +108,24 @@ extension APIClient {
     private var api: APIClient?
     private var item: ReviewItem?
     /// A matching mark can still hide new arrivals. Refresh again on presentation.
-    private var loadedMark: Int?
+    private(set) var loadedMark: Int?
     /// When the read behind the messages started.
     private var readStarted: ContinuousClock.Instant?
     func isCurrent(for item: ReviewItem) -> Bool { loaded && loadedMark == item.ownerReadThroughSequence }
     var through: Int { messages.last?.sequence ?? 0 }
+    /// The newest message that was there when the card opened.
+    private var openedThrough: Int?
+    /// The first message of each run that came in while the card was open.
+    private var lateStarts: [Int] = []
+    /// The messages that came in together. The first run is there when the card opens, and can be empty.
+    var runs: [[ReviewUnreadMessage]] {
+        let bounds = [Int.min] + lateStarts + [Int.max]
+        return zip(bounds, bounds.dropFirst()).map { start, end in messages.filter { $0.sequence >= start && $0.sequence < end } }
+    }
     /// Only the visible card records a presentation, because read-ahead and artifacts can load
-    /// messages the owner has never seen.
+    /// messages the owner has never seen. A late message counts once its end was on the screen.
     private(set) var presentedThrough: Int?
-    func present(through: Int) { presentedThrough = through }
+    func present(through: Int) { presentedThrough = max(presentedThrough ?? 0, through) }
     /// Offline, before a read works, Mark read reads only through the newest message to the owner
     /// when the saved view was built, so a later message stays unread. A read run always wins.
     private(set) var windowBound: Int?
@@ -199,6 +208,7 @@ extension APIClient {
     /// a read-ahead. Mark read waits for the new read, and a reply uses the presentation that was
     /// on screen at the tap.
     func load(item: ReviewItem, api: APIClient, shownAt: ContinuousClock.Instant? = nil) async {
+        if shownAt != nil, openedThrough == nil { openedThrough = max(through, item.latestOwnerMessageSequence ?? 0) }
         await settled()
         guard !Task.isCancelled else { return }
         if isCurrent(for: item), let readStarted, shownAt.map({ readStarted >= $0 }) ?? true { return }
@@ -217,8 +227,9 @@ extension APIClient {
         do {
             let run = try await api.reviewMessages(id)
             guard !Task.isCancelled else { return }
-            loadedMark = run.ownerReadThroughSequence
-            incoming = run.messages
+            // The phone's own reply or read mark can still be on its way to the server.
+            loadedMark = max(run.ownerReadThroughSequence, item.ownerReadThroughSequence)
+            incoming = run.messages.filter { $0.sequence > item.ownerReadThroughSequence }
         } catch {
             guard !Task.isCancelled else { return }
             loadedMark = nil
@@ -242,11 +253,12 @@ extension APIClient {
         if let shown = presentedThrough, shown > 0 {
             // A second device can advance the server mark while this card stays open.
             let last = through
-            if let newest = incoming.last, newest.sequence > last {
-                messages.append(contentsOf: incoming.drop(while: { $0.sequence <= last }))
-            }
+            let newer = incoming.drop { $0.sequence <= last }
+            if let late = newer.first(where: { $0.sequence > openedThrough ?? .max }) { lateStarts.append(late.sequence) }
+            messages.append(contentsOf: newer)
         } else {
             messages = incoming
+            if let openedThrough { self.openedThrough = max(openedThrough, through) }
         }
         if first {
             let server = LocalStore.server(api.baseURL)
@@ -354,7 +366,7 @@ extension APIClient {
         Task {
             let saved = await decision.markRead(through: through)
             feedback(saved)
-            if saved { finish(onResolve: onResolve, coverage: .markRead(through: through)) }
+            if saved { finish(onResolve: onResolve, coverage: .messages(through: through)) }
         }
     }
 
