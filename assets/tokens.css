@@ -951,6 +951,8 @@
   --cv-bubble: #242424;
   --cv-bubble-own: #3b3b3b;
   --cv-bubble-own-ink: var(--cv-t1);
+  /* What lifts an agent's chat bubble. The dark page needs nothing: the fill separates it. */
+  --chat-bubble-lift: none;
   --cv-surface-edge: #2a2a2a;
   --cv-code-surface: #1a1a1a;
   --cv-control-edge: #3a3a3a;
@@ -1272,6 +1274,7 @@
   --cv-bubble: var(--paper-card);
   --cv-bubble-own: var(--paper-selected);
   --cv-bubble-own-ink: var(--cv-t1);
+  --chat-bubble-lift: 0 1px 3px rgb(var(--lift-rgb) / 10%), 0 4px 14px rgb(var(--lift-rgb) / 8%);
   --cv-surface-edge: rgb(var(--lift-rgb) / 13%);
   --cv-code-surface: var(--paper-well);
   --cv-control-edge: var(--paper-edge);

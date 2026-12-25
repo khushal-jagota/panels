@@ -11,6 +11,9 @@ import { dirname } from 'node:path';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createSecureContext, getCACertificates, TLSSocket } from 'node:tls';
+import { NO_ANSWER_MESSAGE } from '../../connections/contracts.ts';
+import { was_not_taken } from '../../executor/machine/transport/errors.ts';
+import { cut_push, whole_packets } from '../logic/git_refusal.ts';
 import { LOGIN_HOSTS } from '../logic/request.ts';
 import { make_certificate } from './certificate.ts';
 import { CALLER_PREFIX, read_caller, travelling_headers } from './contracts.ts';
@@ -105,13 +108,19 @@ export class MachineGitHubRelay {
     // A push or a download can take longer than the usual limit of Node.
     const server = http.createServer({ requestTimeout: 0 }, (request, response) => {
       void this.pass(request, response, who(request)).catch((error: unknown) => {
-        if (response.headersSent || response.destroyed) return void response.destroy();
+        if (response.destroyed) return;
+        if (response.headersSent) return void response.destroy();
+        const unknown = changes(request) && !was_not_taken(error);
         if (!this.closed)
           console.warn(
             'a GitHub request did not reach the home',
             error instanceof Error ? error.name : '',
           );
-        refuse(response, 502, HOME_IS_AWAY);
+        if (unknown && is_push(request)) {
+          response.writeHead(200, { 'content-type': 'application/x-git-receive-pack-result' });
+          return void response.end(cut_push(NO_ANSWER_MESSAGE));
+        }
+        refuse(response, 502, unknown ? NO_ANSWER_MESSAGE : HOME_IS_AWAY);
       });
     });
     server.on('connection', (socket: Socket) => {
@@ -154,7 +163,18 @@ export class MachineGitHubRelay {
       async (answer, body) => {
         response.writeHead(answer.status, [...answer.headers]);
         response.flushHeaders();
-        await pipeline(body, response);
+        const fixed = answer.headers.some(
+          (name, index) => index % 2 === 0 && /^content-(?:length|encoding)$/i.test(name),
+        );
+        if (!is_push(request) || answer.status !== 200 || fixed)
+          return await pipeline(body, response);
+        await pipeline(async function* () {
+          try {
+            yield* whole_packets(body);
+          } catch {
+            yield cut_push(NO_ANSWER_MESSAGE);
+          }
+        }, response);
       },
       stop.signal,
     );
@@ -202,6 +222,10 @@ async function pass_outside(
   response.writeHead(reply.statusCode!, travelling_headers(reply.rawHeaders));
   await pipeline(reply, response);
 }
+const is_push = ({ method, url }: IncomingMessage): boolean =>
+  method === 'POST' && /\/git-receive-pack$/.test(url ?? '');
+const changes = ({ method, url }: IncomingMessage): boolean =>
+  method !== 'GET' && method !== 'HEAD' && !/\/git-upload-pack$/.test(url ?? '');
 const own_login = (request: IncomingMessage): boolean =>
   (request.headers.authorization ?? '').includes(CALLER_PREFIX);
 function refuse(response: ServerResponse, status: number, message: string): void {

@@ -12,16 +12,23 @@ import type { RelayAnswer, RelayRequest } from './contracts.ts';
 /** A larger API text cannot be checked, so it counts as an unclear change. */
 const READABLE_BODY_BYTES = 4 * 1024 * 1024;
 
-export type RelayDecision =
-  | {
-      readonly state: 'run';
-      readonly authorization: string | null;
-      /** GitHub refused with this status. Words here go to the program in place of its answer. */
-      readonly explain?: (status: number) => string | null | Promise<string | null>;
-    }
-  /** `status` is what a program expects: 401 for no login, 403 for a refusal. */
-  | { readonly state: 'refused'; readonly status: number; readonly message: string };
-export type RelayCheck = (judged: JudgedRequest, body: Buffer | null) => Promise<RelayDecision>;
+/** `status` is what a program expects: 401 for no login, 403 for a refusal. */
+export interface Refusal {
+  readonly status: number;
+  readonly message: string;
+}
+/** The answer of GitHub, before the program gets any of it. */
+export interface HeldAnswer {
+  readonly status: number;
+  pass_on(): Promise<void>;
+}
+export type SendWithLogin = (authorization: string | null) => Promise<HeldAnswer>;
+/** Sends the request at most one time. A refusal goes to the program in place of the answer. */
+export type RelayHandler = (
+  judged: JudgedRequest,
+  body: Buffer | null,
+  send: SendWithLogin,
+) => Promise<Refusal | null>;
 export interface HomeRelayOptions {
   /** Where the thread that speaks with GitHub listens. Tests put a copy of GitHub there. */
   readonly outgoing: () => Promise<
@@ -39,7 +46,7 @@ export class HomeGitHubRelay {
     request: RelayRequest,
     source: Readable,
     response: ServerResponse,
-    check: RelayCheck,
+    handle: RelayHandler,
     headers: OutgoingHttpHeaders = {},
   ): Promise<void> {
     if (!LOGIN_HOSTS.has(request.host)) throw new Error('This host takes no GitHub login.');
@@ -47,53 +54,51 @@ export class HomeGitHubRelay {
     const first =
       need === 'none' ? { bytes: null, whole: true } : await read_start(source, need === 'push');
     const judged = judge(request, first.whole ? first.bytes : null);
-    const decision = await check(judged, first.bytes);
-    if (decision.state === 'refused') {
-      // An unread body would block the program that still sends it.
-      source.resume();
-      return refuse(request, response, headers, judged, decision);
-    }
-    const upstream = http.request({
-      ...(await this.options.outgoing()),
-      agent: this.agent,
-      method: request.method,
-      path: request.path,
-      headers: [
-        'Host',
-        request.host,
-        ...travelling_headers(request.headers, ['authorization', 'cookie']),
-        ...(decision.authorization ? ['Authorization', decision.authorization] : []),
-        ...(has_body(request) && !has_length(request) ? ['Transfer-Encoding', 'chunked'] : []),
-      ],
-    });
-    const gone = () => upstream.destroy(new Error('The program went away.'));
-    response.once('close', gone);
-    const incoming = new Promise<IncomingMessage>((resolve, reject) => {
-      upstream.once('response', resolve);
-      upstream.once('error', reject);
-    });
-    incoming.catch(() => {});
-    try {
-      if (first.bytes) upstream.write(first.bytes);
-      const sent = has_body(request)
-        ? pipeline(source, upstream)
-        : (upstream.end(), Promise.resolve());
-      // GitHub can answer before the end of a body.
-      sent.catch(() => {});
-      const reply = await incoming;
-      const status = reply.statusCode!;
-      const words = [401, 403, 404].includes(status) ? await decision.explain?.(status) : null;
-      if (words) {
-        reply.resume();
-        return refuse(request, response, headers, judged, { status, message: words });
-      }
-      answer(response, headers, {
-        status,
-        headers: travelling_headers(reply.rawHeaders),
+    let gone: (() => void) | null = null;
+    let held: IncomingMessage | null = null;
+    const send: SendWithLogin = async (authorization) => {
+      const upstream = http.request({
+        ...(await this.options.outgoing()),
+        agent: this.agent,
+        method: request.method,
+        path: request.path,
+        headers: [
+          'Host',
+          request.host,
+          ...travelling_headers(request.headers, ['authorization', 'cookie']),
+          ...(authorization ? ['Authorization', authorization] : []),
+          ...(has_body(request) && !has_length(request) ? ['Transfer-Encoding', 'chunked'] : []),
+        ],
       });
-      await pipeline(reply, response);
+      gone = () => upstream.destroy(new Error('The program went away.'));
+      response.once('close', gone);
+      const incoming = new Promise<IncomingMessage>((resolve, reject) => {
+        upstream.once('response', resolve);
+        upstream.once('error', reject);
+      });
+      if (first.bytes) upstream.write(first.bytes);
+      if (has_body(request))
+        // GitHub can answer before the end of a body.
+        pipeline(source, upstream).catch(() => {});
+      else upstream.end();
+      const reply = (held = await incoming);
+      const status = reply.statusCode!;
+      return {
+        status,
+        pass_on: async () => {
+          answer(response, headers, { status, headers: travelling_headers(reply.rawHeaders) });
+          await pipeline(reply, response);
+        },
+      };
+    };
+    try {
+      const refusal = await handle(judged, first.bytes, send);
+      if (refusal === null) return;
+      // An unread body would block the program that still sends it, or the connection to GitHub.
+      (held ?? source).resume();
+      refuse(request, response, headers, judged, refusal);
     } finally {
-      response.off('close', gone);
+      if (gone) response.off('close', gone);
     }
   }
   close(): void {
@@ -106,7 +111,7 @@ function refuse(
   response: ServerResponse,
   headers: OutgoingHttpHeaders,
   judged: JudgedRequest,
-  { status, message }: { readonly status: number; readonly message: string },
+  { status, message }: Refusal,
 ): void {
   const push = judged.updates.length > 0;
   const git = host === 'github.com' || host === 'gist.github.com';

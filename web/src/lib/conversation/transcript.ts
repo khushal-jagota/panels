@@ -274,8 +274,8 @@ export type TranscriptStatus = {
   /** The one real next step the status offers as a control, when there is one the person
    *  can take from the thread. "choose-model" opens the composer's model picker.
    *  "new-conversation" is in the conversation's own menu, so a failed turn says `next` under
-   *  its line instead of drawing a second control. */
-  action?: "choose-model" | "new-conversation" | "sign-in" | null;
+   *  its line instead of drawing a second control. "wait" has no control, so its `next` is said too. */
+  action?: "choose-model" | "new-conversation" | "sign-in" | "wait" | null;
 };
 
 /** The saved session is gone for good. New conversation discards the queue and does not carry
@@ -299,6 +299,15 @@ const TURN_FAILURE_CAUSES: readonly [RegExp, string, (said: string) => string, (
 ];
 const TURN_FAILURE_UNNAMED = "The turn stopped because of an error.";
 
+/** The server's own sentence for a used-up allowance (`account_limit_message`). It names the tool
+ *  and the reset time, so it is shown as it is. */
+const USAGE_LIMIT = /^(?:the turn failed: )?(([\w .-]+?) is at its usage limit( for this model)?\.(?: It resets on \d{1,2} [A-Z][a-z]+ at \d{2}:\d{2} UTC\.)?)$/;
+export type UsageLimit = { sentence: string; tool: string; thisModelOnly: boolean };
+export function usageLimit(said: string | null): UsageLimit | null {
+  const match = USAGE_LIMIT.exec(said?.trim() ?? "");
+  return match ? { sentence: match[1]!, tool: match[2]!, thisModelOnly: match[3] !== undefined } : null;
+}
+
 /**
  * The provider's reset time is relative to the failure, so quote it as the provider's and never
  * restate it as a countdown from now.
@@ -320,6 +329,8 @@ export function rateLimitBrief(said: string): string {
 
 export function turnFailureSentence(errorSummary: string | null): string {
   const said = errorSummary?.trim() ?? "";
+  const limit = usageLimit(said);
+  if (limit) return limit.sentence;
   for (const [pattern, sentence] of TURN_FAILURE_CAUSES) if (pattern.test(said)) return sentence;
   return TURN_FAILURE_UNNAMED;
 }
@@ -336,6 +347,13 @@ export function turnEndingStatus(
   }
   if (ending === "failed") {
     const said = errorSummary?.trim() || null;
+    const limit = usageLimit(said);
+    if (limit) return {
+      tone: "error", title: limit.sentence, detail: null,
+      next: limit.thisModelOnly ? "Choose another model, or send a message after the limit resets."
+        : `Send a message after the limit resets. Another ${limit.tool} model does not help, but another backend can, in a new conversation.`,
+      action: limit.thisModelOnly ? "choose-model" : "wait"
+    };
     const cause = TURN_FAILURE_CAUSES.find(([pattern]) => pattern.test(said ?? ""));
     return {
       tone: "error",

@@ -12,6 +12,7 @@ import type { Clock } from '../core/clock.ts';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
 import type { ChangeSignal } from '../core/changes/index.ts';
 import { PlannerError } from '../core/contracts.ts';
+import type { RequestContext } from '../core/contracts.ts';
 import type { ExecutorIdentity } from '../execution_identity.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
@@ -32,7 +33,7 @@ import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { MachineRuns } from './home_runs.ts';
 import { MachineInbox } from './home_inbox.ts';
-import { is_service_call } from './service_calls.ts';
+import { is_service_call, is_service_read } from './service_calls.ts';
 import { NotTaken, says_not_taken } from '../core/http/not_taken.ts';
 import { COMMAND_RUN_STREAM_PREFIX } from '../command_runs/contracts.ts';
 import {
@@ -794,15 +795,12 @@ export class HomeExecutor {
     const principal = this.database.read((sql) => current_agent_owner(sql, child));
     return agent_request_context(principal, child.conversation_id);
   }
-  /** Who sent a request of `git` or `gh` from this machine. */
-  github_caller(
+  /** A running agent, the Ticket of a running command, or null for a program that names neither. */
+  private caller(
     identity: ExecutorIdentity,
-    { child, command_run }: Pick<RelayRequest, 'child' | 'command_run'>,
-  ): GitHubCaller {
-    if (child !== null) {
-      const ctx = this.attachment_sender(identity, child);
-      return { ctx, ticket_id: ctx.principal.kind === 'ticket' ? ctx.principal.id : null };
-    }
+    { child, command_run }: Pick<WireValue<'ServiceCall'>, 'child' | 'command_run'>,
+  ): RequestContext | null {
+    if (child !== null) return this.attachment_sender(identity, child);
     this.admit();
     return this.database.read((sql) => {
       require_current_incarnation_in_transaction(
@@ -810,25 +808,33 @@ export class HomeExecutor {
         identity.executor_incarnation,
         this.machine_id,
       );
-      if (command_run === null) return { ctx: null, ticket_id: null };
+      if (command_run === null) return null;
       const { ticket_id } = require_open_command_run(sql, this.machine_id, command_run);
-      return {
-        ctx: { principal: { kind: 'ticket', id: ticket_id }, conversationId: null },
-        ticket_id,
-      };
+      // It has no conversation, so an action that needs an approval is blocked for it.
+      return { principal: { kind: 'ticket', id: ticket_id }, conversationId: null };
     });
+  }
+  /** Who sent a request of `git` or `gh` from this machine. */
+  github_caller(
+    identity: ExecutorIdentity,
+    from: Pick<RelayRequest, 'child' | 'command_run'>,
+  ): GitHubCaller {
+    const ctx = this.caller(identity, from);
+    return { ctx, ticket_id: ctx?.principal.kind === 'ticket' ? ctx.principal.id : null };
   }
   /** The connector sets the time limit. A second call does not wait for the first. */
   async service_call(
     identity: ExecutorIdentity,
     call: WireValue<'ServiceCall'>,
   ): Promise<WireValue<'JsonObject'>> {
-    const context = this.attachment_sender(identity, call.child);
-    if (!is_service_call('POST', call.path))
+    const context = this.caller(identity, call);
+    if (context === null) throw new PlannerError('validation', 'A service call names nobody.');
+    const { pathname, search } = new URL(call.path, 'http://home');
+    if (call.body === null ? !is_service_read(pathname) : !is_service_call('POST', pathname))
       throw new PlannerError('validation', 'This is not a service call.');
     const answer = await inject_agent_request(this.app, context, {
-      method: 'POST',
-      url: call.path,
+      method: call.body === null ? 'GET' : 'POST',
+      url: pathname + search,
       body: call.body,
     });
     const told = agent_response_json(answer.statusCode, answer.body, answer.headers);

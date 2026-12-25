@@ -8,7 +8,7 @@ import type { AttachmentUploadService } from '../conversation/attachment_uploads
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { is_record } from '../core/records.ts';
-import type { Block, HtmlBlock } from '../shared/pages.ts';
+import type { Block, ButtonsBlock, HtmlBlock } from '../shared/pages.ts';
 import {
   filed_name,
   filed_reference,
@@ -41,7 +41,7 @@ export function keep_page_html(
   const sent = files ?? {};
   const named = new Set<string>();
   const taken = new Set<string>();
-  const keep = (block: HtmlBlock): Block => {
+  const keep = (block: (HtmlBlock | ButtonsBlock) & { file: string }): Block => {
     const upload_id = Object.hasOwn(sent, block.file) ? sent[block.file] : undefined;
     if (upload_id === undefined) {
       const stored = kept_copy(manager_id, block.file);
@@ -56,7 +56,7 @@ export function keep_page_html(
     if (typeof upload_id !== 'string')
       throw new PlannerError('validation', `${block.file}: there is no such file`);
     if (!/\.html?$/i.test(block.file))
-      throw new PlannerError('validation', `${block.file}: an html block shows an .html file`);
+      throw new PlannerError('validation', `${block.file}: an .html file is needed here`);
     const html = readFileSync(ready_upload(tx, uploads(), block.file, upload_id).path, 'utf8');
     const sha256 = createHash('sha256').update(html).digest('hex');
     tx.run('INSERT INTO manager_page_html VALUES(?,?,?,?) ON CONFLICT DO NOTHING', [
@@ -73,7 +73,10 @@ export function keep_page_html(
     };
   };
   const kept =
-    page && change_blocks(page, (block) => (block.type === 'html' ? keep(block) : block));
+    page &&
+    change_blocks(page, (block) =>
+      'file' in block && block.file !== undefined ? keep(block as HtmlBlock) : block,
+    );
   for (const upload_id of taken) uploads().release(tx, upload_id);
   for (const { sha256 } of tx.all<{ sha256: string }>(
     'SELECT sha256 FROM manager_page_html WHERE manager_id=?',
