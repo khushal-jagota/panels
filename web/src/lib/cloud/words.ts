@@ -52,7 +52,9 @@ export type CloudProblemWords = {
   work: { kept: readonly KeptWorkView[]; count: number } | null;
   steps: readonly { step: CloudStep; label: string; variant: "primary" | "secondary" | "ghost" }[];
 };
-export function cloudProblemWords(problem: CloudProblem, owner: CloudOwnerKind, drivers: Drivers, signIn?: AgentSignIn): CloudProblemWords {
+const DELETE_WITH_WORK = { step: "delete_with_work", label: "Delete it with the work…", variant: "ghost" } as const;
+/** `isDone`: the task ended, so its computer can go. The home keeps the computer of open work. */
+export function cloudProblemWords(problem: CloudProblem, owner: CloudOwnerKind, drivers: Drivers, signIn?: AgentSignIn, isDone = false): CloudProblemWords {
   const isKey = signIn?.kind === "key";
   const noun = owner === "ticket" ? "task" : "Manager";
   const seller = CLOUD_SELLER.name;
@@ -66,9 +68,9 @@ export function cloudProblemWords(problem: CloudProblem, owner: CloudOwnerKind, 
     case "lost": return { tone: "red", line: "The cloud computer is lost.", body: "Pushed work and the conversation are safe. Work that was not pushed is gone.", work: null,
       steps: [{ step: "start_new", label: "Start on a new computer", variant: "primary" }] };
     case "setup_failed": return { tone: "red", line: `This ${noun} couldn’t start.`, body: problem.reason, work: null,
-      steps: [{ step: "try_again", label: "Restart and retry", variant: "secondary" }] };
+      steps: [...(isDone ? [DELETE_WITH_WORK] : []), { step: "try_again", label: "Restart and retry", variant: "secondary" }] };
     case "work_not_pushed": return { tone: "neutral", line: "The cloud computer stays. It holds work that is not pushed.", body: "This work is only there:", work: problem,
-      steps: [{ step: "delete_with_work", label: "Delete it with the work…", variant: "ghost" }, { step: "ask_to_push", label: `Ask the ${owner === "ticket" ? "Worker" : "Manager"} to push it`, variant: "primary" }] };
+      steps: [DELETE_WITH_WORK, { step: "ask_to_push", label: `Ask the ${owner === "ticket" ? "Worker" : "Manager"} to push it`, variant: "primary" }] };
   }
 }
 

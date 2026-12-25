@@ -17,7 +17,7 @@
   const review = createQuery(() => ({ ...queries.reviewQueue(), notifyOnChangeProps: "all" as const }));
   const setup = readSetupFacts();
   /** Their task or Manager is deleted, and only this page can still show them. */
-  const left = $derived((computers.data?.computers ?? []).flatMap(({ machine_id, owner, problem }) => owner === null && problem?.kind === "work_not_pushed" ? [{ machine_id, problem }] : []));
+  const left = $derived((computers.data?.computers ?? []).flatMap(({ machine_id, owner, problem }) => owner === null && (problem?.kind === "work_not_pushed" || problem?.kind === "setup_failed") ? [{ machine_id, problem }] : []));
   const inReview = $derived(new Set((review.data?.entries ?? []).flatMap(entry => entry.kind === "ticket" ? [entry.id] : [])));
   const accounts = $derived(!setup.facts ? [] : [
     ...setup.facts.cloudAccounts.map(account => ({ key: account.account_id, name: CLOUD_SELLER.name, account: account.name })),
@@ -38,7 +38,7 @@
     </SettingsSection>
     {#if left.length}
       <SettingsSection>
-        {#each left as { machine_id, problem } (machine_id)}<LeftComputerRow machineId={machine_id} work={problem} />{/each}
+        {#each left as { machine_id, problem } (machine_id)}<LeftComputerRow machineId={machine_id} {problem} />{/each}
       </SettingsSection>
     {/if}
     {#if accounts.length}
