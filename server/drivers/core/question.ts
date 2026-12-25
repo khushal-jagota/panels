@@ -1,0 +1,72 @@
+import type { ExecutorDriverHost } from './executor.ts';
+import { child_lifetime, signal_child } from '../../lifecycle/owned_processes.ts';
+
+/** One question to a model, with no conversation, no tools of the agent and no record of it. */
+export interface AgentQuestion {
+  readonly model: string;
+  readonly text: string;
+  /** An empty folder. */
+  readonly folder: string;
+  readonly signal: AbortSignal;
+}
+export interface AgentAnswer {
+  readonly text: string;
+  readonly input_tokens: number;
+  readonly output_tokens: number;
+}
+export type AgentAnswerRefusal = 'signed_out' | 'usage_limit' | 'failed';
+export class AgentAnswerRefused extends Error {
+  readonly refusal: AgentAnswerRefusal;
+  constructor(refusal: AgentAnswerRefusal, message: string) {
+    super(message);
+    this.refusal = refusal;
+  }
+}
+/** For an agent that has no code of its own here, its words are the only evidence. */
+export function refusal_from_words(words: string): AgentAnswerRefusal {
+  if (/usage limit|rate limit|quota|too many requests|\b429\b/i.test(words)) return 'usage_limit';
+  if (/not logged in|signed out|sign in|log in|unauthorized|\b401\b/i.test(words))
+    return 'signed_out';
+  return 'failed';
+}
+
+export async function ask_program(
+  host: Pick<ExecutorDriverHost, 'one_shot_children' | 'environment' | 'executable'>,
+  args: readonly string[],
+  input: string,
+  { folder, signal }: Pick<AgentQuestion, 'folder' | 'signal'>,
+): Promise<{ readonly code: number | null; readonly out: string; readonly err: string }> {
+  signal.throwIfAborted();
+  const child = host.one_shot_children.spawn(host.executable, args, {
+    cwd: folder,
+    env: { ...host.environment },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let out = '';
+  let err = '';
+  child.stdout.setEncoding('utf8').on('data', (text: string) => (out += text));
+  child.stderr.setEncoding('utf8').on('data', (text: string) => (err += text));
+  child.stdin.on('error', () => {});
+  child.stdin.end(input);
+  const stop = () => signal_child(child, 'SIGKILL');
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    const { exited, closed } = child_lifetime(child);
+    await exited;
+    if (child.pid !== undefined) await closed;
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
+  signal.throwIfAborted();
+  return { code: child.exitCode, out, err };
+}
+export function json_lines(text: string): Record<string, unknown>[] {
+  return text.split('\n').flatMap((line) => {
+    try {
+      const value: unknown = JSON.parse(line);
+      return value !== null && typeof value === 'object' ? [value as Record<string, unknown>] : [];
+    } catch {
+      return [];
+    }
+  });
+}

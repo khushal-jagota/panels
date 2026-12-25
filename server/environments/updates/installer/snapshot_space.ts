@@ -2,6 +2,7 @@
 import { lstat, mkdir, readdir, realpath, statfs } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { CONNECTIONS_DIRECTORY } from '../../../connections/configuration.ts';
+import { MEMORY_COPY } from '../../../memory/configuration.ts';
 
 export class SnapshotSpaceShortage extends Error {}
 export async function require_snapshot_space(
@@ -30,6 +31,7 @@ export async function require_snapshot_space(
     join(dirname(database), 'skills'),
     join(dirname(database), 'worker-settings'),
     join(dirname(database), CONNECTIONS_DIRECTORY),
+    join(dirname(database), MEMORY_COPY),
   ]) {
     let root: string;
     try {

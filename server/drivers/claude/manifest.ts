@@ -25,6 +25,16 @@ export const claude_manifest: DriverManifest = {
     pruned_paths: ['darwin-arm64', 'linux-x64', 'linux-x64-musl'].map((name) => `${SDK}-${name}`),
   },
   account_install: { kind: 'npm', package: '@anthropic-ai/claude-code', runs_own_script: true },
+  memory: {
+    small_model_family: 'haiku',
+    middle_model_family: 'sonnet',
+    small_model_takes_facts: true,
+    gbrain_provider: {
+      name: 'claude-cli',
+      program_environment_name: 'GBRAIN_CLAUDE_CLI_BIN',
+      arguments: ['--no-session-persistence'],
+    },
+  },
   status_recipe: {
     executable_name: 'claude',
     missing_binary_diagnosis: '`claude` is not installed or not on PATH.',

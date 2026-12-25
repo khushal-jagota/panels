@@ -51,11 +51,14 @@ test('the full inventory covers the five state classes and verifies the same byt
     'files/conversations/example/.0123456789abcdef0123456789abcdef',
     'providers/codex/auth.json',
     'files/tickets/example/worktree/node_modules/large',
+    'memory/database/PG_VERSION',
+    'memory/state.json',
     'files/tickets/example/.panels-workspace.json',
     'files/tickets/example/.panels-workspace.json.0123456789abcdef0123456789abcdef.tmp',
   ])
     await f.put(excluded);
   await f.put('files/tickets/example/artifacts/back\\slash.txt', 'backslash filename');
+  await f.put('memory/copy/database.dump', 'dump');
   // A link among the served files stays on the machine, and the caller hears of it.
   await mkdir(join(f.root, 'files/chief'));
   await symlink('CLAUDE.md', join(f.root, 'files/chief/AGENTS.md'));
@@ -69,6 +72,7 @@ test('the full inventory covers the five state classes and verifies the same byt
     'connections/connect.sqlite',
     'files/tickets/example/artifacts/back\\slash.txt',
     'files/tickets/example/artifacts/evidence.png',
+    'memory/copy/database.dump',
     'record.sqlite',
     'secrets/push.p8',
     'secrets/update-token',

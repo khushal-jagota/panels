@@ -76,6 +76,8 @@ export async function run(
         return await (await import('../files/cli/index.ts')).run_file_command(invocation);
       case 'iphone-code':
         return await (await import('../machines/iphone_code_cli.ts')).run_iphone_code(invocation);
+      case 'memory':
+        return await (await import('../memory/cli/index.ts')).run_memory_command(invocation);
       case 'dataset':
         return await (await import('../datasets/cli/index.ts')).run_dataset_command(invocation);
     }

@@ -1,4 +1,4 @@
-export type ManagedRootName = 'files' | 'worker-settings' | 'skills' | 'connections';
+export type ManagedRootName = 'files' | 'worker-settings' | 'skills' | 'connections' | 'memory';
 export type CapturedRootName = Exclude<ManagedRootName, 'files'>;
 
 export interface ManagedFilesEvidence {

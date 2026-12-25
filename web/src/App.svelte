@@ -26,6 +26,7 @@
   import AddIPhone from "./components/AddIPhone.svelte";
   import { addIPhone, continueAddIPhone, offerIPhone } from "./lib/iphone/addIPhone.svelte";
   import { showStoppedCard } from "./lib/connections/stopped";
+  import { offerMemory } from "./lib/memory/memory";
   import { offerStickers, stickerOfferShown } from "./lib/stickers/offer";
   import { sidebarQueue, sidebarRequests, type SidebarCard } from "./lib/sidebarCards";
   import ShellStatus from "./components/ShellStatus.svelte";
@@ -280,6 +281,9 @@
   $effect(() => stickerOfferShown($sidebar));
   const connections = createQuery(() => queries.connections());
   $effect(() => { if (connections.data) showStoppedCard(connections.data.accounts); });
+  // The iPhone's step goes first, for the same reason.
+  const memory = createQuery(() => ({ ...queries.memory(), enabled: iPhoneOffered && !!presented }));
+  $effect(() => offerMemory(memory.data));
   let route = $state<ShellDestination>(parseRoute());
   let reviewTicket = $state<string | null>(null);
   const ticketPage = $derived(route.workspace?.selection.kind === "ticket" ? route.workspace.selection.id : null);

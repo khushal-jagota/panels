@@ -39,6 +39,8 @@
       shown = totalsToShow(untrack(() => shown), read);
   });
   const summary = $derived(shown?.summary ?? null);
+  const memory = createQuery(() => ({ ...queries.memoryTokens(), enabled: tab === "tokens" }));
+  const memoryTokens = $derived(memory.data?.tokens?.[({ 1: "day", 7: "week", 30: "month", 90: "quarter" } as const)[days]] ?? null);
   const machines = $derived(recorded.data?.machines ?? []);
   const home = $derived(machines.find(machine => machine.is_home));
   /** The totals on screen are from before the newest answer. */
@@ -141,7 +143,7 @@
       {/each}
       <SettingsRead error={unavailable} hasData={drivers !== undefined && (summary !== null || (!asking && machines.length > 0 && !machines.some(machine => machine.state === "reading")))}
         onRetry={openWindow} loadingText="Scanning provider transcripts…" failure="Usage unavailable">
-        {#if summary && drivers !== undefined}<RecordedUsage {summary} input={shown?.window ?? windowSelection} providers={selectedProviders} metric={tab} {drivers} />{/if}
+        {#if summary && drivers !== undefined}<RecordedUsage {summary} input={shown?.window ?? windowSelection} providers={selectedProviders} metric={tab} {drivers} {memoryTokens} />{/if}
       </SettingsRead>
     {/if}
 </section>

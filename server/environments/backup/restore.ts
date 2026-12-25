@@ -4,6 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import { verifyDatabaseIntegrity } from '../../core/database/index.ts';
 import { assert_test_database_path } from '../../core/test_paths.ts';
 import { live_logins_work, mark_restored } from '../../connections/home_files.ts';
+import { MemoryFolder } from '../../memory/folder.ts';
 import type { ManagedFilesEvidence, ManagedRootName, RestoreOptions } from './contracts.ts';
 import { copy_managed_tree, managed_file_roots } from './capture.ts';
 import {
@@ -75,6 +76,8 @@ async function restore_managed_files(
       }
       replaced.push({ target, old });
     }
+    if (names.includes('memory'))
+      await fs.writeFile(new MemoryFolder(destination).load_copy_mark, '');
     for (const { old } of replaced)
       if (old !== undefined)
         await fs.rm(old, { recursive: true, force: true }).catch((cleanup: unknown) => {
