@@ -4,6 +4,7 @@ import { connection_card_snapshot } from '../../conversation/record/codec.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { RequestCards, encoded } from '../../request_cards/delivery.ts';
 import type { CardRow } from '../../request_cards/delivery.ts';
+import { card_words } from '../logic/card_words.ts';
 import type { ConnectionCardRowBody } from '../../shared/conversationView.ts';
 
 export interface ConnectionCardRow extends CardRow {
@@ -16,10 +17,13 @@ export const connection_cards = new RequestCards<ConnectionCardRowBody, Connecti
   attempts: 'connection_card_delivery_attempts',
   key: 'card_id',
   missing: 'connection card not found',
-  decode: connection_card_snapshot,
+  decode: (value) => with_words(connection_card_snapshot(value)),
   id: (body) => body.card_id,
-  event: (body) => new ConnectionCardEventPayload({ card: body }),
+  event: (body) => new ConnectionCardEventPayload({ card: with_words(body) }),
 });
+function with_words(body: ConnectionCardRowBody): ConnectionCardRowBody {
+  return { ...body, words: card_words(body) };
+}
 
 export function insert_card(
   tx: TransactionSql,

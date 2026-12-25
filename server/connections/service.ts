@@ -37,6 +37,7 @@ import { ConnectorUnavailable } from './connector/process.ts';
 import type { Connector } from './connector/process.ts';
 import * as data from './data.ts';
 import type { AccountRow } from './data.ts';
+import { card_words, tool_label } from './logic/card_words.ts';
 import { check_tool } from './logic/check_tool.ts';
 import { own_account_id } from './logic/account_identity.ts';
 import {
@@ -130,6 +131,7 @@ export class ConnectionOperations extends RequestCardOperations<
       account: data.public_account(row),
       tools: tools.map(({ input_schema, ...tool }) => ({
         ...tool,
+        label: tool_label(row.service, tool.tool),
         ...(only ? { input_schema } : {}),
         choice: tool_choice(permissions, { name: tool.tool, effect: tool.effect }),
       })),
@@ -252,6 +254,7 @@ export class ConnectionOperations extends RequestCardOperations<
       kind: 'connection_card',
       card_id: randomUUID(),
       card,
+      words: card_words({ card, state }),
       state,
       delivery: null,
     };
