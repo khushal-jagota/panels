@@ -11,14 +11,14 @@ Once you add the second account, both stay signed in.
 
 ## Add an account
 
-In the app, the accounts are in Backends, the list of the AI programs that run your agents. Open **Settings, Backends**. On the [[iPhone]], open **More, Backends**.
+Your accounts are in Backends, the list of the AI programs that run your agents. Open **Settings, Backends**. On the [[iPhone]], open **More, Backends**.
 
 1. In the menu on the row of Claude or Codex, choose **Add account**.
 2. The app shows this warning. Read it, and accept it:
 
    > You use several accounts at your own discretion. Check the provider's terms first.
 
-   Here are the terms of [Claude](https://www.anthropic.com/legal/consumer-terms) and of [Codex](https://openai.com/policies/terms-of-use/).
+   You find the terms on the pages of [Anthropic, for Claude](https://www.anthropic.com/legal), and of [OpenAI, for Codex](https://openai.com/policies/).
 3. Give the account a name of at most 24 characters, such as Work. The first time, you also name the account that you already have, such as Personal.
 4. Sign in on the page of Claude or Codex, as you did the first time.
 
@@ -36,7 +36,7 @@ Each account has its own row, such as **Claude Work**, with how much is left, fo
 
 One account is the default. It does the work if you do not choose another one.
 
-To choose, open the model menu of a [[Workers|Worker]], a [[Managers|Manager]] or an agent that [[Reviewers|reviews]] work. Where the menu said Claude or Codex, it now shows the names of your accounts. If you change to another account of the same program, the model and the reasoning stay as they are.
+To choose, open the model menu of a [[Workers|Worker]], a [[Managers|Manager]] or an agent that [[Reviewers|reviews]] work. With two accounts of a program, the menu shows their names in place of Claude or Codex. If you change to another account of the same program, the model and the reasoning stay as they are.
 
 A conversation that you already have with a Manager or [[The Boss]] stays on its account. Your new choice counts from the next conversation, and a line above the message box says so. Press **Undo** to keep things as they were, or **New conversation** to use the new account now.
 
