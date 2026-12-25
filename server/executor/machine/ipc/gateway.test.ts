@@ -39,6 +39,7 @@ test('a command is saved without a question to Home, and the agent reads a refus
   const wait_confirmed = vi.fn<GatewayOutbox['wait_confirmed']>();
   const send = (client: GatewayOptions['client']) =>
     new AgentGateway({
+      home: { near: async () => true },
       runner: {
         authenticate: () => child,
         admission_stopped: false,
@@ -93,6 +94,7 @@ test('a refused read keeps its own message', async () => {
     .fn()
     .mockRejectedValue(new ExecutorValidationError('executor response exceeds its size bound'));
   const gateway = new AgentGateway({
+    home: { near: async () => true },
     runner: {
       authenticate: () => child,
       admission_stopped: false,
@@ -128,6 +130,7 @@ test('a command run can only read credentials, and an agent cannot read one', as
   const authenticate = vi.fn(() => ({ reference: {} })),
     read = vi.fn();
   const gateway = new AgentGateway({
+    home: { near: async () => true },
     runner: {
       authenticate,
       admission_stopped: false,
@@ -194,6 +197,7 @@ test('reads wait through a temporary server failure, and a write keeps its uncer
   const read = vi.fn();
   const lookup = vi.fn();
   const gateway = new AgentGateway({
+    home: { near: async () => true },
     runner: {
       authenticate: () => child,
       admission_stopped: false,

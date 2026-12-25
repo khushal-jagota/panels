@@ -8,6 +8,7 @@ import {
   message_attachment_path,
 } from '../../../message_delivery/attachment_transport.ts';
 /** Protocol-22 Mac client. Each request retains its loop's independent session owner. */
+import { SERVER_LOCATION_PATH } from '../../../server_link/contracts.ts';
 import type { ServerLinkAdmission } from '../../../server_link/contracts.ts';
 import type { WorkerSetupReport } from '../../wire.generated.ts';
 import { CLIENT_IDENTITY_HEADER } from '../../../client_versions/contracts.ts';
@@ -327,17 +328,40 @@ export class MachineHttpClient {
     return decode_bounded(reply.body, 'JsonObject');
   }
   /** One try. The service can do an action again if this repeats. */
-  async service_call(call: ServiceCall, signal?: AbortSignal) {
-    const reply = await this.json({
-      loop: 'services',
-      method: 'POST',
-      path: SERVICE_CALL_PATH,
-      body: encode_bounded(call, 'ServiceCall'),
-      timeout: SERVICE_CALL_SECONDS,
-      signal,
-    });
-    if (reply.status !== 200) throw http_error(reply.status, reply.body);
-    return decode_bounded(reply.body, 'JsonObject');
+  async service_call(call: ServiceCall, signal?: AbortSignal): Promise<JsonObject> {
+    return await this.sessions.request(
+      {
+        loop: 'services',
+        method: 'POST',
+        path: SERVICE_CALL_PATH,
+        headers: { 'Content-Type': 'application/json' },
+        body: encode_bounded(call, 'ServiceCall'),
+        timeout: SERVICE_CALL_SECONDS,
+        signal,
+      },
+      this.headers,
+      async (response) => {
+        const bytes = await read_bounded(response, settings.MAX_ENVELOPE_BYTES);
+        if (response.statusCode !== 200) throw http_error(response.statusCode!, bytes);
+        return decode_bounded(bytes, 'JsonObject');
+      },
+    );
+  }
+  /** Fails if the home does not answer in this time. */
+  async ping(milliseconds: number): Promise<void> {
+    await this.sessions.request(
+      {
+        loop: 'services',
+        method: 'GET',
+        path: SERVER_LOCATION_PATH,
+        signal: AbortSignal.timeout(milliseconds),
+      },
+      this.headers,
+      async (response) => {
+        const bytes = await read_bounded(response, settings.MAX_ENVELOPE_BYTES);
+        if (response.statusCode !== 200) throw http_error(response.statusCode!, bytes);
+      },
+    );
   }
   /** One credential value for a running command. The home decides whether it serves it. */
   async command_run_credential(
