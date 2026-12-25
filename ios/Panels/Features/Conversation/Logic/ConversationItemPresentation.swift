@@ -251,17 +251,8 @@ enum ConversationItemPresentation {
         let thisModelOnly: Bool
         /// The server's own sentence for a used-up allowance (`account_limit_message`).
         init?(_ said: String?) {
-            /// The server's sentence for the limit of a ChatGPT plan (`name_chatgpt_limit`).
-            let chatGPT = "ChatGPT's usage limit is reached. See Settings > Usage in ChatGPT for the reset time and the app limit."
-            let words = said?.trimmingCharacters(in: .whitespacesAndNewlines)
-            if words == chatGPT || words == "the turn failed: " + chatGPT {
-                sentence = chatGPT
-                tool = "ChatGPT"
-                thisModelOnly = false
-                return
-            }
             let form = /(?:the turn failed: )?(([\w .\-]+?) is at its usage limit( for this model)?\.(?: It resets on \d{1,2} [A-Z][a-z]+ at \d{2}:\d{2} UTC\.)?)/
-            guard let match = words?.wholeMatch(of: form) else { return nil }
+            guard let match = said?.trimmingCharacters(in: .whitespacesAndNewlines).wholeMatch(of: form) else { return nil }
             sentence = String(match.1)
             tool = String(match.2)
             thisModelOnly = match.3 != nil
