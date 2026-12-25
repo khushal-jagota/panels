@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** All claims that wait, on one card. The answers go to GBrain, and one that it does not take comes back with the reason. */
+  /** All claims that wait, on one card. The answers go to GBrain, and one that it does not take comes back with what to do. */
   import type { Snippet } from "svelte";
   import { slide } from "svelte/transition";
   import { createQuery } from "@tanstack/svelte-query";
@@ -61,7 +61,7 @@
             <div class="words">
               <p>{claim.text.replace(/[.\s]+$/, "")}.</p>
               <small>{claimHolder(claim)}</small>
-              {#if claim.problem}<small class="problem" role="alert">This did not work. {claim.problem}</small>{/if}
+              {#if claim.problem}<small class="problem" role="alert">{claim.problem}</small>{/if}
             </div>
             <div class="judge">
               <Button variant="ghost" aria-label={`Reject: ${claim.text}`} onclick={() => void judge([claim], false)}>Reject</Button>

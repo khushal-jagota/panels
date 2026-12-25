@@ -98,6 +98,8 @@ export class MemoryService {
   #models_are_missing = false;
   #copy_failed = false;
   #night: Promise<void> | null = null;
+  /** Beside the other work, because many claims take some seconds. */
+  #claims_read: Promise<void> = Promise.resolve();
   #work: Promise<void> = Promise.resolve();
   #timer: ReturnType<typeof setInterval> | undefined;
   #closed = false;
@@ -332,17 +334,17 @@ export class MemoryService {
     this.#working.abort(new Error('Regular Staff stops'));
     clearInterval(this.#timer);
     this.#watches.clear();
+    this.#claims.drop_answers();
     const { brain, agents, search, mac } = this.#options;
     mac.close();
     await Promise.all([brain.stop(stop), agents.stop(), search.stop()]);
     await this.#night;
-    await Promise.all(this.#looks.values());
+    await Promise.all([this.#claims_read, this.#claims.settled(), ...this.#looks.values()]);
   }
   async settled(): Promise<void> {
     await this.#work;
     await this.#night;
-    await this.#claims.settled();
-    await Promise.all(this.#looks.values());
+    await Promise.all([this.#claims_read, this.#claims.settled(), ...this.#looks.values()]);
   }
 
   get #now(): number {
@@ -443,6 +445,7 @@ export class MemoryService {
       const { brain, agents, search, mac, announce } = this.#options;
       this.#working.abort(new Error('The memory was turned off'));
       this.#working = new AbortController();
+      this.#claims.drop_answers();
       // This ends a read that still asks the Mac. The stop waits for one that already has its answers.
       mac.close();
       await brain.stop();
@@ -513,7 +516,7 @@ export class MemoryService {
       answers: await agents.start(),
       suggests_claims: choices.suggests_claims,
     });
-    await this.#read_claims();
+    this.#read_claims();
     if (key === null) await search.stop();
     // A restored home has the choices of the old one, but no plan.
     if (!this.#state?.next_night)
@@ -550,18 +553,20 @@ export class MemoryService {
       next_night: days_after(date, this.#choices!.days_between_nights),
       health_problem: !night.healthy,
     });
-    await this.#read_claims();
+    this.#read_claims();
   }
-  async #read_claims(): Promise<void> {
+  #read_claims(): void {
     const wanted = () => this.#choices?.enabled && this.#choices.suggests_claims;
-    if (!wanted()) return;
-    try {
-      await this.#claims.read();
-    } catch (error) {
-      if (!this.#closed) console.error('The claims of the memory could not be read', error);
-    }
-    // The person can turn them off during the read.
-    if (!wanted()) this.#claims.hide();
+    this.#claims_read = this.#claims_read.then(async () => {
+      if (this.#closed || !wanted()) return;
+      try {
+        await this.#claims.read();
+      } catch (error) {
+        if (!this.#closed) console.error('The claims of the memory could not be read', error);
+      }
+      // The person can turn them off during the read.
+      if (!wanted()) this.#claims.hide();
+    });
   }
 
   #source_view(source: MacSource, macs: readonly MacChoice[]): MacSourceView | null {

@@ -76,6 +76,11 @@ interface RunningBrain {
   agents_client: GBrainClient;
   /** What a stop waits for: the night and the readings. It ends all but the reading of a Mac. */
   readonly work: Set<Promise<unknown>>;
+  /**
+   * An answer to a claim and an end of the server take turns. GBrain loses a claim whose accept has
+   * no server.
+   */
+  turn: Promise<unknown>;
   /** The sources outside that GBrain knows, asked one time. */
   sources: Set<string> | null;
   /** The pass for search that the programs have. */
@@ -227,10 +232,14 @@ export class Brain {
     const { gbrain, stopping } = this.#ready();
     return read_claims(gbrain, stopping.signal);
   }
-  /** Throws with a reason for the User when GBrain does not take it. */
-  async judge(claim: FoundClaim, accepted: boolean): Promise<void> {
-    const running = this.#ready();
-    return this.#until_stop(running, judge_claim(running.gbrain, claim, accepted));
+  /** False when the page of the claim is gone. A restart for a new setting makes it wait. */
+  async judge(claim: FoundClaim, accepted: boolean): Promise<boolean> {
+    const running = this.#running ?? this.#ready();
+    const answer = this.#in_turn(running, () => {
+      running.stopping.signal.throwIfAborted();
+      return judge_claim(running.gbrain, claim, accepted);
+    });
+    return this.#until_stop(running, answer);
   }
   /** Brings what is new in one source outside into the memory. */
   async read(source: OutsideSource): Promise<void> {
@@ -302,6 +311,7 @@ export class Brain {
       client: undefined as unknown as GBrainClient,
       agents_client: undefined as unknown as GBrainClient,
       work: new Set(),
+      turn: Promise.resolve(),
       sources: null,
       search_key: null,
       sending_pages: null,
@@ -494,6 +504,17 @@ export class Brain {
     )
       return this.#send_pages(running, search);
     this.#set_activity('starting');
+    return this.#in_turn(running, () => this.#start_programs(running, settings, new_service));
+  }
+  /** Again, when they run already. */
+  async #start_programs(
+    running: RunningBrain,
+    settings: BrainSettings,
+    new_service: boolean,
+  ): Promise<void> {
+    const { gbrain } = running;
+    const { search } = settings;
+    const state = this.#state!;
     running.sending_pages?.stop.abort(new Error('The search changes'));
     await Promise.all([
       this.#stop_children(running, ['server', 'job_worker'], PROGRAMS_STOP_SECONDS),
@@ -512,7 +533,7 @@ export class Brain {
     await this.#server_ready(running);
     running.programs.set('job_worker', start_job_worker());
     this.#keep_on(running, 'job_worker', start_job_worker);
-    running.search_key = search_key;
+    running.search_key = search?.key ?? null;
     this.#send_pages(running, search);
   }
   /** A service that is away must not keep the memory off. The next night tries again. */
@@ -623,6 +644,11 @@ export class Brain {
     void watch(running.programs.get(name)!);
   }
 
+  #in_turn<T>(running: RunningBrain, work: () => Promise<T>): Promise<T> {
+    const turn = running.turn.then(work);
+    running.turn = turn.catch(() => {});
+    return turn;
+  }
   async #until_stop<T>(running: RunningBrain, work: Promise<T>): Promise<T> {
     const ended = work.catch(() => {});
     running.work.add(ended);
@@ -706,6 +732,7 @@ export class Brain {
     if (running === null) return;
     this.#running = null;
     running.stopping.abort(new Error('The memory stops'));
+    await running.turn;
     await Promise.all([
       this.#stop_children(running, ['job_worker', 'server'], seconds),
       ...running.work,

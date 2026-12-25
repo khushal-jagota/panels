@@ -80,7 +80,9 @@ A claim says who believes what, and how sure they are. The switch "Suggest claim
 - GBrain's night looks for claims only in its own pages. So after it, Regular Staff runs that one step again for each other source, for example a mail account.
 - A claim counts only after the User accepts it. They wait on [one card in Review](review.md#the-claims-of-the-night). Only the User can judge them, and no agent.
 - The words of a claim stay in GBrain. The database holds one row, `waiting_claims`: how many wait, the newest one, since when, and the skip.
-- An answer leaves the card at once, and the server gives it to GBrain in the background, one after the other. If GBrain refuses, the claim comes back with the reason. If the server stops first, the claim waits again without an answer.
+- The claims are read beside the other work, after each start, change and night, so that many of them hold nothing up. One call gives the titles of all pages of a source.
+- An answer leaves the card at once, and the server gives it to GBrain in the background, one after the other. If it fails, the claim comes back with "This did not work. Try again.", and the log keeps GBrain's reason. If its page is gone, the card says so, because then the User can only reject the claim.
+- A stop drops the answers that GBrain does not have, and those claims wait again. The one that runs ends first. GBrain loses a claim if an accept is cut off or its server ends meanwhile, so an answer and a restart of the server take turns.
 - With the switch off, the card goes away. The waiting claims stay in GBrain and come back with the switch.
 
 ## What the agents of the memory can do

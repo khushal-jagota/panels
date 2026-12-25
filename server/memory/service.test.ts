@@ -27,6 +27,7 @@ const CHOICES: WantedChoices = {
 };
 // Risk: the night starts while agents work, never starts, or starts without a model.
 // Risk: claims stay in Review after the switch is off, or a failed answer loses its claim.
+// Risk: a change waits until many claims are read, or that read brings judged claims back.
 test('the night waits for a quiet moment until five, and for the models', async () => {
   const root = mkdtempSync(join(tmpdir(), 'memory-front-'));
   vi.useFakeTimers();
@@ -37,6 +38,8 @@ test('the night waits for a quiet moment until five, and for the models', async 
   const night = vi.fn(async () => ({ completed: true, healthy: true }));
   const save_waiting_claims = vi.fn();
   const found = [7, 8].map((id) => ({ id, text: `Claim ${id}` }));
+  let claims_read = Promise.resolve(found);
+  const run = vi.fn(async () => void (activity = 'on'));
   const folder = new MemoryFolder(join(root, 'planner.db'));
   const memory = new MemoryService({
     folder,
@@ -45,12 +48,13 @@ test('the night waits for a quiet moment until five, and for the models', async 
       get activity() {
         return activity;
       },
-      run: async () => void (activity = 'on'),
+      run,
       stop: async () => void (activity = 'off'),
       night,
-      claims: async () => found,
+      claims: () => claims_read,
       judge: async ({ id }: { id: number }) => {
         if (id === 8) throw new Error('no answer');
+        return true;
       },
     },
     agents: {
@@ -94,10 +98,18 @@ test('the night waits for a quiet moment until five, and for the models', async 
     expect(save_waiting_claims).toHaveBeenLastCalledWith(
       found.map((claim) => ({ ...claim, problem: null })),
     );
+    let end_read = () => {};
+    claims_read = new Promise((resolve) => (end_read = () => resolve(found)));
+    run.mockClear();
+    await memory.change({ time_zone: 'Europe/Paris' });
+    await memory.change({ time_zone: 'UTC' });
     memory.judge([7, 8, 9], true);
     expect(memory.claims()).toEqual([]);
     await vi.advanceTimersByTimeAsync(0);
-    expect(memory.claims()).toEqual([{ ...found[1], problem: 'no answer' }]);
+    expect(run).toHaveBeenCalledTimes(2);
+    end_read();
+    await memory.settled();
+    expect(memory.claims()).toEqual([{ ...found[1], problem: 'This did not work. Try again.' }]);
     await memory.change({ suggests_claims: false });
     expect(save_waiting_claims).toHaveBeenLastCalledWith([]);
     await memory.settled();

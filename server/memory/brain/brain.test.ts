@@ -38,11 +38,12 @@ case "$name $1" in
   "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"},"sources":[{"id":"default","local_path":"/old/pages"},{"id":"quo-1","local_path":"/old/outside-pages/quo-1"},{"id":"gmail-1","local_path":"/old/brain/.gbrain/clones/gmail-1"},{"id":"slack-1","local_path":null}]}' ;;
   "gbrain sync") if [ -e "$(dirname "$0")/reads-for-hours" ]; then exec sleep 600; fi ;;
   "gbrain jobs") exec sleep 600 ;;
-  "gbrain call") echo '{"title":"Shop floor"}' ;;
+  "gbrain call") echo '[{"slug":"a","title":"Shop floor"}]' ;;
   "gbrain takes") case "$GBRAIN_SOURCE $3 $4" in
     "slack-1 --json --limit") echo '[{"id":7,"source_id":"slack-1","page_slug":"a","claim_text":"Rye sells","holder":"brain","weight":0.8,"proposed_at":"2026-12-25T00:00:10Z"}]' ;;
     *" --json --limit") echo '[]' ;;
     "slack-1 --accept 7") ;;
+    *" 9") echo "Error [page_not_found]: The accepted page no longer exists." >&2; exit 1 ;;
     *" 8") echo "Proposal #8 is already 'accepted' (acted on)" >&2; exit 1 ;;
     *) echo "The page is still being written" >&2; exit 1 ;;
   esac ;;
@@ -232,8 +233,8 @@ test('a reading adds its source once, and a stop ends it', async () => {
       ...{ weight: 0.8, found_at: Date.UTC(2026, 11, 25, 0, 0, 10) / 1000 },
     },
   ]);
-  await brain.judge(claims[0]!, true);
-  await brain.judge({ ...claims[0]!, id: 8 }, true);
+  const accepts = (id: number) => brain.judge({ ...claims[0]!, id }, true);
+  expect([await accepts(7), await accepts(8), await accepts(9)]).toEqual([true, true, false]);
   await expect(brain.judge(claims[0]!, false)).rejects.toThrow('still being written');
   const page = { slug: 'x/7', type: 'tweet', title: 'A "post"', date: '2026-12-24' } as const;
   const read = (text: string, id = 'x-1') =>

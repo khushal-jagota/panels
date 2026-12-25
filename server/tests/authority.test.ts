@@ -79,7 +79,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       check_links: async () => [],
       read_mac: async () => {},
       claims: async () => [],
-      judge: async () => {},
+      judge: async () => true,
     },
     mac: {
       macs: () => [],
