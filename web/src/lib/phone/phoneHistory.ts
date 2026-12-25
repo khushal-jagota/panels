@@ -42,7 +42,7 @@ function stampOf(state: unknown): Stamp | null {
 /** Changes the address in place and keeps what the entry holds. */
 export function replaceAddress(hash: string, view: View = window): void {
   if (view.location.hash === hash) return;
-  const { state } = view.history;
+  const state: unknown = view.history?.state;
   view.location.replace(hash);
   if (stampOf(state)) view.history.replaceState(state, "");
 }

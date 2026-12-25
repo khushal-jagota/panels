@@ -46,6 +46,7 @@ export function lookAtPhoneHistory(event?: Event): void {
 
 /** Runs before the first page is drawn, because the page reads its layer as it starts. */
 export function startPhoneTravel(): () => void {
+  if (typeof window.matchMedia !== "function") return () => {};
   const media = window.matchMedia(COMPACT_LAYOUT_MEDIA_QUERY);
   const follow = () => {
     if (media.matches === (history !== null)) return;
