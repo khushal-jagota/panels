@@ -169,16 +169,17 @@ process.exit(1);`,
     const label = `${driver.label}: ${what}`;
     expect(seen.length, `${label} started no program: ${outcome}`).toBeGreaterThan(0);
     const other = ACCOUNTS.find((id) => id !== account_id)!;
+    // Only Panels reads a PLAN_ setting. Without another one, the program uses the login of the
+    // person. The version command reads no login, so it counts only when nothing else ran.
+    const with_login = seen.filter((settings) => !/^argv --version$/m.test(settings));
+    for (const settings of with_login.length ? with_login : seen)
+      expect(settings.replace(/^PLAN_.*$/gm, ''), label).toContain(
+        join(executor_root, 'agent-accounts', instance_id, account_id),
+      );
     for (const settings of seen) {
       expect(settings, label).toContain(
         join(executor_root, 'agent-accounts', instance_id, account_id),
       );
-      // Only Panels reads a PLAN_ setting. Without another one, the program uses the login of the
-      // person. The version command reads no login.
-      if (!/^argv --version$/m.test(settings))
-        expect(settings.replace(/^PLAN_.*$/gm, ''), label).toContain(
-          join(executor_root, 'agent-accounts', instance_id, account_id),
-        );
       expect(settings, label).not.toContain(other);
       expect(settings, label).not.toContain('of-the-machine');
       // Claude without both of them reads the login of the machine account.
