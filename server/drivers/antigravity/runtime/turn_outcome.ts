@@ -20,6 +20,8 @@ const API_ERROR = /Error (\d{3}), Message: (.+?), Status: ([A-Z_]+)/s;
 const QUOTA_EXHAUSTED = /\breason:QUOTA_EXHAUSTED\b/;
 const SESSION_ID = /^[\w-]+$/;
 export const QUOTA_EXHAUSTED_TEXT = 'You have reached your Antigravity quota for this period.';
+const KEY_REFUSED = /\breason:API_KEY_INVALID\b/;
+const KEY_REFUSED_TEXT = 'Google refused the Gemini key of Antigravity. It needs a new key.';
 const UNEXPLAINED_ERROR_TEXT = 'Antigravity stopped this turn because of an error.';
 
 function read_steps<T>(path: string, read: (database: BetterSqlite3.Database) => T): T | undefined {
@@ -58,6 +60,7 @@ function error_step_text(type: unknown, payload: unknown): string | null {
   if (type !== ERROR_STEP_TYPE) return null;
   const text = new TextDecoder().decode(payload instanceof Uint8Array ? payload : undefined);
   if (QUOTA_EXHAUSTED.test(text)) return QUOTA_EXHAUSTED_TEXT;
+  if (KEY_REFUSED.test(text)) return KEY_REFUSED_TEXT;
   const api_error = API_ERROR.exec(text);
   return api_error === null ? UNEXPLAINED_ERROR_TEXT : api_error[2]!.trim();
 }
