@@ -45,11 +45,16 @@ export function create_memory(context: MemoryContext): MemoryService {
       }),
     ));
   const snapshot = async (key: BackendInstanceId): Promise<BackendSnapshot | null> => {
-    const catalog =
-      backends.machine_catalog(context.database.read(home_machine_id)) ??
-      backends.backend_snapshots;
-    const found = catalog.retained(key) ?? (await catalog.snapshot(key).catch(() => null));
-    if (found === null) return null;
+    let found: BackendSnapshot;
+    try {
+      const catalog =
+        backends.machine_catalog(context.database.read(home_machine_id)) ??
+        backends.backend_snapshots;
+      found = catalog.retained(key) ?? (await catalog.snapshot(key));
+    } catch {
+      // The machine code of the home connects some seconds after the server starts.
+      return null;
+    }
     const off = context.database.read((sql) => disabled_models(sql, key));
     const available_models = found.available_models.filter(({ model_id }) => !off.has(model_id));
     return { ...found, available_models };
