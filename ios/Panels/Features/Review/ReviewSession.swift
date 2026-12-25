@@ -323,7 +323,10 @@ struct ReviewQueue: Equatable, Sendable {
         let decided = savedWork.decisions(server)
         self.unavailable = unavailable
         let decidedHere = Set(window.map(\.id)).subtracting(live.map(\.id))
-        window = review?.items ?? []
+        // The cards of a Manager leave at the press on Archive.
+        window = (review?.items ?? []).filter { item in
+            if case .manager(let id) = item.owner { !store.archives.leaving.contains(id) } else { true }
+        }
         live = ReviewSavedWork.cards(window, decisions: decided)
         stateChange.schedule(decided.compactMap { $0.comesBackLater(than: .now) }.min()) { [weak self] in
             self?.update(review: review, unavailable: unavailable, store: store, savedWork: savedWork, session: session, connected: connected)
