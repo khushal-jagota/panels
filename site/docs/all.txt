@@ -254,7 +254,7 @@ That was one piece of work. Give the next one in the same way, and see Write a g
 
 ## If nothing happens
 
-Open the page of The Boss. If your task waits, it says why: an agent is not ready, or Coding has no code yet. A button there takes you to the step that is missing.
+Open the page of The Boss. If your task waits, it says why: an agent is not ready, or GitHub is not connected. A button there takes you to the step that is missing.
 
 ---
 
