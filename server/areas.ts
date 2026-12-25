@@ -58,6 +58,7 @@ import { configure_chief_resources } from './worker_settings/resource_versions.t
 import { may_start_turn } from './tickets/data/index.ts';
 import { is_memory_notice_sender_message_id } from './runtime/worker_memory.ts';
 import { routes as tickets } from './tickets/routes.ts';
+import { routes as ticketCode } from './ticket_workspaces/routes.ts';
 import { finalize as artifactLinks } from './files/catalog/links.ts';
 import type { Config } from './core/config.ts';
 import { initialize_worker_settings } from './worker_settings/startup.ts';
@@ -204,6 +205,7 @@ export function createAreasRuntime(
         { prefix: '/api', routes: dangerous_mode },
         { prefix: '/api', routes: home_setup },
         { prefix: '/api', routes: tickets },
+        { prefix: '/api', routes: ticketCode },
         { prefix: '/api', routes: conversation_routes },
         { prefix: '/api', routes: membership },
         { prefix: '/api', routes: projects },

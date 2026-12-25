@@ -66,6 +66,7 @@ export type ProjectSummary = {
   folder_path: string | null;
   repository_url: string | null;
   default_branch: string | null;
+  repositories: import('../../../server/projects/contracts.ts').ProjectRepository[];
   created_at: number;
   updated_at: number;
 };

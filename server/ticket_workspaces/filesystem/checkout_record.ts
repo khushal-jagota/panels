@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LOGS_DIRECTORY } from '../../agent_homes/agent_home.ts';
 import { OWNERSHIP_FILE } from '../contracts.ts';
-import type { CheckoutHeads, RecoveredMove, WorkspaceMarker } from '../contracts.ts';
+import type { FurtherCheckout, RecoveredMove, TicketHeads, WorkspaceMarker } from '../contracts.ts';
 import { json, stat_sync, write_json_sync } from './shared.ts';
 
 // The retirement record must outlive the private workspace and its ownership marker.
@@ -12,6 +12,7 @@ interface CheckoutRecord extends RecoveredMove {
   revision: string;
   ticket_id: string;
   machine_id: string;
+  further?: Record<string, FurtherCheckout>;
 }
 
 /** It names one machine's checkout, so it never goes to another machine with the Ticket's logs. */
@@ -24,7 +25,7 @@ export function checkout_record_path(root: string): string {
   return join(logs, CHECKOUT_RECORD_NAME);
 }
 
-export function record_checkout(root: string, checkout: CheckoutHeads): void {
+export function record_checkout(root: string, checkout: TicketHeads): void {
   const marker = JSON.parse(readFileSync(join(root, OWNERSHIP_FILE), 'utf8')) as WorkspaceMarker;
   const { ticket_id, machine_id, recovered_published_revision } = marker;
   mkdirSync(join(root, LOGS_DIRECTORY), { recursive: true });
@@ -35,6 +36,12 @@ export function record_checkout(root: string, checkout: CheckoutHeads): void {
     recovered_published_branch: marker.recovered_published_branch ?? marker.branch ?? undefined,
     branch: checkout.branch,
     revision: checkout.revision,
+    further: Object.fromEntries(
+      Object.entries(checkout.further).map(([name, { branch, revision }]) => [
+        name,
+        { ...marker.further?.[name], branch, revision },
+      ]),
+    ),
   } satisfies CheckoutRecord);
 }
 

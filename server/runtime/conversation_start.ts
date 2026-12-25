@@ -62,6 +62,7 @@ import type { TicketExecutionRefusal } from '../tickets/execution_admission.ts';
 import type { WorkerTypeRegistry } from '../worker_types/registry.ts';
 import { has_skill, read_skill_source } from '../skills/data.ts';
 import { render_worker_guide } from '../worker_types/guidance.ts';
+import { ticket_repositories_text } from '../ticket_workspaces/repository_text.ts';
 import { new_stage_request } from './logic/worker_step_prompt.ts';
 import { read_chief_settings } from '../worker_settings/service.ts';
 import type { Manager } from '../managers/contracts.ts';
@@ -275,6 +276,7 @@ export function worker_resolve(
       (ticket.starting_branch
         ? `\n\nThe Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`
         : '') +
+      database.read((sql) => ticket_repositories_text(sql, ticket)) +
       '\n\n[Ticket machine]\n' +
       `This Ticket runs on ${database.read((sql) => read_machine(sql, ticket.machine_id).name)}. ` +
       `Its current destination is ${ticket.machine_id}. ` +
@@ -293,7 +295,7 @@ export function reviewer_resolve(
 ): ConversationStartValues {
   const choice = agentReviewerChoice(agent.id)!;
   const [workspace_folder, workspace_path_policy] = worker_workspace(database);
-  return resolve_reviewer_conversation_start({
+  const values = resolve_reviewer_conversation_start({
     ticket_id: ticket.id,
     project_id: ticket.project_id,
     choice: { ...choice, backend_key: require_conversation_backend_key(choice.backend_key) },
@@ -301,6 +303,13 @@ export function reviewer_resolve(
     workspace_path_policy,
     machine_id: ticket.machine_id,
   });
+  values.role_materials = new ConversationRoleMaterials({
+    ...values.role_materials,
+    role_text:
+      values.role_materials.role_text +
+      database.read((sql) => ticket_repositories_text(sql, ticket, true)),
+  });
+  return values;
 }
 export function agent_resolve_from_sql(
   sql: ReadSql,

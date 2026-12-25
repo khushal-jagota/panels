@@ -49,6 +49,7 @@
   import { forgetReturnedDecisions, returnedDecisions } from "../lib/review/decision";
   import TicketStageSection from "../components/TicketStageSection.svelte";
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
+  import CodeBand from "../components/CodeBand.svelte";
   import ArtifactsBand from "../components/ArtifactsBand.svelte";
   import WorkerProposalCard from "../components/WorkerProposalCard.svelte";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
@@ -457,6 +458,7 @@
             {/each}
           </div>
           <div class="page-list worker-bands">
+            <CodeBand ticketId={stableId} ticketReadAt={ticket.dataUpdatedAt} />
             <ArtifactsBand owner={{ kind: "ticket", id: detail.id }} />
           </div>
         </div>

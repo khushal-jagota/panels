@@ -1,6 +1,6 @@
 import { dirname, join, relative, isAbsolute } from 'node:path';
 import { path_is_within } from '../../core/path_containment.ts';
-import { lstatSync, realpathSync, readlinkSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, realpathSync, readlinkSync, statSync } from 'node:fs';
 import type { OwnerKind } from '../contracts.ts';
 import { WORKTREE_DIRECTORY } from './ticket_folder.ts';
 export const PRIVATE_TICKET_NAMES = new Set([
@@ -13,8 +13,12 @@ export function is_private_ticket_name(name: string): boolean {
     PRIVATE_TICKET_NAMES.has(name) || /^\.panels-workspace\.json\.[0-9a-f]{32}\.tmp$/.test(name)
   );
 }
+/** A checkout is as private as `worktree`. The further repositories of a Ticket have one each. */
+export function is_private_ticket_entry(ticket_folder: string, name: string): boolean {
+  return is_private_ticket_name(name) || existsSync(join(ticket_folder, name, '.git'));
+}
 export function private_ticket_path(ownerRoot: string, path: string): boolean {
-  if (is_private_ticket_name(path.split('/')[0]!)) return true;
+  if (is_private_ticket_entry(ownerRoot, path.split('/')[0]!)) return true;
   function resolve_alias(target: string, base = '/', depth = 0): string {
     if (depth > 40) throw new Error('Too many symbolic links');
     try {
@@ -48,7 +52,7 @@ export function private_ticket_path(ownerRoot: string, path: string): boolean {
       target = resolve_alias(join(ownerRoot, path));
     return (
       path_is_within(owner, target) &&
-      is_private_ticket_name(relative(owner, target).split('/')[0]!)
+      is_private_ticket_entry(owner, relative(owner, target).split('/')[0]!)
     );
   } catch {
     return true;

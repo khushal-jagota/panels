@@ -10,6 +10,7 @@ const FRAME_POLICY = "default-src https: data: blob: 'unsafe-inline' 'unsafe-eva
 export const FRAME_HEIGHT_LIMIT = 20_000;
 
 const TOKENS = {
+  link: "--link-ink", "link-underline": "--link-underline", "link-hover": "--link-hover-block", "link-hover-ink": "--link-hover-ink",
   strong: "--tone-strong", text: "--tone-primary", quiet: "--tone-tertiary", line: "--border-color",
   fill: "--surface-input-hover", page: "--page-card-fill", accent: "--tone-strong",
   good: "--accent-done", bad: "--accent-error",

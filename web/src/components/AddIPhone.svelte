@@ -143,5 +143,4 @@
   .code :global(svg) { display: block; width: 100%; height: auto; }
   .small { max-width: 380px; margin: var(--space-3) 0 0; color: var(--tone-secondary); font-size: var(--type-small); line-height: 1.45; }
   .small:first-child { margin-top: 0; }
-  .small a { color: inherit; text-underline-offset: .2em; }
 </style>

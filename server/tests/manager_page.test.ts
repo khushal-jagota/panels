@@ -13,6 +13,8 @@ import { AttachmentUploadService } from '../conversation/attachment_uploads/serv
 import { routes as file_routes } from '../files/routes.ts';
 import { FILE_PART_QUERY } from '../files/contracts.ts';
 import { routes as manager_routes } from '../managers/routes.ts';
+import { ManagerDocumentResources } from '../managers/resource_versions.ts';
+import { createRoutes as resource_routes } from '../resource_versions/routes.ts';
 import { JsonNumber } from '../core/http/numeric_json.ts';
 import { document_edit } from '../pages/logic/revisions.ts';
 import { fixture, fixture_path } from './ticket_fixture.ts';
@@ -69,6 +71,7 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
     areas: [
       { prefix: '/api', routes: manager_routes },
       { prefix: '/api', routes: button_routes },
+      { prefix: '/api', routes: resource_routes([new ManagerDocumentResources()]) },
       { prefix: '', routes: file_routes },
     ],
   });
@@ -170,6 +173,9 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
       text: `[My \\[ideas\\]](${address}?shown=named)`,
     });
     expect(seen.page.blocks[1].text).toBe(`[HTML](${address}?shown=unnamed)`);
+    // The app reads the page of The Boss through its revision.
+    const body = { url: `/api/resource-body?key=${url}`, headers: iphone };
+    expect((await app.inject(body)).json().body).toEqual(seen);
     seen.page.blocks[2].items[0].state = 'done';
     const ticked = await save({ page: seen.page, expected_revision: seen.page_revision }, iphone);
     expect(ticked.json().page).toEqual(seen.page);

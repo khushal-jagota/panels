@@ -39,7 +39,7 @@
     inset: 0;
     z-index: -1;
     background: var(--cv-bubble);
-    box-shadow: var(--page-card-lift);
+    box-shadow: var(--chat-bubble-lift);
     border-radius: inherit;
     transform-origin: bottom left;
   }
@@ -74,13 +74,7 @@
   .message-action-glyph { width: 12px; height: 12px; }
 
   .chat-a .markdown, .chat-u .markdown { color: inherit; --cv-gap-block: 8px; }
-  .chat-a .markdown a:not(.pv-act), .chat-u .markdown a:not(.pv-act) {
-    color: inherit;
-    text-decoration: underline;
-    text-underline-offset: 2px;
-    text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
-  }
-  .chat-u .markdown :is(strong, b, a, code), .chat-u .markdown li::marker { color: inherit; }
+  .chat-u .markdown :is(strong, b, code), .chat-u .markdown li::marker { color: inherit; }
   .markdown :not(pre) > code {
     padding: 1px 5px;
     border-radius: 5px;
@@ -108,6 +102,7 @@
   .c2-turn .cv-system-line { font-size: 12px; line-height: 16px; }
   .c2-turn[data-conversation-turn-settled="false"] {
     width: fit-content;
+    box-shadow: var(--chat-bubble-lift);
     .cv-system-line { font-size: var(--cv-type-prose); line-height: var(--cv-leading-prose); }
     .cv-system-line-row { align-items: center; }
     .cv-system-line-mark, .cv-system-line-spinner { width: 13px; height: 13px; }
@@ -186,6 +181,7 @@
           padding: 9px 14px 9px 12px;
           border-radius: 18px;
           background: var(--cv-bubble);
+          box-shadow: var(--chat-bubble-lift);
           color: var(--cv-t1);
           font-size: 15px;
           line-height: 20px;

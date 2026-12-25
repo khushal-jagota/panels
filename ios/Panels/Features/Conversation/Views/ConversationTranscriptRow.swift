@@ -589,15 +589,15 @@ struct ConversationTranscriptRow: View {
         }
         .opacity(row.presentation == .narration ? 0.75 : 1)
         .padding(row.own ? 12 : 0)
-        .background(row.own && !refused ? PanelsTheme.bubble : .clear, in: RoundedRectangle(cornerRadius: 12))
+        .background(row.own ? PanelsTheme.bubble : .clear, in: RoundedRectangle(cornerRadius: 12))
         .overlay {
-            if refused { RoundedRectangle(cornerRadius: 12).strokeBorder(PanelsTheme.Focus.bubbleOwn, lineWidth: 1.5) }
+            if refused { RoundedRectangle(cornerRadius: 12).strokeBorder(PanelsTheme.Focus.failureOutline, lineWidth: 1.5) }
         }
         .modifier(mark(signed: true))
     }
 
     private func markdown(_ source: String) -> some View {
-        PanelsMarkdown(source: source, baseURL: store.baseURL, textSize: .conversation, focus: model.lens == .focus ? (row.own ? (refused ? .refused : .own) : .agent) : nil, chatMedia: true, linkedMedia: row.item?.linkedMedia)
+        PanelsMarkdown(source: source, baseURL: store.baseURL, textSize: .conversation, focus: model.lens == .focus ? (row.own ? .own : .agent) : nil, chatMedia: true, linkedMedia: row.item?.linkedMedia)
     }
     private func media(_ piece: ConversationBody.Piece, index: Int) -> some View {
         ConversationMediaTile(.attached(piece, conversationID: model.conversationID,
@@ -614,7 +614,7 @@ private struct RefusedMedia: ViewModifier {
     func body(content: Content) -> some View {
         content.opacity(refused && picture ? 0.5 : 1)
             .overlay {
-                if refused { RoundedRectangle(cornerRadius: radius, style: .circular).strokeBorder(PanelsTheme.Focus.bubbleOwn, lineWidth: 1.5) }
+                if refused { RoundedRectangle(cornerRadius: radius, style: .circular).strokeBorder(PanelsTheme.Focus.failureOutline, lineWidth: 1.5) }
             }
     }
 }
