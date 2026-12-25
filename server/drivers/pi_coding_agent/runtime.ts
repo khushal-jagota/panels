@@ -139,7 +139,7 @@ function catalog(host: Host | null, custody?: ExecutorCatalogCustody) {
     ...driver,
     read_catalog,
     name: 'ChatGPT sign-in',
-    needed: 'Sign in with ChatGPT for Pi at the home.',
+    needed: 'Pi needs a new sign-in.',
     home_sign_in: () => host?.home_sign_in,
   });
   return {

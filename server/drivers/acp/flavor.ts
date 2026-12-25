@@ -39,6 +39,7 @@ export interface AcpLaunch {
 export interface AcpPromptFailure {
   readonly text: string;
   readonly account_limit: AccountLimit | null;
+  readonly sign_in_refused?: boolean;
 }
 /** Taken before a prompt is written. Read once the agent has answered that prompt `end_turn`. */
 export interface AcpPromptOutcomeWatch {

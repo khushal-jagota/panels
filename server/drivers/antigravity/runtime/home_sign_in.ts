@@ -2,7 +2,7 @@
 import type { AuthenticateRequest, InitializeResponse } from '@agentclientprotocol/sdk/unstable';
 import type { HomeSignInOnMachine } from '../../core/executor.ts';
 
-export const GEMINI_KEY_NEEDED = 'Antigravity needs a new Gemini key at the home of Regular Staff.';
+export const GEMINI_KEY_NEEDED = 'Antigravity needs a new key.';
 const METHOD_ID = 'gemini-api-key';
 
 /**

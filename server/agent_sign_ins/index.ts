@@ -112,6 +112,10 @@ export class AgentSignIns {
   state(sql: ReadSql, backend_key: string): HomeSignInView['state'] {
     return this.sign_ins.get(backend_key)?.view(sql).state ?? 'none';
   }
+  /** When a person last signed this agent in, or 0. */
+  signed_in_at_ms(sql: ReadSql, backend_key: string): number {
+    return this.sign_ins.get(backend_key)?.signed_in_at_ms(sql) ?? 0;
+  }
   /** The agents that have a sign-in at the home, with their models. A service that does not answer is left out. */
   async offers(): Promise<readonly OfferedAgent[]> {
     const agents = [...this.sign_ins].filter(([, sign_in]) => sign_in.view().state === 'signed_in');

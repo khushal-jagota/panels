@@ -26,7 +26,7 @@ export interface AreaServices {
   signalAuthority?: NavigationAuthority;
   live_subscriptions?: LiveSubscriptions;
   allowsResourceKey?: (key: string) => boolean;
-  github?: Pick<HomeGitHubAccess, 'pull_requests' | 'branch_heads'>;
+  github?: Pick<HomeGitHubAccess, 'pull_requests'>;
   database: Database;
   config: Config;
   clock: Clock;

@@ -29,6 +29,8 @@ const FINISH_MS = 60_000;
 interface Saved {
   readonly ended: boolean;
   readonly account_label: string | null;
+  /** Absent in a sign-in that an older version saved. */
+  readonly signed_in_at_ms?: number;
 }
 interface Attempt {
   readonly engine: SignInEngine;
@@ -74,6 +76,9 @@ export class OwnProgramAtHome implements PageSignIn {
       state: saved === null ? 'none' : saved.ended ? 'ended' : 'signed_in',
       account_label: saved?.account_label ?? null,
     };
+  }
+  signed_in_at_ms(): number {
+    return this.read()?.signed_in_at_ms ?? 0;
   }
   facts(): HomeSignInFacts {
     const path = program_path(this.agent.manifest, this.host);
@@ -197,7 +202,7 @@ export class OwnProgramAtHome implements PageSignIn {
       throw new Error('The program did not renew its token.');
     this.token = token;
     this.failing = null;
-    if (saved.ended) await this.save({ ...saved, ended: false });
+    if (saved.ended) await this.save({ ...saved, ended: false, signed_in_at_ms: this.now_ms() });
     return token;
   }
   /** Takes the new sign-in when the program ended well, and only then removes the old one. */
@@ -219,7 +224,11 @@ export class OwnProgramAtHome implements PageSignIn {
         await this.remove();
         await rename(folder, this.folder);
         this.token = token;
-        await this.save({ ended: false, account_label: token.account_label });
+        await this.save({
+          ended: false,
+          account_label: token.account_label,
+          signed_in_at_ms: this.now_ms(),
+        });
         return this.view();
       });
     } finally {
