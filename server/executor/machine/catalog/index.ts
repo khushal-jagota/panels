@@ -305,6 +305,12 @@ export class MachineCatalog {
       }
     });
   }
+  private cards_of({ backend_key, account_id }: ModelListRequest) {
+    const { snapshots, account_snapshots } = this.dependencies;
+    return account_id !== undefined && account_snapshots
+      ? account_snapshots(backend_key, account_id)
+      : snapshots;
+  }
   private async read(
     command_id: string,
     request: ModelListRequest,
@@ -322,7 +328,7 @@ export class MachineCatalog {
       if (!this.dependencies.backend_ids.includes(request.backend_key))
         snapshot = cannot_run_snapshot(request.backend_key);
       else
-        snapshot = await this.dependencies.snapshots.snapshot(
+        snapshot = await this.cards_of(request).snapshot(
           parse_backend_instance_id(request.backend_key),
           {
             refresh: request.refresh,

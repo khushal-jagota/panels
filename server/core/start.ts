@@ -14,7 +14,6 @@ import type { ConversationViewRuntime } from '../conversation/views/routes.ts';
 import type { OpenRunTurn } from '../conversation/record/contracts.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import type { BackendHttpRuntime } from '../conversation/snapshot/contracts.ts';
-import type { RecordedUsageService } from '../conversation/usage/contracts.ts';
 import type { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import type { EnvironmentRuntime } from '../environments/contracts.ts';
 import { HttpRequestScope } from './http/lifetime.ts';
@@ -79,7 +78,6 @@ export interface ServerOptions {
   /** Actual process entries supply this. Embedded servers never terminate their host. */
   onShutdownComplete?: ShutdownCompletion;
   createExecutor?: (context: ExecutorCompositionContext) => HomeExecutorRegistry | null;
-  createUsageService?: (context: ConversationCompositionContext) => RecordedUsageService;
   createBackendServices?: (context: ConversationCompositionContext) => BackendHttpRuntime;
   enableWorkerReadiness?: boolean;
   beforeWorkerReadinessPoll?: () => boolean;
@@ -219,7 +217,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       stages.own('publication', services.revokeSignal);
       stages.own('record admission and subscriptions', () => areas.sealRecord());
       // Stop order is explicit; every independent stop starts before a drain waits.
-      for (const resource of [services.recorded_usage, services.background, services.environments])
+      for (const resource of [services.background, services.environments])
         resource.begin(stages, stop);
       stages.own('environment setup', () =>
         services.environmentsStarting?.catch((error: unknown) =>

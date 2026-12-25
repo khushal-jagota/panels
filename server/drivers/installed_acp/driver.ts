@@ -21,6 +21,8 @@ export const installed_acp_driver: AgentDriver<null> = {
       default_path: '~/.local/share/panels/installed-acp',
       isolated_directory_name: 'installed-acp',
     },
+    // Panels has no sign-in for a connected agent.
+    accounts: 'one',
     launcher_environment_names: [],
     status_recipe: {
       executable_name: 'installed-acp',

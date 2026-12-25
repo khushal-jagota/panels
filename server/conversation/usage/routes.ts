@@ -6,7 +6,6 @@ import { HttpError } from '../../core/http/errors.ts';
 import { scalarQueries } from '../../list_reads/http.ts';
 import { calendar_date } from '../../measures/logic/dates.ts';
 import { timezone } from './timeZone.ts';
-import { UsageReadError, UsageServiceStopped } from './contracts.ts';
 import type {
   RecordedUsage,
   UsageHttpRuntime,
@@ -108,18 +107,8 @@ function summary_input(raw: Record<string, unknown>): UsageSummaryInput {
 
 export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
-    const read_home = async (input: UsageSummaryInput): Promise<UsageSummary> => {
-      try {
-        return await runtime.recorded_usage.readSummary(input);
-      } catch (error) {
-        if (error instanceof UsageServiceStopped) throw new HttpError(503, error.message);
-        if (error instanceof UsageReadError || error instanceof RangeError)
-          throw new HttpError(422, error.message);
-        throw error;
-      }
-    };
-    /** A joined machine scans its own transcripts and returns only its aggregated buckets. */
-    const read_joined = async (
+    /** Each machine scans its own transcripts and returns only its aggregated buckets. */
+    const read_machine = async (
       machine_id: string,
       input: UsageSummaryInput,
     ): Promise<UsageSummary> => {
@@ -135,7 +124,11 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
     // The home's own totals. The iPhone builds that are installed now read this.
     app.get(
       '/summary',
-      async (request) => await read_home(summary_input(request.query as Record<string, unknown>)),
+      async (request) =>
+        await read_machine(
+          services.database.read(home_machine_id),
+          summary_input(request.query as Record<string, unknown>),
+        ),
     );
     // Recorded usage from every machine: the Usage page reads this. Only `open` and `refresh` ask.
     const recorded = (window_id: string): RecordedUsage =>
@@ -158,16 +151,7 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
             machines.map((machine) => machine.machine_id),
             {
               refresh,
-              read: async (machine_id) => {
-                if (machine_id !== services.database.read(home_machine_id))
-                  return await read_joined(machine_id, input);
-                // The home prices its own records. A failed price read does not stop its scan.
-                if (refresh)
-                  await runtime.recorded_usage
-                    .refreshRates()
-                    .catch((error: unknown) => console.error('usage rates refresh failed', error));
-                return await read_home(input);
-              },
+              read: (machine_id) => read_machine(machine_id, input),
               announce: () => runtime.announce(),
             },
           ),
@@ -310,20 +294,6 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
         if (observation !== null) result[backend] = presentProviderLimits(observation);
       }
       return result;
-    });
-    await app.register(async (scope) => {
-      scope.removeAllContentTypeParsers();
-      scope.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, body, done) =>
-        done(null, body),
-      );
-      scope.post('/rates/refresh', async () => {
-        try {
-          return await runtime.recorded_usage.refreshRates();
-        } catch (error) {
-          if (error instanceof UsageServiceStopped) throw new HttpError(503, error.message);
-          throw error;
-        }
-      });
     });
   };
 }

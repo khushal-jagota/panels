@@ -22,6 +22,8 @@ export const vibe_driver: AgentDriver<null> = {
       default_path: '~/.vibe',
       isolated_directory_name: 'vibe',
     },
+    // Vibe can keep its login in one keychain entry.
+    accounts: 'one',
     launcher_environment_names: ['PLAN_VIBE_EXECUTABLE'],
     reserved_environment_prefixes: ['VIBE_'],
     // No account_install: its installer, uv, takes a package whose checksum is wrong.

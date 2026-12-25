@@ -168,21 +168,22 @@ export class UsageService implements RecordedUsageService {
     );
     return task;
   }
-  readSummary(input: UsageSummaryInput): Promise<UsageSummary> {
-    if (this.closed) return Promise.reject(new UsageServiceStopped());
+  async readSummary(input: UsageSummaryInput): Promise<UsageSummary> {
+    if (this.closed) throw new UsageServiceStopped();
+    let settings, directories;
     try {
-      const settings = (this.options.settingsProvider ?? (() => ({ usagePriceOverrides: {} })))();
-      const directories =
+      settings = (this.options.settingsProvider ?? (() => ({ usagePriceOverrides: {} })))();
+      directories =
         typeof this.transcriptDirs === 'function'
-          ? this.transcriptDirs(settings)
+          ? await this.transcriptDirs(settings)
           : this.transcriptDirs;
-      return this.request({ kind: 'summary', id: ++this.sequence, input, settings, directories });
     } catch (error) {
       console.error('usage settings could not be read', error);
-      return Promise.reject(
-        new UsageReadError('scanFailed', 'Server settings could not be read.', { cause: error }),
-      );
+      throw new UsageReadError('scanFailed', 'Server settings could not be read.', {
+        cause: error,
+      });
     }
+    return this.request({ kind: 'summary', id: ++this.sequence, input, settings, directories });
   }
   refreshRates(): Promise<UsagePricing> {
     return this.request({ kind: 'refresh', id: ++this.sequence });

@@ -2,6 +2,7 @@ import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { is_sign_in_error } from '../acp/sign_in_error.ts';
 import { path_entry, provider_isolation } from '../core/provider_isolation.ts';
+import { opencode_driver } from './driver.ts';
 
 /**
  * OpenCode keeps `auth.json` and its session database under its data root, and derives data, state,
@@ -30,12 +31,7 @@ import { path_entry, provider_isolation } from '../core/provider_isolation.ts';
 export const OPENCODE_ISOLATED_DIRECTORY_NAME = 'opencode';
 
 /** XDG base variable -> its private subroot name under the isolated home. */
-const XDG_PRIVATE_SUBROOTS = [
-  ['XDG_CONFIG_HOME', 'xdg-config'],
-  ['XDG_DATA_HOME', 'xdg-data'],
-  ['XDG_STATE_HOME', 'xdg-state'],
-  ['XDG_CACHE_HOME', 'xdg-cache'],
-] as const;
+const XDG_PRIVATE_SUBROOTS = Object.entries(opencode_driver.manifest.home!.account_folders!);
 
 export class OpencodeIsolationRefused extends Error {}
 

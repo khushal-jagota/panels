@@ -150,7 +150,6 @@ const refused: Record<string, readonly RouteCase[]> = {
       '/api/conversation/backends/codex/sign-in/sample/return-url',
       { url: 'https://example.invalid' },
     ],
-    ['POST', '/api/conversation/usage/rates/refresh', {}],
     ['POST', '/api/conversation/voice-transcriptions', {}],
   ],
   'conversation file search, diagnostics, and desktop screen snapshots': [

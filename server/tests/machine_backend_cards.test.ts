@@ -1154,7 +1154,6 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
               conversation_runtime_available: true,
               backend_ids,
               backend_state: state,
-              recorded_usage: {} as never,
               recorded_windows: new RecordedUsageWindows(),
               run: (operation) => operation(),
               announce: () => {},
@@ -1445,13 +1444,10 @@ test('a joined machine answers its recorded usage through the backend relay into
             recorded_windows,
             announce: () => {},
             run: async (operation) => void running.push(operation()),
-            recorded_usage: {
-              readSummary: home_scan,
-              refreshRates: async () => {
-                throw new Error('prices unavailable');
-              },
-            } as never,
-            machine_backends: (id) => (id === ORIGINAL_MAC_MACHINE_ID ? relay : null),
+            machine_backends: (id) =>
+              id === ORIGINAL_MAC_MACHINE_ID
+                ? relay
+                : { available: true, request: async () => home_scan() },
           }),
         },
       ],

@@ -375,7 +375,7 @@ export class UsageEngine implements Omit<RecordedUsageService, 'stop' | 'settled
     const directories =
       suppliedDirectories ??
       (typeof this.transcriptDirs === 'function'
-        ? this.transcriptDirs(settings)
+        ? await this.transcriptDirs(settings)
         : this.transcriptDirs);
     const scanned: ScannedDirectory[] = [];
     for (const directory of directories) {

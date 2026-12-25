@@ -18,7 +18,15 @@ export interface DriverManifest {
     readonly skills_directory?: string;
     /** The provider behaves differently when the variable names the default path than when unset. */
     readonly leave_default_unset?: boolean;
+    /** Each other folder setting that the login needs, with its folder below the home. */
+    readonly account_folders?: Readonly<Record<string, string>>;
   };
+  /**
+   * `several` needs proof that the whole login stays in the folder of `home` and
+   * `account_folders`, on Linux and on a Mac. If it can be in a keychain entry or a fixed
+   * folder, two logins mix. Then, or without proof, say `one`.
+   */
+  readonly accounts: 'one' | 'several';
   readonly launcher_environment_names: readonly string[];
   /** Variables with these prefixes are the driver's own and never stored per environment. */
   readonly reserved_environment_prefixes?: readonly string[];

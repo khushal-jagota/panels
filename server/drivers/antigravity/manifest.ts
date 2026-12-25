@@ -10,6 +10,8 @@ export const antigravity_manifest: DriverManifest = {
     // agy reads global skills from <home>/config/skills/<name>/SKILL.md.
     skills_directory: 'config/skills',
   },
+  // Antigravity can keep its login in one keychain entry.
+  accounts: 'one',
   launcher_environment_names: ['PLAN_ANTIGRAVITY_EXECUTABLE'],
   account_install: {
     kind: 'script',

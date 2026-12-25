@@ -16,7 +16,6 @@ import { ScriptedTicketChoiceFault } from './conversation/testing/scripted_ticke
 import { create_test_environment_runtime } from './environments/testing/composition.ts';
 import { create_backend_runtime } from './conversation/snapshot/composition.ts';
 import { TicketModelSnapshots } from './conversation/snapshot/testing/ticket_models.ts';
-import { makeUsageService } from './conversation/usage/composition.ts';
 import { BackendStateStore } from './conversation/backend_state.ts';
 import { seed_machine_lease } from './machines/fixture.ts';
 import {
@@ -31,8 +30,6 @@ const registry = new ScriptedBackendRegistry();
 const ticket_choice_fault = new ScriptedTicketChoiceFault();
 
 await startServer({
-  createUsageService: ({ config, clock }) =>
-    makeUsageService(config, { now: () => clock.now(), ratesFetcher: () => null }),
   createEnvironments: create_test_environment_runtime,
   createBackendServices(context) {
     const runtime = create_backend_runtime({

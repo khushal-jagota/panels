@@ -17,6 +17,8 @@ export const fx_driver: AgentDriver<null> = {
       default_path: '~/.fx',
       isolated_directory_name: 'fx',
     },
+    // On a Mac, fx keeps its login in one keychain entry.
+    accounts: 'one',
     launcher_environment_names: ['PLAN_FX_EXECUTABLE'],
     reserved_environment_prefixes: ['FX_'],
     // Another tool, a JSON viewer, has this name too.
