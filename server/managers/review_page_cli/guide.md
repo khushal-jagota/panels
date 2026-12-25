@@ -18,7 +18,7 @@ Review shows this page when no card is on the screen. You can make it as one HTM
 
 - Each button must show these words. More words are fine, for example `Review new (14)`. Panels makes a button gray when it has no card.
 - Both must be visible in the window. If one is not, the User sees the standard page.
-- The page never scrolls. If it is a little too tall, Panels draws it smaller, down to 80%. If it is taller than that, the User sees the standard page. Use `vh`, `clamp()` and flexible rows, and show fewer items when there is not much room. Many cards can wait.
+- The page never scrolls. If it is a little too tall, Panels draws it smaller, down to 80%. If it is taller than that, the User sees the standard page. Use `vh`, `clamp()` and flexible rows, and show fewer items when there is not much room. Many cards can wait. If a part cuts off its content, give it a `max-height`, because Panels counts the whole content of a flexible row.
 - Panels draws its own buttons over the top right corner, also "Standard page". Leave the top `var(--clear-top)` free there, about 340px wide.
 - It shows only on a computer. A phone has the standard page.
 
@@ -73,7 +73,7 @@ facts = {
 <div data-panels="message" style="min-height: 52px"></div>
 ```
 
-Panels draws the text box over this element. Its place, width, background and corners come from you, and the text takes its color and font. The box grows upward when the text gets longer. Your page cannot read what the User writes there.
+Panels draws the text box over this element. Its place, width, background and corners come from you, and the text takes its color and font. When the text gets longer, your element gets higher with it. Your page cannot read what the User writes there.
 
 `message_to` says who gets the message: `["chief"]` is you and the default, `["chief", "MANAGER_ID"]` lets the User pick one, and `"all"` offers you and all active Managers.
 

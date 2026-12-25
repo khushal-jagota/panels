@@ -24,19 +24,28 @@
   const SMALLEST = 0.8;
   /** The page gets the titles of all cards, so it must not load anything that can carry them away. */
   const POLICY = "default-src data: blob: 'unsafe-inline' 'unsafe-eval'";
-  const INSIDE = `<meta http-equiv="Content-Security-Policy" content="${POLICY}"><style>@layer panels{html,body{height:100%;overflow:hidden}body{display:block}:root{--clear-top:44px}}</style><script>${inside}<\/script>`;
-  type Box = { left: number; top: number; width: number; height: number; color: string; fontFamily: string; fontSize: string };
+  const INSIDE = `<meta http-equiv="Content-Security-Policy" content="${POLICY}"><style>@layer panels{html,body{height:100%;overflow:hidden}body{display:block}:root{--clear-top:44px}}html[data-measured],html[data-measured] body{height:auto!important}</style><script>${inside}<\/script>`;
+  type Box = { line: number; left: number; top: number; width: number; height: number; color: string; fontFamily: string; fontSize: string };
 
   /** Both return buttons stand where a person can press them. */
   let checked = $state(false);
   let height = $state(0);
   let needed = $state(0);
   let box = $state.raw<Box | null>(null);
-  const scale = $derived(needed > height && height ? height / needed : 1);
+  /** What the page needs counts only for the window in which it measured itself. */
+  let measured = { window: 0, height: 0 };
+  function fit(window: number): void { if (Math.abs(measured.window - window) <= 2) needed = measured.height; }
+  $effect(() => { needed = 0; fit(height); });
+  /** A long message can make the page too tall. The page must not go while somebody writes. */
+  const writes = $derived(!!box && box.height > box.line + 1);
+  const fits = $derived(needed > height && height ? height / needed : 1);
+  const scale = $derived(writes ? Math.max(fits, SMALLEST) : fits);
   $effect(() => { if (scale < SMALLEST) onstop("is too tall for this window", false); });
 
   let answer = $state.raw<((message: object) => void) | null>(null);
   $effect(() => answer?.({ panels: "facts", facts: $state.snapshot(facts) }));
+  let written = $state(0);
+  $effect(() => { if (written) answer?.({ panels: "message", height: written / scale }); });
 
   let keys: MessagePort | null = null;
   onDestroy(() => keys?.close());
@@ -45,8 +54,9 @@
       keys = ports[0];
       keys.onmessage = ({ data }) => { if (data === "reviewNew" || data === "reviewSkipped") runShortcut(data); };
     } else if (data?.panels === "layout") {
-      needed = Number(data.height) || 0;
+      measured = { window: Number(data.window) || 0, height: Number(data.height) || 0 };
       box = data.message;
+      fit(height / scale);
       answer ??= say;
     } else if (data?.panels === "missing" && Array.isArray(data.names)) {
       if (data.names.length) onstop(`does not show ${data.names.join(" and ")}`, false);
@@ -59,7 +69,7 @@
   <SealedFrame id={file} title="Final page of Review" read={() => filedHtml(file)} inside={INSIDE} {scale} {onact} {onsay} onstop={(why) => onstop(why, true)} />
   {#if box}
     <div class="message" style:left={`${box.left * scale}px`} style:bottom={`${height - (box.top + box.height) * scale}px`} style:width={`${box.width * scale}px`} style:min-height={`${box.height * scale}px`}
-      style:--box-line={`${box.height * scale}px`} style:--box-ink={box.color} style:--box-font={box.fontFamily} style:--box-size={box.fontSize}>{@render messageBox()}</div>
+      style:--box-line={`${box.line * scale}px`} style:--box-ink={box.color} style:--box-font={box.fontFamily} style:--box-size={box.fontSize}><div bind:clientHeight={written}>{@render messageBox()}</div></div>
   {/if}
 </div>
 

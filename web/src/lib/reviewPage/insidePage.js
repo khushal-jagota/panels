@@ -27,6 +27,7 @@
   addEventListener("message", ({ source, data }) => {
     if (source !== parent) return;
     if (data?.panels === "theme") ask();
+    if (data?.panels === "message") grow(data.height);
     if (data?.panels !== "facts") return;
     const { facts } = data;
     for (const name of ["new", "skipped", "total", "working"]) text(name, facts[name]);
@@ -35,7 +36,7 @@
     dispatchEvent(new CustomEvent("review", { detail: facts }));
     ask();
     clearTimeout(checking);
-    checking = setTimeout(() => send({ panels: "missing", names: BUTTONS.filter((name) => ![...named(name)].some((one) => stands(name, one))) }), CHECK_MS);
+    checking = setTimeout(() => grown || send({ panels: "missing", names: BUTTONS.filter((name) => ![...named(name)].some((one) => stands(name, one))) }), CHECK_MS);
   });
   /** A person can see the button, press it and read what it does. */
   function stands(name, button) {
@@ -46,13 +47,27 @@
     return button.contains(over) && button.innerText.replace(/\s+/g, " ").toLowerCase().includes(LABELS[name].toLowerCase());
   }
 
-  /** The height that the page needs. A body as high as its window cannot say it. */
+  /** The height that the page needs. A body as high as its window cannot say it, and a row in it can
+   *  be lower than its content. */
   function needed() {
     const root = document.documentElement;
-    root.style.setProperty("height", "0", "important");
-    const height = Math.max(document.body.scrollHeight, root.scrollHeight === innerHeight ? 0 : root.scrollHeight);
-    root.style.removeProperty("height");
+    root.dataset.measured = "";
+    const height = Math.max(document.body.scrollHeight, document.body.getBoundingClientRect().height, root.scrollHeight === innerHeight ? 0 : root.scrollHeight);
+    delete root.dataset.measured;
     return height;
+  }
+
+  /** The place of the message box before it grew for a longer text. */
+  let line = 0;
+  let grown = false;
+  function grow(height) {
+    const [box] = named("message");
+    if (!box) return;
+    const more = height > line + 1;
+    if (more) box.style.setProperty("min-height", `${height}px`, "important");
+    else if (grown) box.style.removeProperty("min-height");
+    grown = more;
+    ask();
   }
   let asked = false;
   let last = "";
@@ -66,9 +81,10 @@
       if (box) {
         const { left, top, width, height } = box.getBoundingClientRect();
         const { color, fontFamily, fontSize } = getComputedStyle(box);
-        message = { left, top, width, height, color, fontFamily, fontSize };
+        if (!grown) line = height;
+        message = { line, left, top, width, height, color, fontFamily, fontSize };
       }
-      const layout = { panels: "layout", height: needed(), message };
+      const layout = { panels: "layout", window: innerHeight, height: needed(), message };
       const now = JSON.stringify(layout);
       if (now === last) return;
       last = now;

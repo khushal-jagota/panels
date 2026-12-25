@@ -152,6 +152,9 @@ test('the final page of The Boss follows the queue and a real press only, and gi
   await expect(made.locator('#cards')).toHaveText('Ticket 1, skipped');
   await expect(made.getByText('Review new')).toBeDisabled();
 
+  // A row that can shrink hides its height, and its content then runs under the next row.
+  await save('<style>body{display:grid;grid-template-rows:minmax(0,1fr) auto}</style><main><button data-panels="review-new">Review new</button><button data-panels="review-skipped">Review skipped</button><div style="height:600px"></div></main><footer style="height:500px"></footer>');
+  await expect(page.locator('[data-review-page-state="is too tall for this window"]')).toBeVisible();
   await save('<button data-panels="review-new">Review new</button>');
   await expect(page.locator('[data-review-page-state="does not show review-skipped"] [data-review-return="skipped"]')).toBeVisible();
 });
