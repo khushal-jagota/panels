@@ -12,11 +12,11 @@ import { installMiddleware } from '../../core/http/middleware.ts';
 import { launch_headers } from '../../testing/launch_identity.ts';
 import { saved_keys_at } from '../../testing/saved_keys.ts';
 import { fixture } from '../../tests/ticket_fixture.ts';
+import { answer_parts } from '../logic/answer_parts.ts';
 import type { Place } from '../place.ts';
 import { SLACK_KEY } from './configuration.ts';
 import type { SlackLink } from './contracts.ts';
 import { SlackPlace, slack_routes } from './index.ts';
-import { slack_parts } from './logic/answer.ts';
 import { typed_text } from './logic/message.ts';
 import {
   STAND_IN_CHAT,
@@ -456,13 +456,15 @@ test('a text keeps its words between Slack and the home', () => {
   );
   const answer = 'See [plan](/files/a.html).\n\n```panels-chart\n{"kind":"bar"}\n```\nEnd';
   const chart = 'There is a chart in Regular Staff.';
-  expect(slack_parts(answer, 'https://home.example')).toEqual([
+  expect(answer_parts(answer, 'https://home.example', 12_000)).toEqual([
     `See [plan](https://home.example/files/a.html).\n\n${chart}\nEnd`,
   ]);
-  expect(slack_parts('[a](//[)', 'https://home.example')).toEqual(['[a](https://home.example//[)']);
-  expect(slack_parts(answer, null)).toEqual([`See plan.\n\n${chart}\nEnd`]);
+  expect(answer_parts('[a](//[)', 'https://home.example', 12_000)).toEqual([
+    '[a](https://home.example//[)',
+  ]);
+  expect(answer_parts(answer, null, 12_000)).toEqual([`See plan.\n\n${chart}\nEnd`]);
   const long = `${'a'.repeat(7000)}\n\n${'b'.repeat(7000)}${'😀'.repeat(9000)}`;
-  const parts = slack_parts(long, null);
+  const parts = answer_parts(long, null, 12_000);
   expect(parts.join('')).toBe(long);
   expect(parts[0]).toBe(`${'a'.repeat(7000)}\n\n`);
   expect(parts.every((part) => part.length <= 12_000 && part.isWellFormed())).toBe(true);

@@ -1,5 +1,5 @@
 import type { SlackState, SlackTokens } from "../../../../server/boss_chat/slack/contracts";
-import { fetchJson, PlannerFetchError } from "../api";
+import { fetchJson } from "../api";
 import { mutateJson } from "../mutate";
 
 const PATH = "/api/boss-chat/slack";
@@ -10,12 +10,6 @@ export const readBossInSlack = (): Promise<SlackState> => fetchJson(PATH);
 export const connectBossInSlack = (tokens: SlackTokens): Promise<SlackState> =>
   mutateJson(PATH, { method: "POST", body: tokens, limitMs: CONNECT_LIMIT_MS });
 export const disconnectBossInSlack = (): Promise<SlackState> => mutateJson(PATH, { method: "DELETE" });
-
-/** The field that a refusal is about. */
-export function refusedToken(error: unknown): keyof SlackTokens | null {
-  const field = error instanceof PlannerFetchError ? (error.detail as { field?: unknown } | null | undefined)?.field : null;
-  return field === "bot_token" || field === "app_token" ? field : null;
-}
 
 export const SLACK_APPS = "https://api.slack.com/apps";
 /** Slack opens its page for a new app with these settings filled in. */

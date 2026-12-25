@@ -36,7 +36,7 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 ## Talking to an agent
 
 - [Conversations](conversations.md): the path into an agent.
-- [Talking with The Boss from Slack](boss-chat.md): how a message gets in, which answers go out, and the known limits.
+- [Talking with The Boss from Slack and Telegram](boss-chat.md): how a message gets in, which answers go out, and the known limits.
 - [Connections](connections.md): accounts of outside services that every agent can use, and what each one allows.
 - [GitHub](github.md): the one GitHub sign-in, and how `git` and `gh` of agents use it.
 - [Extra machines](executor.md): Workers on other Mac and Linux machines.

@@ -124,6 +124,10 @@ Voice input sends a recording to Groq. The home uses the saved key with the name
 
 [Talking with The Boss from Slack](boss-chat.md) uses the saved key with the name `The Boss in Slack`. It holds the two tokens of the private Slack app of the User. Only the home reads it. The home posts straight to Slack with it, without `run`, without `use` and without a card, and only in the direct chat with the User. If the User changes or removes the key, the home closes the connection. This key is not the account "Slack", which agents use through permissions. "Disconnect" on the card "The Boss in Slack" removes it.
 
+### The Telegram key of The Boss
+
+[Talking with The Boss from Telegram](boss-chat.md) uses the saved key with the name `The Boss in Telegram`, the key of the User's own bot, in the same way. The key is a part of each address that the home calls, so no log and no error shows that address. This key is not the account "Telegram Bot".
+
 ### Keys for command runs
 
 A command stage declares the names of the keys that its command uses (see [Worker steps](worker-steps.md#command-stages)). The command reads one with `panels credential read NAME`, which prints the value with no newline, so `KEY="$(panels credential read NAME)"` gives it to the command without a file. A bearer key prints its token and a header key its value. A fields or basic key needs `--field` to name one value.

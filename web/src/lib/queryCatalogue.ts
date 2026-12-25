@@ -10,6 +10,7 @@ import { backendQuery } from "./conversation/backendQuery";
 import { recordedUsagePath, type RecordedUsage, type RecordedUsageRead, type UsageSummaryInput } from "./conversation/recordedUsageWire";
 import type { ConnectionAccount, ConnectionTool } from "../../../server/shared/connections";
 import { readBossInSlack } from "./connections/bossInSlack";
+import { readBossInTelegram } from "./connections/bossInTelegram";
 import { readSavedKeys } from "./connections/savedKeys";
 import { readServiceCatalog } from "./connections/catalog";
 import { readDrivers } from "./drivers/read";
@@ -31,8 +32,8 @@ import type {
 } from "./types";
 
 const FIRST_TASK_POLL_MS = 2_000;
-const SLACK_CODE_POLL_MS = 1_500;
-const SLACK_LINE_POLL_MS = 15_000;
+const BOSS_CODE_POLL_MS = 1_500;
+const BOSS_LINE_POLL_MS = 15_000;
 const PROPOSAL_MESSAGE_POLL_MS = 5_000;
 type ProposalMessages = { messages: import("../../../server/proposal_editor/contracts").ProposalMessage[] };
 
@@ -273,7 +274,11 @@ export const queries = {
   // The home holds the code and the line in memory, so no change signal tells of them.
   bossInSlack: () => queryOptions({
     queryKey: ["boss-in-slack"], queryFn: readBossInSlack,
-    refetchInterval: query => query.state.data?.state === "waiting_for_code" ? SLACK_CODE_POLL_MS : SLACK_LINE_POLL_MS
+    refetchInterval: query => query.state.data?.state === "waiting_for_code" ? BOSS_CODE_POLL_MS : BOSS_LINE_POLL_MS
+  }),
+  bossInTelegram: () => queryOptions({
+    queryKey: ["boss-in-telegram"], queryFn: readBossInTelegram,
+    refetchInterval: query => query.state.data?.state === "waiting_for_code" ? BOSS_CODE_POLL_MS : BOSS_LINE_POLL_MS
   }),
   connectionDangerousMode: () =>
     jsonQuery<{ enabled: boolean; changed_at: number | null }>(["connection-dangerous-mode"], "/api/connections/dangerous-mode"),

@@ -1,8 +1,10 @@
-import { LONGEST_TEXT } from '../configuration.ts';
-
 /** The texts to post for one Markdown text of the home, in order. */
-export function slack_parts(markdown: string, home_address: string | null): string[] {
-  let rest = markdown
+export function answer_parts(
+  markdown: string,
+  home_address: string | null,
+  longest: number,
+): string[] {
+  const text = markdown
     .replace(
       /^(`{3,}|~{3,})panels-chart[ \t]*\r?\n[\s\S]*?^\1[ \t]*$/gm,
       () => 'There is a chart in Regular Staff.',
@@ -10,9 +12,13 @@ export function slack_parts(markdown: string, home_address: string | null): stri
     .replace(/(?<!!)\[([^\]\n]*)\]\((\/[^)\s]*)\)/g, (_, label: string, path: string) =>
       home_address === null ? label : `[${label}](${home_address}${path})`,
     );
+  return cut(text, longest);
+}
+export function cut(text: string, longest: number): string[] {
+  let rest = text;
   const parts: string[] = [];
-  while (rest.length > LONGEST_TEXT) {
-    const at = cut_at(rest.slice(0, LONGEST_TEXT));
+  while (rest.length > longest) {
+    const at = cut_at(rest.slice(0, longest));
     parts.push(rest.slice(0, at));
     rest = rest.slice(at);
   }
