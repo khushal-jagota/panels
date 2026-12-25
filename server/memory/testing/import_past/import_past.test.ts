@@ -86,6 +86,25 @@ test.each([
   expect(text_of(command, true)).toBeNull();
 });
 
+test('a refused text does not count when a later filing can be hidden', () => {
+  const step = (at: number, command: string) => ({
+    at,
+    title: '',
+    detail: JSON.stringify({ command }),
+    failed: false,
+  });
+  const work = [2, 3, 4, 5].map((at) => step(at, 'npm test'));
+  const whole = "panels ticket propose <<'E'\nWhole.\nE";
+  const file = "cat > p.md <<'E'\nWhole.\nE";
+  const decided = (steps: ReturnType<typeof step>[]) =>
+    decided_text(filings_in(steps), { field: 'plan', after: 0, at: 9 });
+  expect(decided([step(1, whole), ...work.slice(1)])).toBe('Whole.');
+  expect(decided([step(1, whole), ...work])).toBeNull();
+  const from_file = step(6, 'panels ticket propose --body-file p.md');
+  expect(decided([step(1, file), ...work.slice(2), from_file])).toBe('Whole.');
+  expect(decided([step(1, file), ...work, from_file])).toBeNull();
+});
+
 test('keys and passwords go away, and names, commits and pictures stay', () => {
   const picture = `data:image/png;base64,${'aB3/x9+Q'.repeat(60)}`;
   const kept = `Commit 9f37b815aa01c2d3e4f5a6b7c8d9e0f1a2b3c4d5, t_9cv235qv, claude-opus-5-6. ${picture}`;

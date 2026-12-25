@@ -56,6 +56,8 @@ export interface Filing {
   readonly at: number;
   readonly stage: string | null;
   readonly text: string | null;
+  /** When the Worker was at work again. A later filing can be hidden in that work. */
+  readonly at_work_again: number;
 }
 export interface Step {
   readonly at: number;
@@ -97,13 +99,22 @@ const is_exact = (text: string, quote: string) => quote !== '' || !/[$`\\]/.test
 const line_with = (command: string, at: number) =>
   command.slice(command.lastIndexOf('\n', at) + 1, at);
 
+/** A Worker files the text that it just wrote, and then it stops. */
+const FEW_STEPS = 3;
+
 /** Each proposal that a Worker filed, oldest first. */
 export function filings_in(steps: readonly Step[]): Filing[] {
   const files = new Map<string, string | null>();
+  const written_in = new Map<string, number>();
   const filings: Filing[] = [];
-  for (const step of steps) {
+  const fresh_text = (name: string, number: number) =>
+    number - (written_in.get(name) ?? -Infinity) > FEW_STEPS ? null : (files.get(name) ?? null);
+  for (const [number, step] of steps.entries()) {
     const { command, written } = command_of(step);
-    if (written && !step.failed) files.set(...written);
+    if (written && !step.failed) {
+      files.set(...written);
+      written_in.set(written[0], number);
+    }
     const here = [...command.matchAll(HERE_TEXT)];
     // A command inside a text is a quotation of it.
     const outside = (at: number) =>
@@ -112,11 +123,11 @@ export function filings_in(steps: readonly Step[]): Filing[] {
     for (const { index, 2: quote, 4: rest, 5: text } of here) {
       const line = command.slice(command.lastIndexOf('\n', index) + 1, index) + rest!;
       const target = /(>>?)\s*["']?([^\s"'<>|;&]+)/.exec(line);
-      if (target)
-        files.set(
-          file_name(target[2]!),
-          target[1] === '>' && is_exact(text!, quote!) ? text! : null,
-        );
+      if (target) {
+        const name = file_name(target[2]!);
+        files.set(name, target[1] === '>' && is_exact(text!, quote!) ? text! : null);
+        written_in.set(name, number);
+      }
     }
     const changed = /(?:sed -i|perl -pi?|python3? |tee )[^\n]*?([\w.-]+\.(?:md|txt))/g;
     for (const [, name] of command.matchAll(changed)) files.set(name!, null);
@@ -149,10 +160,15 @@ export function filings_in(steps: readonly Step[]): Filing[] {
               ? here_text[5]!
               : null
             : file
-              ? (files.get(file_name(file[1]!)) ?? null)
+              ? fresh_text(file_name(file[1]!), number)
               : null;
       const stage = /--stage[ =]+["']?(\w+)/.exec(own)?.[1] ?? null;
-      filings.push({ at: step.at, stage, text: text?.trim() || null });
+      filings.push({
+        at: step.at,
+        stage,
+        text: text?.trim() || null,
+        at_work_again: steps[number + FEW_STEPS + 1]?.at ?? Infinity,
+      });
     }
   }
   return filings;
@@ -163,7 +179,7 @@ export function decided_text(
   decision: { readonly field: string; readonly after: number; readonly at: number },
 ): string | null {
   const last = filings.findLast(({ at }) => at <= decision.at);
-  if (!last || last.at <= decision.after) return null;
+  if (!last || last.at <= decision.after || last.at_work_again < decision.at) return null;
   const stage = last.stage?.replace(/^needs_/, '');
   return stage === undefined || stage === decision.field ? last.text : null;
 }
