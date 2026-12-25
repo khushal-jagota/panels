@@ -266,10 +266,11 @@ export function create_machine_catalog(options: {
   }
   /** False when the program could not sign out and does not say that nobody is signed in. */
   async function sign_out_account(account: LeavingAccount): Promise<boolean> {
-    const driver = options.host.account_to_sign_out(account);
-    if (driver === null) return true;
     const key = account_key(account.program, account.account_id);
     await end_account(key);
+    // This looks for a link in the path, so nothing may wait between it and the sign-out.
+    const driver = options.host.account_to_sign_out(account);
+    if (driver === null) return true;
     const { program } = make_account(driver, key);
     try {
       await program.source.sign_in!.sign_out!();

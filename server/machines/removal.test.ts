@@ -525,6 +525,26 @@ exit 1
   // The fake program is in the temporary home, so the real process code can run it.
   vi.stubEnv('VITEST', undefined);
   cleanups.push(() => vi.unstubAllEnvs());
+  claude(0);
+  // A link in the path can lead to the login of the person, so no sign-out may follow it.
+  const person_login = join(home, 'of-the-person');
+  for (const step of [
+    'agent-accounts',
+    'agent-accounts/claude',
+    'agent-accounts/claude/acc_work',
+  ]) {
+    const from = join(paths.root, step);
+    renameSync(from, person_login);
+    symlinkSync(person_login, from);
+    expect(await remove(), step).toBe('failed');
+    expect(existsSync(join(home, 'sign-outs.log')), step).toBe(false);
+    expect(existsSync(join(login, '.credentials.json')), step).toBe(true);
+    expect(database.read(removed_machines_with_work)).toMatchObject([
+      { erase_error: expect.stringContaining('is not a folder') },
+    ]);
+    rmSync(from);
+    renameSync(person_login, from);
+  }
   claude(1);
   expect(await remove()).toBe('failed');
   expect(existsSync(join(login, '.credentials.json'))).toBe(true);

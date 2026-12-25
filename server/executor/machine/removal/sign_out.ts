@@ -45,11 +45,20 @@ export async function sign_out_added_accounts(options: {
     on_failure: (error) => console.warn('A sign-out left something open:', error.message),
   });
   const failed: string[] = [];
+  let refused: unknown;
   try {
     for (const account of accounts) {
       signal.throwIfAborted();
-      const driver = host.account_to_sign_out(account);
-      if (driver === null || (await catalog.sign_out_account(account))) continue;
+      let driver;
+      try {
+        driver = host.account_to_sign_out(account);
+        if (driver === null || (await catalog.sign_out_account(account))) continue;
+      } catch (error) {
+        signal.throwIfAborted();
+        // The other accounts still sign out. The folders stay, because this path has a link in it.
+        refused ??= error;
+        continue;
+      }
       if (driver.manifest.removal_sign_out !== 'every_login') continue;
       const key = `${account.program}/${account.account_id}`;
       const tries = (options.state.tries.get(key) ?? 0) + 1;
@@ -59,6 +68,7 @@ export async function sign_out_added_accounts(options: {
   } finally {
     await catalog.stop({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
+  if (refused !== undefined) throw refused;
   if (failed.length)
     throw new Error(
       `The sign-out failed for ${failed.length === 1 ? 'an account' : 'accounts'} of ${[...new Set(failed)].join(' and ')}. After one hour, the login is deleted without it. Then end the session on the provider's website.`,

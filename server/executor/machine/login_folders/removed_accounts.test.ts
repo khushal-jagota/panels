@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
@@ -12,6 +21,7 @@ import { production_bindings } from '../host/entry.ts';
 import { RemovedAccounts, SIGN_OUT_TRIES } from './removed_accounts.ts';
 
 const drivers = await load_executor_drivers();
+const real_now = performance.now.bind(performance);
 
 /** A machine with fake programs, and a home that answers from `removed`. */
 function machine() {
@@ -36,6 +46,15 @@ if [ "$2" = logout ]; then
   rm "$login"; exit 0
 fi
 exit 1
+`,
+    { mode: 0o700 },
+  );
+  writeFileSync(
+    join(bin, 'codex'),
+    `#!/bin/sh
+[ "$1" = --version ] && echo "codex-cli 99.0.0" && exit 0
+[ "$1" = logout ] && echo "$CODEX_HOME" >> "${calls}"
+echo 'Not logged in' >&2; exit 1
 `,
     { mode: 0o700 },
   );
@@ -97,7 +116,6 @@ exit 1
   let cleanup = start();
   // Only the wait between two questions reads a clock that the test moves.
   let minutes = 0;
-  const real_now = performance.now.bind(performance);
   vi.spyOn(performance, 'now').mockImplementation(() => real_now() + minutes * 61_000);
   onTestFinished(() => void vi.restoreAllMocks());
   const folder = (program: string, account_id: string) =>
@@ -161,6 +179,7 @@ test('a machine signs a removed account out after its agents stopped, and its us
   const work = m.login('claude', 'acc_work');
   const team = m.login('claude', 'acc_team');
   const stopped_sign_in = m.login('claude', 'acc_empty', false);
+  const stopped_in_codex = m.login('codex', 'acc_empty_too', false);
   const unknown_program = m.login('later_program', 'acc_new');
   mkdirSync(join(work, 'projects/p'), { recursive: true });
   writeFileSync(
@@ -199,12 +218,17 @@ test('a machine signs a removed account out after its agents stopped, and its us
   m.adapters.account('claude', 'acc_work');
 
   m.running.clear();
-  for (const one of ['claude/acc_work', 'claude/acc_empty', 'later_program/acc_new'])
+  for (const one of [
+    'claude/acc_work',
+    'claude/acc_empty',
+    'codex/acc_empty_too',
+    'later_program/acc_new',
+  ])
     m.removed.add(one);
   await m.minute();
-  for (const folder of [work, stopped_sign_in, unknown_program])
+  for (const folder of [work, stopped_sign_in, stopped_in_codex, unknown_program])
     expect(existsSync(folder), folder).toBe(false);
-  expect(m.signed_out().sort()).toEqual([stopped_sign_in, work].sort());
+  expect(m.signed_out().sort()).toEqual([stopped_sign_in, stopped_in_codex, work].sort());
   expect(existsSync(join(team, '.credentials.json'))).toBe(true);
   expect(existsSync(join(person, '.credentials.json'))).toBe(true);
   expect(m.warnings).toEqual([]);
@@ -219,7 +243,7 @@ test('a machine signs a removed account out after its agents stopped, and its us
       .filter(({ outcome }) => outcome === 'deleted')
       .map((one) => one.account_id)
       .sort(),
-  ).toEqual(['acc_empty', 'acc_new', 'acc_work']);
+  ).toEqual(['acc_empty', 'acc_empty_too', 'acc_new', 'acc_work']);
   await m.minute();
   expect(m.asked.at(-1)).toEqual([{ program: 'claude', account_id: 'acc_team' }]);
   expect(await usage()).toEqual(counted);
@@ -267,4 +291,26 @@ test('a sign-out that fails for one hour ends with a deleted login, and home hea
   expect(m.asked.findLast((folders) => folders.some(({ stays_because }) => stays_because))).toEqual(
     [{ program: 'claude', account_id: 'acc_team', stays_because: expect.any(String) }],
   );
+
+  // A link in the path can lead to the login of the person, so no sign-out may follow it.
+  for (const step of ['', 'claude', 'claude/acc_work']) {
+    const linked = machine();
+    linked.login('claude', 'acc_work');
+    linked.removed.add('claude/acc_work');
+    const from = join(linked.paths.root, 'agent-accounts', step);
+    const person = join(linked.root, 'of-the-person');
+    renameSync(from, person);
+    symlinkSync(person, from);
+    for (let tries = 0; tries <= SIGN_OUT_TRIES; tries++) await linked.minute();
+    expect(linked.signed_out(), step).toEqual([]);
+    expect(existsSync(join(linked.folder('claude', 'acc_work'), '.credentials.json'))).toBe(true);
+    expect(linked.asked.flat().filter(({ outcome }) => outcome !== undefined)).toEqual([]);
+    expect(linked.asked.at(-2)).toEqual([
+      {
+        program: 'claude',
+        account_id: 'acc_work',
+        stays_because: expect.stringContaining('is not a folder'),
+      },
+    ]);
+  }
 }, 120_000);

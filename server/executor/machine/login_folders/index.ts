@@ -1,5 +1,5 @@
 /** Turns a program and an account into the folder and environment that the program starts with. */
-import { lstatSync, mkdirSync, readdirSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { BackendSpawnFailed } from '../../../conversation/backends/contracts.ts';
@@ -31,7 +31,7 @@ export interface LoginFolders {
   stay(account: AddedAccount): void;
   /**
    * The folder of an account that leaves, for its sign-out. Null: only the folder goes, because a
-   * sign-out has no proof or can reach another account.
+   * sign-out has no proof or can reach another account. It throws if a link is in the path.
    */
   open_for_sign_out(account: AddedAccount): LoginFolder | null;
   /** Every folder with recorded usage of an added account, also of a removed one. */
@@ -68,6 +68,26 @@ export function names_in(folder: string): string[] {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw error;
   }
+}
+/**
+ * The folder below the executor root, or null when it is missing. It refuses a link at each step,
+ * because a link can lead to the login of the person.
+ */
+export function own_folder(
+  executor_root: string,
+  names: readonly string[],
+  { make }: { make: boolean },
+): string | null {
+  let path = realpathSync(executor_root);
+  for (const name of names) {
+    path = join(path, name);
+    const info = lstatSync(path, { throwIfNoEntry: false });
+    if (info?.isDirectory()) continue;
+    if (info !== undefined) throw new Error(`${path} is not a folder.`);
+    if (!make) return null;
+    mkdirSync(path, { mode: 0o700 });
+  }
+  return path;
 }
 const is_folder = (path: string) =>
   lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
@@ -151,6 +171,8 @@ export function create_login_folders(options: LoginFolderOptions): LoginFolders 
     leave: (account) => void leaving.add(key(account)),
     stay: (account) => void leaving.delete(key(account)),
     open_for_sign_out({ program, account_id }) {
+      const names = [LOGIN_FOLDERS, program, account_id];
+      if (own_folder(options.executor_root, names, { make: false }) === null) return null;
       const manifest = programs.get(program)?.manifest;
       if (manifest?.accounts !== 'several' || manifest.removal_sign_out === undefined) return null;
       return in_folder(manifest, join(root, program, account_id));

@@ -1,20 +1,17 @@
 /** Deletes the login folder of a removed account. Only what the usage counts stays. */
-import {
-  chmod,
-  lstat,
-  mkdir,
-  readFile,
-  readdir,
-  realpath,
-  rename,
-  rm,
-  rmdir,
-} from 'node:fs/promises';
+import { chmod, lstat, readFile, readdir, rename, rm, rmdir } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { path_is_within } from '../../../core/path_containment.ts';
 import { atomic_write_json } from '../../../environments/updates/attempts.ts';
 import { remove_anchored } from '../../../ticket_workspaces/filesystem/safety.ts';
-import { ACCOUNT_ID, KEPT_FOLDERS, LOGIN_FOLDERS, names_in, type AddedAccount } from './index.ts';
+import {
+  ACCOUNT_ID,
+  KEPT_FOLDERS,
+  LOGIN_FOLDERS,
+  names_in,
+  own_folder,
+  type AddedAccount,
+} from './index.ts';
 
 /** How the login of a removed account ended. It is on disk until home has it. */
 export type RemovalOutcome = 'deleted' | 'sign_out_failed';
@@ -25,26 +22,6 @@ const info_of = (path: string) =>
     if (error.code === 'ENOENT') return null;
     throw error;
   });
-async function is_real_folder(path: string): Promise<boolean> {
-  const info = await info_of(path);
-  if (info !== null && !info.isDirectory()) throw new Error(`${path} is not a folder.`);
-  return info !== null;
-}
-/** Refuses a link at each step below the executor root, so the path stays inside it. */
-async function own_folder(
-  executor_root: string,
-  names: readonly string[],
-  { make }: { make: boolean },
-): Promise<string | null> {
-  let path = await realpath(executor_root);
-  for (const name of names) {
-    path = join(path, name);
-    if (await is_real_folder(path)) continue;
-    if (!make) return null;
-    await mkdir(path, { mode: 0o700 });
-  }
-  return path;
-}
 function check_account({ program, account_id }: AddedAccount): void {
   if (!ACCOUNT_ID.test(program) || !ACCOUNT_ID.test(account_id) || program === account_id)
     throw new Error('This is not an added account.');
@@ -93,7 +70,7 @@ export async function write_outcome(
   outcome: RemovalOutcome,
 ): Promise<void> {
   check_account(account);
-  await own_folder(executor_root, [KEPT_FOLDERS, account.program, account.account_id], {
+  own_folder(executor_root, [KEPT_FOLDERS, account.program, account.account_id], {
     make: true,
   });
   atomic_write_json(outcome_path(executor_root, account), { outcome });
@@ -119,7 +96,7 @@ export async function outcomes(
 async function free_place(executor_root: string, account: AddedAccount, inside: string[]) {
   for (let copy = 1; ; copy++) {
     const name = copy === 1 ? account.account_id : `${account.account_id}.${copy}`;
-    const parent = await own_folder(
+    const parent = own_folder(
       executor_root,
       [KEPT_FOLDERS, account.program, name, ...inside.slice(0, -1)],
       { make: true },
@@ -143,7 +120,7 @@ export async function delete_login_folder(
 ): Promise<void> {
   check_account(account);
   const names = [LOGIN_FOLDERS, account.program, account.account_id];
-  const folder = await own_folder(executor_root, names, { make: false });
+  const folder = own_folder(executor_root, names, { make: false });
   if (folder === null) return;
   const { dev, ino } = await lstat(folder);
   for (const session_folder of session_folders) {
@@ -151,7 +128,7 @@ export async function delete_login_folder(
     if (!path_is_within(named, session_folder) || session_folder === named)
       throw new Error(`${session_folder} is not inside the login folder.`);
     const inside = relative(named, session_folder).split(sep);
-    const parent = await own_folder(executor_root, [...names, ...inside.slice(0, -1)], {
+    const parent = own_folder(executor_root, [...names, ...inside.slice(0, -1)], {
       make: false,
     });
     if (parent === null || (await info_of(join(parent, inside.at(-1)!))) === null) continue;
