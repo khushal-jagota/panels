@@ -41,4 +41,4 @@ On the home computer itself, whatever runs under your user account can read your
 
 ## Questions
 
-For help or a privacy question, open an issue on [Regular Staff on GitHub Issues](https://github.com/khushal-jagota/panels/issues). Issues are public, so leave private details out. In the iPhone beta, you can send private details with TestFlight feedback.
+For help or a privacy question, use GitHub Issues. Our [privacy page](/privacy) has the link. Issues are public, so leave private details out. In the iPhone beta, you can send private details with TestFlight feedback.
