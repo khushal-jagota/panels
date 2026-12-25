@@ -19,6 +19,7 @@ afterEach(() => {
 
 test('the pools keep a preview channel past its idle timeout, and outlive a home that leaves a request waiting', async () => {
   await lose_the_home_while_a_request_waits();
+  await tell_what_was_not_taken();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const server = createServer((_request, response) => response.end('ok'));
   const channels = new WebSocketServer({ server });
@@ -133,7 +134,8 @@ test('a gzip JSON read decodes, bounds the decoded bytes, and refuses other enco
 });
 
 // Risk: an action that ran is sent again, or one that did not run is told as unclear.
-test('a failure counts as not taken only without a connection or with the mark of the home', async () => {
+/** A failure counts as not taken only without a connection or with the mark of the home. */
+async function tell_what_was_not_taken(): Promise<void> {
   const server = createServer((request, response) => {
     if (request.url === '/lost') return void request.socket.destroy();
     if (request.url === '/refused') response.writeHead(503, NOT_TAKEN);
@@ -163,4 +165,4 @@ test('a failure counts as not taken only without a connection or with the mark o
   } finally {
     await sessions.close();
   }
-});
+}

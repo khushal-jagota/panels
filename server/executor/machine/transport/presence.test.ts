@@ -134,10 +134,12 @@ test('cleanup skips logs-only folders and rereads states once a minute or when t
     await rm(root, { recursive: true, force: true });
   }
   await check_manager_cleanup_after_lease();
+  await check_near_and_away();
 });
 
 // Risk: each call to a silent home waits, or a home that is back still counts as away.
-test('a silent home costs one ping, and only an accepted lease ends "away"', async () => {
+/** A silent home costs one ping, and only an accepted lease ends "away". */
+async function check_near_and_away(): Promise<void> {
   let answers = false;
   const ping = vi.fn(async () => {
     if (!answers) throw new Error('silent');
@@ -182,4 +184,4 @@ test('a silent home costs one ping, and only an accepted lease ends "away"', asy
   expect(await loop.near()).toBe(false);
   expect(ping).toHaveBeenCalledTimes(3);
   await loop.settled();
-});
+}
