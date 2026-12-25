@@ -7,6 +7,7 @@ import WebSocket, { WebSocketServer } from 'ws';
 import { create, fixture } from './ticket_fixture.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { RemotePreviews, type PreviewMachine } from '../previews/remote.ts';
+import { CHANNEL_RETURN_SECONDS } from '../previews/config.ts';
 import { PreviewError, type PreviewRecord } from '../previews/contracts.ts';
 import { PreviewService } from '../previews/service.ts';
 
@@ -67,6 +68,13 @@ test('replacement, stop, disconnect and recheck keep at most one generation and 
     expect(previews.check(record.ticket_id, record.generation).state).toBe('active');
     return accepted!;
   };
+  const real_now = performance.now.bind(performance);
+  let skipped_ms = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => real_now() + skipped_ms);
+  const pass_return_deadline = () => {
+    skipped_ms += CHANNEL_RETURN_SECONDS * 1000;
+    expect(previews.recheck()).toHaveLength(1);
+  };
   try {
     const other = prepare(other_ticket.id);
     let previous = prepare();
@@ -107,11 +115,36 @@ test('replacement, stop, disconnect and recheck keep at most one generation and 
     expect(retained.size).toBe(2);
     const dropped = prepare();
     register(dropped).terminate();
+    expect(() => previews.check(ticket.id, dropped.generation)).toThrow(
+      expect.objectContaining({ status_code: 503 }),
+    );
+    expect(previews.recheck()).toEqual([]);
+    expect(() =>
+      previews.upgrade(
+        machine,
+        dropped.generation,
+        { url: '/connect?port=12346' } as IncomingMessage,
+        {} as Duplex,
+        Buffer.alloc(0),
+      ),
+    ).toThrow('keeps its port');
+    expect(() =>
+      previews.upgrade(
+        { ...machine, machine_id: ORIGINAL_MAC_MACHINE_ID },
+        dropped.generation,
+        request,
+        {} as Duplex,
+        Buffer.alloc(0),
+      ),
+    ).toThrow('This preview preparation has ended.');
+    register(dropped).terminate();
+    pass_return_deadline();
     expired(previews, dropped, 'The preview channel closed without a reason (code 1006).');
     const older_machine = prepare();
     present = false;
     register(older_machine).terminate();
     present = true;
+    pass_return_deadline();
     expired(previews, older_machine, 'The preview machine disconnected.');
     const invalidated = prepare();
     register(invalidated);
@@ -123,6 +156,7 @@ test('replacement, stop, disconnect and recheck keep at most one generation and 
   } finally {
     previews.close();
     expect(retained.size).toBe(0);
+    clock.mockRestore();
     upgrade.mockRestore();
   }
 });

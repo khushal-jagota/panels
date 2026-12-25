@@ -8,7 +8,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { createDatabaseFromSeed } from '../../../core/database/index.ts';
 import type { ApplicationSchemaSeed } from '../../../core/database/contracts.ts';
 import { startServer } from '../../../core/start.ts';
-import type { ConversationCompositionContext } from '../../../core/start.ts';
+import type { ConversationCompositionContext, ServerOptions } from '../../../core/start.ts';
 import { OWNER } from '../../../core/contracts.ts';
 import { bootstrap_application } from '../../../environments/bootstrap.ts';
 import { seed_shipped_worker_types } from '../../../worker_types/shipped.ts';
@@ -58,6 +58,7 @@ export async function start_native_server(
     expected_protocol?: number;
     create_environments?: typeof create_test_environment_runtime;
     platform?: 'linux' | 'darwin';
+    test_areas?: ServerOptions['testAreas'];
   } = {},
 ) {
   const path = process.env.PLAN_DB_PATH;
@@ -121,6 +122,7 @@ export async function start_native_server(
     },
     createBackendServices: () => bound.http,
     createEnvironments: options.create_environments ?? create_test_environment_runtime,
+    testAreas: options.test_areas,
   });
   const endpoint = registry.get(ORIGINAL_MAC_MACHINE_ID)!;
   assert.ok(endpoint);
@@ -184,7 +186,7 @@ export async function start_native_server(
       return endpoint.health_payload();
     },
     async create_turn(
-      backend: 'claude' | 'codex',
+      backend: string,
       content: MessageContent = text_message_content('[CASE:plain]'),
       machine_id = ORIGINAL_MAC_MACHINE_ID,
       model = backend === 'claude' ? 'sample-small' : NATIVE_CODEX_MODEL,
