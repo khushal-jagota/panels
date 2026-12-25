@@ -199,6 +199,8 @@ const choices = {
   middle_model: null,
   days_between_nights: 1,
   time_zone: 'Europe/Berlin',
+  brings_at_start: true,
+  brings_with_messages: true,
 };
 const day = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
 const said = [

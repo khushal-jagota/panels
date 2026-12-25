@@ -40,7 +40,7 @@
   let period = $state<string | null>("week");
 
   async function save(change: Partial<MemoryChoices>, searchKey?: string | null): Promise<void> {
-    const next = { enabled: true, only_my_taste: false, days_between_nights: 1, ...choices, ...models, ...change,
+    const next = { enabled: true, only_my_taste: false, days_between_nights: 1, brings_at_start: true, brings_with_messages: true, ...choices, ...models, ...change,
       time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone } as MemoryChoices;
     await saveMemory(next, searchKey);
     await memory.refetch();
@@ -144,6 +144,10 @@
       <SettingsSection first={!view.problem}>
         <SettingsSwitchRow label="Learn from my work" rowId="memory:on" checked={choices.enabled} save={enabled => save({ enabled })} />
         <SettingsSwitchRow label="Only my taste" description="Learns about you, and not about how jobs are done." rowId="memory:taste" checked={choices.only_my_taste} save={only_my_taste => save({ only_my_taste })} />
+      </SettingsSection>
+      <SettingsSection title="What your staff gets without a search">
+        <SettingsSwitchRow label="At the start" description="When a conversation starts, and after it is compacted." rowId="memory:start" checked={choices.brings_at_start} save={brings_at_start => save({ brings_at_start })} />
+        <SettingsSwitchRow label="With each message" description="Up to three pages that fit the message. Each page comes once." rowId="memory:messages" checked={choices.brings_with_messages} save={brings_with_messages => save({ brings_with_messages })} />
       </SettingsSection>
       <SettingsSection>
         {@render modelRows()}

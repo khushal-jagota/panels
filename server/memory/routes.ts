@@ -15,6 +15,8 @@ const CHOICES_SCHEMA = {
     'middle_model',
     'days_between_nights',
     'time_zone',
+    'brings_at_start',
+    'brings_with_messages',
   ],
   properties: {
     enabled: { type: 'boolean' },
@@ -24,6 +26,8 @@ const CHOICES_SCHEMA = {
     middle_model: { type: ['string', 'null'] },
     days_between_nights: { type: 'integer', enum: [...NIGHT_INTERVALS] },
     time_zone: { type: 'string', minLength: 1 },
+    brings_at_start: { type: 'boolean' },
+    brings_with_messages: { type: 'boolean' },
     /** Absent keeps the saved key. Null removes it. */
     search_key: { type: ['string', 'null'], minLength: 1 },
   },

@@ -296,6 +296,7 @@ export function conversation_event_payload_from_canonical_json(
         system_generated:
           'system_generated' in stored ? boolean(stored, 'system_generated') : false,
         step_decisions: step_decisions(stored),
+        memory_pages: optionalNumber(stored, 'memory_pages', true),
       });
     case 'prompt_delivery_refused':
       return new E.PromptDeliveryRefusedEventPayload({
@@ -623,6 +624,7 @@ export function conversation_event_payload_json_object(
           ? {
               ...minted('reconciles_sequence', payload.reconciles_sequence),
               ...(payload.system_generated ? { system_generated: true } : {}),
+              ...minted('memory_pages', payload.memory_pages),
             }
           : {}),
         ...(payload.kind !== 'prompt_discarded' && payload.step_decisions.length
