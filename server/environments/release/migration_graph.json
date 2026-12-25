@@ -375,6 +375,9 @@
     "ts_20270216_agent_accounts": [
       "ts_20270215_account_readings"
     ],
+    "ts_20270217_removal_notices": [
+      "ts_20270216_agent_accounts"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],
