@@ -35,6 +35,8 @@ export interface Asked {
   actions: readonly AskedTool[] | 'request';
   input: Readonly<Record<string, unknown>>;
   script: ConnectionScript | BuiltInScript | null;
+  /** The caller itself wants no more than reading. */
+  only_reads?: boolean;
 }
 export type Decision =
   | { state: 'run' }
@@ -45,7 +47,7 @@ const blocked = (reason: string): Decision => ({ state: 'blocked', reason });
 
 export function decide(
   { account, dangerous_mode }: Facts,
-  { actions, input, script }: Asked,
+  { actions, input, script, only_reads }: Asked,
 ): Decision {
   if (!account) return blocked('This account is not connected.');
   const { service, service_name } = account;
@@ -68,13 +70,13 @@ export function decide(
   const approval = script && approval_of(account.scripts, script);
   if (script && 'built_in' in script && approval === null)
     return blocked(`${script.name} is not approved for ${service_name}.`);
-  const only_reads =
+  const known_reads =
     actions === 'request'
       ? is_raw_read(service, input)
       : actions.every(({ effect }) => effect === 'read');
-  if (approval === 'reading' && !only_reads)
+  if ((only_reads || approval === 'reading') && !known_reads)
     return blocked(
-      `${script!.name} can only read with ${service_name}, and this is not a known read.`,
+      `${script?.name ?? 'This caller'} can only read with ${service_name}, and this is not a known read.`,
     );
   const asking = choices.find(({ choice }) => choice === 'ask');
   return !asking || approval !== null || dangerous_mode
