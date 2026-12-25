@@ -75,13 +75,17 @@ export class OwnProgramAtHome implements PageSignIn {
     };
   }
   facts(): HomeSignInFacts {
-    void this.check_program().catch(() => {});
+    const path = program_path(this.agent.manifest, this.host);
+    if (this.version?.path !== path || this.version?.problem !== null)
+      void this.check_program().catch(() => {});
     const { company } = this.recipe;
     const problem = this.missing() ?? this.version?.problem ?? null;
     return { kind: 'address', company, page: null, pays: 'plan', ends_at: null, problem };
   }
   /** Gives the address that the person opens. The old sign-in stays until the new one is complete. */
   async start(): Promise<string> {
+    // An earlier check can have seen the version before an update.
+    await this.checking;
     const problem = await this.check_program();
     if (problem !== null) throw refused(problem);
     await this.end_attempt();
@@ -259,26 +263,24 @@ export class OwnProgramAtHome implements PageSignIn {
   private async read_version(): Promise<string | null> {
     const path = program_path(this.agent.manifest, this.host);
     if (path === null) return this.missing();
-    if (this.version?.path !== path || this.version.problem !== null) {
-      const folder = `${this.folder}.version`;
-      await make_private(folder);
-      const output = await this.program(folder)
-        .run('--version')
-        .catch(() => '')
-        .finally(() => rm(folder, { recursive: true, force: true }));
-      const version = /\d+\.\d+\.\d+/.exec(output)?.[0];
-      const { label } = this.agent;
-      const { minimum_version } = this.recipe;
-      this.version = {
-        path,
-        problem:
-          version === undefined
-            ? `The home could not read the version of ${label}.`
-            : is_older(version, minimum_version)
-              ? `The home has ${label} ${version}. Update it there to ${minimum_version} or newer, and then sign in.`
-              : null,
-      };
-    }
+    const folder = `${this.folder}.version`;
+    await make_private(folder);
+    const output = await this.program(folder)
+      .run('--version')
+      .catch(() => '')
+      .finally(() => rm(folder, { recursive: true, force: true }));
+    const version = /\d+\.\d+\.\d+/.exec(output)?.[0];
+    const { label } = this.agent;
+    const { minimum_version } = this.recipe;
+    this.version = {
+      path,
+      problem:
+        version === undefined
+          ? `The home could not read the version of ${label}.`
+          : is_older(version, minimum_version)
+            ? `The home has ${label} ${version}. Update it there to ${minimum_version} or newer, and then sign in.`
+            : null,
+    };
     return this.version.problem;
   }
   private needed(): PlannerError {
