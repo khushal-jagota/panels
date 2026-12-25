@@ -220,6 +220,7 @@
     "CREATE INDEX idx_ticket_blocks_blocked_ticket_id ON ticket_blocks(blocked_ticket_id)",
     "CREATE INDEX idx_ticket_conversations_ticket_id ON ticket_conversations(ticket_id)\n",
     "CREATE INDEX idx_tickets_list ON tickets (manager_id,done_at,stage,is_backlogged,created_at,id,integrity_error_reason)",
+    "CREATE INDEX idx_tickets_machine_id ON tickets (machine_id)",
     "CREATE INDEX idx_tickets_project_id ON tickets (project_id)",
     "CREATE INDEX idx_tickets_stage ON tickets (stage)",
     "CREATE INDEX idx_tickets_worker_type_stage ON tickets (worker_type, stage)",
@@ -365,5 +366,5 @@
     "CREATE TRIGGER ticket_search_update_recap AFTER UPDATE OF recap ON tickets\n        WHEN old.recap IS NOT new.recap BEGIN\n        DELETE FROM ticket_search WHERE rowid=(SELECT id*4+1 FROM ticket_search_documents WHERE ticket_id=new.id);\n        INSERT INTO ticket_search(rowid,body) SELECT d.id*4+1,new.recap FROM ticket_search_documents d WHERE d.ticket_id=new.id;\n      END",
     "CREATE TRIGGER ticket_search_update_title AFTER UPDATE OF title ON tickets\n        WHEN old.title IS NOT new.title BEGIN\n        DELETE FROM ticket_search WHERE rowid=(SELECT id*4+0 FROM ticket_search_documents WHERE ticket_id=new.id);\n        INSERT INTO ticket_search(rowid,body) SELECT d.id*4+0,new.title FROM ticket_search_documents d WHERE d.ticket_id=new.id;\n      END"
   ],
-  "alembicRevision": "ts_20270216_agent_sign_in_machines"
+  "alembicRevision": "ts_20270217_ticket_machine_index"
 }

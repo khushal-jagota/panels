@@ -110,13 +110,18 @@ export function work_move_status(sql: ReadSql): WorkMoveStatus {
       location?.state === 'active' && location.move_number > 0 ? (home?.machine_id ?? null) : null,
   };
 }
+/** With a machine, only its Tickets. The check of a stage reads JSON, so it comes after that choice. */
+export function unfinished_tickets(sql: ReadSql, machine_id: string | null = null) {
+  return sql
+    .all<{ id: string }>(
+      `SELECT id FROM tickets WHERE ${machine_id === null ? '' : 'machine_id=? AND '}NOT EXISTS (SELECT 1 FROM json_each(workflow_json,'$.stages') s WHERE json_extract(s.value,'$.id')=stage AND json_extract(s.value,'$.is_terminal')) ORDER BY id`,
+      machine_id === null ? [] : [machine_id],
+    )
+    .map(({ id }) => ({ kind: 'ticket' as const, id }));
+}
 export function unfinished_work(sql: ReadSql): WorkMoveOwner[] {
   return [
-    ...sql
-      .all<{ id: string }>(
-        "SELECT id FROM tickets WHERE NOT EXISTS (SELECT 1 FROM json_each(workflow_json,'$.stages') s WHERE json_extract(s.value,'$.id')=stage AND json_extract(s.value,'$.is_terminal')) ORDER BY id",
-      )
-      .map(({ id }) => ({ kind: 'ticket' as const, id })),
+    ...unfinished_tickets(sql),
     ...sql
       .all<{ id: string }>(`SELECT id FROM ${ORDINARY_MANAGERS} WHERE settled=0 ORDER BY id`)
       .map(({ id }) => ({ kind: 'manager' as const, id })),

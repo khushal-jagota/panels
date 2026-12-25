@@ -23,7 +23,7 @@ import { may_start_turn } from '../../tickets/data/index.ts';
 import type { WorkMoveOwner } from '../../work_moves/contracts.ts';
 import { read_work } from '../../work_moves/data.ts';
 import { read_active_operations } from '../../work_moves/operations.ts';
-import { work_on_machine } from '../../work_moves/removed_machine.ts';
+import { work_on_machine, work_on_machines } from '../../work_moves/removed_machine.ts';
 import type { CloudParts, HomeLink } from '../contracts.ts';
 import {
   account_exists,
@@ -161,17 +161,28 @@ export class CloudLife {
     if (on)
       for (const ticket_id of database.read(tickets_without_their_computer))
         this.replace(ticket_id);
-    for (const computer of database.read(list_cloud_computers)) {
+    const { computers, work } = database.read((sql) => {
+      const computers = list_cloud_computers(sql);
+      return {
+        computers,
+        work: work_on_machines(
+          sql,
+          computers.map(({ machine_id }) => machine_id),
+        ),
+      };
+    });
+    for (const computer of computers) {
       const { machine_id } = computer;
+      const owner = work.get(machine_id)![0];
       if (this.steps.has(machine_id)) continue;
       if ((this.retries.get(machine_id)?.at_ms ?? 0) > now_ms()) continue;
       try {
         if (this.lost_its_account(computer)) continue;
         if (on) {
-          this.check_sign_in(computer);
-          this.continue_after_sign_in(machine_id);
+          this.check_sign_in(computer, owner);
+          this.continue_after_sign_in(machine_id, owner);
         }
-        const facts = database.read((sql) => this.facts(sql, computer, on));
+        const facts = database.read((sql) => this.facts(sql, computer, on, owner));
         if (!on && facts.has_owner && !facts.waits) {
           // A box without a link ends its turn, keeps the result and sleeps.
           void this.close_links(machine_id);
@@ -214,16 +225,19 @@ export class CloudLife {
     return true;
   }
   /** The seller has no part in this problem, so the computer goes on with its other steps. */
-  private check_sign_in({ machine_id, problem }: CloudComputer): void {
-    const missing = this.parts.database.read((sql) => this.missing_sign_in(sql, machine_id));
+  private check_sign_in({ machine_id, problem }: CloudComputer, owner?: WorkMoveOwner): void {
+    const missing = this.parts.database.read((sql) => this.missing_sign_in(sql, machine_id, owner));
     const shown =
       problem?.kind === 'first_sign_in' ||
       (problem?.kind === 'sign_in' && problem.account !== CLOUD_ACCOUNT);
     if ((problem !== null && !shown) || missing?.kind === problem?.kind) return;
     this.parts.database.write((tx) => write_problem(tx, machine_id, missing, now_ms()));
   }
-  private missing_sign_in(sql: ReadSql, machine_id: string): StoredProblem | null {
-    const owner = work_on_machine(sql, machine_id)[0];
+  private missing_sign_in(
+    sql: ReadSql,
+    machine_id: string,
+    owner: WorkMoveOwner | undefined,
+  ): StoredProblem | null {
     if (owner === undefined || !accounts_connected(sql)) return null;
     const failed = this.failed_without_sign_in(sql, owner);
     if (failed === null && !waiting_work(sql, machine_id)) return null;
@@ -254,12 +268,12 @@ export class CloudLife {
         sign_ins.signed_in_at_ms(sql, backend) > failure.failed_at * 1000,
     };
   }
-  private continue_after_sign_in(machine_id: string): void {
+  private continue_after_sign_in(machine_id: string, owner?: WorkMoveOwner): void {
     const { database } = this.parts;
     const next = database.read((sql) => {
-      const owner = work_on_machine(sql, machine_id)[0];
       const failed = owner && this.failed_without_sign_in(sql, owner);
-      return failed?.has_new_sign_in &&
+      return owner &&
+        failed?.has_new_sign_in &&
         !message_has_outcome(sql, failed.conversation_id, failed.message_id)
         ? { owner, ...failed }
         : null;
@@ -276,7 +290,12 @@ export class CloudLife {
   private is_present(sql: ReadSql, machine_id: string): boolean {
     return judge_presence(read_presence(sql, machine_id), now_ms()).presence === 'present';
   }
-  private facts(sql: ReadSql, computer: CloudComputer, on: boolean): CloudFacts {
+  private facts(
+    sql: ReadSql,
+    computer: CloudComputer,
+    on: boolean,
+    owner: WorkMoveOwner | undefined,
+  ): CloudFacts {
     const { machine_id, problem, problem_since_ms } = computer;
     const now = now_ms();
     const presence = read_presence(sql, machine_id);
@@ -289,7 +308,7 @@ export class CloudLife {
     const joined = machine_joined(sql, machine_id);
     const held = (this.held_awake.get(machine_id) ?? 0) > now;
     const moving = move_uses(sql, machine_id);
-    const owned = work_on_machine(sql, machine_id).length > 0;
+    const owned = owner !== undefined;
     // Its agent worked after the last check, so it can have pushed what was missing.
     const check_again = problem?.kind === 'work_not_pushed' && last_command > problem_since_ms!;
     if (owned) this.reserved.delete(machine_id);
@@ -297,7 +316,7 @@ export class CloudLife {
       removed: machine_is_removed(sql, machine_id),
       has_owner: moving || owned || (this.reserved.get(machine_id) ?? 0) > now,
       joined,
-      ready: accounts_connected(sql) && this.missing_sign_in(sql, machine_id) === null,
+      ready: accounts_connected(sql) && this.missing_sign_in(sql, machine_id, owner) === null,
       // While the switch is off, only a deletion holds a computer awake, and nothing makes one.
       waits: on
         ? held ||
@@ -393,7 +412,12 @@ export class CloudLife {
     const still_free = (sql: ReadSql) => {
       const computer = read_cloud_computer(sql, machine_id);
       if (computer === null) return true;
-      const { has_owner, waits } = this.facts(sql, computer, cloud_is_on(sql));
+      const { has_owner, waits } = this.facts(
+        sql,
+        computer,
+        cloud_is_on(sql),
+        work_on_machine(sql, machine_id)[0],
+      );
       return !has_owner && !waits && newest_command(sql) === before;
     };
     await this.within_life(
