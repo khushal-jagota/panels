@@ -31,6 +31,7 @@ export const KIND_SENTENCES: Readonly<Record<TrackedWaitKind, string>> = {
   machine_cancel_retirement: 'retiring an agent on the machine after a failed cancel is stuck',
   vps_replacement_retiring:
     "ending the restarted machine's interrupted turn and sending its recovery prompt is stuck",
+  cloud_computer_failing: 'a cloud computer cannot start or stop, and each new try fails',
 };
 export interface StallAlarm {
   alarm_key: string;

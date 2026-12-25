@@ -9,10 +9,10 @@ For ChatGPT, the home keeps the lasting part and renews it, and a machine gets o
 `AgentSignIns` in `server/agent_sign_ins/index.ts` is the one entry point.
 
 - `use_on(tx, machine_id)` marks a machine. Each lease then tells that machine to use the sign-ins of the home.
-- `is_signed_in(sql, backend_key)` answers from the database only, so it also works inside a write.
+- `state(sql, backend_key)` answers from the database only, so it also works inside a write.
 - `offers()` lists the agents that have a sign-in, with their models. It leaves out an agent whose service does not answer. If a company gives no list for a key, this is "Auto" and the models that the agent lists on another machine. It fails if no service answers.
 - `material(backend_key, machine_id)` gives a marked machine its token, and says in how many milliseconds it ends and when a newer one exists.
-- `list()` shows each sign-in without a secret: `signed_in`, `ended` or `none`, the account, and the number of open tasks on marked machines. It also gives what a screen needs to ask for one: the kind (`address` or `key`), the company, the page of the key, who pays, and the end. `problem` says why nobody can sign in now, for example because the home does not have the program of the agent.
+- `list()` shows each sign-in without a secret: `signed_in`, `ended` or `none`, the account, and the number of open tasks on marked machines. It also gives what a screen needs to ask for one: the kind (`address` or `key`), the company, the page of the key, who pays, and the end. If no page of the company says who pays, that is null, and no screen guesses it. `problem` says why nobody can sign in now, for example because the home does not have the program of the agent.
 - `start` gives the page to open. `finish` takes the address where the browser ended. It accepts only an answer to the newest `start`. `sign_out` is refused while tasks use the sign-in.
 - `save_key(backend_key, key)` tests a key and keeps it. If the company refuses the key or does not answer, the home saves nothing.
 
@@ -55,7 +55,7 @@ OpenAI lets a person use the ChatGPT plan only in the application that the perso
 - If the program fails, the home gives the present token until its end, and tries again after 30 seconds. No program says if OpenAI refused the sign-in. So the state is `ended` when a program did not renew for 15 minutes and OpenAI answers.
 - A new sign-in works in `<agent>.next` and replaces the old one only when it is complete.
 - `finish` opens the address where the browser ended, because the program waits there for it.
-- `sign_out` runs the sign-out of the program and then removes the folder. Pi 1.11.0 does not tell OpenAI about it.
+- `sign_out` runs the sign-out of the program and then removes the folder. A machine can hold the present token in memory until that token ends, one hour at most. Panels does not tell OpenAI. A person ends the access at OpenAI in ChatGPT, in Settings > Security and login > Sign in with ChatGPT ([OpenAI's page](https://learn.chatgpt.com/docs/sign-in-with-chatgpt), read on 25 December 2026).
 - The output of the program can hold the lasting sign-in, so no log and no error has it.
 
 ## On the machine
@@ -95,8 +95,8 @@ The key goes into the environment of the process of the agent (`server/drivers/a
 | Agent          | Test of the key                                                                                                    | Who pays                           |
 | -------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
 | GitHub Copilot | The account at GitHub. It does not show if the key has the right for Copilot. The link of the page sets that right | the Copilot plan                   |
-| Factory Droid  | Its `whoami`                                                                                                       | probably the plan: no page says it |
-| Qoder CLI      | The exchange that Qoder itself does at its start. Its documents do not name it                                     | probably the plan: no page says it |
+| Factory Droid  | Its `whoami`                                                                                                       | no page says it |
+| Qoder CLI      | The exchange that Qoder itself does at its start. Its documents do not name it                                     | no page says it |
 | Kilo Code      | A request for a model that does not exist. Kilo checks the key first                                               | Kilo credits                       |
 | fx             | The credits of the Vercel AI Gateway                                                                               | pay by use                         |
 

@@ -6,8 +6,8 @@ export interface HomeKey {
   readonly company: string;
   /** Where the person makes the key. */
   readonly page: string;
-  /** `plan_first`: the plan of the person, and then pay by use. */
-  readonly pays: 'plan' | 'plan_first' | 'use';
+  /** `plan_first`: the plan of the person, and then pay by use. Null: no page of the company says it. */
+  readonly pays: 'plan' | 'plan_first' | 'use' | null;
   /** The agent reads the key from this variable. Absent: its driver gives it in another way. */
   readonly environment_name?: string;
   /** One request that costs nothing. An answer that is not named here says nothing about the key. */

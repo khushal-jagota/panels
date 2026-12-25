@@ -1836,10 +1836,12 @@ const assertions: Record<string, UpgradeAssertion> = {
           "SELECT last_lease_at_ms,asleep_since_ms FROM machine_presence WHERE machine_id='awake'",
         ),
         boxes: sql.all('SELECT * FROM cloud_computers'),
+        on: sql.all('SELECT * FROM cloud_switch'),
       }),
       expected: {
         presence: has_presence ? [{ last_lease_at_ms: 5, asleep_since_ms: null }] : [],
         boxes: [],
+        on: [],
       },
     };
   },
