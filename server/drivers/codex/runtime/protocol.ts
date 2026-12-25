@@ -79,19 +79,14 @@ export type UserInput = TextUserInput | LocalImageUserInput | SkillUserInput | M
 export interface DangerFullAccessSandboxPolicy {
   type: 'dangerFullAccess';
 }
-export interface WorkspaceWriteSandboxPolicy {
-  type: 'workspaceWrite';
-  writableRoots: string[];
-  networkAccess: boolean;
-  excludeTmpdirEnvVar: boolean;
-  excludeSlashTmp: boolean;
-}
 export interface ThreadStartParams {
   cwd: string;
   model?: string | null;
   approvalPolicy: 'never' | 'on-request';
   approvalsReviewer: 'user';
-  sandbox: 'danger-full-access' | 'workspace-write';
+  sandbox?: 'danger-full-access';
+  /** The name of a profile, in place of `sandbox`. */
+  permissions?: string;
   developerInstructions?: string | null;
   config?: Record<string, unknown>;
 }
@@ -107,7 +102,8 @@ export interface TurnStartParams {
   effort?: string | null;
   approvalPolicy: 'never' | 'on-request';
   approvalsReviewer: 'user';
-  sandboxPolicy: DangerFullAccessSandboxPolicy | WorkspaceWriteSandboxPolicy;
+  sandboxPolicy?: DangerFullAccessSandboxPolicy;
+  permissions?: string;
 }
 export interface TurnSteerParams {
   threadId: string;
@@ -177,7 +173,12 @@ export type Thread = ReturnType<typeof Thread.read>;
 export const ThreadStartResponse = {
   read(value: unknown) {
     const item = object(value);
-    return { thread: Thread.read(item.thread), model: optional(item.model, identifier) };
+    return {
+      thread: Thread.read(item.thread),
+      model: optional(item.model, identifier),
+      active_profile:
+        optional(item.activePermissionProfile, (value) => identifier(object(value).id)) ?? null,
+    };
   },
 };
 export type ThreadStartResponse = ReturnType<typeof ThreadStartResponse.read>;

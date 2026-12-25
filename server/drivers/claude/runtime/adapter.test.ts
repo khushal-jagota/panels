@@ -371,6 +371,11 @@ it('Claude Code that asks first uses its sandbox only where it can start, and ta
       enabled: true,
       failIfUnavailable: true,
     });
+    // A change to the settings of an agent program asks.
+    const { permissions, sandbox } = state.sdk_options.settings as Settings;
+    const settings_folder = join(state.sdk_options.cwd!, '.codex');
+    expect(sandbox!.filesystem!.denyWrite).toContain(settings_folder);
+    expect(permissions!.ask).toContain(`Edit(/${settings_folder}/**)`);
     await state.child.change_access(false);
     await state.child.change_access(true);
     expect(change_access.mock.calls).toEqual([

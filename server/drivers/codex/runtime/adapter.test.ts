@@ -1,12 +1,13 @@
 import { attachment_cases, attachment_inputs } from '../../testing/attachment_inputs.ts';
 import { parse_backend_instance_id } from '../../core/identity.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { ALLOWED_PANELS_COMMANDS } from '../../../agent_access/allowed_commands.ts';
-import { write_allowed_command_rules } from './access.ts';
+import { profile_arguments, write_allowed_command_rules } from './access.ts';
+import { PROGRAM_SETTINGS } from '../../../agent_access/program_settings.ts';
 import { plain_command } from './asks.ts';
 import { JsonNumber } from '../../../core/http/numeric_json.ts';
 import { decode_notification } from './protocol.ts';
@@ -46,6 +47,7 @@ async function setup(
     notice?: B.SessionNotice;
     before_thread?: (methods: string[]) => Promise<void>;
     asks_first_in?: string;
+    older_codex?: boolean;
   } = {},
 ) {
   let handler!: CodexServerMessageHandler;
@@ -64,7 +66,13 @@ async function setup(
         await handler.on_notification('thread/started', {
           thread: { id: 'thread', parentThreadId: null },
         });
-        return { thread: { id: 'thread', ephemeral: false }, model: 'server-choice' };
+        const { permissions } = params as { permissions?: string };
+        return {
+          thread: { id: 'thread', ephemeral: false },
+          model: 'server-choice',
+          activePermissionProfile:
+            permissions && !started.older_codex ? { id: permissions, extends: ':workspace' } : null,
+        };
       }
       if (method === 'skills/list') return { data: [] };
       if (method === 'plugin/installed') return { marketplaces: [] };
@@ -227,6 +235,24 @@ test('Codex that asks first does not start where its folder of rules is a link',
     await rm(folder, { recursive: true, force: true });
   }
 });
+test('a change to the settings of an agent program asks, and an older Codex does not start', async () => {
+  const [, profile] = profile_arguments();
+  for (const name of PROGRAM_SETTINGS) expect(profile).toContain(`"${name}"="read"`);
+  const folder = await mkdtemp(join(tmpdir(), 'codex-settings-'));
+  try {
+    await expect(
+      setup(undefined, undefined, { asks_first_in: folder, older_codex: true }),
+    ).rejects.toThrow('This version of Codex cannot ask first');
+    // The sandbox of a stopped command left the first one. The second one is of a person.
+    await writeFile(join(folder, '.claude'), '', { mode: 0o444 });
+    await writeFile(join(folder, 'opencode.json'), '');
+    const state = await setup(undefined, undefined, { asks_first_in: folder });
+    await state.child.stop();
+    expect((await readdir(folder)).sort()).toEqual(['.codex', 'opencode.json']);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
 test('Codex that asks first starts in its sandbox with the allowed commands, and its questions name the plain command', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'codex-asks-first-'));
   const state = await setup(undefined, undefined, { asks_first_in: folder });
@@ -238,6 +264,7 @@ test('Codex that asks first starts in its sandbox with the allowed commands, and
           'app-server',
           '-c',
           `projects={${JSON.stringify(folder)}={trust_level="trusted"}}`,
+          ...profile_arguments(),
         ],
       }),
     );
@@ -246,7 +273,7 @@ test('Codex that asks first starts in its sandbox with the allowed commands, and
     expect(rules.match(/^prefix_rule/gm)).toHaveLength(ALLOWED_PANELS_COMMANDS.length);
     expect(state.calls.find(([method]) => method === 'thread/start')![1]).toMatchObject({
       approvalPolicy: 'on-request',
-      sandbox: 'workspace-write',
+      permissions: 'asks_first',
     });
     const writing = state.prompt();
     await Promise.resolve();
@@ -254,7 +281,7 @@ test('Codex that asks first starts in its sandbox with the allowed commands, and
     await writing;
     expect(state.calls.find(([method]) => method === 'turn/start')![1]).toMatchObject({
       approvalPolicy: 'on-request',
-      sandboxPolicy: { type: 'workspaceWrite', writableRoots: [], networkAccess: false },
+      permissions: 'asks_first',
     });
     const ask = (params: object) =>
       state.handler.on_server_request('item/commandExecution/requestApproval', 1, {

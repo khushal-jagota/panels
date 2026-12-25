@@ -2,6 +2,7 @@ import { access, constants } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import type { Options, Settings } from '@anthropic-ai/claude-agent-sdk';
 import { ALLOWED_PANELS_COMMANDS } from '../../../agent_access/allowed_commands.ts';
+import { PROGRAM_SETTINGS } from '../../../agent_access/program_settings.ts';
 import type { OwnedOneShotChildren } from '../../../lifecycle/contracts.ts';
 import type { MissingSandboxTools } from '../../../conversation/snapshot/contracts.ts';
 import { CLAUDE_PERMISSION_MODE } from './configuration.ts';
@@ -68,20 +69,34 @@ export async function missing_sandbox_tools(
 /** Claude Code matches each command from its start, and only if it stands alone. */
 const COMMANDS = ALLOWED_PANELS_COMMANDS.map((command) => `panels ${command}:*`);
 
+/** Claude Code asks for its own settings by itself, and leaves its skills to the agent. */
+const SETTINGS_OF_OTHERS = PROGRAM_SETTINGS.filter(
+  (name) => name !== '.claude' && name !== '.mcp.json',
+);
+
 /**
  * Without a sandbox, Claude Code asks before each command. With one, it must refuse to start if the
  * sandbox fails, because it runs the commands inside without a question.
  */
 export const asks_first_settings = (
   has_sandbox: boolean,
+  folder: string,
 ): Pick<Settings, 'permissions' | 'sandbox'> => ({
-  permissions: { allow: COMMANDS.map((command) => `Bash(${command})`) },
+  permissions: {
+    allow: COMMANDS.map((command) => `Bash(${command})`),
+    // Two slashes start an absolute path.
+    ask: SETTINGS_OF_OTHERS.flatMap((name) => [
+      `Edit(/${folder}/${name})`,
+      `Edit(/${folder}/${name}/**)`,
+    ]),
+  },
   sandbox: has_sandbox
     ? {
         enabled: true,
         failIfUnavailable: true,
         autoAllowBashIfSandboxed: true,
         excludedCommands: COMMANDS,
+        filesystem: { denyWrite: SETTINGS_OF_OTHERS.map((name) => join(folder, name)) },
       }
     : { enabled: false },
 });
@@ -93,7 +108,7 @@ export type ClaudeAccess =
 export const access_mode = ({ asks_first }: ClaudeAccess) =>
   asks_first ? ASKS_FIRST_MODE : CLAUDE_PERMISSION_MODE;
 /** For a running Claude Code. Null takes our value away again. */
-export const access_settings = (access: ClaudeAccess) =>
+export const access_settings = (access: ClaudeAccess, folder: string) =>
   access.asks_first
-    ? asks_first_settings(access.has_sandbox)
+    ? asks_first_settings(access.has_sandbox, folder)
     : { permissions: null, sandbox: { enabled: false } };
