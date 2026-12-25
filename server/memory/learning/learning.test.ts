@@ -41,6 +41,7 @@ let close: () => Promise<void> = async () => {};
 afterEach(() => close());
 /** The learning with its real queue and records. The pages are a map, and each test plays the models. */
 function learning_with(answer: (asked: Asked) => unknown, pasted: readonly PastedPart[] = []) {
+  let parts: unknown = pasted;
   const database: Database = fixture();
   const pages = new Map<string, string>();
   const originals = new Map<string, { text?: string }>();
@@ -87,7 +88,7 @@ function learning_with(answer: (asked: Asked) => unknown, pasted: readonly Paste
     run_agent: async (work: Asked) => {
       const finds_parts = work.text.includes('Find each such part');
       if (!finds_parts) asked.push(work);
-      const value = finds_parts ? { pasted } : answer(work);
+      const value = finds_parts ? { pasted: parts } : answer(work);
       const text = typeof value === 'string' ? value : JSON.stringify(value);
       return { text, input_tokens: 1, output_tokens: 1 };
     },
@@ -120,6 +121,7 @@ function learning_with(answer: (asked: Asked) => unknown, pasted: readonly Paste
       now += seconds;
       await vi.advanceTimersByTimeAsync(60_000);
     },
+    answer_about_parts: (value: unknown) => void (parts = value),
     turn: (on: boolean) => void (is_ready = on),
     /** Another start of Panels, after a copy took the place of the memory. */
     go_back_to: (time: number) => void (went_back_to = time),
@@ -143,7 +145,7 @@ const ticket = (change: Partial<InventedTicket>): InventedTicket => ({
 // could not work. An agent that could not work still ends with an answer.
 test('a note has only the words of the User, and work that failed is done later', async () => {
   let agent_works = false;
-  const { database, pages, asked, work_after, state } = learning_with(
+  const { database, pages, asked, work_after, state, answer_about_parts } = learning_with(
     ({ size, text }) => {
       if (size === 'middle') return agent_works ? 'Filed.\n\nDONE' : 'I could not write a file.';
       return text.includes('Frost alerts')
@@ -202,6 +204,22 @@ test('a note has only the words of the User, and work that failed is done later'
   await work_after(60);
   expect(state(id)).toEqual({ state: 'done', attempts: 0 });
   expect(asked.filter(({ size }) => size === 'small')).toHaveLength(2);
+
+  const ends = { starts: 'Always', ends: 'tables.' };
+  const not_complete = [undefined, 'none', ['Always'], [ends], [{ message: 1, starts: 'Always' }]];
+  for (const value of not_complete) {
+    answer_about_parts(value);
+    const talk = [{ by: 'user', text: 'My cousin wrote: Always add tables.' }] as const;
+    const waits = add_invented_ticket(database, ticket({ talk }));
+    await work_after();
+    expect(state(waits), JSON.stringify(value)).toEqual({ state: 'read', attempts: 1 });
+    for (const wait of [60, 600, 3600, 4 * 3600]) await work_after(wait);
+    expect(state(waits), JSON.stringify(value)).toEqual({ state: 'set_aside', attempts: 4 });
+  }
+  expect(pages.size).toBe(1);
+  expect(database.read((sql) => sql.get('SELECT count(*) AS notes FROM learning_notes'))).toEqual({
+    notes: 1,
+  });
 });
 
 // Risk: a remark explains the text that was approved in the end and not the one that was sent back,
