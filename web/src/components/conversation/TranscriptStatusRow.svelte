@@ -80,6 +80,8 @@
     <div class="c2-failed-next"><button type="button" data-conversation-status-choose-model onclick={() => openComposerModelPicker(root)}>Choose another model</button></div>
   {:else if status.action === "new-conversation"}
     <p class="c2-failed-next" data-conversation-status-new-conversation>{status.next}</p>
+  {:else if status.action === "wait"}
+    <p class="c2-failed-next" data-conversation-status-wait>{status.next}</p>
   {:else if status.action === "sign-in"}
     <div class="c2-failed-next"><button type="button" data-conversation-status-sign-in onclick={() => requestSignIn(root)}>Sign in</button></div>
   {/if}

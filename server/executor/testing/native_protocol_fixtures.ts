@@ -497,6 +497,7 @@ export function native_wire_fixtures(): WireTypes {
       error_summary: 'fixture summary',
       standard_error_tail: 'fixture stderr',
       model_not_found: true,
+      account_limit: { resets_at: '2026-12-26T14:00:00.000Z', this_model_only: true },
     },
     VendorSessionCursorRebound: { vendor_session_cursor: 'cursor' },
     ComposerCatalogReported: {

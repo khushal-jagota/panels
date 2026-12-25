@@ -89,6 +89,8 @@ The picker uses the tool’s names. A tool’s list can be short: Claude can sho
 
 If Claude or Codex itself answers that it cannot use the model, the agent continues in the same session with the newest model of the same line in the picker’s list. It never goes to an older version. Two models are of one line if their IDs differ only in the version, a release date or a variant in brackets. The chat shows the change, and the new model becomes the saved choice. A Worker’s step stays open and follows the next turn. If the list has no newer model of that line, the failed turn says so and the agent waits for a choice. Other tools show their own error.
 
+If Claude, Codex or Antigravity ends a turn because the allowance of its login is used up, the failed turn says so, for example “Claude is at its usage limit. It resets on 26 December at 14:00 UTC.” If the limit covers only some models, it says “for this model”. If the tool reports no time, the text leaves it out. The conversation and the Ticket page show this sentence with the next step. Another model helps only after a limit “for this model”. The agent does not try again. A spend limit that a person must raise, and a limit whose scope is not clear, keep the tool’s own words.
+
 ### Install an agent
 
 Sign in also works for an agent that is not on the machine. Regular Staff installs it first, for the account that it runs in, and then goes on with the sign-in. Only the User can start an install. The request names an agent and a machine. It also carries a number that the page makes for this install, so a page that loses its connection can ask for the same install again.

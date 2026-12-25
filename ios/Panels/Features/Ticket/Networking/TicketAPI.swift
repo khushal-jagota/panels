@@ -81,6 +81,11 @@ enum TicketResources {
             return message?.hasPrefix("Broken Worker:") == true || message?.hasPrefix("Broken Ticket:") == true
         })
     }
+    /// A home that does not know this read, or that loses it, shows no row.
+    static func code(_ id: String) -> ResourceRegistration<TicketCode> {
+        ResourceRegistration(key: "/api/tickets/\(id)/code", versioned: false,
+            discardOnFailure: { ($0 as? APIError)?.status == 404 })
+    }
     static func field(_ id: String, _ field: String) -> ResourceRegistration<TicketFieldBody> {
         ResourceRegistration(key: "/api/tickets/\(id)/workspace/fields/\(field)")
     }
