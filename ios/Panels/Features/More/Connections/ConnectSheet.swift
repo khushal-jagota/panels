@@ -223,7 +223,7 @@ struct CopyKey: View {
     @State private var copied = false
     var body: some View {
         Button(copied ? "Copied" : "Copy") { UIPasteboard.general.string = text; copied = true; Haptics.play(.tap) }
-            .buttonStyle(ConnectionKeyStyle()).fixedSize().accessibilityLabel(copied ? "Copied" : label)
+            .buttonStyle(ConnectionKeyStyle()).accessibilityLabel(copied ? "Copied" : label)
     }
 }
 

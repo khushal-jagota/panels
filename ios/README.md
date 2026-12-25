@@ -577,7 +577,7 @@ When its sheet closes, it cancels the sign-in in progress, also one whose start 
 A code and a return address stay in the sheet and go into no log and no error.
 
 Connections shows the accounts, the keys and the list of services of the home. [Connections](../docs/connections.md)
-has the rules. The list comes once from `/api/connections/services`, and `ConnectionIcons` cuts each icon
+has the rules. The list comes once from `/api/connections/catalog`, and `ConnectionIcons` cuts each icon
 out of one picture for each theme. `ConnectSheet` is the one sheet that connects a service or signs an
 account in again, from any screen, and `ConnectRun` holds its steps. The sign-in opens in the window of
 iOS (`ASWebAuthenticationSession`) and comes back on `panels://`. That address says only that the window is

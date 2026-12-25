@@ -2,10 +2,12 @@ import SwiftUI
 
 /// The small key at the end of a row: "Connect", "Sign in again", "Copy".
 struct ConnectionKeyStyle: ButtonStyle {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .panelsScaledFont(size: 13, relativeTo: .footnote, weight: .semibold).lineLimit(1)
+            .panelsScaledFont(size: 13, relativeTo: .footnote, weight: .semibold)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1).fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
             .foregroundStyle(PanelsTheme.text)
             .padding(.horizontal, 11).frame(minHeight: 30)
             .background(PanelsTheme.Item.control, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
@@ -40,7 +42,7 @@ struct SignInAgainKey: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) { Label("Sign in again", systemImage: "arrow.right.to.line").labelStyle(TightLabel()) }
-            .buttonStyle(ConnectionKeyStyle()).fixedSize()
+            .buttonStyle(ConnectionKeyStyle())
             .accessibilityLabel("Sign in again to \(name)")
     }
     private struct TightLabel: LabelStyle {

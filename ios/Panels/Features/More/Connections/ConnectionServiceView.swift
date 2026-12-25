@@ -141,6 +141,11 @@ private struct ConnectionAccountSections: View {
                     .listRowBackground(PanelsTheme.raised)
             }
         }
+        if let scripts = account.scripts, !scripts.isEmpty {
+            Section {
+                ForEach(scripts) { ApprovedScriptRow(script: $0, account: account.accountId) }
+            } header: { SettingsHeading("Scripts") }.listRowBackground(PanelsTheme.raised)
+        }
         Section {
             if isOnlyAccount, store.connectionCatalog.index?.byID[account.service] != nil {
                 Button("Add account", action: addAccount).frame(maxWidth: .infinity).foregroundStyle(PanelsTheme.text)
@@ -180,6 +185,36 @@ private struct ConnectionAccountSections: View {
             async let list: Void = accounts.refreshNow()
             async let own: Void = tools.refreshNow()
             _ = await (list, own)
+        }
+    }
+}
+
+private struct ApprovedScriptRow: View {
+    let script: ConnectionAccount.Script
+    let account: String
+    @State private var action = SheetAction()
+    @Environment(AppStore.self) private var store
+    var body: some View {
+        let title = script.builtIn ? "Turn off" : "Ask again"
+        VStack(alignment: .leading, spacing: 4) {
+            ToolRowLayout {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(script.name).font(.subheadline).foregroundStyle(PanelsTheme.text)
+                    if script.covers == "reading" { Text("Only reads").font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted) }
+                }
+            } control: {
+                Button(title) {
+                    Haptics.play(.press)
+                    let accounts = store.resources.handle(ConnectionResources.accounts)
+                    action.start({
+                        try await store.client.takeBackScript(script, of: account)
+                        await accounts.refreshNow()
+                    }, onSuccess: {})
+                }
+                .buttonStyle(ConnectionKeyStyle()).disabled(action.busy)
+                .accessibilityLabel("\(title): \(script.name)")
+            }
+            if let error = action.error { Text(error).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error) }
         }
     }
 }

@@ -109,7 +109,8 @@ struct AgentAskForm: View {
         VStack(alignment: .leading, spacing: review ? 12 : 4) {
             if decision.state?.waiting == true {
                 if review {
-                    HStack(spacing: 6) {
+                    let line = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
+                    line {
                         Text(decision.permission == nil ? UserAttentionLabel.answer : decision.permission?.connection?.card?.type == "sign_in" ? decision.permission!.title : UserAttentionLabel.permission)
                             .fontWeight(.semibold).foregroundStyle(PanelsTheme.Web.secondary)
                         Text("From \(from)").foregroundStyle(PanelsTheme.Web.tertiary)
@@ -354,8 +355,8 @@ struct AgentAskForm: View {
             ConnectionIcon(service: card.service, name: card.serviceName, size: 16)
             VStack(alignment: .leading, spacing: 1) {
                 Text(data.headline ?? "The request")
-                    .fontWeight(.medium).foregroundStyle(PanelsTheme.Item.label).lineLimit(2)
-                if let to = data.to { Text("To \(to)").foregroundStyle(PanelsTheme.Item.system).lineLimit(2) }
+                    .fontWeight(.medium).foregroundStyle(PanelsTheme.Item.label).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                if let to = data.to { Text("To \(to)").foregroundStyle(PanelsTheme.Item.system).lineLimit(typeSize.isAccessibilitySize ? nil : 2) }
             }.multilineTextAlignment(.leading)
             Spacer(minLength: 0)
             if opens {

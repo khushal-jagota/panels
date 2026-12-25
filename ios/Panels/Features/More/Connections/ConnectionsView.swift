@@ -93,7 +93,7 @@ struct ConnectionsView: View {
                 ForEach(found.prefix(shown)) { service in
                     ConnectionRow(service: service.service, name: service.name, title: service.name) {
                         Button(connectedServices.contains(service.service) ? "Add account" : "Connect") { connecting = .new(service) }
-                            .buttonStyle(ConnectionKeyStyle()).fixedSize()
+                            .buttonStyle(ConnectionKeyStyle())
                             .accessibilityLabel("\(connectedServices.contains(service.service) ? "Add account to" : "Connect") \(service.name)")
                             .accessibilityIdentifier("connect.\(service.service)")
                     }

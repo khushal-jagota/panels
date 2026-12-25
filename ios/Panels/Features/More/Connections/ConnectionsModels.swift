@@ -10,6 +10,16 @@ struct ConnectionAccount: Codable, Sendable, Identifiable, Equatable {
     let permission: String
     let state: String
     let stoppedAt: Double?
+    /// The scripts that a person approved. Each asks again without its approval.
+    var scripts: [Script]?
+    struct Script: Codable, Sendable, Identifiable, Equatable {
+        let approvalId: String
+        let name: String
+        let covers: String
+        /// A script of Regular Staff itself. It never asks, so a person can only turn it off.
+        let builtIn: Bool
+        var id: String { approvalId }
+    }
     var id: String { accountId }
     var isStopped: Bool { state == "signed_out" }
     var label: String { name ?? serviceName }
@@ -270,6 +280,10 @@ extension APIClient {
         struct Done: Decodable, Sendable {}
         let _: Done = try await connectionWrite("/api/connections/accounts/\(account)/permissions", method: "PATCH",
                                                 body: Body(permission: permission?.rawValue, choices: choices?.mapValues(\.rawValue)))
+    }
+    func takeBackScript(_ script: ConnectionAccount.Script, of account: String) async throws {
+        struct Done: Decodable, Sendable {}
+        let _: Done = try await connectionWrite("/api/connections/accounts/\(account)/scripts/\(script.approvalId)", method: "DELETE", body: String?.none)
     }
     func setConnectionDangerousMode(enabled: Bool) async throws -> SettingsDangerousMode {
         try await connectionWrite("/api/connections/dangerous-mode", method: "PUT", body: ["enabled": enabled])
