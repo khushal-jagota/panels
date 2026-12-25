@@ -96,7 +96,7 @@
       action={{ label: "Connect", press: connect }} onDecline={() => answer("decline")} onRetry={retry} />
   {:else if card.type === "cloud_setup"}
     <CloudSetupCard task={card.ticket_title} agent={card.backend_key} {requester} settled={words.settled} delivery={body.delivery} {readOnly} {busy} {error}
-      onDecline={() => answer("decline")} onRetry={retry} />
+      {onanswer} onDecline={() => answer("decline")} onRetry={retry} />
   {:else if card.type === "permission_change"}
     <CardRow {icon} label={words.title} preview={words.settled ?? words.line}>
       <span>{words.detail}</span>
