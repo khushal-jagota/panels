@@ -885,11 +885,11 @@ def parser() -> argparse.ArgumentParser:
 
 # The step lines of the release's installer, in the words of the person who reads them.
 INSTALLER_STEPS = {
-    "Checking the release.": "Checking the download.",
-    "Preparing the database.": "Preparing the storage for your work.",
-    "Preparing the machine code.": "Preparing the part that runs your agents.",
+    "Checking the release.": "Unpacking.",
+    "Preparing the database.": "Making a place for your work.",
+    "Preparing the machine code.": "Getting ready for agents.",
     "Starting the server.": "Starting Regular Staff.",
-    "Starting the machine code.": "Starting the part that runs your agents.",
+    "Starting the machine code.": "Connecting this computer.",
 }
 INSTALLER_REFUSAL = "Home setup refused: "
 # A last line for a person who has the source code, and a repeat of what this script says.
