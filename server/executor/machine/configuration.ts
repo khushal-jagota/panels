@@ -107,6 +107,7 @@ export const MACHINE_ITEMS_CONNECTOR = connector(0, false, 15);
 export const MACHINE_DOWNLOADS_CONNECTOR = connector(0, false, 15);
 export const MACHINE_READS_CONNECTOR = connector(4, false, 15);
 export const MACHINE_FAILURES_CONNECTOR = connector(4, false, 5);
+export const MACHINE_GITHUB_CONNECTOR = connector(0, false, 15);
 
 export const EXECUTOR_ROOT_ENV = 'PLAN_EXECUTOR_ROOT';
 export const EXECUTOR_CHILD_ID_ENV = 'PLAN_EXECUTOR_CHILD_ID';

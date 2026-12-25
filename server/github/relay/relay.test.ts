@@ -1,0 +1,196 @@
+import { spawn } from 'node:child_process';
+import http from 'node:http';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { judge, mutations } from '../logic/request.ts';
+import { git_environment, git_settings } from './agent_settings.ts';
+import {
+  from_header,
+  GITHUB_ANSWER_HEADER,
+  GITHUB_REQUEST_HEADER,
+  to_header,
+} from './contracts.ts';
+import type { RelayAnswer, RelayRequest } from './contracts.ts';
+import { HomeGitHubRelay } from './home.ts';
+import { MachineGitHubRelay } from './machine.ts';
+
+const HOME_LOGIN = 'Bearer the-login-of-the-home';
+let folder: string;
+let environment: Record<string, string>;
+let allow_changes: boolean;
+let seen: Array<string | undefined>;
+const closing: Array<() => unknown> = [];
+
+function listen(handler: http.RequestListener): Promise<number> {
+  const server = http.createServer(handler);
+  closing.push(() => (server.closeAllConnections(), server.close()));
+  return new Promise((resolve) =>
+    server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port)),
+  );
+}
+function git(...args: string[]): Promise<{ code: number | null; text: string }> {
+  return new Promise((resolve) => {
+    const child = spawn('git', args, { cwd: folder, env: environment });
+    let text = '';
+    for (const stream of [child.stdout, child.stderr])
+      stream.on('data', (data) => (text += String(data)));
+    child.on('close', (code) => resolve({ code, text }));
+  });
+}
+/** Git's own server program, behind an address that takes only the login of the home. */
+function pretend_github(request: http.IncomingMessage, response: http.ServerResponse): void {
+  seen.push(request.headers.authorization);
+  if (request.headers.authorization !== HOME_LOGIN) return void response.writeHead(401).end();
+  const [path, query = ''] = request.url!.split('?');
+  const child = spawn('git', ['http-backend'], {
+    env: {
+      PATH: process.env.PATH,
+      GIT_PROJECT_ROOT: join(folder, 'hub'),
+      GIT_HTTP_EXPORT_ALL: '1',
+      REMOTE_USER: 'x',
+      PATH_INFO: path,
+      QUERY_STRING: query,
+      REQUEST_METHOD: request.method,
+      CONTENT_TYPE: request.headers['content-type'] ?? '',
+      GIT_PROTOCOL: String(request.headers['git-protocol'] ?? ''),
+      HTTP_CONTENT_ENCODING: request.headers['content-encoding'] ?? '',
+    },
+  });
+  request.pipe(child.stdin);
+  const chunks: Buffer[] = [];
+  child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
+  child.on('close', () => {
+    const answer = Buffer.concat(chunks);
+    const end = answer.indexOf('\r\n\r\n');
+    for (const line of answer.toString('latin1', 0, end).split('\r\n')) {
+      const [name, value] = line.split(': ') as [string, string];
+      if (name === 'Status') response.statusCode = Number.parseInt(value);
+      else response.setHeader(name, value);
+    }
+    response.end(answer.subarray(end + 4));
+  });
+}
+
+beforeEach(async () => {
+  folder = await mkdtemp(join(tmpdir(), 'relay-'));
+  allow_changes = true;
+  seen = [];
+  const port = await listen(pretend_github);
+  const home = new HomeGitHubRelay({
+    outgoing: async () => ({ hostname: '127.0.0.1', port }),
+    check: async (_request, judged) =>
+      allow_changes || judged.effect === 'read'
+        ? { state: 'run', authorization: HOME_LOGIN }
+        : { state: 'refused', status: 403, message: 'The User must allow this.' },
+  });
+  const home_port = await listen((request, response) => {
+    const asked = from_header(String(request.headers[GITHUB_REQUEST_HEADER])) as RelayRequest;
+    void home.serve(asked, request, response).catch(() => response.destroy());
+  });
+  const machine = new MachineGitHubRelay({
+    identify: (id, secret) => (id === 'child' && secret === 'secret' ? { child: null } : null),
+    send: (request, body, reply) =>
+      new Promise((resolve, reject) => {
+        const sent = http.request({
+          port: home_port,
+          method: 'POST',
+          headers: { [GITHUB_REQUEST_HEADER]: to_header(request) },
+        });
+        sent.on('error', reject);
+        sent.on('response', (answer) => {
+          const value = from_header(String(answer.headers[GITHUB_ANSWER_HEADER]));
+          reply(value as RelayAnswer, answer).then(resolve, reject);
+        });
+        if (body) body.pipe(sent);
+        else sent.end();
+      }),
+  });
+  closing.push(
+    () => machine.close(),
+    () => home.close(),
+  );
+  const at = await machine.start(join(folder, 'gh.sock'));
+  const certificate_file = join(folder, 'relay.pem');
+  await writeFile(certificate_file, at.certificate);
+  await mkdir(join(folder, 'home'));
+  // A login of the person. Each use of it leaves a mark.
+  await writeFile(
+    join(folder, 'home/.gitconfig'),
+    `[user]\nname=a\nemail=a@example.invalid\n[init]\ndefaultBranch=main\n[credential]\nhelper="!f() { echo $1 >> ${folder}/personal; echo username=x; echo password=personal; }; f"\n`,
+  );
+  environment = {
+    PATH: process.env.PATH!,
+    HOME: join(folder, 'home'),
+    GIT_CONFIG_NOSYSTEM: '1',
+    ...git_environment(git_settings({ ...at, certificate_file }, 'child.secret')),
+  };
+  await git('init', '-q', '--bare', 'hub/a/b.git');
+  await git('-C', 'hub/a/b.git', 'config', 'http.receivepack', 'true');
+  await git('clone', '-q', 'https://github.com/a/b.git', 'work');
+  await git('-C', 'work', 'commit', '-q', '--allow-empty', '-m', 'one');
+});
+afterEach(async () => {
+  for (const close of closing.splice(0).reverse()) await close();
+  await rm(folder, { recursive: true, force: true });
+});
+
+it('passes Git with the login of the home, and never uses or changes a login of the person', async () => {
+  expect(await git('-C', 'work', 'push', 'origin', 'main')).toMatchObject({ code: 0 });
+  const over_ssh = await git('ls-remote', 'git@github.com:a/b.git');
+  expect(over_ssh.text).toContain('refs/heads/main');
+  expect(new Set(seen)).toEqual(new Set([HOME_LOGIN]));
+  await expect(readFile(join(folder, 'personal'))).rejects.toThrow('ENOENT');
+});
+
+it('stops a push and a delete before GitHub, tells Git why, and still lets it read', async () => {
+  await git('-C', 'work', 'push', 'origin', 'main');
+  allow_changes = false;
+  await git('-C', 'work', 'commit', '-q', '--allow-empty', '-m', 'two');
+  for (const args of [['main'], ['--delete', 'main'], ['HEAD:refs/tags/v1']]) {
+    const push = await git('-C', 'work', 'push', 'origin', ...args);
+    expect(push.code).not.toBe(0);
+    expect(push.text).toContain('remote: The User must allow this.');
+  }
+  expect(await git('-C', 'work', 'fetch')).toMatchObject({ code: 0 });
+  const there = await git('-C', 'hub/a/b.git', 'log', '--all', '--format=%s');
+  expect(there.text.trim()).toBe('one');
+});
+
+it('gives nothing to a caller that is no running agent', async () => {
+  seen = [];
+  for (const [key, value] of Object.entries(environment))
+    environment[key] = value.replace('child.secret', 'child.guess');
+  expect((await git('ls-remote', 'https://github.com/a/b.git')).code).not.toBe(0);
+  expect(seen).toEqual([]);
+});
+
+it('reads what an API request changes, and calls each unclear one a change', () => {
+  const api = (method: string, path: string, body?: object) =>
+    judge(
+      { host: 'api.github.com', method, path },
+      body ? Buffer.from(JSON.stringify(body)) : null,
+    );
+  const graphql = (query: string) => api('POST', '/graphql', { query });
+  expect(graphql('query A($q:String="mutation {"){viewer{login}}').effect).toBe('read');
+  expect(
+    graphql(
+      '# hi\nmutation A($i:X!){ a: createIssue(input:$i){issue{id}} deleteRef(input:{refId:"}"}){x} }',
+    ),
+  ).toMatchObject({
+    effect: 'delete',
+    actions: ['createIssue', 'deleteRef'],
+  });
+  expect(mutations('mutation { ...Hidden }')).toBeNull();
+  expect(
+    graphql('mutation { ...Hidden } fragment Hidden on Mutation { deleteRef { x } }').effect,
+  ).toBe('change');
+  expect(graphql('query A{viewer{login}} mutation B{createIssue{x}}').actions).toEqual([
+    'createIssue',
+  ]);
+  expect(api('POST', '/graphql').effect).toBe('change');
+  expect(api('DELETE', '/repos/a/b')).toMatchObject({ effect: 'delete', repository: 'a/b' });
+  expect(api('GET', '/repos/a/b/issues?state=open').effect).toBe('read');
+});

@@ -31,6 +31,15 @@ import type {
 import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import * as settings from '../configuration.ts';
 import { validate_server_address } from '../../../server_link/logic.ts';
+import type { Readable } from 'node:stream';
+import {
+  from_header,
+  GITHUB_ANSWER_HEADER,
+  GITHUB_RELAY_PATH,
+  GITHUB_REQUEST_HEADER,
+  to_header,
+} from '../../../github/relay/contracts.ts';
+import type { RelayAnswer, RelayRequest } from '../../../github/relay/contracts.ts';
 import type { MachineHttpOptions, HttpRequest } from './contracts.ts';
 import { HttpSessions, read_bounded, read_bounded_json } from './sessions.ts';
 import { http_error } from './errors.ts';
@@ -43,6 +52,7 @@ export const CONNECTORS = {
   downloads: settings.MACHINE_DOWNLOADS_CONNECTOR,
   reads: settings.MACHINE_READS_CONNECTOR,
   failures: settings.MACHINE_FAILURES_CONNECTOR,
+  github: settings.MACHINE_GITHUB_CONNECTOR,
 };
 const AUTHENTICATION_HEADERS = new Set([
   'X-Panels-Executor-ID',
@@ -321,6 +331,37 @@ export class MachineHttpClient {
     });
     if (reply.status !== 200) throw http_error(reply.status, reply.body);
     return decode_bounded(reply.body, 'JsonObject');
+  }
+  /** One request of `git` or `gh`. Both bodies pass as they come, and nothing sets a time limit. */
+  async github(
+    request: RelayRequest,
+    body: Readable | null,
+    reply: (answer: RelayAnswer, body: Readable) => Promise<void>,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.sessions.request(
+      {
+        loop: 'github',
+        method: 'POST',
+        path: GITHUB_RELAY_PATH,
+        headers: {
+          [GITHUB_REQUEST_HEADER]: to_header(request),
+          'Content-Type': 'application/octet-stream',
+        },
+        ...(body ? { body } : {}),
+        signal,
+      },
+      this.headers,
+      async (response) => {
+        const answer = response.headers[GITHUB_ANSWER_HEADER];
+        if (response.statusCode !== 200 || typeof answer !== 'string')
+          throw http_error(
+            response.statusCode!,
+            await read_bounded(response, settings.MAX_ENVELOPE_BYTES),
+          );
+        await reply(from_header(answer) as RelayAnswer, response);
+      },
+    );
   }
   /** One credential value for a running command. The home decides whether it serves it. */
   async command_run_credential(
