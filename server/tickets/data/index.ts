@@ -464,15 +464,7 @@ function workflow_reviewers(
 ): Record<string, Principal | null> {
   const reviewers: Record<string, Principal | null> = {};
   for (const { id, reviewer } of workflow.stages)
-    if (reviewer !== undefined)
-      reviewers[id] =
-        reviewer === 'none'
-          ? null
-          : reviewer === 'owner'
-            ? OWNER
-            : reviewer === 'supervisor'
-              ? supervisor_with_id(manager_id)
-              : { kind: 'agent', id: reviewer };
+    if (reviewer !== undefined) reviewers[id] = review.stage_reviewer(reviewer, manager_id);
   return reviewers;
 }
 /** The Ticket has its own review plan, so its stages do not name a Reviewer too. */
@@ -915,6 +907,17 @@ export function reject_proposal(
   _apply_decision(tx, planned, decision, o.now);
   step_attempts.add_decision_note(tx, id, { operation_id: o.decision_id, text: note });
   return load_ticket_for_write(tx, id);
+}
+/** False when the Ticket has nothing to do after a fail, or did it often enough. */
+export function continue_after_fail(
+  tx: TransactionSql,
+  id: string,
+  o: { body: string; now: number },
+): boolean {
+  const next = decisions.decide_after_fail(load_ticket_for_write(tx, id), o.body);
+  if (next === null) return false;
+  _apply_decision(tx, next.planned, next.decision, o.now);
+  return true;
 }
 /** The copies of a sent back proposal are made, so its next round can start. */
 export function finish_sent_back_files(

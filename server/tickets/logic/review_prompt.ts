@@ -2,17 +2,16 @@ import { supervisor_with_id } from '../../managers/supervisors.ts';
 import type { Ticket } from '../contracts.ts';
 import { is_one_text, shape_of } from './proposal_parts/contracts.ts';
 import { questions_for_review, review_questions_text } from './review_questions.ts';
-import { first_round, stage_before } from './rules/rounds.ts';
+import { first_round, is_failed, last_round, stage_before } from './rules/rounds.ts';
 
 /** All that an agent needs to judge the proposal that waits for it, and how it answers. */
 export function compose_review_prompt(ticket: Ticket): string {
   const { workflow, id } = ticket;
-  const at = workflow.stages.findIndex((s) => s.id === ticket.stage);
-  const stage = workflow.stages[at]!;
+  const stage = workflow.stages.find((s) => s.id === ticket.stage)!;
   const proposal = ticket.pending_proposal!;
   const questions = questions_for_review(workflow, stage.id);
   const before = stage_before(workflow, stage.id);
-  const last_round = stage.repeats ? workflow.stages[at - 1]! : null;
+  const last = last_round(workflow, stage);
   const supervisor = supervisor_with_id(ticket.manager_id);
   const show = `panels ticket show ${id}`;
   const number = `--proposal-id ${ticket.proposal_id}`;
@@ -30,9 +29,11 @@ export function compose_review_prompt(ticket: Ticket): string {
       ...(before
         ? [`- The Brief and the other results: \`${show}\`, then \`${show} <part>\`.`]
         : []),
-      ...(last_round
+      ...(last
         ? [
-            `- The proposal that was sent back before this one: \`${show} ${last_round.gating_field}\`. The reason: \`${show} --decision\`.`,
+            is_failed(ticket, last.gating_field!)
+              ? `- How the command failed before this run: \`${show} ${last.gating_field}\`.`
+              : `- The proposal that was sent back before this one: \`${show} ${last.gating_field}\`. The reason: \`${show} --decision\`.`,
           ]
         : []),
       ...(!is_one_text(shape_of(stage))

@@ -17,7 +17,7 @@ export function read_stage_example(sql: ReadSql, place: ProposalStage): StageExa
         JOIN json_each(t.field_values) v ON v.key=json_extract(s.value,'$.gating_field')
         LEFT JOIN json_each(t.field_approvals) a ON a.key=v.key
         WHERE t.id=? AND ? IN (json_extract(s.value,'$.id'),json_extract(s.value,'$.repeats'))
-          AND trim(coalesce(v.value,''))!='' AND coalesce(json_extract(a.value,'$.method'),'')!='sent_back'
+          AND trim(coalesce(v.value,''))!='' AND coalesce(json_extract(a.value,'$.method'),'') NOT IN ('sent_back','failed')
         ORDER BY s.key DESC LIMIT 1`,
       [id, place.stage],
     )?.id;

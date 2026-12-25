@@ -6,7 +6,7 @@ import type {
   TicketWorkflowDefinition,
   WorkflowDefinition,
 } from '../../../worker_types/contracts.ts';
-import { stage_from_author } from '../../../worker_types/store.ts';
+import { named_id, stage_from_author } from '../../../worker_types/store.ts';
 import type { StageReviewers, Ticket, TicketEdit } from '../../contracts.ts';
 import { parse_principal } from '../principals.ts';
 import { eligible_holder } from './review.ts';
@@ -24,14 +24,6 @@ const words = (error: unknown): string => {
   return error.message + detail;
 };
 
-/** The id that a stage gets from its label. */
-const named_id = (label: unknown) =>
-  'needs_' +
-  String(label ?? '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_|_$/g, '');
-
 /** What the author gave for a stage, on top of the stage that it replaces. */
 function stage_input(
   id: unknown,
@@ -48,8 +40,10 @@ function stage_input(
     ownership_mode: 'worker',
   };
   const stage: Record<string, unknown> = { ...kept, ...given, id };
-  if (given.ownership_mode !== undefined && given.ownership_mode !== 'command' && !given.command)
+  if (given.ownership_mode !== undefined && given.ownership_mode !== 'command' && !given.command) {
     delete stage.command;
+    delete stage.after_fail;
+  }
   for (const [key, value] of Object.entries(given)) if (value === null) delete stage[key];
   return stage;
 }

@@ -28,7 +28,7 @@
 
   let {
     name, value, ticketId, draft, ticketStage, approval, note, lifecycle = null, stageState = "upcoming",
-    live, reviewer, proposalCard, work, reviews = [], onOpenReview, onSaveValue, onSaveParts
+    live, reviewer, afterFail, proposalCard, work, reviews = [], onOpenReview, onSaveValue, onSaveParts
   }: {
     name: string;
     value?: string;
@@ -42,6 +42,8 @@
     stageState?: FieldStageVisualState;
     live?: WorkItemTicketFacts;
     reviewer: Snippet;
+    /** What the command of this stage does after a fail, until it passed. */
+    afterFail?: string;
     proposalCard?: ComponentProps<typeof WorkerProposalCard>;
     work?: Snippet;
     /** The conversations of the agents that reviewed this stage. */
@@ -58,8 +60,9 @@
   const approvalLabel = $derived(approval ? labelForApproval(approval, finalApprovalFor(lifecycle, lifecycle?.gatedStage[name] ?? "")) : null);
   const reviewedBy = $derived(approval?.method === "auto_accept" ? null : approval?.principal ?? null);
   const sentBack = $derived(approval?.method === "sent_back");
+  const failed = $derived(approval?.method === "failed");
   const missing = $derived(approval?.sent_back?.files_without_copy ?? []);
-  const reviewed = $derived(approval ? (approval.method !== "auto_accept" && !approval.principal ? "Reviewed" : approval.principal ? approvalLabel : reviewDone(null)) : null);
+  const reviewed = $derived(approval ? (failed ? "Failed" : approval.method !== "auto_accept" && !approval.principal ? "Reviewed" : approval.principal ? approvalLabel : reviewDone(null)) : null);
   const current = $derived(gatingFieldFor(lifecycle, ticketStage) === name);
   const passed = $derived(stageState === "completed" || fieldIsPassedFor(lifecycle, name, ticketStage));
   let open = $derived(current);
@@ -89,6 +92,8 @@
             <TicketMark ticket={live} />
           {:else if sentBack}
             <ItemIcon name="send-back" />
+          {:else if failed}
+            <StageMark state="errored" />
           {:else}
             <StageMark state={live ? "current-waiting" : stageState} />
           {/if}
@@ -103,6 +108,7 @@
     {#if proposal && card}{@render card.stepHeader.picker()}{/if}
     <div class="page-fold" class:open inert={!open} id={bodyId} use:fold={{ open, contentKey: proposalKey }}>
       <div class="step-body">
+        {#if afterFail && !passed && !proposal}<p class="after-fail" data-after-fail>If it fails: {afterFail}</p>{/if}
         {#if proposal}
           <div class="proposal-prose" data-artifact-origin="proposal" data-answers-scope={proposalCard && proposalAnswers(proposalCard.ticketId, proposal)} out:keepProse>
             {#key proposalKey}
@@ -125,7 +131,7 @@
               <p class="page-meta missing" data-files-without-copy>No copy was kept of {missing.join(", ")}. A link to it can open a newer file, or none.</p>
             {/if}
             <TicketFieldBody {ticketId} {name} {value} {draft} emptyText="Not written yet."
-              approvalLabel={passed && !sentBack ? approvalLabel : null} editable={passed && !sentBack} onSave={onSaveValue} onSaveParts={onSaveParts} />
+              approvalLabel={passed && !sentBack && !failed ? approvalLabel : null} editable={passed && !sentBack && !failed} onSave={onSaveValue} onSaveParts={onSaveParts} />
           </div>
         {/if}
         {#if reviews.length}
@@ -157,6 +163,7 @@
   .reviews { display:flex; flex-wrap:wrap; gap:var(--space-1); padding:0 var(--list-pad) var(--section-pad) calc(var(--list-inset) - var(--space-2)); }
   .reviews button { display:inline-flex; align-items:center; gap:var(--space-1); min-height:32px; padding:0 var(--space-2); border:0; border-radius:var(--radius-md); background:none; color:var(--tone-secondary); font:inherit; font-size:var(--type-small); cursor:pointer; }
   .reviews button:hover { color:var(--tone-strong); }
+  .after-fail { margin:0; padding:var(--section-pad) var(--list-pad) 0 var(--list-inset); color:var(--tone-tertiary); }
   .missing { margin:0 0 var(--section-pad); }
   .note { margin-bottom:var(--section-pad); padding-left:var(--cv-s3); border-left:var(--border-strong) solid rgb(var(--lift-rgb) / 14%); color:var(--tone-secondary); }
   .work:not(:empty), .detail { padding:var(--section-pad) var(--list-pad) var(--section-pad) var(--list-inset); }
