@@ -360,6 +360,9 @@ export class UpdateService {
     }
     validate_release(release);
     if (JSON.stringify(release) === JSON.stringify(this.ready)) return;
+    // A press during the check needs the files that staging deletes.
+    const pressed = this.attempts.read();
+    if (pressed !== null && !SETTLED_ATTEMPT_STATES.has(pressed.state)) return;
     // Staging deletes the files of the release that waits, also when the new download then fails.
     if (this.ready !== null) {
       this.ready = null;

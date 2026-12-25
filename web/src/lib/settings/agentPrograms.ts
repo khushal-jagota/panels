@@ -24,3 +24,8 @@ export function isMixed(programs: readonly AgentProgramSettings[]): boolean {
   const has = (access: ProgramAccess) => chosen.some(program => program.access === access);
   return has("ask_first") && has("full");
 }
+/** Also the programs that are not installed: their choice counts from their first start. */
+export function allToAskFirst(programs: readonly AgentProgramSettings[]): Record<string, ProgramAccess> {
+  const full = programs.filter(program => hasAChoice(program) && program.access === "full");
+  return Object.fromEntries(full.map(({ program }) => [program, "ask_first"]));
+}

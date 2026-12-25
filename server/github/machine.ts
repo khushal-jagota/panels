@@ -1,11 +1,11 @@
 /** The programs that work with GitHub needs on one machine. The sign-in is at the home. */
 import { readFile } from 'node:fs/promises';
+import { linux_install_command } from '../core/install_command.ts';
 import { BackendCommands } from '../conversation/snapshot/commands.ts';
 import { driver_environment } from '../drivers/core/environment.ts';
 import { SignInUnavailable } from '../drivers/core/sign_in.ts';
 import type { OwnedOneShotChildren } from '../lifecycle/contracts.ts';
 import type { GitHubPrograms } from './contracts.ts';
-import { git_install_command } from './logic/git_command.ts';
 
 const ANSWER_SECONDS = 15;
 
@@ -25,7 +25,7 @@ export class GitHubMachine {
     const git_installed = await this.git_is_installed();
     const git_command = git_installed
       ? undefined
-      : git_install_command(await readFile('/etc/os-release', 'utf8').catch(() => ''));
+      : linux_install_command(await readFile('/etc/os-release', 'utf8').catch(() => ''), 'git');
     return {
       git_installed,
       gh_installed: this.options.executable_path('gh') !== null,

@@ -3,7 +3,7 @@ import { QueryClient, setQueryClientContext } from "@tanstack/svelte-query";
 import { expect, it } from "vitest";
 import AgentProgramList from "../src/components/settings/AgentProgramList.svelte";
 import { queries } from "../src/lib/queryCatalogue";
-import { afterTheChange, type AgentProgramSettings } from "../src/lib/settings/agentPrograms";
+import { afterTheChange, allToAskFirst, type AgentProgramSettings } from "../src/lib/settings/agentPrograms";
 
 const program = (values: Partial<AgentProgramSettings>): AgentProgramSettings => ({
   program: "codex", label: "Codex", choice: "ask", access: "full", without_full_access: "Asks before it leaves its folder.",
@@ -47,4 +47,12 @@ it("says how many agents work and when the change reaches them", () => {
   expect(afterTheChange(program({ access: "ask_first", working: 3 }))).toBe("3 agents work now. They start to ask now.");
   expect(afterTheChange(program({ access: "ask_first", working: 1, takes_change: "next_message" }))).toBe("1 agent works now. It starts to ask at its next message.");
   expect(afterTheChange(program({ working: 2 }))).toBe("2 agents work now. Waiting questions got your yes.");
+});
+
+// Risk: a program that a person installs later starts with full access, although they set all to ask first.
+it("sets every program that has a choice to ask first, installed or not", () => {
+  expect(allToAskFirst([
+    program({}), program({ program: "absent", installed: false }), program({ program: "skips", choice: "skip" }),
+    program({ program: "asks", access: "ask_first" }), program({ program: "fixed", choice: "always_full" })
+  ])).toEqual({ codex: "ask_first", absent: "ask_first", skips: "ask_first" });
 });

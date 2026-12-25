@@ -7,7 +7,7 @@
   import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import { mutateJson } from "../../lib/mutate";
   import { queries } from "../../lib/queryCatalogue";
-  import { afterTheChange, hasAChoice, isMixed, missingSandboxText, type AgentProgramSettings, type ProgramAccess } from "../../lib/settings/agentPrograms";
+  import { afterTheChange, allToAskFirst, hasAChoice, isMixed, missingSandboxText, type AgentProgramSettings, type ProgramAccess } from "../../lib/settings/agentPrograms";
   import { saveFailureText } from "../../lib/settings/saveFailure";
   import SettingsRead from "./SettingsRead.svelte";
   import SettingsRow from "./SettingsRow.svelte";
@@ -50,7 +50,7 @@
       for (const name of mine()) { delete chosen[name]; failed[name] = saveFailureText(error, "Could not save. Regular Staff did not change this program."); }
     }
   }
-  const askFirst = () => choose(Object.fromEntries(installed.filter(program => hasAChoice(program) && program.access === "full").map(({ program }) => [program, "ask_first"] as const)));
+  const askFirst = () => choose(allToAskFirst(programs));
   async function copy(command: string): Promise<void> {
     if (!(await copyToClipboard(command))) return;
     copied = command;
