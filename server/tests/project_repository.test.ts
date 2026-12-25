@@ -217,6 +217,19 @@ test('A Project holds several repositories, one of them its main one, each with 
   // Each agent reads the address, so it must not hold a login. A name alone is no secret.
   expect(() => add('https://sam:invented@git.example/shop.git')).toThrow('a password or a token');
   expect(() => add('https://invented@github.com/acme/other')).toThrow('a password or a token');
+  // An address from before this check stays, also when it comes back with another change.
+  const old = 'https://sam:invented@git.example/old.git';
+  const kept = database.write((tx) => {
+    const { repository_url, default_branch } = readProject(tx, id);
+    tx.run(
+      "UPDATE project_repositories SET repository_url=? WHERE project_id=? AND ticket_use='main'",
+      [old, id],
+    );
+    const saved = updateProject(tx, id, { repository_url: old, default_branch: 'main' }, now);
+    updateProject(tx, id, { repository_url, default_branch }, now);
+    return saved.repository_url;
+  });
+  expect(kept).toBe(old);
   const read = () => database.read((sql) => readProject(sql, id));
   const shape = () => read().repositories.map(({ name, ticket_use }) => [name, ticket_use]);
   expect(shape()).toEqual([
