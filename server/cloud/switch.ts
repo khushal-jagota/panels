@@ -2,7 +2,7 @@
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 
-/** While it is off, the home starts nothing at a seller. Boxes that exist keep their work. */
+/** While it is off, the home makes no box and starts no work. It still deletes a box that is finished. */
 export function cloud_is_on(sql: ReadSql): boolean {
   return sql.get<{ enabled: number }>('SELECT enabled FROM cloud_switch')?.enabled === 1;
 }
