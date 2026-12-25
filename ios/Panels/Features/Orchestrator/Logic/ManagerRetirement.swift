@@ -214,6 +214,33 @@ extension APIClient {
     }
 }
 
+/// An archive acts at the press. The Manager leaves the screen at once, and a failure brings it
+/// back with the reason.
+@MainActor @Observable final class ManagerArchives {
+    private(set) var leaving: Set<String> = []
+    private(set) var failures: [String: String] = [:]
+    private var confirmed: Set<String> = []
+
+    func archive(_ id: String, client: APIClient, pause: @escaping @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(3)) },
+                 archived: () async -> Void) async {
+        guard !leaving.contains(id) else { return }
+        failures[id] = nil; leaving.insert(id)
+        if let failure = await client.archiveManager(id, pause: pause) {
+            leaving.remove(id); failures[id] = failure
+            return
+        }
+        confirmed.insert(id)
+        await archived()
+    }
+
+    /// The lists can get the news after the answer, so a Manager stays hidden until they do.
+    func forgetArchived(stillListed: Set<String>) {
+        for id in confirmed.subtracting(stillListed) { forget(id) }
+    }
+
+    func forget(_ id: String) { confirmed.remove(id); leaving.remove(id); failures[id] = nil }
+}
+
 /// It sends one request for each press, and it never says that a request failed without an answer
 /// of the server.
 @MainActor @Observable final class ManagerRetirementModel {

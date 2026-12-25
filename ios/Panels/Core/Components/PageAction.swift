@@ -163,11 +163,6 @@ private struct PageActionMenu: ViewModifier {
                 try await client.setTicketBacklogged(client.ticket(id), backlogged: action == .backlog)
                 await refresh()
             }
-        case .archive:
-            write(action, id, title) {
-                if let failure = await client.archiveManager(id) { throw APIError(status: 0, message: failure) }
-                await refresh()
-            }
         case .settle, .reopen:
             write(action, id, title) {
                 try await client.setManagerSettled(id, settled: action == .settle)
@@ -189,7 +184,7 @@ private struct PageActionMenu: ViewModifier {
                 if await client.deleteTicketAfterQuestion(id, title: title) { await refresh() }
                 deleting = false; writing.remove(id)
             }
-        case .restore, .removeBlocker: break
+        case .archive, .restore, .removeBlocker: break
         }
     }
 
@@ -207,6 +202,17 @@ private struct PageActionMenu: ViewModifier {
 
     private func tell(_ action: PageAction, _ title: String, _ answer: String) async {
         await ConnectQuestion.tell(action.title, "“\(title)”\n\n\(answer)")
+    }
+}
+
+extension AppStore {
+    /// One press archives. The page menu and the Sidebar menus both come here.
+    func archiveAtPress(_ id: String) {
+        Haptics.play(.press)
+        Task {
+            await archiveManager(id)
+            Haptics.play(archives.failures[id] == nil ? .success : .error)
+        }
     }
 }
 

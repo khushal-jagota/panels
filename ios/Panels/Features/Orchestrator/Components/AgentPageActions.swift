@@ -19,7 +19,6 @@ struct AgentActionsSheet: View {
     let settled: Bool?
     let refresh: () async -> Void
     @Environment(AppStore.self) private var store
-    @Environment(RowActions.self) private var actions
     @State private var action = SheetAction()
     @State private var running: String?
     @State private var opened: PageAction?
@@ -64,16 +63,14 @@ struct AgentActionsSheet: View {
         }
     }
 
-    /// The sheet closes at the press. A failure comes as an alert.
+    /// The sheet closes at the press, and the Manager leaves the screen.
     private var archiveRow: some View {
         let item = PageAction.archive
         return Button {
-            let title = InlineMarkdown.label(store.presentation?.managersById[target.id]?.title ?? RoleName.manager)
-            actions.run(item, on: target, title: title, client: store.client) { [store] in await store.managerArchived(target.id) }
             dismiss()
+            store.archiveAtPress(target.id)
         } label: { Label(item.title, systemImage: item.systemImage) }
             .foregroundStyle(.primary).accessibilityIdentifier("agent-action-\(item.id)")
-            .disabled(!actions.can(item, target.id))
     }
 
     private var deleteRow: some View {

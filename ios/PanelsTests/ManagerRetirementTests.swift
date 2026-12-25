@@ -113,18 +113,25 @@ import os
         }
     }
 
-#if canImport(UIKit)
-    func testTwoQuickArchivePressesSendOneRequest() async {
-        let write = #"POST /api/managers/garden/archive {"tickets_to":"chief"}"#
-        let actions = RowActions()
-        let left = expectation(description: "the app left the Manager")
-        for _ in 0..<2 {
-            actions.run(.archive, on: Principal(kind: "manager", id: "garden"), title: "Garden beds", client: api) { left.fulfill() }
-        }
-        await fulfillment(of: [left], timeout: 5)
-        XCTAssertEqual(home.writes, [write], "Two quick presses send one request")
+    func testAnArchivedManagerLeavesAtThePressAndComesBackWithTheReason() async {
+        let archives = ManagerArchives()
+        home.state.withLock { $0.answer = .refused }
+        await archives.archive("garden", client: api, pause: {}) { XCTFail("Not archived") }
+        XCTAssertEqual(archives.leaving, [])
+        XCTAssertEqual(archives.failures, ["garden": ManagerHome.no])
+
+        home.state.withLock { $0 = ManagerHome.State() }
+        let client: APIClient = api
+        async let first: Void = archives.archive("garden", client: client, pause: {}) {}
+        async let second: Void = archives.archive("garden", client: client, pause: {}) {}
+        _ = await (first, second)
+        XCTAssertEqual(home.writes.count, 1, "Two quick presses send one request")
+        XCTAssertEqual(archives.failures, [:])
+        archives.forgetArchived(stillListed: ["garden"])
+        XCTAssertEqual(archives.leaving, ["garden"], "A list that is late does not bring it back")
+        archives.forgetArchived(stillListed: [])
+        XCTAssertEqual(archives.leaving, [])
     }
-#endif
 
     func testRestoreFailsOnlyWhenTheManagerIsStillArchived() async throws {
         home.state.withLock { $0.archived = true; $0.answer = .refused }
@@ -153,6 +160,12 @@ import os
         }
         XCTAssertEqual(archived(day, 1), "Archived 4 July, 1 done Worker")
         XCTAssertEqual(archived(day.addingTimeInterval(300 * 86400), 0), "Archived 4 July 2026")
+    }
+
+    func testAManagerThatLeavesGivesItsDestinationToTheBoss() {
+        let gone = DeletedManager(id: "garden", ticketIDs: [])
+        let place = AppPlace(destination: .manager("garden"), paths: [.manager("garden"): [.ticket("t1")], .review: [.orchestrator("garden")]])
+        XCTAssertEqual(place.without(gone), AppPlace(destination: .chief, paths: [:]))
     }
 
     func testPagesOfADeletedManagerAndItsTicketsLeaveEveryPath() {
