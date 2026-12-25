@@ -29,7 +29,7 @@ Add two things to the task: what must be true at the end, and why. Then ask to s
 
 You do not say how to build it. The agents can read your code and find the way.
 
-Ask for the plan even if the task is small. Your agents can check small steps without you, so a plan does not come to you by itself. Your request tells them what you want. It does not lock anything.
+Ask for the plan even if the task is small. Your agents can check small steps without you, so a plan does not come to you by itself. Your request tells them what you want.
 
 ## The Boss takes it from there
 
