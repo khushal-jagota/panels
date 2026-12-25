@@ -18,7 +18,7 @@ Connections holds the logins and keys that people and agents use for outside ser
 - **The cards.** An action that must ask, a sign-in that an agent needs and a permission change by The Boss each make a card in the chat of that agent. The code that delivers the answer is shared with key requests, in `server/request_cards/`.
 - **The list of services.** `server/connections/catalog/services.json` ships with Regular Staff. `server/connections/tools/build_catalog.ts` writes it. `suggested.ts` beside it holds the order that a person sees first. The icons are two pictures in `assets/connections/`, one for each theme, and the list says where each icon is in them.
 - **The screens.** Settings, Connections is `ConnectionSettings.svelte`. `connections/SavedKeys.svelte` is its "Keys" part. It shows names, and never a saved value. `connections/ConnectSheet.svelte` is the one sheet that connects a service or signs an account in again, from any screen.
-- **The commands.** `panels service` lists accounts and tools, runs a tool and asks for a sign-in. `panels credential` lists the names of saved keys, asks for a key and renames one.
+- **The commands.** `panels service` lists accounts and tools, runs a tool, saves a draft and asks for a sign-in. `panels credential` lists the names of saved keys, asks for a key and renames one.
 
 ```
  agent ── panels service run ──► permissions ─ permit ─► connector ──► service
@@ -60,6 +60,16 @@ A chart script calls `service(account, tool, input)` ([Project measures](measure
 Each card brings its own words from `server/connections/cards/logic/card_words.ts`, so the web and the iPhone app say the same. "Needs a sign-in" and "Needs a key" share one shape, `connections/NeedCard.svelte`. A connection ask counts in Review, alerts and shows on the Lock Screen like a permission ask, and a sign-in request does so like a key request.
 
 A card stays open after the turn of the agent ends. After "Allow once", the home checks again that the account is there and the tool is not Off. Then it does exactly that action one time and tells the agent the result. A `git push` is different, because the home does not have the files. The agent hears that it can do the same again, and that fits only the same request, one time. If the connector stops in the middle, or the home has a fault after the action began, the card says that the outcome is not known, and the home does not try again. If the fault came before, the card says that nothing was done.
+
+## Drafts
+
+A draft is one request that an agent saves and the User sends. `panels service draft <account> <tool> --input-json <file>` saves it and prints its ID. Nothing goes out, no permission is asked and no card appears. A Worker files the ID as [a proposal that the User sends](tickets.md#an-email-as-a-proposal).
+
+Only the User sends a draft, and the press is the approval. So "Ask" does not ask again. A tool that is Off, an account that is signed out and a backup that is not settled stop the press, and the draft stays. The input is fixed when the agent saves it. The home keeps its own copy of each file, because the connector keeps a file for one day only. The copies go when the draft is sent or dropped.
+
+A draft goes out one time. It is "sending" in the database before the request leaves. If the service refuses it, the draft failed, and Send again makes the next draft of the same request. If no clear answer comes, or the home stops in the middle, the state is "unknown", and the home never tries again by itself. If the account changes to another person or is disconnected, the draft ended. A draft that no proposal takes is dropped after a day.
+
+Drafts are rows of `connection_cards` with a body of their own, and no query for cards finds one. The code is in `server/connections/drafts/`.
 
 ## A program of ours
 

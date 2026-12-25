@@ -91,6 +91,18 @@ Every change to a Ticket goes through `apply()` in one SQLite transaction: creat
 
 After each writer, `apply()` hands a change list to its observers, in order, in the same transaction. The list names the intent, every Ticket it changed and the time, and holds each Ticket as stored before and after the write. Each intent names its own Tickets. A write that also changes another Ticket, such as a blocker that reaches Done or is deleted, adds that Ticket. The observers are attention, [needs](needs.md), the Ticket workspace's cleanup clock and field revisions, conversation history, Signal sources, artifact links, navigation, and the revision that an open Ticket page reads. No writer calls them, and a screen sees what they keep with the write. A saved Ticket that no longer loads keeps the needs and attention it had until it loads again. No SQLite trigger sits on a Ticket table. The turn rules control who can start a turn and which changes stop one.
 
+## An email as a proposal
+
+A stage with the part `draft` takes one email. The Worker saves it with `panels service draft` and files the ID that it prints ([Drafts](connections.md#drafts)). The email is plain text from Gmail, as a new email or as a reply. The home refuses HTML, because the User must read exactly what goes out. The Ticket keeps the readable email as its text, so every other reader sees it in one place.
+
+The card shows the email with its sender, every receiver, its files and all other fields of the request. A reply shows the message that it answers. **Send** takes the place of Approve. It sends the email through the connection, and only a sent email approves the stage. No keyboard shortcut sends, and a press never waits for a lost connection. **Send back** ends the draft, so that email never goes out.
+
+If Gmail refuses it, the card says that nothing was sent and offers **Send again**. If nobody knows, the User looks in their mail and presses **It went out** or **It did not go out**. The first approves the stage. The second gives the email back, ready for a press. The Worker hears the result and cannot file an email again that went out.
+
+Only the User can review such a stage, on the web and in the desktop app. An older app, the command line and each agent get a refusal that names the web.
+
+`server/draft_proposals/` joins the draft and the Ticket. Each kind of message has one file in `views/` there and one component in `web/src/components/drafts/`. To try it with invented emails and no real Gmail, build the web app and run `scripts/dev npm --prefix tests/e2e run email-trial`.
+
 ## Reviewers and assignment
 
 The assignment identifies the Manager or The Boss responsible for the Ticket. The first stage with a Reviewer from the current stage onward gives the next review. Paired stages still require User participation, even with None.
