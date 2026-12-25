@@ -41,7 +41,11 @@ test('one sign-in gives each marked machine a token, and one renewal serves all 
   });
 
   await expect(sign_ins.material('codex', machine_id)).rejects.toThrow('its own sign-ins');
-  database.write((tx) => sign_ins.use_on(tx, machine_id));
+  database.write((tx) => {
+    sign_ins.use_on(tx, machine_id);
+    expect(sign_ins.is_signed_in(tx, 'codex')).toBe(true);
+    expect(sign_ins.is_signed_in(tx, 'claude')).toBe(false);
+  });
   expect(database.read((sql) => uses_home_sign_ins(sql, machine_id))).toBe(true);
   const first = await sign_ins.material('codex', machine_id);
   expect(first).toMatchObject({
@@ -91,6 +95,7 @@ test('a fault of OpenAI keeps the sign-in, and a used-up one asks for a person',
     });
   expect(openai.state.renewals).toBe(tries + 1);
   expect(sign_ins.list()).toMatchObject([{ state: 'ended' }]);
+  expect(database.read((sql) => sign_ins.is_signed_in(sql, 'codex'))).toBe(false);
   expect(await sign_ins.offers()).toEqual([]);
   openai.state.refusal = null;
   await sign_in();

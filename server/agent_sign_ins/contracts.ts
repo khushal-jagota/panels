@@ -1,3 +1,5 @@
+import type { ReadSql } from '../core/database/contracts.ts';
+
 /** What one agent needs to work on a machine that has no sign-in of its own. */
 export interface AgentSignInMaterial {
   readonly secret: string;
@@ -29,7 +31,8 @@ export interface OfferedAgent {
 }
 /** One way to sign in at a service. Each knows only its service, and no agent. */
 export interface HomeSignIn {
-  view(): HomeSignInView;
+  /** Inside a read or a write, give its `sql`. */
+  view(sql?: ReadSql): HomeSignInView;
   /** The address that the person opens. */
   start(options: { another_account: boolean }): string;
   /** Takes the address where the browser of the person ended. */

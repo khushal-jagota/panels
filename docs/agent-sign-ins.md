@@ -9,6 +9,7 @@ The home keeps the lasting part and renews it. A machine gets only a token that 
 `AgentSignIns` in `server/agent_sign_ins/index.ts` is the one entry point.
 
 - `use_on(tx, machine_id)` marks a machine. Each lease then tells that machine to use the sign-ins of the home.
+- `is_signed_in(sql, backend_key)` answers from the database only, so it also works inside a write.
 - `offers()` lists the agents that have a sign-in, with their models. It asks the service, so it can fail.
 - `material(backend_key, machine_id)` gives a marked machine its token, and says in how many milliseconds it ends and when a newer one exists.
 - `list()` shows each sign-in without a secret: `signed_in`, `ended` or `none`, the account, and the number of open tasks on marked machines.

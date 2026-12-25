@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { PrivateTexts } from '../../connections/private_texts.ts';
 import { PlannerError } from '../../core/contracts.ts';
+import type { ReadSql } from '../../core/database/contracts.ts';
 import { SIGN_IN_NEEDED_CODE } from '../contracts.ts';
 import type {
   AgentSignInMaterial,
@@ -45,8 +46,8 @@ export class ChatGptSignIn implements HomeSignIn {
     this.openai = new OpenAiRequests(addresses, now_ms);
     this.return_page = new ReturnPage(addresses.returns_to, (address) => this.finish(address));
   }
-  view(): HomeSignInView {
-    const saved = this.read();
+  view(sql?: ReadSql): HomeSignInView {
+    const saved = this.read(sql);
     return {
       state: saved?.tokens ? 'signed_in' : saved?.account ? 'ended' : 'none',
       account_label: saved?.account?.email ?? null,
@@ -180,8 +181,8 @@ export class ChatGptSignIn implements HomeSignIn {
     if (!tokens) throw sign_in_needed();
     return tokens;
   }
-  private read(): Saved | null {
-    const text = this.texts.open('chatgpt_sign_in');
+  private read(sql?: ReadSql): Saved | null {
+    const text = this.texts.open('chatgpt_sign_in', sql);
     return text === null ? null : (JSON.parse(text) as Saved);
   }
   private save(saved: Saved): void {
