@@ -38,6 +38,7 @@
   import UpdateConfirm from "./components/UpdateConfirm.svelte";
   import LinkHover from "./components/LinkHover.svelte";
   import { startPagesAhead } from "./lib/pagesAhead";
+  import CloudSetupSheet from "./components/cloud/CloudSetupSheet.svelte";
   import ConnectSheet from "./components/connections/ConnectSheet.svelte";
   import { queryClient } from "./lib/queryClient";
   import { reviewView } from "./lib/pageReads";
@@ -462,6 +463,7 @@
 <LinkHover />
 <SignInSheetHost />
 <ConnectSheet />
+<CloudSetupSheet />
 <CommandMenu place={route.name === "review" ? "review" : settingsSection !== null ? "settings" : "other"} />
 <ShortcutSheet />
 <Tooltip />

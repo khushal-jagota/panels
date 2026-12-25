@@ -37,6 +37,7 @@ import { report_review_turns } from './tickets/review_turns.ts';
 import { PromptDispatchDecision } from './conversation/contracts.ts';
 import type { OwnedAreaContext } from './core/authority/register.ts';
 import { routes as managers } from './managers/routes.ts';
+import { routes as cloudComputers } from './cloud/routes.ts';
 import { routes as machines } from './machines/routes.ts';
 import { routes as devices } from './devices/routes.ts';
 import { routes as workMoves } from './work_moves/routes.ts';
@@ -216,6 +217,7 @@ export function createAreasRuntime(
         { prefix: '/api', routes: watches },
         { prefix: '/api', routes: packages },
         { prefix: '/api', routes: machines },
+        { prefix: '/api', routes: cloudComputers },
         { prefix: '/api', routes: devices },
         { prefix: '/api', routes: agentAccounts },
         { prefix: '/api', routes: workMoves },

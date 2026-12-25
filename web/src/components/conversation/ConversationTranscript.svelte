@@ -82,7 +82,7 @@
       <WorkerStepMessage opener={item.row.workerStep} {lens} {conversationId} />
     {:else if item.row.kind === "prompt_refused" && item.row.workerStep}
       <WorkerStepMessage opener={item.row.workerStep} {lens} {conversationId}
-        outcome={{ kind: "refused", reason: workerStepRefusal(item.row.reason), detail: item.row.sentence }} />
+        outcome={{ kind: "refused", reason: workerStepRefusal(item.row.reason, item.row.sentence), detail: item.row.sentence }} />
     {:else if item.row.kind === "prompt_uncertain" && item.row.workerStep}
       <WorkerStepMessage opener={item.row.workerStep} {lens} {conversationId} outcome={{ kind: "uncertain" }} />
     {:else if isPromptRow(item.row)}

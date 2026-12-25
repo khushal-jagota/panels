@@ -725,17 +725,21 @@ export class TurnEndedEventPayload {
   readonly automatic_compaction_result: AutomaticCompactionResult | null;
   /** The saved session identifier is gone, so only a new conversation can continue. */
   readonly saved_session_missing: boolean;
+  /** Only a new sign-in at the home helps. */
+  readonly sign_in_needed: boolean;
   constructor(values: {
     ending: ConversationTurnEnding;
     error_summary?: string | null;
     automatic_compaction_result?: AutomaticCompactionResult | null;
     saved_session_missing?: boolean;
+    sign_in_needed?: boolean;
   }) {
     this.ending = values.ending;
     this.error_summary = values.error_summary === undefined ? null : values.error_summary;
     this.automatic_compaction_result =
       values.automatic_compaction_result === undefined ? null : values.automatic_compaction_result;
     this.saved_session_missing = values.saved_session_missing ?? false;
+    this.sign_in_needed = values.sign_in_needed ?? false;
   }
 }
 

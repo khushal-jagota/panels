@@ -166,7 +166,7 @@ async function check_folder_removal() {
   const warnings: string[] = [];
   const folders = new DeletedManagerFolders({
     paths,
-    folders_are_served: () => served,
+    keeps_folders: () => served,
     client: {
       async deleted_manager_ids(ids) {
         asked.push(ids);

@@ -1,3 +1,5 @@
+import type { CloudHome } from '../cloud/compose.ts';
+import type { CloudComputers } from '../cloud/index.ts';
 import type { AskSmallAgent } from '../small_agent/index.ts';
 import { clear_abandoned_server_state } from './abandoned_state_cleanup.ts';
 import { writeSync } from 'node:fs';
@@ -82,6 +84,8 @@ export interface ServerOptions {
   /** Actual process entries supply this. Embedded servers never terminate their host. */
   onShutdownComplete?: ShutdownCompletion;
   createExecutor?: (context: ExecutorCompositionContext) => HomeExecutorRegistry | null;
+  /** Null: this home has no cloud computers. */
+  createCloudComputers?: (home: CloudHome) => CloudComputers | null;
   createBackendServices?: (context: ConversationCompositionContext) => BackendHttpRuntime;
   createSmallAgent?: (context: ConversationCompositionContext) => AskSmallAgent;
   /** The test server runs no machine code, so it answers for the usage of its home itself. */
@@ -226,7 +230,13 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       stages.own('publication', services.revokeSignal);
       stages.own('record admission and subscriptions', () => areas.sealRecord());
       // Stop order is explicit; every independent stop starts before a drain waits.
-      for (const resource of [services.background, services.environments])
+      for (const resource of [
+        services.background,
+        services.cloud,
+        services.cloud_setup,
+        services.agent_sign_ins,
+        services.environments,
+      ])
         resource.begin(stages, stop);
       stages.own('environment setup', () =>
         services.environmentsStarting?.catch((error: unknown) =>

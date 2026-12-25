@@ -18,7 +18,7 @@ Hello, agents, model, look, packages, GitHub and first task. Each Continue saves
 - **Model** gives the agent and the model to The Boss and to new Managers. Each Worker type whose own agent is not ready gets them too. A default is saved as an empty model, which is the agent's own choice.
 - **Look** saves to the same place as the avatar editor.
 - **Packages** shows the packages that ship with Regular Staff, with the card of the Packages page. Continue adds them with `POST /api/home-setup/packages`. Their Worker types follow the rule of the model step.
-- **GitHub** shows only when the home has the Coding package. It [connects GitHub](github.md) and asks for no repositories. Then the setup goes on by itself. A Mac without Git can install it with Apple's tools: `POST /api/github/git/install` opens Apple's own window on that Mac, and the page looks for Git until it is there.
+- **GitHub** shows only when the home has the Coding package. It [connects GitHub](github.md) and asks for no repositories. Then the setup goes on by itself. A machine without Git does not stop this step. A card says how to install Git, and the page looks for it every five seconds until it is there. A Mac can install it with Apple's tools: `POST /api/github/git/install` opens Apple's own window on that Mac. On Ubuntu and Debian the machine names the command (`server/github/logic/git_command.ts`). Another system, or a machine with older code, gets no command.
 - **First task** can be empty.
 
 An agent that installs or waits for its sign-in is enough to go on. A line next to Back shows it, also when its install failed. In the app, a failed install shows as a problem card in the sidebar (`web/src/lib/homeSetup/agentWatch.svelte.ts`).
@@ -32,21 +32,23 @@ After the agents of a server, the page calls `offerThisMac()` of the Mac app, wh
 
 ## Choose your agents
 
-The page lists the agents of the home machine. It installs them and signs in with the same sheet as Settings → Backends. The page uses the home’s selection decision. For the saved card, an agent is ready when it is installed, does not need a sign-in and lists a model (`server/home_setup/ready_agent.ts`). Ready says that the agent can answer, not which account is signed in. A ready agent whose model read ended with a part missing (`model_read`) shows the warning of the model picker under its name. It does not stop Continue. A read that still runs shows no warning.
+The page lists the agents of the home machine. It installs them and signs in with the same sheet as Settings → Backends. For Codex and Claude the sheet shows the bytes on the disk and the size that the vendor published. A number that stands still or passes the total does not show (`server/conversation/snapshot/install_progress.ts`). The page uses the home’s selection decision. For the saved card, an agent is ready when it is installed, does not need a sign-in and lists a model (`server/home_setup/ready_agent.ts`). Ready says that the agent can answer, not which account is signed in. A ready agent whose model read ended with a part missing (`model_read`) shows the warning of the model picker under its name. It does not stop Continue. A read that still runs shows no warning.
 
 The Boss uses the agent's own default model, or its first model when that default is not on its list.
+
+Ready agents stand at the top. Then come the agents whose driver has `first_in_setup` in its client description, Codex and Claude. The others are behind one line with their number, and those that a person installs are last there. An agent that installs, whose install failed, or that the person started here and that still needs a sign-in, stays above the line.
 
 A driver names its account in `account_name`. An agent that Regular Staff cannot install says how a person does it in `installed_by_person`.
 
 ## The first task
 
-The home keeps the task in the file and sends it to The Boss as a message of the person (`server/home_setup/first_task.ts`). It waits while the agent of The Boss is not ready, or while the Coding package is there, no project has code, and GitHub is not connected. Each change of the home makes it look again. The home never changes the agent that the person chose.
+The home keeps the task in the file and sends it to The Boss as a message of the person (`server/home_setup/first_task.ts`). It waits while the agent of The Boss is not ready. It does not wait for code, because the home cannot tell from the text if a task needs it. Each change of the home makes it look again. The home never changes the agent that the person chose.
 
 The wait holds only while The Boss has no conversation. If the person writes to him first, the task goes out right after that message.
 
 The task is sent once. It has its message ID before the send, and the message record holds each message before an agent gets it. A home that stops between the send and the end of the file finds the ID in the record, and does not send again. A start that failed goes again with a new ID, after 30 seconds at the earliest. The third failed start is the last one, and its refused message stays in the conversation. A Stop ends the task.
 
-Until The Boss has a conversation, his page says what the task waits for. "Choose your agents" and "Connect GitHub" open those steps again over the app. Without a task, he asks for one.
+Until The Boss has a conversation, his page says what the task waits for. "Choose your agents" opens that step again over the app. Without a task, he asks for one. If the Coding package then has no project with code, and GitHub is not connected, he offers "Connect GitHub".
 
 ## Known limits
 
@@ -55,4 +57,3 @@ Until The Boss has a conversation, his page says what the task waits for. "Choos
 - A home that moves to another machine in the middle of its setup loses the file, so its setup ends.
 - A held first task is lost when the home moves to another machine or comes from a backup.
 - After a new load of the page, the app forgets which install it watched. The line next to Back and the card in the sidebar then go away.
-- After a person closes Apple's window for Git, the page still says "Installing Git" until a new load.

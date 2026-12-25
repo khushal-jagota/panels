@@ -260,6 +260,44 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     ],
   );
 
+  group(
+    'agent-sign-in',
+    'Sign in one time at the home for the agents of machines without their own sign-in.',
+    'data',
+  );
+  const SIGN_IN_AGENT = () => argument('backend', '<AGENT>', text, {});
+  command('agent-sign-in list', 'Show the agents that the home can keep a sign-in for.', [
+    json_output(),
+  ]);
+  command('agent-sign-in start', 'Print the link that the User opens to sign in.', [
+    SIGN_IN_AGENT(),
+    option('another_account', '--another-account', boolean, {
+      default: false,
+      description: 'Use another account than the last one.',
+    }),
+    json_output(),
+  ]);
+  command(
+    'agent-sign-in finish',
+    'Finish the sign-in with the address where the browser ended. Give it on stdin.',
+    [SIGN_IN_AGENT(), ...text_input('value'), json_output()],
+  );
+  command(
+    'agent-sign-in key',
+    'Test and save the key that the User made for one agent. Give it on stdin.',
+    [
+      SIGN_IN_AGENT(),
+      option('body_file', '--body-file <FILE>', readable_file, {
+        description: 'Read the key from this file, or - for stdin. Default: stdin.',
+      }),
+      json_output(),
+    ],
+  );
+  command('agent-sign-in sign-out', 'End the sign-in of the home for one agent.', [
+    SIGN_IN_AGENT(),
+    json_output(),
+  ]);
+
   group('service', 'Use the services that the User connected, such as mail or a calendar.', 'data');
   const SERVICE_ACCOUNT = () =>
     argument('account', '<SERVICE_OR_ACCOUNT>', text, {
@@ -514,6 +552,14 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   command('executor server-address', 'Check and save the HTTPS address of this machine’s server.', [
     option('url', '--url <URL>', text, { required: true }),
   ]);
+  command(
+    'executor link',
+    'Carry the requests of this machine over the link that its home opens.',
+    [
+      option('listen', '--listen <ADDRESS:PORT>', text, { required: true }),
+      option('socket', '--socket <PATH>', text, { required: true }),
+    ],
+  );
   command('executor run', 'Run the executor service for one registered machine.', [
     option('executor_id', '--executor-id <TEXT>', text, { required: true }),
     option('application_revision', '--application-revision <TEXT>', text, { required: true }),
@@ -1470,7 +1516,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       }),
       option('account', '--account <NAME>', text, {
         description:
-          'Account of the backend, by name (panels account list). Default: the saved one.',
+          'Account of the backend, by name (panels account list). Default: the saved one, or the first one on a cloud computer.',
       }),
       json_output(),
     ],

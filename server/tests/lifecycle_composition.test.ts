@@ -59,6 +59,7 @@ import { SourceScheduleLoop } from '../measure_sources/schedule_loop.ts';
 import { PreviewService } from '../previews/service.ts';
 import { ScopedDelivery } from '../navigation/delivery/runtime.ts';
 import * as recovery from '../conversation/deploy_interruptions/coordinator.ts';
+import { AgentSignIns } from '../agent_sign_ins/index.ts';
 import { MetricsRuntime } from '../environments/vps_metrics/runtime.ts';
 import { UpdateService } from '../environments/updates/service.ts';
 import { create_test_environment_runtime } from '../environments/testing/composition.ts';
@@ -978,6 +979,7 @@ test('startServer closes both services after a background start failure while re
 });
 
 test('gzip cancels a paused source and shutdown waits for its cleanup', async () => {
+  const sign_ins_closed = vi.spyOn(AgentSignIns.prototype, 'close');
   const began = performance.now();
   const database = fixture();
   const path = fixture_path(database);
@@ -1099,6 +1101,7 @@ test('gzip cancels a paused source and shutdown waits for its cleanup', async ()
       expect((await observe_promise(closed.promise, 1000)).completed).toBe(true);
     }
     await closing;
+    expect(sign_ins_closed).toHaveBeenCalledOnce();
     expect(server.shutdown_state).toEqual({ kind: 'closed', pending: [], failures: [] });
   } finally {
     for (const stream of streams.values()) stream.release.resolve();

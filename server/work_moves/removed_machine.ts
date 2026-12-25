@@ -3,10 +3,13 @@ import { execFile } from 'node:child_process';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import { revoke_agents } from '../executor/data/agent_revocation.ts';
-import type { HomeGitHubAccess } from '../github/access.ts';
+import { branch_heads } from '../github/branches.ts';
 import { github_repository } from '../github/logic/repository.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
-import { read_machine } from '../machines/data.ts';
+import { cloud_computers } from '../cloud/bound.ts';
+import { is_unborn_cloud_computer, was_cloud_computer } from '../cloud/data.ts';
+import type { ConversationSystem } from '../conversation/contracts.ts';
+import { machine_is_removed, read_machine } from '../machines/data.ts';
 import {
   begin_recipient_lifecycle,
   finish_recipient_lifecycle,
@@ -14,25 +17,30 @@ import {
 import { take_waiting_messages } from '../message_delivery/data/moved_messages.ts';
 import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
 import { ORDINARY_MANAGERS, supervisor_id, supervisor_with_id } from '../managers/supervisors.ts';
-import { read_work, unfinished_work, write_work_destination } from './data.ts';
+import { read_work, unfinished_tickets, write_work_destination } from './data.ts';
 import { read_awaited_home } from './homes_data.ts';
 import type { WorkMoveOwner } from './contracts.ts';
 
-export type BranchReader = Pick<HomeGitHubAccess, 'branch_heads'>;
 const ORIGIN_LIMIT_MS = 20_000;
 
 /** Open Tickets, every Manager that was not deleted, also an archived one, and The Boss. */
-export function work_on_machine(sql: ReadSql, machine_id: string): WorkMoveOwner[] {
+export function work_on_machines(
+  sql: ReadSql,
+  machine_ids: readonly string[],
+): ReadonlyMap<string, readonly WorkMoveOwner[]> {
+  const work = new Map<string, WorkMoveOwner[]>(
+    machine_ids.map((id) => [id, unfinished_tickets(sql, id)]),
+  );
   const managers = sql
     .all<{ id: string }>(`SELECT id FROM ${ORDINARY_MANAGERS} ORDER BY id`)
     .map(({ id }) => ({ kind: 'manager' as const, id }));
-  return [...unfinished_work(sql).filter(({ kind }) => kind !== 'manager'), ...managers].filter(
-    (owner) =>
-      (owner.kind === 'ticket'
-        ? sql.get<{ machine_id: string }>('SELECT machine_id FROM tickets WHERE id=?', [owner.id])
-            ?.machine_id
-        : agent_machine_id(sql, owner)) === machine_id,
-  );
+  if (work.size > 0)
+    for (const owner of [{ kind: 'chief' as const }, ...managers])
+      work.get(agent_machine_id(sql, owner))?.push(owner);
+  return work;
+}
+export function work_on_machine(sql: ReadSql, machine_id: string): readonly WorkMoveOwner[] {
+  return work_on_machines(sql, [machine_id]).get(machine_id)!;
 }
 /** What origin has of one Ticket. `start` is null when nobody can tell which branch is the last. */
 export interface PushedWork {
@@ -71,14 +79,14 @@ function known_branches(sql: ReadSql, ticket_id: string): TicketBranches[] {
 }
 /** The home reads GitHub with the connected account, as each machine does. */
 async function origin_heads(
+  database: Database,
   repository_url: string,
   names: readonly string[],
-  github: BranchReader | undefined,
 ): Promise<ReadonlyMap<string, string>> {
   const repository = github_repository(repository_url);
   if (repository === null) return await listed_heads(repository_url, names);
   const starts = names.map((name) => name.replace(/\*$/, ''));
-  const heads = await github?.branch_heads(repository, starts);
+  const heads = await branch_heads(database, repository, starts);
   if (!heads) console.warn('Cannot read the pushed branches of a lost machine', 'GitHub');
   return heads ?? new Map();
 }
@@ -104,7 +112,6 @@ function listed_heads(repository_url: string, names: readonly string[]) {
 export async function pushed_branches(
   database: Database,
   owners: readonly WorkMoveOwner[],
-  github?: BranchReader,
 ): Promise<ReadonlyMap<string, PushedWork>> {
   const checkouts = database.read((sql) =>
     owners.flatMap((owner) => (owner.kind === 'ticket' ? known_branches(sql, owner.id) : [])),
@@ -114,9 +121,9 @@ export async function pushed_branches(
     [...Map.groupBy(checkouts, ({ repository_url }) => repository_url)].map(
       async ([url, group]) => {
         const heads = await origin_heads(
+          database,
           url,
           group.flatMap(({ ticket_id, known }) => [`ticket/${ticket_id}*`, ...known]),
-          github,
         );
         for (const checkout of group) {
           const { ticket_id, known } = checkout;
@@ -159,11 +166,14 @@ export function leave_removed_machine(
     owner.kind === 'ticket' ? owner : supervisor_with_id(supervisor_id(owner));
   const work = read_work(tx, owner);
   const from = read_machine(tx, work.machine_id).name;
+  const unborn = is_unborn_cloud_computer(tx, work.machine_id);
   const { start, branches, further } = (owner.kind === 'ticket'
     ? pushed.get(owner.id)
     : undefined) ?? { start: null, branches: [], further: [] };
   const words = [
-    `${from}, the old machine, is gone. Work of this Ticket that was not pushed is lost.`,
+    unborn
+      ? 'The cloud computer of this work never started, so nothing was done there.'
+      : `${from}, the old machine, is gone. Work of this Ticket that was not pushed is lost.`,
     start === null
       ? 'The checkout starts new.'
       : `The checkout starts from branch ${start.published_branch} at commit ${start.published_revision}, as origin has it now.`,
@@ -187,7 +197,7 @@ export function leave_removed_machine(
   ];
   // Only what a person wrote and the lost machine never fetched. What it fetched stays uncertain.
   if (work.conversation_id !== null)
-    take_waiting_messages(tx, work.conversation_id, target, { sent_by: 'owner' });
+    take_waiting_messages(tx, work.conversation_id, target, unborn ? {} : { sent_by: 'owner' });
   if (owner.kind !== 'chief')
     revoke_agents(tx, { ...owner, conversation_id: work.conversation_id }, now);
   write_work_destination(
@@ -206,4 +216,33 @@ export function leave_removed_machine(
   );
   // A stop that the lost machine never proved must not hold the messages back.
   finish_recipient_lifecycle(tx, target, begin_recipient_lifecycle(tx, target));
+}
+
+/** A cloud computer ends with its Ticket, so a Ticket that goes on needs a new one. */
+export function needs_new_cloud_computer(sql: ReadSql, ticket_id: string): boolean {
+  const machine_id = sql.get<{ machine_id: string }>('SELECT machine_id FROM tickets WHERE id=?', [
+    ticket_id,
+  ])?.machine_id;
+  return (
+    machine_id !== undefined &&
+    was_cloud_computer(sql, machine_id) &&
+    machine_is_removed(sql, machine_id)
+  );
+}
+/** The caller holds the lock of the Ticket's conversation. */
+export async function replace_cloud_computer(
+  database: Database,
+  system: Pick<ConversationSystem, 'leave_removed_machine'>,
+  ticket_id: string,
+  now: number,
+): Promise<void> {
+  const owner = { kind: 'ticket' as const, id: ticket_id };
+  const pushed = await pushed_branches(database, [owner]);
+  const { conversation_id } = database.write((tx) => {
+    const work = read_work(tx, owner);
+    leave_removed_machine(tx, owner, cloud_computers(database).reserve(tx), pushed, now);
+    return work;
+  });
+  if (conversation_id !== null)
+    await system.leave_removed_machine(conversation_id, { for_good: true });
 }

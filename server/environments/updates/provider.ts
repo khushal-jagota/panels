@@ -1,5 +1,6 @@
 /** Repository-scoped external reads. Credentials stay outside records and errors. */
 import { open } from 'node:fs/promises';
+import { UpdateProviderUnavailable } from './contracts.ts';
 import type { PublishedUpdate, UpdateProvider } from './contracts.ts';
 import { UPDATE_AVAILABILITY_REFRESH_SECONDS } from './configuration.ts';
 import { parse_release } from './codec.ts';
@@ -61,14 +62,17 @@ export class GitHubUpdateProvider implements UpdateProvider {
     } catch (error) {
       controller.abort();
       if (error instanceof UntrustedRelease) throw error;
-      throw new Error('The repository update service is unavailable or its result is uncertain.', {
-        cause: error,
-      });
+      throw new UpdateProviderUnavailable(
+        'The repository update service is unavailable or its result is uncertain.',
+        {
+          cause: error,
+        },
+      );
     }
     if (!response.ok) {
       controller.abort();
       await response.body?.cancel().catch(cancel_failed);
-      throw new Error('The repository update service refused the operation.');
+      throw new UpdateProviderUnavailable('The repository update service refused the operation.');
     }
     if (response.body === null) {
       controller.abort();
@@ -83,9 +87,12 @@ export class GitHubUpdateProvider implements UpdateProvider {
         chunks.push(value);
       }
     } catch (error) {
-      throw new Error('The repository update service is unavailable or its result is uncertain.', {
-        cause: error,
-      });
+      throw new UpdateProviderUnavailable(
+        'The repository update service is unavailable or its result is uncertain.',
+        {
+          cause: error,
+        },
+      );
     } finally {
       controller.abort();
       await reader.cancel().catch(cancel_failed);
@@ -101,7 +108,9 @@ export class GitHubUpdateProvider implements UpdateProvider {
     try {
       return JSON.parse(await response.text());
     } catch (error) {
-      throw new Error('The repository update service refused the operation.', { cause: error });
+      throw new UpdateProviderUnavailable('The repository update service refused the operation.', {
+        cause: error,
+      });
     }
   }
   async available(proof_artifact_id?: number): Promise<PublishedUpdate | null> {
@@ -146,7 +155,9 @@ export class GitHubUpdateProvider implements UpdateProvider {
         controller.abort();
         signal?.throwIfAborted();
         if (error instanceof UntrustedRelease) throw error;
-        throw new Error('The repository update download did not complete.', { cause: error });
+        throw new UpdateProviderUnavailable('The repository update download did not complete.', {
+          cause: error,
+        });
       } finally {
         clearTimeout(timer);
       }
@@ -162,11 +173,11 @@ export class GitHubUpdateProvider implements UpdateProvider {
     if (!response.ok) {
       controller.abort();
       await response.body?.cancel().catch(cancel_failed);
-      throw new Error('The repository update service refused the download.');
+      throw new UpdateProviderUnavailable('The repository update service refused the download.');
     }
     if (response.body === null) {
       controller.abort();
-      throw new Error('The repository update download did not complete.');
+      throw new UpdateProviderUnavailable('The repository update download did not complete.');
     }
     const reader = response.body.getReader();
     let output: Awaited<ReturnType<typeof open>> | undefined;
