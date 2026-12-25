@@ -68,6 +68,7 @@ SANITIZE = ([
     ("credential_requests", "DELETE FROM credential_requests"),
     ("connection_card_delivery_attempts", "DELETE FROM connection_card_delivery_attempts"),
     ("connection_cards", "DELETE FROM connection_cards"),
+    ("connection_accounts", "UPDATE connection_accounts SET sealed_setup=NULL"),
     ("connection_store", "DELETE FROM connection_store"),
     ("agent_launch_tokens", "DELETE FROM agent_launch_tokens"),
     ("machine_executor_credentials", "DELETE FROM machine_executor_credentials"),

@@ -1,0 +1,284 @@
+import { createHash } from 'node:crypto';
+import { PlannerError } from '../../core/contracts.ts';
+import { is_record } from '../../core/records.ts';
+import type { ToolEffect } from '../../shared/connections.ts';
+import type { Connector } from './process.ts';
+
+/** What the connector says about one saved login. */
+export interface ConnectorLogin {
+  id: string;
+  service: string;
+  status: string;
+  alias: string;
+  authType: string;
+  displayName: string | null;
+  providerAccountId: string | null;
+}
+export interface ConnectorTool {
+  tool: string;
+  description: string;
+  effect: ToolEffect;
+  input_schema: Record<string, unknown>;
+}
+export interface SignInRequest {
+  authorizationUrl: string;
+  connectionRequestId: string;
+  expiresAt: string;
+}
+export type ConnectorOutcome =
+  { ok: true; data: unknown } | { ok: false; code: string; message: string };
+export interface ConnectorAuth {
+  type: string;
+  clientFields?: ConnectorField[];
+  fields?: ConnectorField[];
+}
+export interface ConnectorField {
+  key: string;
+  label: string;
+  inputType: string;
+  required: boolean;
+  secret: boolean;
+  placeholder?: string;
+  description?: string;
+}
+/** The codes that mean the person must sign in again. */
+const SIGN_IN_AGAIN = new Set([
+  'oauth_reauth_required',
+  'oauth_token_expired',
+  'oauth_refresh_unavailable',
+  'authorization_failed',
+  'connection_not_found',
+  'credential_expired',
+]);
+export function needs_sign_in(outcome: ConnectorOutcome): boolean {
+  return !outcome.ok && SIGN_IN_AGAIN.has(outcome.code);
+}
+
+export class ConnectorClient {
+  private readonly process: Connector;
+  constructor(process: Connector) {
+    this.process = process;
+  }
+  private async request(
+    method: string,
+    path: string,
+    body?: unknown,
+    options: { login?: string; public_origin?: string } = {},
+  ): Promise<{ status: number; value: unknown }> {
+    const answer = await this.process.call(options.public_origin ?? null, {
+      method,
+      path,
+      headers: {
+        'content-type': 'application/json',
+        ...(options.login ? { 'x-oo-connector-app-id': options.login } : {}),
+      },
+      body: body === undefined ? null : JSON.stringify(body),
+    });
+    let value: unknown = null;
+    try {
+      value = JSON.parse(answer.body);
+    } catch {
+      // A page or an empty answer.
+    }
+    return { status: answer.status, value };
+  }
+  private async read(
+    method: string,
+    path: string,
+    body?: unknown,
+    options?: { login?: string; public_origin?: string },
+  ): Promise<unknown> {
+    const { status, value } = await this.request(method, path, body, options);
+    const record = is_record(value) ? value : {};
+    if (status >= 400) {
+      const error = is_record(record.error) ? record.error : record;
+      const code = String(error.code ?? error.errorCode ?? 'unknown');
+      throw new PlannerError(
+        status === 404 ? 'not_found' : 'validation',
+        String(error.message ?? 'The service refused this request.'),
+        { connector_code: code },
+      );
+    }
+    return path.startsWith('/v1/') ? record.data : value;
+  }
+  async logins(): Promise<ConnectorLogin[]> {
+    return (await this.read('GET', '/v1/connections')) as ConnectorLogin[];
+  }
+  async login(id: string): Promise<ConnectorLogin> {
+    return (await this.read(
+      'GET',
+      '/v1/connections/by-id/' + encodeURIComponent(id),
+    )) as ConnectorLogin;
+  }
+  async tools(service: string, is_mcp: boolean): Promise<ConnectorTool[]> {
+    const raw = (await this.read(
+      'GET',
+      '/v1/actions?service=' + encodeURIComponent(service),
+    )) as Array<{
+      name: string;
+      description: string;
+      operationType: string;
+      inputSchema: Record<string, unknown>;
+    }>;
+    return raw.map((action) => ({
+      tool: action.name,
+      description: action.description,
+      effect: tool_effect(action.operationType, is_mcp),
+      input_schema: action.inputSchema,
+    }));
+  }
+  /** A path of "" hides the whole input from the connector's own list of runs. */
+  async run(
+    service: string,
+    tool: string,
+    login: string,
+    input: unknown,
+  ): Promise<ConnectorOutcome> {
+    return outcome(
+      await this.request(
+        'POST',
+        '/v1/actions/' + encodeURIComponent(`${service}.${tool}`),
+        { input, redactInputPaths: [''] },
+        { login },
+      ),
+    );
+  }
+  async direct(service: string, login: string, input: unknown): Promise<ConnectorOutcome> {
+    return outcome(
+      await this.request('POST', '/v1/proxy/' + encodeURIComponent(service), input, { login }),
+    );
+  }
+  async setup(service: string): Promise<ConnectorAuth[]> {
+    const setup = (await this.read(
+      'GET',
+      `/v1/providers/${encodeURIComponent(service)}/setup`,
+    )) as { auth: ConnectorAuth[] };
+    return setup.auth;
+  }
+  /**
+   * The connector keeps one setup for each service, and the next one replaces it. Each login takes
+   * a copy of the setup that it started with. A client name turns that copy off, so none goes here.
+   */
+  async save_client(service: string, fields: Record<string, string>): Promise<void> {
+    const { clientId, clientSecret, ...extra } = fields;
+    await this.read('PUT', '/api/oauth/configs/' + encodeURIComponent(service), {
+      clientId,
+      clientSecret,
+      ...(Object.keys(extra).length ? { extra } : {}),
+    });
+  }
+  async start_sign_in(service: string, public_origin: string): Promise<SignInRequest> {
+    return (await this.read(
+      'POST',
+      `/v1/connections/${encodeURIComponent(service)}/connect`,
+      {},
+      { public_origin },
+    )) as SignInRequest;
+  }
+  async sign_in(
+    id: string,
+  ): Promise<{ status: string; appId: string | null; errorMessage: string | null }> {
+    return (await this.read('GET', '/v1/connection-requests/' + encodeURIComponent(id))) as {
+      status: string;
+      appId: string | null;
+      errorMessage: string | null;
+    };
+  }
+  /** The service sends the person back with this query. It holds a one-time code. */
+  async finish_sign_in(query: string, public_origin: string): Promise<void> {
+    await this.request('GET', '/oauth/callback' + query, undefined, { public_origin });
+  }
+  async connect_with_key(service: string, fields: Record<string, string>): Promise<ConnectorLogin> {
+    const { apiKey, ...extra } = fields;
+    return (await this.read(
+      'POST',
+      `/v1/connections/${encodeURIComponent(service)}/connect/api-key`,
+      { apiKey, ...(Object.keys(extra).length ? { extra } : {}) },
+    )) as ConnectorLogin;
+  }
+  /** An MCP address takes its key as one header. */
+  async connect_with_mcp_key(service: string, key: string): Promise<ConnectorLogin> {
+    return await this.connect_with_fields(service, { Authorization: key });
+  }
+  async connect_with_fields(
+    service: string,
+    values: Record<string, string>,
+  ): Promise<ConnectorLogin> {
+    return (await this.read(
+      'POST',
+      `/v1/connections/${encodeURIComponent(service)}/connect/custom-credential`,
+      { values },
+    )) as ConnectorLogin;
+  }
+  async disconnect(login: ConnectorLogin): Promise<void> {
+    await this.read('DELETE', '/api/connections/' + encodeURIComponent(login.service), {
+      connectionName: login.alias,
+      revoke: true,
+    });
+  }
+  /**
+   * One saved entry for each address and way to sign in. Each account of it is a login. A sign-in
+   * is registered for one address of this home, so another home address needs another entry.
+   */
+  async mcp_service(
+    address: string,
+    way: { auth: 'oauth2'; public_origin: string } | { auth: 'headers' },
+  ): Promise<string> {
+    const { auth } = way;
+    const public_origin = way.auth === 'oauth2' ? way.public_origin : undefined;
+    // Only the connector reads this name. It takes 100 characters and each name one time.
+    const displayName =
+      'mcp ' +
+      createHash('sha256')
+        .update(JSON.stringify([address, auth, public_origin]))
+        .digest('hex')
+        .slice(0, 32);
+    const saved = (await this.read('GET', '/api/custom-mcp')) as Array<{
+      service: string;
+      displayName: string;
+    }>;
+    const same = saved.find((entry) => entry.displayName === displayName);
+    if (same) return same.service;
+    const { service } = (await this.read(
+      'POST',
+      '/api/custom-mcp',
+      {
+        displayName,
+        endpoint: address,
+        transport: 'streamable_http',
+        auth:
+          auth === 'oauth2'
+            ? { type: auth }
+            : { type: auth, headers: [{ name: 'Authorization', prefix: 'Bearer ' }] },
+      },
+      { public_origin },
+    )) as { service: string };
+    return service;
+  }
+  async read_mcp_tools(service: string, login: string | null): Promise<void> {
+    await this.read(
+      'POST',
+      `/api/custom-mcp/${encodeURIComponent(service)}/sync`,
+      login ? { connectionId: login } : {},
+    );
+  }
+}
+function outcome({ status, value }: { status: number; value: unknown }): ConnectorOutcome {
+  const record = is_record(value) ? value : {};
+  if (status < 400 && record.success === true) return { ok: true, data: record.data ?? null };
+  return {
+    ok: false,
+    code: String(record.errorCode ?? 'unknown'),
+    message: String(record.message ?? 'The service refused this request.'),
+  };
+}
+/**
+ * The connector calls an MCP tool "destructive" also when the service said nothing. Only its other
+ * two words are the service's own.
+ */
+function tool_effect(operation: string, is_mcp: boolean): ToolEffect {
+  if (operation === 'read') return 'read';
+  if (operation === 'write') return 'change';
+  if (operation === 'destructive') return is_mcp ? 'unknown' : 'delete';
+  return 'unknown';
+}

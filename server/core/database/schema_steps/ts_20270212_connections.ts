@@ -7,7 +7,7 @@ export const connections_step: SchemaStepBody = {
     // `custom_base` says what a tool without its own choice does under Custom. It is null until the
     // person selects Custom.
     tx.run(
-      "CREATE TABLE connection_accounts (account_id TEXT PRIMARY KEY, service TEXT NOT NULL, service_name TEXT NOT NULL, connector_service TEXT NOT NULL, mcp_address TEXT, connector_id TEXT UNIQUE, provider_account_id TEXT, name TEXT, auth_type TEXT NOT NULL, permission TEXT NOT NULL CHECK (permission IN ('none','changes','custom')), custom_base TEXT CHECK (custom_base IN ('none','changes')), state TEXT NOT NULL CHECK (state IN ('active','signed_out')), stopped_at INTEGER, checked_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+      "CREATE TABLE connection_accounts (account_id TEXT PRIMARY KEY, service TEXT NOT NULL, service_name TEXT NOT NULL, connector_service TEXT NOT NULL, mcp_address TEXT, connector_id TEXT UNIQUE, provider_account_id TEXT, name TEXT, auth_type TEXT NOT NULL, sealed_setup TEXT, permission TEXT NOT NULL CHECK (permission IN ('none','changes','custom')), custom_base TEXT CHECK (custom_base IN ('none','changes')), state TEXT NOT NULL CHECK (state IN ('active','signed_out')), stopped_at INTEGER, checked_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
     );
     tx.run(
       "CREATE TABLE connection_tool_choices (account_id TEXT NOT NULL REFERENCES connection_accounts(account_id) ON DELETE CASCADE, tool TEXT NOT NULL, choice TEXT NOT NULL CHECK (choice IN ('allow','ask','off')), PRIMARY KEY (account_id, tool))",

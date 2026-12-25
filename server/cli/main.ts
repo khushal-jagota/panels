@@ -54,6 +54,8 @@ export async function run(
         return await (
           await import('../measure_sources/cli/index.ts')
         ).run_measure_source_command(invocation);
+      case 'service':
+        return await (await import('../connections/cli/index.ts')).run_service_command(invocation);
       case 'connection':
         return await (
           await import('../environments/vps_metrics/cli.ts')

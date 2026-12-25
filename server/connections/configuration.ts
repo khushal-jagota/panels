@@ -1,0 +1,25 @@
+import { dirname, join } from 'node:path';
+
+/** The connector keeps its database and passing files here. The key is kept apart. */
+export const CONNECTIONS_DIRECTORY = 'connections';
+export const CONNECTIONS_KEY_FILE = 'connection-secrets/key';
+export function connection_paths(database_path: string) {
+  const root = dirname(database_path);
+  return {
+    directory: join(root, CONNECTIONS_DIRECTORY),
+    key: join(root, CONNECTIONS_KEY_FILE),
+  };
+}
+/** The part of the home's address that the connector owns. A service sends the person back here. */
+export const CONNECTOR_MOUNT_PATH = '/connections';
+export const SIGN_IN_RETURN_PATH = '/connections/oauth/callback';
+/** Says only that the sign-in page is done. The app then asks the home for the result. */
+export const IPHONE_RETURN_ADDRESS = 'panels://connections/sign-in-returned';
+export const CONNECT_ATTEMPT_SECONDS = 10 * 60;
+export const CONNECTOR_CALL_MILLISECONDS = 120_000;
+/** The card shows the whole request, so a larger one cannot be asked about. */
+export const MAXIMUM_ASKED_INPUT_BYTES = 1024 * 1024;
+/** A longer result stays on the home, and the agent reads it with a command. */
+export const MAXIMUM_PROMPT_RESULT_CHARACTERS = 20_000;
+
+export const CHECK_INTERVAL_SECONDS = 24 * 60 * 60;

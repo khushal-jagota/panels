@@ -1,0 +1,313 @@
+import { rmSync, statSync } from 'node:fs';
+import { afterEach, expect, test, vi } from 'vitest';
+import { issue_launch_token } from '../agent_identity/data.ts';
+import { createApp } from '../app.ts';
+import { create_connections } from '../connections/compose.ts';
+import { connection_paths } from '../connections/configuration.ts';
+import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
+import { createConnectionRoutes } from '../connections/routes.ts';
+import {
+  ConversationRoleMaterials,
+  ConversationStartRequest,
+  PromptDeliveryStarted,
+} from '../conversation/contracts.ts';
+import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
+import { loadConfig } from '../core/config.ts';
+import { ChildProcesses } from '../lifecycle/owned_processes.ts';
+import { monotonic_seconds } from '../lifecycle/configuration.ts';
+import { setup } from './conversation_core_fixture.ts';
+import { create, fixture_path } from './ticket_fixture.ts';
+
+// Risk: an action that the User blocked or did not answer must never reach the service. The
+// connector here is invented, so the test sees each call that arrives.
+const cleanups: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+const KEY = 'invented-key';
+const ADDRESS = 'https://invented.example/mcp';
+
+/** Answers as the connector does. Its logins are gone when the home opens it with another key. */
+class InventedConnector implements Connector {
+  readonly calls: string[] = [];
+  readonly logins = new Map<string, { key: string; service: string; person?: string }>();
+  accepts = true;
+  /** The person who signs in next, and the ID that the last sign-in used. */
+  person = '';
+  client = '';
+  private key: string | null = null;
+  readonly settings: () => ConnectorSettings;
+  constructor(settings: () => ConnectorSettings) {
+    this.settings = settings;
+  }
+  async stop() {
+    this.key = null;
+  }
+  async call(
+    _origin: string | null,
+    { method, path, headers, body }: Parameters<Connector['call']>[1],
+  ) {
+    this.key ??= this.settings().encryption_key;
+    const sent = body === null ? {} : JSON.parse(body);
+    const login = (id: string) => ({
+      id,
+      service: this.logins.get(id)!.service,
+      status: 'active',
+      alias: id,
+      authType: 'custom_credential',
+      displayName: this.logins.get(id)!.person ?? 'invented',
+      providerAccountId: this.logins.get(id)!.person ?? 'custom_credential',
+    });
+    const data = (value: unknown) => ({
+      status: 200,
+      body: JSON.stringify(path.startsWith('/v1/') ? { success: true, data: value } : value),
+    });
+    if (path.startsWith('/api/oauth/configs/')) {
+      this.client = sent.clientId;
+      return data({});
+    }
+    if (path.endsWith('/connect'))
+      return data({
+        connectionRequestId: path.split('/').at(-2),
+        authorizationUrl: 'https://invented.example/?state=x',
+      });
+    if (path.startsWith('/v1/connection-requests/')) {
+      const id = 'login-' + (this.logins.size + 1);
+      const service = path.split('/').at(-1)!;
+      this.logins.set(id, { key: this.key, service, person: this.person });
+      return data({ status: 'connected', appId: id });
+    }
+    if (path === '/api/custom-mcp') return data(method === 'GET' ? [] : { service: 'invented' });
+    if (path.endsWith('/sync')) return data({});
+    if (path.endsWith('/connect/custom-credential')) {
+      const id = 'login-' + (this.logins.size + 1);
+      this.logins.set(id, { key: this.key, service: 'invented' });
+      return data(login(id));
+    }
+    if (path.startsWith('/v1/connections/by-id/')) return data(login(path.split('/').at(-1)!));
+    if (path === '/v1/connections')
+      return data(
+        [...this.logins].filter(([, saved]) => saved.key === this.key).map(([id]) => login(id)),
+      );
+    if (path.startsWith('/v1/actions?'))
+      return data(
+        [
+          ['list_notes', 'read'],
+          ['add_note', 'write'],
+          ['unlabelled', 'destructive'],
+        ].map(([name, operationType]) => ({
+          name,
+          operationType,
+          description: name,
+          inputSchema: { type: 'object' },
+        })),
+      );
+    if (method === 'POST' && this.logins.has(headers['x-oo-connector-app-id']!)) {
+      if (!this.accepts)
+        return {
+          status: 401,
+          body: JSON.stringify({
+            success: false,
+            errorCode: 'authorization_failed',
+            message: 'no',
+          }),
+        };
+      this.calls.push(path.startsWith('/v1/proxy/') ? 'direct' : path.split('.').at(-1)!);
+      return data({ done: path, sent: sent.input });
+    }
+    throw new Error(`unexpected ${method} ${path}`);
+  }
+}
+async function home() {
+  const f = setup();
+  const ticket = create(f.database);
+  const conversation_id = 'connections-conversation';
+  await f.core.start_conversation(
+    new ConversationStartRequest({
+      conversation_id,
+      model: 'model',
+      workspace_folder: '/workspace',
+      role_materials: new ConversationRoleMaterials({
+        role_text: 'Invented employee.',
+        identity_environment_variables: [
+          ['PLAN_ACTOR', 'worker'],
+          ['PLAN_TICKET_ID', ticket.id],
+        ],
+      }),
+    }),
+  );
+  f.database.write((tx) => {
+    tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [conversation_id, ticket.id]);
+    tx.run('INSERT INTO ticket_conversations(conversation_id,ticket_id) VALUES (?,?)', [
+      conversation_id,
+      ticket.id,
+    ]);
+  });
+  const sent = vi.spyOn(f.core, 'send').mockResolvedValue(new PromptDeliveryStarted());
+  const config = loadConfig(undefined, {
+    PLAN_TEST_MODE: '1',
+    PLAN_DB_PATH: fixture_path(f.database),
+  });
+  // Each test database is a file in one shared folder, so its connections get their own.
+  config.db_path = `${f.database_path}.home/db.sqlite`;
+  const child_processes = new ChildProcesses();
+  let connector!: InventedConnector;
+  const runtime = {
+    database: f.database,
+    core: f.core,
+    config,
+    writes: new ConversationHttpWriteScope(),
+    child_processes,
+    now: () => 100,
+  };
+  const operations = create_connections(
+    runtime,
+    (settings) => (connector = new InventedConnector(settings)),
+  );
+  const app = await createApp(config, {
+    database: f.database,
+    areas: [{ prefix: '/api', routes: createConnectionRoutes(operations) }],
+  });
+  cleanups.push(async () => {
+    await app.close();
+    await operations.close({ deadline: monotonic_seconds() + 10 });
+  });
+  const headers = { Authorization: `Bearer ${issue_launch_token(f.database, conversation_id)}` };
+  const call = async (method: 'GET' | 'POST' | 'PATCH' | 'PUT', path: string, payload?: object) =>
+    await app.inject({ method, url: '/api/connections' + path, payload });
+  const agent = async (path: string, payload: object) =>
+    await app.inject({ method: 'POST', url: '/api/connections' + path, payload, headers });
+  const connect = async (extra: object = {}) =>
+    await call('POST', '/keys', {
+      mcp_address: ADDRESS,
+      auth_type: 'api_key',
+      fields: { apiKey: KEY },
+      ...extra,
+    });
+  const card = async (card_id: string) =>
+    JSON.parse(
+      f.database.read(
+        (sql) =>
+          sql.get<{ body: string }>('SELECT body FROM connection_cards WHERE card_id=?', [card_id])!
+            .body,
+      ),
+    );
+  return { f, operations, connector, runtime, config, sent, call, agent, connect, card };
+}
+
+test('an action reaches the service only as the permissions of its account say', async () => {
+  const { operations, connector, sent, call, agent, connect, card } = await home();
+  const connected = await connect();
+  expect(connected.statusCode, connected.body).toBe(200);
+  const { account_id: account, permission } = connected.json();
+  expect(permission).toBe('changes');
+  const run = async (tool: string | null, extra: object = {}) =>
+    (await agent('/run', { account, tool, input: { text: 'x' }, ...extra })).json();
+  const answer = (card_id: string, value: string) =>
+    call('POST', `/cards/${card_id}/answer`, { answer: value });
+
+  expect((await run('list_notes')).state).toBe('done');
+  const waiting = await run('add_note');
+  expect(waiting.state).toBe('waiting');
+  expect((await run('add_note')).card_id).toBe(waiting.card_id);
+  const unlabelled = await run('unlabelled');
+  expect((await card(unlabelled.card_id)).card.effect).toBe('unknown');
+  expect(connector.calls).toEqual(['list_notes']);
+
+  // The agent cannot answer its own ask, change its permissions, or turn the switch on.
+  expect((await agent(`/cards/${waiting.card_id}/answer`, { answer: 'once' })).statusCode).toBe(
+    400,
+  );
+  expect((await agent('/keys', {})).statusCode).toBe(400);
+
+  await answer(unlabelled.card_id, 'decline');
+  await answer(waiting.card_id, 'once');
+  await answer(waiting.card_id, 'once');
+  await vi.waitFor(async () => expect((await card(waiting.card_id)).card.outcome).toBe('done'));
+  await operations.settled();
+  expect(connector.calls).toEqual(['list_notes', 'add_note']);
+  expect(JSON.stringify(sent.mock.calls.at(-1))).toContain('invented.add_note');
+  expect(JSON.stringify(sent.mock.calls)).not.toContain(KEY);
+
+  // "Always allow" opens this one tool and shows the list.
+  const again = await run('add_note');
+  await answer(again.card_id, 'always');
+  await operations.settled();
+  expect((await run('add_note')).state).toBe('done');
+  expect((await run('unlabelled')).state).toBe('waiting');
+  const listed = (await call('GET', `/accounts/${account}/tools`)).json();
+  expect(listed.account.permission).toBe('custom');
+  expect(listed.tools.map((tool: any) => tool.choice)).toEqual(['allow', 'allow', 'ask']);
+
+  // Off also stops an ask that waited, and Dangerous mode does not open it.
+  const held = await run('unlabelled');
+  await call('PATCH', `/accounts/${account}/permissions`, { choices: { unlabelled: 'off' } });
+  const before = connector.calls.length;
+  expect((await call('PUT', '/dangerous-mode', { enabled: true })).json().enabled).toBe(true);
+  await operations.settled();
+  expect((await card(held.card_id)).card.outcome).toBe('failed');
+  expect((await agent('/run', { account, tool: 'unlabelled', input: {} })).statusCode).toBe(400);
+  expect(connector.calls).toHaveLength(before);
+  await call('PUT', '/dangerous-mode', { enabled: false });
+
+  // One approval holds for one script, until the script changes.
+  const script = { script_id: '/invented/check.py', name: 'check.py', sha256: 'a'.repeat(64) };
+  const asked = await run(null, { script });
+  expect((await answer(asked.card_id, 'always')).statusCode).toBe(400);
+  await answer(asked.card_id, 'once');
+  expect((await run(null, { script })).state).toBe('done');
+  expect((await run(null, { script: { ...script, sha256: 'b'.repeat(64) } })).state).toBe(
+    'waiting',
+  );
+});
+
+test('a refused login and a lost key show signed out, and a new sign-in continues the agent', async () => {
+  const { f, operations, connector, runtime, config, sent, call, agent, connect, card } =
+    await home();
+  const { account_id: account, service: name } = (await connect()).json();
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
+  await connector.stop();
+  rmSync(connection_paths(config.db_path).key);
+
+  await operations.check_accounts();
+  expect(operations.accounts()[0]).toMatchObject({ state: 'signed_out', permission: 'none' });
+  const asked = (await agent('/sign-in-requests', { service: name, reason: 'Read notes' })).json();
+  expect(asked.state).toBe('waiting');
+  const next = (await connect({ account_id: account })).json();
+  expect(next).toMatchObject({ account_id: account, state: 'active', permission: 'none' });
+  expect((await card(asked.card_id)).state).toBe('connected');
+  expect(JSON.stringify(sent.mock.calls.at(-1))).toContain('is connected. Continue the work.');
+
+  connector.accepts = false;
+  f.database.write((tx) => tx.run('UPDATE connection_accounts SET checked_at=NULL'));
+  await operations.check_accounts();
+  expect(operations.accounts()[0]!.state).toBe('signed_out');
+
+  // A Google setup works for one Google account, so each account signs in with its own.
+  const sign_in = async (service: string, person: string, extra: object = {}) => {
+    connector.person = person;
+    const started = (await call('POST', '/sign-ins', { service, ...extra })).json();
+    return (await call('GET', '/sign-ins/' + started.attempt_id)).json().account_id;
+  };
+  const client = (clientId: string) => ({ client: { clientId, clientSecret: KEY } });
+  const ada = await sign_in('gmail', 'ada@invented.example', client('of-ada'));
+  await sign_in('gmail', 'ben@invented.example', client('of-ben'));
+  expect(await sign_in('gmail', 'ada@invented.example', { account_id: ada })).toBe(ada);
+  expect(connector.client).toBe('of-ada');
+  expect(
+    operations
+      .saved_setups('googlecalendar')
+      .map((saved) => saved.name)
+      .sort(),
+  ).toEqual(['ada@invented.example', 'ben@invented.example']);
+  const saved = f.database.read((sql) => sql.all('SELECT * FROM connection_accounts'));
+  expect(JSON.stringify(saved)).not.toContain(KEY);
+
+  // The real process starts with its own key, opens no port, and lists the tools of a service.
+  const real = create_connections(runtime);
+  cleanups.push(() => real.close({ deadline: monotonic_seconds() + 10 }));
+  expect(await real.runtime.client.logins()).toEqual([]);
+  const tools = await real.runtime.client.tools('gmail', false);
+  expect(tools.find(({ tool }) => tool === 'send_email')!.effect).toBe('change');
+  expect(statSync(connection_paths(config.db_path).key).mode & 0o777).toBe(0o600);
+}, 30_000);

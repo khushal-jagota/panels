@@ -9,10 +9,9 @@ import * as credential_actions from '../actions.ts';
 import * as credential_data from '../data.ts';
 import { invalid, text } from '../logic/validation.ts';
 import { DatabaseCredentialResolver, FileCredentialCipher } from '../store.ts';
-import { read_manager } from '../../managers/data.ts';
-import { read_ticket } from '../../tickets/data/index.ts';
-import { CHIEF_AGENT_KEY } from '../../managers/supervisors.ts';
 import * as data from './data.ts';
+import { credential_requests } from './data.ts';
+import { origin_conversation } from '../../request_cards/origin.ts';
 import type { CredentialRequestRowBody, RequestCredential } from './contracts.ts';
 import { validate_request } from './logic/validation.ts';
 
@@ -21,29 +20,7 @@ interface OwnerOptions {
   principal: Principal;
   now: number;
 }
-export function origin_conversation(sql: ReadSql, ctx: RequestContext): string {
-  const principal = ctx.principal;
-  const origin = ctx.conversationId;
-  if (!origin)
-    throw new PlannerError(
-      'agent_forbidden',
-      'credential requests require the employee conversation identity',
-    );
-  const agent_conversation = (key: string): string | null =>
-    sql.get<{ conversation_id: string | null }>(
-      'SELECT conversation_id FROM agents WHERE agent_key=?',
-      [key],
-    )?.conversation_id ?? null;
-  let current: string | null;
-  if (principal.kind === 'ticket') current = read_ticket(sql, principal.id).conversation_id;
-  else if (principal.kind === 'chief') current = agent_conversation(CHIEF_AGENT_KEY);
-  else if (principal.kind === 'manager')
-    current = agent_conversation(read_manager(sql, principal.id).item.manager_agent_key);
-  else current = null;
-  if (current !== origin)
-    throw new PlannerError('agent_forbidden', 'the requesting conversation is no longer current');
-  return origin;
-}
+export { origin_conversation };
 export function public_credential(metadata: CredentialMetadata): RequestCredential {
   if (metadata.auth_kind === 'basic') throw invalid('credential authentication type differs');
   return {
@@ -68,16 +45,12 @@ function attempt(tx: TransactionSql, body: CredentialRequestRowBody, now: number
     message +
     '. Continue the authorized work with this outcome. ' +
     'A saved value does not prove that a service accepts it.';
-  tx.run(
-    `
-    INSERT INTO credential_request_delivery_attempts
-      (attempt_id,request_id,sender_message_id,prompt,status,created_at)
-    VALUES(?,?,?,?,'intent',?)
-  `,
-    [attempt_id, body.request_id, 'credential-request:' + attempt_id, prompt, now],
-  );
-  body.delivery = { attempt_id, status: 'pending', refusal_reason: null };
-  return attempt_id;
+  return credential_requests.add_attempt(tx, body, {
+    attempt_id,
+    sender_message_id: 'credential-request:' + attempt_id,
+    prompt,
+    now,
+  });
 }
 export function create(
   tx: TransactionSql,
@@ -103,7 +76,7 @@ export function create(
       previous.request_json !== data.encoded(requested)
     )
       throw invalid('request_id already names a different credential request');
-    return { value: [data.read(tx, request_id), null], payloads: [] };
+    return { value: [credential_requests.read(tx, request_id), null], payloads: [] };
   }
   const replacement = requested.replacement;
   let credential: RequestCredential | null = null;
@@ -169,7 +142,7 @@ export function create(
     ],
   );
   const delivery = credential !== null ? attempt(tx, body, options.now) : null;
-  return { value: [body, delivery], payloads: [data.update(tx, body, options.now)] };
+  return { value: [body, delivery], payloads: [credential_requests.update(tx, body, options.now)] };
 }
 function requested_secret(body: CredentialRequestRowBody, value: unknown): CredentialSecret {
   if (body.auth_kind === 'bearer') return { kind: 'bearer', token: text(value) };
@@ -203,7 +176,7 @@ export function save(
     key_path: string;
   },
 ): Result {
-  const body = data.read(tx, request_id);
+  const body = credential_requests.read(tx, request_id);
   if (body.state !== 'pending') return { value: [body, null], payloads: [] };
   const name = text(options.name, 200).trim();
   const secret = requested_secret(body, options.value);
@@ -246,21 +219,21 @@ export function save(
   body.name = metadata.reference.name;
   body.credential = public_credential(metadata);
   const delivery = attempt(tx, body, options.now);
-  return { value: [body, delivery], payloads: [data.update(tx, body, options.now)] };
+  return { value: [body, delivery], payloads: [credential_requests.update(tx, body, options.now)] };
 }
 export function reject(tx: TransactionSql, request_id: string, options: OwnerOptions): Result {
-  const body = data.read(tx, request_id);
+  const body = credential_requests.read(tx, request_id);
   if (body.state !== 'pending') return { value: [body, null], payloads: [] };
   body.state = 'rejected';
   const delivery = attempt(tx, body, options.now);
-  return { value: [body, delivery], payloads: [data.update(tx, body, options.now)] };
+  return { value: [body, delivery], payloads: [credential_requests.update(tx, body, options.now)] };
 }
 export function review(
   tx: TransactionSql,
   request_id: string,
   options: OwnerOptions,
 ): EventMutation<CredentialRequestRowBody> {
-  const body = data.read(tx, request_id);
+  const body = credential_requests.read(tx, request_id);
   const replacement = body.replacement;
   if (body.state !== 'pending' || replacement === null) return { value: body, payloads: [] };
   const metadata = credential_data.read_metadata(tx, replacement.credential_id);
@@ -272,12 +245,12 @@ export function review(
     revision: metadata.revision,
   };
   body.name = metadata.reference.name;
-  return { value: body, payloads: [data.update(tx, body, options.now)] };
+  return { value: body, payloads: [credential_requests.update(tx, body, options.now)] };
 }
 export function retry(tx: TransactionSql, request_id: string, options: OwnerOptions): Result {
-  const body = data.read(tx, request_id);
+  const body = credential_requests.read(tx, request_id);
   if (body.delivery === null || body.delivery.status !== 'refused')
     return { value: [body, null], payloads: [] };
   const delivery = attempt(tx, body, options.now);
-  return { value: [body, delivery], payloads: [data.update(tx, body, options.now)] };
+  return { value: [body, delivery], payloads: [credential_requests.update(tx, body, options.now)] };
 }

@@ -9,7 +9,7 @@ import type {
   RecordedUserInputAnswers,
   UserInputQuestion
 } from "./wire";
-import type { CredentialRequestRowBody, RefusalCode, ViewPrincipal, ViewWorkerStepOpener } from './view/contracts';
+import type { ConnectionCardRowBody, CredentialRequestRowBody, RefusalCode, ViewPrincipal, ViewWorkerStepOpener } from './view/contracts';
 import { isMessageOutcomeRowKind, type MessageOutcomeRowKind } from "./messageOutcome";
 
 export type PermissionAskState = "live" | "answered" | "dead";
@@ -32,6 +32,7 @@ export type TranscriptRow =
       launchesSubagent: boolean;
     }
   | { key: string; kind: "background_task_ended"; sequence: number; createdAt: number; taskDescription: string; taskStatus: string }
+  | { key: string; kind: 'connection_card'; sequence: number; createdAt: number; card: ConnectionCardRowBody }
   | { key: string; kind: 'credential_request'; sequence: number; createdAt: number; request: CredentialRequestRowBody }
   | {
       key: string;

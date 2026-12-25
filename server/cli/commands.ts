@@ -249,6 +249,69 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
+  group('service', 'Use the services that the User connected, such as mail or a calendar.', 'data');
+  const SERVICE_ACCOUNT = () =>
+    argument('account', '<SERVICE_OR_ACCOUNT>', text, {
+      description: 'The service, or the account ID when a service has more than one account.',
+    });
+  const SCRIPT = () =>
+    option('script', '--script <FILE>', readable_path('file', true), {
+      description:
+        'The script that sends this. The User approves a script once for one account. A changed script asks again.',
+    });
+  command('service list', 'List the connected accounts and what each one allows.', [json_output()]);
+  command('service tools', 'List the tools of one account, and what each one does now.', [
+    SERVICE_ACCOUNT(),
+    option('search', '--search <TEXT>', text, { description: 'Only tools with these words.' }),
+    option('tool', '--tool <NAME>', text, { description: 'Show one tool and its input.' }),
+    json_output(),
+  ]);
+  command(
+    'service run',
+    'Run one tool with a JSON input. If the User must allow it, the card stays open and Regular Staff does it after the answer.',
+    [
+      SERVICE_ACCOUNT(),
+      argument('tool', '<TOOL>', text, {}),
+      json_input(),
+      SCRIPT(),
+      json_output(),
+    ],
+  );
+  command(
+    'service direct',
+    'Send one request to a service outside its list of tools. Use the tool instead if one does the same thing. The input has method, endpoint, and optionally query, headers and body.',
+    [SERVICE_ACCOUNT(), json_input(), SCRIPT(), json_output()],
+  );
+  command('service request', 'Ask the User to connect a service or to sign in again.', [
+    argument('service', '<SERVICE>', text, {}),
+    option('reason', '--reason <TEXT>', text, {
+      required: true,
+      description: 'What you need it for, in one short sentence.',
+    }),
+    json_output(),
+  ]);
+  command('service result', 'Print the result of an action that the User allowed.', [
+    argument('card_id', '<CARD_ID>', text, {}),
+    json_output(),
+  ]);
+  command(
+    'service permissions',
+    'Change what an account allows. Only The Boss and the User can do this.',
+    [
+      SERVICE_ACCOUNT(),
+      option('permission', '--set <CHOICE>', choice(['none', 'changes', 'custom']), {
+        description: 'none: no permissions. changes: ask before changes. custom: for each tool.',
+      }),
+      ...(['allow', 'ask', 'off'] as const).map((tool_choice) =>
+        option(tool_choice, `--${tool_choice} <TOOL>`, text, {
+          description: `Under custom, set this tool to ${tool_choice}. Repeat for each tool.`,
+          repeat: true,
+        }),
+      ),
+      json_output(),
+    ],
+  );
+
   group('dataset', 'Define datasets and read their dated rows.', 'data');
   command('dataset create', 'Create a dataset from a JSON definition.', [
     json_input(),
