@@ -54,7 +54,7 @@ export interface CloudAccount {
   service_name: string;
   name: string | null;
   state: AccountState;
-  /** The account cannot be disconnected before this is zero. */
+  /** An active account cannot be disconnected before this is zero. */
   task_count: number;
   billing_address: string;
 }
