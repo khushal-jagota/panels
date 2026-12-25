@@ -34,7 +34,9 @@ export function comeback_line(unit: string, { username, uid }: { username: strin
 }
 export function crontab_with(crontab: string, unit: string, line: string | null): string {
   const ending = (NAME + unit).replaceAll('%', '\\%');
-  const others = crontab.split('\n').filter((other) => !other.endsWith(ending));
+  const lines = crontab.split('\n');
+  const others = lines.filter((other) => !other.endsWith(ending));
+  if (line === null ? others.length === lines.length : lines.includes(line)) return crontab;
   while (others.at(-1) === '') others.pop();
   if (line !== null) others.push(line);
   return others.map((other) => other + '\n').join('');
@@ -54,8 +56,9 @@ function write_line(unit: string, line: string | null): void {
   if (read.status !== 0 && !/^no crontab for /m.test(read.stderr))
     throw new Error(`crontab -l: ${read.stderr.trim()}`);
   const before = read.status === 0 ? read.stdout : '';
-  if (line === null ? !before.includes(NAME) : before.split('\n').includes(line)) return;
-  const written = crontab('-', crontab_with(before, unit, line));
+  const after = crontab_with(before, unit, line);
+  if (after === before) return;
+  const written = crontab('-', after);
   if (written.status !== 0) throw new Error(`crontab: ${written.stderr.trim()}`);
 }
 export function remove_service_manager_comeback(unit: string): void {
