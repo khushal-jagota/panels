@@ -11,9 +11,9 @@ import type {
 import type { FurtherProof, WorkMoveProof } from '../../work_moves/contracts.ts';
 import { pending_move } from './checkout_recovery.ts';
 import { further_checkouts } from './further_folders.ts';
-import { inspect_workspace_safety } from './safety.ts';
+import { inspect_workspace_safety, stashed_work } from './safety.ts';
 import { CHECKOUT_RECORD, read_checkout_record } from './checkout_record.ts';
-import { admit, entry_stat, git, json, read_workspace_machine } from './shared.ts';
+import { admit, checkouts, entry_stat, git, json, read_workspace_machine } from './shared.ts';
 
 /** With the 30 seconds for the last files, this stays within the 60 that the home waits. */
 const ORIGIN_CHECK_LIMIT_MS = 20_000;
@@ -176,6 +176,10 @@ export async function inspect_work_move(
     options,
   );
   if (reason !== null) throw new Error(reason);
+  for (const checkout of await checkouts(root)) {
+    const stashed = await stashed_work(checkout, options);
+    if (stashed) throw new Error(stashed);
+  }
   const checkout = ticket_worktree(root);
   if (!ticket) return NO_CHECKOUT;
   if (!(await entry_stat(checkout))) return cleaned_checkouts(root, repository, options);

@@ -1,15 +1,9 @@
 import Foundation
 import Observation
 
-enum ManagerRetirement: String, Identifiable, Sendable {
-    case archive, delete
-    var id: String { rawValue }
-}
-
 struct ManagerRetirementFacts: Equatable, Sendable {
     struct Holder: Equatable, Identifiable, Sendable { let id: String; let title: String }
     let title: String
-    let archived: Bool
     let open: Int
     let done: Int
     let others: [Holder]
@@ -32,24 +26,15 @@ enum ManagerRetirementWords {
     static func tickets(_ count: Int, _ kind: String = "") -> String {
         "\(count) \(kind.isEmpty ? "" : kind + " ")\(count == 1 ? "Worker" : "Workers")"
     }
-    static func question(_ action: ManagerRetirement, _ facts: ManagerRetirementFacts) -> String {
-        "\(action == .archive ? "Archive" : "Delete") “\(InlineMarkdown.label(facts.title))”?"
+    static func question(_ facts: ManagerRetirementFacts) -> String {
+        "Delete “\(InlineMarkdown.label(facts.title))”?"
     }
-    static func explanation(_ action: ManagerRetirement, _ facts: ManagerRetirementFacts) -> String {
-        guard action == .archive else {
-            return "This permanently deletes the Manager, its schedules, its page and its files. You can no longer open its chat."
-        }
-        let stays = facts.done == 0 ? "Its chat, page and files stay." : "Its chat, page, files and \(tickets(facts.done, "done")) stay."
-        return "It stops and leaves the sidebar. \(stays) You can restore it from Settings."
-    }
+    static let explanation = "This permanently deletes the Manager, its schedules, its page and its files. You can no longer open its chat."
     static func count(_ facts: ManagerRetirementFacts) -> String {
         if facts.open > 0, facts.done > 0 { return "It has \(facts.open) unfinished and \(facts.done) done Workers." }
         return "It has \(facts.open > 0 ? tickets(facts.open, "unfinished") : tickets(facts.done, "done"))."
     }
-    static func workersGoOn(_ action: ManagerRetirement, _ facts: ManagerRetirementFacts) -> String {
-        if action == .delete { return "Unfinished Workers keep going." }
-        return facts.open == 1 ? "It keeps going." : "They keep going."
-    }
+    static let workersGoOn = "Unfinished Workers keep going."
     static func ticketsGone(_ facts: ManagerRetirementFacts) -> String {
         (facts.open > 0 ? "This stops and deletes the Workers." : "This deletes the Workers.") + " Their files and any unpushed work are gone for good."
     }
@@ -59,10 +44,8 @@ enum ManagerRetirementWords {
         let rest = facts.blocks.count - namedBlocks
         return "This removes a block on \(named)\(rest > 0 ? " and \(rest) more" : ""). Work can start if all other checks pass."
     }
-    static func unknown(_ action: ManagerRetirement) -> (title: String, detail: String) {
-        ("\(action == .archive ? "Archive" : "Deletion") status unknown",
-         "The app did not get the result, and the server can still be at work. Check again to see if the Manager is \(action == .archive ? "archived" : "gone").")
-    }
+    static let unknown = (title: "Deletion status unknown",
+                          detail: "The app did not get the result, and the server can still be at work. Check again to see if the Manager is gone.")
     static func archivedDay(_ archivedAt: Double, now: Date = .now, calendar: Calendar = .current, locale: Locale = .current) -> String {
         let date = Date(timeIntervalSince1970: archivedAt)
         var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).day().month(.wide)
@@ -120,25 +103,22 @@ extension APIClient {
         catch { return .noAnswer }
     }
 
-    func readManagerRetirement(_ id: String, _ action: ManagerRetirement) async -> ManagerRetirementRead {
+    func readManagerRetirement(_ id: String) async -> ManagerRetirementRead {
         struct Manager: Decodable { let id: String; let title: String; let settled: Bool? }
         struct List: Decodable { let managers: [Manager] }
         struct Block: Decodable { let title: String }
         struct Preview: Decodable { let title: String; let open: Int; let done: Int; let blocks: [Block]; let confirmation: String }
         do {
-            let own = try await ownManager(id)
+            _ = try await ownManager(id)
             async let list: List = managerAnswer(Self.managerList, query: [.init(name: "detail", value: "full")])
-            async let ticketIDs = action == .delete ? managerTicketIDs(id) : []
+            async let ticketIDs = managerTicketIDs(id)
             // A delete shows only what its confirmation covers, all from one read.
-            var preview: Preview?
-            if action == .delete { preview = try await managerAnswer("\(Self.managerList)/\(id)/deletion", timeout: RequestLimits.ticketMaintenance) }
-            let done = own.ticketNeeds["done"] ?? 0
+            let preview: Preview = try await managerAnswer("\(Self.managerList)/\(id)/deletion", timeout: RequestLimits.ticketMaintenance)
             let others = try await list.managers.filter { $0.id != id && $0.settled != true }
             return .facts(ManagerRetirementFacts(
-                title: preview?.title ?? own.title, archived: own.archivedAt != nil,
-                open: preview?.open ?? own.ticketNeeds.values.reduce(0, +) - done, done: preview?.done ?? done,
+                title: preview.title, open: preview.open, done: preview.done,
                 others: others.map { .init(id: $0.id, title: $0.title) },
-                blocks: preview?.blocks.map(\.title) ?? [], confirmation: preview?.confirmation, ticketIDs: await ticketIDs))
+                blocks: preview.blocks.map(\.title), confirmation: preview.confirmation, ticketIDs: await ticketIDs))
         } catch let refusal as ManagerRefusal {
             // The preview waits for a delete that runs, and then finds no Manager.
             return refusal.code == "not_found" ? .gone : .refused(refusal.message)
@@ -159,10 +139,27 @@ extension APIClient {
         return false
     }
 
-    func archiveManager(_ id: String, ticketsTo holder: String) async throws {
+    /// One press, and the unfinished Workers go to The Boss. The answer is nil when the Manager is
+    /// archived or gone. A lost answer proves nothing, and the server can still be stopping the
+    /// Manager, so the app looks several times before it reports a failure.
+    func archiveManager(_ id: String, pause: @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(3)) }) async -> String? {
         struct Done: Decodable {}
-        let _: Done = try await managerAnswer("\(Self.managerList)/\(id)/archive", method: "POST",
-                                              body: JSONEncoder().encode(["tickets_to": holder]), timeout: RequestLimits.transfer)
+        let failure: String
+        var looks = 6
+        do {
+            let _: Done = try await managerAnswer("\(Self.managerList)/\(id)/archive", method: "POST",
+                                                  body: JSONEncoder().encode(["tickets_to": "chief"]), timeout: RequestLimits.transfer)
+            return nil
+        } catch let refusal as ManagerRefusal { failure = refusal.message; looks = 1 }
+        catch { failure = ManagerRetirementWords.lostConnection }
+        for look in 0..<looks {
+            if look > 0 { await pause() }
+            switch await readManager(id) {
+            case .exists(archived: true), .gone: return nil
+            case .exists, .refused, .noAnswer: continue
+            }
+        }
+        return failure
     }
 
     func deleteManager(_ id: String, tickets fate: ManagerTicketFate) async throws -> [String] {
@@ -217,17 +214,42 @@ extension APIClient {
     }
 }
 
+/// An archive acts at the press. The Manager leaves the screen at once, and a failure brings it
+/// back with the reason.
+@MainActor @Observable final class ManagerArchives {
+    private(set) var leaving: Set<String> = []
+    private(set) var failures: [String: String] = [:]
+    private var confirmed: Set<String> = []
+
+    func archive(_ id: String, client: APIClient, pause: @escaping @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(3)) },
+                 archived: () async -> Void) async {
+        guard !leaving.contains(id) else { return }
+        failures[id] = nil; leaving.insert(id)
+        if let failure = await client.archiveManager(id, pause: pause) {
+            leaving.remove(id); failures[id] = failure
+            return
+        }
+        confirmed.insert(id)
+        await archived()
+    }
+
+    /// The lists can get the news after the answer, so a Manager stays hidden until they do.
+    func forgetArchived(stillListed: Set<String>) {
+        for id in confirmed.subtracting(stillListed) { forget(id) }
+    }
+
+    func forget(_ id: String) { confirmed.remove(id); leaving.remove(id); failures[id] = nil }
+}
+
 /// It sends one request for each press, and it never says that a request failed without an answer
 /// of the server.
 @MainActor @Observable final class ManagerRetirementModel {
     enum Phase: Equatable {
         case reading, unavailable(String), gone
         case question, working, checking, unknown
-        case finished(Outcome)
+        case finished(ticketIDs: [String])
     }
-    struct Outcome: Equatable { let deleted: Bool; var ticketIDs: [String] = [] }
 
-    let action: ManagerRetirement
     let managerID: String
     private(set) var phase: Phase = .reading
     private(set) var facts: ManagerRetirementFacts?
@@ -236,32 +258,30 @@ extension APIClient {
     private(set) var holder = "chief"
     private let client: APIClient
     private let pause: @Sendable () async -> Void
-    private let finish: @MainActor (Outcome) -> Void
+    private let finish: @MainActor ([String]) -> Void
     private static let checks = 6
 
-    init(_ action: ManagerRetirement, managerID: String, client: APIClient,
+    init(managerID: String, client: APIClient,
          pause: @escaping @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(3)) },
-         finish: @escaping @MainActor (Outcome) -> Void = { _ in }) {
-        self.action = action; self.managerID = managerID; self.client = client; self.pause = pause; self.finish = finish
+         finish: @escaping @MainActor ([String]) -> Void = { _ in }) {
+        self.managerID = managerID; self.client = client; self.pause = pause; self.finish = finish
     }
 
     func move(to holder: String) { self.holder = holder; deletesTickets = false }
 
     var busy: Bool { phase == .working || phase == .checking }
-    var removesTickets: Bool { action == .delete && deletesTickets && (facts?.total ?? 0) > 0 }
+    var removesTickets: Bool { deletesTickets && (facts?.total ?? 0) > 0 }
     var progress: String {
         if phase == .checking { return "Checking…" }
-        if action == .archive { return "Stopping Manager…" }
         return removesTickets ? ((facts?.open ?? 0) > 0 ? "Stopping and deleting Workers…" : "Deleting Workers…") : "Deleting Manager…"
     }
     var confirmTitle: String {
-        if action == .archive { return "Archive" }
         return removesTickets ? "Delete Manager and \(ManagerRetirementWords.tickets(facts?.total ?? 0))" : "Delete"
     }
 
     func open() async {
         guard phase == .reading else { return }
-        switch await client.readManagerRetirement(managerID, action) {
+        switch await client.readManagerRetirement(managerID) {
         case .facts(let facts): self.facts = facts; phase = .question
         case .gone: phase = .gone
         case .refused(let message): phase = .unavailable(message)
@@ -273,23 +293,18 @@ extension APIClient {
         guard phase == .question, let facts else { return }
         phase = .working; refusal = nil
         do {
-            if action == .archive {
-                try await client.archiveManager(managerID, ticketsTo: holder)
-                end(Outcome(deleted: false))
-            } else {
-                let fate: ManagerTicketFate = removesTickets ? .delete(confirmation: facts.confirmation ?? "") : .move(to: holder)
-                end(Outcome(deleted: true, ticketIDs: try await client.deleteManager(managerID, tickets: fate)))
-            }
+            let fate: ManagerTicketFate = removesTickets ? .delete(confirmation: facts.confirmation ?? "") : .move(to: holder)
+            end(try await client.deleteManager(managerID, tickets: fate))
         } catch let refused as ManagerRefusal { await afterRefusal(refused.message) }
         catch { await check(times: Self.checks) }
     }
 
     /// The page can be gone by now, so the outcome goes to its owner and not to a view.
-    private func end(_ outcome: Outcome) { phase = .finished(outcome); finish(outcome) }
+    private func end(_ ticketIDs: [String]) { phase = .finished(ticketIDs: ticketIDs); finish(ticketIDs) }
 
     /// Another delete finished before this question. Its pages leave with the sheet that says so.
     func left() {
-        if phase == .gone { finish(Outcome(deleted: true)) }
+        if phase == .gone { finish([]) }
     }
 
     /// One write removes the Manager with its Tickets, so one missing Ticket proves that all
@@ -298,7 +313,7 @@ extension APIClient {
         let tickets = facts?.ticketIDs ?? []
         var gone = false
         if let first = tickets.first { gone = await client.ticketIsGone(first) }
-        end(Outcome(deleted: true, ticketIDs: gone ? tickets : []))
+        end(gone ? tickets : [])
     }
 
     func checkAgain() async {
@@ -308,9 +323,8 @@ extension APIClient {
 
     /// The numbers can be old, and another device can have finished the same work.
     private func afterRefusal(_ message: String) async {
-        switch await client.readManagerRetirement(managerID, action) {
+        switch await client.readManagerRetirement(managerID) {
         case .gone: await endAsGone()
-        case .facts(let facts) where action == .archive && facts.archived: end(Outcome(deleted: false))
         case .facts(let facts):
             self.facts = facts
             refusal = message
@@ -331,7 +345,6 @@ extension APIClient {
             if attempt > 0 { await pause() }
             switch await client.readManager(managerID) {
             case .gone: await endAsGone(); return
-            case .exists(archived: true) where action == .archive: end(Outcome(deleted: false)); return
             case .exists, .refused, .noAnswer: continue
             }
         }

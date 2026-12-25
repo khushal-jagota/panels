@@ -64,6 +64,7 @@ SANITIZE = ([
     # Keep the credential rows so a table rebuild can be checked row by row; their secret bytes
     # are random and the copy has no key.
     *([
+        ("connection_dangerous_mode", "UPDATE connection_dangerous_mode SET enabled=0 WHERE enabled=1"),
         ("connection_key_values", "UPDATE connection_key_values SET sealed=hex(randomblob(length(sealed)/2))"),
         ("connection_keys_to_move", "UPDATE connection_keys_to_move SET ciphertext=randomblob(length(ciphertext)), nonce=randomblob(length(nonce)), encryption_context=randomblob(length(encryption_context))"),
         ("connection_key_request_delivery_attempts", "DELETE FROM connection_key_request_delivery_attempts"),

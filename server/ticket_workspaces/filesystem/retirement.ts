@@ -57,6 +57,7 @@ import {
   remove_throwaway_files,
   remove_anchored,
   published_checkouts,
+  stashed_work,
   ticket_heads,
   workspace_ticket_owners,
 } from './safety.ts';
@@ -598,6 +599,8 @@ async function cleanup_pass(
             const status = await git(checkout, ['status', '--porcelain'], options);
             if (status.returncode || status.stdout.trim())
               return 'Ticket checkout contains uncommitted work';
+            const stashed = await stashed_work(checkout, options);
+            if (stashed) return stashed;
           }
         } else if (
           !keep &&

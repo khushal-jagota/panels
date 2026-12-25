@@ -130,8 +130,11 @@ struct ConversationControls: View {
             requestForm
             VStack(spacing: -8) {
                 if isPage, !model.waitingPrompts.isEmpty {
-                    ConversationQueueTray(model: model, keyboardUp: keyboardUp, card: card,
+                    let catalog = store.modelCatalog(model.composer.persistenceOwner ?? .chief, machineID: model.presentedMachineId)
+                    ConversationQueueTray(model: model, backend: catalog.value?.backends.first { $0.id == model.backendKey },
+                                          keyboardUp: keyboardUp, card: card,
                                           changingID: changingQueue, change: changeQueue, edit: editQueued)
+                        .resourceDemand(catalog)
                         .transition(.queueFold)
                 }
                 // The messages end at the box's top edge, so they move with the box.

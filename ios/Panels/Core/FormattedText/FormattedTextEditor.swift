@@ -234,7 +234,10 @@ struct FormattedTextEditor: UIViewRepresentable {
                 let isTight = block?.isRow == true && document.block(of: next, in: text)?.isRow == true
                 text.enumerateAttribute(.formattedMarks, in: range) { marks, piece, _ in
                     text.addAttributes(FormattedTextLook.attributes(marks as? FormattedMarks ?? .init(), block, isTight: isTight), range: piece)
-                    if (marks as? FormattedMarks)?.link == nil { text.removeAttribute(.underlineStyle, range: piece) }
+                    if (marks as? FormattedMarks)?.link == nil {
+                        text.removeAttribute(.underlineStyle, range: piece)
+                        text.removeAttribute(.underlineColor, range: piece)
+                    }
                     if (marks as? FormattedMarks)?.strike != true { text.removeAttribute(.strikethroughStyle, range: piece) }
                 }
             }
@@ -373,7 +376,7 @@ final class FormattedTextView: UITextView {
             .font: font, .paragraphStyle: space,
             .foregroundColor: UIColor(marks.bold || block?.kind == .heading ? PanelsTheme.text : PanelsTheme.muted),
         ]
-        if marks.link != nil { out[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+        if marks.link != nil { out.merge(TextLink.attributes) { _, link in link } }
         if marks.strike { out[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         return out
     }

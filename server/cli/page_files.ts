@@ -23,12 +23,12 @@ function local_file(file: string): string | null {
   }
 }
 
-/** The files of the html blocks, also of those in sections, grids and views. */
+/** The files of the html and buttons blocks, also of those in sections, grids and views. */
 function html_files(holder: unknown, found = new Set<string>()): Set<string> {
   if (Array.isArray(holder)) for (const item of holder) html_files(item, found);
   else if (holder && typeof holder === 'object') {
     const { type, file, blocks, views } = holder as Record<string, unknown>;
-    if (type === 'html' && typeof file === 'string') found.add(file);
+    if ((type === 'html' || type === 'buttons') && typeof file === 'string') found.add(file);
     html_files(blocks, found);
     html_files(views, found);
   }
