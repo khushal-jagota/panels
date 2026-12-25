@@ -419,7 +419,7 @@ struct ConversationTranscriptRow: View {
             agentMessage(ConversationItemPresentation.messageSent(body, name: agentName(body.recipient, label: nil)), body: body,
                          failure: ConversationItemPresentation.sentFailureSentence(body.deliveryFailure), principal: body.recipient)
         } else if let body = row.body, body.isPrompt, !row.own, body.isFromPanels {
-            ConversationItemRow(line: ConversationItemPresentation.panelsMessage(), open: $open) {
+            ConversationItemRow(line: ConversationItemPresentation.panelsMessage(memoryPages: body.memoryPages), open: $open) {
                 ConversationItemWords { pieces }
             }
             .accessibilityIdentifier("conversation-panels-message")

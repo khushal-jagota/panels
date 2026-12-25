@@ -96,6 +96,10 @@ import { cloud_computers_step } from './ts_20270215_cloud_computers.ts';
 import { private_texts_step } from './ts_20270215_private_texts.ts';
 import { agent_sign_in_machines_step } from './ts_20270216_agent_sign_in_machines.ts';
 import { ticket_machine_index_step } from './ts_20270217_ticket_machine_index.ts';
+import { memory_sources_step } from './ts_20270215_memory_sources.ts';
+import { learning_step } from './ts_20270216_learning.ts';
+import { learning_notes_step } from './ts_20270217_learning_notes.ts';
+import { waiting_claims_step } from './ts_20270218_waiting_claims.ts';
 import { device_notifications_step } from './ts_20270104_device_notifications.ts';
 import { manager_archive_step } from './ts_20270105_manager_archive.ts';
 import { one_attention_step } from './ts_20270106_one_attention.ts';
@@ -263,6 +267,10 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   private_texts_step,
   agent_sign_in_machines_step,
   ticket_machine_index_step,
+  memory_sources_step,
+  learning_step,
+  learning_notes_step,
+  waiting_claims_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

@@ -950,14 +950,33 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       }
       return reply.send({ confirmed: report.phase === 'current' });
     });
-    if (services.previews) install_preview_websocket(app, services);
+    const { previews, registry } = services;
+    if (previews)
+      install_machine_websocket(app, services, 'previews', (machine, ...upgrade) =>
+        previews.remote.upgrade(machine, ...upgrade),
+      );
+    if (registry)
+      install_machine_websocket(app, services, 'channels', ({ machine_id }, ...upgrade) =>
+        registry.channels.upgrade(machine_id, ...upgrade),
+      );
   };
 }
-function install_preview_websocket(app: FastifyInstance, services: ExecutorHttpServices): void {
+/** A machine opens `/api/executor/<kind>/<id>/connect` after the home named the id to it. */
+function install_machine_websocket(
+  app: FastifyInstance,
+  services: ExecutorHttpServices,
+  kind: 'previews' | 'channels',
+  accept: (
+    machine: PreviewMachine,
+    id: string,
+    request: IncomingMessage,
+    socket: Duplex,
+    head: Buffer,
+  ) => void,
+): void {
+  const pattern = new RegExp(`^/api/executor/${kind}/([0-9a-f]{32})/connect$`);
   const upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
-    const match = /^\/api\/executor\/previews\/([0-9a-f]{32})\/connect$/.exec(
-      (request.url ?? '').split('?')[0]!,
-    );
+    const match = pattern.exec((request.url ?? '').split('?')[0]!);
     if (!match) return;
     const operation = async () => {
       const headers = header_map(request);
@@ -972,14 +991,14 @@ function install_preview_websocket(app: FastifyInstance, services: ExecutorHttpS
         request.headers[SERVER_ID_HEADER] !== location.server_id ||
         request.headers[MOVE_NUMBER_HEADER] !== String(location.move_number)
       )
-        throw new Error('Preview channel server authority is not current');
+        throw new Error('Channel server authority is not current');
       if (!services.registry) throw new Error('Executor registry unavailable');
       const endpoint = await services.registry.ensure(machine_id);
       const identity = endpoint.require_current({
         incarnation_header: (request.headers[INCARNATION] as string) ?? null,
         protocol_header: (request.headers[PROTOCOL] as string) ?? null,
       });
-      services.previews!.remote.upgrade(
+      accept(
         {
           machine_id,
           incarnation: identity.executor_incarnation,
@@ -995,7 +1014,7 @@ function install_preview_websocket(app: FastifyInstance, services: ExecutorHttpS
     };
     void (
       app.request_lifetime
-        ? app.request_lifetime.run('/api/executor/previews/:id/connect', 'upgrade', operation)
+        ? app.request_lifetime.run(`/api/executor/${kind}/:id/connect`, 'upgrade', operation)
         : operation()
     ).catch(() => {
       if (!socket.destroyed)

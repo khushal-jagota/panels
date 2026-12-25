@@ -117,6 +117,8 @@ export function commandTarget(
   // A Manager can save a Worker type. The rule to ask the User first is for the agent.
   if (family === 'worker-types' && method === 'POST' && actor.kind === 'manager')
     return owned(actor);
+  // An agent reads and writes the memory in its own name. The settings of the memory act on Panels.
+  if (family === 'memory' && section === 'commands' && !read) return owned(actor);
   if (family === 'tickets') {
     const id = params.ticket_id;
     if (route.includes('/decision-operations/')) return review(id);

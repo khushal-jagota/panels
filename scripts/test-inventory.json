@@ -29,7 +29,7 @@
     }
   },
   "chromium": {
-    "limit": 61,
+    "limit": 63,
     "cases": {
       "action_buttons.spec.ts :: only a press of a person on a button that an agent drew does its action, once": "Prove that agent HTML in a sealed frame cannot press its own button or open its own link to a page of the app in a real browser: only the browser marks an event as trusted and gives the click count of a pointer, and only it sends both clicks of a double click.",
       "agent_text.spec.ts :: test_agent_text_reads_as_written_in_focus_and_full": "Prove live agent text reaches the expected renderer and that the browser preserves links and both lenses.",
@@ -55,6 +55,7 @@
       "driver_marks.spec.ts :: test_driver_marks_load_from_the_live_server_routes": "Prove Chromium accepts the live icon headers both for image tags and for the composer CSS mask.",
       "live_update.spec.ts :: test_a_sustained_live_socket_drop_shows_the_card_and_the_screen_follows_again": "Prove a sustained socket drop shows one warning, that several Review decisions made in it wait and each go once after automatic reconnection, and that the same page receives a later title change. Check that the same sidebar exposes machine retry after a reload without a transient success cover and shows success after the target arrives.",
       "live_update.spec.ts :: test_composing_survives_a_change_to_the_same_ticket": "Prove a live same-ticket change keeps the browser editor and its draft in place.",
+      "mac_sources.spec.ts :: a person connects iMessage, allows it on the Mac, and an away Mac asks for nothing": "Prove that the open sheet goes on by itself when the server sees the access, which needs the live change signal and the modal dialog of a real browser together, and that an away Mac is not shown as a Mac without access.",
       "markdown_table_layout.spec.ts :: test_markdown_table_keeps_words_whole phone": "Prove actual Chromium table layout preserves words and contains wide overflow on a narrow screen.",
       "phone_saved_start.spec.ts :: the app on a phone starts with no server, and an old saved release gives way to the new one": "Prove with the real service worker and the browser's own storage that a phone starts with no server, that two windows with an old saved release both take the new one, and that typed text stays. Only a browser has a service worker and a reload.",
       "review_ask.spec.ts :: test_review_answers_a_question_and_a_permission_ask": "Prove live question and permission controls submit their own answer through the browser route, and that Decline asks before it loses an answer.",
@@ -91,7 +92,8 @@
       "ticket_file_previews.spec.ts :: test_markdown_relative_links_and_failed_destinations_stay_in_the_viewer": "Prove real browser URL resolution reaches Markdown siblings and leaves an invalid link in the viewer.",
       "ticket_file_previews.spec.ts :: test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner": "Prove a live authority move keeps the browser artifact and unsent draft open.",
       "ticket_groups_focus.spec.ts :: test_focus_hides_quiet_agent_tickets_in_the_sidebar_and_never_on_the_page_card": "Compare the unread mark on both surfaces. Prove the same live work renders different Focus visibility in the rail and on the Manager page, and that a Ticket opened from that page while its read is slow comes at the click with its title, never as an empty pane or a placeholder, then whole.",
-      "ticket_lifecycle_browser.spec.ts :: test_ticket_backlog_resume_and_settled_discovery": "Prove the actual browser workspace updates as a Ticket backlogs, resumes, and appears in settled discovery."
+      "ticket_lifecycle_browser.spec.ts :: test_ticket_backlog_resume_and_settled_discovery": "Prove the actual browser workspace updates as a Ticket backlogs, resumes, and appears in settled discovery.",
+      "memory_setup.spec.ts :: the setup goes on after a refused key, a reload and a failed start, up to Review": "Prove a person can finish the setup of self-improving staff through a refused key, a reload and a failed start. Only the real app joins the kept step, the change stream, the leaving steps and the address."
     }
   },
   "electron": {
@@ -106,7 +108,7 @@
     }
   },
   "server": {
-    "limit": 1569
+    "limit": 1602
   },
   "web": {
     "limit": 935

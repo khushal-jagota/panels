@@ -101,10 +101,13 @@ function script_key(script: ConnectionScript | BuiltInScript) {
     ? { built_in: 1, script_id: script.built_in, sha256: null }
     : { built_in: 0, script_id: script.script_id, sha256: script.sha256 };
 }
-export function approved_scripts(sql: ReadSql, account_id: string): ApprovedScript[] {
+export function approved_scripts(
+  sql: ReadSql,
+  account_id: string,
+): Array<ApprovedScript & { script_id: string }> {
   return sql
-    .all<Omit<ApprovedScript, 'built_in'> & { built_in: number }>(
-      `SELECT approval_id,name,covers,built_in FROM connection_script_approvals
+    .all<Omit<ApprovedScript, 'built_in'> & { script_id: string; built_in: number }>(
+      `SELECT approval_id,script_id,name,covers,built_in FROM connection_script_approvals
       WHERE account_id=? ORDER BY name COLLATE NOCASE, approval_id`,
       [account_id],
     )
@@ -115,6 +118,16 @@ export function forget_script(tx: TransactionSql, account_id: string, approval_i
     account_id,
     approval_id,
   ]);
+}
+export function forget_built_in(
+  tx: TransactionSql,
+  account_id: string,
+  { built_in }: BuiltInScript,
+): void {
+  tx.run(
+    'DELETE FROM connection_script_approvals WHERE account_id=? AND built_in=1 AND script_id=?',
+    [account_id, built_in],
+  );
 }
 export function forget_scripts(tx: TransactionSql, account_id: string): void {
   tx.run('DELETE FROM connection_script_approvals WHERE account_id=?', [account_id]);

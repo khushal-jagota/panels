@@ -835,19 +835,14 @@ try {
           const tunnel = relaySockets.get(preview.generation);
           assert.ok(tunnel);
           tunnel.destroy();
-          const ended = await waitFor(
+          await waitFor(() => relaySockets.get(preview.generation), Boolean);
+          const back = await waitFor(
             () => sample(preview),
-            (value) => value.status === 410,
+            (value) => value.status === 200,
           );
-          const machinePresent = registry.get(peer.machine.id)?.presence.is_present();
-          trace('relay-only-result', {
-            machine: label,
-            reason: ended.state.ended_reason,
-            machinePresent,
-          });
-          assert.ok(ended.state.ended_reason);
-          if (machinePresent)
-            assert.notEqual(ended.state.ended_reason, 'The preview machine disconnected.');
+          assert.equal(back.state.generation, preview.generation);
+          trace('relay-only-result', { machine: label, generation: preview.generation });
+          await stopPreview(preview);
         });
       await scenario('executor restart ' + label, async () => {
         const preview = await freshForScenario(peer, 'executor-restart');
