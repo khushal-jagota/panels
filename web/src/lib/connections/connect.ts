@@ -35,7 +35,7 @@ export const startSignIn = (body: ConnectTarget & { account_id?: string; client?
   fetchJson(`${ROOT}/sign-ins`, { method: "POST", body, limitMs: CONNECT_LIMIT_MS });
 export const readAttempt = (attemptId: string): Promise<ConnectAttempt> => fetchJson(`${ROOT}/sign-ins/${attemptId}`);
 /** Null while it waits, and after it worked. */
-export function attemptProblem({ state, message }: ConnectAttempt): string | null {
+export function attemptProblem({ state, message }: Pick<ConnectAttempt, "state" | "message">): string | null {
   switch (state) {
     case "not_approved": return "You did not approve. Nothing changed.";
     case "timed_out": return "The sign-in ran out of time.";
