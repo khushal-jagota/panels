@@ -24,8 +24,8 @@ import { work_activity_routes } from './measure_sources/work_activity_routes.ts'
 import { routes as conversationHistory } from './conversation/history/routes.ts';
 import { configure_headline_resources } from './pages/resource_versions.ts';
 import { configure_page_documents } from './pages/manager_documents.ts';
-import { routes as credentials } from './credentials/routes.ts';
-import { credential_requests } from './credentials/requests/data.ts';
+import { routes as credentials } from './connections/keys/routes.ts';
+import { connection_key_requests } from './connections/keys/requests/data.ts';
 import { connection_cards } from './connections/cards/data.ts';
 import { reconcile_running_actions } from './connections/cards/data.ts';
 import { pre_dispatch_validate, is_notice_submission } from './needs/data.ts';
@@ -85,14 +85,14 @@ export function createAreasRuntime(
       event_participant(tx, conversation_id, payloads) {
         observe_move_delivery(tx, conversation_id, payloads, clock.now().getTime());
         return [
-          ...credential_requests.observe_events(tx, conversation_id, payloads),
+          ...connection_key_requests.observe_events(tx, conversation_id, payloads),
           ...connection_cards.observe_events(tx, conversation_id, payloads),
         ];
       },
       startup_participant(tx) {
         const grouped = new Map<string, ConversationEventPayload[]>();
         for (const part of [
-          credential_requests.reconcile_deliveries(tx),
+          connection_key_requests.reconcile_deliveries(tx),
           reconcile_running_actions(tx),
           connection_cards.reconcile_deliveries(tx),
         ])

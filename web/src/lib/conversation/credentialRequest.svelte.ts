@@ -8,7 +8,6 @@ export class CredentialRequestDraft {
   helpOpen = $state(false);
   busy = $state(false);
   error = $state('');
-  invalid = $state<'name' | 'secret' | null>(null);
   saveFailed = $state(false);
   stale = $state(false);
   reviewed = $state(false);

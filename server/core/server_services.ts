@@ -43,11 +43,12 @@ import { createDriverRoutes } from '../drivers/http/routes.ts';
 import type { BackendHttpRuntime } from '../conversation/snapshot/contracts.ts';
 import { bind_model_source } from '../conversation/backend_state.ts';
 import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
-import { CredentialRequestOperations } from '../credentials/requests/service.ts';
+import { CredentialRequestOperations } from '../connections/keys/requests/service.ts';
 import { ConnectionOperations } from '../connections/service.ts';
+import { move_old_values } from '../connections/keys/old_store.ts';
 import { create_connections } from '../connections/compose.ts';
 import { createConnectionRoutes, createSignInReturnRoute } from '../connections/routes.ts';
-import { createCredentialRequestRoutes } from '../credentials/requests/routes.ts';
+import { createCredentialRequestRoutes } from '../connections/keys/requests/routes.ts';
 import { makeUsageService } from '../conversation/usage/composition.ts';
 import { createUsageRoutes } from '../conversation/usage/routes.ts';
 import { UsageAccountResources } from '../conversation/backend_usage/resource_versions.ts';
@@ -291,6 +292,7 @@ export class ServerServices {
     };
     const open_runs = options.readOpenRuns?.(before_record) ?? new Map();
     areas.initialize(database, config, clock, open_runs);
+    move_old_values(database, config, clock.nowUnix());
     const context: ConversationCompositionContext = {
       ...before_record,
       record: areas.getRuntime(),
@@ -310,7 +312,6 @@ export class ServerServices {
           database,
           core,
           writes: conversationWrites,
-          key_path: config.credential_key_path,
           now: () => clock.nowUnix(),
         })
       : undefined;
@@ -423,6 +424,7 @@ export class ServerServices {
       changes: context.changes,
       signalAuthority: context.publication,
       conversationSystem: context.conversationSystem,
+      connections: this.connections.value,
       assert_database_owned: context.require_runtime_ownership,
     };
     const background = compose_background_services(ownedContext, {

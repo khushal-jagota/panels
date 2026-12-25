@@ -2,7 +2,7 @@
 import type { SchemaStepBody } from './contracts.ts';
 
 export const github_connection_step: SchemaStepBody = {
-  revision: 'ts_20270213_github_connection',
+  revision: 'ts_20270214_github_connection',
   apply(tx) {
     // The relay adds the login itself, so the home keeps its own sealed copy.
     tx.run('ALTER TABLE connection_accounts ADD COLUMN sealed_login TEXT');

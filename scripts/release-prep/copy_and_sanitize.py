@@ -63,9 +63,17 @@ SANITIZE = ([
     ("notification_apns_devices", "DELETE FROM notification_apns_devices"),
     # Keep the credential rows so a table rebuild can be checked row by row; their secret bytes
     # are random and the copy has no key.
-    ("credentials", "UPDATE credentials SET ciphertext=randomblob(length(ciphertext)), nonce=randomblob(length(nonce)), encryption_context=randomblob(length(encryption_context))"),
-    ("credential_request_delivery_attempts", "DELETE FROM credential_request_delivery_attempts"),
-    ("credential_requests", "DELETE FROM credential_requests"),
+    *([
+        ("connection_key_values", "UPDATE connection_key_values SET sealed=hex(randomblob(length(sealed)/2))"),
+        ("connection_keys_to_move", "UPDATE connection_keys_to_move SET ciphertext=randomblob(length(ciphertext)), nonce=randomblob(length(nonce)), encryption_context=randomblob(length(encryption_context))"),
+        ("connection_key_request_delivery_attempts", "DELETE FROM connection_key_request_delivery_attempts"),
+        ("connection_key_requests", "DELETE FROM connection_key_requests"),
+    ] if "connection_keys" in tables else [
+        # A release before ts_20270213_connection_keys holds its keys in the old store.
+        ("credentials", "UPDATE credentials SET ciphertext=randomblob(length(ciphertext)), nonce=randomblob(length(nonce)), encryption_context=randomblob(length(encryption_context))"),
+        ("credential_request_delivery_attempts", "DELETE FROM credential_request_delivery_attempts"),
+        ("credential_requests", "DELETE FROM credential_requests"),
+    ]),
     ("connection_card_delivery_attempts", "DELETE FROM connection_card_delivery_attempts"),
     ("connection_cards", "DELETE FROM connection_cards"),
     ("connection_accounts", "UPDATE connection_accounts SET sealed_setup=NULL"),
@@ -82,6 +90,8 @@ with dst:
     for name, sql in SANITIZE:
         removed[name] = dst.execute(sql).rowcount
 credential_rows = dst.execute(
+    "SELECT k.key_id,k.name,k.auth_kind,k.revision,k.created_at,k.updated_at,v.name,v.sealed FROM connection_keys k LEFT JOIN connection_key_values v USING(key_id) ORDER BY k.key_id,v.name"
+    if "connection_keys" in tables else
     "SELECT id,scheme,name,auth_kind,encryption_version,hex(encryption_context),hex(nonce),hex(ciphertext),revision,created_at,updated_at FROM credentials ORDER BY id").fetchall()
 credential_fingerprint = hashlib.sha256(json.dumps(credential_rows).encode()).hexdigest()
 fk = dst.execute("PRAGMA foreign_key_check").fetchall()

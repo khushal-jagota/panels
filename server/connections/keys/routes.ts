@@ -1,8 +1,10 @@
-import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
+import { DEFAULT_LIST_LIMIT } from '../../list_reads/configuration.ts';
 import type { FastifyPluginAsync } from 'fastify';
-import type { AreaServices } from '../core/authority/register.ts';
-import { integerQuery, QueryIntegerError, scalarQueries } from '../list_reads/http.ts';
-import { HttpError } from '../core/http/errors.ts';
+import type { AreaServices } from '../../core/authority/register.ts';
+import { integerQuery, QueryIntegerError, scalarQueries } from '../../list_reads/http.ts';
+import { HttpError } from '../../core/http/errors.ts';
+import { connection_paths } from '../configuration.ts';
+import { open_connector_key } from '../connector/key.ts';
 import { MAX_NAME_LENGTH } from './configuration.ts';
 import type { CredentialAuthKind, CredentialSecret, CredentialWrite } from './contracts.ts';
 import * as actions from './actions.ts';
@@ -13,8 +15,8 @@ import {
   numeric_kind,
   numeric_value,
   parse_numeric_json,
-} from '../core/http/numeric_json.ts';
-import { decode_json_text } from '../core/http/json_bytes.ts';
+} from '../../core/http/numeric_json.ts';
+import { decode_json_text } from '../../core/http/json_bytes.ts';
 
 function body(value: unknown, keys: string[]): Record<string, unknown> {
   if (
@@ -73,16 +75,19 @@ function revision(value: unknown): number {
     throw invalid('invalid credential revision');
   return number;
 }
+/** The file of the connections key, which exists after this. */
+export function open_key({ database, config, clock }: AreaServices): string {
+  const paths = connection_paths(config.db_path);
+  open_connector_key(database, paths, clock.nowUnix());
+  return paths.key;
+}
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   // An error must never reflect a malformed secret.
   app.removeAllContentTypeParsers();
   app.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, raw, done) => {
     done(null, raw);
   });
-  const options = () => ({
-    now: services.clock.nowUnix(),
-    key_path: services.config.credential_key_path,
-  });
+  const options = () => ({ now: services.clock.nowUnix(), key_path: open_key(services) });
   app.get<{ Querystring: { limit?: string; offset?: string } }>('/credentials', async (request) => {
     const q = scalarQueries(request.query);
     let limit = DEFAULT_LIST_LIMIT;
@@ -101,7 +106,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       }
     }
     if (failures.length) throw new HttpError(422, failures);
-    return services.database.read((sql) => data.list_metadata(sql, limit, offset));
+    return services.database.read((sql) =>
+      data.list_metadata(sql, limit, offset, connection_paths(services.config.db_path).key),
+    );
   });
   app.post('/credentials', async (request) => {
     const settings = options();
@@ -121,32 +128,37 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       actions.create_credential_in_transaction(tx, write, settings),
     );
   });
-  app.put<{ Params: { credential_id: string } }>(
-    '/credentials/:credential_id/secret',
+  app.put<{ Params: { credential_id: string; name: string } }>(
+    '/credentials/:credential_id/values/:name',
     async (request) => {
       const settings = options();
-      const raw = private_body(request.body, ['expected_revision', 'secret']);
-      return services.database.write((tx) => {
-        const metadata = data.read_metadata(tx, request.params.credential_id);
-        return actions.replace_credential_in_transaction(
+      const raw = private_body(request.body, ['expected_revision', 'value']);
+      const { credential_id, name } = request.params;
+      return services.database.write((tx) =>
+        actions.replace_value(
           tx,
-          metadata.id,
-          secret(raw.secret, metadata.auth_kind),
+          credential_id,
+          { name, value: text(raw.value) },
           revision(raw.expected_revision),
           settings,
-        );
-      });
+        ),
+      );
     },
   );
   app.patch<{ Params: { credential_id: string } }>(
     '/credentials/:credential_id',
     async (request) => {
-      const settings = options();
       const raw = private_body(request.body, ['name', 'expected_revision']);
       const name = text(raw.name, MAX_NAME_LENGTH);
       const expected = revision(raw.expected_revision);
       return services.database.write((tx) =>
-        actions.rename_credential(tx, request.params.credential_id, name, expected, settings),
+        actions.rename_credential(
+          tx,
+          request.params.credential_id,
+          name,
+          expected,
+          services.clock.nowUnix(),
+        ),
       );
     },
   );

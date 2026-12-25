@@ -10,6 +10,7 @@
   import Button from "../Button.svelte";
   import ConnectionDangerousMode from "../connections/ConnectionDangerousMode.svelte";
   import Fold from "../connections/Fold.svelte";
+  import SavedKeys from "../connections/SavedKeys.svelte";
   import RowSkeletons from "../connections/RowSkeletons.svelte";
   import ServiceIcon from "../connections/ServiceIcon.svelte";
   import ServiceRow from "../connections/ServiceRow.svelte";
@@ -68,6 +69,10 @@
       {/if}
     </section>
     <ConnectionDangerousMode rowId="connections:dangerous-mode" />
+    <section>
+      <h2>Keys</h2>
+      <SavedKeys />
+    </section>
     <section>
       <h2>Add a service</h2>
       <label class="settings-search">

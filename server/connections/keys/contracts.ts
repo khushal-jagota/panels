@@ -17,13 +17,10 @@ export type CredentialSecret =
   | { kind: 'header'; header_name: string; value: string }
   | { kind: 'basic'; username: string; password: string }
   | { kind: 'fields'; fields: Record<string, string> };
-export interface EncryptedCredential {
-  nonce: Buffer;
-  ciphertext: Buffer;
-}
-export interface CredentialEncryptionContext {
-  version: number;
-  associated_data: Buffer;
+/** One line of a key. A value that cannot be read shows that a person must give it again. */
+export interface CredentialValue {
+  name: string;
+  needs_value: boolean;
 }
 export interface ResolvedCredential {
   metadata: CredentialMetadata;
@@ -33,10 +30,6 @@ export interface CredentialWrite {
   reference: CredentialReference;
   auth_kind: CredentialAuthKind;
   secret: CredentialSecret;
-}
-export interface CredentialCipher {
-  encrypt(secret: CredentialSecret, associated_data: Buffer): EncryptedCredential;
-  decrypt(encrypted: EncryptedCredential, associated_data: Buffer): CredentialSecret;
 }
 export interface CredentialResolver {
   resolve(reference: CredentialReference): ResolvedCredential;

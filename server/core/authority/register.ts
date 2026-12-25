@@ -1,3 +1,4 @@
+import type { ConnectionOperations } from '../../connections/service.ts';
 import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { withWriteAdmission, type Database } from '../database/index.ts';
 import type { Config } from '../config.ts';
@@ -28,6 +29,7 @@ export interface AreaServices {
   identity: (request: FastifyRequest) => ReturnType<typeof requestContext>;
 }
 export interface OwnedAreaContext extends Omit<AreaServices, 'identity'> {
+  readonly connections?: Pick<ConnectionOperations, 'run'>;
   changes: ChangeSignal;
   assert_database_owned(): void;
 }
