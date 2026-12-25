@@ -6,6 +6,7 @@
   import type { PageAction, PressAnswer } from "../../../../server/shared/pages";
   import { DONE_MS, FIRST_HEIGHT } from "../../lib/actionButtons/configuration";
   import { BUTTON_HOLDER, type ButtonHolder } from "../../lib/actionButtons/holder";
+  import { PlannerFetchError } from "../../lib/api";
   import { randomClientId } from "../../lib/clientIdentity";
   import { NOT_DONE_UNREACHABLE, reachPanels } from "../../lib/connectionSign";
   import { mutateJson } from "../../lib/mutate";
@@ -54,7 +55,9 @@
         done = null;
       }, DONE_MS);
     } catch (error) {
-      open = { ...pressed, state: "failed", error, said: answer };
+      // The server keeps its answer to a press_id. Only a press whose answer was lost asks for it again.
+      const lost = error instanceof PlannerFetchError && ["timeout", "network"].includes(error.code);
+      open = { ...pressed, press_id: lost ? pressed.press_id : randomClientId(), state: "failed", error, said: answer };
     } finally {
       running = null;
     }
@@ -83,7 +86,7 @@
 {:else}{@render typical()}{/if}
 {#if open}
   <!-- One box for the whole press, so its words change in place. -->
-  {#key open.press_id}<ActionBox {open} onrun={(answer) => { if (open) void run(open, answer); }} onclose={() => { if (!running) open = null; }} />{/key}
+  {#key open.action}<ActionBox {open} onrun={(answer) => { if (open) void run(open, answer); }} onclose={() => { if (!running) open = null; }} />{/key}
 {/if}
 
 <style>
