@@ -37,6 +37,8 @@ export async function start_slack_stand_in() {
     /** The line stays open, but nothing arrives and nothing answers. */
     silent: false,
     lines: 0,
+    /** Null gives the address of this stand-in. */
+    line_address: null as string | null,
     fail_next(method: string, ...faults: SlackFault[]) {
       failures.set(method, [...(failures.get(method) ?? []), ...faults]);
     },
@@ -95,7 +97,9 @@ export async function start_slack_stand_in() {
       team_id: slack.team.id,
       user_id: slack.bot,
     }),
-    'apps.connections.open': () => ({ url: `${slack.address.replace('http', 'ws')}line` }),
+    'apps.connections.open': () => ({
+      url: slack.line_address ?? `${slack.address.replace('http', 'ws')}line`,
+    }),
     'conversations.history': (input) => {
       const found = slack.chat
         .filter(({ ts, thread_ts }) => !thread_ts && Number(ts) > Number(input.get('oldest')))

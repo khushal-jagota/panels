@@ -3,6 +3,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import type { SavedKeys } from '../../connections/keys/index.ts';
 import { Signal } from '../../core/changes/index.ts';
 import { PlannerError } from '../../core/contracts.ts';
+import { NOT_REACHED } from '../logic/lines.ts';
 import type { Place, Saved } from '../place.ts';
 import { slack_call, SlackRefusal, type SlackCall } from './calls.ts';
 import {
@@ -26,7 +27,6 @@ export { slack_routes } from './routes.ts';
 const CONNECTED = 'Connected. Write to me here.';
 const NOT_TAKEN =
   'I did not take this message. Here I can only take text that you type. Send files in Regular Staff.';
-const NOT_REACHED = 'This message did not reach The Boss. Send it again.';
 const NOT_POSTED = 'I could not post this answer here. [Open Regular Staff](/).';
 const ANSWER_EVENT = 'regular_staff_answer';
 /** The number of the line that stands in for an answer that Slack refused. */
@@ -225,8 +225,10 @@ export class SlackPlace implements Place {
 
   private async keep_connected(session: Session): Promise<void> {
     let pause = FIRST_WAIT_MS;
+    let logged = false;
     while (!session.stop.signal.aborted) {
-      this.again = new AbortController();
+      // An answer can still wait with this signal, so only a used one is replaced.
+      if (this.again.signal.aborted) this.again = new AbortController();
       const signal = AbortSignal.any([session.stop.signal, this.again.signal]);
       try {
         const linked = this.link() !== null;
@@ -239,11 +241,16 @@ export class SlackPlace implements Place {
         }
         await this.hold(tokens, session, signal, () => {
           pause = FIRST_WAIT_MS;
+          logged = false;
           this.down_since = null;
         });
       } catch (error) {
-        if (!signal.aborted && error instanceof SlackRefusal && error.about_the_key)
-          this.stop_for('key_refused');
+        if (signal.aborted) continue;
+        if (error instanceof SlackRefusal && error.about_the_key) this.stop_for('key_refused');
+        else if (!logged) {
+          logged = true;
+          console.error(`The connection to Slack failed: ${without_secrets(error)}`);
+        }
       } finally {
         this.down_since ??= this.setup.now();
       }
@@ -467,6 +474,13 @@ export class SlackPlace implements Place {
   }
 }
 
+/** The address of the line opens it, and a header that is not valid comes back with its token. */
+function without_secrets(error: unknown): string {
+  const { message, cause } = error instanceof Error ? error : new Error(String(error));
+  const code = (cause as { code?: unknown } | undefined)?.code;
+  const text = message.replace(/wss?:.*|Bearer .*/is, '[removed]');
+  return code ? `${text} (${String(code)})` : text;
+}
 /** Slack writes a time with six digits after the point, so two of them compare as texts. */
 const slack_time = (seconds: number): string => seconds.toFixed(6);
 const later = (one: string, other: string): string => (Number(one) > Number(other) ? one : other);

@@ -25,11 +25,13 @@ The User cannot answer a card, change Settings or send a file from Slack.
 
 ## What goes out
 
-An answer goes to Slack if the last message of the User before that answer came from Slack. What The Boss sends to the User goes out. If The Boss takes a message from Slack, ends its turn normally, and after that message sent the User nothing and opened no card, its last text goes out. The working text of any other turn stays in the app. Short lines of the home also go out: Slack is connected, a card waits, The Boss stopped with a problem, a message did not reach The Boss, an answer could not be posted, or the home was restored. The app always has every message.
+An answer goes to Slack if the last message of the User before that answer came from Slack. What The Boss sends to the User goes out. If The Boss takes a message from Slack, ends its turn normally, and after that message sent the User nothing and opened no card, its last text goes out. The working text of any other turn stays in the app. Short lines of the home also go out: Slack is connected, a card waits, The Boss stopped with a problem, a message did not reach The Boss, the home does not know if a message reached The Boss, an answer could not be posted, or the home was restored. The app always has every message.
 
 ## Known limits
 
 - **A reply in a thread is lost while the home is off.** After a break the home reads the main chat back, and Slack does not give the replies of a thread there. Such a reply gets no 👀.
 - **A waiting message can be lost in a move with a reset.** If a message waits, The Boss moves to another machine and is reset before its next conversation starts, that message is lost.
+- **An answer that The Boss only writes can stay in the app after a restart.** If the home starts a new turn to continue the work and The Boss does not send its answer, Slack gets nothing. An answer that The Boss sends goes out.
+- **A message can arrive after the home said that it does not know.** The home sends no second line about it. The answer can still come.
 - After a restore by hand, the home takes nothing that the User wrote before the restore. It says so in Slack.
 - Whoever can use the Slack of the User can write to The Boss as the User. The owners of a company workspace can ask Slack for an export of the chat. An agent with the account "Slack" can read it.

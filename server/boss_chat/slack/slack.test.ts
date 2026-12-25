@@ -181,6 +181,7 @@ test('each kind of message gets its own treatment, live and read back', async ()
     slack.write('another chat', { user: 'U_OTHER', channel: 'D_OTHER' });
     slack.write('edited', { subtype: 'message_changed' });
     slack.write('text with a file', { subtype: 'file_share', files: [{}] });
+    slack.write('waves', { subtype: 'me_message' });
     slack.write('no mark', { client_msg_id: undefined });
     slack.write('changed by a program', { edited: { user: STAND_IN_USER } });
     slack.write('forwarded', { attachments: [{ is_share: true }] });
@@ -190,7 +191,7 @@ test('each kind of message gets its own treatment, live and read back', async ()
   const not_taken =
     'I did not take this message. Here I can only take text that you type. Send files in Regular Staff.';
   write_all();
-  await until(() => expect(slack.posted()).toEqual(Array(5).fill(not_taken)));
+  await until(() => expect(slack.posted()).toEqual(Array(6).fill(not_taken)));
   await until(() => expect(slack.unconfirmed.size).toBe(0));
   expect(texts()).toEqual(['typed', 'in a thread', 'a link']);
   expect(slack.chat.filter(({ reactions }) => reactions.length).map(({ text }) => text)).toEqual([
@@ -204,7 +205,7 @@ test('each kind of message gets its own treatment, live and read back', async ()
 
   // The read-back does not give a reply in a thread. That gap is known.
   await restart(write_all);
-  await until(() => expect(slack.posted()).toHaveLength(10));
+  await until(() => expect(slack.posted()).toHaveLength(12));
   await until(() => expect(texts()).toEqual(['typed', 'in a thread', 'a link', 'typed', 'a link']));
 });
 
@@ -212,6 +213,8 @@ test('each kind of message gets its own treatment, live and read back', async ()
 test('each message arrives one time and in order through breaks and silence', async () => {
   const { slack, connected, restart, texts, place, kept, link } = await home();
   await connected();
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  cleanups.push(() => log.mockRestore());
   const first = slack.write('one');
   await until(() => expect(first.reactions).toEqual(['eyes']));
   slack.send({ ...first, channel: STAND_IN_CHAT, channel_type: 'im' });
@@ -219,7 +222,17 @@ test('each message arrives one time and in order through breaks and silence', as
   for (const text of ['two', 'three', 'four']) slack.write(text);
   await until(() => expect(texts()).toEqual(['one', 'two', 'three', 'four']));
 
+  // Each break is logged one time, without the address that Slack gave for the line.
+  expect(log).not.toHaveBeenCalled();
+  slack.line_address = 'wss://[ticket-invented';
   slack.ask_for_a_new_line();
+  const opened = () => slack.calls.filter((name) => name === 'apps.connections.open').length;
+  const before = opened();
+  await until(() => expect(opened()).toBeGreaterThan(before + 2));
+  expect(log.mock.calls).toEqual([
+    [expect.stringMatching(/^The connection to Slack failed: .*\[removed\]$/)],
+  ]);
+  slack.line_address = null;
   await until(() => expect(slack.lines).toBe(3));
   slack.silent = true;
   slack.write('on a silent line');
@@ -357,6 +370,10 @@ test('a changed key connects again, and one for another workspace or bot stops',
   const before = posts();
   const ended = expect(place.post('m2', 'for the old link')).rejects.toThrow('disconnected');
   await until(() => expect(posts()).toBe(before + 1));
+  // The line is renewed while the answer waits.
+  const { lines } = slack;
+  slack.ask_for_a_new_line();
+  await until(() => expect(slack.lines).toBe(lines + 1));
   place.disconnect();
   await ended;
   expect(slack.posted()).toEqual(['waits for a good key']);
