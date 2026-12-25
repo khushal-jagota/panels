@@ -53,6 +53,9 @@ import Foundation
         }
     }
 
+    /// The generations of one home say nothing about the cards of the next one.
+    func forgetGenerations() { highestGeneration = 0 }
+
     func endAll() {
         for activity in Activity<ReviewActivityAttributes>.activities {
             let id = activity.id
@@ -62,7 +65,7 @@ import Foundation
 
     private func follow(_ activity: Activity<ReviewActivityAttributes>) {
         // Keep the generation after ActivityKit removes an activity from its inventory.
-        highestGeneration = max(highestGeneration, activity.attributes.generation.map(Int.init) ?? 0)
+        highestGeneration = max(highestGeneration, ReviewActivityInventory.accepted(activity.attributes.generation.map(Int.init)) ?? 0)
         guard followed.insert(activity.id).inserted else { return }
         if let token = activity.pushToken { tokens[activity.id] = Self.hex(token) }
         Task { [weak self] in
