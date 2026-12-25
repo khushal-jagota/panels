@@ -19,7 +19,7 @@ export const learning_step: SchemaStepBody = {
       PRIMARY KEY(worker_type,stage_id))`);
     tx.run(`CREATE TABLE worker_type_learning (
       worker_type TEXT PRIMARY KEY REFERENCES worker_types(worker_type) ON DELETE CASCADE,
-      in_use_since INTEGER, advice TEXT NOT NULL DEFAULT '')`);
+      advice TEXT NOT NULL DEFAULT '')`);
     tx.run(`CREATE TABLE learning_work (
       kind TEXT NOT NULL, subject_id TEXT NOT NULL, moment TEXT NOT NULL,
       state TEXT NOT NULL CHECK(state IN ('read','file','done','set_aside')),
