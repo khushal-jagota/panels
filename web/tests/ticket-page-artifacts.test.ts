@@ -12,6 +12,8 @@ it("reads back each file address that it writes, and decodes retained Manager ad
   expect(previewHashHref(expected)).toBe("#/preview?source=manager&manager=si_existing&path=artifacts%2Fplan.md");
   const sent = {kind:"conversation-file",href:"/api/conversation/conversations/c-1/files/f_1",fileName:"site plan.yaml"} as const;
   expect(targetFromPreviewHref(previewHashHref(sent))).toEqual(sent);
+  const live = targetFromHref("/files/tickets/t_test0001/site/index.html?mode=demo#part");
+  expect(resolvePreview(targetFromPreviewHref(previewHashHref(live as typeof expected))!).href).toBe("/files/tickets/t_test0001/site/index.html?mode=demo#part");
   for (const other of ["https://example.test/a.yaml","/api/tickets","data:text/plain;base64,aGk="])
     expect(targetFromPreviewHref(`#/preview?source=conversation&name=a.txt&href=${encodeURIComponent(other)}`)).toBeNull();
 });

@@ -15,6 +15,14 @@
     "CREATE TABLE client_versions (kind TEXT NOT NULL,device_id TEXT NOT NULL,identity_json TEXT NOT NULL,last_seen_at INTEGER NOT NULL, first_seen_at INTEGER NOT NULL DEFAULT 0, removed_at INTEGER,PRIMARY KEY(kind,device_id))",
     "CREATE TABLE codex_login_rejection (id INTEGER PRIMARY KEY CHECK (id = 1),account_id TEXT NOT NULL,last_refresh TEXT NOT NULL,rejected_at INTEGER NOT NULL)",
     "CREATE TABLE command_runs (attempt_id TEXT PRIMARY KEY,ticket_id TEXT NOT NULL,machine_id TEXT NOT NULL,command_id TEXT NOT NULL,sent_at_ms INTEGER NOT NULL,ended_at_ms INTEGER,result_json TEXT)",
+    "CREATE TABLE connection_accounts (account_id TEXT PRIMARY KEY, service TEXT NOT NULL, service_name TEXT NOT NULL, connector_service TEXT NOT NULL, mcp_address TEXT, connector_id TEXT UNIQUE, provider_account_id TEXT, name TEXT, auth_type TEXT NOT NULL, permission TEXT NOT NULL CHECK (permission IN ('none','changes','custom')), custom_base TEXT CHECK (custom_base IN ('none','changes')), state TEXT NOT NULL CHECK (state IN ('active','signed_out')), stopped_at INTEGER, checked_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+    "CREATE TABLE connection_card_delivery_attempts (attempt_id TEXT PRIMARY KEY, card_id TEXT NOT NULL REFERENCES connection_cards(card_id), sender_message_id TEXT NOT NULL UNIQUE, prompt TEXT NOT NULL, status TEXT NOT NULL, refusal_reason TEXT, created_at INTEGER NOT NULL)",
+    "CREATE TABLE connection_cards (card_id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, requester_kind TEXT NOT NULL, requester_id TEXT NOT NULL, account_id TEXT, body TEXT NOT NULL, result TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+    "CREATE TABLE connection_dangerous_mode (id INTEGER PRIMARY KEY CHECK (id=1), enabled INTEGER NOT NULL CHECK (enabled IN (0,1)), changed_at INTEGER NOT NULL)",
+    "CREATE TABLE connection_permission_changes (change_id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES connection_accounts(account_id) ON DELETE CASCADE, before_json TEXT NOT NULL, after_json TEXT NOT NULL, changed_at INTEGER NOT NULL)",
+    "CREATE TABLE connection_script_approvals (account_id TEXT NOT NULL REFERENCES connection_accounts(account_id) ON DELETE CASCADE, script_id TEXT NOT NULL, script_sha256 TEXT NOT NULL, approved_at INTEGER NOT NULL, PRIMARY KEY (account_id, script_id))",
+    "CREATE TABLE connection_store (singleton INTEGER PRIMARY KEY CHECK (singleton=1), key_fingerprint TEXT NOT NULL)",
+    "CREATE TABLE connection_tool_choices (account_id TEXT NOT NULL REFERENCES connection_accounts(account_id) ON DELETE CASCADE, tool TEXT NOT NULL, choice TEXT NOT NULL CHECK (choice IN ('allow','ask','off')), PRIMARY KEY (account_id, tool))",
     "CREATE TABLE conversation_background_tasks (conversation_id TEXT NOT NULL REFERENCES conversations(conversation_id),task_id TEXT NOT NULL, task_description TEXT NOT NULL,PRIMARY KEY(conversation_id, task_id))",
     "CREATE TABLE conversation_child_custody (conversation_id TEXT PRIMARY KEY REFERENCES conversations(conversation_id) ON DELETE CASCADE,generation TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('launch_pending','started','retired')),pid INTEGER,birth TEXT,boot TEXT,unit TEXT,runtime_epoch TEXT,occurrence_id TEXT,host TEXT, supervision_record TEXT)",
     "CREATE TABLE conversation_events (\n  conversation_id TEXT NOT NULL REFERENCES conversations(conversation_id),\n  sequence        INTEGER NOT NULL,\n  kind            TEXT NOT NULL,\n  payload         TEXT NOT NULL,\n  created_at      INTEGER NOT NULL,\n  PRIMARY KEY (conversation_id, sequence)\n)",
@@ -144,6 +152,7 @@
     "CREATE INDEX automatic_start_bindings_turn ON automatic_start_bindings(conversation_id,turn_number)",
     "CREATE INDEX command_runs_ticket ON command_runs(ticket_id)",
     "CREATE INDEX command_runs_unfinished ON command_runs(attempt_id) WHERE ended_at_ms IS NULL",
+    "CREATE INDEX connection_cards_conversation ON connection_cards(conversation_id)",
     "CREATE INDEX conversation_ask_latest ON conversation_events(conversation_id,sequence) WHERE kind IN ('permission_asked','user_input_requested')",
     "CREATE INDEX conversation_event_boundary ON conversation_events(conversation_id,kind,sequence,\n      json_extract(payload,'$.sender.kind'),json_extract(payload,'$.sender_label'),json_extract(payload,'$.ending'))\n      WHERE kind IN ('prompt','turn_ended')",
     "CREATE INDEX conversation_event_call ON conversation_events(conversation_id,kind,json_extract(payload,'$.tool_call_id'),sequence)\n      WHERE kind IN ('tool_call_started','tool_call_finished')",
@@ -343,5 +352,5 @@
     "CREATE TRIGGER ticket_search_update_recap AFTER UPDATE OF recap ON tickets\n        WHEN old.recap IS NOT new.recap BEGIN\n        DELETE FROM ticket_search WHERE rowid=(SELECT id*4+1 FROM ticket_search_documents WHERE ticket_id=new.id);\n        INSERT INTO ticket_search(rowid,body) SELECT d.id*4+1,new.recap FROM ticket_search_documents d WHERE d.ticket_id=new.id;\n      END",
     "CREATE TRIGGER ticket_search_update_title AFTER UPDATE OF title ON tickets\n        WHEN old.title IS NOT new.title BEGIN\n        DELETE FROM ticket_search WHERE rowid=(SELECT id*4+0 FROM ticket_search_documents WHERE ticket_id=new.id);\n        INSERT INTO ticket_search(rowid,body) SELECT d.id*4+0,new.title FROM ticket_search_documents d WHERE d.ticket_id=new.id;\n      END"
   ],
-  "alembicRevision": "ts_20270211_agent_reviewers"
+  "alembicRevision": "ts_20270212_connections"
 }

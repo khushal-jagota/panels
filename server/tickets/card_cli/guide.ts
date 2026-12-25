@@ -51,7 +51,8 @@ PART, in the order that the agent writes them:
 text holds words and Markdown links, and nothing else. anything holds text with pictures, films and HTML between the
 words. It cannot stand inside items or in a design of your own HTML.
 images become a row to swipe. html is any HTML from the agent, live in the card. It is sealed: it cannot act on
-Regular Staff, and it forgets what the reader did when the card closes. It loads other files over https only, it sends no form,
+Regular Staff, and it forgets what the reader did when the card
+closes, except the answers in a <form data-answers>, which go to the agent with the decision. It loads other files over https only, it sends no form,
 and a link in it opens another site only.
 Two parts can have the same kind. Limits are for text that must stay short, not for all text.
 Example:

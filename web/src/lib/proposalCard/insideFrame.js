@@ -70,12 +70,15 @@
         font = data;
         document.fonts.add(new FontFace("Inter", data.bytes, { weight: "100 900" }));
       }
-      for (const frame of inner()) frame.contentWindow.postMessage(data, "*");
+      // Kept answers go to the one frame that asked for them.
+      if (data.panels === "fill") inner()[data.part - 1]?.contentWindow.postMessage({ ...data, part: undefined }, "*");
+      else for (const frame of inner()) frame.contentWindow.postMessage(data, "*");
       return;
     }
     const frame = [...inner()].find((one) => one.contentWindow === source);
     if (!frame) return;
     if (data.panels === "height") frame.style.height = `${Math.min(data.height, 20000)}px`;
+    if (data.panels === "answers") send({ ...data, part: [...inner()].indexOf(frame) + 1 });
     if (data.panels === "ready" && font) source.postMessage(font, "*");
     if (data.panels === "start" && ports[0] && !started.has(source)) {
       started.add(source);

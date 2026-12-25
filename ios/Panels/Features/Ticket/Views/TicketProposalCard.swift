@@ -94,7 +94,8 @@ struct TicketDecisionDock: View {
                 busyAction: decision.busyAction, error: decision.error ?? voice.error,
                 noteEnabled: !decision.pending && decision.matches(presentation: presentation, proposal: proposal, api: store.client) && voice.noteEnabled, accessory: voice.accessory,
                 returned: returned?.undelivered(ends: presentation.finalApproval),
-                attachments: decision.noteAttachments, isCommandStage: presentation.ticket.isCommandStage,
+                attachments: decision.noteAttachments,
+                answers: KeptAnswers.shared.summary(AnswersScope(server: server, ticketID: presentation.ticket.id, proposal: proposal)), isCommandStage: presentation.ticket.isCommandStage,
                 focusRequest: voice.focusRequest, blurRequest: voice.blurRequest,
                 onFocus: { decision.noteFocused = $0 },
                 onApprove: {

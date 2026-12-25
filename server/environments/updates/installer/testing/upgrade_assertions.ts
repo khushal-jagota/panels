@@ -1545,6 +1545,24 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270212_connections() {
+    // New tables only. A home has no connected account and no switch before this step.
+    const tables = [
+      'connection_accounts',
+      'connection_tool_choices',
+      'connection_script_approvals',
+      'connection_permission_changes',
+      'connection_cards',
+      'connection_card_delivery_attempts',
+      'connection_dangerous_mode',
+      'connection_store',
+    ];
+    return {
+      read: (sql) =>
+        tables.map((table) => sql.get<{ rows: number }>(`SELECT count(*) AS rows FROM ${table}`)),
+      expected: tables.map(() => ({ rows: 0 })),
+    };
+  },
 };
 
 function pending(revision: string) {

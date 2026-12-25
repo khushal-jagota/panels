@@ -297,6 +297,8 @@ struct DecisionNoteActions: View {
     var returned: Undelivered? = nil
     /// The note's pictures and files, where the note takes them (Review and the Ticket page).
     var attachments: ComposerDraft? = nil
+    /// What the User chose and wrote in the HTML of the proposal.
+    var answers: KeptAnswers.Summary? = nil
     /// False while the note on screen belongs to an old proposal: a new file would go to that draft.
     var takesFiles = true
     /// A command takes text only. A file that the note already holds stays until the person removes it.
@@ -312,7 +314,7 @@ struct DecisionNoteActions: View {
     @State private var returnedOpen = false
     @State private var picking = AttachmentPicking()
     private var empty: Bool {
-        note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (attachments?.attachments.isEmpty ?? true)
+        note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (attachments?.attachments.isEmpty ?? true) && answers?.changed != true
     }
     private var holdsRefusedFiles: Bool {
         guard isCommandStage, let attachments else { return false }
@@ -321,6 +323,11 @@ struct DecisionNoteActions: View {
     private var focused: Bool { textEntry?.focus.wrappedValue == inputID }
     var body: some View {
         VStack(spacing: 10) {
+            if let answers, answers.count > 0 {
+                Text(answers.count == 1 ? "1 answer goes with your decision" : "\(answers.count) answers go with your decision")
+                    .panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.tertiary).frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("review.answers")
+            }
             VStack(alignment: .leading, spacing: 6) {
                 if let attachments, !attachments.attachments.isEmpty || attachments.preparingPhoto {
                     ConversationAttachmentTray(pieces: attachments.attachments, inPreparation: attachments.filesInPreparation,

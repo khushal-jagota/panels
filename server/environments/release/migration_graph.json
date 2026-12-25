@@ -357,6 +357,9 @@
     "ts_20270211_agent_reviewers": [
       "ts_20270210_review_places"
     ],
+    "ts_20270212_connections": [
+      "ts_20270211_agent_reviewers"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],
