@@ -28,6 +28,7 @@ import type { Database, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import { awake } from '../cloud/bound.ts';
+import { is_unborn_cloud_computer } from '../cloud/data.ts';
 import { PromptDeliveryQueued, PromptDeliveryRefused } from '../conversation/contracts.ts';
 import { leave_removed_machine, pushed_branches } from './removed_machine.ts';
 import { text_message_content, type MessageContent } from '../conversation/message_content.ts';
@@ -194,7 +195,7 @@ export async function move_work(
   let title = owner.kind === 'chief' ? CHIEF_LABEL : owner.id;
   let moved = false;
   let note: string | undefined;
-  let source_removed = false;
+  let source_gives_no_answer = false;
   let left_removed_machine = services.left_removed_machine === true;
   const read_movable_work = () =>
     database.read((sql) => {
@@ -206,8 +207,10 @@ export async function move_work(
       read_present_machine(sql, machine_id);
       if (work.machine_id === machine_id) return work;
       // A removed machine gives no answer and no proof. The person said that it is gone.
-      source_removed = machine_is_removed(sql, work.machine_id);
-      const machines = source_removed ? [machine_id] : [machine_id, work.machine_id];
+      // A cloud computer that never started has nothing to prove.
+      source_gives_no_answer =
+        machine_is_removed(sql, work.machine_id) || is_unborn_cloud_computer(sql, work.machine_id);
+      const machines = source_gives_no_answer ? [machine_id] : [machine_id, work.machine_id];
       for (const selected of machines)
         if (!can_execute_machine(selected, sql) || !machine_is_present(sql, Date.now(), selected))
           throw new PlannerError('validation', machine_unavailable_reason(selected, sql));
@@ -250,15 +253,15 @@ export async function move_work(
   let stopped_conversation: string | null = null;
   const recipient = owner.kind === 'ticket' ? owner : supervisor_with_id(supervisor_id(owner));
   try {
-    await Promise.all(
-      [machine_id, database.read((sql) => read_work(sql, owner).machine_id)].map((id) =>
-        awake(database, id),
-      ),
-    );
+    const machines = database.read((sql) => {
+      const source = read_work(sql, owner).machine_id;
+      return is_unborn_cloud_computer(sql, source) ? [machine_id] : [machine_id, source];
+    });
+    await Promise.all(machines.map((id) => awake(database, id)));
     // Before the stop, and before messages wait: a refusal here leaves the Worker as it was. The
     // source check after the stop waits again, for the files that the Worker wrote last.
     const source = read_movable_work();
-    if (source_removed) {
+    if (source_gives_no_answer) {
       // Nothing there can answer, and a home that waits at the server needs no collection.
     } else if (owner.kind === 'ticket' && source.machine_id !== machine_id)
       await registry.work_move_files_sent(source.machine_id, owner.id);
@@ -270,13 +273,19 @@ export async function move_work(
       owner.kind === 'ticket' ? `ticket:${owner.id}` : `agent:${supervisor_agent_key(owner)}`,
       async () => {
         const previous = read_movable_work();
-        if (previous.machine_id !== machine_id && source_removed) {
+        if (previous.machine_id !== machine_id && source_gives_no_answer) {
           progress('recording');
           const branches = await pushed_branches(database, [owner]);
           for (const id of stop_reviews())
             await system.leave_removed_machine(id, { for_good: true });
           database.write((tx) => {
             requireAbove(tx, services.principal, workTarget(owner));
+            const source = read_work(tx, owner).machine_id;
+            if (!machine_is_removed(tx, source) && !is_unborn_cloud_computer(tx, source))
+              throw new PlannerError(
+                'validation',
+                'The cloud computer started a moment ago. Try the move again.',
+              );
             leave_removed_machine(tx, owner, machine_id, branches, now());
           });
           left_removed_machine = true;

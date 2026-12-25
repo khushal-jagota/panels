@@ -7,7 +7,7 @@ import { branch_heads } from '../github/branches.ts';
 import { github_repository } from '../github/logic/repository.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import { cloud_computers } from '../cloud/bound.ts';
-import { was_cloud_computer } from '../cloud/data.ts';
+import { is_unborn_cloud_computer, was_cloud_computer } from '../cloud/data.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import { machine_is_removed, read_machine } from '../machines/data.ts';
 import {
@@ -166,11 +166,14 @@ export function leave_removed_machine(
     owner.kind === 'ticket' ? owner : supervisor_with_id(supervisor_id(owner));
   const work = read_work(tx, owner);
   const from = read_machine(tx, work.machine_id).name;
+  const unborn = is_unborn_cloud_computer(tx, work.machine_id);
   const { start, branches, further } = (owner.kind === 'ticket'
     ? pushed.get(owner.id)
     : undefined) ?? { start: null, branches: [], further: [] };
   const words = [
-    `${from}, the old machine, is gone. Work of this Ticket that was not pushed is lost.`,
+    unborn
+      ? 'The cloud computer of this work never started, so nothing was done there.'
+      : `${from}, the old machine, is gone. Work of this Ticket that was not pushed is lost.`,
     start === null
       ? 'The checkout starts new.'
       : `The checkout starts from branch ${start.published_branch} at commit ${start.published_revision}, as origin has it now.`,
@@ -194,7 +197,7 @@ export function leave_removed_machine(
   ];
   // Only what a person wrote and the lost machine never fetched. What it fetched stays uncertain.
   if (work.conversation_id !== null)
-    take_waiting_messages(tx, work.conversation_id, target, { sent_by: 'owner' });
+    take_waiting_messages(tx, work.conversation_id, target, unborn ? {} : { sent_by: 'owner' });
   if (owner.kind !== 'chief')
     revoke_agents(tx, { ...owner, conversation_id: work.conversation_id }, now);
   write_work_destination(
