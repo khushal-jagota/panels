@@ -6,7 +6,7 @@
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { list_machines } from '../../machines/data.ts';
-import { backend_card_state, read_card_account, usage_covers_backend } from '../backend_state.ts';
+import { list_readings, read_account, type AccountKey } from '../account_readings/index.ts';
 import { datetime_json } from '../snapshot/presentation.ts';
 import {
   MACHINE_UNAVAILABLE_DETAIL,
@@ -37,10 +37,13 @@ export interface UsageAccounts {
 }
 
 /** Only an email names one account wherever it signs in. Any other label stays its machine's. */
-function account_key(backend_key: string, machine_id: string, label: string | null): string {
+function account_key(
+  { machine_id, backend_key, account_id }: AccountKey,
+  label: string | null,
+): string {
   return label?.includes('@')
     ? JSON.stringify([backend_key, label.trim().toLowerCase()])
-    : JSON.stringify([backend_key, null, machine_id]);
+    : JSON.stringify([backend_key, null, machine_id, account_id]);
 }
 /** Claude's card says `max plan via claude.ai`. The plan is the word before `plan`. */
 function plan_of(detail: string | null): string | null {
@@ -63,23 +66,20 @@ interface Building {
  * Only a refresh in progress follows the machine's current sign-in.
  */
 export function read_usage_accounts(sql: ReadSql, run: UsageRefreshView | null): UsageAccounts {
-  const state = backend_card_state(sql);
   const machines = new Set(list_machines(sql).map((machine) => machine.machine_id));
-  const saved = sql.all<{ machine_id: string; backend_key: string }>(
-    'SELECT machine_id,backend_key FROM machine_backend_state WHERE usage_json IS NOT NULL',
+  const pairs = new Map(
+    list_readings(sql)
+      .filter((row) => row.figures || row.failure)
+      .map((row) => [usage_refresh_pair_key(row), row]),
   );
-  const seen = new Set(saved.map((pair) => usage_refresh_pair_key(pair)));
-  const pairs = [
-    ...saved,
-    ...(run?.members ?? []).filter((pair) => !seen.has(usage_refresh_pair_key(pair))),
-  ].filter(
-    (pair) =>
-      machines.has(pair.machine_id) &&
-      usage_covers_backend(sql, pair.machine_id, pair.backend_key as BackendInstanceId),
-  );
+  for (const member of run?.members ?? []) {
+    const key = usage_refresh_pair_key(member);
+    if (!pairs.has(key)) pairs.set(key, read_account(sql, member));
+  }
   const building = new Map<string, Building>();
-  const entry = (backend_key: string, machine_id: string, label: string | null) => {
-    const key = account_key(backend_key, machine_id, label);
+  const entry = (pair: AccountKey, label: string | null) => {
+    const { backend_key } = pair;
+    const key = account_key(pair, label);
     let value = building.get(key);
     if (value === undefined) {
       value = {
@@ -95,27 +95,21 @@ export function read_usage_accounts(sql: ReadSql, run: UsageRefreshView | null):
     }
     return value;
   };
-  for (const { machine_id, backend_key } of pairs) {
-    const key = backend_key as BackendInstanceId;
-    const card = read_card_account(sql, machine_id, key);
-    const figures = state.read_usage(key, machine_id);
-    const failure = state.read_failed_usage(key, machine_id);
-    const pending = run?.pending.has(usage_refresh_pair_key({ machine_id, backend_key })) ?? false;
+  for (const pair of pairs.values()) {
+    const { machine_id, account: card, figures, failure, covered } = pair;
+    if (!machines.has(machine_id) || !covered) continue;
+    const pending = run?.pending.has(usage_refresh_pair_key(pair)) ?? false;
     const current = entry(
-      backend_key,
-      machine_id,
+      pair,
       card?.account_label ?? figures?.account_label ?? failure?.account_label ?? null,
     );
     current.detail ??= card?.account_detail ?? null;
     current.checking ||= pending;
-    const failed_account = failure && entry(backend_key, machine_id, failure.account_label);
+    const failed_account = failure && entry(pair, failure.account_label);
     failed_account?.failures.push(failure);
     if (failed_account !== current) current.failures.push(null);
     if (figures === null) continue;
-    const owner =
-      figures.account_label === null
-        ? current
-        : entry(backend_key, machine_id, figures.account_label);
+    const owner = figures.account_label === null ? current : entry(pair, figures.account_label);
     if (owner.figures === null || figures.observed_at > owner.figures.observed_at) {
       owner.figures = figures;
       if (figures.account_detail !== null) owner.detail = figures.account_detail;
@@ -142,7 +136,7 @@ export function read_usage_accounts(sql: ReadSql, run: UsageRefreshView | null):
   });
   const in_run = new Set(
     (run?.members ?? []).flatMap((pair) => {
-      const account = account_of_pair(sql, accounts, pair.machine_id, pair.backend_key);
+      const account = account_of_pair(sql, accounts, pair);
       return account ? [account.account_key] : [];
     }),
   );
@@ -159,17 +153,15 @@ export function read_usage_accounts(sql: ReadSql, run: UsageRefreshView | null):
 function account_of_pair(
   sql: ReadSql,
   accounts: readonly UsageAccount[],
-  machine_id: string,
-  backend_key: string,
+  pair: AccountKey,
 ): UsageAccount | null {
-  const key = backend_key as BackendInstanceId;
-  const state = backend_card_state(sql);
+  const reading = read_account(sql, pair);
   const label =
-    read_card_account(sql, machine_id, key)?.account_label ??
-    state.read_usage(key, machine_id)?.account_label ??
-    state.read_failed_usage(key, machine_id)?.account_label ??
+    reading.account?.account_label ??
+    reading.figures?.account_label ??
+    reading.failure?.account_label ??
     null;
-  const wanted = account_key(backend_key, machine_id, label);
+  const wanted = account_key(pair, label);
   return accounts.find((account) => account.account_key === wanted) ?? null;
 }
 
@@ -179,7 +171,11 @@ export function read_machine_usage_account(
   machine_id: string,
   backend_key: BackendInstanceId,
 ): UsageAccount | null {
-  return account_of_pair(sql, read_usage_accounts(sql, run).accounts, machine_id, backend_key);
+  return account_of_pair(sql, read_usage_accounts(sql, run).accounts, {
+    machine_id,
+    backend_key,
+    account_id: backend_key,
+  });
 }
 
 function failure_reason({ outcome, detail }: FailedBackendUsage): string {

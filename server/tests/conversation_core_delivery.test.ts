@@ -1,3 +1,4 @@
+import { list_readings, forget } from '../conversation/account_readings/index.ts';
 import { read_page } from '../conversation/views/data/storage.ts';
 import {
   for_every_built_in_backend,
@@ -215,7 +216,7 @@ test('launch checks switched-off models, and a model that its tool drops gets a 
   const clock = new TestClock('2026-07-04T10:00:00Z');
   const ticket = create(db);
   const manager = db.write((tx) => {
-    tx.run('DELETE FROM machine_backend_snapshots');
+    for (const { machine_id } of list_readings(tx)) forget(tx, { machine_id });
     tx.run("UPDATE managers SET manager_model='',manager_reasoning_effort=NULL WHERE id='chief'");
     tx.run(
       "UPDATE tickets SET employee_launch_model='',employee_launch_reasoning_effort=NULL WHERE id=?",

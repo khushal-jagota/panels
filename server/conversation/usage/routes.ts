@@ -193,7 +193,7 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
               backends.machine_backends === undefined
                 ? is_home && backends.reports_allowance_usage(backend_key)
                 : usage_covers_backend(sql, machine_id, backend_key);
-            if (covered) pairs.push({ machine_id, backend_key });
+            if (covered) pairs.push({ machine_id, backend_key, account_id: backend_key });
           }
       });
       // Shutdown waits for the run. The request does not.
