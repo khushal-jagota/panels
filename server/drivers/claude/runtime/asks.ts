@@ -149,17 +149,19 @@ export class ClaudeAsks {
           ask: new B.BackendPermissionAsk({
             ask_id,
             ...ask_words(tool_name, tool_input, context),
-            options: context.suppressAlwaysAllowRule
-              ? [PERMISSION_OPTIONS[0]!, PERMISSION_OPTIONS[1]!]
-              : [
-                  PERMISSION_OPTIONS[0]!,
-                  new PermissionAskOption({
-                    option_id: 'always_allow_this_session',
-                    label: 'Always allow this session',
-                    option_kind: 'allow_always',
-                  }),
-                  PERMISSION_OPTIONS[1]!,
-                ],
+            // Without a rule from Claude Code, the next command of the same kind asks again.
+            options:
+              context.suppressAlwaysAllowRule || !context.suggestions?.length
+                ? [PERMISSION_OPTIONS[0]!, PERMISSION_OPTIONS[1]!]
+                : [
+                    PERMISSION_OPTIONS[0]!,
+                    new PermissionAskOption({
+                      option_id: 'always_allow_this_session',
+                      label: 'Always allow this session',
+                      option_kind: 'allow_always',
+                    }),
+                    PERMISSION_OPTIONS[1]!,
+                  ],
           }),
         }),
       );
