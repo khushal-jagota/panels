@@ -45,8 +45,7 @@ npx wrangler@4.176.2 deployments list --name regularstaff-push --json >/dev/null
 export DOCKER_CONFIG="$(mktemp -d)"
 IMAGE=sha256:a747ad80c8a161b650d79a6da9c422005b91148b18b8d2c669eb5a0b7c07e600
 npx wrangler@4.176.2 containers registries credentials registry.cloudflare.com --push --pull --json \
-  | node -e 'let t="";process.stdin.on("data",d=>t+=d).on("end",()=>process.stdout.write(JSON.parse(t).password))' \
-  | crane auth login registry.cloudflare.com --username v1 --password-stdin
+  | node -e 'let t = ""; process.stdin.on("data", (d) => (t += d)).on("end", () => { const { username, password } = JSON.parse(t); process.stdout.write(JSON.stringify({ auths: { "registry.cloudflare.com": { auth: Buffer.from(username + ":" + password).toString("base64") } } })); })' > "$DOCKER_CONFIG/config.json"
 crane copy "docker.io/library/node@$IMAGE" "registry.cloudflare.com/ACCOUNT_ID/regularstaff-push-node:24.20.0"
 crane digest "registry.cloudflare.com/ACCOUNT_ID/regularstaff-push-node:24.20.0"
 rm -r "$DOCKER_CONFIG"; unset DOCKER_CONFIG
