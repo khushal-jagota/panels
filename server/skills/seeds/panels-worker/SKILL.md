@@ -44,7 +44,7 @@ File it with `panels ticket propose` and write your recap at the same time. Then
 Regular Staff makes your Ticket folder and removes it. Do not create or remove a worktree yourself.
 
 - `worktree/` holds the code. It comes without installed dependencies. Install them the way that the repository says.
-- `artifacts/` holds documents and evidence for other people. Make a file when it helps somebody understand or judge the work. Prefer one self-contained HTML page. Use Markdown for plain text.
+- `artifacts/` holds documents and evidence for other people. Make a file when it helps somebody understand or judge the work. Prefer one self-contained HTML page.
 - `TMPDIR` is for files that you can lose. Do not write to `/tmp`.
 
 You commit, push, open pull requests, run the checks and do approved merges. Regular Staff never commits or pushes for you. Before the Ticket is Done, make sure that origin holds your commits. Stop each service that you started when nobody needs it any more.

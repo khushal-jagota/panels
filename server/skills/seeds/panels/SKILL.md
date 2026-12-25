@@ -74,7 +74,7 @@ You run inside Regular Staff. Only the User starts, stops or restarts its server
 
 Put files that somebody must open in your `artifacts/` folder. Regular Staff copies them to the home. Link to them as `[UI plan](/files/tickets/<ticket-id>/artifacts/ui-plan.html)` or `/files/managers/<manager-id>/artifacts/...`. For The Boss, each file in its home outside `tmp/` has a `/files/chief/...` link. Never give a path on the disk, because it exists on one machine only.
 
-To open such a link, run `panels file get <link>`. It saves a copy and prints its path. Do not use `curl`.
+To open such a link, run `panels file get <link>`. It saves a copy and prints its path.
 
 A Worker can open the `artifacts/` files of each Ticket and of its own Manager, and `/files/chief/...` links. For any other file, copy it to your `artifacts/`, or attach it with `panels send-message --file <path>`.
 
