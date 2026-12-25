@@ -31,6 +31,17 @@ export interface ProjectRepository {
   readonly published_revision?: string | null;
   readonly default_branch?: string | null;
   readonly starting_branch?: string | null;
+  /** What people call the main repository. Its folder is always `worktree`. */
+  readonly name?: string;
+  readonly further?: readonly FurtherRepository[];
+}
+/** One more repository of the Ticket. Its checkout has its name, beside `worktree`. */
+export interface FurtherRepository {
+  readonly name: string;
+  readonly repository_url: string;
+  readonly default_branch: string | null;
+  readonly published_branch?: string | null;
+  readonly published_revision?: string | null;
 }
 export interface WorkspaceOptions {
   signal?: AbortSignal;
@@ -39,8 +50,8 @@ export interface WorkspaceOptions {
   on_fresh_copy?: (delivered: () => void) => void;
   /** The Ticket moved here. Its start must not wait for a starting branch that is gone. */
   after_move?: boolean;
-  /** The checkout starts from origin's default branch, because the starting branch is gone. */
-  on_default_branch?: (words: string) => Promise<void>;
+  /** A checkout does not start from where the Worker expects it. */
+  tell_worker?: (words: string) => Promise<void>;
   defer_clone?: (finish: (signal: AbortSignal) => Promise<void>) => void;
   git_execution?: {
     readonly children: OwnedOneShotChildren;
@@ -87,11 +98,21 @@ export interface CheckoutHeads {
   revision: string;
   tips: string[];
 }
+/** Of `worktree`, and of each further checkout by its name. */
+export interface TicketHeads extends CheckoutHeads {
+  further: Record<string, CheckoutHeads>;
+}
 export interface RecoveredMove {
   recovered_published_revision?: string;
   recovered_published_branch?: string;
 }
+/** `branch` without a folder: cleanup took the checkout at `revision`, or the folder is lost. */
+export interface FurtherCheckout extends RecoveredMove {
+  branch: string;
+  revision?: string;
+}
 export interface WorkspaceMarker extends WorkspaceIdentity, RecoveredMove {
+  further?: Record<string, FurtherCheckout>;
   checkout_kind?: 'clone';
   fresh_copy_notice?: boolean;
   /** The Ticket moved here and has no checkout yet. */

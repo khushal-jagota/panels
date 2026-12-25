@@ -151,6 +151,15 @@ export interface Ticket extends EmployeeLaunchConfiguration {
   is_backlogged: boolean;
   proposal_id: number;
 }
+/** One of the further repositories of a Ticket. Its checkout has its name, beside `worktree`. */
+export interface TicketRepository {
+  name: string;
+  repository_url: string;
+  default_branch: string | null;
+  /** What the last machine had on origin when the Ticket left it. */
+  published_branch: string | null;
+  published_revision: string | null;
+}
 /** A file that a Worker sent with its proposal, before Panels keeps a copy. */
 export interface SentFile {
   readonly media_type: string;

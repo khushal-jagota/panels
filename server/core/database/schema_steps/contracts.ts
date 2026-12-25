@@ -81,6 +81,7 @@ import { manager_black_and_white_step } from './ts_20270209_manager_black_and_wh
 import { review_places_step } from './ts_20270210_review_places.ts';
 import { agent_reviewers_step } from './ts_20270211_agent_reviewers.ts';
 import { page_html_step } from './ts_20270212_page_html.ts';
+import { project_repositories_step } from './ts_20270213_project_repositories.ts';
 import { connections_step } from './ts_20270212_connections.ts';
 import { connection_keys_step } from './ts_20270213_connection_keys.ts';
 import { device_notifications_step } from './ts_20270104_device_notifications.ts';
@@ -235,6 +236,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   review_places_step,
   agent_reviewers_step,
   page_html_step,
+  project_repositories_step,
   connections_step,
   connection_keys_step,
 ]);

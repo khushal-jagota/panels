@@ -1,6 +1,6 @@
 /** The complete local runner owns command, native and source work. Storage stays with its host. */
 import type { SimulatorClones } from '../simulators/clones.ts';
-import type { KeptWork, WorkerSetupReport } from '../../wire.generated.ts';
+import type { KeptWork, TicketPullRequest, WorkerSetupReport } from '../../wire.generated.ts';
 import type {
   BackendEventSink,
   BackendEventValue,
@@ -89,6 +89,8 @@ export interface MachineRunnerOptions {
   readonly home_departures?: Pick<HomeDepartures, 'answer'>;
   /** What only this machine has. A removal would lose it. */
   readonly kept_work?: () => Promise<KeptWork>;
+  /** What GitHub has of a Ticket. Null when nobody can say. */
+  readonly pull_requests?: (ticket_id: string) => Promise<TicketPullRequest[] | null>;
   readonly check_workspace: (state: WorkspaceState) => Promise<boolean>;
   readonly retire_workspace: (
     state: WorkspaceState,

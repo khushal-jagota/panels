@@ -182,8 +182,15 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
     .toString()
     .trim();
   database.write((tx) => {
-    tx.run("UPDATE projects SET repository_url=? WHERE id='project_vylo'", [origin]);
+    tx.run(
+      "INSERT INTO project_repositories(id,project_id,name,repository_url,ticket_use,created_at) VALUES('shop','project_vylo','shop',?,'main',0)",
+      [origin],
+    );
     tx.run("UPDATE tickets SET project_id='project_vylo' WHERE id=?", [ticket.id]);
+    tx.run(
+      "INSERT INTO ticket_repositories(ticket_id,name,repository_url,created_at) VALUES(?,'shop-server',?,0)",
+      [ticket.id, origin],
+    );
     tx.run('INSERT INTO ticket_workspace_conversations VALUES(?,?,?,?)', [
       old,
       ticket.id,
@@ -299,8 +306,13 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
     expect(
       sql.get('SELECT published_branch,published_revision FROM tickets WHERE id=?', [ticket.id]),
     ).toEqual({ published_branch, published_revision });
+    expect(sql.get('SELECT published_branch,published_revision FROM ticket_repositories')).toEqual({
+      published_branch,
+      published_revision,
+    });
     const { move_note } = awaited_ticket_files(sql, ticket.id)!;
     expect(move_note).toContain(`ticket/${ticket.id}-second, ${published_branch}`);
+    expect(move_note).toContain(`checkout of shop-server starts from branch ${published_branch}`);
     expect(move_note).not.toContain('0-other');
     expect(
       sql.get(

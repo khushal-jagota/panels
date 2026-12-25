@@ -204,6 +204,12 @@ export function native_wire_fixtures(): WireTypes {
     TicketFileListLine: { unsent: { relative_path: 'artifacts/a.txt', reason: 'unreadable' } },
     WorkMoveProof: { published_branch: 'ticket/work', published_revision: 'a'.repeat(40) },
     WorkMoveSourceResult: { proof: null, error: 'Unpushed work' },
+    TicketCodeRequest: {
+      ticket_id: 't_01234567',
+      operation: 'read',
+      repository: { repository_url: 'https://github.com/shop/app.git', default_branch: 'main' },
+    },
+    TicketCodeResult: { error: null, checkouts: [], pull_requests: null },
     PreviewRequest: { ticket_id: 't_01234567', generation: 'a'.repeat(32), port: 5173 },
     PreviewResult: { error: null },
     CommandRunRequest: {

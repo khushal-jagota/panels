@@ -119,7 +119,7 @@ export function linksThroughPanels(source: string): string {
       return false;
     }
     if (node.type === "inlineCode" && isTicketId(node.value ?? "") && !ancestors.some((a) => a.type === "link")) {
-      edits.push({ start, end, value: `[${node.value}](${ticketAddress(node.value!)})` });
+      edits.push({ start, end, value: `[\`${node.value}\`](${ticketAddress(node.value!)})` });
       return;
     }
     if (node.type !== "text" || ancestors.some((a) => a.type === "link" || a.type === "linkReference")) return;
@@ -182,10 +182,6 @@ const SHORT_CELL = 16;
 const OPENING = /[(\[“"‘']$/;
 
 export function presentAgentText(root: HTMLElement): void {
-  for (const link of root.querySelectorAll<HTMLAnchorElement>('a[href^="#/workspace/t_"]')) {
-    const id = link.getAttribute("href")!.slice("#/workspace/".length);
-    if (link.textContent === id) link.classList.add("cv-ticket-ref");
-  }
   for (const cell of root.querySelectorAll<HTMLElement>("td, th")) {
     if ((cell.textContent ?? "").trim().length <= SHORT_CELL) cell.classList.add("cv-cell-short");
   }

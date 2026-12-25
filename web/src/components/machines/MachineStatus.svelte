@@ -60,6 +60,4 @@
   .machine-status-title { color:var(--text-strong); font-weight:660; }
   .machine-version { color:var(--text-default); }
   .machine-contact { color:var(--text-muted); }
-  .machine-contact a { color:var(--link-ink); text-decoration:underline; text-decoration-color:var(--link-underline); text-decoration-thickness:1px; text-underline-offset:0.2em; border-radius:2px; box-shadow:0 0 0 2px transparent; transition:color var(--motion-fast) var(--motion-ease), text-decoration-color var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease); }
-  .machine-contact a:hover { color:var(--link-hover-ink); text-decoration-color:transparent; background-color:var(--link-hover-block); box-shadow:0 0 0 2px var(--link-hover-block); }
 </style>

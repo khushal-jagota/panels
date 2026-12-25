@@ -118,7 +118,7 @@
 </script>
 
 {#snippet openLink(href: string | undefined)}
-  <a class="file-preview-link" {href} rel="noopener noreferrer">Open {resolved.label}</a>
+  <a {href} rel="noopener noreferrer">Open {resolved.label}</a>
 {/snippet}
 
 <!-- It fills the viewer (FileDocument), because the file has no size yet. -->
@@ -127,7 +127,7 @@
 {/snippet}
 
 {#snippet nameLink(href: string | undefined)}
-  <a class="file-preview-link file-preview-name-link" {href} rel="noopener noreferrer">
+  <a data-file-name-link {href} rel="noopener noreferrer">
     Open {resolved.label}
   </a>
 {/snippet}
@@ -141,13 +141,13 @@
 >
   {#if mode === "embedded" && showsMedia && resolved.kind === "audio"}
     {@render nameLink(resolved.previewHref ?? resolved.href)}
-  {/if}{#if artifactLink}<a class="file-preview-artifact-link" href={resolved.previewHref ?? resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>
+  {/if}{#if artifactLink}<a href={resolved.previewHref ?? resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>
   {:else if failedMedia}
     <div class:file-preview-media={mode === "embedded"} class="failed-media"
       data-media-frame={frame.kind} style={frame.style} data-file-media-failed>
       <FileWait name={resolved.label} load={resolved.href} waiting={false} failed cover={false} onAgain={again}
         reason="It was moved or deleted, this browser cannot open it, or the connection was lost.">
-        {#if linked}<a class="file-preview-artifact-link" href={resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>{/if}
+        {#if linked}<a href={resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>{/if}
       </FileWait>
     </div>
   {:else if embeddedMedia && resolved.kind === "image"}
@@ -224,9 +224,9 @@
   {:else if resolved.kind === "markdown"}
     {@render openLink(resolved.previewHref ?? resolved.href)}
   {:else if linked}
-    <a class="file-preview-artifact-link" href={resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>
+    <a href={resolved.href} rel="noopener noreferrer">{linkText || resolved.label}</a>
   {:else if resolved.kind === "download"}
-    <a class="file-preview-link" href={resolved.href} download="">Download {resolved.label}</a>
+    <a href={resolved.href} download="">Download {resolved.label}</a>
   {:else}
     {@render openLink(resolved.href)}
   {/if}

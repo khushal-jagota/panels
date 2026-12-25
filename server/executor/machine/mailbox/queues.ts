@@ -225,6 +225,7 @@ export class MachineCommandQueues {
     let snapshot: CanonicalCatalogResult | undefined;
     let work_move_result: CommandResult['work_move_result'];
     let preview_result: CommandResult['preview_result'];
+    let ticket_code_result: CommandResult['ticket_code_result'];
     let finished = false;
     let primary: unknown,
       failed = false;
@@ -233,17 +234,24 @@ export class MachineCommandQueues {
       if (!runner.admission_stopped) {
         const operation = command.preview_request
           ? 'Open preview'
-          : command.work_move_request
-            ? 'Inspect work move'
-            : command.backend_request
-              ? command.backend_request.operation.replaceAll('_', ' ')
-              : 'List models';
+          : command.ticket_code_request
+            ? 'Read the code of a Ticket'
+            : command.work_move_request
+              ? 'Inspect work move'
+              : command.backend_request
+                ? command.backend_request.operation.replaceAll('_', ' ')
+                : 'List models';
         let reason: string | undefined;
         try {
           if (command.preview_request != null) {
             preview_result = (await this.dependencies.previews?.register(
               command.preview_request,
             )) ?? { error: 'Machine code does not support previews.' };
+          } else if (command.ticket_code_request != null) {
+            ticket_code_result = await runner.ticket_code?.(
+              command.ticket_code_request,
+              this.invocation.signal,
+            );
           } else if (command.work_move_request != null) {
             work_move_result = (await runner.inspect_work_move?.(command.work_move_request)) ?? {
               proof: null,
@@ -261,7 +269,8 @@ export class MachineCommandQueues {
         }
         const detail = preview_result?.error ?? work_move_result?.error;
         reason ??= detail ? failure_reason(detail) : snapshot?.failure_reason;
-        if (!snapshot && !preview_result && !work_move_result) reason ??= 'Operation unavailable';
+        if (!snapshot && !preview_result && !ticket_code_result && !work_move_result)
+          reason ??= 'Operation unavailable';
         if (reason && !runner.admission_stopped && !this.invocation.signal.aborted)
           this.dependencies.report_failure?.('command_failed', operation + ': ' + reason);
       }
@@ -271,6 +280,7 @@ export class MachineCommandQueues {
         model_list: null,
         ...(work_move_result === undefined ? {} : { work_move_result }),
         ...(preview_result === undefined ? {} : { preview_result }),
+        ...(ticket_code_result === undefined ? {} : { ticket_code_result }),
       };
       const fallback =
         snapshot === undefined

@@ -27,6 +27,7 @@ import { announce_change_after_commit } from '../../core/database/index.ts';
 import { capture_ticket_attention } from '../../notifications/attention.ts';
 import * as data from '../data/index.ts';
 import * as blocks from '../data/blocks.ts';
+import * as repositories from '../data/repositories.ts';
 import * as step_attempts from '../data/step_attempts.ts';
 import { has_note, latest_decision, note_after_done_text } from '../data/decision_messages.ts';
 import * as worker_setups from '../data/worker_setups.ts';
@@ -63,6 +64,10 @@ const ticket_and_options = ([id, o]: readonly [string, { now: number }, ...unkno
   ticket_ids: [id],
   now: o.now,
 });
+const waiting_tickets_and_options = (
+  [project_id, { now }]: readonly [string, { now: number }, ...unknown[]],
+  sql: ReadSql,
+): Named => ({ ticket_ids: repositories.waiting_tickets(sql, project_id), now });
 const ticket_options_and_actor = ([id, o]: readonly [
   string,
   { now: number; principal: Principal },
@@ -98,6 +103,18 @@ const INTENTS = {
     ticket_ids: [blocking, blocked],
     now,
   })),
+  repository_added: intent(repositories.add_ticket_repository, ticket_and_options),
+  repository_removed: intent(repositories.remove_ticket_repository, ticket_and_options),
+  /** Its machine said what its checkouts and pull requests are now. */
+  code_read: intent(repositories.write_ticket_code, ticket_and_options),
+  project_repository_given: intent(
+    repositories.give_repository_to_waiting_tickets,
+    waiting_tickets_and_options,
+  ),
+  project_repository_taken: intent(
+    repositories.take_repository_from_waiting_tickets,
+    waiting_tickets_and_options,
+  ),
   move: intent(data.move_ticket, ticket_and_options),
   /** The machine that the Ticket moved to has its files. */
   files_arrived: intent(data.record_files_arrived, ticket_and_options),

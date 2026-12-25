@@ -7,7 +7,7 @@ import type { BackendRequest } from '../executor/wire.generated.ts';
 import { is_record } from '../core/records.ts';
 import { GITHUB_CONTROL_KEY } from './contracts.ts';
 import type { GitHubRepository } from './contracts.ts';
-import { create_chosen_projects, with_projects } from './projects.ts';
+import { create_chosen_projects, create_project_together, with_projects } from './projects.ts';
 
 export interface GitHubRouteOptions {
   readonly machine_controls: (machine_id: string) => MachineBackendControls | null;
@@ -64,8 +64,14 @@ export function create_github_routes({
     });
     app.post('/github/projects', async (request) => {
       const repositories = chosen(request.body);
+      const together = is_record(request.body) ? request.body.together : undefined;
+      if (together !== undefined && typeof together !== 'string')
+        throw new HttpError(422, 'together must be the name of the one project');
+      const now = services.clock.nowUnix();
       const projects = services.database.write((tx) =>
-        create_chosen_projects(tx, repositories, services.clock.nowUnix()),
+        together === undefined
+          ? create_chosen_projects(tx, repositories, now)
+          : [create_project_together(tx, together, repositories, now)],
       );
       return { projects };
     });
