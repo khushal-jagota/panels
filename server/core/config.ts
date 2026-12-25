@@ -238,7 +238,7 @@ export function installer_unit_environment(env: Readonly<NodeJS.ProcessEnv>): {
 export function applicationRootFromEnvironment(env: NodeJS.ProcessEnv = process.env): string {
   return env.PLAN_APP_ROOT ?? fileURLToPath(new URL('../../', import.meta.url));
 }
-/** A server move brings the key as this private file, because the new service has no such variable. */
+/** An older server brought the key as this file when it moved. The first start saves it as a key. */
 function saved_voice_key(state_root: string): string | null {
   const path = join(state_root, VOICE_KEY_FILE);
   return existsSync(path) ? readFileSync(path, 'utf8').trim() || null : null;
