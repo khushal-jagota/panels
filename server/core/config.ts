@@ -80,6 +80,7 @@ export interface Config {
   trusted_ingress_canonical_origin: string | null;
   /** Empty means no list. */
   package_list_url: string;
+  push_service_url: string;
   /** Without trusted ingress, one more name of the home, for example through the owner's proxy. */
   home_name: string | null;
   /** Only the public demo sets this, in code. It holds fictional work. */
@@ -415,6 +416,11 @@ export function loadConfig(
       'PLAN_PACKAGE_LIST_URL',
       test_mode ? '' : 'https://packages.regularstaff.com',
     ),
+    push_service_url: text(
+      'push_service_url',
+      'PLAN_PUSH_SERVICE_URL',
+      test_mode ? '' : 'https://push.regularstaff.com',
+    ).trim(),
     home_name: optional('home_name', 'PLAN_HOME_NAME'),
     voice_transcription_base_url: text(
       'voice_transcription_base_url',

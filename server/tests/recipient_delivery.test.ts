@@ -14,7 +14,7 @@ import {
   recipient_lifecycle,
 } from '../message_delivery/data/lifecycles.ts';
 import { send_message } from '../message_delivery/service.ts';
-import { notification_payload } from '../notifications/apns.ts';
+import { notification_payload } from '../notifications/payload.ts';
 import { register_device } from '../notifications/apns_data.ts';
 import type { PendingAPNsDelivery } from '../notifications/contracts.ts';
 import { initialize_notifications } from '../notifications/data.ts';
@@ -1310,6 +1310,7 @@ test('owner read-through applies when an accepted reply lands or is refused late
       canonical_origin: 'https://x.invalid',
       adapter: { send: async () => ({ delivered: true }) },
       apns_adapter: {
+        reaches: () => true,
         send: async (push) => {
           sent.push(push);
           return { delivered: false, retryable: true };

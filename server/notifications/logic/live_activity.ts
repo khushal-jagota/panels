@@ -34,6 +34,8 @@ export function plan_live_activity(
   if (device.pending_attempt_id !== null) return null;
   if (device.last_attempt_at !== null && now - device.last_attempt_at < LIVE_ACTIVITY_RETRY_SECONDS)
     return null;
+  // An end does not wait, because the service lets it pass its limit.
+  const waits = device.next_attempt_at !== null && now < device.next_attempt_at;
   const content: ReviewActivityContent = {
     count: cards.length,
     skipped: cards.filter((card) => card.skipped).length,
@@ -45,6 +47,7 @@ export function plan_live_activity(
       (device.started_at !== null && now - device.started_at >= LIVE_ACTIVITY_LIFETIME_SECONDS)
     )
       return { kind: 'end', token: device.update_token, content, generation: device.generation };
+    if (waits) return null;
     const known = device.last_cards;
     const shown = cards.map(shown_card);
     if (
@@ -60,6 +63,7 @@ export function plan_live_activity(
     return { kind: 'update', token: device.update_token, content, generation: device.generation };
   }
   if (
+    !waits &&
     cards.length &&
     device.can_start &&
     device.phase === 'clear' &&

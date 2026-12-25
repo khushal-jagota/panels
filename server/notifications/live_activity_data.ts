@@ -10,11 +10,12 @@ import type {
   LiveActivityReservation,
   ReviewCardSummary,
 } from './contracts.ts';
+import { PHONE_COLUMNS } from './apns_data.ts';
 import { newest_review_activity, plan_live_activity, shown_card } from './logic/live_activity.ts';
 import { LIVE_ACTIVITY_HISTORY_LIMIT, LIVE_ACTIVITY_HISTORY_SECONDS } from './config.ts';
 
-const DEVICE_SELECT = `SELECT a.*,d.bundle_id,d.environment,d.registration_version
- FROM notification_live_activities a JOIN notification_apns_devices d USING(device_id)`;
+const DEVICE_SELECT = `SELECT a.*,${PHONE_COLUMNS}
+ FROM notification_live_activities a JOIN notification_apns_devices phone USING(device_id)`;
 type DeviceRow = Omit<LiveActivityDevice, 'last_cards' | 'can_start'> & {
   last_cards_json: string | null;
   report_registration_version: number;
@@ -143,9 +144,14 @@ export function register_live_activity(
     // Retained or older activities still need cleanup on the phone; they never authorize a start.
     if (row.phase === 'clear') phase = 'unknown';
   }
+  // The wait belongs to the token that was refused.
+  const new_token =
+    token !== row.update_token ||
+    (report.push_to_start_token !== undefined &&
+      report.push_to_start_token !== row.push_to_start_token);
   sql.run(
     `UPDATE notification_live_activities SET push_to_start_token=CASE WHEN ? THEN ? ELSE push_to_start_token END,
-    update_token=?,started_at=?,last_cards_json=?,generation=?,phase=?,selected_activity_id=?,
+    update_token=?,started_at=?,last_cards_json=?,generation=?,phase=?,selected_activity_id=?,next_attempt_at=?,
     inventory_json=?,report_registration_version=?,report_revision=?,state_version=state_version+1,updated_at=? WHERE device_id=?`,
     [
       report.push_to_start_token !== undefined ? 1 : 0,
@@ -156,6 +162,7 @@ export function register_live_activity(
       generation,
       phase,
       selected_id,
+      new_token ? null : row.next_attempt_at,
       inventory,
       report.registration_version!,
       report.revision!,
@@ -267,7 +274,7 @@ export function finish_live_activity(
   // failures.
   if (result.delivered) {
     sql.run(
-      `UPDATE notification_live_activities SET last_cards_json=?,last_attempt_at=?,updated_at=?
+      `UPDATE notification_live_activities SET last_cards_json=?,last_attempt_at=?,next_attempt_at=NULL,updated_at=?
       WHERE device_id=? AND generation=? AND state_version=? AND EXISTS (SELECT 1 FROM notification_apns_devices d WHERE d.device_id=? AND d.registration_version=?)`,
       [
         JSON.stringify(reservation.cards),
@@ -285,6 +292,19 @@ export function finish_live_activity(
     sql.run(
       `UPDATE notification_live_activities SET ${column}=NULL,updated_at=? WHERE device_id=? AND generation=? AND state_version=? AND ${column}=? AND EXISTS (SELECT 1 FROM notification_apns_devices d WHERE d.device_id=? AND d.registration_version=?)`,
       [now, device_id, generation, state_version, plan.token, device_id, registration_version],
+    );
+  } else if (result.retry_after !== undefined || result.malformed) {
+    // A malformed update counts as shown, so only a change of Review sends another.
+    sql.run(
+      `UPDATE notification_live_activities SET next_attempt_at=?,last_cards_json=COALESCE(?,last_cards_json)
+      WHERE device_id=? AND generation=? AND state_version=?`,
+      [
+        result.retry_after === undefined ? null : now + result.retry_after,
+        result.malformed ? JSON.stringify(reservation.cards) : null,
+        device_id,
+        generation,
+        state_version,
+      ],
     );
   }
   sql.run(
