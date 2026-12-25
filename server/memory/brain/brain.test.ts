@@ -25,7 +25,8 @@ case "$name $1" in
   "postgres "*) exec sleep 600 ;;
   "pg_dump "*) while [ "$1" != --file ]; do shift; done; echo dump > "$2" ;;
   "gbrain auth") echo gbrain_token ;;
-  "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"}}' ;;
+  "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"},"sources":[{"id":"default","local_path":"/old/pages"},{"id":"quo-1","local_path":"/old/outside-pages/quo-1"},{"id":"gmail-1","local_path":"/old/brain/.gbrain/clones/gmail-1"},{"id":"slack-1","local_path":null}]}' ;;
+  "gbrain sync") if [ -e "$(dirname "$0")/reads-for-hours" ]; then exec sleep 600; fi ;;
   "gbrain jobs") exec sleep 600 ;;
   "gbrain migrate")
     [ -e "$(dirname "$0")/service-is-away" ] && exit 1
@@ -71,6 +72,7 @@ function home() {
   return {
     folder,
     service_is_away: join(programs, 'service-is-away'),
+    reads_for_hours: join(programs, 'reads-for-hours'),
     calls: () => readFileSync(join(programs, 'calls'), 'utf8').split('\n'),
     brain(gbrain_version: string) {
       const brain = new Brain({
@@ -108,7 +110,8 @@ test('a program that ends starts again, and the memory works without a model', a
   await answers();
 });
 
-// Risk: a restored home starts with an empty memory, or saves with the token of the old home.
+// Risk: a restored home starts with an empty memory, saves with the token of the old home, or
+// GBrain does not start because a source outside still has its folder in the old home.
 test('a restored copy loads once, with its notes and a new token', async () => {
   const { brain: make, folder, calls } = home();
   folder.change_state({ gbrain_version: '1', gbrain_token: 'gbrain_old' });
@@ -124,6 +127,36 @@ test('a restored copy loads once, with its notes and a new token', async () => {
   ]);
   expect(folder.read_state()?.gbrain_token).toBe('gbrain_token');
   expect(existsSync(folder.load_copy_mark)).toBe(false);
+  expect(calls().filter((call) => call.includes('set-path'))).toEqual([
+    `gbrain sources set-path default ${folder.pages}`,
+    `gbrain sources set-path quo-1 ${join(folder.outside_pages, 'quo-1')}`,
+    'gbrain sources set-path gmail-1 --clear',
+  ]);
+});
+
+// Risk: agents do not find a page from outside, or a stop waits for the hours of a first reading.
+test('a reading adds its source once, and a stop ends it', async () => {
+  const { brain: make, folder, calls, reads_for_hours } = home();
+  const brain = make('1');
+  await brain.run(SETTINGS);
+  const page = { slug: 'x/7', type: 'tweet', title: 'A "post"', date: '2026-12-24' } as const;
+  const read = (text: string) => brain.read({ id: 'x-1', from: { pages: [{ ...page, text }] } });
+  await read('one');
+  await read('two');
+  expect(readFileSync(join(folder.outside_pages, 'x-1/x/7.md'), 'utf8')).toBe(
+    '---\ntype: "tweet"\ntitle: "A \\"post\\""\ndate: "2026-12-24"\n---\n\ntwo\n',
+  );
+  expect(calls().filter((call) => /sources add|sync/.test(call))).toEqual([
+    expect.stringMatching(/^gbrain sources add x-1 .*--federated$/),
+    'gbrain sync --source x-1',
+    'gbrain sync --source x-1',
+  ]);
+  writeFileSync(reads_for_hours, '');
+  const reading = expect(read('three')).rejects.toThrow();
+  await vi.waitFor(() => expect(calls().filter((call) => /sync/.test(call))).toHaveLength(3));
+  await brain.stop();
+  await reading;
+  expect(brain.activity).toBe('off');
 });
 
 // Risk: a new GBrain changes the only database, so the older Panels cannot open it any more.

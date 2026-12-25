@@ -1,5 +1,6 @@
 import { chmodSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdir } from 'node:fs/promises';
+import { dirname, join, relative } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
 import type { AgentModel, ChosenModels, SearchAccess, SearchService } from '../contracts.ts';
@@ -56,6 +57,11 @@ export function model_name(model: AgentModel): string {
   return own ? `${own.provider}:${model.program!.model}` : `litellm:${model.name}`;
 }
 type RunOptions = Parameters<typeof run_command>[3] & { readonly extra?: Environment };
+interface GBrainSource {
+  readonly id: string;
+  /** The folder of its pages. Null when they are only in the database. */
+  readonly local_path: string | null;
+}
 interface Transfer {
   readonly owner_epoch: string;
   readonly manifest: { readonly digest: string };
@@ -149,12 +155,18 @@ export class GBrain {
     const limit = ['--yes', '--max-cost-usd', (2 * (usd + prior_debited_usd) + 0.01).toFixed(2)];
     await this.must([...command, ...limit, ...(form === 'prepare' ? ['--no-embed'] : [])], options);
   }
+  async sources(): Promise<readonly GBrainSource[]> {
+    const { sources } = JSON.parse(await this.must(['sources', 'list', '--json'])) as {
+      sources: GBrainSource[];
+    };
+    return sources;
+  }
   /**
    * The steps of GBrain for a database whose page folder was in another place: "Deliberate topology
    * changes" in docs/architecture/topologies.md. Nothing else of the memory can run now.
    */
   async take_over_pages(): Promise<void> {
-    const { pages } = this.#access.folder;
+    const { root, brain, pages } = this.#access.folder;
     const writer = async (intent: string, args: readonly string[]) => {
       const status = await this.must(['sources', 'writer', 'status', 'default', '--json']);
       const { admin_state } = JSON.parse(status) as { admin_state: string };
@@ -164,8 +176,20 @@ export class GBrain {
     };
     await this.must(['auth', 'local-writer', 'register', 'cli', '--json']);
     await writer('deactivate', []);
-    await this.must(['sources', 'set-path', 'default', pages]);
-    await writer('claim', ['default', '--path', pages]);
+    const known = await this.sources();
+    const old_root = dirname(known.find(({ id }) => id === 'default')!.local_path!);
+    for (const { id, local_path } of known) {
+      if (local_path === null) continue;
+      const path = join(root, relative(old_root, local_path));
+      // GBrain keeps files of a mailbox or a repository beside its database, and works without them.
+      if (path.startsWith(brain)) {
+        await this.must(['sources', 'set-path', id, '--clear']);
+        continue;
+      }
+      await mkdir(path, { recursive: true, mode: 0o700 });
+      await this.must(['sources', 'set-path', id, path]);
+      await writer('claim', [id, '--path', path]);
+    }
     await writer('activate', ['--confirm-quiesced']);
     // The record of the first setup still names the old folder, and a transfer to itself corrects it.
     const prepared = await writer('transfer_prepare', ['default', '--self-transfer']);

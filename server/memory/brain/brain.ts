@@ -60,7 +60,7 @@ interface RunningBrain {
   /** What a stop ends and waits for: the night and the readings. */
   readonly work: Set<Promise<unknown>>;
   /** The sources outside that GBrain knows, asked one time. */
-  sources: Promise<Set<string>> | null;
+  sources: Set<string> | null;
   /** The pass for search that the programs have. */
   search_key: string | null;
   sending_pages: { readonly stop: AbortController; readonly ended: Promise<void> } | null;
@@ -474,10 +474,9 @@ export class Brain {
         await writeFile(path, ['---', ...head, '---', '', text, ''].join('\n'), { mode: 0o600 });
       }
     }
-    const sources = await (running.sources ??= known_sources(gbrain).catch((error: unknown) => {
-      running.sources = null;
-      throw error;
-    }));
+    const sources = (running.sources ??= new Set(
+      (await gbrain.sources()).map((known) => known.id),
+    ));
     if (!sources.has(id)) {
       const options = own ? ['--path', folder, '--force'] : from.options;
       // Agents search only the shared sources.
@@ -537,10 +536,4 @@ export class Brain {
       }),
     );
   }
-}
-async function known_sources(gbrain: GBrain): Promise<Set<string>> {
-  const { sources } = JSON.parse(await gbrain.must(['sources', 'list', '--json'])) as {
-    sources: { id: string }[];
-  };
-  return new Set(sources.map(({ id }) => id));
 }
