@@ -954,7 +954,7 @@ test('a named account becomes its ID, and a wrong or signed-out one is refused b
     '/api/tickets': { id: 't_1', machine_id: 'mac', ...choice },
     '/api/managers': { id: 'm_1', machine_id: 'mac' },
     '/api/managers/m_1/launch-defaults': { ...choice, employee_account_id: null },
-    '/api/worker-types/coding': { worker_profile: { default_backend: 'claude' } },
+    '/api/worker-types/coding': { profile: { default_backend: 'claude' } },
     '/api/schedules/nightly': { ticket: { input: { ...choice, machine_id: 'mac' } } },
   };
   const writes: unknown[] = [];

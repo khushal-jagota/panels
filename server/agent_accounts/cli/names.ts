@@ -137,5 +137,5 @@ export async function home_machine_id(inv: Invocation): Promise<string> {
 async function worker_type_program(inv: Invocation, worker_type: unknown) {
   if (typeof worker_type !== 'string') return undefined;
   const record = await send(inv, 'GET', `/api/worker-types/${encodeURIComponent(worker_type)}`);
-  return record.worker_profile?.default_backend ?? record.employee_backend;
+  return record.profile?.default_backend;
 }
