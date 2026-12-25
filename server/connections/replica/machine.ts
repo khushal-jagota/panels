@@ -188,7 +188,9 @@ export class MachineConnections {
     if (takes_a_file(request.input)) return waits(account, 'the file is there');
     if (!account.login) return waits(account, 'its login is only there');
     const { result, outcome } = await this.use(() =>
-      act(this.client, account, account.login!.id, tool?.tool ?? null, request.input),
+      act(this.client, account, account.login!.id, tool?.tool ?? null, request.input, async () =>
+        tool ? tool.effect === 'read' : /^(GET|HEAD)$/i.test(String(request.input.method)),
+      ),
     );
     // The home can still have a newer login, so nothing here says that the login is dead.
     if (outcome && !outcome.ok && (outcome.status === 401 || LOGIN_IS_DEAD.has(outcome.code)))

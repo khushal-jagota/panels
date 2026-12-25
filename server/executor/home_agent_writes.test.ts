@@ -544,12 +544,17 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
       });
     expect((await list()).stdout).toContain('Water · Manager wake');
     expect(JSON.parse((await list('--json')).stdout)).toEqual(rows);
-    for (const number of ['9007199254740993', '-9007199254740993'])
-      await expect(
-        cli_send(invocation, 'PATCH', '/api/probe', {
-          json_body: parse_numeric_json(`{"nested":[${number}]}`),
-        }),
-      ).rejects.toThrow('safe integer range');
+    // Risk: a number in the input of a service call goes out as a marker, and the call fails.
+    for (const [method, path] of [
+      ['PATCH', '/api/probe'],
+      ['POST', '/api/connections/run'],
+    ] as const)
+      for (const number of ['9007199254740993', '-9007199254740993'])
+        await expect(
+          cli_send(invocation, method, path, {
+            json_body: parse_numeric_json(`{"nested":[${number}]}`),
+          }),
+        ).rejects.toThrow('safe integer range');
     expect(seen).toHaveLength(2);
     expect(store.pending_count()).toBe(0);
   } finally {

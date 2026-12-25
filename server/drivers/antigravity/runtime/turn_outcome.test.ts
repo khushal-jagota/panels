@@ -28,8 +28,16 @@ const add_step = (type: number, payload: string) =>
     .prepare('INSERT INTO steps (step_type, step_payload) VALUES (?, ?)')
     .run(type, Buffer.concat([Buffer.from([0x0a, 0x80, 0x01]), Buffer.from(payload)]));
 
+// A protobuf length-delimited field, as agy saves its steps.
+const field = (number: number, value: string | Buffer): Buffer => {
+  const bytes = Buffer.from(value);
+  const varint = (n: number): number[] => (n < 128 ? [n] : [(n % 128) + 128, ...varint(n >> 7)]);
+  return Buffer.concat([Buffer.from([...varint(number * 8 + 2), ...varint(bytes.length)]), bytes]);
+};
+
 // Risk: an earlier turn's error fails a later healthy turn, or an API error ending in end_turn
-// reads as success.
+// reads as success,
+// or an error that agy 1.6 saves without the old sentence loses its reason.
 test('only a new error step fails the turn, with the API message or the quota text', async () => {
   add_step(17, 'Error 400, Message: An old failure., Status: INVALID_ARGUMENT, Details: []');
   const quiet = watch_antigravity_prompt_outcome(home, SESSION);
@@ -82,4 +90,17 @@ test('only a new error step fails the turn, with the API message or the quota te
       account_limit: { resets_at: '2026-12-26T14:00:00.000Z', this_model_only },
     });
   }
+
+  const failure_of = async (payload: Buffer) => {
+    const watch = watch_antigravity_prompt_outcome(home, SESSION);
+    database.prepare('INSERT INTO steps (step_type, step_payload) VALUES (17, ?)').run(payload);
+    return (await watch.failure())?.text;
+  };
+  const line = 'UNAVAILABLE (code 503): The sample service is unavailable.';
+  const step = (error: Buffer) => field(24, field(3, error));
+  expect(await failure_of(step(field(2, line)))).toBe(line);
+  const general = 'Antigravity stopped this turn because of an error.';
+  expect(await failure_of(step(field(2, ' ')))).toBe(general);
+  expect(await failure_of(step(field(7, line)))).toBe(general);
+  expect(await failure_of(Buffer.from('not a protobuf step'))).toBe(general);
 });

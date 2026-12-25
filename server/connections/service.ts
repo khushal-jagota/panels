@@ -249,6 +249,7 @@ export class ConnectionOperations {
       row.connector_id!,
       actions === 'request' ? null : actions[0]!,
       actions === 'request' ? input : this.files.without_shown_name(input),
+      () => this.only_reads(row, permit),
     );
     if (!outcome) return result;
     // The service already answered, so a fault here must not hide that.
@@ -260,12 +261,17 @@ export class ConnectionOperations {
       ? failed(SIGNED_OUT, await this.ask_again(late, row.account_id))
       : result;
   }
+  private async only_reads(row: AccountRow, { actions, input }: Permit): Promise<boolean> {
+    if (actions === 'request') return /^(GET|HEAD)$/i.test(String(input.method));
+    const tool = await this.find_tool(row, actions[0]!).catch(() => null);
+    return tool?.effect === 'read';
+  }
   private async send_by_program(permit: Permit, asker: RequestContext): Promise<ActionResult> {
     const { row, login } = this.logins.open_own(permit);
     const acted = await this.program(row)!.send(login, permit.input);
     const answer = await this.judged(asker, row, 'To do what you allowed', acted);
     return answer.state === 'done'
-      ? action_result(row, answer.value)
+      ? action_result(row, answer.value, !answer.value.ok && answer.value.unclear)
       : failed(SIGNED_OUT, answer.message);
   }
 
