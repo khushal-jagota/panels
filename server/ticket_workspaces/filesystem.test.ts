@@ -122,7 +122,7 @@ function folder(name = ticket): string {
   return path;
 }
 async function command(path: string, args: string[], input?: string): Promise<string> {
-  const result = await git(admit(path), args, options, input);
+  const result = await git(admit(path), args, { ...options, checkout_asks_first: false }, input);
   expect(result.stderr, args.join(' ')).toBeDefined();
   expect(result.returncode, result.stderr).toBe(0);
   return result.stdout.trim();

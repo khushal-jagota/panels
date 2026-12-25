@@ -42,17 +42,16 @@ it("shows what each program can do, and names the computer that has no sandbox o
   expect(list([program({}), program({ program: "absent", installed: false, access: "ask_first" }), program({ program: "fixed", choice: "always_asks", access: "ask_first" })])).not.toContain("Set all to Ask first");
 });
 
-it("says how many agents work and when the change reaches them", () => {
-  expect(afterTheChange(program({ access: "ask_first" }))).toBeNull();
-  expect(afterTheChange(program({ access: "ask_first", working: 3 }))).toBe("3 agents work now. They start to ask now.");
-  expect(afterTheChange(program({ access: "ask_first", working: 1, takes_change: "next_message" }))).toBe("1 agent works now. It starts to ask at its next message.");
-  expect(afterTheChange(program({ working: 2 }))).toBe("2 agents work now. Waiting questions got your yes.");
-});
 
 // Risk: a program that a person installs later starts with full access, although they set all to ask first.
-it("sets every program that has a choice to ask first, installed or not", () => {
+it("sets every program with a choice to ask first, installed or not, and says when that reaches the agents", () => {
   expect(allToAskFirst([
     program({}), program({ program: "absent", installed: false }), program({ program: "skips", choice: "skip" }),
     program({ program: "asks", access: "ask_first" }), program({ program: "fixed", choice: "always_full" })
   ])).toEqual({ codex: "ask_first", absent: "ask_first", skips: "ask_first" });
+  expect(afterTheChange(program({ access: "ask_first" }))).toBeNull();
+  expect(afterTheChange(program({ access: "ask_first", working: 3 }))).toBe("3 agents work now. They start to ask now.");
+  expect(afterTheChange(program({ access: "ask_first", working: 1, takes_change: "next_message" }))).toBe("1 agent works now. It starts to ask at its next message.");
+  expect(afterTheChange(program({ working: 2 }))).toBe("2 agents work now. Waiting permission questions get a yes.");
+  expect(afterTheChange(program({ access: "ask_first", working: 3 }), 1)).toBe("3 agents work now. 1 did not take the change yet. It starts to ask at its next message.");
 });

@@ -19,7 +19,13 @@ import type {
   ScriptCovers,
   ToolChoice,
 } from '../../shared/connections.ts';
-import type { ConnectionCard, ConnectionCardRowBody } from '../../shared/conversationView.ts';
+import type {
+  ConnectionCard,
+  ConnectionCardAccount,
+  ConnectionCardRowBody,
+} from '../../shared/conversationView.ts';
+import { has_string } from '../accounts/logic/has_string.ts';
+import type { AccountRow } from '../accounts/data.ts';
 import { find_account, read_account } from '../accounts/data.ts';
 import { check_login } from '../accounts/logic/made_for.ts';
 import type { MadeFor } from '../accounts/logic/made_for.ts';
@@ -106,6 +112,11 @@ export type PermissionAnswer =
 /** The switch answers a waiting card without a grant that stays. */
 type Settlement = CardAnswer | 'dangerous_mode';
 type ActionCard = Extract<ConnectionCard, { type: 'action' }>;
+/** An account that a script names, with its tools that the User set to "Ask". */
+export interface NamedAccount {
+  readonly account_id: string;
+  readonly tools: readonly AskedTool[];
+}
 type CommandCard = Extract<ConnectionCard, { type: 'command' }>;
 
 export interface PermissionsRuntime {
@@ -221,6 +232,38 @@ export class Permissions {
     this.permits.set(permit, made_for);
     return permit;
   }
+  /**
+   * What the text of a script names, before its first run. A reading tool asks only if the User set
+   * it to "Ask", so no other tool needs a look.
+   */
+  async named_in_script(account_ids: readonly string[], text: string): Promise<NamedAccount[]> {
+    const { database, tools } = this.runtime;
+    const found: NamedAccount[] = [];
+    for (const account_id of account_ids) {
+      const { choices } = database.read((sql) => data.read_permissions(sql, account_id));
+      const names = Object.keys(choices).filter(
+        (tool) => choices[tool] === 'ask' && has_string(text, tool),
+      );
+      if (names.length) found.push({ account_id, tools: await tools(account_id, names) });
+    }
+    return found;
+  }
+  /** The accounts that would ask now if this script read from them. */
+  accounts_to_ask(
+    sql: ReadSql,
+    script: ConnectionScript,
+    named: readonly NamedAccount[],
+  ): ConnectionCardAccount[] {
+    return named
+      .filter(({ account_id, tools }) => {
+        const facts = data.read_facts(sql, account_id);
+        return tools.some(
+          (tool) =>
+            decide(facts, { actions: [tool], input: {}, script, only_reads: true }).state === 'ask',
+        );
+      })
+      .map(({ account_id }) => card_account(read_account(sql, account_id)));
+  }
   /** Null if an earlier "Allow once" fits this repeated request. That uses it up. */
   private wait(
     tx: TransactionSql,
@@ -242,12 +285,7 @@ export class Permissions {
     const row = read_account(tx, account_id);
     // The cards of an earlier login are closed now, so a new one must not be about that login.
     check_login(made_for, row);
-    const account = {
-      service: row.service,
-      service_name: row.service_name,
-      account_id,
-      account_name: row.name,
-    };
+    const account = card_account(row);
     const shown = JSON.stringify(input, null, 2);
     if (Buffer.byteLength(shown) > MAXIMUM_ASKED_INPUT_BYTES)
       throw invalid('This request is too large for a person to read. Make it smaller.');
@@ -327,6 +365,7 @@ export class Permissions {
     if (body.state !== 'pending') return { value: null, payloads: [] };
     const card = body.card;
     if (card.type === 'command') return this.settle_command(tx, body, card, answer);
+    if (answer === 'allow_command') throw invalid('This card does not take this answer.');
     if (answer === 'decline') {
       body.state = 'declined';
       return cards.tell_agent(
@@ -399,8 +438,10 @@ export class Permissions {
     answer: Settlement,
   ): CardMutation {
     const { cards, now } = this.runtime;
-    if (answer !== 'once' && answer !== 'decline') throw invalid('A command gets one approval.');
-    const allowed = answer === 'once';
+    if (answer !== 'allow_command' && answer !== 'decline')
+      throw invalid('Reload this page to answer. It is from an earlier version of Regular Staff.');
+    const allowed = answer === 'allow_command';
+    const script = approvals.approval_state(tx, card.approval_id);
     const waited = approvals.settle_command(
       tx,
       card.approval_id,
@@ -408,6 +449,16 @@ export class Permissions {
       { by_user: true, now: now() },
     );
     body.state = !waited ? 'canceled' : allowed ? 'allowed_once' : 'declined';
+    if (waited && allowed && script)
+      for (const { account_id } of card.accounts)
+        if (find_account(tx, account_id))
+          approvals.approve_script(
+            tx,
+            account_id,
+            { script_id: script.owner_id, name: script.name, sha256: script.sha256 },
+            'reading',
+            now(),
+          );
     // A Ticket goes on by itself, so its next step must be looked for now.
     announce_change_after_commit(tx);
     if (!waited || card.runs === 'command')
@@ -693,6 +744,12 @@ export class Permissions {
   }
 }
 
+const card_account = (row: AccountRow): ConnectionCardAccount => ({
+  service: row.service,
+  service_name: row.service_name,
+  account_id: row.account_id,
+  account_name: row.name,
+});
 function refusal_words({ status, message, headers }: FailedAction): string {
   const later = headers['retry-after'];
   return [

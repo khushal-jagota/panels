@@ -1,6 +1,6 @@
 /** The one record of what Regular Staff may run, and which script may use a connected account. */
 import { createHash, randomUUID } from 'node:crypto';
-import { read_program_access } from '../agent_access/index.ts';
+import { has_full_access } from '../agent_access/index.ts';
 import type { BuiltInScript, ConnectionScript, ScriptApproval } from '../connections/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
@@ -65,8 +65,6 @@ function program_of(sql: ReadSql, author: Principal): string | null {
         );
   return (running ?? row).program;
 }
-export const has_full_access = (sql: ReadSql, program: string | null): boolean =>
-  program !== null && read_program_access(sql, program).access === 'full';
 
 function insert(
   tx: TransactionSql,
@@ -108,14 +106,17 @@ function insert(
  * The User said yes to this text for this agent, in any of its Tickets. Each run of a schedule makes
  * a new Ticket, so without this the same command would ask each time. A "No" does not count here.
  */
+export const counts_later = (
+  kind: CommandOwner['kind'],
+  author: Principal | null,
+): author is Principal => kind === 'ticket_command' && author !== null;
 export const user_allowed_before = (
   sql: ReadSql,
   { kind }: Pick<CommandOwner, 'kind'>,
   author: Principal | null,
   sha256: string,
 ): boolean =>
-  kind === 'ticket_command' &&
-  author !== null &&
+  counts_later(kind, author) &&
   sql.get(
     `SELECT 1 FROM command_approvals WHERE account_id IS NULL AND kind=? AND sha256=? AND state='allowed'
      AND answered_by_user=1 AND author->>'$.kind'=? AND author->>'$.id'=?`,
@@ -226,10 +227,17 @@ export function waiting_commands(sql: ReadSql): WaitingCommand[] {
 export const approval_state = (
   sql: ReadSql,
   approval_id: string,
-): { state: ApprovalState; answered_by_user: number } | undefined =>
-  sql.get('SELECT state,answered_by_user FROM command_approvals WHERE approval_id=?', [
-    approval_id,
-  ]);
+):
+  | (Pick<WaitingCommand, 'owner_id' | 'sha256'> & {
+      name: string;
+      state: ApprovalState;
+      answered_by_user: number;
+    })
+  | undefined =>
+  sql.get(
+    'SELECT owner_id,sha256,name,state,answered_by_user FROM command_approvals WHERE approval_id=?',
+    [approval_id],
+  );
 /** False if the command does not wait any more. */
 export const settle_command = (
   tx: TransactionSql,

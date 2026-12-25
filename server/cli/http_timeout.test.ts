@@ -31,7 +31,7 @@ function invocation(args: string[], url: string) {
 
 // Risk: a slow response past the read timeout once reported an outage, hiding that the request
 // may still run.
-test('CLI reports a response read timeout distinctly from an unavailable server', async () => {
+test('CLI reports a response read timeout distinctly from an unavailable server and from a sandbox without a network', async () => {
   const limits = { connect_ms: 1000, write_ms: 1000, read_ms: 30 };
   const sockets = new Set<import('node:net').Socket>();
   const identities: unknown[] = [];
@@ -116,11 +116,9 @@ test('CLI reports a response read timeout distinctly from an unavailable server'
   expect(refused.exit_code).toBe(2);
   expect(refused.stderr).toContain('The Regular Staff server is unavailable.');
   expect(refused.stderr).toContain('No panels call can work until the server is available.');
-});
 
-// Risk: an agent that asks first runs `panels` beside another command, hears that the server is
-// down, and stops its work.
-test('CLI says how to reach the server from a sandbox', async () => {
+  // Risk: an agent that asks first runs `panels` beside another command, hears that the server is
+  // down, and stops its work.
   const stopped = Object.assign(new Error('connect EPERM'), { code: 'EPERM' });
   for (const args of [
     ['ticket', 'show', 't_1'],

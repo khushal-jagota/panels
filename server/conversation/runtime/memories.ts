@@ -7,7 +7,7 @@ import { message_content_text } from '../message_content.ts';
 import { conversation_event_payload_from_canonical_json } from '../record/codec.ts';
 import { from_owner, is_worker_step_opener } from '../views/logic/bodies.ts';
 import type { DeliveryServices, Message } from './contracts.ts';
-import { has_full_access } from './answers.ts';
+import { agent_has_full_access } from './access.ts';
 import { dispatch_note } from './messages.ts';
 import type { ConversationState } from './state.ts';
 
@@ -32,7 +32,7 @@ export async function bring_memories(
       const turns = [...talk.turns, ...now].slice(-TURNS);
       return turns.length === 0
         ? null
-        : { ...talk, turns, asks_first: !has_full_access(host, state) };
+        : { ...talk, turns, asks_first: !agent_has_full_access(host, state) };
     });
     return (
       memories &&

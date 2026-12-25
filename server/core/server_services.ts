@@ -558,7 +558,12 @@ export class ServerServices {
       bind_cloud_setup(database, setup);
       this.cloud_setup.own(setup);
       this.command_approvals.own(
-        new CommandApprovals({ database, changes, cards, now: () => context.clock.nowUnix() }),
+        new CommandApprovals({
+          database,
+          changes,
+          connections,
+          now: () => context.clock.nowUnix(),
+        }),
       );
     }
     const cloud_setup = this.cloud_setup.value;

@@ -2,7 +2,8 @@ import { access, constants } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import type { Options, Settings } from '@anthropic-ai/claude-agent-sdk';
 import { ALLOWED_PANELS_COMMANDS } from '../../../agent_access/allowed_commands.ts';
-import { PROGRAM_SETTINGS } from '../../../agent_access/program_settings.ts';
+import { PROGRAM_SETTINGS, READ_ONLY_NAMES } from '../../../agent_access/program_settings.ts';
+import { OWNERSHIP_FILE } from '../../../ticket_workspaces/contracts.ts';
 import type { OwnedOneShotChildren } from '../../../lifecycle/contracts.ts';
 import type { MissingSandboxTools } from '../../../conversation/snapshot/contracts.ts';
 import { CLAUDE_PERMISSION_MODE } from './configuration.ts';
@@ -70,9 +71,7 @@ export async function missing_sandbox_tools(
 const COMMANDS = ALLOWED_PANELS_COMMANDS.map((command) => `panels ${command}:*`);
 
 /** Claude Code asks for its own settings by itself, and for its skills, agents and commands. */
-const SETTINGS_OF_OTHERS = PROGRAM_SETTINGS.filter(
-  (name) => name !== '.claude' && name !== '.mcp.json',
-);
+const asks_by_itself = (name: string) => name === '.claude' || name === '.mcp.json';
 
 /**
  * Without a sandbox, Claude Code asks before each command. With one, it must refuse to start if the
@@ -85,7 +84,8 @@ export const asks_first_settings = (
   permissions: {
     allow: COMMANDS.map((command) => `Bash(${command})`),
     // Two slashes start an absolute path.
-    ask: SETTINGS_OF_OTHERS.flatMap((name) => [
+    deny: [`Edit(/${folder}/${OWNERSHIP_FILE})`],
+    ask: PROGRAM_SETTINGS.filter((name) => !asks_by_itself(name)).flatMap((name) => [
       `Edit(/${folder}/${name})`,
       `Edit(/${folder}/${name}/**)`,
     ]),
@@ -96,7 +96,11 @@ export const asks_first_settings = (
         failIfUnavailable: true,
         autoAllowBashIfSandboxed: true,
         excludedCommands: COMMANDS,
-        filesystem: { denyWrite: SETTINGS_OF_OTHERS.map((name) => join(folder, name)) },
+        filesystem: {
+          denyWrite: READ_ONLY_NAMES.filter((name) => !asks_by_itself(name)).map((name) =>
+            join(folder, name),
+          ),
+        },
       }
     : { enabled: false },
 });

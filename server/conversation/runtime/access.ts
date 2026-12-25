@@ -1,10 +1,25 @@
 /** The access that a running agent works under, against the choice of the User. */
 import type { BackendChild } from '../backends/contracts.ts';
+import type { BackendCapabilities } from '../../drivers/core/capabilities.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
-import { has_full_access } from './answers.ts';
+import type { ConversationCoreOptions } from './contracts.ts';
 import type { ConversationState } from './state.ts';
 
 export const child_full_access = new WeakMap<BackendChild, boolean>();
+
+export const agent_has_full_access = (
+  host: { readonly options: Pick<ConversationCoreOptions, 'has_full_access'> },
+  state: ConversationState,
+): boolean => host.options.has_full_access?.(state.record.backend_key) === true;
+
+/** Both say the same. An older machine reads the first one only. */
+export const access_at_start = (
+  full_access: boolean,
+  { startsWithFullAccessUnlessTold }: BackendCapabilities['sessions'],
+) => ({
+  dangerous_mode: full_access,
+  asks_first: !full_access && startsWithFullAccessUnlessTold,
+});
 
 /** False: only a new process can take the access of now. */
 export async function take_current_access(
@@ -15,7 +30,7 @@ export async function take_current_access(
   const { fixesAccessAtStart, changesAccessWhileRunning, startsWithFullAccessUnlessTold } =
     host.options.backend_registry.require_live(state.record.backend_key).capabilities.sessions;
   if (!fixesAccessAtStart) return true;
-  const full_access = has_full_access(host, state);
+  const full_access = agent_has_full_access(host, state);
   let known = child_full_access.get(child);
   // The home restarted and kept this child. A program that takes changes can have a newer access
   // than its start says.
@@ -38,14 +53,36 @@ export async function take_current_access(
   return true;
 }
 
-/** Programs that take a new access only at their start get it with the next message. */
-export function change_access_of_running_agents(
-  host: SqliteProcessConversationSystem,
-): Promise<void>[] {
-  return [...host.conversations.values()].flatMap((state) => {
+/**
+ * Programs that take a new access only at their start get it with the next message. So does an
+ * agent that did not take it here, or not yet.
+ */
+export function change_access_of_running_agents(host: SqliteProcessConversationSystem): {
+  readonly work: readonly Promise<void>[];
+  readonly waits_for_next_message: () => Readonly<Record<string, number>>;
+} {
+  const waiting = new Set<ConversationState>();
+  const work = [...host.conversations.values()].flatMap((state) => {
     const { child } = state;
-    return child === null || state.child_is_quarantined
-      ? []
-      : [take_current_access(host, state, child).then(() => {})];
+    if (child === null || state.child_is_quarantined) return [];
+    waiting.add(state);
+    return [
+      take_current_access(host, state, child).then((taken) => {
+        if (taken) waiting.delete(state);
+      }),
+    ];
   });
+  return {
+    work,
+    waits_for_next_message: () => {
+      const counts: Record<string, number> = {};
+      for (const state of waiting) {
+        // An agent that has no message yet takes the access before it gets one.
+        if (state.running_turn === null && !state.reserved_turn?.prompt_write_attempted) continue;
+        const program = state.record.backend_key;
+        counts[program] = (counts[program] ?? 0) + 1;
+      }
+      return counts;
+    },
+  };
 }

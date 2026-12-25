@@ -499,8 +499,11 @@ export interface ConversationSystem {
   /** The agent's program is there, also between turns. A message to it starts nothing. */
   agent_program_runs(conversation_id: string): Promise<boolean>;
   has_pending_permission_ask(conversation_id: string): Promise<boolean>;
-  /** The access of a program changed: answer, or give back, the permission asks that wait. */
-  settle_permission_asks_for_full_access?(): Promise<void>;
+  /**
+   * The access of a program changed: tell the agents that work, and answer, or give back, the
+   * permission asks that wait. The answer counts the agents of each program that did not take it.
+   */
+  apply_program_access?(): Promise<Readonly<Record<string, number>>>;
   has_pending_user_input(conversation_id: string): Promise<boolean>;
 }
 

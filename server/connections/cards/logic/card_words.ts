@@ -61,10 +61,21 @@ function own_words({
   if (card.type === 'command') {
     const what = card.runs === 'command' ? 'command' : 'script';
     const keys = card.secret_names.join(', ');
+    const uses = card.accounts.map(
+      ({ service_name, account_name }) =>
+        `It uses ${service_name}${account_name ? ` with ${account_name}` : ''}.`,
+    );
+    const parts = uses.length ? `${what} or an account` : what;
     return {
       title: `Let Regular Staff run the ${what} “${card.name}”`,
-      line: [card.place, `If the ${what} changes, it asks again.`].filter(Boolean).join(' '),
-      detail: ['It runs with full access.', keys && `Its saved keys: ${keys}.`]
+      line: [
+        card.place,
+        `If the ${parts} changes, it asks again.`,
+        card.counts_later && 'A yes also counts in later Tickets of this agent.',
+      ]
+        .filter(Boolean)
+        .join(' '),
+      detail: ['It runs with full access.', keys && `Its saved keys: ${keys}.`, ...uses]
         .filter(Boolean)
         .join(' '),
       settled:
@@ -73,7 +84,10 @@ function own_words({
           : state === 'declined'
             ? `You said no. The ${what} does not run.`
             : state === 'allowed_by_full_access'
-              ? 'Allowed by full access.'
+              ? [
+                  'Allowed by full access.',
+                  ...card.accounts.map(({ service_name }) => `${service_name} still asks.`),
+                ].join(' ')
               : state === 'canceled'
                 ? `Canceled. The ${what} did not run.`
                 : `${what === 'command' ? 'Command' : 'Script'} allowed.`,

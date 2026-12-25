@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, realpath, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ALLOWED_PANELS_COMMANDS } from '../../../agent_access/allowed_commands.ts';
-import { PROGRAM_SETTINGS } from '../../../agent_access/program_settings.ts';
+import { READ_ONLY_NAMES } from '../../../agent_access/program_settings.ts';
 import { BackendSpawnFailed } from '../../../conversation/backends/contracts.ts';
 import type { ThreadStartParams, TurnStartParams } from './protocol.ts';
 
@@ -18,7 +18,7 @@ type TurnAccess = Pick<
 const PROFILE = 'asks_first';
 /** The folder and the temporary folder are writable, and the internet is closed. */
 export const profile_arguments = (): string[] => {
-  const settings = PROGRAM_SETTINGS.map((name) => `${JSON.stringify(name)}="read"`).join(',');
+  const settings = READ_ONLY_NAMES.map((name) => `${JSON.stringify(name)}="read"`).join(',');
   return [
     '-c',
     `permissions={${PROFILE}={extends=":workspace",filesystem={":workspace_roots"={"."="write",${settings}},":slash_tmp"="read"},network={enabled=false}}}`,

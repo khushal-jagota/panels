@@ -47,6 +47,12 @@ export function read_account(sql: ReadSql, account_id: string): AccountRow {
   if (!row) throw new PlannerError('not_found', 'This account is not connected.');
   return row;
 }
+export const names_of = ({
+  service,
+  service_name,
+  name,
+}: Pick<AccountRow, 'service' | 'service_name' | 'name'>): string[] =>
+  [service, service_name, name, name && `${service}:${name}`].filter((value) => value !== null);
 /** An agent names an account by its ID, by the address, or by the service when it has only one. */
 export function named_account<
   Row extends Pick<AccountRow, 'account_id' | 'service' | 'service_name' | 'name'>,
@@ -55,9 +61,7 @@ export function named_account<
   const exact = rows.find((row) => row.account_id === named);
   if (exact) return exact;
   const matches = rows.filter((row) =>
-    [row.service, row.service_name, row.name, row.name && `${row.service}:${row.name}`].some(
-      (value) => value?.toLowerCase() === wanted,
-    ),
+    names_of(row).some((value) => value.toLowerCase() === wanted),
   );
   if (matches.length === 1) return matches[0]!;
   if (matches.length === 0)

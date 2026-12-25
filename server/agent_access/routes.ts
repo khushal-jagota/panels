@@ -2,7 +2,8 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { AgentAccessResponse, ProgramAccess } from './contracts.ts';
-import { choose_program_access, has_a_choice, read_agent_access } from './index.ts';
+import { has_a_choice } from '../shared/agentAccess.ts';
+import { choose_program_access, read_agent_access } from './index.ts';
 import { read_program_settings } from './settings.ts';
 
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
@@ -40,12 +41,14 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       only_the_user(request);
       const { programs } = request.body as { programs: Record<string, ProgramAccess> };
       database.write((tx) => choose_program_access(tx, programs, clock.nowUnix()));
+      let waits_for_next_message: AgentAccessResponse['waits_for_next_message'] = {};
       try {
-        await services.conversationSystem?.settle_permission_asks_for_full_access?.();
+        waits_for_next_message =
+          (await services.conversationSystem?.apply_program_access?.()) ?? {};
       } catch (error) {
         console.error('full access settle failed', error);
       }
-      return read();
+      return { ...read(), waits_for_next_message };
     },
   );
 

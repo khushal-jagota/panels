@@ -9,7 +9,7 @@ export function connectionCardLine({ words }: ConnectionCardRowBody): string {
 type Answer = { value: CardAnswer; label: string };
 export function cardAnswers({ card }: ConnectionCardRowBody): Answer[] {
   const no: Answer = { value: "decline", label: "No" };
-  if (card.type === "command") return [{ value: "once", label: card.runs === "command" ? "Allow this command" : "Allow this script" }, no];
+  if (card.type === "command") return [{ value: "allow_command", label: card.runs === "command" ? "Allow this command" : "Allow this script" }, no];
   if (card.type === "script") return [{ value: "once", label: "Allow this script" }, no];
   const once: Answer = { value: "once", label: "Allow once" };
   if (card.type !== "action" || card.tool === null) return [once, no];
