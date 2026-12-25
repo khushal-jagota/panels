@@ -14,7 +14,7 @@ An update takes its own snapshot when it must change the database. The first mac
 
 ## Restore
 
-Restore only while the service is stopped. It checks the whole snapshot, then replaces the database and the folders that the snapshot lists. It is not one transaction. The memory loads its copy when the server starts.
+Restore only while the service is stopped. It checks the whole snapshot, then replaces the database and the folders that the snapshot lists. It is not one transaction. The memory loads its copy when the server starts. A return after a failed update leaves the memory alone.
 
 The previous app refuses a database at a different schema revision. To go back by hand after a schema step, you need that update's snapshot, and **data written after the step is lost**.
 

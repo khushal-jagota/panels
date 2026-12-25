@@ -12,6 +12,7 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  renameSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
@@ -26,6 +27,7 @@ mkdirSync(work, { recursive: true });
 process.env.PLAN_APP_ROOT = app;
 const at = (path: string) => import(join(app, 'server', path));
 const { memory_backup } = await at('memory/backup.ts');
+const { stage_database_copy, create_database_backup } = await at('environments/backup/capture.ts');
 const { createDatabase } = await at('core/database/index.ts');
 const { issue_launch_token } = await at('agent_identity/data.ts');
 const t0 = Date.now();
@@ -394,10 +396,29 @@ note(
   await until(async () => (await use(m, 'search', { query: 'result' })).text.includes('note-'), 60),
 );
 note('Save after the sudden stop', await until(() => save(m, 20), 20));
-// GBrain does not take over a copy that was made while it still worked on a save.
-await new Promise((done) => setTimeout(done, 15_000));
+// An update that prepares its snapshot, stops the home after one more save, and fails.
+const backups = join(m.root, 'data/backups');
+const prepared = await stage_database_copy(database_of(m), backups);
+const saved_last = await save(m, 22);
+await stop(m);
+const snapshot = await create_database_backup(database_of(m), backups, 'f'.repeat(40), {
+  staged_copy: prepared,
+});
+execFileSync(
+  join(app, 'node/bin/node'),
+  [join(app, 'server/environments/updates/restore_main.ts'), snapshot, database_of(m)],
+  { cwd: app, env: environment(m, 0) as NodeJS.ProcessEnv },
+);
+await start(m);
+await until(() => is_on(m), 90);
+note(
+  'After a failed update the note from just before it is there',
+  saved_last && (await can_read(m, 22)),
+);
+// Directly after a save, and two at one time.
+const saved_before_copy = await save(m, 23);
 const backup = memory_backup(database_of(m));
-await backup.refresh();
+await Promise.all([backup.refresh(), backup.refresh()]);
 note(
   'The copy for the backup',
   backup.folder === join(m.memory, 'copy') &&
@@ -423,14 +444,28 @@ await send(m, 'PUT', '/memory', { ...choices, enabled: false });
 note('Off, also without an agent', await until(async () => (await view(m)).activity === 'off', 60));
 await new Promise((done) => setTimeout(done, 1000));
 note('Off leaves no program', left().length === 0, left());
+// A new machine does not have the old home. Its database still names the old page folder.
+await stop(m);
+renameSync(m.root, `${m.root}-away`);
 await start(r);
 note('A restored home turns on', await until(() => is_on(r), 90), (await view(r)).problem ?? '');
-note('It has the notes and takes a new one', (await can_read(r, 20)) && (await save(r, 21)));
+note(
+  'It has the notes and takes a new one',
+  saved_before_copy && (await can_read(r, 23)) && (await save(r, 21)),
+);
 note(
   'It has the shared skills too',
   (await use(r, 'list_skills', { schema_version: 2 })).text.includes('memory-care'),
 );
-for (const h of [r, m]) await stop(h);
+await restored.refresh();
+await stop(r);
+await restored.restored();
+await start(r);
+note(
+  'A copy loads again in its own home',
+  (await until(() => is_on(r), 90)) && (await can_read(r, 21)) && (await save(r, 24)),
+);
+await stop(r);
 await new Promise((done) => setTimeout(done, 1000));
 note('Nothing of the test runs any more', left().length === 0, left());
 console.log(`${passed} of ${count} passed, ${((Date.now() - t0) / 1000).toFixed(0)} s`);

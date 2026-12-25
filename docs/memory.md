@@ -96,8 +96,10 @@ Without a key, GBrain searches by words. With a key of Voyage, OpenAI, Google or
 
 Everything is in `data/memory`. The pages are in `pages`, the database is in `database`, and `logs` holds the last night.
 
-- A [backup](backups.md) and a [move of the home](environments.md) hold only `data/memory/copy`: a database dump, the pages, the choices and the GBrain version. It has no password, token or search key, so the owner enters the search key again after a restore. If the copy fails, the backup goes on with the older copy and the log says so.
-- Before a new GBrain version changes the database, the server makes `copy-before-update`. If the owner goes back to the older release, that copy is loaded.
+- A [backup](backups.md) and a [move of the home](environments.md) hold only `data/memory/copy`: a database dump, the pages, the choices and the GBrain version. It has no password, token or search key, so the owner enters the search key again after a restore. Panels keeps a copy only if GBrain can load it: GBrain takes over no database with unfinished work, so a copy that caught a save is made again, for up to three minutes. Only the moment when the copy starts to read the database must be quiet, so saves can go on. After a large import, GBrain can have unfinished work for many minutes, and there is no new copy until it ends. Without a new copy, the backup goes on with the older one, and the page names its day until the next good copy. A move of the home stops instead. One copy is made or read at a time.
+- After a failed update, the live memory stays as it is, with each note from before the update. Only a restore that a person asks for loads the copy.
+- An update prepares its backup while the home still runs, possibly hours before. So the backup of an update can hold an older memory than its database. A person who restores it by hand later does not get the notes from between.
+- Before a new GBrain version changes the database, the server makes `copy-before-update` and writes down that the change starts. If the owner goes back to the older release, or if the change was cut off, that copy goes back into the same folders. GBrain finishes saves that a stop cut off about two minutes later, and new saves can wait that long.
 - A restored memory starts as a new GBrain installation that takes over the pages, because GBrain ties a page folder to one machine and one path.
 - **Never open a copy on the machine where its home still runs.** The take-over removes the marks of the living home, which then refuses to save.
 
@@ -126,8 +128,8 @@ It shows no card and no page for this yet.
 | `brain/brain.ts` | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `bring`, `night`, `try_again`, `tokens` |
 | `agents/agents.ts` | Knows which agent gives each model, and answers GBrain | `options`, `models`, `check`, `start`, `stop` |
 | `learning/learning.ts` | Turns finished work into pages, lessons and guidance | `start`, `close`, `learn_from`, `try_again`, `allow_removal`, `view` |
-| `backup.ts` | The one door for a backup, a restore and a move of the home | `memory_backup(database_path)`: `folder`, `refresh`, `restored` |
+| `backup.ts` | The one door for a backup, a restore and a move of the home | `memory_backup(database_path)`: `folder`, `refresh`, `read`, `restored` |
 
 `memory.ts` holds the front and the learning together. The versions, the locks and the text that waits belong to the Worker types (`server/worker_types/versions.ts`), so the guidance works with the memory off.
 
-Only `backup.ts` uses the one function of `brain/` that copies the database from another process. `server/conversation/runtime/memories.ts` is the one place in a conversation that asks for pages, for a prompt and for a steer. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page, and `web/src/components/memory/MemorySetup.svelte` is the setup.
+`brain/copy.ts` makes each copy. From outside `brain/`, only `backup.ts` uses it. `server/conversation/runtime/memories.ts` is the one place in a conversation that asks for pages, for a prompt and for a steer. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page, and `web/src/components/memory/MemorySetup.svelte` is the setup.
