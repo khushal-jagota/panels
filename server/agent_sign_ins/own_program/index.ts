@@ -166,8 +166,9 @@ export class OwnProgramAtHome implements PageSignIn {
     const { secret } = await this.current();
     return (await this.openai.models(secret)).map((model) => this.recipe.offered(model));
   }
-  close(): void {
+  async close(): Promise<void> {
     void this.end_attempt();
+    await this.asking?.catch(() => {});
   }
 
   private async current(): Promise<HomeProgramToken> {

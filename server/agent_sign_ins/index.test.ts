@@ -329,15 +329,45 @@ async function a_sleep_gives_no_ended_token(sign_ins: AgentSignIns, machine_id: 
   asleep.mockRestore();
 }
 
+/** Codex renews in the home, and OpenCode in its own program. Each renewal uses up the last one. */
+async function a_stop_loses_no_renewal(parts: ReturnType<typeof home>) {
+  const { sign_ins, second, machine_id, sign_in, program_signs_in } = parts;
+  now = Date.now();
+  program.order({ renewal: 'works', token_seconds: 200 });
+  await program_signs_in();
+  await sign_in();
+  now += TOKEN_SECONDS * 1000;
+  program.order({ renewal: 'slow', token_seconds: 3 * TOKEN_SECONDS });
+  const answer = Promise.withResolvers<void>();
+  openai.state.hold = answer.promise;
+  const [codex, opencode] = [openai.state.renewals, program.calls('renewal')];
+  const asked = ['codex', 'opencode'].map((agent) => sign_ins.material(agent, machine_id));
+  const given = Promise.allSettled(asked);
+  await vi.waitFor(() => {
+    expect(openai.state.renewals).toBe(codex + 1);
+    expect(program.calls('renewal')).toBe(opencode + 1);
+  });
+  // The stop of the server does these two in this order.
+  program.host.one_shot_children.seal();
+  let closed = false;
+  const closing = sign_ins.close().then(() => (closed = true));
+  // The program of OpenCode is not killed, and it saves its new sign-in.
+  expect((await asked[1]!).secret).toMatch(/^invented-/);
+  expect(closed).toBe(false);
+  answer.resolve();
+  await closing;
+  // The next server reads the new sign-in. The old one is used up.
+  expect((await second.material('codex', machine_id)).secret).toBe(openai.state.secrets.at(-2));
+  expect(await given).toMatchObject(Array(2).fill({ status: 'fulfilled' }));
+}
+
 // Risk: a short fault of a company signs the home out, or a sign-in or a key that it refused is
-// tried again and again. Also proved here: a machine gives no token that ended while it slept.
+// tried again and again. Also proved here: a machine gives no token that ended while it slept, and a
+// stop of the server loses no renewal that runs.
 test('a fault of a company keeps the sign-in, and a refused one asks for a person', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  const { database, sign_ins, machine_id, sign_in, program_signs_in } = home([
-    'codex',
-    'claude',
-    'opencode',
-  ]);
+  const parts = home(['codex', 'claude', 'opencode']);
+  const { database, sign_ins, machine_id, sign_in, program_signs_in } = parts;
   database.write((tx) => sign_ins.use_on(tx, machine_id));
   await sign_in();
   await a_sleep_gives_no_ended_token(sign_ins, machine_id);
@@ -420,4 +450,5 @@ test('a fault of a company keeps the sign-in, and a refused one asks for a perso
   });
   for (const token of [...openai.state.secrets, present.secret, 'invented-key', 'other-key'])
     expect(JSON.stringify(warn.mock.calls)).not.toContain(token);
+  await a_stop_loses_no_renewal(parts);
 });
