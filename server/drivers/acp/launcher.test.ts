@@ -188,10 +188,10 @@ test('a failed stderr reader retains complete lines and logs once while cleanup 
   vi.mocked(spawn_owned_process).mockResolvedValueOnce(owned as unknown as OwnedProcess);
   const errors: unknown[] = [];
   const launcher = new AcpLauncher(new ChildProcesses(), synthetic_runtime, { label });
-  const client = await launcher.start({ ...launch, secrets: ['invented-key'] }, resolved, {
+  const client = await launcher.start({ ...launch, secrets: ['key'] }, resolved, {
     log: (error) => errors.push(error),
   });
-  owned.child.stderr.write('ok invented-key\n');
+  owned.child.stderr.write('ok key\n');
   owned.child.stderr.write('123456789');
   expect(launcher.standard_error_tail()).toBe('ok [redacted]\n');
   expect(client.signal.aborted).toBe(false);
