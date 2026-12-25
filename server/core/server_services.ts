@@ -44,6 +44,7 @@ import { create_backend_runtime } from '../conversation/snapshot/composition.ts'
 import { CredentialRequestOperations } from '../connections/keys/requests/service.ts';
 import { ConnectionOperations } from '../connections/service.ts';
 import { SavedKeys } from '../connections/keys/index.ts';
+import { move_voice_key } from '../conversation/voice_transcription/key.ts';
 import { create_connections } from '../connections/compose.ts';
 import {
   createConnectionRoutes,
@@ -292,6 +293,7 @@ export class ServerServices {
     const open_runs = options.readOpenRuns?.(before_record) ?? new Map();
     areas.initialize(database, config, clock, open_runs);
     saved_keys.move_old_values();
+    move_voice_key(saved_keys, config);
     const context: ConversationCompositionContext = {
       ...before_record,
       record: areas.getRuntime(),
