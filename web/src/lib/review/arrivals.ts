@@ -29,6 +29,7 @@ export interface PagePart {
   ask?: ReviewAskItem;
   proposal?: NavigationReviewProposalItem;
   message?: { item: ReviewMessageItem; after: number };
+  claims?: true;
 }
 
 /** The open card and all that stands on it. */
@@ -69,6 +70,7 @@ const messagePartId = (conversation: string, after: number) => `message:${conver
 
 /** What the queue waits for on this card, in the order of the queue. */
 function waitingParts({ item }: WebReviewCard, runs: MessageRuns): PagePart[] {
+  if (item.review_item_type === "claims") return [{ id: "claims", origin: "claims", ended: false, claims: true }];
   const ask = item.review_item_type === "ask" ? item : item.review_item_type === "ticket" ? item.ask : null;
   const proposal = item.review_item_type === "ticket" ? item.proposal : null;
   return [

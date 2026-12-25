@@ -31,6 +31,7 @@ import { read_review_queue, review_body } from '../navigation/views/review_cards
 import type { ReviewQueueTicketEntry } from '../navigation/views/review_queue_contracts.ts';
 import { read_review_cards } from '../notifications/live_activity.ts';
 import type { ReviewSkipEntry } from '../review_skips/contracts.ts';
+import { skip_claims_card, write_claims_card } from '../review_skips/claims.ts';
 import { move_review_cards } from '../review_skips/move.ts';
 import { order_review_cards } from '../review_skips/order.ts';
 import { read_review_skips, write_review_skips } from '../review_skips/data.ts';
@@ -474,12 +475,14 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
       total: 0,
       skipped: 0,
       cards: [],
+      claims: null,
     });
     expect(fixture().read(review_body)).toEqual({
       available: false,
       total: null,
       skipped: null,
       cards: [],
+      claims: null,
     });
     expect(fixture().read(read_review_queue)).toEqual({
       available: false,
@@ -487,6 +490,7 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
       scope: null,
       counts: null,
       entries: [],
+      claims: null,
     });
   } finally {
     await asking.app.close();
@@ -652,6 +656,7 @@ test('a blocker holds proposals, messages and assignments until it is done', asy
       total: 0,
       skipped: 0,
       cards: [],
+      claims: null,
     });
     const flag = (id: string, type: string) =>
       f.database.read(
@@ -1267,6 +1272,8 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
 
 // Risk: clients previously loaded only a 60-card Review window and guessed counts for skipped
 // entries beyond 60.
+// Risk: claims stand among the entries, where an installed iPhone app stops reading Review.
+// Risk: a skipped card of claims stays away when a night finds more, or comes back without a new one.
 test('server-evaluated skips stay exact beyond 60 Review entries when an item past 60 changes', async () => {
   const f = await setup(false);
   try {
@@ -1320,6 +1327,32 @@ test('server-evaluated skips stay exact beyond 60 Review entries when an item pa
       skipped_cards: 64,
     });
     expect(after.entries.find((entry) => entry.id === lastId)?.skipped).toBe(false);
+    const claims_after = (waiting: number[]) => {
+      f.database.write((tx) =>
+        write_claims_card(
+          tx,
+          waiting.map((id) => ({ id, found_at: id * 10 })),
+        ),
+      );
+      const { claims, ...queue } = f.database.read(read_review_queue);
+      expect({ ...queue, claims: null }).toEqual(after);
+      return claims;
+    };
+    expect(claims_after([7, 9])).toEqual({
+      claims: 2,
+      newest: 9,
+      waiting_since: 70,
+      skipped: false,
+    });
+    f.database.write((tx) => skip_claims_card(tx, 9));
+    expect(claims_after([7])).toEqual({ claims: 1, newest: 7, waiting_since: 70, skipped: true });
+    expect(claims_after([7, 10])).toEqual({
+      claims: 2,
+      newest: 10,
+      waiting_since: 70,
+      skipped: false,
+    });
+    expect(claims_after([])).toBe(null);
   } finally {
     await f.app.close();
     f.navigation.close();

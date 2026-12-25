@@ -70,6 +70,16 @@ GBrain's own night, `gbrain dream`, tidies the notes and writes pages about them
 
 GBrain counts the failures of a step and stops asking after three in a day. The page then shows "Try again", which clears that count.
 
+## The claims of the night
+
+A claim says who believes what, and how sure they are. The switch "Suggest claims" in Settings is off at first, and GBrain then skips the step and uses no tokens for it. With the switch on, the night reads new and changed pages of the types in `CLAIM_PAGE_TYPES` (`server/memory/brain/claims.ts`): email, Slack, iMessage, conversations, meetings, people and companies. The notes, the lessons, the taste and the guidance are not among them.
+
+- GBrain's night looks for claims only in its own pages. So after it, Regular Staff runs that one step again for each other source, for example a mail account.
+- A claim counts only after the User accepts it. They wait on [one card in Review](review.md#the-claims-of-the-night). Only the User can judge them, and no agent.
+- The words of a claim stay in GBrain. The database holds one row, `waiting_claims`: how many wait, the newest one, since when, and the skip.
+- An answer leaves the card at once, and the server gives it to GBrain in the background, one after the other. If GBrain refuses, the claim comes back with the reason. If the server stops first, the claim waits again without an answer.
+- With the switch off, the card goes away. The waiting claims stay in GBrain and come back with the switch.
+
 ## What the agents of the memory can do
 
 Each of them gets one question in an empty folder. It has no shell, no file, no network, and none of the owner's settings and connections.
@@ -161,7 +171,7 @@ Everything is in `data/memory`. The pages are in `pages`, the database is in `da
 
 ## What we change in GBrain's settings
 
-GBrain's list of claims in the night is off. Its reports about usage are off. It never updates itself. It keeps no archive of conversations. It reads the notes for themes from `sources/notes`. All other settings are GBrain's own. `server/memory/brain/brain.ts` holds the list.
+GBrain's list of claims in the night is off until the owner turns on "Suggest claims", and then reads only [some types of pages](#the-claims-of-the-night). Its reports about usage are off. It never updates itself. It keeps no archive of conversations. It reads the notes for themes from `sources/notes`. All other settings are GBrain's own. `server/memory/brain/brain.ts` holds the list.
 
 ## How a release gets the programs
 
@@ -171,7 +181,7 @@ Postgres is a build of theseus-rs. We pack it again without the parts that we do
 
 ## The iPhone app
 
-It shows no card and no page for this yet.
+It shows no card and no page for this yet, and it does not count the claims.
 
 ## Code
 
@@ -179,9 +189,9 @@ It shows no card and no page for this yet.
 
 | Part                    | Its one job                                                                              | Entry points                                                                                                                      |
 | ----------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `service.ts`, the front | What the owner chose, who can use the memory, when the night runs, what the page says    | `view`, `change`, `connect`, `allow`, `try_again`, `commands`, `use`, `use_for_learning`, `run_agent`, `reading`, `bring`, `tokens`, `start`, `close` |
+| `service.ts`, the front | What the owner chose, who can use the memory, when the night runs, what the page says    | `view`, `change`, `connect`, `allow`, `try_again`, `commands`, `use`, `use_for_learning`, `run_agent`, `reading`, `bring`, `claims`, `judge`, `tokens`, `start`, `close` |
 | `search/search.ts`      | Holds the key of the search service, and lets only a search go out with it               | `check`, `start`, `stop`, `refused`                                                                                               |
-| `brain/brain.ts`        | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `use_for_learning`, `read`, `read_mac`, `bring`, `night`, `try_again`, `tokens`                             |
+| `brain/brain.ts`        | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `use_for_learning`, `read`, `read_mac`, `bring`, `night`, `claims`, `judge`, `try_again`, `tokens`                             |
 | `agents/agents.ts`      | Knows which agent gives each model, and answers GBrain                                   | `options`, `models`, `check`, `run`, `start`, `stop`                                                                              |
 | `learning/learning.ts`  | Turns finished work into pages, lessons and guidance                                     | `start`, `close`, `learn_from`, `try_again`, `allow_removal`, `view`                                                              |
 | `mac/home.ts` and `mac/machine.ts` | Get GBrain Helper onto a Mac, and carry the reads from there | Home: `macs`, `settle`, `state`, `show`, `address`, `close`. Machine: one request from the home, and the bytes |
@@ -189,6 +199,6 @@ It shows no card and no page for this yet.
 
 `memory.ts` holds the front and the learning together. The versions, the locks and the text that waits belong to the Worker types (`server/worker_types/versions.ts`), so the guidance works with the memory off.
 
-`brain/copy.ts` makes each copy. From outside `brain/`, only `backup.ts` uses it. `server/conversation/runtime/memories.ts` is the one place in a conversation that asks for pages, for a prompt and for a steer. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page, and `web/src/components/memory/MemorySetup.svelte` is the setup.
+`claims.ts` holds the claims that wait and the answers on their way, for the front. `brain/copy.ts` makes each copy. From outside `brain/`, only `backup.ts` uses it. `server/conversation/runtime/memories.ts` is the one place in a conversation that asks for pages, for a prompt and for a steer. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page, and `web/src/components/memory/MemorySetup.svelte` is the setup.
 
 `server/memory_sources/` holds the accounts, the Slack channels and the public links. It has five ways in: `view`, `channels`, `change`, `start` and `close`. It gives its pages and accounts to the memory only through `reading()` of the front. `web/src/components/memory/MemorySources.svelte` is its list, for the setup and the page. `MacSources.svelte` puts the two rows of the Mac there.

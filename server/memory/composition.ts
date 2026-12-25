@@ -17,6 +17,7 @@ import type { OwnedChildProcesses, OwnedOneShotChildren } from '../lifecycle/con
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import { list_machines } from '../machines/data.ts';
 import { home_machine_id } from '../machines/home.ts';
+import { write_claims_card } from '../review_skips/claims.ts';
 import { create_worker_supervision_runtime } from '../worker_supervision/composition.ts';
 import { AgentTokens } from './agent_tokens.ts';
 import { MemoryAgents } from './agents/agents.ts';
@@ -118,6 +119,7 @@ export function create_memory(context: MemoryContext): Memory {
       ) !== undefined,
     reads_conversations_of: (caller, id) =>
       database.read((sql) => searchesConversationsOf(sql, caller, id)),
+    save_waiting_claims: (claims) => database.write((tx) => write_claims_card(tx, claims)),
     now,
     announce: context.announce,
   });

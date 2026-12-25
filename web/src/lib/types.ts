@@ -292,7 +292,7 @@ export type ManagerArtifact = {
 
 export type {
   ReviewProposalItem, NavigationReviewProposalItem, ReviewMessageItem, ReviewAskItem,
-  ReviewTicketItem, NavigationReviewTicketItem, NavigationReviewItem, ReviewItem,
+  ReviewTicketItem, NavigationReviewTicketItem, NavigationReviewClaimsItem, NavigationReviewItem, ReviewItem,
 } from "./navigation/contracts";
 
 // A Manager's own identity and its manager's conversation. No card answers for

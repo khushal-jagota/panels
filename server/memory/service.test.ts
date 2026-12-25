@@ -23,8 +23,10 @@ const CHOICES: WantedChoices = {
   setup_step: null,
   brings_at_start: true,
   brings_with_messages: true,
+  suggests_claims: false,
 };
 // Risk: the night starts while agents work, never starts, or starts without a model.
+// Risk: claims stay in Review after the switch is off, or a failed answer loses its claim.
 test('the night waits for a quiet moment until five, and for the models', async () => {
   const root = mkdtempSync(join(tmpdir(), 'memory-front-'));
   vi.useFakeTimers();
@@ -33,6 +35,8 @@ test('the night waits for a quiet moment until five, and for the models', async 
   let has_models = true;
   let activity: MemoryActivity = 'off';
   const night = vi.fn(async () => ({ completed: true, healthy: true }));
+  const save_waiting_claims = vi.fn();
+  const found = [7, 8].map((id) => ({ id, text: `Claim ${id}` }));
   const folder = new MemoryFolder(join(root, 'planner.db'));
   const memory = new MemoryService({
     folder,
@@ -44,6 +48,10 @@ test('the night waits for a quiet moment until five, and for the models', async 
       run: async () => void (activity = 'on'),
       stop: async () => void (activity = 'off'),
       night,
+      claims: async () => found,
+      judge: async ({ id }: { id: number }) => {
+        if (id === 8) throw new Error('no answer');
+      },
     },
     agents: {
       options: async () => [{ backend_key: 'first' }],
@@ -57,6 +65,7 @@ test('the night waits for a quiet moment until five, and for the models', async 
     works_without: () => false,
     now: () => new Date(now),
     announce: () => {},
+    save_waiting_claims,
   } as unknown as MemoryServiceOptions);
   const nights_at = async (time: string) => {
     now = time;
@@ -79,6 +88,20 @@ test('the night waits for a quiet moment until five, and for the models', async 
     // The first check finds the models, and the next one starts the night.
     await nights_at('2026-03-04T01:01:00Z');
     expect(await nights_at('2026-03-04T01:02:00Z')).toBe(2);
+    expect(save_waiting_claims).not.toHaveBeenCalled();
+    await memory.change({ suggests_claims: true });
+    await memory.settled();
+    expect(save_waiting_claims).toHaveBeenLastCalledWith(
+      found.map((claim) => ({ ...claim, problem: null })),
+    );
+    memory.judge([7, 8, 9], true);
+    expect(memory.claims()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(memory.claims()).toEqual([{ ...found[1], problem: 'no answer' }]);
+    await memory.change({ suggests_claims: false });
+    expect(save_waiting_claims).toHaveBeenLastCalledWith([]);
+    await memory.settled();
+    expect(() => memory.claims()).toThrow();
   } finally {
     vi.useRealTimers();
     await memory.close({ deadline: 0 });
