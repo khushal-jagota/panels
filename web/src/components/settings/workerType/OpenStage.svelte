@@ -12,6 +12,7 @@
   import ReviewerPopover from "../../ReviewerPopover.svelte";
   import { holderFromValue, reviewWaiting } from "../../../lib/ceilingHolder";
   import type { StageReviewerSetting } from "../../../../../server/shared/agentReviewer";
+  import { after_fail_words, type AfterFail } from "../../../../../server/shared/workflow";
   import NotSaved from "./NotSaved.svelte";
   import StageParts from "./StageParts.svelte";
   import StageQuestions from "./StageQuestions.svelte";
@@ -112,6 +113,11 @@
   const OPEN = "open";
   const reviewerWords = (value: string) => value === OPEN ? "Chosen for each task" : value === "supervisor" ? "Manager review" : reviewWaiting(value === "none" ? null : holderFromValue(value));
 
+  /* Only an agent writes stages of its own, so the menu keeps the ones that the page opened with. */
+  const written = untrack(() => typeof stage?.after_fail === "object" ? stage.after_fail : undefined);
+  const AFTER_FAIL: Record<string, AfterFail | undefined> = { tell: undefined, repair: "repair", ...(written && { own: written }) };
+  const afterFails = Object.entries(AFTER_FAIL).map(([value, set]) => ({ value, label: after_fail_words(set) }));
+
   const nameEdit = $derived(saves.editOf("name", id));
   const addEdit = $derived(saves.editOf("add", id));
   const headEdit = $derived(addEdit?.state === "failed" ? addEdit : nameEdit);
@@ -154,13 +160,18 @@
       save={async (value) => saves.review(id, value === OPEN ? undefined : value as StageReviewerSetting)} />
   </div>
 {/snippet}
+{#snippet afterFail()}
+  <div class="stage-after-fail">
+    <ChoiceMenu label="After a fail" variant="ghost" wide options={afterFails} value={stage?.after_fail === undefined ? "tell" : stage.after_fail === "repair" ? "repair" : "own"} onchange={(value) => saves.afterFail(id, AFTER_FAIL[value])} />
+  </div>
+{/snippet}
 {#snippet questions()}
   <StageQuestions questions={stage?.review_questions ?? []} onSave={(value, replaced) => saves.type({ kind: "questions", stage: id, value }, replaced)} />
   <NotSaved {saves} edit={saves.editOf("questions", id)} />
 {/snippet}
 
 <div data-open-stage={id} onfocusin={() => { saves.typing = id; }} onfocusout={leave}>
-  <StageParts {nameField} {aside} {problem} ended={stage?.is_terminal} command={stage?.command} guidance={text} guidanceProblem={textProblem} reviewer={canChange ? reviewer : undefined} questions={stage ? questions : undefined} last={stage ? proposal : undefined} />
+  <StageParts {nameField} {aside} {problem} ended={stage?.is_terminal} command={stage?.command} afterFail={canChange ? afterFail : undefined} guidance={text} guidanceProblem={textProblem} reviewer={canChange ? reviewer : undefined} questions={stage ? questions : undefined} last={stage ? proposal : undefined} />
 </div>
 
 <style>
@@ -171,5 +182,6 @@
   .stage-reviewer { display:flex; }
   .stage-reviewer :global(.reviewer-key) { min-height:52px; width:100%; padding:0 var(--page-card-pad); border:0; border-radius:var(--page-card-radius); background:var(--stage-ground); color:var(--tone-primary); font:inherit; font-size:var(--type-body); }
   .stage-reviewer :global(.reviewer-key:is(:hover, .is-open)) { background:var(--state-step); }
+  .stage-after-fail :global(.choice) { min-height:52px; width:100%; padding:0 var(--page-card-pad); border:0; border-radius:var(--page-card-radius); background:var(--stage-ground); color:var(--tone-primary); font-size:var(--type-body); }
   .stage-command-owner { flex:none; padding:0 var(--button-pad-x); color:var(--tone-tertiary); font-size:var(--type-button); }
 </style>

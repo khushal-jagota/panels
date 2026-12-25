@@ -4,6 +4,7 @@
  */
 import { BRIEF_FIELD_ID } from '../../../worker_types/contracts.ts';
 import type {
+  AfterFail,
   StageDefinition,
   TicketWorkflowDefinition,
   WorkflowDefinition,
@@ -29,8 +30,19 @@ export function stage_before(definition: WorkflowDefinition, stage_id: string) {
   if (!stage) return undefined;
   return definition.stages[definition.stages.indexOf(first_round(definition, stage)) - 1];
 }
+/** The round before this one. Other stages can stand between them after a fail. */
+export function last_round(definition: WorkflowDefinition, stage: StageDefinition) {
+  const rounds = rounds_of(definition, stage);
+  return rounds[rounds.findIndex((s) => s.id === stage.id) - 1];
+}
 export const is_sent_back = (ticket: Pick<Ticket, 'field_approvals'>, field: string) =>
   ticket.field_approvals[field]?.method === 'sent_back';
+
+export const is_failed = (ticket: Pick<Ticket, 'field_approvals'>, field: string) =>
+  ticket.field_approvals[field]?.method === 'failed';
+/** Its text stays as it was, and it is not a result that later work can use. */
+export const is_ended_round = (ticket: Pick<Ticket, 'field_approvals'>, field: string) =>
+  is_sent_back(ticket, field) || is_failed(ticket, field);
 
 /** The Brief to work from: the newest round that has a text. */
 export function brief_field(ticket: Pick<Ticket, 'workflow' | 'field_values'>): string | null {
@@ -48,7 +60,7 @@ export function accepted_fields(ticket: Ticket): Record<string, string> {
     stages
       .filter(
         ({ gating_field: field }) =>
-          field !== null && ticket.field_approvals[field] && !is_sent_back(ticket, field),
+          field !== null && ticket.field_approvals[field] && !is_ended_round(ticket, field),
       )
       .map((s) => [
         first_round(ticket.workflow, s).gating_field!,
@@ -57,34 +69,83 @@ export function accepted_fields(ticket: Ticket): Record<string, string> {
   );
 }
 
-/** The workflow with a new round of this stage right after it. */
-export function add_round(
+/** The names of a stage with the first number that no other stage or field has. */
+function free_names(
   workflow: TicketWorkflowDefinition,
-  stage_id: string,
-): { workflow: TicketWorkflowDefinition; stage: string } {
-  const at = workflow.stages.findIndex((s) => s.id === stage_id);
-  const sent_back = workflow.stages[at]!;
-  const first = first_round(workflow, sent_back);
+  { id, gating_field, label }: StageDefinition,
+  number: number,
+) {
   // A Manager can have added a stage with one of these names.
   const taken = new Set([
     ...workflow.stages.flatMap((s) => [s.id, s.gating_field, s.label]),
     ...workflow.fields.map((f) => f.id),
   ]);
-  let number = rounds_of(workflow, sent_back).length + 1;
-  const names = () => ({
-    id: `${first.id}_${number}`,
-    gating_field: `${first.gating_field}_${number}`,
-    label: `${first.label} ${number}`,
-  });
+  const names = () =>
+    number === 1
+      ? { id, gating_field: gating_field!, label }
+      : {
+          id: `${id}_${number}`,
+          gating_field: `${gating_field}_${number}`,
+          label: `${label} ${number}`,
+        };
   while (Object.values(names()).some((name) => taken.has(name))) number += 1;
-  const next: StageDefinition = { ...sent_back, ...names(), repeats: first.id };
-  const field_at = workflow.fields.findIndex((f) => f.id === sent_back.gating_field) + 1;
+  return names();
+}
+function put_after(
+  workflow: TicketWorkflowDefinition,
+  stage: StageDefinition,
+  next: StageDefinition,
+): TicketWorkflowDefinition {
+  const field_at = workflow.fields.findIndex((f) => f.id === stage.gating_field) + 1;
   return {
-    workflow: {
-      ...workflow,
-      stages: workflow.stages.toSpliced(at + 1, 0, next),
-      fields: workflow.fields.toSpliced(field_at, 0, { id: next.gating_field!, label: next.label }),
-    },
-    stage: next.id,
+    ...workflow,
+    stages: workflow.stages.toSpliced(workflow.stages.indexOf(stage) + 1, 0, next),
+    fields: workflow.fields.toSpliced(field_at, 0, { id: next.gating_field!, label: next.label }),
   };
+}
+
+/** The workflow with a new round of this stage right after it. */
+export function add_round(
+  workflow: TicketWorkflowDefinition,
+  stage_id: string,
+): { workflow: TicketWorkflowDefinition; stage: string } {
+  const ended = workflow.stages.find((s) => s.id === stage_id)!;
+  const first = first_round(workflow, ended);
+  const next: StageDefinition = {
+    ...ended,
+    ...free_names(workflow, first, rounds_of(workflow, ended).length + 1),
+    repeats: first.id,
+  };
+  return { workflow: put_after(workflow, ended, next), stage: next.id };
+}
+
+const REPAIR: StageDefinition = {
+  id: 'needs_repair',
+  label: 'Repair',
+  gating_field: 'repair',
+  is_terminal: false,
+  ownership_mode: 'worker',
+  instructions:
+    'Find why the command failed and repair the cause. Do not weaken the check to make it pass. ' +
+    'Commit the repair as you did the work before it. Then propose: what was wrong, and what you changed. ' +
+    'If you cannot repair it, tell your supervisor and do not propose.',
+};
+/** The workflow with a new round of a failed command, and the stages that come before it. */
+export function add_stages_after_fail(
+  before: TicketWorkflowDefinition,
+  stage_id: string,
+  after_fail: AfterFail,
+): { workflow: TicketWorkflowDefinition; added: StageDefinition[]; round: string } {
+  const round = add_round(before, stage_id);
+  let { workflow } = round;
+  let last = workflow.stages.find((s) => s.id === stage_id)!;
+  const added = (after_fail === 'repair' ? [REPAIR] : after_fail).map((given) => {
+    const stage: StageDefinition = { ...given, ...free_names(workflow, given, 1) };
+    // The Ticket keeps its Reviewers in its review plan.
+    const { reviewer: _reviewer, ...saved } = stage;
+    workflow = put_after(workflow, last, saved);
+    last = saved;
+    return stage;
+  });
+  return { workflow, added, round: round.stage };
 }
