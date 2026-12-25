@@ -25,7 +25,7 @@ export async function run_agent_sign_in_command(inv: Invocation): Promise<Comman
       return emit_text(
         answer,
         as_json,
-        `Open this link and sign in. The browser then ends on a page that does not open. Copy the address of that page and give it to: panels agent-sign-in finish ${backend}\n${answer.address}`,
+        `Open this link and sign in. If the last page does not open, copy its address and give it to: panels agent-sign-in finish ${backend}\n${answer.address}`,
       );
     }
     case 'finish': {

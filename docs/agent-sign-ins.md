@@ -14,7 +14,7 @@ The home keeps the lasting part and renews it. A machine gets only a token that 
 - `list()` shows each sign-in without a secret: `signed_in`, `ended` or `none`, the account, and the number of open tasks on marked machines.
 - `start` gives the page to open. `finish` takes the address where the browser ended. It accepts only an answer to the newest `start`. `sign_out` is refused while tasks use the sign-in.
 
-A person uses `panels agent-sign-in start codex`, and then `panels agent-sign-in finish codex`. Only the User and The Boss can do this. The browser ends on a page that does not open, because nothing listens on that address, and the person copies the address. The routes are in `server/agent_sign_ins/routes.ts`.
+A person uses `panels agent-sign-in start codex`, and then `panels agent-sign-in finish codex`. Only the User and The Boss can do this. If the browser runs on the home, the answer comes by itself: the home listens on `127.0.0.1:1455` while a sign-in is open, for 10 minutes at most. On another device the browser ends on a page that does not open. Then the person copies the address of that page. The routes are in `server/agent_sign_ins/routes.ts`.
 
 The driver manifest names the kind of sign-in that an agent takes (`home_sign_in`). A kind is one class that keeps to `HomeSignIn` in `contracts.ts`, such as `server/agent_sign_ins/chatgpt/`. It knows its service and no agent.
 
