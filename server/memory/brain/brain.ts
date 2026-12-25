@@ -421,8 +421,6 @@ export class Brain {
       'agent.use_gateway_loop': 'true',
       'dream.patterns.source_slug_prefix': NOTES_FOLDER,
       'cycle.timezone': settings.time_zone,
-      // Such as a private Slack channel that the person chose. All agents here work for this person.
-      'search.remote_private_pages': 'visible',
       'search.reranker.enabled': String(settings.search?.service === 'voyage'),
       ...(settings.search?.service === 'voyage' && {
         'provider_base_urls.voyage': settings.search.address,
