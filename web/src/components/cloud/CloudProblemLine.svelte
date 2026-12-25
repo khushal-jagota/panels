@@ -4,7 +4,7 @@
   import type { CloudView } from "../../../../server/shared/cloud";
   import { askToPush, deleteWithWork, isChangedWork, startNew, tryAgain } from "../../lib/cloud/requests";
   import { setUpCloud } from "../../lib/cloud/setup";
-  import { cloudProblemWords, CLOUD_SELLER, type CloudOwnerKind, type CloudStep } from "../../lib/cloud/words";
+  import { cloudProblemWords, type CloudOwnerKind, type CloudStep } from "../../lib/cloud/words";
   import { queries } from "../../lib/queryCatalogue";
   import { settingsHref } from "../../lib/settings/address";
   import { errorMessage } from "../../lib/ui";
@@ -22,7 +22,9 @@
   } = $props();
   const problem = $derived(cloud?.problem ?? null);
   const drivers = createQuery(() => queries.drivers());
-  const words = $derived(problem && cloudProblemWords(problem, owner.kind, drivers.data?.drivers));
+  const signIns = createQuery(() => ({ ...queries.agentSignIns(), enabled: problem?.kind === "sign_in" }));
+  const isKey = $derived(problem?.kind === "sign_in" && signIns.data?.sign_ins.find(({ backend_key }) => backend_key === problem.account)?.kind === "key");
+  const words = $derived(problem && cloudProblemWords(problem, owner.kind, drivers.data?.drivers, isKey));
   /** A new problem or other work opens the line again and takes back a first press. */
   const what = $derived(JSON.stringify([owner, problem]));
   let open = $state(true);
@@ -31,9 +33,10 @@
   let error = $state<unknown>(null);
   $effect(() => { void what; untrack(() => { open = true; sure = false; busy = false; error = null; }); });
 
-  const HREF: Partial<Record<CloudStep, string>> = {
-    see_computers: settingsHref("machines", "cloud"), open_billing: CLOUD_SELLER.billing_page, change_plan: CLOUD_SELLER.billing_page,
-  };
+  const needsBilling = $derived(problem?.kind === "payment" || problem?.kind === "plan_full");
+  const accounts = createQuery(() => ({ ...queries.connections(), enabled: needsBilling }));
+  const billing = $derived(accounts.data?.cloud_accounts[0]?.billing_address);
+  const hrefs = $derived<Partial<Record<CloudStep, string>>>({ see_computers: settingsHref("machines", "cloud"), open_billing: billing, change_plan: billing });
   async function take(step: CloudStep): Promise<void> {
     if (busy || problem === null) return;
     if (step === "sign_in" && problem.kind === "sign_in") return setUpCloud({ agent, again: problem.account });
@@ -62,8 +65,8 @@
     {#snippet actions()}
       {#each words.steps as { step, label, variant } (step)}
         {#if step === "delete_with_work" && sure}<Button {variant} class="cloud-delete" disabled={busy} onclick={() => void take(step)}>Delete the work</Button>
-        {:else if HREF[step]?.startsWith("#")}<Button {variant} href={HREF[step]}>{label}</Button>
-        {:else if HREF[step]}<Button {variant} href={HREF[step]} target="_blank" rel="noopener noreferrer">{label}</Button>
+        {:else if hrefs[step]?.startsWith("#")}<Button {variant} href={hrefs[step]}>{label}</Button>
+        {:else if hrefs[step]}<Button {variant} href={hrefs[step]} target="_blank" rel="noopener noreferrer">{label}</Button>
         {:else}<Button {variant} disabled={busy} onclick={() => void take(step)}>{label}</Button>{/if}
       {/each}
     {/snippet}

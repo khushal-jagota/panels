@@ -1305,9 +1305,10 @@
 </div>
 
 <style>
+  /* An open card reaches one step past the text, and its line stands outside of it. */
   .chat-thread {
-    margin-inline: calc(-1 * var(--cv-s2)) calc(-1 * (var(--cv-s2) + var(--cv-scrollbar-gutter, 0px)));
-    padding-inline: var(--cv-s2);
+    margin-inline: calc(-1 * var(--cv-s3)) calc(-1 * (var(--cv-s2) + var(--cv-scrollbar-gutter, 0px)));
+    padding-inline: var(--cv-s3) var(--cv-s2);
   }
   /* The gutter keeps its final width throughout. Reveal a thumb only at its real size. */
   @media (hover: hover) and (pointer: fine) and (forced-colors: none) {
@@ -1317,7 +1318,7 @@
      whole transcript on every frame of a 12px spinner. */
   .chat-thread-shell::before, .chat-thread-shell::after {
     position: absolute;
-    inset-inline: calc(-1 * var(--cv-s2));
+    inset-inline: calc(-1 * var(--cv-s3)) calc(-1 * var(--cv-s2));
     z-index: 1;
     pointer-events: none;
   }

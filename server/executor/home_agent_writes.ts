@@ -12,6 +12,7 @@ import { failure_payload, is_failure_response } from '../cli/http.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { with_machine } from '../cloud/bound.ts';
+import { ask_for_cloud_setup } from '../cloud_setup/bound.ts';
 import { admitCommand, unidentifiedCommandRefusal } from '../core/authority/intake.ts';
 import type { ExecutorIdentity } from '../execution_identity.ts';
 import type { ConversationSystem, NativeMessageOperation } from '../conversation/contracts.ts';
@@ -368,12 +369,15 @@ export class AgentWrites {
     };
     const options = { identity };
     const chat = context.conversationId;
-    const kept = (tx: TransactionSql, result: Json): ConversationEventPayload => {
-      if (write.operation === 'ticket.create') return ticket_created_event(result);
-      return proposal_filed_event(
-        read_ticket(tx, result.id as string),
-        result.filed_stage as string,
-      );
+    const kept = (tx: TransactionSql, result: Json): ConversationEventPayload[] => {
+      if (write.operation === 'ticket.create')
+        return [
+          ticket_created_event(result),
+          ...ask_for_cloud_setup(this.store.database, tx, context, result),
+        ];
+      return [
+        proposal_filed_event(read_ticket(tx, result.id as string), result.filed_stage as string),
+      ];
     };
     const accept = () => this.store.accept(envelope, mutate, now_ms(), options);
     if (write.operation !== 'ticket.create' && write.operation !== 'ticket.propose')
@@ -390,7 +394,7 @@ export class AgentWrites {
           now_ms(),
           options,
         );
-        return { value: receipt, payloads: fresh ? [kept(tx, receipt.result as Json)] : [] };
+        return { value: receipt, payloads: fresh ? kept(tx, receipt.result as Json) : [] };
       },
       accept,
     );

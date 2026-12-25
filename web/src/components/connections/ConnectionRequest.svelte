@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import type { ConnectionCardRowBody } from "../../../../server/shared/conversationView";
+  import type { ConnectionCard, ConnectionCardRowBody } from "../../../../server/shared/conversationView";
   import { requestLines } from "../../lib/conversation/connectionCard";
   import CardRow from "./CardRow.svelte";
   import ServiceIcon from "./ServiceIcon.svelte";
@@ -9,10 +9,11 @@
   let { body, settled = null }: { body: ConnectionCardRowBody; /** Stands as the label after the answer. */ settled?: string | null } = $props();
   /* A direct request names no tool, so its content is the only thing that says what it does. */
   let open = $state(untrack(() => settled === null && body.card.type === "action" && body.card.tool === null));
+  const service = $derived(body.card as Exclude<ConnectionCard, { type: "cloud_setup" }>);
   const request = $derived(body.card.type === "action" ? requestLines(body.card.input) : null);
 </script>
 
-{#snippet icon()}<ServiceIcon service={body.card.service} name={body.card.service_name} />{/snippet}
+{#snippet icon()}<ServiceIcon service={service.service} name={service.service_name} />{/snippet}
 {#if request}
   <CardRow {icon} label={settled ?? request.label} preview={settled ? body.words.title : request.preview} bind:open>
     {#if settled && body.words.detail}<p class="detail">{body.words.detail}</p>{/if}

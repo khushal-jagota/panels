@@ -2,7 +2,7 @@
   import { onDestroy, tick } from "svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
   import type { ConnectWay, ServiceSetup, SetupField } from "../../../../server/shared/connections";
-  import { CONNECT_EVENT, connectWithKey, readAttempt, readSetup, startSignIn, type ConnectRequest } from "../../lib/connections/connect";
+  import { attemptProblem, CONNECT_EVENT, connectWithKey, readAttempt, readSetup, startSignIn, type ConnectRequest } from "../../lib/connections/connect";
   import { move, release } from "../../lib/motion/engine";
   import { closeDialog, dialogClosing, openDialog } from "../../lib/motion/presence";
   import { queries } from "../../lib/queryCatalogue";
@@ -177,8 +177,7 @@
     if (attempt === null || attempt.state === "waiting") { timer = setTimeout(() => void follow(attemptId, mine), POLL_MS); return; }
     void change(() => {
       if (attempt.state === "connected") finish(); else phase = "form";
-      error = attempt.state === "not_approved" ? "You did not approve. Nothing changed." : attempt.state === "timed_out" ? "The sign-in ran out of time."
-        : attempt.state === "failed" ? attempt.message ?? "The service did not finish the sign-in." : null;
+      error = attemptProblem(attempt);
     });
   }
   async function saveKey(event: SubmitEvent): Promise<void> {

@@ -229,6 +229,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
         services.recorded_usage,
         services.background,
         services.cloud,
+        services.cloud_setup,
         services.environments,
       ])
         resource.begin(stages, stop);

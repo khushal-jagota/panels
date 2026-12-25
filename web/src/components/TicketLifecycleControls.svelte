@@ -1,10 +1,9 @@
 <script lang="ts">
   import { type MenuPoint } from "../lib/contextMenu";
-  import { createQuery } from "@tanstack/svelte-query";
   import type { TicketDetail } from "../lib/types";
   import { mutateJsonAndWaitForScreen } from "../lib/mutate";
-  import { queries } from "../lib/queryCatalogue";
   import { machineName, type TicketLocale } from "../lib/ticketMachines";
+  import { readKnownMachines } from "../lib/machines/knownMachines.svelte";
   import { ticketMenuGroups } from "../lib/pageHeader/logic/ticketMenu";
   import { recheckWorkerCleanup, workerCleanupMessage } from "../lib/workerCleanup";
   import { ticketDeletion } from "./TicketDeletionDialog.svelte";
@@ -25,7 +24,7 @@
     lead?: PageMenuEntry[];
   } = $props();
   const askDelete = ticketDeletion();
-  const machines = createQuery(() => queries.machines());
+  const machines = readKnownMachines();
   let move = $state<{ openDialog: () => void } | null>(null);
   let busy = $state(false);
 
@@ -58,7 +57,7 @@
     terminal,
     backlogged: Boolean(ticket.is_backlogged),
     busy,
-    machineName: machineName(locale, machineId, machines.data?.machines, ticket.machine_name),
+    machineName: machineName(locale, machineId, machines.list, ticket.machine_name),
     startingBranch: ticket.starting_branch ?? null
   }, {
     setBacklogged: backlogged => void act(() =>
