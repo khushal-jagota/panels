@@ -75,17 +75,22 @@ export class LinkedPlace {
   }
   open(): void {
     this.wanted_open = true;
-    void this.closing.then(() => {
-      if (!this.wanted_open || this.is_open) return;
-      this.is_open = true;
-      this.place.open({
-        take: (message) => this.take(message),
-        not_before: this.services.database.read(
-          (sql) => read_place(sql, this.maker.id)?.restored_at ?? null,
-        ),
+    void this.closing
+      .then(() => {
+        if (!this.wanted_open || this.is_open) return;
+        this.is_open = true;
+        this.place.open({
+          take: (message) => this.take(message),
+          not_before: this.services.database.read(
+            (sql) => read_place(sql, this.maker.id)?.restored_at ?? null,
+          ),
+        });
+        this.carry();
+      })
+      .catch((error: unknown) => {
+        this.is_open = false;
+        console.error(`${this.maker.name} did not open`, error);
       });
-      this.carry();
-    });
   }
   close(): void {
     this.wanted_open = false;
@@ -247,7 +252,8 @@ export class LinkedPlace {
         return text === null
           ? { text, done: move(event, false) }
           : {
-              post_id: `${event.conversation_id}:${event.sequence}`,
+              // After a restore, the record gives the same numbers to new events.
+              post_id: `${restored_at === null ? '' : `${restored_at}:`}${event.conversation_id}:${event.sequence}`,
               text,
               done: move(event, true),
             };

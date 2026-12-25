@@ -1,5 +1,5 @@
 import { CHIEF_LABEL } from '../../shared/identity.ts';
-import { CHIEF_CONVERSATIONS, ORDINARY_MANAGERS } from '../../managers/supervisors.ts';
+import { IS_CHIEF_CONVERSATION, ORDINARY_MANAGERS } from '../../managers/supervisors.ts';
 import { senderName } from '../logic/sender_name.ts';
 import { searchScope } from '../../core/authority/logic.ts';
 import BetterSqlite3 from 'better-sqlite3';
@@ -27,7 +27,8 @@ interface IndexedHit extends Hit {
 }
 
 const CHIEF_SCOPE = `
-  SELECT conversation_id, 'chief', 'chief', '${CHIEF_LABEL}' FROM ${CHIEF_CONVERSATIONS}`;
+  SELECT conversation_id, 'chief', 'chief', '${CHIEF_LABEL}' FROM conversations
+    WHERE ${IS_CHIEF_CONVERSATION}`;
 const MANAGER_CONVERSATIONS = `
   SELECT a.conversation_id, 'manager', m.id, m.title FROM ${ORDINARY_MANAGERS} m
     JOIN agents a ON a.agent_key='manager_' || m.id

@@ -4,7 +4,7 @@ import type { ConversationEventKind, ConversationEventPayload } from '../convers
 import { conversation_event_payload_from_canonical_json } from '../conversation/record/codec.ts';
 import { CHIEF, OWNER } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import { CHIEF_AGENT_KEY, CHIEF_CONVERSATIONS } from '../managers/supervisors.ts';
+import { CHIEF_AGENT_KEY, IS_CHIEF_CONVERSATION } from '../managers/supervisors.ts';
 import { recipient_lifecycle } from '../message_delivery/data/lifecycles.ts';
 
 /** Everything up to `sequence` is done. Null means that The Boss had no conversation yet. */
@@ -40,8 +40,8 @@ function end_of_record(sql: ReadSql): Position {
   return (
     sql.get<Position>(
       `SELECT conversation_id,latest_sequence AS sequence FROM conversations
-        WHERE conversation_id IN ${CHIEF_CONVERSATIONS}
-        ORDER BY conversation_id IS ? DESC,created_at DESC,rowid DESC LIMIT 1`,
+        WHERE ${IS_CHIEF_CONVERSATION}
+        ORDER BY conversation_id IS ? DESC,rowid DESC LIMIT 1`,
       [current_conversation(sql)],
     ) ?? { conversation_id: null, sequence: 0 }
   );
@@ -113,8 +113,9 @@ export function next_event(sql: ReadSql, after: Position): BossEvent | null {
   const row = sql.get<
     Omit<BossEvent, 'payload'> & { kind: ConversationEventKind; payload: string }
   >(
+    // Without its name, SQLite walks each tool call after this position.
     `SELECT conversation_id,sequence,created_at,kind,payload FROM conversation_events
-      WHERE conversation_id=? AND kind IN (${SHOWN.map(() => '?').join(',')}) AND sequence>?
+      INDEXED BY conversation_event_kind WHERE conversation_id=? AND kind IN (${SHOWN.map(() => '?').join(',')}) AND sequence>?
       ORDER BY sequence LIMIT 1`,
     [after.conversation_id, ...SHOWN, after.sequence],
   );
@@ -127,10 +128,11 @@ export function next_conversation(sql: ReadSql, after: string | null): string | 
   if (after !== null && after === current_conversation(sql)) return null;
   return (
     sql.get<{ conversation_id: string }>(
-      `SELECT conversation_id FROM conversations WHERE conversation_id IN ${CHIEF_CONVERSATIONS}
-        AND (? IS NULL OR (created_at,rowid)>(SELECT created_at,rowid FROM conversations WHERE conversation_id=?))
-        ORDER BY created_at,rowid LIMIT 1`,
-      [after, after],
+      // This runs at each change signal, so it reads the identity of newer conversations only.
+      `SELECT conversation_id FROM conversations
+        WHERE rowid>COALESCE((SELECT rowid FROM conversations WHERE conversation_id=?),0)
+        AND ${IS_CHIEF_CONVERSATION} ORDER BY rowid LIMIT 1`,
+      [after],
     )?.conversation_id ?? null
   );
 }
@@ -158,17 +160,18 @@ export function was_dropped_by_reset(sql: ReadSql, conversation_id: string): boo
 export function waiting_question(sql: ReadSql, event: BossEvent): ConversationEventPayload | null {
   const { payload, conversation_id, sequence } = event;
   if (payload.kind === 'connection_card' || payload.kind === 'credential_request') {
-    const [state, key, id] =
+    const [at, id] =
       payload.kind === 'connection_card'
-        ? [payload.card.state, '$.card.card_id', payload.card.card_id]
-        : [payload.request.state, '$.request.request_id', payload.request.request_id];
-    // Each change of a card is a new row.
-    const changed = sql.get(
-      `SELECT 1 FROM conversation_events WHERE conversation_id=? AND kind=? AND sequence>?
-        AND json_extract(payload,?)=?`,
-      [conversation_id, payload.kind, sequence, key, id],
+        ? ['card', payload.card.card_id]
+        : ['request', payload.request.request_id];
+    // Each change is a new row, also one after which the card still waits. Only the first asks.
+    const rows = sql.all<{ sequence: number; state: string }>(
+      `SELECT sequence,json_extract(payload,'$.${at}.state') AS state FROM conversation_events
+        WHERE conversation_id=? AND kind=?
+        AND json_extract(payload,'$.${at}.${at === 'card' ? 'card_id' : 'request_id'}')=? ORDER BY sequence`,
+      [conversation_id, payload.kind, id],
     );
-    return state === 'pending' && changed === undefined ? payload : null;
+    return rows[0]?.sequence === sequence && rows.at(-1)?.state === 'pending' ? payload : null;
   }
   const open = current_attention(sql, [conversation_id]).get(conversation_id)?.open_questions ?? [];
   // Dangerous mode gave the question back, so it waits from this event on.

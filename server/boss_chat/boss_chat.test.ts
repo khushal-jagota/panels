@@ -7,6 +7,7 @@ import { CHIEF, OWNER } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { text_message_content } from '../conversation/message_content.ts';
 import {
+  CredentialRequestEventPayload,
   UserInputQuestion,
   UserInputRequestedEventPayload,
   type ConversationEventPayload,
@@ -297,13 +298,35 @@ test('only a card that still waits, and a stop with a problem, get a line', asyn
   await h.event(card('done', 'Fern', 'pending'));
   await h.event(card('waits', 'Moss', 'pending'));
   await h.event(card('done', 'Fern', 'declined'));
+  // A key request that the User looks at writes a second row that still waits.
+  for (const replacement of [null, { credential_id: 'k', name: 'Heron', revision: 1 }])
+    await h.event(
+      new CredentialRequestEventPayload({
+        request: {
+          kind: 'credential_request',
+          request_id: 'key',
+          name: 'Heron',
+          provider: 'heron',
+          use: 'reads',
+          auth_kind: 'bearer',
+          header_name: null,
+          help: null,
+          help_url: null,
+          replacement,
+          state: 'pending',
+          credential: null,
+          delivery: null,
+        } as never,
+      }),
+    );
   await h.children.at(-1)!.finish({ ending: 'failed', error_summary: 'gone' } as never);
   await h.repair();
-  await vi.waitFor(() => expect(h.place.list).toHaveLength(4));
+  await vi.waitFor(() => expect(h.place.list).toHaveLength(5));
   const link = '[Open Regular Staff](https://home.test/#/workspace/chief-of-staff)';
   expect(h.place.list[1]).toBe(`I need your answer: Which offer do you want? ${link}`);
   expect(h.place.list[2]).toMatch(/^I need your answer: .*Moss/);
-  expect(h.place.list[3]).toBe(`I stopped because of a problem. ${link}`);
+  expect(h.place.list[3]).toBe(`I need your answer: The key "Heron" is not saved yet. ${link}`);
+  expect(h.place.list[4]).toBe(`I stopped because of a problem. ${link}`);
   await h.chat.close();
 });
 
@@ -362,6 +385,7 @@ test('a home that stops in a restore or after a post says each text one time', a
   await third.place_says('new question');
   await third.boss_says('new answer');
   await third.texts(['new answer']);
+  expect([...third.place.texts.keys()][0]).toMatch(new RegExp(`^${restored_at}:`));
   // A new link starts at "now", without the time of the old one.
   third.place.saved.write(null);
   await third.boss_says('nobody is linked');

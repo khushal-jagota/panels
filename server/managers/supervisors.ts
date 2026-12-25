@@ -11,17 +11,14 @@ export type Supervisor = { kind: 'chief' | 'manager'; id: string };
 export const CHIEF_ID = 'chief';
 const AGENT_KEY = 'manager_';
 export const CHIEF_AGENT_KEY = AGENT_KEY + CHIEF_ID;
-/** Each conversation of The Boss, also those from before a reset. */
-export const CHIEF_CONVERSATIONS = `(
-  SELECT conversation_id FROM agents
-    WHERE agent_key='${CHIEF_AGENT_KEY}' AND conversation_id IS NOT NULL
-  UNION
-  SELECT conversation_id FROM conversations
-    WHERE EXISTS (
-      SELECT 1 FROM json_each(CASE WHEN json_valid(identity_environment_variables)
-                                  THEN identity_environment_variables ELSE '[]' END)
-      WHERE json_extract(value,'$[0]')='PLAN_ACTOR' AND json_extract(value,'$[1]')='chief'
-    ))`;
+/** True for a row of `conversations` that is or was the conversation of The Boss. */
+export const IS_CHIEF_CONVERSATION = `(
+  conversation_id IN (SELECT conversation_id FROM agents WHERE agent_key='${CHIEF_AGENT_KEY}')
+  OR EXISTS (
+    SELECT 1 FROM json_each(CASE WHEN json_valid(identity_environment_variables)
+                                THEN identity_environment_variables ELSE '[]' END)
+    WHERE json_extract(value,'$[0]')='PLAN_ACTOR' AND json_extract(value,'$[1]')='chief'
+  ))`;
 export const ORDINARY_MANAGERS = `(SELECT * FROM managers WHERE id<>'${CHIEF_ID}')`;
 
 export function manager_agent_key(id: string): string {
