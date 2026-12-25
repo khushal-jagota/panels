@@ -38,6 +38,12 @@ const USE_SCHEMA = {
   required: ['read'],
   properties: { read: { type: 'object' } },
 } as const;
+const BACK_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['stage', 'version'],
+  properties: { stage: { type: 'string' }, version: { type: 'integer', minimum: 1 } },
+} as const;
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const { database, clock } = services;
   const options = () => ({
@@ -220,6 +226,17 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     service.use_learned_guidance(database, worker_type, request.body.read, options());
     return learning(worker_type);
   });
+  app.post<{ Params: { worker_type: string }; Body: { stage: string; version: number } }>(
+    '/worker-types/:worker_type/learning/back',
+    { schema: { body: BACK_SCHEMA } },
+    (request) => {
+      only_the_user(request);
+      const { worker_type } = request.params;
+      const by = services.identity(request).principal;
+      service.go_back_to_version(database, worker_type, request.body, { ...options(), by });
+      return learning(worker_type);
+    },
+  );
   app.delete<{ Params: { worker_type: string } }>('/worker-types/:worker_type', (request) => {
     service.delete_worker_type_definition(database, request.params.worker_type);
     return { worker_type: request.params.worker_type, deleted: true };

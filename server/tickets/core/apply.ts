@@ -144,6 +144,11 @@ const INTENTS = {
   })),
   employee_configuration: intent(data.write_employee_configuration, ticket_and_options),
   conversation_started: intent(data.write_ticket_conversation_start, ticket_and_options),
+  /** The User went back to an older guidance of a stage of this Worker type. */
+  guidance_taken_back: intent(data.take_back_guidance, ([worker_type, o], sql) => ({
+    ticket_ids: data.tickets_with_guidance(sql, worker_type, o),
+    now: o.now,
+  })),
   /** A message told the Worker which stages the Ticket has. */
   stages_told: intent(data.record_told_stages, ticket_and_options),
   conversation_start_removed: intent(data.remove_ticket_conversation_start, ticket_and_options),
