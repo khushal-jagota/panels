@@ -1,3 +1,4 @@
+import { SavedKeys } from '../../connections/keys/index.ts';
 import type { ConnectionOperations } from '../../connections/service.ts';
 import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { withWriteAdmission, type Database } from '../database/index.ts';
@@ -28,6 +29,7 @@ export interface AreaServices {
   database: Database;
   config: Config;
   clock: Clock;
+  saved_keys: SavedKeys;
   identity: (request: FastifyRequest) => ReturnType<typeof requestContext>;
 }
 export interface OwnedAreaContext extends Omit<AreaServices, 'identity'> {
@@ -48,8 +50,12 @@ export interface PreparedAreaRoutes {
 export function registerArea(
   app: FastifyInstance,
   area: Area,
-  services: Omit<AreaServices, 'identity'>,
+  services: Omit<AreaServices, 'identity' | 'saved_keys'> &
+    Partial<Pick<AreaServices, 'saved_keys'>>,
 ): void {
+  const saved_keys =
+    services.saved_keys ??
+    new SavedKeys(services.database, services.config, () => services.clock.nowUnix());
   app.register(
     async (scope) => {
       scope.addHook('onRequest', async (request: FastifyRequest) => {
@@ -75,6 +81,7 @@ export function registerArea(
       });
       await scope.register(area.routes, {
         ...services,
+        saved_keys,
         identity: (request) => services.database.read((sql) => requestContext(request, sql)),
       });
     },

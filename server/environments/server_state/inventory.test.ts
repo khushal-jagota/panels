@@ -16,7 +16,6 @@ async function fixture() {
   const paths: ServerStatePaths = {
     server_root: root,
     database_path: join(root, 'record.sqlite'),
-    connections_key_path: join(root, 'connection-secrets/key'),
     apns_key_path: join(root, 'secrets/push.p8'),
     update_token_path: join(root, 'secrets/update-token'),
   };
@@ -89,7 +88,6 @@ test('the full inventory covers the five state classes and verifies the same byt
   const moved = {
     server_root: copy,
     database_path: join(copy, 'record.sqlite'),
-    connections_key_path: join(copy, 'connection-secrets/key'),
     apns_key_path: join(copy, 'secrets/push.p8'),
     update_token_path: join(copy, 'secrets/update-token'),
   };
@@ -114,12 +112,6 @@ test('a full inventory refuses links, live WAL, and secrets outside its explicit
   await f.put('record.sqlite-wal', 'committed pages');
   await expect(server_state_manifest(f.paths)).rejects.toThrow('checkpoint');
   await unlink(f.paths.database_path + '-wal');
-  await expect(
-    server_state_manifest({
-      ...f.paths,
-      connections_key_path: join(dirname(f.root), 'outside-key'),
-    }),
-  ).rejects.toThrow('connections key');
   await expect(
     server_state_manifest({
       ...f.paths,

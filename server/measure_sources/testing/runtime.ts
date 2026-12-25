@@ -7,6 +7,7 @@ import { TestClock } from '../../core/clock.ts';
 import { loadConfig } from '../../core/config.ts';
 import { status } from '../views.ts';
 import { read_source, read_run_detail } from '../data.ts';
+import { saved_keys_at } from '../../testing/saved_keys.ts';
 
 interface Spec {
   db_path: string;
@@ -27,6 +28,7 @@ export async function run(spec: Spec) {
         PLAN_DB_PATH: spec.db_path,
         PLAN_TEST_MODE: '1',
       }),
+      saved_keys: saved_keys_at(database, spec.db_path),
       assert_database_owned() {},
     },
     runtime: new Runtime(),

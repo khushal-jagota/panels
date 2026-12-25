@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import type {
-  CredentialMetadata,
-  CredentialSecret,
-} from '../../../../connections/keys/contracts.ts';
+import type { CredentialMetadata, CredentialSecret } from '../../../../connections/keys/index.ts';
 import { application_schema_seed } from '../../../../core/database/admission.ts';
 import type { ReadSql, TransactionSql } from '../../../../core/database/contracts.ts';
 import {

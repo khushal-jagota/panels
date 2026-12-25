@@ -76,7 +76,7 @@ const SINGLETON = new Set([
   CREDENTIAL,
 ]);
 import { validate_identity } from '../execution_identity.ts';
-import { connection_paths } from '../connections/configuration.ts';
+import type { SavedKeys } from '../connections/keys/index.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { MACHINE_REMOVED_CODE } from '../machines/contracts.ts';
 import { record_kept_work } from '../machines/removal.ts';
@@ -86,6 +86,7 @@ export interface ExecutorHttpServices {
   readonly trial?: HomeUpdateTrial | null;
   readonly config: Config;
   readonly database: Database;
+  readonly saved_keys: SavedKeys;
   readonly registry: HomeExecutorRegistry | null;
   readonly previews?: PreparedPreviewRoutes;
   readonly uploads?: AttachmentUploadService;
@@ -776,7 +777,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
             'CommandRunCredentialRead',
             MAX_ENVELOPE_BYTES,
           ),
-          connection_paths(services.config.db_path).key,
+          services.saved_keys,
         );
         return typed_reply(reply, value, 'CommandRunCredentialValue');
       }),
