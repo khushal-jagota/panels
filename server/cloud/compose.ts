@@ -28,6 +28,8 @@ export interface CloudHome extends Pick<CloudParts, 'database' | 'changes'> {
   readonly registry: HomeExecutorRegistry;
   readonly app: FastifyInstance;
   readonly write_admission: WriteAdmission;
+  /** The sign-ins that the home keeps for its cloud computers. */
+  readonly sign_ins: CloudParts['sign_ins'];
 }
 export interface CloudAccounts extends Pick<CloudParts, 'seller' | 'sign_ins'> {
   /** Null when this home knows no releases. */

@@ -34,6 +34,7 @@ import { create_codex_instance } from '../../../drivers/codex/runtime/instance.t
 import { claude_driver } from '../../../drivers/claude/driver.ts';
 import { codex_driver } from '../../../drivers/codex/driver.ts';
 import type { DriverHost } from '../../../drivers/core/host.ts';
+import type { HomeSignInOnMachine } from '../../../drivers/core/executor.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import { driver_registry_from_entries } from '../../../drivers/core/registry.ts';
 
@@ -63,6 +64,7 @@ it('an explicit machine card refresh checks the backend registry and returns the
     standard_error: '',
   });
   const instance_id = parse_backend_instance_id('codex');
+  let home_sign_in: HomeSignInOnMachine | undefined;
   const catalog = new MachineCatalog({
     backend_ids: [instance_id],
     snapshots: new BackendSnapshotService({
@@ -72,7 +74,11 @@ it('an explicit machine card refresh checks the backend registry and returns the
         {
           instance_id,
           executable_name: 'codex',
-          status: create_codex_status({ catalog: null, read_login_standing: null }),
+          status: create_codex_status({
+            catalog: null,
+            read_login_standing: null,
+            home_sign_in: () => home_sign_in,
+          }),
         },
       ],
     }),
@@ -98,6 +104,24 @@ it('an explicit machine card refresh checks the backend registry and returns the
     });
     await card(false);
     expect(environment.registry_lookups).toEqual(['@openai/codex']);
+
+    // Nobody can sign in on a machine that borrows the sign-in, so the card sends them to the home.
+    let state: HomeSignInOnMachine['state'] = 'unknown';
+    let home_says: HomeSignInOnMachine['state'] = 'signed_in';
+    home_sign_in = {
+      command: 'print',
+      args: [],
+      get state() {
+        return state;
+      },
+      check: async () => (state = home_says),
+    };
+    expect((await card(true)).identity).toMatchObject({ status: 'authenticated' });
+    state = home_says = 'signed_out';
+    const borrowed = await card(false);
+    expect(borrowed.identity).toMatchObject({ status: 'unauthenticated', login_command: null });
+    expect(borrowed.diagnoses.join(' ')).toContain('Sign in again at the home');
+    expect(borrowed.diagnoses.join(' ')).not.toContain('codex login');
   } finally {
     await catalog.stop({ deadline: performance.now() / 1000 + 2 });
   }

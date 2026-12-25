@@ -63,6 +63,7 @@ import { DeletedManagerFolders } from '../runner/deleted_manager_folders.ts';
 import { work_folders_are_served } from '../server_folders.ts';
 import { production_server_move } from '../server_move/production.ts';
 import type { MachineServerMove } from '../server_move/runner.ts';
+import { MachineSignIns } from '../../../agent_sign_ins/machine/index.ts';
 import { GitHubMachine } from '../../../github/machine.ts';
 import { MachineGitHubAccess } from '../../../github/relay/machine_access.ts';
 import type { MachineCatalog } from '../catalog/index.ts';
@@ -108,6 +109,7 @@ export class MachineHostService {
   readonly mailbox: MachineMailbox;
   readonly gateway: AgentGateway;
   readonly gateway_outbox: GatewayOutbox;
+  readonly agent_sign_ins: MachineSignIns;
   readonly github: GitHubMachine;
   readonly github_access: MachineGitHubAccess;
   readonly catalog: MachineCatalog;
@@ -189,6 +191,10 @@ export class MachineHostService {
       departed_folder: configuration.paths.departed_homes,
       warn: console.warn,
     });
+    this.agent_sign_ins = new MachineSignIns({
+      folder: configuration.paths.run,
+      ask: (backend_key, signal) => this.client.agent_sign_in(backend_key, signal),
+    });
     const adapters = bindings.adapters(this);
     this.github = new GitHubMachine({
       environment: adapters.environment,
@@ -227,7 +233,10 @@ export class MachineHostService {
       incarnation: identity.executor_incarnation,
       journal,
       outbox,
-      machine_credential: () => this.client.machine_credential,
+      secrets: () => [
+        ['MACHINE_CREDENTIAL', this.client.machine_credential],
+        ...this.agent_sign_ins.secrets().map((secret) => ['AGENT_SIGN_IN', secret] as const),
+      ],
       supports_agent_turns: () => this.presence.agent_started_turns,
       supports_native_timers: () => this.presence.native_timers,
       confirm_agent_turn: async (submission_id, cancelled) => {
@@ -425,6 +434,7 @@ export class MachineHostService {
       }),
       updates: this.updates,
       server_move: this.server_move,
+      use_home_sign_ins: (in_use) => this.agent_sign_ins.use(in_use),
       after_lease: () => this.follow_file_sync(),
       driver_kinds: adapters.drivers.map((driver) => driver.driver_kind),
       replaced: () => this.request_exit(1),
@@ -603,6 +613,7 @@ export class MachineHostService {
       this.controller.signal.throwIfAborted();
       await this.github_access.start();
       this.controller.signal.throwIfAborted();
+      await this.agent_sign_ins.start();
       await this.gateway.start(this.configuration.paths.ipc_socket);
       this.controller.signal.throwIfAborted();
       await this.mailbox.start(() => {
@@ -672,6 +683,7 @@ export class MachineHostService {
       for (const owner of [
         this.gateway,
         this.github_access,
+        this.agent_sign_ins,
         this.previews,
         this.mailbox,
         this.stay_awake,

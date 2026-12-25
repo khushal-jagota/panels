@@ -48,6 +48,9 @@ import { CredentialRequestOperations } from '../connections/keys/requests/servic
 import { ConnectionOperations } from '../connections/service.ts';
 import { SavedKeys } from '../connections/keys/index.ts';
 import { move_voice_key } from '../conversation/voice_transcription/key.ts';
+import { PrivateTexts } from '../connections/private_texts.ts';
+import { AgentSignIns } from '../agent_sign_ins/index.ts';
+import { create_agent_sign_in_routes } from '../agent_sign_ins/routes.ts';
 import { create_connections } from '../connections/compose.ts';
 import {
   createConnectionRoutes,
@@ -163,6 +166,9 @@ export class ServerServices {
     'credential requests',
     (value, stop) => value.finish_operations(stop),
     (value) => value.settled(),
+  );
+  readonly agent_sign_ins = this.resources.service<AgentSignIns>('agent sign-ins', async (value) =>
+    value.close(),
   );
   readonly connections = this.resources.service<ConnectionOperations>(
     'connections',
@@ -304,6 +310,9 @@ export class ServerServices {
     areas.initialize(database, config, clock, open_runs);
     saved_keys.move_old_values();
     move_voice_key(saved_keys, config);
+    this.agent_sign_ins.own(
+      new AgentSignIns(database, new PrivateTexts(database, config.db_path, () => clock.nowUnix())),
+    );
     const context: ConversationCompositionContext = {
       ...before_record,
       record: areas.getRuntime(),
@@ -481,6 +490,7 @@ export class ServerServices {
     } = conversation;
     const { media_lifetime, request_lifetime } = this.lifetime;
     const executor = this.executor.value ?? null;
+    const agent_sign_ins = this.agent_sign_ins.value!;
     this.assert_startup_open();
     const testAreas =
       typeof options.testAreas === 'function'
@@ -496,6 +506,7 @@ export class ServerServices {
       request_lifetime,
       database,
       saved_keys: context.saved_keys,
+      agent_sign_ins,
       readers: this.readers,
       changes,
       previews: areas.previews,
@@ -508,6 +519,7 @@ export class ServerServices {
           routes: createConversationSearchRoutes(this.lifetime.one_shot_children),
         },
         { prefix: '/api', routes: createCredentialRequestRoutes(credentials ?? null) },
+        { prefix: '/api', routes: create_agent_sign_in_routes(agent_sign_ins) },
         { prefix: '/api', routes: createConnectionRoutes(connections ?? null) },
         { prefix: '', routes: createSignInReturnRoute(connections ?? null) },
         { prefix: '', routes: createServiceFileRoute(connections ?? null) },
@@ -586,7 +598,8 @@ export class ServerServices {
     }
     if (executor && core) {
       const { write_admission } = this;
-      const home = { database, changes, config, clock, app, write_admission };
+      const sign_ins = this.agent_sign_ins.value!;
+      const home = { database, changes, config, clock, app, write_admission, sign_ins };
       this.cloud.own(
         options.createCloudComputers?.({ ...home, system: core, registry: executor }) ?? undefined,
       );
@@ -745,6 +758,7 @@ export class ServerServices {
         this.connections.value?.start_checks();
         // A trial home, or a second home on the same data, must not touch the boxes.
         if (dispatcher_admitted(this.config, this.dispatcher !== null)) this.cloud.value?.start();
+        if (!this.config.test_mode) this.agent_sign_ins.value?.start_keeping();
         this.assert_startup_open();
         normal_started = true;
       });

@@ -3,6 +3,9 @@ import type { AccountInstall, ProgramCheck } from './account_install.ts';
 import type { SignInRecipe, SignOutRecipe } from './sign_in.ts';
 import type { ProbeRecipe } from './status.ts';
 
+/** The sign-ins that the home can keep for the agents of other machines. */
+export type HomeSignInKind = 'chatgpt';
+
 export interface DriverManifest {
   readonly executable: {
     readonly name: string;
@@ -45,6 +48,8 @@ export interface DriverManifest {
     readonly pruned_paths?: readonly string[];
   };
   readonly status_recipe: ProbeRecipe;
+  /** The kind that this agent takes on a machine without a sign-in of its own. Absent: none. */
+  readonly home_sign_in?: HomeSignInKind;
   readonly sign_in?: SignInRecipe;
   readonly sign_out?: SignOutRecipe;
 }
