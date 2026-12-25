@@ -74,4 +74,4 @@ This differs from Codex:
 - **The agent and its commands can read the key.** The conversation shows `[redacted:AGENT_SIGN_IN]`. But an agent that prints its key can write it into its own session file on that machine.
 - **The key does not end after an hour.** To end it, the person removes it on the page of the company.
 - **A running agent keeps its key.** A new key reaches it at its next start.
-- **fx ends a turn with a refused key as "refused to complete this turn".** The reason stands in its last message. After the home tested the key again, the next start asks for a new key.
+- **fx does not say that a turn ended because of the key.** ACP gives no reason for a refusal. So the failed turn sends the person to the last message of fx, which names the key. After the home tested the key again, the next start asks for a new key.

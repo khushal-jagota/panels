@@ -552,7 +552,10 @@ export class AcpEvents {
       if (response.stopReason === 'refusal') {
         ending = ConversationTurnEnding.failed;
         error_summary = normalized_failure_summary(
-          `${this.flavor.label} refused to complete this turn.`,
+          `${this.flavor.label} refused to complete this turn.` +
+            (this.flavor.home_key
+              ? ' If its last message says that the key failed, put a new key in at the home.'
+              : ''),
         );
         refused = true;
       }
