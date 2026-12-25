@@ -1,16 +1,14 @@
 import { PlannerError } from '../core/contracts.ts';
-import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { connected_accounts } from '../connections/connected.ts';
-import type { ConnectedAccount } from '../connections/connected.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import { read_machine } from '../machines/data.ts';
+import type { ChoiceFacts } from './account_choice.ts';
 import { github_repository, same_repository } from './logic/repository.ts';
 
-export type GitHubAccount = ConnectedAccount;
-export const github_accounts = (sql: ReadSql): GitHubAccount[] => connected_accounts(sql, 'github');
 export function require_github_account(sql: ReadSql, account_id: string | undefined): void {
   if (account_id === undefined) return;
-  if (!github_accounts(sql).some((account) => account.account_id === account_id))
+  if (!connected_accounts(sql, 'github').some((account) => account.account_id === account_id))
     throw new PlannerError('not_found', 'This GitHub account is not connected.', { account_id });
 }
 
@@ -39,7 +37,7 @@ export function account_of_repository(
   const kept = rows_of(sql, repository).filter((row) => row.github_account_id !== null);
   return (kept.find((row) => row.project_id === project_id) ?? kept[0])?.github_account_id ?? null;
 }
-export function is_project_repository(sql: ReadSql, repository: string): boolean {
+function is_project_repository(sql: ReadSql, repository: string): boolean {
   return rows_of(sql, repository).length > 0;
 }
 /** Each Project that has this repository without an account keeps this one. */
@@ -86,7 +84,7 @@ export function github_blocker(sql: ReadSql, ticket_id: string, machine_id: stri
   // Older machine code would use the login of a person on that machine.
   if (read_presence(sql, machine_id)?.lease?.github_relay !== true)
     return `Waiting for ${read_machine(sql, machine_id).name}: it needs an update before it works with GitHub`;
-  const accounts = github_accounts(sql).filter(({ state }) => state === 'active');
+  const accounts = connected_accounts(sql, 'github').filter(({ state }) => state === 'active');
   const project_id = project_of_ticket(sql, ticket_id);
   const closed = repositories.find((repository) => {
     const is_private = sql.get('SELECT 1 FROM private_github_repositories WHERE repository=?', [
@@ -97,4 +95,24 @@ export function github_blocker(sql: ReadSql, ticket_id: string, machine_id: stri
     return !accounts.some(({ account_id }) => kept === null || account_id === kept);
   });
   return closed === undefined ? null : `Waiting for a sign-in to GitHub, to get ${closed}`;
+}
+/** What the home knows for the choice of an account. */
+export function choice_facts(database: Database): ChoiceFacts {
+  const project = (sql: ReadSql, ticket_id: string | null) =>
+    ticket_id && project_of_ticket(sql, ticket_id);
+  return {
+    accounts: () => database.read((sql) => connected_accounts(sql, 'github')),
+    project_account: (ticket_id) =>
+      database.read((sql) => {
+        const [main] = ticket_id ? repositories_of_ticket(sql, ticket_id) : [];
+        return main ? account_of_repository(sql, main, project(sql, ticket_id)) : null;
+      }),
+    repository: (name, ticket_id) =>
+      database.read((sql) => ({
+        account_id: account_of_repository(sql, name, project(sql, ticket_id)),
+        in_project: is_project_repository(sql, name),
+      })),
+    keep: (name, account_id) =>
+      database.write((tx) => keep_account_of_repository(tx, name, account_id)),
+  };
 }

@@ -4,7 +4,7 @@ import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
  * stored reason is for the record and the Boss's alert; the page never shows it as it is.
  */
 import type { UnresolvedDecisionFeedback } from "./ticketWorkspace/contracts";
-import { turnFailureSentence } from "./conversation/transcript";
+import { turnFailureSentence, usageLimit } from "./conversation/transcript";
 
 /** The body of the restart request. */
 export type RestartRequest = { rerun_command?: true };
@@ -98,5 +98,9 @@ export function workerErrorWords(
   const why = cutOff !== undefined ? `Its work was cut off ${cutOff} times in a row, so Regular Staff stopped trying.`
     : reason.startsWith("the resume opener was refused") ? "It was interrupted, and it could not pick up its work again."
     : turnFailureSentence(reason);
-  return { line: "This task is stuck.", body: [why, ...(resumeDetail ? [resumeDetail] : []), ...(reached ? [reached] : [])], warn: null, retry: RESTART };
+  const limit = usageLimit(reason);
+  const next = limit === null ? null
+    : limit.thisModelOnly ? "Choose another model in the conversation, or press Restart and retry after the limit resets."
+    : `Press Restart and retry after the limit resets. Another ${limit.tool} model does not help, but another backend can, in a new conversation.`;
+  return { line: "This task is stuck.", body: [why, ...(next ? [next] : []), ...(resumeDetail ? [resumeDetail] : []), ...(reached ? [reached] : [])], warn: null, retry: RESTART };
 }

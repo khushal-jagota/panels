@@ -345,6 +345,7 @@ import SwiftUI
         chatPreviews.reset()
 #endif
         sidebarCards = SidebarCards()
+        for id in archives.leaving.union(archives.failures.keys) { archives.forget(id) }
         updateActions.reset()
         workerTypes.close()
         managers = []; tickets = []; workspaceLoaded = false; workspaceHidden = [:]; workspaceSettled = []; workspaceView = nil; chiefSignal = nil; counts = nil; workingTickets = nil; lastWorkingCrews = nil; view = nil
@@ -516,6 +517,7 @@ import SwiftUI
                 .map { ($0.request.owner?.id ?? "chief", max(0, $0.total - $0.members.count)) }, uniquingKeysWith: { first, _ in first })
         }
         if let settled = presentation.workspaceSettledManagers(in: snapshot) { workspaceSettled = settled }
+        forgetArchivedManagers()
         chiefSignal = presentation.chief?.signal.conversationSignal
         counts = snapshot.content.counts
         workingTickets = snapshot.content.workingTickets
@@ -549,19 +551,36 @@ import SwiftUI
         return resources.handle(ManagerResources.archived).value?.managers.first { $0.id == managerID }?.archivedAt
     }
 
-    func managerLeft(_ id: String, _ outcome: ManagerRetirementModel.Outcome) {
-        if outcome.deleted { deletedManager = DeletedManager(id: id, ticketIDs: outcome.ticketIDs) }
+    func managerDeleted(_ id: String, ticketIDs: [String]) {
+        deletedManager = DeletedManager(id: id, ticketIDs: ticketIDs)
         resources.invalidate([ManagerResources.archived.key])
-        Task {
-            // An archived Manager has no live row when its page opens from Settings.
-            if !outcome.deleted { await resources.handle(ManagerResources.detail(id)).refresh() }
-            await refresh()
+        Task { await refresh() }
+    }
+
+    let archives = ManagerArchives()
+
+    func archiveManager(_ id: String) async {
+        await archives.archive(id, client: client) {
+            await managerArchived(id)
+            forgetArchivedManagers()
         }
+    }
+
+    private func forgetArchivedManagers() {
+        archives.forgetArchived(stillListed: Set((managers + workspaceSettled).map(\.id)))
+    }
+
+    private func managerArchived(_ id: String) async {
+        resources.invalidate([ManagerResources.archived.key])
+        // An archived Manager has no live row when its page opens from Settings.
+        await resources.handle(ManagerResources.detail(id)).refresh()
+        await refresh()
     }
 
     /// The live view can bring the restored Manager's row a moment later.
     func restoreManager(_ id: String) async -> String? {
         if let failure = await client.restoreManager(id) { return failure }
+        archives.forget(id)
         await resources.handle(ManagerResources.detail(id)).refresh()
         resources.invalidate([ManagerResources.archived.key])
         await refresh()
