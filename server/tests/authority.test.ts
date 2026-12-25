@@ -188,7 +188,6 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
             new Memory(memory, {
               start: () => {},
               close: async () => {},
-              learn_from: () => {},
               try_again: () => {},
               allow_removal: () => {},
               view: () => ({ waiting: 0, set_aside: 0, first_removal: null }),
