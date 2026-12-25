@@ -58,6 +58,27 @@ function own_words({
               ? 'You declined the setup'
               : 'The setup did not happen.',
     };
+  if (card.type === 'command') {
+    const what = card.runs === 'command' ? 'command' : 'script';
+    const keys = card.secret_names.join(', ');
+    return {
+      title: `Let Regular Staff run the ${what} “${card.name}”`,
+      line: [card.place, `If the ${what} changes, it asks again.`].filter(Boolean).join(' '),
+      detail: ['It runs with full access.', keys && `Its saved keys: ${keys}.`]
+        .filter(Boolean)
+        .join(' '),
+      settled:
+        state === 'pending'
+          ? null
+          : state === 'declined'
+            ? `You said no. The ${what} does not run.`
+            : state === 'allowed_by_full_access'
+              ? 'Allowed by full access.'
+              : state === 'canceled'
+                ? `Canceled. The ${what} did not run.`
+                : `${what === 'command' ? 'Command' : 'Script'} allowed.`,
+    };
+  }
   const who = card.account_name ?? card.service_name;
   if (card.type === 'sign_in')
     return {

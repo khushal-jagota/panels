@@ -181,7 +181,7 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
   async close_after_restore(restored_at: number): Promise<void> {
     await this.close(
       (card, created_at) =>
-        card.type !== 'sign_in' && card.type !== 'cloud_setup' && created_at <= restored_at,
+        !['sign_in', 'cloud_setup', 'command'].includes(card.type) && created_at <= restored_at,
       'Regular Staff went back to a backup, so this request ended. It can have happened after the backup. Look at the service before you ask again.',
       (body) => (body.state = 'canceled'),
     );
@@ -207,5 +207,7 @@ function card_title(card: ConnectionCard): string {
       return `Permissions of ${card.service_name}`;
     case 'cloud_setup':
       return `Cloud computers for “${card.ticket_title}”`;
+    case 'command':
+      return `Approval of “${card.name}”`;
   }
 }

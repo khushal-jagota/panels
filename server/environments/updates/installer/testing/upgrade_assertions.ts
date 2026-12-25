@@ -1,6 +1,7 @@
 import { agent_accounts_upgrade } from '../../../../agent_accounts/testing/upgrade.ts';
 import { account_readings_upgrade } from '../../../../conversation/account_readings/upgrade.ts';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { CredentialMetadata, CredentialSecret } from '../../../../connections/keys/index.ts';
 import { application_schema_seed } from '../../../../core/database/admission.ts';
@@ -1688,11 +1689,10 @@ const assertions: Record<string, UpgradeAssertion> = {
     };
   },
   ts_20270212_connections() {
-    // New tables only. A home has no connected account and no switch before this step.
+    // New tables only, and a later step takes the approvals of scripts into its own table. A home has no connected account and no switch before this step.
     const tables = [
       'connection_accounts',
       'connection_tool_choices',
-      'connection_script_approvals',
       'connection_permission_changes',
       'connection_cards',
       'connection_card_delivery_attempts',
@@ -1981,6 +1981,56 @@ const assertions: Record<string, UpgradeAssertion> = {
         }),
         changed: had_switch ? [{ changed_at: 7 }] : [],
         old: undefined,
+      },
+    };
+  },
+  ts_20270220_command_approvals(tx) {
+    // Each command of the home is allowed, and an approved script of a connected account stays so.
+    const command = { text: 'npm test', secret_names: ['b', 'a'] };
+    const after_fail = [{ label: 'Clean', command: { text: 'npm run clean' } }];
+    const workflow = JSON.stringify({ stages: [{ label: 'Checks', command, after_fail }] });
+    const types = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='worker_types'");
+    if (types)
+      tx.run('INSERT INTO worker_types VALUES(?,999,?,1)', ['approved-commands', workflow]);
+    const accounts = !!tx.get(
+      "SELECT 1 FROM sqlite_schema WHERE name='connection_script_approvals'",
+    );
+    if (accounts) {
+      tx.run(
+        `INSERT INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,state,created_at,updated_at)
+          VALUES('approved','mail','Mail','mail','oauth','changes','active',1,1)`,
+      );
+      tx.run(
+        "INSERT INTO connection_script_approvals VALUES('kept','approved',0,'/a.mjs','a.mjs','abc','everything',5)",
+      );
+    }
+    const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+    return {
+      read: (sql) => ({
+        type: sql.all(
+          "SELECT sha256,name,state FROM command_approvals WHERE owner_id='approved-commands' ORDER BY name",
+        ),
+        script: sql.get(
+          "SELECT kind,owner_id,sha256,state,covers,changed_at FROM command_approvals WHERE approval_id='kept'",
+        ),
+      }),
+      expected: {
+        type: types
+          ? [
+              { sha256: sha('["npm test",["a","b"]]'), name: 'Checks', state: 'allowed' },
+              { sha256: sha('["npm run clean",[]]'), name: 'Clean', state: 'allowed' },
+            ]
+          : [],
+        script: accounts
+          ? {
+              kind: 'service_script',
+              owner_id: '/a.mjs',
+              sha256: 'abc',
+              state: 'allowed',
+              covers: 'everything',
+              changed_at: 5,
+            }
+          : undefined,
       },
     };
   },

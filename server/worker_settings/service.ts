@@ -5,7 +5,9 @@ import { validate_recap } from '../tickets/logic/recap.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { account_choice, with_saved_account } from '../agent_accounts/choice.ts';
+import { record_commands, workflow_commands } from '../command_approvals/data.ts';
 import { PlannerError } from '../core/contracts.ts';
+import type { Principal } from '../core/contracts.ts';
 import { check_edited_from } from '../core/stale_save.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
@@ -221,7 +223,7 @@ export function save_worker_type_definition(
   database: Database,
   submitted: WorkerTypeDefinition,
   skill: Record<string, unknown> | null,
-  options: { now: number; database_parent: string },
+  options: { now: number; database_parent: string; author: Principal },
   edited_from: WorkerTypeDefinition | null = null,
   /** What must be saved together with the Worker type, or not at all. */
   with_save: (tx: TransactionSql) => void = () => {},
@@ -278,6 +280,12 @@ export function save_worker_type_definition(
       parse_skill(text, name);
       write_skill_source(tx, name, text, { now: options.now, generated_from_workflow: true });
       write_definition(tx, definition, options.now);
+      record_commands(
+        tx,
+        { kind: 'worker_type_command', owner_id: definition.worker_type },
+        workflow_commands(definition.stages),
+        options,
+      );
       with_save(tx);
       return { definition: read_definition(tx, definition.worker_type), text };
     });

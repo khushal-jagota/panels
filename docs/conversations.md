@@ -454,6 +454,12 @@ An agent in a sandbox still needs `panels`, for example for a proposal. `server/
 
 A change to the settings of an agent program asks. `server/agent_access/program_settings.ts` lists the names of these files in the folder of the agent, for all programs. While a command runs, an empty read-only file stands in place of each name that is not there. When you add an agent program, add the names of its settings to this list.
 
+A new or changed command asks once. This is for what Regular Staff itself runs: the command of a [command stage](worker-steps.md#command-stages), a [watch script](watches.md) and a chart script. If the program of the agent that writes it asks first, the User gets a card. The command runs only after "Allow this command", because it runs with full access. Only the User can answer, and no agent, Manager or The Boss can. If the program of the agent has full access, there is no question, and the command runs. What the User writes needs no question either.
+
+`server/command_approvals/` holds one record for each command: whose it is, its exact text as a SHA-256, and the answer. Each run asks this record just before it starts. The names of the saved keys of a stage count as part of its text. A command that a Ticket has unchanged from its Worker type uses the answer for that type. A caller that does not say who it is counts as an agent that asks first. The approvals of scripts for [connected services](connections.md) are in the same table.
+
+The card of a stage stands in the chat of its Ticket and on the page of the Ticket. Before the Ticket has a chat, it stands in the chat of the agent that wrote the command. The other stages go on. The card of a script stands in the chat of its agent. After "No", a stage stops when its command is next, and the supervisor hears it. A rerun asks again. A script stays off until its text changes. If the program gets full access while a card waits, the command is allowed. A restore of a backup keeps the card.
+
 The person's own settings of a program still count. For example, a command that their own Codex rules allow runs with no question.
 
 Letta Code and MastraCode fix their approval mode when they start. In full-access mode, they approve tools themselves, so their approvals do not reach the notebook. A Letta Code or MastraCode agent restarts with the new setting before its next message after its access changes, and it resumes its session. These agents take no steer, so a turn in progress is never cut short. It keeps its old setting until it ends.

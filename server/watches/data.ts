@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { admitCommand } from '../core/authority/intake.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import { record_commands, script_command, state_before_run } from '../command_approvals/data.ts';
 import { FROM_OUTSIDE, write_watch_notice } from '../needs/data.ts';
 import { CHIEF_ID } from '../managers/supervisors.ts';
 import { CHIEF_LABEL } from '../shared/identity.ts';
@@ -191,7 +192,38 @@ export function save(
       'INSERT INTO watch_scripts(id,actor_kind,actor_id,name,text,every_seconds,created_at) VALUES(?,?,?,?,?,?,?)',
       [randomUUID(), actor.kind, actor.id, name, text, every, now],
     );
+  const { id } = find(tx, actor, name)!;
+  record_commands(tx, { kind: 'watch_script', owner_id: id }, [script_command(name, text)], {
+    author: actor,
+    now,
+  });
   return show(tx, actor, name);
+}
+/** Null if the script may run. */
+export function approval_fault(
+  tx: TransactionSql,
+  row: WatchRow,
+  text: string,
+  now: number,
+): WatchFault | null {
+  const state = state_before_run(
+    tx,
+    [{ kind: 'watch_script', owner_id: row.id }],
+    script_command(row.name, text),
+    now,
+  );
+  if (state === 'allowed') return null;
+  return state === 'waiting'
+    ? {
+        code: 'needs_answer',
+        message: 'The User must allow this script first.',
+        next_step: 'The card waits in your chat. Test again after the answer.',
+      }
+    : {
+        code: 'needs_answer',
+        message: 'The User did not allow this script.',
+        next_step: 'Ask the User what to change. A changed script asks again.',
+      };
 }
 export function switch_script(
   tx: TransactionSql,

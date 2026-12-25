@@ -19,6 +19,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { ReadSql, TransactionSql, SqlValue } from '../../core/database/contracts.ts';
 import { PlannerError, CHIEF, OWNER } from '../../core/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
+import { record_commands, ticket_owners, workflow_commands } from '../../command_approvals/data.ts';
 import { newId } from '../../core/ids.ts';
 import { require_conversation_backend_key } from '../../conversation/contracts.ts';
 import {
@@ -561,6 +562,15 @@ export function resolve_ticket_creation_context(tx: ReadSql, o: CreationOptions)
   if (o.starting_branch != null) normalizeDefaultBranch(o.starting_branch);
   return { id, m, workflow, preset, context, initial, plan, ceiling, ceiling_holder };
 }
+function record_ticket_commands(
+  tx: TransactionSql,
+  ticket: Pick<Ticket, 'id' | 'worker_type' | 'workflow'>,
+  { principal, now }: { principal: Principal; now: number },
+): void {
+  const [own, ...also] = ticket_owners(ticket);
+  const commands = workflow_commands(ticket.workflow.stages);
+  record_commands(tx, own, commands, { author: principal, now, also });
+}
 export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
   const { id, m, workflow, context, initial, plan, ceiling, ceiling_holder } =
     resolve_ticket_creation_context(tx, o);
@@ -635,6 +645,7 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
         id,
       ]);
   }
+  record_ticket_commands(tx, { id, worker_type: o.worker_type, workflow }, o);
   step_attempts.open_next_attempt(tx, id, o.now);
   for (const b of o.blocked_by_ticket_ids ?? []) blocks.add_ticket_block(tx, b, id, o.now);
   return load_ticket_for_write(tx, id);
@@ -1239,7 +1250,7 @@ export function edit_ticket(
       field_ids(t),
     );
   }
-  return write_ticket_edit(
+  const edited_ticket = write_ticket_edit(
     tx,
     t,
     o.now,
@@ -1248,6 +1259,8 @@ export function edit_ticket(
     e,
     o.principal.kind === 'reviewer' ? reviewerLabel(o.principal) : undefined,
   );
+  if (e.add_stages) record_ticket_commands(tx, edited_ticket, o);
+  return edited_ticket;
 }
 /** Whether this review still waits for this agent. */
 export function holds_review(t: Ticket, reviewer: Principal): boolean {

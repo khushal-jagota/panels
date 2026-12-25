@@ -408,6 +408,9 @@
     "ts_20270219_agent_access": [
       "ts_20270217_ticket_machine_index"
     ],
+    "ts_20270220_command_approvals": [
+      "ts_20270219_agent_access"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

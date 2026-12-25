@@ -429,6 +429,18 @@ export type ConnectionCard =
       ticket_title: string;
       /** The agent of the Ticket. Its sign-in is the last step. */
       backend_key: string;
+    }
+  | {
+      /** An agent that asks first wrote something that Regular Staff runs. */
+      type: 'command';
+      approval_id: string;
+      runs: 'command' | 'watch_script' | 'chart_script';
+      name: string;
+      text: string;
+      /** The saved keys that a command gets. */
+      secret_names: string[];
+      /** Where it runs, if the chat does not say it: a Ticket or a Worker type. */
+      place: string | null;
     };
 
 /** The home chooses the words of a card, so that each app says the same. */
@@ -456,6 +468,8 @@ export interface ConnectionCardRowBody {
     | 'always_allowed'
     | 'everything_allowed'
     | 'allowed_by_dangerous_mode'
+    /** The program of the agent got full access while the card waited. */
+    | 'allowed_by_full_access'
     | 'declined'
     /** The account went away, a permission now blocks it, or the conversation ended. */
     | 'canceled'

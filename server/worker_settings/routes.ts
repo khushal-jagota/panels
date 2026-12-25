@@ -166,7 +166,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       database,
       definition,
       skill as Record<string, unknown> | null,
-      options(),
+      { ...options(), author: services.identity(request).principal },
       edited_from === null ? null : definition_from_json(JSON.stringify(edited_from)),
     );
     return JSON.parse(definition_to_json(saved));
