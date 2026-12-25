@@ -12,7 +12,7 @@ Each agent conversation receives a private launch credential. The CLI sends it a
 
 Agents use `panels api` when no dedicated command covers a route. This keeps the credential inside the same automatic transport as ordinary commands. Deployment recovery prompts give agents that command rather than an unauthenticated HTTP instruction. Recap requests name `panels recap`, which writes the caller's own recap.
 
-For access from another device, the owner signs in to Tailscale. The installed home trusts its configured Tailscale login. Tailscale Serve adds the login header. This owner path is separate from agent credentials. The owner uses the web app, the desktop app and the iOS app. A request through that login that names itself as the Regular Staff CLI, with no agent credential, is not the owner. It is an external sender, with the rights of an unidentified caller. The CLI header can only withhold owner authority, never grant it.
+For access from another device, the owner signs in to Tailscale. The installed home trusts its configured Tailscale login. Tailscale Serve adds the login header. It adds none for a tagged device or a Funnel visitor, so the home refuses each request that Serve passed on without a login, also for a read or with a credential. A program on the home's own machine does not come through Serve, so it needs no login. This owner path is separate from agent credentials. The owner uses the web app, the desktop app and the iOS app. A request through that login that names itself as the Regular Staff CLI, with no agent credential, is not the owner. It is an external sender, with the rights of an unidentified caller. The CLI header can only withhold owner authority, never grant it.
 
 Panels answers only to its own names. `localhost`, any IP address and the configured Tailscale address need no setup. To reach a home without Tailscale by your own name through a proxy, set `home_name` in its `config.yaml` to that name, without `https://`, and restart the home. It holds one name. Any other name is refused, also for a read, and the refusal names the setting. The public demo holds fictional work and answers to any name.
 
@@ -62,7 +62,7 @@ General Ticket and Manager lists stay open. Manager workspaces, page readings an
 
 A Worker can also read the files in the `artifacts/` folder of its current Manager. A move to another Manager ends that access. The rest of the Manager's home stays closed, also through a link inside `artifacts/`, and the Worker can write nothing there. Ticket files are open to every caller.
 
-[Work activity](measures.md) requires the owner through trusted ingress, the authenticated Chief, or the dedicated bearer credential `Panels_work_activity_read`. Even a local request needs authentication. Any trusted source that can resolve that name in the [saved keys](connections.md#saved-keys) can read the counts. The credential grants no other access.
+[Work activity](measures.md) requires the owner through trusted ingress, the authenticated Chief, or the dedicated bearer credential `Panels_work_activity_read`. Even a local request needs authentication. A source that can resolve that name in the [saved keys](connections.md#saved-keys) can read the counts. A tagged device cannot, because the home refuses it first. The credential grants no other access.
 
 The owner and Chief can request any agent’s recap. A Manager can request one from its current Workers. Each request names the caller and clears the old recap before delivery.
 

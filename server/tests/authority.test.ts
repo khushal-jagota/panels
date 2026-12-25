@@ -512,6 +512,29 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     });
     expect(chief_message.statusCode).toBe(200);
     expect(chief_message.json().principal).toEqual(unidentified);
+    // Risk: Tailscale Serve also reaches loopback, and it names no login for some senders. A
+    // request that it passed on must not count as a program on this machine.
+    const passed_on = { 'x-forwarded-for': '100.64.0.9' };
+    const requests = [
+      { url: '/api/identity-proof' },
+      { method: 'PATCH' as const, url: '/api/tickets/t', payload: {} },
+      {
+        method: 'POST' as const,
+        url: '/api/messages/send',
+        payload: { target: { kind: 'chief', id: 'chief' }, message: 'Help' },
+      },
+    ];
+    for (const request of requests) {
+      for (const headers of [
+        passed_on,
+        { 'x-forwarded-host': 'panels.example' },
+        { forwarded: 'for=100.64.0.9' },
+        { ...managerHeaders, ...passed_on },
+      ])
+        expect((await app.inject({ ...request, headers })).statusCode).toBe(403);
+      const owner = { ...passed_on, 'tailscale-user-login': 'owner@example.test' };
+      expect((await app.inject({ ...request, headers: owner })).statusCode).toBe(200);
+    }
     const foreign_message = await app.inject({
       method: 'POST',
       url: '/api/messages/send',
