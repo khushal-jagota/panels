@@ -1,11 +1,12 @@
 /**
  * Every page of the docs, in the order of the menu. The name of a page is its title, and other pages
- * link to it by this name.
+ * link to it by this name. If the first page has the name of its group, it is the overview of the group,
+ * and the name of the group in the menu opens it.
  */
 export const GROUPS = [
-  { title: "Start here", pages: ["What Regular Staff is", "Install it", "Your first piece of work"] },
-  { title: "Who does what", pages: ["The Boss", "Managers", "Workers"] },
-  { title: "How work moves", pages: ["Tickets", "Stages", "Reviewers", "Review", "Talk to an agent", "Projects and code"] },
+  { title: "Start here", pages: ["Start here", "What Regular Staff is", "Install it", "Your first piece of work"] },
+  { title: "Who does what", pages: ["Who does what", "The Boss", "Managers", "Workers"] },
+  { title: "How work moves", pages: ["How work moves", "Tickets", "Stages", "Reviewers", "Review", "Talk to an agent", "Projects and code"] },
   { title: "Guides", pages: ["Ship a change to your code", "Find and fix a bug", "Start a large piece of work"] },
   { title: "How to get good work", pages: ["Write a good Brief", "Choose what to review", "Run many Workers at once"] },
   { title: "Using it", pages: ["Packages", "iPhone", "Notifications", "Your other devices", "More machines", "Cloud computers", "Schedules", "Shortcuts", "Self-improving staff"] },

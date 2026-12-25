@@ -1,13 +1,9 @@
-import type { Avatar } from "../../server/managers/logic/avatar";
 import { add_ask_button } from "./ask";
-import { felt_face } from "./felt_face";
 
 const MAC_APP = "https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg";
 const TIP_DELAY_MS = 120, TIP_WIDTH = 290, EDGE = 12, GAP = 9;
 const find = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector);
 
-const cover = find<HTMLCanvasElement>(".cover canvas")!, { character, eyes, colour } = cover.dataset;
-felt_face(cover, { character, eyes } as Avatar, colour!, 116);
 add_ask_button();
 
 /** An iPad also says that it is a Mac, but it has a touch screen. */

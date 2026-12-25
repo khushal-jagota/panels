@@ -2,12 +2,15 @@
 
 This text holds every page of the docs of Regular Staff. First comes a list of the pages. If you cannot read this whole text, open the address of the page that you need. Each page starts with its name and its address. When you answer from a page, give its address.
 
-- What Regular Staff is (https://regularstaff.com/docs/): An app that runs many AI agents for you, and brings you only what needs you.
+- Start here (https://regularstaff.com/docs/): What Regular Staff is in a few sentences, and where to go first.
+- What Regular Staff is (https://regularstaff.com/docs/what-regular-staff-is): An app that runs many AI agents for you, and brings you only what needs you.
 - Install it (https://regularstaff.com/docs/install-it): On a Mac, download the app and press Set up. You need no terminal.
 - Your first piece of work (https://regularstaff.com/docs/your-first-piece-of-work): Give your agents one small real task, ask to see the plan, and answer what comes back.
+- Who does what (https://regularstaff.com/docs/who-does-what): You, The Boss, Managers and Workers: who does which part, and whom to write to.
 - The Boss (https://regularstaff.com/docs/the-boss): The agent at the top. You do not have to know where work belongs.
 - Managers (https://regularstaff.com/docs/managers): An agent that looks after one line of work, so that you do not have to carry it all yourself.
 - Workers (https://regularstaff.com/docs/workers): One agent with one job, which stops where someone must say yes.
+- How work moves (https://regularstaff.com/docs/how-work-moves): The path of one job, from your message to Done, and where it stops for you.
 - Tickets (https://regularstaff.com/docs/tickets): One job, written down, with what you asked and what was decided.
 - Stages (https://regularstaff.com/docs/stages): The steps of a piece of work, and why it stops at the end of some of them.
 - Reviewers (https://regularstaff.com/docs/reviewers): Who says yes at the end of each stage, and how you change it.
@@ -46,9 +49,41 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 
 ---
 
-# What Regular Staff is
+# Start here
 
 Address: https://regularstaff.com/docs/
+
+Regular Staff is an app that runs many AI agents for you. You say what you want, they do the work on your computer, and you make the decisions that matter to you.
+
+All that waits for you is in one place, so you do not have to watch each agent.
+
+## Begin in three steps
+
+1. **See if it is for you.** What Regular Staff is says why it exists and what you need.
+2. **Put it on your computer.** On a Mac, it is one download. Install it takes you through it.
+3. **Give it one small real task.** Your first piece of work helps you to choose one, and to answer what comes back.
+
+## Then learn two things
+
+- Who does what shows which agent to talk to.
+- How work moves shows what happens after you ask, and where it stops for you.
+
+With these two, you can find your way in the whole app.
+
+## If you came with a question
+
+- **What does it cost?** Is it free?
+- **What can an agent reach?** Permissions
+- **Where does my work go?** Privacy and security
+- **I use Claude Code or Codex already. Why this?** How is this different from Claude Code or Codex alone?
+- **How do I use it for my code?** Ship a change to your code
+- **What does this word mean?** Word list
+
+---
+
+# What Regular Staff is
+
+Address: https://regularstaff.com/docs/what-regular-staff-is
 
 Regular Staff is an app that runs AI agents for you. It is not a new AI. It runs agents that you may know already, such as Claude Code and Codex, with your own account.
 
@@ -222,6 +257,35 @@ Open the page of The Boss. If your task waits, it says why: an agent is not read
 
 ---
 
+# Who does what
+
+Address: https://regularstaff.com/docs/who-does-what
+
+Your agents work like a staff. You say what you want, and three kinds of agent share the rest: one finds the right place for the work, one looks after it, and one does it.
+
+## The three kinds of agent
+
+| Agent | Its part | Write to it when |
+| --- | --- | --- |
+| **The Boss** | Takes any request, and finds the right place for it. There is one. | You do not know where something belongs. |
+| **Manager** | Looks after one line of work, such as your app. It starts Workers and checks what they make. | It is about that line of work. |
+| **Worker** | Does one piece of work, then it is done. | It is about that one job. |
+
+## Your part
+
+You say what you want, and you decide what you want to decide. A Manager can check the rest.
+
+You do not need all three to begin. Write to The Boss. For one task, it can start a Worker itself, without a Manager.
+
+## Where to go next
+
+- To give work without thinking about where it belongs, read The Boss.
+- If you have several tasks with one aim, read Managers.
+- To know what an agent does while you are away, read Workers.
+- To see the path of one job, read How work moves.
+
+---
+
 # The Boss
 
 Address: https://regularstaff.com/docs/the-boss
@@ -351,6 +415,34 @@ The first is a **Paired** stage, which you and the Worker go through together. O
 The second is a Worker that fails. It shows **Errored**. Open it and read what went wrong. If it names something that you can fix, fix that first. Then press **Restart and retry**. The Worker starts again on the same job.
 
 You can also look at any time, just because you want to. Open the Worker to read its results and its conversation. You can write to it while it works. Talk to an agent says how.
+
+---
+
+# How work moves
+
+Address: https://regularstaff.com/docs/how-work-moves
+
+Each job takes the same path: you ask, an agent works in steps, and the job stops where somebody must say yes. You choose where that somebody is you.
+
+## The path of a job
+
+1. **You ask.** Your words become a Ticket: the job, written down, with one Worker to do it.
+2. **The Worker does one step.** A step is called a stage. It ends with a result that you can judge, such as a plan.
+3. **Somebody says yes, or the work goes on by itself.** That depends on the Reviewer of the stage.
+4. **The next stage starts.** This goes on until the last one, and then the job is Done.
+
+## Where you come in
+
+What waits for your decision comes to Review. You approve it, or you send it back and say what is wrong. Between two decisions, you can do something else.
+
+You can also step in yourself. Talk to an agent says how to write to a Worker while it works.
+
+## Where to go next
+
+- Start with Review, the part that you will use most.
+- If too much comes to you, or too little, read Choose what to review.
+- If you work with code, Projects and code says how your code gets to a Worker and back.
+- To watch one real job on this path, read Ship a change to your code.
 
 ---
 

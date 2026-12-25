@@ -5,7 +5,7 @@ The docs are at `/docs/` on the website. Each page is one Markdown file in `docs
 ## Add a page
 
 1. Write the argument first: one line for each section, in simple words. Read in order, the lines must make sense to a person who has never used Regular Staff.
-2. Add the title to its group in `docs/list.mjs`. The order there is the order of the menu.
+2. Add the title to its group in `docs/list.mjs`. The order there is the order of the menu. If the first page of a group has the name of the group, it is the overview of the group: the name in the menu opens it.
 3. Make the file in `docs/`. Its name is the title in small letters, with `-` between the words: `Write a good Brief` is `write-a-good-brief.md`. Start it like this:
 
    ```md

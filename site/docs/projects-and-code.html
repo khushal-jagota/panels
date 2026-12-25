@@ -17,7 +17,6 @@
 <link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="../apple-touch-icon.png">
 <link rel="alternate" type="text/plain" href="./all.txt" title="All pages as one text">
-<link rel="preload" as="fetch" crossorigin href="../characters/racer.felt">
 <link rel="stylesheet" href="./docs.css">
 <script src="./docs.js" defer></script>
 </head>
@@ -25,9 +24,9 @@
 <div class="frame"></div>
 <header class="top"><a class="brand" href="../"><img src="./logo.webp" width="30" height="30" alt="">Regular Staff</a><button class="bars" aria-label="Pages" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 8.5h16M4 15.5h16"/></svg></button></header>
 <nav class="rail" aria-label="Docs"><a class="brand" href="../"><img src="./logo.webp" width="30" height="30" alt="">Regular Staff</a><div class="list">
-<section><h2>Start here</h2><a href="./">What Regular Staff is</a><a href="./install-it">Install it</a><a href="./your-first-piece-of-work">Your first piece of work</a></section>
-<section><h2>Who does what</h2><a href="./the-boss">The Boss</a><a href="./managers">Managers</a><a href="./workers">Workers</a></section>
-<section><h2>How work moves</h2><a href="./tickets">Tickets</a><a href="./stages">Stages</a><a href="./reviewers">Reviewers</a><a href="./review">Review</a><a href="./talk-to-an-agent">Talk to an agent</a><a href="./projects-and-code" aria-current="page">Projects and code</a></section>
+<section><h2><a href="./">Start here</a></h2><a href="./what-regular-staff-is">What Regular Staff is</a><a href="./install-it">Install it</a><a href="./your-first-piece-of-work">Your first piece of work</a></section>
+<section><h2><a href="./who-does-what">Who does what</a></h2><a href="./the-boss">The Boss</a><a href="./managers">Managers</a><a href="./workers">Workers</a></section>
+<section><h2><a href="./how-work-moves">How work moves</a></h2><a href="./tickets">Tickets</a><a href="./stages">Stages</a><a href="./reviewers">Reviewers</a><a href="./review">Review</a><a href="./talk-to-an-agent">Talk to an agent</a><a href="./projects-and-code" aria-current="page">Projects and code</a></section>
 <section><h2>Guides</h2><a href="./ship-a-change-to-your-code">Ship a change to your code</a><a href="./find-and-fix-a-bug">Find and fix a bug</a><a href="./start-a-large-piece-of-work">Start a large piece of work</a></section>
 <section><h2>How to get good work</h2><a href="./write-a-good-brief">Write a good Brief</a><a href="./choose-what-to-review">Choose what to review</a><a href="./run-many-workers-at-once">Run many Workers at once</a></section>
 <section><h2>Using it</h2><a href="./packages">Packages</a><a href="./iphone">iPhone</a><a href="./notifications">Notifications</a><a href="./your-other-devices">Your other devices</a><a href="./more-machines">More machines</a><a href="./schedules">Schedules</a><a href="./shortcuts">Shortcuts</a></section>
@@ -36,7 +35,7 @@
 <section><h2>Help</h2><a href="./when-something-goes-wrong">When something goes wrong</a><a href="./what-is-new">What is new</a><a href="./word-list">Word list</a></section>
 </div></nav>
 <main class="sheet">
-<header class="cover"><div class="cols"><div class="words"><div class="crumb">How work moves</div><h1 class="long">Projects and code</h1><canvas data-character="racer" data-eyes="stern" data-colour="colour-3" aria-hidden="true"></canvas></div></div><a class="get" href="./install-it">Get Regular Staff</a></header>
+<header class="head"><div class="cols"><div><div class="crumb"><a href="./how-work-moves">How work moves</a></div><h1>Projects and code</h1></div></div><a class="get" href="./install-it">Get Regular Staff</a></header>
 <div class="cols body"><article><div class="intro"><p>A <a href="./workers" aria-description="One agent with one job, which stops where someone must say yes." data-name="Workers" data-line="One agent with one job, which stops where someone must say yes." class="w">Worker</a> does not work in your folder. It gets its own copy of your code from GitHub, on its own branch. So you can go on working in your files, and other Workers can work at the same time.</p>
 <p>The copy is where a Worker does its job. It is not a wall around the Worker: <a href="./permissions" aria-description="What an agent can reach on your computer, and how to give it less." data-name="Permissions" data-line="What an agent can reach on your computer, and how to give it less." class="w">Permissions</a> says what an agent can reach.</p></div>
 <section id="push-what-the-worker-must-see"><h2>Push what the Worker must see</h2><div class="in"><p>The copy has only what is on GitHub. If the work builds on your latest edits, commit and push them before you ask. If they are not ready for your main branch, push them on a branch of their own, and <a href="#details" class="w">start from that branch</a>.</p>

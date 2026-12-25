@@ -27,6 +27,7 @@ body{--ground:var(--deep);--mark:var(--light)}
 /* One size and one row height. The name of the group is brighter, and its pages stand inside it. */
 .list h2,.list a{font-size:14px;line-height:20px;padding:5px 10px}
 .list h2{font-weight:600;color:var(--strong)}
+.list h2:has(a){padding:0}.list section h2 a{margin-left:0;font-weight:600;color:var(--strong)}
 .list a{display:block;margin-left:14px;border-radius:8px;font-weight:450;color:var(--soft);transition:background-color .15s ease-out,color .15s ease-out,box-shadow .15s ease-out,translate .15s ease-out}
 .list a[aria-current]{background:var(--selected);color:var(--strong);font-weight:500}
 @media (hover:hover) and (pointer:fine){.list a:not([aria-current]):hover{background:var(--hover);color:var(--strong);box-shadow:var(--key);translate:0 -1px}@media (prefers-color-scheme:light){.list a:not([aria-current]):hover{background:#fffefb}}}
@@ -34,18 +35,16 @@ body{--ground:var(--deep);--mark:var(--light)}
 .sheet{margin:var(--gap) var(--gap) var(--gap) calc(var(--rail) + var(--gap)*2);background:var(--page);border-radius:14px;min-height:calc(100vh - var(--gap)*2);overflow:clip}
 .cols{display:grid;grid-template-columns:minmax(0,700px) 196px;gap:60px;justify-content:center;padding:0 40px}
 
-/* The top of a page: the colour of its section, and one small character. */
-.cover{position:relative;height:184px;overflow:hidden;color:#f7f1e6;background-color:var(--rest);background-image:url(../pictures/felt-wall.webp);background-size:310px;background-blend-mode:soft-light}
-.cover .cols{position:relative;height:100%}
-.cover .words{grid-column:1/-1;position:relative;display:flex;flex-direction:column;padding:22px 0 24px}
-.cover canvas{position:absolute;right:0;bottom:-10px;width:116px;height:116px}
-.crumb{font-size:14px;line-height:36px;font-weight:500;color:rgb(255 248 236/78%)}
-h1{margin-top:auto;max-width:9.5em;font-size:54px;line-height:1;font-weight:600;letter-spacing:-.045em;color:#fff8ec;text-wrap:balance}
-h1.long{font-size:44px;max-width:calc(100% - 130px)}h1.longer{font-size:32px;line-height:1.04;letter-spacing:-.035em;max-width:14em}
-.get{position:absolute;z-index:2;right:22px;top:22px;display:flex;align-items:center;height:36px;padding:0 15px;border-radius:9px;background:rgb(255 250 241/14%);color:#fff8ec;font-size:14px;font-weight:500;transition:background-color .15s ease-out,color .15s ease-out,translate .15s ease-out}
-.get:hover{background:#fdfbf7;color:#1b1812;translate:0 -1px}.get:active{translate:0 1px}
+/* The top of a page has the colour of the page. */
+.head{position:relative;padding-top:22px}
+.crumb{font-size:14px;line-height:36px;font-weight:500;color:var(--soft)}
+.crumb a{transition:color .15s ease-out}.crumb a:hover{color:var(--strong)}
+h1{padding-top:14px;font-size:44px;line-height:1.08;font-weight:650;letter-spacing:-.04em;color:var(--strong);text-wrap:balance}
+h1:first-child{padding-top:50px}
+.get{position:absolute;right:22px;top:22px;display:flex;align-items:center;height:36px;padding:0 15px;border-radius:9px;background:var(--control);color:var(--strong);font-size:14px;font-weight:500;transition:background-color .15s ease-out,box-shadow .15s ease-out,translate .15s ease-out}
+.get:hover{background:var(--selected);box-shadow:var(--key);translate:0 -1px}.get:active{translate:0 1px}
 
-.body{padding-top:38px;padding-bottom:110px}
+.body{padding-top:26px;padding-bottom:110px}
 .intro p:first-child{font-size:20px;line-height:1.5;letter-spacing:-.012em;color:var(--strong);text-wrap:pretty}
 .intro>*+*{margin-top:16px}
 article section{margin-top:52px}
@@ -112,12 +111,10 @@ td:first-child{width:132px;white-space:nowrap;font-size:15px;line-height:1.6}
   .list h2,.list a{font-size:16px;line-height:22px;padding:9px 12px}
   .sheet{margin:0 6px 6px;min-height:calc(100vh - 62px)}
   .cols{padding:0 18px}
-  .cover{height:158px}
-  .cover .words{padding:14px 0 20px}
-  .cover canvas{right:-8px;bottom:-8px;width:96px;height:96px}
+  .head{padding-top:14px}
   .get{display:none}
-  h1{font-size:44px}h1.long{font-size:29px;line-height:1.05;max-width:8.4em}h1.longer{font-size:23px;line-height:1.1;max-width:10.5em}
-  .body{padding-top:26px;padding-bottom:168px}
+  h1{padding-top:4px;font-size:34px}h1:first-child{padding-top:18px}
+  .body{padding-top:20px;padding-bottom:168px}
   .intro p:first-child{font-size:18.5px}
   article section{margin-top:44px}article h2{font-size:26px}
   article .in,.back ul{margin-left:0;margin-top:12px}
