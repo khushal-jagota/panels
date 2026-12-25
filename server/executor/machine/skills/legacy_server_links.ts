@@ -4,6 +4,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { flock } from '../../../core/locks/flock.ts';
 import { BUILT_IN_MANIFESTS } from '../../../drivers/built_in_manifests.ts';
 import type { BuiltInDriverFacts } from '../../../drivers/built_in_manifests.ts';
+import type { SkillForm } from '../../../drivers/core/manifest.ts';
 import { home_path } from '../../../drivers/core/paths.ts';
 import { with_skill_publication_lock } from '../../../skills/files.ts';
 import { resolve_native_skill_path } from '../../../skills/native_publication.ts';
@@ -22,8 +23,10 @@ import {
 export interface AccountSkillHome {
   readonly path: string;
   readonly skills_directory: string;
+  readonly skill_form: SkillForm;
 }
-export type AccountSkillHomeInput = string | AccountSkillHome;
+type LinkedSkillHome = Omit<AccountSkillHome, 'skill_form'>;
+export type AccountSkillHomeInput = string | LinkedSkillHome;
 export function account_skill_homes(
   environment: Readonly<NodeJS.ProcessEnv> = process.env,
   drivers: readonly Pick<BuiltInDriverFacts, 'manifest'>[] = BUILT_IN_MANIFESTS,
@@ -37,7 +40,8 @@ export function account_skill_homes(
               unset: '||',
               expand_configured: true,
             }),
-            skills_directory: home.skills_directory ?? 'skills',
+            skills_directory: home.skills.directory,
+            skill_form: home.skills.form,
           },
         ]
       : [],
@@ -52,8 +56,8 @@ function stat(path: string) {
   }
 }
 const canonical = (path: string) => resolve_native_skill_path(resolve(path));
-function canonical_homes(homes: readonly AccountSkillHomeInput[]): AccountSkillHome[] {
-  const distinct = new Map<string, AccountSkillHome>();
+function canonical_homes(homes: readonly AccountSkillHomeInput[]): LinkedSkillHome[] {
+  const distinct = new Map<string, LinkedSkillHome>();
   for (const home of homes) {
     const { path, skills_directory } =
       typeof home === 'string' ? { path: home, skills_directory: 'skills' } : home;
@@ -82,7 +86,7 @@ function remove_owned_link(parent: number, path: string, name: string, expected:
   if (!after || before.dev !== after.dev || before.ino !== after.ino) return;
   unlink_relative(parent, name);
 }
-function has_server_links(home: AccountSkillHome, source: string): boolean {
+function has_server_links(home: LinkedSkillHome, source: string): boolean {
   const components = relative_directory_components(home.skills_directory);
   for (let depth = 1; depth <= components.length; depth++)
     if (!stat(join(home.path, ...components.slice(0, depth)))?.isDirectory()) return false;

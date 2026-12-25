@@ -1,9 +1,14 @@
 /** What the memory learns from finished work, and the guidance that each stage had over time. */
 import type { SchemaStepBody } from './contracts.ts';
+import { check_waits_step } from './ts_20270216_check_waits.ts';
 
 export const learning_step: SchemaStepBody = {
   revision: 'ts_20270216_learning',
-  apply(tx) {
+  apply(tx, data) {
+    // A home that ran the memory before its release has the step before this one, but not this older
+    // one, which came from another branch.
+    if (!data!.all("SELECT 1 FROM sqlite_schema WHERE name='check_waits'").length)
+      check_waits_step.apply(tx, data);
     // A stage that nobody changed has no row, and its version is 1.
     tx.run(`CREATE TABLE stage_versions (
       worker_type TEXT NOT NULL REFERENCES worker_types(worker_type) ON DELETE CASCADE,

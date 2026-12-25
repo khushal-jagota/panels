@@ -37,6 +37,7 @@ import { createConversationSearchRoutes } from '../conversation/search/routes.ts
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { create_github_routes } from '../github/routes.ts';
 import { HomeGitHub } from '../github/compose.ts';
+import { CheckWaits } from '../github/check_waits/index.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
 import { createDriverRoutes } from '../drivers/http/routes.ts';
@@ -180,6 +181,8 @@ export class ServerServices {
     (value) => value.close(),
     (value) => value.settled(),
   );
+  /** Its look runs on the clock of the areas, which also stops it. */
+  private check_waits: CheckWaits | undefined;
   readonly github = this.resources.service<HomeGitHub>(
     'GitHub access',
     (value, stop) => value.close(stop),
@@ -366,6 +369,12 @@ export class ServerServices {
         new MemorySources({ database, connections, now: () => clock.nowUnix() }),
       );
     const github_access = github && connections ? github.connect(database, connections) : undefined;
+    this.check_waits = github_access
+      ? new CheckWaits({
+          ...{ database, clock, github: github_access },
+          write_admission: this.write_admission,
+        })
+      : undefined;
     const uploads = new AttachmentUploadService(database, config.db_path, {
       signal: media_lifetime.signal,
     });
@@ -458,6 +467,7 @@ export class ServerServices {
       signalAuthority: context.publication,
       conversationSystem: context.conversationSystem,
       connections: this.connections.value,
+      check_waits: this.check_waits,
       assert_database_owned: context.require_runtime_ownership,
     };
     const background = compose_background_services(ownedContext, {
@@ -571,6 +581,7 @@ export class ServerServices {
           routes: create_github_routes({
             machine_controls: (id) => backendServices.machine_backends?.(id) ?? null,
             access: github_access ?? null,
+            check_waits: this.check_waits ?? null,
           }),
         },
         {
