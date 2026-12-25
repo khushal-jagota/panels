@@ -1050,7 +1050,9 @@ export async function open_world(): Promise<World> {
       const source = new TicketModelSnapshots();
       source.models = listed;
       const card = await source.snapshot(parse_backend_instance_id('codex'));
-      current.context.database.write((tx) => save_machine_model_list(tx, HOME_MACHINE_ID, card));
+      current.context.database.write((tx) =>
+        save_machine_model_list(tx, HOME_MACHINE_ID, card, card.backend_key),
+      );
       const child = current.registry.child(ticket_conversation(ticket)!);
       await child.emit(new TurnEnded({ ending: 'failed', model_not_found: true }));
       await child.flush_events();

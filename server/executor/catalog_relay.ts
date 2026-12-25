@@ -21,7 +21,10 @@ import {
   read_backend_card,
   save_machine_model_list,
 } from '../conversation/backend_state.ts';
-import type { BackendSnapshot, SnapshotOptions } from '../conversation/snapshot/contracts.ts';
+import type {
+  BackendSnapshot,
+  AccountSnapshotOptions,
+} from '../conversation/snapshot/contracts.ts';
 import type { RemoteCatalogSource } from '../conversation/model_resolution/contracts.ts';
 import { observe_shutdown, is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../lifecycle/contracts.ts';
@@ -103,10 +106,7 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
   private admit(): void {
     if (this.closed) throw new ServerLifecycleError('Executor catalog relay is closed.');
   }
-  retained(
-    backend_key: BackendInstanceId,
-    account_id: string = backend_key,
-  ): BackendSnapshot | null {
+  retained(backend_key: BackendInstanceId, account_id: string): BackendSnapshot | null {
     this.admit();
     return this.database.read(
       (sql) => read_account(sql, { machine_id: this.machine_id, backend_key, account_id }).snapshot,
@@ -118,10 +118,10 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
 
   async snapshot(
     backend_key: BackendInstanceId,
-    options: SnapshotOptions = {},
+    options: AccountSnapshotOptions,
   ): Promise<BackendSnapshot> {
     this.admit();
-    const { refresh = false, signal, account_id = backend_key } = options;
+    const { refresh = false, signal, account_id } = options;
     const task = task_key(backend_key, account_id);
     if (signal?.aborted) throw signal.reason ?? cancelled();
     // A cached name cannot outlive the machine configuration that advertised it.
@@ -343,6 +343,10 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
     }
     aborted(signal);
     this.admit();
+    const kept = this.retained(backend_key, account_id);
+    // A machine without the login of an added account gives no answer. That is no failed read.
+    if (kept === null && account_id !== backend_key)
+      return empty_machine_snapshot(backend_key, failure);
     this.database.write((tx) =>
       keep_backend_card_failure(tx, this.machine_id, backend_key, failure, account_id),
     );

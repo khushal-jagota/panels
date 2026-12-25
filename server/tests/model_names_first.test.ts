@@ -295,12 +295,18 @@ async function home_with(
     waits,
     saved,
     async readiness(signed_out = false) {
-      await relay.snapshot(key, { refresh: true, after_change: true, signed_out });
-      return snapshot_json(JSON.parse(saved()), null, {
-        driver: null,
-        can_sign_in: true,
-        reports_allowance_usage: false,
-      }).readiness;
+      await relay.snapshot(key, { account_id: key, refresh: true, after_change: true, signed_out });
+      return snapshot_json(
+        JSON.parse(saved()),
+        null,
+        {
+          driver: null,
+          can_sign_in: true,
+          reports_allowance_usage: false,
+        },
+        undefined,
+        key,
+      ).readiness;
     },
     levels,
     control,
@@ -315,7 +321,7 @@ async function names_then_levels() {
   const rejected_model = 'rejected-probe-model';
   const models = ['now', 'slow', rejected_model];
   const home = await home_with('opencode', 'opencode', { models, held: ['slow'] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   expect(home.levels()).toEqual({ now: both, slow: null, [rejected_model]: null });
   expect(JSON.parse(home.saved()).model_read).toBe('pending');
 
@@ -334,7 +340,7 @@ async function names_then_levels() {
 
   // The next names leave out the refused choice before the agent refuses it again.
   home.plan({ models, held: ['slow', rejected_model] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   expect(home.levels()).toEqual({ now: both, slow: both });
   expect(home.saved()).not.toContain(rejected_model);
 
@@ -347,7 +353,7 @@ async function names_then_levels() {
     { model_id: 'slow', reasoning_effort_options: both },
   ]);
   home.plan({ models, held: ['slow', rejected_model] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   expect(home.saved()).not.toContain(rejected_model);
 
   // The agent accepts it now, so neither the gap nor its warning stays.
@@ -362,10 +368,10 @@ async function names_then_levels() {
 // away leaves an agent behind.
 async function newer_read_stops_the_older() {
   const home = await home_with('opencode', 'opencode', { models: ['old', 'slow'], held: ['slow'] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   await vi.waitFor(() => expect(home.log()).toEqual(['start', 'ask slow']));
   home.plan({ models: ['new', 'slow'], held: ['slow'] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   expect(home.log().slice(0, 4)).toEqual(['start', 'ask slow', 'stopped', 'start']);
   expect(home.levels()).toEqual({ new: both, slow: null });
   await home.machine.settle();
@@ -374,7 +380,7 @@ async function newer_read_stops_the_older() {
 
   // The home goes away after the names. The agent ends when its models answer, with nobody to collect
   // them. This does not prove the time limit of a model that never answers.
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   await home.relay.stop({ deadline: performance.now() / 1000 + 5 });
   home.plan({ models: ['new', 'slow'] });
   await vi.waitFor(() => expect(home.log().filter((line) => line === 'stopped')).toHaveLength(3));
@@ -385,8 +391,8 @@ async function newer_read_stops_the_older() {
 // the old models then stay.
 async function a_waiting_refresh_asks_again() {
   const home = await home_with('opencode', 'opencode', { models: ['old', 'slow'], held: ['slow'] });
-  const background = home.relay.snapshot(home.key);
-  const refresh = home.relay.snapshot(home.key, { refresh: true });
+  const background = home.relay.snapshot(home.key, { account_id: home.key });
+  const refresh = home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   await background;
   home.plan({ models: ['new'] });
   expect((await refresh).available_models.map(({ model_id }) => model_id)).toEqual(['new']);
@@ -395,7 +401,11 @@ async function a_waiting_refresh_asks_again() {
   const before = home.requests.length;
   home.relay.connected();
   home.plan({ models: ['installed'] });
-  const installed = await home.relay.snapshot(home.key, { refresh: true, after_change: true });
+  const installed = await home.relay.snapshot(home.key, {
+    account_id: home.key,
+    refresh: true,
+    after_change: true,
+  });
   expect(installed.available_models.map((model) => model.model_id)).toEqual(['installed']);
   expect(home.requests.length).toBeGreaterThan(before);
 }
@@ -407,7 +417,7 @@ async function a_cancelled_check_stops_its_agent_first() {
   const home = await home_with('opencode', 'opencode', { models, held: ['slow'], stop_ms: 200 });
   const { snapshots } = home;
   home.plan({ models });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   home.plan({ models, held: ['slow'], stop_ms: 200 });
   home.clear_log();
   const check = new AbortController();
@@ -460,7 +470,7 @@ async function a_cancelled_check_stops_its_agent_first() {
 // Risk: a card that stays incomplete makes the home ask for ever.
 async function one_follow_up() {
   const home = await home_with('opencode', 'opencode', { models: ['now'] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   const card = JSON.parse(home.saved());
   for (const [model_read, reads] of [
     [undefined, 1],
@@ -474,7 +484,7 @@ async function one_follow_up() {
       command_id: 'list',
       model_list: { ...card, models_complete: false, model_read },
     }));
-    await home.relay.snapshot(home.key, { refresh: true });
+    await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(home.requests, String(model_read)).toHaveLength(reads);
   }
@@ -484,7 +494,7 @@ async function one_follow_up() {
 // passes them on to the other machines of the new account.
 async function accounts_never_share_a_list() {
   const home = await home_with('opencode', 'opencode', { models: ['now'] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   const { backend_key: _, ...draft } = JSON.parse(home.saved());
   const login = (status: string, account_label: string | null) => ({
     status,
@@ -508,7 +518,9 @@ async function accounts_never_share_a_list() {
     command_id: 'list',
     model_list: { ...prior, ...nothing, profile_key: 'new-profile' },
   }));
-  expect((await home.relay.snapshot(home.key, { refresh: true })).available_models).toEqual([]);
+  expect(
+    (await home.relay.snapshot(home.key, { account_id: home.key, refresh: true })).available_models,
+  ).toEqual([]);
   const lists = [
     {},
     ...['pending', 'levels_missing', 'model_refused'].map((model_read) => ({
@@ -576,10 +588,10 @@ async function accounts_never_share_a_list() {
         command_id: 'list',
         model_list: { ...home_cards.shift(), backend_key: home.key },
       }));
-      await home.relay.snapshot(home.key, { refresh: true });
+      await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
       await vi.waitFor(() => expect(home_cards).toHaveLength(1));
       await new Promise((resolve) => setTimeout(resolve, 5));
-      await home.relay.snapshot(home.key, { refresh: true });
+      await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
       expect(JSON.parse(home.saved()), about).toMatchObject({ ...expected, identity: shown });
     }
 }
@@ -630,10 +642,16 @@ async function sign_in_needs_the_real_models() {
 // A cached list can survive logout. Only the new login command can supersede the refusal.
 async function command_login_after_logout() {
   const home = await home_with('muse_code', 'muse', { models: ['cached'] });
-  const refresh = () => home.relay.snapshot(home.key, { refresh: true, after_change: true });
+  const refresh = () =>
+    home.relay.snapshot(home.key, { account_id: home.key, refresh: true, after_change: true });
   expect((await refresh()).identity).toBeNull();
   await home.control('sign_out');
-  await home.relay.snapshot(home.key, { refresh: true, after_change: true, signed_out: true });
+  await home.relay.snapshot(home.key, {
+    account_id: home.key,
+    refresh: true,
+    after_change: true,
+    signed_out: true,
+  });
   expect((await refresh()).identity?.status).toBe('unauthenticated');
   home.plan({ models: ['cached'], hold_login: true });
   const started = (await home.control('sign_in_start')).sign_in;
@@ -718,7 +736,7 @@ async function provider_switch(
 // end that wait.
 async function factory_droid_asks_no_levels() {
   const home = await home_with('factory_droid', 'droid', { models: ['a', 'b'], held: ['b'] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   expect(home.log().filter((line) => line.startsWith('ask'))).toEqual([]);
   expect(JSON.parse(home.saved())).toMatchObject({ models_complete: true });
   expect(home.saved()).not.toContain('model_read');

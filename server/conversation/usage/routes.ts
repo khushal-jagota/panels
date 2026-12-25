@@ -243,7 +243,7 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
       if (runtime.backend_state === null) return {};
       const result: Record<string, ReturnType<typeof presentProviderLimits>> = {};
       for (const backend of runtime.backend_ids) {
-        const observation = runtime.backend_state.read_usage(backend, machine_id);
+        const observation = runtime.backend_state.read_usage(backend, machine_id, backend);
         if (observation !== null) result[backend] = presentProviderLimits(observation);
       }
       return result;

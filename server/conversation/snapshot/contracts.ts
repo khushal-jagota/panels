@@ -145,8 +145,6 @@ export interface BackendProbeEnvironment {
   ): Promise<string | null>;
 }
 export interface SnapshotOptions {
-  /** Absent: the first account of the program. */
-  readonly account_id?: string;
   readonly signed_out?: boolean;
   /** An earlier read can predate the change, even if it was a forced read. */
   readonly after_change?: boolean;
@@ -158,9 +156,21 @@ export interface SnapshotOptions {
   readonly refresh?: boolean;
   readonly discover_update_advisory?: boolean;
 }
+/** One login of each program. */
 export interface BackendSnapshotSource {
   retained(backend_key: BackendInstanceId): BackendSnapshot | null;
   snapshot(backend_key: BackendInstanceId, options?: SnapshotOptions): Promise<BackendSnapshot>;
+}
+export interface AccountSnapshotOptions extends SnapshotOptions {
+  readonly account_id: string;
+}
+/** Every login of each program on one machine. */
+export interface AccountSnapshotSource {
+  retained(backend_key: BackendInstanceId, account_id: string): BackendSnapshot | null;
+  snapshot(
+    backend_key: BackendInstanceId,
+    options: AccountSnapshotOptions,
+  ): Promise<BackendSnapshot>;
 }
 export interface BackendSnapshotServiceContract extends BackendSnapshotSource {
   snapshots(options?: SnapshotOptions): Promise<readonly BackendSnapshot[]>;

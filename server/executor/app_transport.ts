@@ -1,3 +1,4 @@
+import { accounts_on_machine } from '../agent_accounts/index.ts';
 import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { workspace_from_wire, workspace_to_wire } from './workspace_wire.ts';
@@ -426,9 +427,13 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
           (request.params as { backend_key: string }).backend_key,
         );
         if (!built_in_driver_of(key)) throw new HttpError(404, 'Unknown backend.');
-        void endpoint.catalog
-          .snapshot(key, { refresh: true, after_change: true })
-          .catch(() => console.warn('Could not read the changed backend', key));
+        const accounts = services.database.read((sql) =>
+          accounts_on_machine(sql, endpoint.catalog.machine_id, key),
+        );
+        for (const account_id of accounts)
+          void endpoint.catalog
+            .snapshot(key, { refresh: true, after_change: true, account_id })
+            .catch(() => console.warn('Could not read the changed backend', key));
         return reply.code(202).send({});
       }),
     );

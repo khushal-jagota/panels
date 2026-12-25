@@ -48,12 +48,16 @@ if (spec.scope_only) {
       mailbox,
     );
     try {
-      values.push(relay.retained(parse_backend_instance_id('codex')));
+      values.push(
+        relay.retained(parse_backend_instance_id('codex'), parse_backend_instance_id('codex')),
+      );
       const keeper = relay as unknown as {
         keep(key: 'codex', value: WireTypes['BackendSnapshot']): unknown;
       };
       keeper.keep('codex', spec.snapshots[index]!);
-      values.push(relay.retained(parse_backend_instance_id('codex')));
+      values.push(
+        relay.retained(parse_backend_instance_id('codex'), parse_backend_instance_id('codex')),
+      );
     } finally {
       await relay.stop({ deadline: performance.now() / 1000 + 2 });
       await presence.stop({ deadline: performance.now() / 1000 + 2 });
@@ -103,17 +107,28 @@ if (spec.scope_only) {
   }
   let output: Record<string, unknown>;
   try {
-    const cold = relay.snapshot(parse_backend_instance_id('codex'));
+    const cold = relay.snapshot(parse_backend_instance_id('codex'), {
+      account_id: parse_backend_instance_id('codex'),
+    });
     await reply(spec.snapshots[0]!);
     const first = await cold;
-    const cached = await relay.snapshot(parse_backend_instance_id('codex'));
-    const refreshed = relay.snapshot(parse_backend_instance_id('codex'), { refresh: true });
+    const cached = await relay.snapshot(parse_backend_instance_id('codex'), {
+      account_id: parse_backend_instance_id('codex'),
+    });
+    const refreshed = relay.snapshot(parse_backend_instance_id('codex'), {
+      account_id: parse_backend_instance_id('codex'),
+      refresh: true,
+    });
     await reply(spec.snapshots[1]!);
     await reply(spec.snapshots[2]!);
     const fallback = await refreshed;
     const controller = new AbortController();
     const caller = relay
-      .snapshot(parse_backend_instance_id('codex'), { refresh: true, signal: controller.signal })
+      .snapshot(parse_backend_instance_id('codex'), {
+        account_id: parse_backend_instance_id('codex'),
+        refresh: true,
+        signal: controller.signal,
+      })
       .then(
         () => false,
         (error) => error.name === 'AbortError',
@@ -125,7 +140,9 @@ if (spec.scope_only) {
       decode_value({ ...spec.lease, going_to_sleep: true }, 'LeaseRequest'),
     );
     relay = new HomeCatalogRelay(database, runs, presence, mailbox);
-    const offline = await relay.snapshot(parse_backend_instance_id('codex'));
+    const offline = await relay.snapshot(parse_backend_instance_id('codex'), {
+      account_id: parse_backend_instance_id('codex'),
+    });
     const rows = saved_cards(database);
     output = {
       values: [first, cached, fallback, offline].map((value) =>
@@ -137,7 +154,9 @@ if (spec.scope_only) {
     };
     await relay.stop({ deadline: performance.now() / 1000 + 2 });
     try {
-      await relay.snapshot(parse_backend_instance_id('codex'));
+      await relay.snapshot(parse_backend_instance_id('codex'), {
+        account_id: parse_backend_instance_id('codex'),
+      });
     } catch (error) {
       output.sealed = (error as Error).name;
     }
@@ -149,7 +168,10 @@ if (spec.scope_only) {
       decode_value({ ...spec.lease, going_to_sleep: false }, 'LeaseRequest'),
     );
     relay = new HomeCatalogRelay(database, runs, presence, mailbox);
-    const internal_abort = relay.snapshot(parse_backend_instance_id('codex'), { refresh: true });
+    const internal_abort = relay.snapshot(parse_backend_instance_id('codex'), {
+      account_id: parse_backend_instance_id('codex'),
+      refresh: true,
+    });
     relay.connected();
     await internal_abort;
     await relay.stop({ deadline: performance.now() / 1000 + 2 });

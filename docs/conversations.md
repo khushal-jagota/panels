@@ -123,6 +123,9 @@ A person can use several of their own accounts of one agent. `server/agent_accou
 - **A conversation** always has an account and keeps it. A new default changes only later conversations. "Restart and retry" can name another account, because it starts a new conversation.
 - **An app that does not know accounts** sends none, and then the saved account stays while the agent stays the same. An explicit `null` goes back to the default.
 - **Names** show only while an agent has two or more accounts. Only the User can add or change an account.
+- **A name** cannot be the ID of another account, so no added account gets the name "Claude" or "codex". The `panels` command looks for a name first and for an ID second.
+- **A refresh** asks for every account that `accounts_on_machine` lists. This is the refresh in Settings, the refresh of a machine, and the read after a change of the program. The first accounts are read first. An added account that is slow or fails keeps its last card in the answer, and the answer waits at most 20 seconds for it.
+- **Older machine code** ignores the name of an account and uses the machine's own login. So the home refuses each request that names an added account there, in `server/executor/backend_control_relay.ts`.
 - **On the web**, `web/src/lib/conversation/accountCards.ts` makes one row for each account, and the model menu, the agent that reviews and the stuck task use it. An account that is not signed in on the machine is dim and says why. Another account of the same agent keeps the model and the reasoning. A Manager and The Boss save it for the next conversation, and a line above the message box says so.
 - **In Settings → Backends**, each account has its own row and menu: Rename, Make default, and Remove account for an added one. "Add account" is hidden for now. `web/src/lib/settings/addAccountIsShown.ts` is the one switch.
 
