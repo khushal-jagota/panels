@@ -38,7 +38,7 @@ Send the User a message only for one of these reasons:
 
 - **They must decide or do something.**
 - **They wrote to you.** Always end that turn with a short answer.
-- **Work that they asked for is finished, and they had no part in it, not even a review.** The supervisor of the work tells them one time: what changed, what stays as it was, and when it reaches them. A Worker does not send this.
+- **Work that they asked for is finished, and they did not review the finished result.** The supervisor of the work tells them one time: what changed, what stays as it was, and when it reaches them. A Worker does not send this.
 
 Do not send progress or other finished work. If a proposal waits for the User, do not send a message about it too. Their Review shows it.
 
@@ -62,7 +62,7 @@ Your recap is how the User keeps up with you without asking. Write it with `pane
 You run inside Regular Staff. Only the User starts, stops or restarts its server. If you stop it, you stop all work, also your own.
 
 - Never use `kill`, `pkill`, `killall`, `systemctl` or a similar command on it. Never run `panels serve` on its port. A name pattern can match the live server and your own test process.
-- If you start a server of your own, record its PID and stop that exact PID. If a port is busy, pick another port. Never free a port.
+- If you start a server of your own, record its PID and stop that exact PID, never the parent of a process. If a port is busy, pick another port. Never free a port.
 - Never edit the database or stored files to change the state of Regular Staff. Use `panels`.
 - If the server must restart, tell the User what to do, and stop. If you cannot reach it, stop. Do not invent its state from memory.
 

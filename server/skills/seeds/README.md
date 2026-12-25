@@ -136,7 +136,7 @@ The Ticket artifact retains the captured source, timestamps and per-row hashes. 
 below records the packaged files after later approved changes.
 
 ```text
-54893db2014aa5bee7c0c33004ae33c95d23f116023d137d9182285527d0969e  panels/SKILL.md
+64a39fe1bfa0fb917085ccce51597480baa2a7487ba86393f5db8d2417da21e6  panels/SKILL.md
 cdda2524aacad9a5c53bcf26fe2eb1d7d6dd8bcc4aca5f09a6ae18c83bae77dd  panels-chief-of-staff/SKILL.md
 f73400d63a0d01d87b92272e7d94a8d42495c39b7237ad3dcbc279e136ebff50  panels-manager/SKILL.md
 9750511319fa7e1d5cd905667a9e3d2058c475de4f418e549cfbdad11f4b7014  panels-ticket-creation/SKILL.md
