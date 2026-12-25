@@ -6,7 +6,9 @@ import type {
   ScriptCovers,
   ToolChoice,
 } from '../../shared/connections.ts';
+import { find_account } from '../accounts/data.ts';
 import type { BuiltInScript, ConnectionScript } from '../contracts.ts';
+import type { Facts, ScriptApproval } from './logic/decide.ts';
 
 export function read_permissions(sql: ReadSql, account_id: string): PermissionSnapshot {
   const account = sql.get<Pick<PermissionSnapshot, 'permission' | 'custom_base'>>(
@@ -57,19 +59,27 @@ export function write_dangerous_mode(tx: TransactionSql, enabled: boolean, now: 
     [Number(enabled), now],
   );
 }
-/** What the approval covers, or null. A changed script has no approval. */
-export function script_approval(
-  sql: ReadSql,
-  account_id: string,
-  script: ConnectionScript | BuiltInScript,
-): ScriptCovers | null {
-  const { built_in, script_id, sha256 } = script_key(script);
-  const row = sql.get<{ covers: ScriptCovers }>(
-    `SELECT covers FROM connection_script_approvals
-    WHERE account_id=? AND built_in=? AND script_id=? AND script_sha256 IS ?`,
-    [account_id, built_in, script_id, sha256],
-  );
-  return row?.covers ?? null;
+/** Everything that the rule reads of one account. */
+export function read_facts(sql: ReadSql, account_id: string): Facts {
+  const row = find_account(sql, account_id);
+  return {
+    dangerous_mode: read_dangerous_mode(sql).enabled,
+    account: row
+      ? {
+          service: row.service,
+          service_name: row.service_name,
+          state: row.state,
+          permissions: read_permissions(sql, account_id),
+          scripts: sql
+            .all<Omit<ScriptApproval, 'built_in'> & { built_in: number }>(
+              `SELECT built_in,script_id,script_sha256 AS sha256,covers FROM connection_script_approvals
+              WHERE account_id=? ORDER BY built_in,script_id`,
+              [account_id],
+            )
+            .map((script) => ({ ...script, built_in: script.built_in === 1 })),
+        }
+      : null,
+  };
 }
 export function approve_script(
   tx: TransactionSql,
