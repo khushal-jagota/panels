@@ -11,8 +11,8 @@
 </button>
 
 <style>
-  .lock { display:grid; place-items:center; flex:none; width:22px; height:22px; padding:0; border:0; border-radius:var(--radius-sm); background:transparent; color:var(--tone-faint-words); cursor:pointer; transition:color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease); }
+  .lock { display:grid; place-items:center; flex:none; width:22px; height:22px; padding:0; border:0; border-radius:var(--radius-sm); background:transparent; color:var(--tone-faint-words); cursor:pointer; transition:color var(--motion-fast) var(--motion-ease); }
   .lock svg { width:14px; height:14px; }
   .lock--closed { color:var(--tone-primary); }
-  @media (hover:hover) { .lock:hover { background:var(--state-step); color:var(--tone-strong); } }
+  @media (hover:hover) { .lock:hover { color:var(--tone-strong); } }
 </style>
