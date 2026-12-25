@@ -189,9 +189,9 @@ export async function start_native_server(
       backend: 'claude' | 'codex',
       content: MessageContent = text_message_content('[CASE:plain]'),
       machine_id = ORIGINAL_MAC_MACHINE_ID,
+      model = backend === 'claude' ? 'sample-small' : NATIVE_CODEX_MODEL,
     ) {
       const conversation_id = 'native_' + backend + '_' + randomUUID().replaceAll('-', '');
-      const model = backend === 'claude' ? 'sample-small' : NATIVE_CODEX_MODEL;
       const ticket = context.database.write((tx) =>
         apply(tx, 'create', {
           title: 'Native ' + backend + ' rehearsal',

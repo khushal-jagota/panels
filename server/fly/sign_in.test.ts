@@ -1,7 +1,9 @@
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import type { ConnectionOperations } from '../connections/service.ts';
+import { boxes_of_accounts } from './compose.ts';
 import { boxes_key, FlySignIn } from './sign_in.ts';
 
 /** Fly as its own page describes it, with one person and one sign-in. */
@@ -13,6 +15,7 @@ let live: Set<string>;
 let made: number;
 let away: boolean;
 let makes_keys: boolean;
+let fly_address: string;
 
 beforeEach(async () => {
   [approved, revoked_by_person, live, made, away, makes_keys] = [
@@ -56,7 +59,9 @@ beforeEach(async () => {
         : [400, { error: 'invalid_request' }];
     if (path === '/oauth2/revoke') return [live.delete(form.get('token')!) ? 200 : 400, {}];
     if (form.get('claim_token') === 'claim')
-      return approved ? [200, login()] : [400, { error: 'authorization_pending' }];
+      return approved
+        ? [200, { ...login(), assertion_expires: '2027-03-25' }]
+        : [400, { error: 'authorization_pending' }];
     return form.get('assertion') === 'identity' && !revoked_by_person
       ? [200, login()]
       : [400, { error: 'invalid_grant' }];
@@ -71,6 +76,7 @@ beforeEach(async () => {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  fly_address = address;
   sign_in = new FlySignIn({ address, boxes_address: address });
 });
 afterEach(async () => {
@@ -79,6 +85,7 @@ afterEach(async () => {
 });
 
 test('a sign-in waits for the person, renews, and leaves no login at Fly when it ends', async () => {
+  const told = vi.spyOn(console, 'info').mockImplementation(() => {});
   await expect(sign_in.start('no address')).rejects.toThrow('did not accept this email address');
   const attempt = await sign_in.start('mira@example.com');
   expect(attempt).toMatchObject({ user_code: '123456', sign_in_url: 'https://fly.io/claim' });
@@ -96,6 +103,10 @@ test('a sign-in waits for the person, renews, and leaves no login at Fly when it
   const next = await sign_in.renew(first.login);
   if (next.state !== 'renewed') throw new Error(next.state);
   expect(boxes_key(next.login)).toBe('boxes-3');
+  // Fly says one time when the person must sign in again. The log keeps it, without the login.
+  expect(told.mock.calls.flat().at(-1)).toBe(
+    'Fly.io login renewed: assertion_expires "2027-03-25"',
+  );
   expect(await sign_in.login_works(next.login)).toBe(true);
   expect(await sign_in.end_login(next.login)).toBe(true);
   expect(live.size).toBe(0);
@@ -111,6 +122,18 @@ test('only a clear answer of Fly ends a login', async () => {
   expect(await sign_in.login_works(first.login)).toBe(null);
   expect(await sign_in.end_login(first.login)).toBe(false);
   away = false;
+  // Connections must hear a refused login, or it never renews one.
+  const heard: boolean[] = [];
+  const use: ConnectionOperations['use'] = async (_caller, _action, act) => {
+    const acted = await act(first.login);
+    heard.push(acted.signed_in);
+    return { state: 'done', value: acted.signed_in ? acted.value : await acted.pass_on() };
+  };
+  const boxes = boxes_of_accounts({ use }, fly_address)('account');
+  expect(await boxes.list()).toEqual([]);
+  live.clear();
+  await expect(boxes.list()).rejects.toMatchObject({ kind: 'login_ended' });
+  expect(heard).toEqual([true, false]);
   revoked_by_person = true;
   expect(await sign_in.renew(first.login)).toEqual({ state: 'ended' });
 });

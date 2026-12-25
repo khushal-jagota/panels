@@ -3,6 +3,7 @@ import { ensure_cli_compatible } from '../../../conversation/backends/cli_compat
 import type { OwnedOneShotChildren } from '../../../lifecycle/contracts.ts';
 import { worker_process_root_environment } from '../../../worker_supervision/config.ts';
 import type { AcpFlavor, AcpLaunch } from '../../acp/flavor.ts';
+import type { HomeSignInOnMachine } from '../../core/executor.ts';
 import { is_sign_in_error } from '../../acp/sign_in_error.ts';
 import { acp_child_environment } from '../../acp/environment.ts';
 import { antigravity_driver } from '../driver.ts';
@@ -11,6 +12,7 @@ import {
   ANTIGRAVITY_SKIP_PERMISSIONS,
   PROMPT_INACTIVITY_TIMEOUT_MS,
 } from './configuration.ts';
+import { gemini_key_message } from './home_sign_in.ts';
 import { watch_antigravity_prompt_outcome } from './turn_outcome.ts';
 import {
   antigravity_background_task_description,
@@ -26,6 +28,8 @@ export interface AntigravityLaunchOptions {
   readonly worker_process_root?: string;
   readonly panels_server_url: string;
   readonly environment?: Readonly<NodeJS.ProcessEnv>;
+  /** Read at each start. Undefined: agy uses its own sign-in. */
+  readonly home_sign_in?: () => HomeSignInOnMachine | undefined;
 }
 export function antigravity_acp_launch(options: AntigravityLaunchOptions): AcpLaunch {
   return {
@@ -68,6 +72,10 @@ export function create_antigravity_flavor(
       return start.access === ConversationAccess.full && ANTIGRAVITY_SKIP_PERMISSIONS
         ? { ...launch, argv: [...launch.argv, '--dangerously-skip-permissions'] }
         : launch;
+    },
+    async sign_in(initialized) {
+      const home_sign_in = options.home_sign_in?.();
+      return home_sign_in === undefined ? null : gemini_key_message(home_sign_in, initialized);
     },
     requires_sign_in: antigravity_requires_sign_in,
     prompt_inactivity_timeout_ms: PROMPT_INACTIVITY_TIMEOUT_MS,
