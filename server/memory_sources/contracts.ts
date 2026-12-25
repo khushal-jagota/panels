@@ -30,6 +30,8 @@ export interface MemoryAccount {
   readonly needs_sign_in: boolean;
   /** The last reading failed, for one of its channels at least. */
   readonly unreadable: boolean;
+  /** Meetings or conversations that failed, while the others were read. */
+  readonly failed_items: { readonly count: number; readonly tries_again: boolean } | null;
   /** How many channels the person chose. Null for a service without channels. */
   readonly channels: number | null;
 }

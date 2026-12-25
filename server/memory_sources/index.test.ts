@@ -6,7 +6,7 @@ import { PlannerError } from '../core/contracts.ts';
 import { setup } from '../tests/conversation_core_fixture.ts';
 import type { MemorySourcesRuntime } from './index.ts';
 import { MemorySources } from './index.ts';
-import { read_service } from './readers/index.ts';
+import { failed_items, read_service, ServiceRefused } from './readers/index.ts';
 import type { AskService } from './readers/index.ts';
 
 afterEach(() => void vi.useRealTimers());
@@ -46,6 +46,8 @@ function home(answers: Answers) {
     run: async (_: BuiltInScript, { account, tool, input }: ActionRequest) => {
       if (!approved.has(account)) throw new PlannerError('agent_forbidden', 'not approved');
       const result = answers(tool, input);
+      if (result instanceof ServiceRefused)
+        return { state: 'failed', message: 'slow', status: 429, headers: {} } as never;
       return (tool ? { state: 'done', result } : result) as ActionAnswer;
     },
   } as unknown as MemorySourcesRuntime['connections'];
@@ -158,7 +160,8 @@ test('X and Quo are read on their times, and again when a page was not saved', a
     }
     if (tool === null) return x(input.endpoint, input.query as Record<string, string>);
     asked.push(input);
-    if (tool === 'list_messages' && messages_left-- <= 0) throw new Error('slow down');
+    if (tool === 'list_messages' && messages_left-- <= 0)
+      return new ServiceRefused('slow down', 429);
     return quo[tool];
   });
   connect('x', 'twitter', 'Mira');
@@ -313,7 +316,7 @@ test('a reading that is cut goes on from there, with the days of the person', as
         })),
       };
     asked.push(meetingId);
-    if (meetingId === refused) throw new Error('refused');
+    if (meetingId === refused) throw new ServiceRefused('refused', 429);
     return {};
   });
   const half = await read('circleback', circleback, null);
@@ -342,4 +345,64 @@ test('a reading that is cut goes on from there, with the days of the person', as
   expect(evening.pages.map(({ slug, text }) => [slug, text])).toEqual([
     ['quo/T1/2026-12-23', '00:01 Office: Hi\n17:30 Office: Hi'],
   ]);
+});
+
+// Risk: one item that always fails keeps all later ones out of the memory, or costs a request each time
+// forever. Or a service that is down makes each item count as failed.
+test('an item that fails does not hold up the others, and is tried less and less', async () => {
+  const HOUR = 3600;
+  let bad = ['M2'];
+  const asked: string[] = [];
+  let listed = ['M1', 'M2', 'M3'].map((id) => ({ id, name: id }));
+  const ask: AskService = {
+    direct: async () => ({}),
+    tool: async (tool, { meetingId }) => {
+      if (tool === 'list_meetings')
+        return {
+          meetings: listed.map((one) => ({
+            ...{ ...one, status: 'READY', createdAt: '2026-12-24T01:30:00Z' },
+          })),
+        };
+      asked.push(String(meetingId));
+      if (bad.includes(String(meetingId))) throw new ServiceRefused('broken', 500);
+      return {};
+    },
+  };
+  let last: unknown = null;
+  const read = async (hours: number) => {
+    asked.length = 0;
+    const pages: string[] = [];
+    let stopped = false;
+    try {
+      for await (const part of read_service('circleback', ask, last, START + hours * HOUR, 'UTC')) {
+        pages.push(...part.pages.map(({ title }) => title));
+        last = JSON.parse(JSON.stringify(part.last_read));
+      }
+    } catch {
+      stopped = true;
+    }
+    return { pages, asked: [...asked], stopped };
+  };
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  expect(await read(0)).toMatchObject({ pages: ['M1', 'M3'], stopped: false });
+  listed = [];
+  const tries = [];
+  for (const hours of [0.5, 1, 2, 7, 31, 103, 500, 9000])
+    if ((await read(hours)).asked.length) tries.push(hours);
+  expect(tries).toEqual([1, 7, 31, 103]);
+  expect(failed_items(last)).toEqual({ count: 1, tries_again: false });
+  // Somebody changed it at the service.
+  bad = [];
+  listed = [{ id: 'M2', name: 'M2, again' }];
+  expect(await read(9001)).toMatchObject({ pages: ['M2, again'] });
+  expect(failed_items(last)).toBeNull();
+
+  listed = ['A', 'B', 'C', 'D', 'E'].map((id) => ({ id, name: id }));
+  bad = ['A', 'B', 'C', 'D', 'E'];
+  expect(await read(9002)).toEqual({ pages: [], asked: ['A', 'B', 'C'], stopped: true });
+  bad = ['A', 'B', 'C'];
+  expect(await read(9002.5)).toEqual({ pages: ['D', 'E'], asked: ['D', 'E'], stopped: false });
+  bad = [];
+  listed = [];
+  expect(await read(9004)).toMatchObject({ pages: ['A', 'B', 'C'] });
 });

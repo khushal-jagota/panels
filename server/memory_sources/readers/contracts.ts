@@ -1,5 +1,13 @@
 import type { OutsidePage } from '../../memory/contracts.ts';
 
+/** The answer of a service that did not do what it was asked. */
+export class ServiceRefused extends Error {
+  readonly status: number | null;
+  constructor(message: string, status: number | null) {
+    super(message);
+    this.status = status;
+  }
+}
 /** Asks the service as the memory. A refusal throws. */
 export interface AskService {
   tool(name: string, input: Record<string, unknown>): Promise<unknown>;
