@@ -32,6 +32,10 @@ export interface OwnAgent {
   /** Where the agent keeps its login, when the home names a place for it. */
   readonly home: readonly [string, string] | null;
 }
+interface Transfer {
+  readonly owner_epoch: string;
+  readonly manifest: { readonly digest: string };
+}
 /** A login of an agent needs the home folder and the name of the account. */
 const PASSED_NAMES = ['PATH', 'HOME', 'USER', 'LOGNAME', 'LANG'] as const;
 
@@ -89,13 +93,22 @@ export class GBrain {
       const status = await this.must(['sources', 'writer', 'status', 'default', '--json']);
       const { admin_state } = JSON.parse(status) as { admin_state: string };
       const reviewed = ['--admin-intent', `writer_${intent}`, '--expected-state', admin_state];
-      await this.must(['sources', 'writer', intent, ...args, ...reviewed, '--json']);
+      const command = ['sources', 'writer', ...intent.split('_'), ...args, ...reviewed, '--json'];
+      return this.must(command);
     };
     await this.must(['auth', 'local-writer', 'register', 'cli', '--json']);
     await writer('deactivate', []);
     await this.must(['sources', 'set-path', 'default', pages]);
     await writer('claim', ['default', '--path', pages]);
     await writer('activate', ['--confirm-quiesced']);
+    // The record of the first setup still names the old folder, and a transfer to itself corrects it.
+    const prepared = await writer('transfer_prepare', ['default', '--self-transfer']);
+    const { owner_epoch, manifest } = JSON.parse(prepared) as Transfer;
+    const accepted = ['--expected-epoch', owner_epoch, '--manifest', manifest.digest];
+    await writer('transfer_accept', ['default', '--path', pages, ...accepted, '--self-transfer']);
+    await writer('activate', ['--confirm-quiesced', '--shared-skills']);
+    // The setup of a new database turns this on, but not the setup of a restored one.
+    await this.must(['config', 'set', 'mcp.publish_skills', 'true']);
   }
   #start(
     args: readonly string[],
