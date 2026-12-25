@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, vi } from 'vitest';
@@ -14,7 +14,7 @@ let folder: string;
 const files: Record<string, Buffer> = {};
 
 function make_files() {
-  const make = (name: string, source: string, ...options: string[]) => {
+  const make = (name: string, source: string, seconds: string, ...options: string[]) => {
     const path = join(folder, name);
     execFileSync('/usr/bin/ffmpeg', [
       '-loglevel',
@@ -24,7 +24,7 @@ function make_files() {
       '-i',
       source,
       '-t',
-      '8',
+      seconds,
       '-c:a',
       'aac',
       ...options,
@@ -34,9 +34,11 @@ function make_files() {
     ]);
     files[name] = readFileSync(path);
   };
-  make('front', 'sine=frequency=440', '-movflags', '+faststart');
-  make('end', 'sine=frequency=440');
-  make('silence', 'anullsrc=r=44100:cl=mono');
+  make('front', 'sine=frequency=440', '8', '-movflags', '+faststart');
+  make('end', 'sine=frequency=440', '8');
+  make('silence', 'anullsrc=r=44100:cl=mono', '8');
+  // Long enough that ffmpeg is still at work when the cancel comes.
+  make('long', 'sine=frequency=440', '240');
   files.broken = files.end!.subarray(0, files.end!.length / 2);
   files.partial = files.front!.subarray(0, files.front!.length / 2);
 }
@@ -78,6 +80,14 @@ export async function prove_silence_step(): Promise<void> {
   }
 }
 
+/** The sizes of the recordings that the step holds in its temporary folders now. */
+function step_files(): number[] {
+  return readdirSync(folder)
+    .filter((name) => name.startsWith('panels-voice-'))
+    .flatMap((name) => readdirSync(join(folder, name)).map((file) => join(folder, name, file)))
+    .map((path) => statSync(path).size);
+}
+
 async function prove_answers(): Promise<void> {
   for (const [name, outcome] of [
     ['front', 'trimmed'],
@@ -94,6 +104,18 @@ async function prove_answers(): Promise<void> {
   const step = run_silence_trim(files.end!, { signal: controller.signal });
   controller.abort(new Error('cancelled'));
   await expect(step).rejects.toThrow();
+
+  // A cancel while ffmpeg reads the file.
+  const running = new AbortController();
+  const cancelled = run_silence_trim(files.long!, { signal: running.signal, timeout_ms: 60_000 });
+  const outcome = cancelled.then(
+    (result) => result.outcome,
+    (error: unknown) => error,
+  );
+  await vi.waitFor(() => expect(step_files()).toEqual([files.long!.length]), { interval: 2 });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  running.abort(new Error('cancelled during the step'));
+  expect(await outcome).toBe(running.signal.reason);
 
   // After the time limit, the recording goes on as the iPhone file that it is.
   const slow = await transcribe(files.end!, 'Words.', 1);
