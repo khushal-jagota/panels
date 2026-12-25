@@ -196,7 +196,7 @@ At each start of the memory, `brain/programs.ts` looks for `data/memory/programs
 
 - The files go to a folder with another name first. It gets its own name after the checksum was right and all is on the disk. So a sudden stop leaves nothing that counts, and the next start begins again.
 - The server first looks for 1 GB of free space. If there is less, or if the disk fills up meanwhile, nothing stays, the page says so, and the server tries again each minute.
-- Only the programs of the present release stay. A new release has another file, so the memory goes on with the new programs after an update, and with the old ones after a way back. Both need no internet.
+- The programs of an older release go away only after the new ones are complete. A new release has another file, so the memory goes on with the new programs after an update, and with the old ones after a way back. Both need no internet.
 - A backup does not hold the programs. Its own process uses the ones that the memory runs with, because during an update it is the new release already.
 
 ## The iPhone app

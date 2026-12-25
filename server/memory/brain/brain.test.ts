@@ -293,6 +293,22 @@ test('a new version copies the database first, and the older version gets that c
   const mail = join(folder.clones, 'gmail-1/mail.md');
   mkdirSync(dirname(mail), { recursive: true });
   writeFileSync(mail, 'old');
+  // A broken file or a full disk leaves only the old programs, and nothing of a sudden stop stays.
+  const packed = join(await app('2'), PACKED_PROGRAMS);
+  const whole = readFileSync(packed);
+  mkdirSync(join(folder.programs, '.unfinished/gbrain'), { recursive: true });
+  for (const broken of [whole.subarray(0, -9), Buffer.concat([whole, whole])]) {
+    writeFileSync(packed, broken);
+    await expect(run('2')).rejects.toThrow();
+    expect(unpacked()).toEqual([first]);
+  }
+  writeFileSync(packed, whole);
+  const disk = vi.spyOn(files, 'statfs').mockResolvedValue({ bavail: 1, bsize: 1 } as never);
+  syncBuiltinESMExports();
+  await expect(run('2')).rejects.toThrow(DiskIsFull);
+  expect(unpacked()).toEqual([first]);
+  disk.mockRestore();
+  syncBuiltinESMExports();
   // A full disk, for example: without a whole copy nothing changes, and no half copy stays.
   renameSync(folder.choices_file, `${folder.choices_file}.away`);
   await expect((await make('2')).run(SETTINGS)).rejects.toThrow('ENOENT');
@@ -300,22 +316,6 @@ test('a new version copies the database first, and the older version gets that c
   expect(folder.read_state()).toMatchObject({ gbrain_version: '1', database_is_changing: false });
   expect(calls().join()).not.toContain('apply-migrations');
   renameSync(`${folder.choices_file}.away`, folder.choices_file);
-  // A broken file or a full disk leaves no programs, and what a sudden stop left goes away.
-  const packed = join(await app('2'), PACKED_PROGRAMS);
-  const whole = readFileSync(packed);
-  rmSync(folder.programs, { recursive: true });
-  mkdirSync(join(folder.programs, '.unfinished/gbrain'), { recursive: true });
-  for (const broken of [whole.subarray(0, -9), Buffer.concat([whole, whole])]) {
-    writeFileSync(packed, broken);
-    await expect(run('2')).rejects.toThrow();
-    expect(unpacked()).toEqual([]);
-  }
-  writeFileSync(packed, whole);
-  const disk = vi.spyOn(files, 'statfs').mockResolvedValue({ bavail: 1, bsize: 1 } as never);
-  syncBuiltinESMExports();
-  await expect(run('2')).rejects.toThrow(DiskIsFull);
-  disk.mockRestore();
-  syncBuiltinESMExports();
   const updated_at = Math.floor(Date.now() / 1000);
   await run('2');
   expect(unpacked()).toEqual([expect.not.stringContaining(first!)]);

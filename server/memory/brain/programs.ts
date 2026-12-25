@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { mkdir, open, readdir, rename, rm, statfs } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createZstdDecompress } from 'node:zlib';
 import { extract } from 'tar';
@@ -75,14 +75,25 @@ async function unpack(
   signal: AbortSignal,
 ): Promise<void> {
   await mkdir(programs, { recursive: true, mode: 0o700 });
-  // An older release has its own packed file, so the way back does not need the old folder.
+  const next = join(programs, UNFINISHED_FOLDER);
+  await rm(next, { recursive: true, force: true });
+  if (!existsSync(join(programs, name)))
+    await unpack_new(packed, sha256, next, join(programs, name), signal);
+  // Only now, so that an older release still has its programs if the disk had no room for these.
   for (const other of await readdir(programs))
     if (other !== name) await rm(join(programs, other), { recursive: true, force: true });
-  if (existsSync(join(programs, name))) return;
+}
+async function unpack_new(
+  packed: string,
+  sha256: string,
+  next: string,
+  destination: string,
+  signal: AbortSignal,
+): Promise<void> {
+  const programs = dirname(next);
   const { bavail, bsize } = await statfs(programs);
   if (bavail * bsize < FREE_BYTES_TO_UNPACK)
     throw new DiskIsFull('The disk has too little free space for the programs of the memory');
-  const next = join(programs, UNFINISHED_FOLDER);
   await mkdir(next);
   try {
     const digest = createHash('sha256');
@@ -101,7 +112,7 @@ async function unpack(
     if (digest.digest('hex') !== sha256)
       throw new Error('The packed programs of the memory have another checksum');
     await write_to_disk(next);
-    await rename(next, join(programs, name));
+    await rename(next, destination);
     await write_to_disk(programs, false);
   } catch (error) {
     await rm(next, { recursive: true, force: true });

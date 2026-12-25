@@ -7,6 +7,8 @@ import { constants, zstdCompressSync } from 'node:zlib';
 import { create } from 'tar';
 import type { ReleaseExecution, RuntimeTarget } from '../environments/release/contracts.ts';
 import { MAC_HOME_MINIMUM_OS } from '../environments/release/mac_home_configuration.ts';
+import { collect_mac_home_inventory } from '../environments/release/mac_home_native.ts';
+import { complete_node_runtime } from '../environments/release/native_inventory.ts';
 import { run_release_command } from '../environments/release/process.ts';
 import { PACKED_PROGRAMS, PACKED_PROGRAMS_CHECKSUM } from './brain/programs.ts';
 import { PACKAGED_HELPER_APP } from './mac/helper_app.ts';
@@ -129,6 +131,10 @@ export async function add_memory_programs(
     for (const name of ['COPYRIGHT', 'LICENSE', 'dependency-notices'])
       await cp(join(postgres, name), join(kept, name), { recursive: true });
     await cp(join(pgvector, 'LICENSE'), join(root, 'pgvector-LICENSE'));
+    // The release cannot look into the packed file, so this looks at each program and library now.
+    if (system === 'linux')
+      await complete_node_runtime(root, execution, { ...target, role: 'executor' });
+    else await collect_mac_home_inventory(root, execution);
     await pack_programs(root, app_root);
   } finally {
     await rm(work, { recursive: true, force: true });
