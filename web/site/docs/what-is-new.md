@@ -9,7 +9,7 @@ This page is for you after an update. It says first what you must do, and then w
 
 **If you have the [[iPhone|iPhone app]]**, update it in TestFlight. The new Regular Staff does not accept the old app.
 
-**If you open Regular Staff at your own web address**, through a proxy and without Tailscale, it now refuses that address. To fix this, add your address, without `https://`, inside the `{ }` in the file `config.yaml`. Put a comma between this line and any other line there.
+**If you open Regular Staff at your own web address**, through a proxy and without Tailscale, it now refuses that address. Open it again only if your proxy asks for a sign-in, because Regular Staff does not ask for one there. Then add your address, without `https://`, inside the `{ }` in the file `config.yaml`. Put a comma between this line and any other line there.
 
 ```
 "home_name": "panels.example.com"
@@ -26,6 +26,6 @@ Then restart that computer.
 
 - **Your messages wait.** A message that cannot go yet stays saved and goes later, also if you close the page or Regular Staff restarts. See [[Talk to an agent]].
 - **Start work later, or again and again.** Ask [[The Boss]] or a [[Managers|Manager]] to schedule it: once, every day, or on chosen days of the week. **Schedules** in Settings shows each one. See [[Schedules]].
-- **Change the steps of work that already runs.** Ask The Boss or a Manager to add or remove a [[Stages|stage]] that the [[Tickets|Ticket]] has not reached.
-- **Put a Manager away.** Archive one that you do not need now, and restore it later from **Archived** in Settings. You can also delete it.
+- **Change the steps of work that already runs.** Ask The Boss or a Manager to add or remove a stage that the [[Tickets|Ticket]] has not reached. See [[Stages]].
+- **Put a Manager away.** Archive one that you do not need now, and restore it later from **Archived** in Settings. You can also delete it. See [[Managers]].
 - **Set up more in the app.** Settings now shows [[Your other devices|your devices]], [[Projects and code|GitHub]] and [[Packages]]. If an agent is missing, **Sign in** can install it. See [[AI accounts]].
