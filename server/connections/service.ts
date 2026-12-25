@@ -193,7 +193,7 @@ export class ConnectionOperations extends RequestCardOperations<
     if (choice === 'off')
       throw new PlannerError(
         'agent_forbidden',
-        `The User set ${tool!.tool} to Off for ${row.service_name}. Do not look for another way.`,
+        `${tool!.tool} is Off for ${row.service_name}. Do not look for another way.`,
       );
     if (choice === 'allow' || data.read_dangerous_mode(sql).enabled) return 'run';
     return script && data.script_is_approved(sql, account_id, script) ? 'run' : 'ask';

@@ -21,7 +21,8 @@ export const connection_cards = new RequestCards<ConnectionCardRowBody, Connecti
   id: (body) => body.card_id,
   event: (body) => new ConnectionCardEventPayload({ card: with_words(body) }),
 });
-function with_words(body: ConnectionCardRowBody): ConnectionCardRowBody {
+/** A change of the state of a card changes its words, so this runs last. */
+export function with_words(body: ConnectionCardRowBody): ConnectionCardRowBody {
   return { ...body, words: card_words(body) };
 }
 
