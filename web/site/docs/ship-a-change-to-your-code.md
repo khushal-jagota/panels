@@ -1,7 +1,9 @@
 ---
 description: Take one change from a sentence to merged code, with two decisions from you.
 ---
-In this guide you take one real change from a sentence to merged code. You say what you want, agree to a plan, and look at the result. The agents do the rest.
+When you give a change to an AI agent, you can watch it work. Or you can leave it, and find too late that it built something else.
+
+With Regular Staff you can hand over the change and look only twice: at the plan, before the code changes, and at the result, before it is merged. In this guide you take one real change from a sentence to merged code.
 
 Choose a change that you can describe in a few sentences and check yourself. As an example, we add a button that copies the link of a page.
 
@@ -10,8 +12,8 @@ Choose a change that you can describe in a few sentences and check yourself. As 
 You need three things. If you chose them in the setup, you have them already.
 
 1. **The Coding package.** Open Settings, Packages, and add Coding. You get a [[Managers|Manager]] that knows how to plan, build and check code. It first asks you what the product is, where the code is, and what must always wait for you.
-2. **GitHub.** Open Settings, GitHub, and connect your computer.
-3. **Your code.** Choose it from the list there. Each one that you choose becomes a [[Projects and code|project]].
+2. **GitHub.** Open Settings, GitHub, and press **Connect** next to your computer.
+3. **Your code.** Press **Choose code** and pick it from the list. Each one that you choose becomes a [[Projects and code|project]].
 
 ## 1. Ask for the change
 
@@ -25,7 +27,7 @@ The last sentence matters. It tells the Manager which two results must come to y
 
 ## 2. Read the plan
 
-The first card in [[Review]] is the plan. The stage is called What Changes. The Worker looked at your code and did not change anything yet.
+The first card in [[Review]] is the plan. The stage is called What Changes. The Worker looked at your code and did not change anything yet. It waits for your yes.
 
 Ask yourself two things. Is this what I meant? Is there something in it that I did not ask for?
 
@@ -48,12 +50,10 @@ If something is not clear, open the Worker and ask it. If the result is wrong, s
 
 ## 5. Say yes, and it is merged
 
-Nothing is in your main code yet. When you approve, the Worker starts the last stage, Consequences. It brings the change in the way that your project does it. Usually that is a pull request, which it merges when the required checks pass. If somebody changed the same lines, it solves the conflict and checks again.
+Nothing is in your main code yet. When you approve, the Worker starts the last stage, Consequences. It brings the change in the way that your project does it. Usually that is a pull request, which it merges when the required checks pass.
 
 The Worker does not release the change to the people who use your product. That is your decision. If a merge starts a release in your project, the Worker is told to ask you first. [[Does it release things without asking me?]] tells you how firm that is.
 
 ## The next change
 
-Next time, you can decide less. When the plans are good, tell the Manager to show you only the finished change. When you trust that too, let the Manager check small changes alone.
-
-You also do not have to wait for one change before you ask for the next. Each Worker has its own copy of the code, so several can work at the same time. [[Run many Workers at once]] shows how to do that and still know what goes on.
+When this goes well, [[Choose what to review]] shows how to look less often. [[Run many Workers at once]] shows how to give out several changes at the same time.
