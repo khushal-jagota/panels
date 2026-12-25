@@ -86,7 +86,7 @@ import {
 } from '../../../conversation/backends/failure_summary.ts';
 
 import type { HomeSignInOnMachine } from '../../core/executor.ts';
-import { HOME_KEY_NEEDED, claude_key_settings } from './home_sign_in.ts';
+import { claude_key_settings, refused_key_words } from './home_sign_in.ts';
 
 export interface ClaudeAgentSdkChildLaunch {
   claude_executable: string;
@@ -1024,7 +1024,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     if (status === 401)
       return this.launch.home_sign_in === undefined
         ? normalized_failure_summary(null, status)
-        : HOME_KEY_NEEDED;
+        : refused_key_words(this.launch.home_sign_in);
     if (Array.isArray(message.errors) && message.errors.length)
       return normalized_failure_summary(message.errors.map(display_text).join('; '), status);
     return normalized_failure_summary(message.result || message.subtype, status);

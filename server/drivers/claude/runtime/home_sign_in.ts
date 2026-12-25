@@ -5,6 +5,11 @@ import type { HomeSignInOnMachine } from '../../core/executor.ts';
 export const HOME_KEY_NEEDED =
   'Claude needs a new key. Save it at the home with `panels agent-sign-in key claude`.';
 
+/** Claude ends the command after 10 minutes and tries it two more times. */
+const HOME_DID_NOT_ANSWER = 'The home did not answer for its Claude key. Try again when it is on.';
+export const refused_key_words = ({ state }: HomeSignInOnMachine): string =>
+  state === 'unknown' ? HOME_DID_NOT_ANSWER : HOME_KEY_NEEDED;
+
 const quoted = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`;
 
 /**
