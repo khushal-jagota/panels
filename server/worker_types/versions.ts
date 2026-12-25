@@ -197,7 +197,7 @@ function write_stage_learning(
     ],
   );
 }
-/** The text that waits until the User lets this Worker type use what the memory learned. */
+/** The first text of a stage waits for the User, and so does a newer one that a lock keeps out. */
 export function write_waiting_guidance(
   tx: TransactionSql,
   worker_type: string,
@@ -230,27 +230,20 @@ export function set_lock(
   );
 }
 
-export function write_type_learning(
-  tx: TransactionSql,
-  worker_type: string,
-  { in_use_since, advice }: { in_use_since?: number; advice?: string },
-): void {
-  tx.run('INSERT OR IGNORE INTO worker_type_learning(worker_type) VALUES(?)', [worker_type]);
-  if (in_use_since !== undefined)
-    tx.run('UPDATE worker_type_learning SET in_use_since=? WHERE worker_type=?', [
-      in_use_since,
-      worker_type,
-    ]);
-  if (advice !== undefined)
-    tx.run('UPDATE worker_type_learning SET advice=? WHERE worker_type=?', [advice, worker_type]);
+export function write_advice(tx: TransactionSql, worker_type: string, advice: string): void {
+  tx.run(
+    `INSERT INTO worker_type_learning(worker_type,advice) VALUES(?,?)
+     ON CONFLICT(worker_type) DO UPDATE SET advice=excluded.advice`,
+    [worker_type, advice],
+  );
 }
 export function read_type_learning(
   sql: ReadSql,
   definition: WorkerTypeDefinition,
 ): WorkerTypeLearning {
   const { worker_type } = definition;
-  const row = sql.get<{ in_use_since: number | null; advice: string }>(
-    'SELECT in_use_since,advice FROM worker_type_learning WHERE worker_type=?',
+  const row = sql.get<{ advice: string }>(
+    'SELECT advice FROM worker_type_learning WHERE worker_type=?',
     [worker_type],
   );
   const versions = Map.groupBy(
@@ -261,7 +254,6 @@ export function read_type_learning(
     ({ stage_id }) => stage_id,
   );
   return {
-    in_use_since: row?.in_use_since ?? null,
     advice: row?.advice ?? '',
     stages: Object.fromEntries(
       definition.stages.map(({ id }) => [

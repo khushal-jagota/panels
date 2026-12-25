@@ -209,6 +209,7 @@ export class MemoryAgents {
       })),
       newest_small_model: newest_of_family(models, families?.small_model_family),
       newest_middle_model: newest_of_family(models, families?.middle_model_family),
+      keeps_the_memory: families?.keeps_the_memory === true,
     };
     return { option, snapshot };
   }

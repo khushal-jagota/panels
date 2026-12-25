@@ -33,7 +33,7 @@ import {
 import {
   read_type_learning,
   set_lock,
-  write_type_learning,
+  write_advice,
   write_waiting_guidance,
   type GuidanceChange,
 } from '../worker_types/versions.ts';
@@ -288,9 +288,8 @@ export function read_worker_type_learning(sql: ReadSql, worker_type: string): Wo
   return read_type_learning(sql, read_definition(sql, worker_type));
 }
 /**
- * The memory wrote this text for a stage. It waits until the User lets the Worker type use what
- * the memory learns. After that it is a version at once, and the answer is its number. What the
- * User locked stays, and a newer text that does not fit a lock waits next to it.
+ * The memory wrote this text for a stage. The first one waits until the User lets the stage use it.
+ * A later one is a version at once, and the answer is its number.
  */
 export function save_learned_guidance(
   database: Database,
@@ -299,19 +298,28 @@ export function save_learned_guidance(
   written: WaitingGuidance,
   options: SaveOptions,
 ): number | null {
+  const stage = database
+    .read((sql) => read_definition(sql, worker_type))
+    .stages.find(({ id }) => id === stage_id);
+  // Somebody can remove a stage while the memory writes.
+  if (stage === undefined || stage.is_terminal) return null;
+  if (stage.learned) return put_into_use(database, worker_type, stage_id, written, options);
+  database.write((tx) => write_waiting_guidance(tx, worker_type, stage_id, written));
+  return null;
+}
+/** What the User locked stays, and a newer text that does not fit a lock waits next to it. */
+function put_into_use(
+  database: Database,
+  worker_type: string,
+  stage_id: string,
+  written: WaitingGuidance,
+  options: SaveOptions,
+): number {
   const { definition, learning } = database.read((sql) => {
     const definition = read_definition(sql, worker_type);
     return { definition, learning: read_type_learning(sql, definition) };
   });
-  const stage = definition.stages.find(({ id }) => id === stage_id);
-  // Somebody can remove a stage while the memory writes.
-  if (stage === undefined || stage.is_terminal) return null;
-  const keep_waiting = (waiting: WaitingGuidance | null) => (tx: TransactionSql) =>
-    write_waiting_guidance(tx, worker_type, stage_id, waiting);
-  if (learning.in_use_since === null) {
-    database.write(keep_waiting(written));
-    return null;
-  }
+  const stage = definition.stages.find(({ id }) => id === stage_id)!;
   const { guidance_locked, locked_questions } = learning.stages[stage_id]!;
   const kept = (stage.review_questions ?? []).filter((one) => locked_questions.includes(one));
   const others = written.review_questions.filter((one) => !kept.includes(one));
@@ -334,26 +342,34 @@ export function save_learned_guidance(
       },
     },
     definition,
-    keep_waiting(guidance_locked && written.learned !== stage.learned ? written : null),
+    (tx) =>
+      write_waiting_guidance(
+        tx,
+        worker_type,
+        stage_id,
+        guidance_locked && written.learned !== stage.learned ? written : null,
+      ),
   );
   return saved.stages.find(({ id }) => id === stage_id)?.version ?? 1;
 }
-/** The yes of the User for one Worker type. What waits goes to the next Tickets now. */
+/** The yes of the User for each stage of one Worker type that waits for its first text. */
 export function use_learned_guidance(
   database: Database,
   worker_type: string,
   options: SaveOptions,
 ): void {
-  const { stages } = database.write((tx) => {
-    const definition = read_definition(tx, worker_type);
-    write_type_learning(tx, worker_type, { in_use_since: options.now });
-    return read_type_learning(tx, definition);
+  const { stages, learning } = database.read((sql) => {
+    const definition = read_definition(sql, worker_type);
+    return { ...definition, learning: read_type_learning(sql, definition).stages };
   });
-  for (const [stage_id, { waiting }] of Object.entries(stages))
-    if (waiting) save_learned_guidance(database, worker_type, stage_id, waiting, options);
+  for (const { id, learned } of stages) {
+    const { waiting, guidance_locked } = learning[id]!;
+    if (waiting && !learned && !guidance_locked)
+      put_into_use(database, worker_type, id, waiting, options);
+  }
 }
 export function save_model_advice(database: Database, worker_type: string, advice: string): void {
-  database.write((tx) => write_type_learning(tx, worker_type, { advice }));
+  database.write((tx) => write_advice(tx, worker_type, advice));
 }
 export function change_guidance_lock(
   database: Database,

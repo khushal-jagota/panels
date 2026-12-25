@@ -17,8 +17,8 @@ Ticket is Done, or a day ends
 - **The page** (`sources/notes`) has what the User liked, disliked and had problems with, their exact words, what each one answers, the Brief, the guidance with its version, and facts. Only the User's own words count. Regular Staff chooses them by the saved sender. The small model marks text that the User pasted from somebody else.
 - **The original** is stored next to the page as raw data, which no search finds: the conversation without tool steps, each proposal and its HTML files. A picture of the proposal is in `data/memory/files`. It exists only where the preview browser is installed.
 - **A lesson** (`lessons/<Worker type>/<stage>`) is one thing that matters in one stage of one Worker type. **A taste page** (`taste`) is true about the User anywhere. Each remark keeps its date, the version of the guidance and the model that did the work. A remark about which model fits a Worker type is in its folder `model`.
-- **The guidance** is one paragraph of about 80 words and at most five questions. The agent that writes it also sees the framing, the hard facts, the taste pages, the User's own edits and the models that do the stage now. It never changes the framing, the hard facts or a locked text.
-- **The first text of a Worker type waits.** The page of the Worker type shows it next to the text of today. The new text goes into use for that type after the User presses "Use it". Later versions go into use by themselves.
+- **The guidance** is one paragraph of 80 words and at most five questions. An answer that is longer is asked for again, and the second one can have 90 words. Each point is a rule for the next work, and it does not name the work that it came from. The agent that writes it also sees the framing, the hard facts, the taste pages, the User's own edits and the models that do the stage now. It never changes the framing, the hard facts or a locked text.
+- **The first text of a stage waits.** The page of the Worker type shows it next to the text of today. The new text goes into use after the User presses "Use it", which counts for each stage of that type that waits then. Later versions of a stage go into use by themselves.
 - **An edit in Settings** reaches new Tickets at once and makes a page with the text before and after. The agent does not put back what the User removed. It keeps the User's own sentences until they say something newer. An edit by an agent makes no page.
 - **What slowed the Worker** is a short list on each finished Ticket. It never goes into the memory.
 - **Each Sunday** an agent joins pages that say the same. On the first Sunday of a month it removes weak idea pages. The first time it only makes a list, and Settings asks the User for a yes. It never removes a lesson or a taste page.
@@ -66,6 +66,15 @@ agent ── panels memory ──► server ──► GBrain server ──┐
 GBrain's own night, `gbrain dream`, tidies the notes and writes pages about themes that come back. It starts at a quiet moment between 01:00 and 05:00 in the time zone of the owner. A moment is quiet when no agent works. If no moment is quiet, the night starts at 05:00. If the home was off, it starts when the home is back. A night that a stop cut short runs again. Searches and saves work during the night.
 
 GBrain counts the failures of a step and stops asking after three in a day. The page then shows "Try again", which clears that count.
+
+## What the agent that files notes can do
+
+The small model and the agent that writes the guidance get one question and no tool. The agent that files notes, joins pages and removes ideas works in a folder of its own with GBrain's skills and the program `./memory`. It has none of the owner's settings and connections. How far it can go depends on the agent:
+
+- **Claude** can run only `./memory`, and reads and writes only in that folder.
+- **Codex** can run any program and read every file that the account of the home can read. It writes only in that folder and in the temporary folders. Its network is closed except for `127.0.0.1`, so it reaches our server and also every other program that listens on this machine. Codex calls the setting for this experimental. With Node before 22.21 the network is open, because `./memory` could not use the proxy of Codex.
+
+So the row "Memory" offers only an agent that somebody tried on this work: `keeps_the_memory` in its manifest. Antigravity does not have it, because it does not hold to a list of allowed tools and starts the connections of the owner. No other agent was tried. Each agent can take the row "Notes".
 
 ## Which agent answers
 

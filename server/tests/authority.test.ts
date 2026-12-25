@@ -85,6 +85,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
                 label: 'Claude',
                 signed_out: false,
                 models: [],
+                keeps_the_memory: true,
                 newest_small_model: 'small',
                 newest_middle_model: 'middle',
               },

@@ -28,6 +28,7 @@ export const claude_manifest: DriverManifest = {
   memory: {
     small_model_family: 'haiku',
     middle_model_family: 'sonnet',
+    keeps_the_memory: true,
     small_model_takes_facts: true,
     one_question_arguments: ['--no-session-persistence'],
   },

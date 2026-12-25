@@ -97,8 +97,8 @@ export class MemoryService {
     const { folder, announce, search } = this.#options;
     const saved = this.#choices;
     const [notes_model, memory_model] = await Promise.all([
-      this.#checked_model(wanted.notes_model, saved?.notes_model),
-      this.#checked_model(wanted.memory_model, saved?.memory_model),
+      this.#checked_model(wanted.notes_model, saved?.notes_model, false),
+      this.#checked_model(wanted.memory_model, saved?.memory_model, true),
     ]);
     if (search_key) await search.check(search_key);
     const choices = { ...wanted, notes_model, memory_model };
@@ -284,6 +284,7 @@ export class MemoryService {
   async #checked_model(
     wanted: WantedModel | null,
     saved: ModelChoice | null | undefined,
+    keeps_the_memory: boolean,
   ): Promise<ModelChoice | null> {
     if (wanted === null) return null;
     const { backend_key, model_id } = wanted;
@@ -292,6 +293,8 @@ export class MemoryService {
     const agent = options.find((item) => item.backend_key === backend_key);
     if (agent === undefined)
       throw new PlannerError('invalid', 'This agent is not on the home machine');
+    if (keeps_the_memory && !agent.keeps_the_memory)
+      throw new PlannerError('invalid', `${agent.label} cannot keep the memory`);
     if (model_id !== null && !agent.models.some((model) => model.model_id === model_id))
       throw new PlannerError('invalid', `${agent.label} does not have this model now`);
     return { backend_key: agent.backend_key, model_id };

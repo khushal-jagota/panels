@@ -143,8 +143,6 @@ export interface StageLearning {
   readonly versions: readonly SavedStageVersion[];
 }
 export interface WorkerTypeLearning {
-  /** When the User let this Worker type use what the memory learns. */
-  readonly in_use_since: number | null;
   /** Which model and effort fit, in the words of the User. It changes no setting. */
   readonly advice: string;
   readonly stages: Readonly<Record<string, StageLearning>>;

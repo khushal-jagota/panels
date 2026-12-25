@@ -91,8 +91,9 @@
     catch (error) { learningError = saveFailureText(error, "Could not use the new text."); }
     finally { using = false; }
   }
-  /** One yes counts for the whole Worker type. */
-  const waitingStages = $derived(learning?.in_use_since === null ? Object.values(learning.stages).filter((item) => item.waiting).length : 0);
+  /** The first text of a stage waits for a yes. One yes counts for each stage that waits. */
+  const waitsForYes = (one: WorkerTypeRecordStage) => { const item = learning?.stages[one.id]; return !!item?.waiting && !one.learned && !item.guidance_locked; };
+  const waitingStages = $derived(stage && waitsForYes(stage) ? saves.saved.stages.filter(waitsForYes).length : 0);
 
   /* ---------- Name ---------- */
   let name = $state(untrack(() => stage?.label ?? ""));

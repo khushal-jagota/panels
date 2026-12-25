@@ -4,7 +4,7 @@
   import { queries } from "../../lib/queryCatalogue";
   import { settingsHref } from "../../lib/settings/address";
   import { saveFailureText } from "../../lib/settings/saveFailure";
-  import { allowRemoval, MEMORY_NAME, saveMemory, searchKeyFailure, searchService, SETUP_HREF, setupFailure, setupState, tryMemoryAgain,
+  import { agentsFor, allowRemoval, MEMORY_NAME, saveMemory, searchKeyFailure, searchService, SETUP_HREF, setupFailure, setupState, tryMemoryAgain,
     type ModelChoice, type MemoryChoices, type ModelUse, type SearchKey, type SearchServiceId } from "../../lib/memory/memory";
   import { formatTokens } from "../../lib/usage/usageFormat";
   import Button from "../Button.svelte";
@@ -91,7 +91,7 @@
   <SettingsRead error={memory.error} hasData={view !== undefined} onRetry={() => memory.refetch()} loadingText="Loading…">
     {#if !view?.available}
       <SettingsSection first><p class="settings-none">This installation does not have the programs for this.</p></SettingsSection>
-    {:else if view.agents.length === 0 && choices === null}
+    {:else if agentsFor(view.agents, "memory").length === 0 && choices === null}
       <SettingsSection first><p class="settings-none">The machine that runs Regular Staff has no agent for this. Add one there under <a href={settingsHref("backends")}>Backends</a>.</p></SettingsSection>
     {:else if choices === null || setup === "unfinished" || setup === "failed"}
       <SettingsSection first>

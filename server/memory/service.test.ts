@@ -40,7 +40,7 @@ test('the night waits for a quiet moment until five, and for the models', async 
       night,
     },
     agents: {
-      options: async () => [{ backend_key: 'first' }],
+      options: async () => [{ backend_key: 'first', keeps_the_memory: true }],
       models: async () => ({ models: has_models ? {} : null, problem: null }),
       start: async () => ({ address: '', key: '' }),
       stop: async () => {},
@@ -99,7 +99,7 @@ test('the setup starts nothing before the last step, and a failed one names the 
       stop: async () => void (activity = 'off'),
     },
     agents: {
-      options: async () => [{ backend_key: 'first' }],
+      options: async () => [{ backend_key: 'first', keeps_the_memory: true }],
       models: async () => ({ models: {}, problem: null }),
       check: async () => problem,
       start: agents_start,
@@ -234,7 +234,7 @@ test('the page names the day of a copy that is old or does not load, also when t
       stop: async () => {},
     },
     agents: {
-      options: async () => [{ backend_key: 'first' }],
+      options: async () => [{ backend_key: 'first', keeps_the_memory: true }],
       models: async () => ({ models: {}, problem: null }),
       start: async () => ({ address: '', key: '' }),
       stop: async () => {},

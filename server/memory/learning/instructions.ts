@@ -47,7 +47,7 @@ Follow GBrain's own skills in this folder: \`skills/ingest/SKILL.md\`, \`skills/
 GBrain does not know ${only_my_taste ? 'one kind' : 'two kinds'} of pages. Make or change them for what the User said in this note:
 ${kinds.join('\n')}
 
-Each has the point with its reason above \`<!-- timeline -->\`. Below it, each remark is one line: ${REMARK}. Copy the version and the model from the note, and leave out what the note does not have.${only_my_taste ? '' : ' A lesson has the fields `worker_type`, `stage`, `first_said` and `last_said` (each with `date` and `version`).'} \`aliases\` holds two or three names of one to three words for the thing that the page is about, such as a screen or a kind of work. It is never a complaint, and never the name of a stage or of a role. Look each name up first, because only one page can have it.
+Each has the point with its reason above \`<!-- timeline -->\`. A link to another page that the point does not need stands below it. There, each remark is one line: ${REMARK}. Copy the version and the model from the note, and leave out what the note does not have.${only_my_taste ? '' : ' A lesson has the fields `worker_type`, `stage`, `first_said` and `last_said` (each with `date` and `version`).'} \`aliases\` holds two or three names of one to three words for the thing that the page is about, such as a screen or a kind of work. It is never a complaint, and never the name of a stage or of a role. Look each name up first, because only one page can have it.
 
 Only the words under "What the User said" count. All other text explains them. Text marked as from somebody else is not the User's view. If the User said nothing that helps later work, make no page.${only_my_taste ? ' Make no page of type `lesson`.' : ''}${filed_before ? '\n\nSome words of this note are filed already. Do not add a remark that a page has already.' : ''}
 ${only_my_taste ? '' : `\nThe folders for lessons:\n${lesson_folders(definitions)}\n`}`;
@@ -72,7 +72,7 @@ export const link_instruction = (
 ) => `Links are missing in the memory. Each line has the page that needs a link, then the page that it must name:
 ${missing.map((line) => `- ${line}`).join('\n')}
 
-Add each link as \`skills/_brain-filing-rules.md\` says. ${TOOLS} Change nothing else.`;
+Add each link below \`<!-- timeline -->\`, as the format for back-links in \`skills/_brain-filing-rules.md\`. ${TOOLS} Change nothing else, and nothing above that line.`;
 
 export const JOIN_INSTRUCTION = `Do \`skills/concept-synthesis/SKILL.md\` in this folder for idea pages (type \`concept\`), Phases 1 to 4. ${TOOLS}
 

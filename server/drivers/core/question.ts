@@ -8,8 +8,10 @@ export interface AgentQuestion {
   /** An empty folder, or the folder of the work. */
   readonly folder: string;
   /**
-   * Present when the answer needs work. The agent can then read the files of the folder and run this
-   * one program in it, for example `./memory`. The tools and settings of the person stay out.
+   * Present when the answer needs work with this program of the folder, for example `./memory`. The
+   * tools and settings of the person stay out. Claude can run nothing else and reads only the folder.
+   * Codex can run any program and read each file of the machine. It writes only in the folder and in
+   * the temporary folders, and reaches only programs of this machine.
    */
   readonly program?: string;
   readonly signal: AbortSignal;

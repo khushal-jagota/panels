@@ -27,6 +27,16 @@ const OTHER_TOOLS = [
 ];
 /** Newer models start the shell through the code host. */
 const SHELL_TOOLS = ['shell_tool', 'unified_exec', 'code_mode_host'];
+/**
+ * The program asks our server on this machine, through a proxy of Codex that sends every other
+ * address away. Node before 22.21 cannot use a proxy, so there the network stays open.
+ */
+const ONLY_THIS_MACHINE = [
+  'sandbox_workspace_write.network_access=true',
+  ...(process.allowedNodeEnvironmentFlags.has('--use-env-proxy')
+    ? ['features.network_proxy={enabled=true,domains={"127.0.0.1"="allow"}}']
+    : []),
+];
 interface CodexExecEvent {
   readonly type?: string;
   readonly item?: { readonly type?: string; readonly text?: string };
@@ -46,10 +56,9 @@ export async function answer_codex_question(
       '--ignore-user-config',
       '--ignore-rules',
       '--skip-git-repo-check',
-      // The sandbox keeps the files of the machine. The program of the work needs an address of it.
       ...(question.program === undefined
         ? ['-s', 'read-only']
-        : ['-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=true']),
+        : ['-s', 'workspace-write', ...ONLY_THIS_MACHINE.flatMap((value) => ['-c', value])]),
       '--json',
       '-m',
       question.model,

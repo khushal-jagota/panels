@@ -9,13 +9,9 @@ import {
 import type { ExecutorDriverHost } from '../../core/executor.ts';
 import { remove_antigravity_session_files } from './session_files.ts';
 
-const NO_TOOLS = ['command(*)', 'read_file(*)', 'write_file(*)', 'mcp(*)', 'web(*)'];
-/**
- * `agy` has no list of allowed tools that holds: without a denial it runs any command. So an agent
- * that works is as free as in a conversation, only without the servers of the person.
- */
-const tools = ({ program }: AgentQuestion) =>
-  JSON.stringify({ permissions: { deny: program === undefined ? NO_TOOLS : ['mcp(*)'] } });
+const NO_TOOLS = JSON.stringify({
+  permissions: { deny: ['command(*)', 'read_file(*)', 'write_file(*)', 'mcp(*)', 'web(*)'] },
+});
 interface AgyResult {
   readonly response?: string;
   readonly conversation_id?: string;
@@ -47,7 +43,7 @@ export async function answer_antigravity_question(
       // `-p` takes the next argument as the question, so it gets an empty one.
       '-p=',
       '--settings',
-      tools(question),
+      NO_TOOLS,
     ],
     JSON.stringify({ event: 'user', message: { role: 'user', content: question.text } }) + '\n',
     question,

@@ -99,6 +99,8 @@ export interface MemoryAgentOption {
   readonly models: readonly MemoryModelOption[];
   readonly newest_small_model: string | null;
   readonly newest_middle_model: string | null;
+  /** Only such an agent can be the middle model, because that one works in the memory. */
+  readonly keeps_the_memory: boolean;
 }
 export interface MemoryTokens {
   readonly day: number;
