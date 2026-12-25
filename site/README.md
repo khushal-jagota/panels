@@ -36,7 +36,7 @@ The iPhone app's connect link also lives here:
 
 The page links to them by relative paths. Only the preview tags (`canonical`, `og:url`, `og:image`) use the absolute address https://regularstaff.com, because chat apps need a full address.
 
-"Get Regular Staff" opens the official installation guide. "Regular Staff for iPhone" opens the TestFlight invite.
+"Download for macOS" downloads the newest released Mac app, which needs Apple Silicon and macOS 15 or newer. On a phone, the top bar of the packages page says "Mac app". The line under the main button and under the button of a package links to the official installation guide for Linux. "Regular Staff for iPhone" opens the TestFlight invite.
 
 ## Publish on Cloudflare Pages
 
