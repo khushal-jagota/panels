@@ -3,10 +3,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { CHIEF } from '../core/contracts.ts';
-import type { MemoryActivity, MemoryChoices, Talk } from './contracts.ts';
+import type { MemoryActivity, MemoryChoices, MemoryProblem, Talk } from './contracts.ts';
 import { MemoryFolder } from './folder.ts';
-import { MemoryService, type MemoryServiceOptions } from './service.ts';
+import { MemoryService, type MemoryServiceOptions, type WantedChoices } from './service.ts';
 
+const CHOICES: WantedChoices = {
+  enabled: true,
+  only_my_taste: false,
+  notes_model: { backend_key: 'first', model_id: null },
+  memory_model: { backend_key: 'first', model_id: null },
+  days_between_nights: 2,
+  time_zone: 'UTC',
+  setup_step: null,
+  brings_at_start: true,
+  brings_with_messages: true,
+};
 // Risk: the night starts while agents work, never starts, or starts without a model.
 test('the night waits for a quiet moment until five, and for the models', async () => {
   const root = mkdtempSync(join(tmpdir(), 'memory-front-'));
@@ -34,6 +45,7 @@ test('the night waits for a quiet moment until five, and for the models', async 
       start: async () => ({ address: '', key: '' }),
       stop: async () => {},
     },
+    search: { refused: false, stop: async () => {} },
     agents_work: () => agents_work,
     now: () => new Date(now),
     announce: () => {},
@@ -46,17 +58,7 @@ test('the night waits for a quiet moment until five, and for the models', async 
   };
   try {
     memory.start();
-    await memory.change({
-      enabled: true,
-      only_my_taste: false,
-      backend_key: 'first',
-      small_model: null,
-      middle_model: null,
-      days_between_nights: 2,
-      time_zone: 'UTC',
-      brings_at_start: true,
-      brings_with_messages: true,
-    });
+    await memory.change(CHOICES);
     expect(await nights_at('2026-03-01T23:00:00Z')).toBe(0);
     expect(await nights_at('2026-03-02T04:59:00Z')).toBe(0);
     expect(await nights_at('2026-03-02T05:00:00Z')).toBe(1);
@@ -71,6 +73,81 @@ test('the night waits for a quiet moment until five, and for the models', async 
     expect(await nights_at('2026-03-04T01:02:00Z')).toBe(2);
   } finally {
     vi.useRealTimers();
+    await memory.close({ deadline: 0 });
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// Risk: the memory reads before the person turns it on, or a failed setup hides its cause or stays on.
+// Risk: a key that the service refuses is saved, so the person sees the fault much later or never.
+test('the setup starts nothing before the last step, and a failed one names the agent', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'memory-front-'));
+  let activity: MemoryActivity = 'off';
+  let problem: MemoryProblem | null = { kind: 'did_not_answer', agent_label: 'First' };
+  const run = vi.fn(async () => void (activity = 'on'));
+  const agents_start = vi.fn(async () => ({ address: '', key: '' }));
+  const folder = new MemoryFolder(join(root, 'planner.db'));
+  const memory = new MemoryService({
+    folder,
+    brain: {
+      available: true,
+      get activity() {
+        return activity;
+      },
+      run,
+      stop: async () => void (activity = 'off'),
+    },
+    agents: {
+      options: async () => [{ backend_key: 'first' }],
+      models: async () => ({ models: {}, problem: null }),
+      check: async () => problem,
+      start: agents_start,
+      stop: async () => {},
+    },
+    search: {
+      refused: false,
+      check: async ({ key }: { key: string }) => {
+        if (key === 'wrong') throw new Error('refused');
+      },
+      start: async () => ({ service: 'voyage', key: 'pass', address: '' }),
+      stop: async () => {},
+    },
+    agents_work: () => true,
+    now: () => new Date(),
+    announce: () => {},
+  } as unknown as MemoryServiceOptions);
+  const change = async (...change: Parameters<MemoryService['change']>) => {
+    await memory.change(...change);
+    await memory.settled();
+    return memory.view();
+  };
+  try {
+    const half = { ...CHOICES, enabled: false, memory_model: null, setup_step: 'search' } as const;
+    memory.start();
+    await change(half);
+    await expect(
+      change({ ...half, setup_step: 'on' }, { service: 'openai', key: 'wrong' }),
+    ).rejects.toThrow();
+    expect(folder.read_choices()).toEqual(half);
+    expect(await change(half, { service: 'openai', key: 'good' })).toMatchObject({
+      search_service: 'openai',
+      problem: null,
+    });
+    const on = { ...CHOICES, setup_step: 'on' } as const;
+    expect(await change(on)).toMatchObject({
+      choices: { enabled: false, setup_step: 'on' },
+      problem,
+    });
+    expect((await change(half)).problem).toBe(null);
+    expect(run).not.toHaveBeenCalled();
+    expect(agents_start).not.toHaveBeenCalled();
+    problem = null;
+    expect(await change(on)).toMatchObject({
+      activity: 'on',
+      choices: { enabled: true, setup_step: null },
+      problem: null,
+    });
+  } finally {
     await memory.close({ deadline: 0 });
     rmSync(root, { recursive: true, force: true });
   }
@@ -100,15 +177,7 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
       .bring(CHIEF, { conversation_id: 'c', moment, turns: [], brought: [] })
       .then((brought) => brought?.text ?? null);
   const all = () => Promise.all([brings('start'), brings('after_compaction'), brings('message')]);
-  const saved = {
-    enabled: true,
-    only_my_taste: false,
-    backend_key: null,
-    small_model: null,
-    middle_model: null,
-    days_between_nights: 1,
-    time_zone: 'UTC',
-  } as const;
+  const { brings_at_start: _start, brings_with_messages: _messages, ...saved } = CHOICES;
   const choose = (change: Partial<MemoryChoices>) =>
     folder.write_choices({ ...saved, ...change } as MemoryChoices);
   try {

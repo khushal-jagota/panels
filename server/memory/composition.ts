@@ -20,6 +20,7 @@ import { Brain } from './brain/brain.ts';
 import { memory_programs, shipped_gbrain_version } from './brain/programs.ts';
 import type { BroughtPages, Talk } from './contracts.ts';
 import { MemoryFolder } from './folder.ts';
+import { MemorySearch } from './search/search.ts';
 import { MemoryService } from './service.ts';
 
 export interface MemoryContext {
@@ -79,6 +80,7 @@ export function create_memory(context: MemoryContext): MemoryService {
       machine,
       question_folder: join(folder.root, 'empty'),
     }),
+    search: new MemorySearch({ refused_changed: context.announce }),
     agents_work: () => context.core?.any_turn_runs() ?? false,
     now: () => new Date(),
     announce: context.announce,
