@@ -572,10 +572,15 @@ function record_ticket_commands(
   tx: TransactionSql,
   ticket: Pick<Ticket, 'id' | 'worker_type' | 'workflow'>,
   { principal, now }: { principal: Principal; now: number },
+  before: Ticket['workflow'] | null,
 ): void {
   const [own, ...also] = ticket_owners(ticket);
-  const commands = workflow_commands(ticket.workflow.stages);
-  record_commands(tx, own, commands, { author: principal, now, also });
+  record_commands(tx, own, workflow_commands(ticket.workflow.stages), {
+    author: principal,
+    now,
+    before: workflow_commands(before?.stages ?? []),
+    also,
+  });
 }
 export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
   const { id, m, workflow, context, initial, plan, ceiling, ceiling_holder } =
@@ -651,7 +656,7 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
         id,
       ]);
   }
-  record_ticket_commands(tx, { id, worker_type: o.worker_type, workflow }, o);
+  record_ticket_commands(tx, { id, worker_type: o.worker_type, workflow }, o, null);
   step_attempts.open_next_attempt(tx, id, o.now);
   for (const b of o.blocked_by_ticket_ids ?? []) blocks.add_ticket_block(tx, b, id, o.now);
   return load_ticket_for_write(tx, id);
@@ -1325,7 +1330,7 @@ export function edit_ticket(
     e,
     o.principal.kind === 'reviewer' ? reviewerLabel(o.principal) : undefined,
   );
-  if (e.add_stages) record_ticket_commands(tx, edited_ticket, o);
+  if (e.add_stages) record_ticket_commands(tx, edited_ticket, o, t.workflow);
   return edited_ticket;
 }
 /** Whether this review still waits for this agent. */

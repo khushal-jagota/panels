@@ -22,7 +22,7 @@ interface Question {
 }
 interface Ended {
   readonly command: WaitingCommand;
-  readonly state: 'allowed' | 'gone';
+  readonly state: 'full_access' | 'allowed_before' | 'gone';
 }
 export interface CommandApprovalsRuntime {
   readonly database: Database;
@@ -95,25 +95,35 @@ export class CommandApprovals {
       });
     }
   }
-  /** Ends the wait for a program that has full access now, and for a command that is gone. */
+  /** Ends the wait for a program that has full access now, for a command that the User allowed in
+   * another Ticket, and for a command that is gone. */
   private settle_commands(): void {
     const { database, now } = this.runtime;
     const ends = (sql: ReadSql) =>
       data.waiting_commands(sql).flatMap((command): Ended[] => {
-        if (data.has_full_access(sql, command.program)) return [{ command, state: 'allowed' }];
+        if (data.has_full_access(sql, command.program)) return [{ command, state: 'full_access' }];
+        if (data.user_allowed_before(sql, command, command.author, command.sha256))
+          return [{ command, state: 'allowed_before' }];
         return this.find(sql, command) === null ? [{ command, state: 'gone' }] : [];
       });
     if (!database.read(ends).length) return;
     database.write((tx) => {
       for (const { command, state } of ends(tx))
-        if (state === 'allowed') data.settle_command(tx, command.approval_id, state, now());
-        else data.forget_waiting(tx, command.approval_id);
+        if (state === 'gone') data.forget_waiting(tx, command.approval_id);
+        else
+          data.settle_command(tx, command.approval_id, 'allowed', {
+            by_user: state === 'allowed_before',
+            now: now(),
+          });
     });
   }
   /** Null: the card is still right. */
   private correction(sql: ReadSql, conversation_id: string, card: CommandCard) {
-    const state = data.approval_state(sql, card.approval_id);
-    if (state === 'allowed') return { state: 'allowed_by_full_access' as const };
+    const { state, answered_by_user } = data.approval_state(sql, card.approval_id) ?? {};
+    if (state === 'allowed')
+      return {
+        state: answered_by_user ? ('allowed_once' as const) : ('allowed_by_full_access' as const),
+      };
     const question = state === 'waiting' ? this.question(sql, card.approval_id) : null;
     return question?.ctx.conversationId === conversation_id ? null : { state: 'canceled' as const };
   }
