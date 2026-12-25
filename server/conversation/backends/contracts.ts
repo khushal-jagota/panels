@@ -341,6 +341,13 @@ export class UserInputFailed {
     this.detail = values.detail;
   }
 }
+/** A used-up allowance that comes back by itself. A spend limit that a person must raise is not one. */
+export interface AccountLimit {
+  /** ISO time, or null if the tool reports none. */
+  readonly resets_at: string | null;
+  /** Another model of this tool can still work. */
+  readonly this_model_only: boolean;
+}
 export type ChildDisposition = 'reusable' | 'broken';
 export class TurnEnded {
   readonly ending: ConversationTurnEnding;
@@ -350,12 +357,14 @@ export class TurnEnded {
   readonly child_disposition: ChildDisposition;
   /** The tool itself said that it cannot use the model. No model ran. */
   readonly model_not_found: boolean;
+  readonly account_limit: AccountLimit | null;
   constructor(values: {
     ending: ConversationTurnEnding;
     error_summary?: string | null;
     standard_error_tail?: string | null;
     child_disposition?: ChildDisposition;
     model_not_found?: boolean;
+    account_limit?: AccountLimit | null;
   }) {
     this.ending = values.ending;
     this.error_summary = values.error_summary === undefined ? null : values.error_summary;
@@ -363,6 +372,7 @@ export class TurnEnded {
       values.standard_error_tail === undefined ? null : values.standard_error_tail;
     this.child_disposition = values.child_disposition === 'broken' ? 'broken' : 'reusable';
     this.model_not_found = values.model_not_found === true;
+    this.account_limit = values.account_limit ?? null;
   }
 }
 export class VendorSessionCursorRebound {
