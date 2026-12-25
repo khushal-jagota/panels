@@ -29,7 +29,7 @@ import {
 } from './logic/gbrain_sources.ts';
 import { kind_of, public_link } from './logic/links.ts';
 import { is_due } from './logic/times.ts';
-import { read_service } from './readers/index.ts';
+import { failed_items, read_service, ServiceRefused } from './readers/index.ts';
 import type { AskService, ReadPart } from './readers/index.ts';
 import { list_of, text_of } from './readers/records.ts';
 
@@ -239,6 +239,7 @@ export class MemorySources {
   ): Promise<void> {
     const { database, now } = this.runtime;
     const { service } = this.account(account_id);
+    const { person } = database.read((sql) => data.read_source(sql, account_id));
     /** False when the person turned it off, or another person signed in, during a long read. */
     const save = async (part: ReadPart): Promise<boolean> => {
       const { pages, last_read } = part;
@@ -250,8 +251,9 @@ export class MemorySources {
       }
       this.unsaved.delete(id);
       return database.write((tx) => {
-        if (!this.learns(tx, account_id)) return false;
-        data.save_source(tx, account_id, { ...data.read_source(tx, account_id), last_read });
+        const source = data.read_source(tx, account_id);
+        if (!this.learns(tx, account_id) || source.person !== person) return false;
+        data.save_source(tx, account_id, { ...source, last_read });
         return true;
       });
     };
@@ -320,7 +322,7 @@ export class MemorySources {
   private shown(sql: ReadSql, account: ConnectionAccount, service: MemoryService): MemoryAccount {
     const { account_id, service_name, name, state } = account;
     const learns = this.learns(sql, account_id);
-    const { channels } = data.read_source(sql, account_id);
+    const { channels, last_read } = data.read_source(sql, account_id);
     const person = this.person(account_id);
     const places = has_channels(service)
       ? channels.map((channel) => source_id(service, person, channel))
@@ -329,6 +331,7 @@ export class MemorySources {
       ...{ account_id, service, service_name, name, state, learns },
       needs_sign_in: needs_sign_in(account),
       unreadable: learns && places.some((id) => this.failures.has(id)),
+      failed_items: learns ? failed_items(last_read) : null,
       channels: has_channels(service) ? channels.length : null,
     };
   }
@@ -385,7 +388,7 @@ function result_of(answer: ActionAnswer): unknown {
   if (answer.state === 'done') return answer.result;
   // A script of Regular Staff never waits for a card.
   if (answer.state === 'waiting') throw new Error('The memory cannot wait for a card.');
-  throw new Error(answer.message);
+  throw new ServiceRefused(answer.message, answer.status);
 }
 const handed_on = (headers: Readonly<Record<string, string>>): Record<string, string> =>
   Object.fromEntries(Object.entries(headers).filter(([name]) => HANDED_ON.includes(name)));
