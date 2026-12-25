@@ -1,3 +1,4 @@
+import type { KeptCloudWork } from '../shared/cloud.ts';
 import { NEED_BY_GROUP } from './logic/status_presentation.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { NumericJSON } from '../core/http/numeric_json.ts';
@@ -201,6 +202,8 @@ export interface TicketDeletionPreview {
   manager_id: string | null;
   blocks: { id: string; title: string }[];
   stop_required: boolean;
+  /** The work that only its cloud computer has. Null for a Ticket without one. */
+  cloud: KeptCloudWork | null;
   confirmation: string;
 }
 export interface TicketDeletion {

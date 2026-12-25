@@ -12,6 +12,7 @@ export const TRACKED_WAIT_KINDS = [
   'vps_save_failed',
   'machine_cancel_retirement',
   'vps_replacement_retiring',
+  'cloud_computer_failing',
 ] as const;
 export type TrackedWaitKind = (typeof TRACKED_WAIT_KINDS)[number];
 export const PAUSED_WHILE_MACHINE_AWAY: ReadonlySet<TrackedWaitKind> = new Set([

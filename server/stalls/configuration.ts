@@ -14,6 +14,7 @@ export const MACHINE_LEASE_FAILING_RECENT_CONTACT_SECONDS = 60;
 export const MACHINE_LEASE_FAILING_UNANSWERED_CONTACT_SECONDS = 20;
 export const MACHINE_CANCEL_RETIREMENT_LIMIT_SECONDS = 180;
 export const VPS_REPLACEMENT_RETIRING_LIMIT_SECONDS = 180;
+export const CLOUD_COMPUTER_FAILING_LIMIT_SECONDS = 180;
 export const MACHINE_PRESENT_GAP_SECONDS = 60;
 export const MACHINE_PRESENT_STRETCH_MIN_SECONDS = 60;
 export const CHECKER_HEARTBEAT_STALE_SECONDS = 90;
@@ -30,5 +31,6 @@ export function stall_limit_seconds(kind: TrackedWaitKind): number {
     vps_save_failed: VPS_SAVE_FAILED_LIMIT_SECONDS,
     machine_cancel_retirement: MACHINE_CANCEL_RETIREMENT_LIMIT_SECONDS,
     vps_replacement_retiring: VPS_REPLACEMENT_RETIRING_LIMIT_SECONDS,
+    cloud_computer_failing: CLOUD_COMPUTER_FAILING_LIMIT_SECONDS,
   }[kind];
 }

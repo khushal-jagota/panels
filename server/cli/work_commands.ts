@@ -1233,15 +1233,21 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     }
     case 'machine list':
       data = await send(inv, 'GET', '/api/machines');
+      const { destination: cloud } = await send(inv, 'GET', '/api/cloud-computers/destination');
       return emit(
-        data,
+        cloud ? { ...data, cloud } : data,
         as_json,
-        data.machines
-          .map(
+        [
+          ...data.machines.map(
             (entry: Body) =>
               `${scalar(entry.machine_id)} ${scalar(entry.name)} ${entry.available ? 'Available' : 'Away'}`,
-          )
-          .join('\n'),
+          ),
+          ...(cloud
+            ? [
+                `${scalar(cloud.machine_id)} ${scalar(cloud.name)} ${cloud.ready ? 'Ready' : 'Needs a setup by a person'}`,
+              ]
+            : []),
+        ].join('\n'),
       );
     case 'machine move-work':
     case 'machine follow-move':

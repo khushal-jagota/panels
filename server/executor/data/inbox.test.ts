@@ -86,7 +86,7 @@ test('send-back commits once with its receipt and a retry-later leaves no effect
   expect(database.read((sql) => sql.get('SELECT 1 FROM machine_inbox_positions'))).toBeUndefined();
   const receipt = inbox.accept(
     envelope,
-    (tx) => write_ticket_mutation(tx, write, CHIEF, buildClock(config)),
+    (tx) => write_ticket_mutation(tx, write, CHIEF, buildClock(config), database),
     now * 1000,
     options,
   );

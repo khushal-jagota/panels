@@ -28,6 +28,8 @@ import type {
   MachineWork,
   RemovedMachineWithWork,
 } from './contracts.ts';
+import { cloud_computers, CLOUD_DESTINATION } from '../cloud/bound.ts';
+import { is_cloud_computer, read_cloud_computer } from '../cloud/data.ts';
 import { conversation_machine_id } from './conversation_machine.ts';
 import { move_schedules, schedules_on_machine } from '../schedules/machines.ts';
 import { list_machines, machine_is_removed, read_machine, read_present_machine } from './data.ts';
@@ -216,7 +218,13 @@ export class MachineRemovals {
       });
     return { finished };
   }
-  private async finish(machine_id: string): Promise<void> {
+  /** The work that only this machine has. The machine must answer. */
+  async kept_work(machine_id: string): Promise<{ kept: KeptWorkView[]; count: number }> {
+    const kept = await this.services.registry.kept_work(machine_id);
+    return this.services.database.read((sql) => named_kept_work(sql, kept));
+  }
+  /** The caller asked the person about the work that only this machine has. */
+  async finish(machine_id: string): Promise<void> {
     const { database } = this.services;
     const settled = database.write((tx) => {
       // Work can come to the machine while it checks.
@@ -259,7 +267,7 @@ export class MachineRemovals {
   }
   /**
    * One write records the new machine of all work and closes the lost machine, so no moment has
-   * two machines at work on one Ticket. The caller runs the operation, which starts the work.
+   * two machines at work on one Ticket. A new cloud computer can be the destination. The caller runs the operation, which starts the work.
    */
   async gone(machine_id: string, destination_id: string | null): Promise<WorkMoveOperation | null> {
     const { database, github, now } = this.services;
@@ -267,13 +275,18 @@ export class MachineRemovals {
       const { name } = this.removable(sql, machine_id);
       if (machine_is_present(sql, now_ms(), machine_id))
         throw refused(`${name} answers again. Use Remove.`);
+      const cloud = read_cloud_computer(sql, machine_id);
+      if (cloud !== null && cloud.problem?.kind !== 'lost')
+        throw refused('This cloud computer is not lost.');
       const owners = work_on_machine(sql, machine_id);
       if (owners.length || schedules_on_machine(sql, machine_id).length) {
         if (destination_id === null) throw refused('Choose a machine for the work.');
         if (destination_id === machine_id) throw refused('Choose another machine for the work.');
-        const destination = read_present_machine(sql, destination_id);
-        if (!machine_joined(sql, destination_id))
-          throw refused(`${destination.name} did not join yet.`);
+        if (destination_id !== CLOUD_DESTINATION) {
+          const destination = read_present_machine(sql, destination_id);
+          if (!machine_joined(sql, destination_id) || is_cloud_computer(sql, destination_id))
+            throw refused(`${destination.name} did not join yet.`);
+        }
       }
       return owners;
     };
@@ -281,17 +294,21 @@ export class MachineRemovals {
     const { operation, moved, ended } = database.write((tx) => {
       const owners = check(tx);
       const moved = new Set<string>();
+      const destination =
+        destination_id === CLOUD_DESTINATION && owners.length
+          ? cloud_computers(database).reserve(tx)
+          : destination_id;
       for (const owner of owners) {
         const { conversation_id } = read_work(tx, owner);
         if (conversation_id !== null) moved.add(conversation_id);
-        leave_removed_machine(tx, owner, destination_id!, pushed, now());
+        leave_removed_machine(tx, owner, destination!, pushed, now());
       }
-      if (destination_id !== null) move_schedules(tx, machine_id, destination_id);
+      if (destination !== null) move_schedules(tx, machine_id, destination);
       const ended = this.end_runs(tx, machine_id);
       // An archived Manager starts only after a restore.
       const starting = owners.filter((owner) => machine_work(tx, owner).note !== 'Archived');
       const operation: WorkMoveOperation | null = starting.length
-        ? write_new_operation(tx, destination_id!, starting, false)
+        ? write_new_operation(tx, destination!, starting, false)
         : null;
       return { operation, moved, ended };
     });
