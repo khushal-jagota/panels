@@ -136,6 +136,8 @@ saved page ──> sealed frame <── live facts: counts, cards, staff
 
 The HTML stands in the same [sealed frame](tickets.md) as the HTML of a proposal. It cannot act and cannot scroll. It can start a pass over the new cards, the skipped ones, or the cards of one agent, and it can use the [action buttons](managers.md) that are saved with it. Such a button works for The Boss, or for the Manager that its action names. It cannot decide or skip a card. The message box is not in the HTML: Panels draws it over the place that the page leaves for it.
 
+The page can also hold the charts of a Manager page. They are saved with it as `charts`, and the HTML leaves a place for each: `data-panels="chart"`, or `data-panels="figure"` for one number in a sentence. Panels draws the same chart component over the place, with the [readings of Manager pages](managers.md), so a missing or late number shows in the same words. The HTML gets no number. It gets the height of a chart, and the width of a figure, which tells about how many digits it has. The page waits up to three seconds for its charts before it shows, so that its words do not jump. A press in a chart does not move the page. A chart that takes input is refused, because the HTML can move it under the pointer. The preview reads unsaved charts through `POST /api/managers/chief/review-page/readings`, which saves nothing.
+
 The standard page shows when no page is saved, on a phone, while the queue is unavailable, and when the page of The Boss fails. It fails if it does not load or answer, if one of its two return buttons is not there to press, or if it would need less than 80% of its size to fit. **Standard page** in the top line shows it at any time.
 
 ## How it moves
@@ -155,7 +157,7 @@ The Ticket page follows the same rule. A file linked from its proposal opens wit
 - `server/navigation/`: the index, Review membership (`views/review.ts`) and card order (`logic/review_cards.ts`). `views/review_cards.ts` builds the one Review queue read, with skips, marks and counts.
 - `web/src/routes/ReviewRoute.svelte` and `web/src/components/Review*.svelte`: the pass and its cards. `web/src/lib/review/shown.ts` owns what is shown, a card or the final page. `ReviewAskCard.svelte` draws and answers an ask.
 - `web/src/lib/outbox/`: `outbox.svelte.ts` holds work that is safe to repeat, `countedOutbox.ts` holds work that must count once, `messages.ts` keeps the shared message queue, and `sender.ts` schedules sends. `web/src/lib/review/` tells them about skips (`skipStore.svelte.ts`), read marks (`readMarks.svelte.ts`) and decisions (`decision.ts`).
-- `web/src/components/reviewPage/` and `web/src/lib/reviewPage/`: the final page of The Boss. `insidePage.js` runs in the frame. `server/managers/review_final_page.ts` saves the page, and `server/managers/review_page_cli/` holds its commands, its guide and the standard page to start from.
+- `web/src/components/reviewPage/` and `web/src/lib/reviewPage/`: the final page of The Boss. `insidePage.js` runs in the frame. `ReviewPageCharts.svelte` draws the charts, and `web/src/lib/pageKit/pageReadings.svelte.ts` reads the numbers for this page and for Manager pages. `server/managers/review_final_page.ts` saves the page, and `server/managers/review_page_cli/` holds its commands, its guide and the standard page to start from.
 - `web/src/lib/review/deckMotion.ts`: the moves, and `web/src/components/ReviewDeck.svelte`, which holds the one thing on screen.
 - `ios/Panels/Features/Review/`: the native pass and its saved-work snapshot.
 
