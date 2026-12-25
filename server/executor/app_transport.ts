@@ -70,6 +70,8 @@ const SINGLETON = new Set([
   CREDENTIAL,
 ]);
 import { validate_identity } from '../execution_identity.ts';
+import type { AgentSignIns } from '../agent_sign_ins/index.ts';
+import { AGENT_SIGN_IN_PATH, SIGN_IN_NEEDED_CODE } from '../agent_sign_ins/contracts.ts';
 import type { SavedKeys } from '../connections/keys/index.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { MACHINE_REMOVED_CODE } from '../machines/contracts.ts';
@@ -81,6 +83,7 @@ export interface ExecutorHttpServices {
   readonly config: Config;
   readonly database: Database;
   readonly saved_keys: SavedKeys;
+  readonly agent_sign_ins?: AgentSignIns;
   readonly registry: HomeExecutorRegistry | null;
   readonly previews?: PreparedPreviewRoutes;
   readonly uploads?: AttachmentUploadService;
@@ -171,6 +174,7 @@ function error_reply(reply: FastifyReply, error: PlannerError): FastifyReply {
             not_found: 404,
             machine_removed: 410,
             retry_later: 503,
+            [SIGN_IN_NEEDED_CODE]: 409,
           } as Record<string, number>
         )[error.code] ?? 400);
   if (status >= 500)
@@ -432,6 +436,17 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         return reply.header('Cache-Control', 'no-store').send({
           return_url: endpoint.backend_controls.take_secret(secret_id),
         });
+      }),
+    );
+    app.get<{ Params: { backend_key: string } }>(
+      `${AGENT_SIGN_IN_PATH}/:backend_key`,
+      work(async (request, reply) => {
+        const { endpoint } = await current_for(request);
+        if (services.agent_sign_ins === undefined)
+          throw new PlannerError('retry_later', 'The sign-ins of the home are not ready.');
+        const { backend_key } = request.params as { backend_key: string };
+        const material = await services.agent_sign_ins.material(backend_key, endpoint.machine_id);
+        return reply.header('Cache-Control', 'no-store').send(material);
       }),
     );
     /* A removed machine sends the work that it kept. Everything else of it is refused. */

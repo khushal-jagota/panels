@@ -56,6 +56,10 @@ export async function run(
         ).run_measure_source_command(invocation);
       case 'service':
         return await (await import('../connections/cli/index.ts')).run_service_command(invocation);
+      case 'agent-sign-in':
+        return await (
+          await import('../agent_sign_ins/cli/index.ts')
+        ).run_agent_sign_in_command(invocation);
       case 'connection':
         return await (
           await import('../environments/vps_metrics/cli.ts')

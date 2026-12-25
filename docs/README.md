@@ -37,6 +37,7 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 
 - [Conversations](conversations.md): the path into an agent.
 - [Connections](connections.md): accounts of outside services that every agent can use, and what each one allows.
+- [Agent sign-ins of the home](agent-sign-ins.md): one sign-in for agents on machines that have none.
 - [Extra machines](executor.md): Workers on other Mac and Linux machines.
 - [The command line](cli.md): how people and agents use `panels`.
 
