@@ -21,9 +21,9 @@ import type { ForTheHomeOnly, SignInAsked } from '../contracts.ts';
 import type { Permissions } from '../permissions/index.ts';
 import * as data from './data.ts';
 import type { AccountRow } from './data.ts';
-import { is_same_login } from './logins.ts';
 import type { Logins } from './logins.ts';
 import { own_account_id } from './logic/account_identity.ts';
+import { is_same_login, signed_in_again } from './logic/made_for.ts';
 import type { NewLogin, SignInState, StartedSignIn, WaysToSignIn } from './ways/contracts.ts';
 
 interface Attempt {
@@ -412,19 +412,16 @@ export class Accounts {
     const stopped = database.write((tx) => {
       const { current, is_same } = account_of(of_service(tx));
       if (!current || is_same) return null;
-      permissions.end_trust(tx, current.account_id);
       data.stop_account(tx, current.account_id, now());
       return current.account_id;
     });
-    if (stopped)
-      await cards.close_for_account(
-        stopped,
-        `The User signed in to ${known.name} again, and it can be another account. So this did not happen. Look at the account before you ask again.`,
-      );
+    if (stopped) await cards.close_for_account(stopped, signed_in_again(known.name));
     const script = this.runtime.home_only(service)?.script;
     const { row, replaced } = database.write((tx) => {
-      const { current } = account_of(of_service(tx));
+      const { current, is_same } = account_of(of_service(tx));
       if (current) {
+        // Here, because the User can still answer a card until the last one is closed.
+        if (!is_same) permissions.end_trust(tx, current.account_id);
         data.use_login(tx, current.account_id, next, now());
         if (script) permissions.approve_built_in(tx, current.account_id, script, 'everything');
         const row = data.read_account(tx, current.account_id);
