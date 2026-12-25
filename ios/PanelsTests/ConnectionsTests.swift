@@ -99,7 +99,7 @@ final class ConnectionsTests: XCTestCase {
 
     // A View that cannot read the card would leave Review with a request that nobody can answer.
     func testReviewReadsAConnectionAskAndKeepsItOnThePhone() throws {
-        let card = #"{"kind":"connection_card","card_id":"cc1","state":"pending","delivery":null,"card":{"type":"TYPE","service":"gmail","service_name":"Gmail","account_id":"ca1","account_name":"sam@example.com","tool":TOOL,"description":null,"effect":"change","input":"{}","outcome":null,"failure":null}}"#
+        let card = #"{"kind":"connection_card","card_id":"cc1","state":"pending","words":{"title":"Send email in Gmail","line":null,"detail":null,"settled":null},"delivery":null,"card":{"type":"TYPE","service":"gmail","service_name":"Gmail","account_id":"ca1","account_name":"sam@example.com","tool":TOOL,"description":null,"effect":"change","input":"{}","outcome":null,"failure":null}}"#
         for (type, tool, answers) in [("action", #""send_email""#, ["once", "always", "everything", "decline"]), ("action", "null", ["once", "decline"]),
                                       ("script", "null", ["once", "decline"]), ("sign_in", "null", ["decline"])] {
             let wire = #"{"kind":"connection_card","card":\#(card.replacingOccurrences(of: "TYPE", with: type).replacingOccurrences(of: "TOOL", with: tool))}"#

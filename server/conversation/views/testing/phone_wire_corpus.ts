@@ -1,3 +1,4 @@
+import { card_words } from '../../../connections/logic/card_words.ts';
 import { current_attention } from '../../publication/attention.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import type { Database } from '../../../core/database/index.ts';
@@ -64,7 +65,16 @@ const connection_card = (
   card: ConnectionCard,
 ): [ConversationEventKind, object] => [
   'connection_card',
-  { card: { kind: 'connection_card', card_id, card, state, delivery: null } },
+  {
+    card: {
+      kind: 'connection_card',
+      card_id,
+      card,
+      words: card_words({ card, state }),
+      state,
+      delivery: null,
+    },
+  },
 ];
 
 const EVENTS: [ConversationEventKind, object][] = [

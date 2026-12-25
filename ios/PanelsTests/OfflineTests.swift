@@ -4119,7 +4119,7 @@ private final class OfflineState: @unchecked Sendable {
             if path.hasPrefix("/api/connections/cards/") {
                 values.answerBodies.append(body)
                 let state = values.answerFate == "refused" ? "declined" : "allowed_once"
-                return try respond(Data(#"{"kind":"connection_card","card_id":"cc1","state":"\#(state)","delivery":null,"card":{"type":"action","service":"gmail","service_name":"Gmail","account_id":"ca1","account_name":null,"tool":"send_email","input":"{}","outcome":null}}"#.utf8))
+                return try respond(Data(#"{"kind":"connection_card","card_id":"cc1","state":"\#(state)","delivery":null,"words":{"title":"Send email in Gmail","line":null,"detail":null,"settled":"\#(state == "declined" ? "You said no. Nothing was sent." : "Allowed once. Sent.")"},"card":{"type":"action","service":"gmail","service_name":"Gmail","account_id":"ca1","account_name":null,"tool":"send_email","input":"{}","outcome":null}}"#.utf8))
             }
             if Self.isAskAnswer(path) {
                 let operationID = body["operation_id"] as! String

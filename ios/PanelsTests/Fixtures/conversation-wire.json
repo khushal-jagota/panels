@@ -928,6 +928,12 @@
        "outcome": null,
        "failure": null
       },
+      "words": {
+       "title": "Send email in Gmail",
+       "line": "With sam@example.com.",
+       "detail": null,
+       "settled": null
+      },
       "state": "pending",
       "delivery": null
      }
@@ -960,6 +966,12 @@
        "account_id": null,
        "account_name": null,
        "reason": "Read the calendar"
+      },
+      "words": {
+       "title": "Needs a sign-in",
+       "line": "Gmail",
+       "detail": null,
+       "settled": "Gmail connected"
       },
       "state": "connected",
       "delivery": null
@@ -1003,13 +1015,19 @@
         }
        ]
       },
+      "words": {
+       "title": "Changed permissions",
+       "line": "sam@example.com: Delete email is on Off",
+       "detail": "Before: custom.\nDelete email: Off",
+       "settled": null
+      },
       "state": "changed",
       "delivery": null
      }
     }
    }
   ],
-  "body_bytes": 6232,
+  "body_bytes": 6575,
   "older": null,
   "newer": null
  },
@@ -1942,6 +1960,12 @@
        "outcome": null,
        "failure": null
       },
+      "words": {
+       "title": "Send email in Gmail",
+       "line": "With sam@example.com.",
+       "detail": null,
+       "settled": null
+      },
       "state": "pending",
       "delivery": null
      }
@@ -1974,6 +1998,12 @@
        "account_id": null,
        "account_name": null,
        "reason": "Read the calendar"
+      },
+      "words": {
+       "title": "Needs a sign-in",
+       "line": "Gmail",
+       "detail": null,
+       "settled": "Gmail connected"
       },
       "state": "connected",
       "delivery": null
@@ -2017,13 +2047,19 @@
         }
        ]
       },
+      "words": {
+       "title": "Changed permissions",
+       "line": "sam@example.com: Delete email is on Off",
+       "detail": "Before: custom.\nDelete email: Off",
+       "settled": null
+      },
       "state": "changed",
       "delivery": null
      }
     }
    }
   ],
-  "body_bytes": 6232,
+  "body_bytes": 6575,
   "older": null,
   "newer": null
  },
@@ -3460,6 +3496,12 @@
        "outcome": null,
        "failure": null
       },
+      "words": {
+       "title": "Send email in Gmail",
+       "line": "With sam@example.com.",
+       "detail": null,
+       "settled": null
+      },
       "state": "pending",
       "delivery": null
      }
@@ -3492,6 +3534,12 @@
        "account_id": null,
        "account_name": null,
        "reason": "Read the calendar"
+      },
+      "words": {
+       "title": "Needs a sign-in",
+       "line": "Gmail",
+       "detail": null,
+       "settled": "Gmail connected"
       },
       "state": "connected",
       "delivery": null
@@ -3535,13 +3583,19 @@
         }
        ]
       },
+      "words": {
+       "title": "Changed permissions",
+       "line": "sam@example.com: Delete email is on Off",
+       "detail": "Before: custom.\nDelete email: Off",
+       "settled": null
+      },
       "state": "changed",
       "delivery": null
      }
     }
    }
   ],
-  "body_bytes": 6776,
+  "body_bytes": 7119,
   "older": null,
   "newer": null
  },
@@ -4593,6 +4647,12 @@
        "outcome": null,
        "failure": null
       },
+      "words": {
+       "title": "Send email in Gmail",
+       "line": "With sam@example.com.",
+       "detail": null,
+       "settled": null
+      },
       "state": "pending",
       "delivery": null
      }
@@ -4625,6 +4685,12 @@
        "account_id": null,
        "account_name": null,
        "reason": "Read the calendar"
+      },
+      "words": {
+       "title": "Needs a sign-in",
+       "line": "Gmail",
+       "detail": null,
+       "settled": "Gmail connected"
       },
       "state": "connected",
       "delivery": null
@@ -4668,13 +4734,19 @@
         }
        ]
       },
+      "words": {
+       "title": "Changed permissions",
+       "line": "sam@example.com: Delete email is on Off",
+       "detail": "Before: custom.\nDelete email: Off",
+       "settled": null
+      },
       "state": "changed",
       "delivery": null
      }
     }
    }
   ],
-  "body_bytes": 6776,
+  "body_bytes": 7119,
   "older": null,
   "newer": null
  },
@@ -6393,6 +6465,12 @@
        "outcome": null,
        "failure": null
       },
+      "words": {
+       "title": "Send email in Gmail",
+       "line": "With sam@example.com.",
+       "detail": null,
+       "settled": null
+      },
       "state": "pending",
       "delivery": null
      }
@@ -6425,6 +6503,12 @@
        "account_id": null,
        "account_name": null,
        "reason": "Read the calendar"
+      },
+      "words": {
+       "title": "Needs a sign-in",
+       "line": "Gmail",
+       "detail": null,
+       "settled": "Gmail connected"
       },
       "state": "connected",
       "delivery": null
@@ -6468,13 +6552,19 @@
         }
        ]
       },
+      "words": {
+       "title": "Changed permissions",
+       "line": "sam@example.com: Delete email is on Off",
+       "detail": "Before: custom.\nDelete email: Off",
+       "settled": null
+      },
       "state": "changed",
       "delivery": null
      }
     }
    }
   ],
-  "body_bytes": 7647,
+  "body_bytes": 7990,
   "older": null,
   "newer": null
  },
@@ -7808,6 +7898,12 @@
        "outcome": null,
        "failure": null
       },
+      "words": {
+       "title": "Send email in Gmail",
+       "line": "With sam@example.com.",
+       "detail": null,
+       "settled": null
+      },
       "state": "pending",
       "delivery": null
      }
@@ -7840,6 +7936,12 @@
        "account_id": null,
        "account_name": null,
        "reason": "Read the calendar"
+      },
+      "words": {
+       "title": "Needs a sign-in",
+       "line": "Gmail",
+       "detail": null,
+       "settled": "Gmail connected"
       },
       "state": "connected",
       "delivery": null
@@ -7883,13 +7985,19 @@
         }
        ]
       },
+      "words": {
+       "title": "Changed permissions",
+       "line": "sam@example.com: Delete email is on Off",
+       "detail": "Before: custom.\nDelete email: Off",
+       "settled": null
+      },
       "state": "changed",
       "delivery": null
      }
     }
    }
   ],
-  "body_bytes": 7647,
+  "body_bytes": 7990,
   "older": null,
   "newer": null
  },

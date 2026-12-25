@@ -110,7 +110,7 @@ struct AgentAskForm: View {
             if decision.state?.waiting == true {
                 if review {
                     HStack(spacing: 6) {
-                        Text(decision.permission?.connection?.card.map(ConnectionCardWords.ask) ?? (decision.permission == nil ? UserAttentionLabel.answer : UserAttentionLabel.permission))
+                        Text(decision.permission == nil ? UserAttentionLabel.answer : decision.permission?.connection?.card?.type == "sign_in" ? decision.permission!.title : UserAttentionLabel.permission)
                             .fontWeight(.semibold).foregroundStyle(PanelsTheme.Web.secondary)
                         Text("From \(from)").foregroundStyle(PanelsTheme.Web.tertiary)
                     }.panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .medium)
@@ -333,7 +333,11 @@ struct AgentAskForm: View {
             requestText {
                 Text(permission.title).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
                     .fixedSize(horizontal: false, vertical: true)
-                connectionData(card)
+                if let line = permission.detail {
+                    Text(line).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if card.type == "action" { connectionData(card) }
             }
             VStack(spacing: 6) { answers(permission) }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { optionsMeasured?($0) }
@@ -344,14 +348,14 @@ struct AgentAskForm: View {
     /// words, so it shows whole.
     @ViewBuilder private func connectionData(_ card: ConnectionCard) -> some View {
         let data = ConnectionRequestData(card)
-        let isWhole = card.type == "action" && card.tool == nil
-        let opens = card.type == "action" && !isWhole && !data.text.isEmpty
+        let isWhole = card.tool == nil
+        let opens = !isWhole && !data.text.isEmpty
         let row = HStack(spacing: 8) {
             ConnectionIcon(service: card.service, name: card.serviceName, size: 16)
             VStack(alignment: .leading, spacing: 1) {
-                Text(card.type == "script" ? card.scriptName ?? "Script" : data.headline ?? card.serviceName)
+                Text(data.headline ?? "The request")
                     .fontWeight(.medium).foregroundStyle(PanelsTheme.Item.label).lineLimit(2)
-                Text((card.type == "script" ? "Uses " : "From ") + card.account).foregroundStyle(PanelsTheme.Item.system).lineLimit(2)
+                if let to = data.to { Text("To \(to)").foregroundStyle(PanelsTheme.Item.system).lineLimit(2) }
             }.multilineTextAlignment(.leading)
             Spacer(minLength: 0)
             if opens {

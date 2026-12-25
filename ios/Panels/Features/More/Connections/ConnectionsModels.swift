@@ -67,9 +67,8 @@ struct ConnectionTool: Codable, Sendable, Identifiable, Equatable {
     let description: String
     let effect: String
     var choice: String
-    var label: String?
+    let label: String
     var id: String { tool }
-    var title: String { label ?? ConnectionWords.tool(tool) }
 }
 struct ConnectionTools: Codable, Sendable, Equatable {
     var account: ConnectionAccount
@@ -94,9 +93,9 @@ struct ConnectionTools: Codable, Sendable, Equatable {
 }
 
 enum ConnectionWords {
-    /// "send_email" and "GMAIL_SEND_EMAIL" both read as "Send email".
-    static func tool(_ id: String) -> String {
-        let words = id.split(whereSeparator: { "_-. ".contains($0) }).map { $0.lowercased() }.joined(separator: " ")
+    /// "reply_to" and "replyTo" both read as "Reply to".
+    static func field(_ id: String) -> String {
+        let words = id.replacing(/([a-z0-9])([A-Z])/) { "\($0.1) \($0.2)" }.split(whereSeparator: { "_-. ".contains($0) }).map { $0.lowercased() }.joined(separator: " ")
         return words.prefix(1).uppercased() + words.dropFirst()
     }
     static func list(_ names: [String]) -> String {

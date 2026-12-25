@@ -18,10 +18,10 @@ struct ConversationConnectionRow: View {
     private var body_: ConversationBody { answered ?? row }
 
     var body: some View {
-        if let card = body_.card {
+        if let card = body_.card, let words = body_.words {
             let waits = body_.state == "pending"
             let line = ConversationItemLine(mark: .service(card.service, card.serviceName), status: waits ? .waiting : .done,
-                                            label: ConnectionCardWords.ended(body_), preview: ConnectionCardWords.preview(body_))
+                                            label: label(card, words), preview: preview(card, words))
             VStack(alignment: .leading, spacing: 4) {
                 if card.type == "sign_in", waits, !readOnly {
                     ConversationItemRow(line: line, open: .constant(true), note: card.reason) {
@@ -35,7 +35,7 @@ struct ConversationConnectionRow: View {
                 } else if card.type == "permission_change" {
                     ConversationItemRow(line: line, open: $open) {
                         VStack(alignment: .leading, spacing: 0) {
-                            ConversationItemWords(ConnectionCardWords.before(card))
+                            ConversationItemWords(words.detail ?? "")
                             if body_.state == "changed", !readOnly {
                                 buttons {
                                     Button("Undo") { press { try await store.client.undoConnectionChange(row.cardId ?? "") } }
@@ -47,7 +47,7 @@ struct ConversationConnectionRow: View {
                 } else if body_.state == "allowed_by_dangerous_mode" {
                     twoLines(line)
                 } else {
-                    let details = details(card)
+                    let details = details(card, words)
                     if details.isEmpty { ConversationItemRow(line: line) }
                     else { ConversationItemRow(line: line, open: $open) { ConversationItemWords(details) } }
                 }
@@ -67,10 +67,22 @@ struct ConversationConnectionRow: View {
         }
     }
 
-    private func details(_ card: ConnectionCard) -> String {
-        var parts = [card.failure, ConnectionRequestData(card).text].compactMap { $0 }.filter { !$0.isEmpty }
-        if card.type == "script" { parts.append("It uses \(card.serviceName), \(card.account).") }
-        return parts.joined(separator: "\n\n")
+    private func label(_ card: ConnectionCard, _ words: ConnectionCardWords) -> String {
+        switch card.type {
+        case "permission_change": words.title
+        case "sign_in": words.settled ?? words.title
+        default: words.settled ?? UserAttentionLabel.permission
+        }
+    }
+    private func preview(_ card: ConnectionCard, _ words: ConnectionCardWords) -> String? {
+        switch card.type {
+        case "permission_change": words.settled ?? words.line
+        case "sign_in": words.settled == nil ? words.line : nil
+        default: words.title
+        }
+    }
+    private func details(_ card: ConnectionCard, _ words: ConnectionCardWords) -> String {
+        [words.detail, words.line, ConnectionRequestData(card).text].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
     private func note(_ text: String, color: Color) -> some View {
         Text(text).panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote).foregroundStyle(color)

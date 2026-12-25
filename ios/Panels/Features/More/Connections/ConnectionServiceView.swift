@@ -132,7 +132,7 @@ private struct ConnectionAccountSections: View {
                             save(choices: Dictionary(uniqueKeysWithValues: group.tools.map { ($0.tool, choice) }))
                         }
                         ForEach(group.tools) { tool in
-                            toolRow(title: tool.title, isGroup: false, choice: ConnectionToolChoice(rawValue: tool.choice)) { save(choices: [tool.tool: $0]) }
+                            toolRow(title: tool.label, isGroup: false, choice: ConnectionToolChoice(rawValue: tool.choice)) { save(choices: [tool.tool: $0]) }
                         }
                     }.listRowBackground(PanelsTheme.raised)
                 }

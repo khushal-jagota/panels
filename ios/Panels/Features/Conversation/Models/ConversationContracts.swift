@@ -191,6 +191,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var credential: RequestCredential? = nil
     var cardId: String? = nil
     var card: ConnectionCard? = nil
+    var words: ConnectionCardWords? = nil
     struct Answer: Equatable, Codable, Sendable { let questionId: String; let answers: [String] }
     struct WorkerStep: Equatable, Codable, Sendable {
         let decisions: [StepDecision]
@@ -268,7 +269,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
             if ending == "failed" { return errorSummary ?? "The turn failed." }
             if ending == "interrupted" { return "Stopped" }
             return automaticCompactionResult == "not_compacted" ? "Automatic compaction did not complete." : ""
-        case "connection_card": return card.map { ConnectionCardWords.ended(self) + "\n" + ConnectionCardWords.preview(self) + "\n" + $0.serviceName } ?? ""
+        case "connection_card": return [words?.settled, words?.title, words?.line, card?.serviceName].compactMap { $0 }.joined(separator: "\n")
         case "credential_request": return [name, provider, use, help].compactMap { $0 }.joined(separator: "\n")
         default: break
         }

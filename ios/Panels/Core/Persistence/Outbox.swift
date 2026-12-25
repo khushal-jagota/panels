@@ -816,7 +816,7 @@ import os
                 try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
                 let now = try await api.answerConnectionCard(card, answer: choice)
                 if now.took(choice) { try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent) } }
-                else { await settleFailure(.refused(ConnectionCardWords.tooLate(now)), id: work.id, server: server) }
+                else { await settleFailure(.refused("Your answer came too late, so it did not count. This request is closed: \(now.words?.settled ?? "The result is not known.")"), id: work.id, server: server) }
                 return
             }
             if row.attempted, try await api.askAnswerReceipt(conversationID: answer.conversationID, operationID: work.id) != nil {
