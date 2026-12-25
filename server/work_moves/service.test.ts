@@ -55,6 +55,7 @@ import {
 import type { WorkMoveProof, WorkMoveSource } from './contracts.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { awaited_ticket_files } from '../tickets/data/index.ts';
+import { insert_cloud_computer } from '../cloud/data.ts';
 import { moved_files_request } from '../ticket_workspaces/moved_files.ts';
 import { PromptDeliveryRefused, PromptDeliveryStarted } from '../conversation/contracts.ts';
 import {
@@ -365,6 +366,22 @@ test('source unavailability, unproven cleanup and unpublished work never change 
   expect(await move()).toMatchObject({ moved: true, error: null });
   database.write((tx) => tx.run("UPDATE messages SET state='delivered'"));
   expect(await move()).toMatchObject({ moved: false, error: null });
+  expect(registry.work_move_source).not.toHaveBeenCalled();
+  // A cloud computer that never started gives no answer, and it has nothing to lose.
+  database.write((tx) =>
+    tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [
+      insert_cloud_computer(tx, null, 0),
+      ticket.id,
+    ]),
+  );
+  expect(
+    await restart_worker(system, database, OWNER, ticket.id, { now: () => now }),
+  ).toMatchObject({ step_queued: true });
+  expect(await move()).toMatchObject({ moved: true, error: null });
+  expect(read(database, ticket.id).machine_id).toBe(ORIGINAL_MAC_MACHINE_ID);
+  expect(database.read((sql) => awaited_ticket_files(sql, ticket.id))?.move_note).toContain(
+    'never started, so nothing was done there',
+  );
   expect(registry.work_move_source).not.toHaveBeenCalled();
   expect(database.read((sql) => recipient_lifecycle(sql, target))).toMatchObject({ retiring: 0 });
   expect(() => database.read((sql) => require_recipient_available(sql, target))).not.toThrow();

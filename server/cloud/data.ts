@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { connected_accounts } from '../connections/connected.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import { read_presence } from '../executor/home_presence_store.ts';
 import type { KeptWorkView } from '../machines/contracts.ts';
 import type { CloudProblem } from '../shared/cloud.ts';
 
@@ -69,6 +70,10 @@ export function is_cloud_computer(sql: ReadSql, machine_id: string): boolean {
       [machine_id],
     ),
   );
+}
+/** Nothing ever ran on it, so work can leave it without its answer. */
+export function is_unborn_cloud_computer(sql: ReadSql, machine_id: string): boolean {
+  return is_cloud_computer(sql, machine_id) && read_presence(sql, machine_id)?.identity == null;
 }
 /** Its row stays, so that a message to its finished Ticket can start a new one. */
 export function was_cloud_computer(sql: ReadSql, machine_id: string): boolean {

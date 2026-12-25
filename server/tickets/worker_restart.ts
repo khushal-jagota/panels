@@ -20,6 +20,7 @@ import type { Database, ReadSql, TransactionSql } from '../core/database/contrac
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import { now_ms } from '../executor/clock.ts';
 import { awake } from '../cloud/bound.ts';
+import { is_unborn_cloud_computer } from '../cloud/data.ts';
 import { read_machine } from '../machines/data.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
 import * as worker_step_readiness from '../runtime/worker_step_readiness.ts';
@@ -72,7 +73,9 @@ export function require_restartable(
   }
   return ticket;
 }
+/** On a cloud computer that never started, no Worker needs a stop, and the new step waits for it. */
 function require_present_machine(sql: ReadSql, ticket: Ticket): void {
+  if (is_unborn_cloud_computer(sql, ticket.machine_id)) return;
   if (!locale_configuration.machine_is_present(sql, now_ms(), ticket.machine_id)) {
     const ownership = stage_ownership_mode(ticket.stage, {
       worker_type_definition: ticket.workflow,
@@ -108,10 +111,11 @@ export async function restart_worker(
   let step_queued = false;
   let reruns_command = false;
   // Refuse before the lock: a Home setup holds that lock until its Worker runs.
-  const { machine_id } = database.read((sql) =>
-    require_restartable(sql, principal, ticket_id, options.rerun_command),
-  );
-  await awake(database, machine_id);
+  const sleeping = database.read((sql) => {
+    const { machine_id } = require_restartable(sql, principal, ticket_id, options.rerun_command);
+    return is_unborn_cloud_computer(sql, machine_id) ? null : machine_id;
+  });
+  if (sleeping !== null) await awake(database, sleeping);
   database.read((sql) => require_present_machine(sql, tickets_data.read_ticket(sql, ticket_id)));
   await conversation_start.run_recipient_lifecycle(`ticket:${ticket_id}`, async () => {
     const ticket = database.read((sql) => {
