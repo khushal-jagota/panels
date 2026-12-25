@@ -9,7 +9,7 @@ const { load } = require('js-yaml');
 const { build, Platform, Arch } = require('electron-builder');
 const base = load(readFileSync('electron-builder.yml', 'utf8'));
 delete base.mac; delete base.dmg; delete base.publish;
-for (const [name, target, appimage] of [['deb', 'deb', '0.0.0'], ['appimage-new', 'AppImage', '1.0.3']]) {
+for (const [name, target, appimage] of [['deb', 'deb', '0.0.0']]) {
   const config = {
     ...base, publish: null, toolsets: { appimage },
     executableName: 'regular-staff',
@@ -17,7 +17,7 @@ for (const [name, target, appimage] of [['deb', 'deb', '0.0.0'], ['appimage-new'
     directories: { output: resolve('../proof-out', name) },
     linux: { synopsis: 'Regular Staff', description: 'Regular Staff for Linux.', icon: 'resources/icon.png', category: 'Office', maintainer: 'Regular Staff <noreply@regularstaff.com>',
       executableName: 'regular-staff', artifactName: `Regular-Staff-${name}.\${ext}` },
-    deb: { packageName: 'regular-staff', compression: 'xz' },
+    deb: { packageName: 'regular-staff', compression: 'xz', depends: ['libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils', 'libatspi2.0-0', 'libuuid1', 'libsecret-1-0', 'git'] },
   };
   const file = resolve('../proof-out-' + name + '.json');
   writeFileSync(file, JSON.stringify(config));

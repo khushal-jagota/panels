@@ -136,7 +136,7 @@ def facts():
     root("for a in org.freedesktop.login1.set-self-linger org.freedesktop.login1.set-user-linger org.freedesktop.packagekit.system-update org.freedesktop.packagekit.package-install org.freedesktop.packagekit.package-install-untrusted org.freedesktop.policykit.exec io.snapcraft.snapd.manage; do pkaction --verbose --action-id $a | grep -E '^[a-z].*:|implicit'; done; grep -rlE 'packagekit|linger' /usr/share/polkit-1/rules.d /etc/polkit-1/rules.d | xargs -r tail -n +1")
 step("facts", facts)
 root("install -d -o tester -g tester /home/tester/Downloads")
-for n in ("deb/Regular-Staff-deb.deb", "appimage-new/Regular-Staff-appimage-new.AppImage"):
+for n in ("deb/Regular-Staff-deb.deb",):
     put(OUT/n, "/home/tester/Downloads/")
 root("chown tester:tester /home/tester/Downloads/*; chmod 644 /home/tester/Downloads/*; ls -l /home/tester/Downloads")
 
@@ -158,7 +158,6 @@ def appimages():
     root(f"chmod +x /home/tester/Downloads/{f}")
     log("-- after 'Allow executing file as program'"); open_in_files(f, "appimage-executable", 15); app_state("")
     root("pkill -u tester -x regular-staff; true")
-step("AppImage", appimages)
 
 def deb():
     open_in_files("Regular-Staff-deb.deb", "deb", 25)
@@ -169,6 +168,7 @@ def deb():
         png = vm.shot(f"deb-turn{turn}"); words = vm.words(png); text = " ".join(w[0] for w in words)
         size = vm.size(png)
         if re.search(r"Authenticat|Password", text): asked += 1; log("password prompt:", text[:400]); vm.type(PASSWORD); vm.keys("ret"); time.sleep(25); continue
+        if "Are you sure" in text: log("second question: press Install"); vm.click(859, 471, *size); time.sleep(12); continue
         button = vm.green(png)
         log("words:", text[:500])
         if button: log("press Install at", button); vm.click(*button, *size); time.sleep(8)
@@ -177,9 +177,15 @@ def deb():
         log("the double click did not end in an install. Use pkexec in the session instead.")
         root("DEBIAN_FRONTEND=noninteractive apt-get install -y /home/tester/Downloads/Regular-Staff-deb.deb 2>&1 | tail -5", 400)
     vm.shot("deb-end"); user("nautilus -q; true", 30, False); root("pkill -f snap-store; true")
-    root("ls -l '/opt/Regular Staff/chrome-sandbox' /etc/apparmor.d/regular-staff; cat /etc/apparmor.d/regular-staff; aa-status 2>/dev/null | grep -i regular; du -sh '/opt/Regular Staff'")
+    root("ls -l '/opt/Regular Staff/chrome-sandbox' /etc/apparmor.d/regular-staff; cat /etc/apparmor.d/regular-staff; aa-status 2>/dev/null | grep -i regular; du -sh '/opt/Regular Staff'; git --version; cat /usr/share/applications/regular-staff.desktop")
     spawn("rs-opt", 'exec "/opt/Regular Staff/regular-staff"'); time.sleep(20); vm.shot("app-from-deb"); app_state("/opt/Regular Staff/regular-staff")
-    root("journalctl -b --no-pager | grep -i 'apparmor.*DENIED' | tail -4"); root("pkill -u tester -x regular-staff; true")
+    time.sleep(25); vm.shot("app-from-deb-45s"); root("journalctl -b --no-pager | grep -i 'regular-staff' | tail -25 | cut -c1-300")
+    root("pkill -u tester -x regular-staff; true"); time.sleep(4)
+    log("-- from the menu of applications, with the keyboard")
+    root("pkill -u tester -f gnome-initial-setup; true"); time.sleep(3)
+    vm.keys("meta_l"); time.sleep(4); vm.type("regular"); time.sleep(4); vm.shot("app-in-menu"); vm.keys("ret")
+    for i in range(3): time.sleep(12); vm.shot(f"app-from-menu-{i}")
+    app_state("")
 step(".deb", deb)
 
 def home():
@@ -195,7 +201,6 @@ def home():
         t = time.time(); user(run, 900); log("install took", round(time.time()-t))
     log("home answers", home_up()); user("systemctl --user --no-legend list-units 'com.panels.home*' | cut -c1-110; du -sh ~/.local/share/panels-home")
     
-step("home without a password", home)
 
 def stay():
     def reboot(auto):
@@ -204,5 +209,4 @@ def stay():
     def logout(): root("for s in $(loginctl list-sessions --no-legend | awk '$3==\"tester\"{print $1}'); do loginctl terminate-session $s; done", 60); time.sleep(40)
     state("logged in, lingering on"); logout(); state("after logout, lingering on"); reboot(False); state("after restart, nobody logged in, lingering on"); vm.shot("login-screen")
     root("loginctl disable-linger tester"); reboot(True); time.sleep(30); state("logged in, lingering off"); logout(); state("after logout, lingering off"); reboot(False); state("after restart, nobody logged in, lingering off")
-step("staying on", stay)
 vm.p.kill(); log("done")
