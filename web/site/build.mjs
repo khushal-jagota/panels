@@ -1,6 +1,6 @@
 /**
  * Writes the parts of `site/` that come from the app: the packages section, the packages page,
- * the docs and the characters. It also writes the content security policy, which names each inline script. With `--check` it writes nothing and fails if one of them is old.
+ * the docs, the characters and the light colours of the app on the landing page. It also writes the content security policy, which names each inline script. With `--check` it writes nothing and fails if one of them is old.
  * `--preview FOLDER` writes a copy of the whole website there, with the held pages of the docs.
  */
 import { createHash } from "node:crypto";
@@ -50,6 +50,23 @@ function tokens() {
   for (const name of ["felt-ink", "felt-ivory", "media-overlay-text", "motion-fast", "motion-slow", "motion-enter", "seam-crossfade", "motion-loop-bounce", "motion-loop-spin"]) add(`--${name}`);
   return `:root{${[...found].map(([name, value]) => `${name}:${value}`).join(";")}}\n`;
 }
+/** The landing page draws the app in light mode. It names a colour of the app as `--app-<name>`, and gets its light value here. */
+function app_colours(/** @type {string} */ page) {
+  const source = read("../../assets/tokens.css");
+  const light = [...source.matchAll(/^:root\[data-theme="light"\][^{]*{([^}]*)}/gm)].map(([, body]) => body).join("\n");
+  /** @type {Map<string, string>} */
+  const found = new Map();
+  const add = (/** @type {string} */ name) => {
+    if (found.has(name)) return;
+    const pattern = new RegExp(`(?<![\\w-])--${name}:\\s*([^;]+);`);
+    const value = (light.match(pattern) ?? source.match(pattern))?.[1];
+    if (!value) throw new Error(`site/index.html uses --app-${name}, but assets/tokens.css has no --${name}`);
+    found.set(name, value.replaceAll("var(--", "var(--app-"));
+    for (const [, used] of value.matchAll(/var\(--([\w-]+)/g)) add(used);
+  };
+  for (const [, name] of page.matchAll(/var\(--app-([\w-]+)/g)) add(name);
+  return `<style>\n:root{${[...found].sort().map(([name, value]) => `--app-${name}:${value}`).join(";")}}\n</style>\n`;
+}
 /** @param {string} text @param {RegExp} pattern */
 function piece(text, pattern) {
   const found = text.match(pattern);
@@ -63,7 +80,10 @@ const SECTION = /<!-- packages section, built by web\/site\/build\.mjs -->[^]*<!
 const landing = readFileSync(resolve(site, "index.html"), "utf8");
 const [start, end] = [piece(landing, /<!-- packages section, built by [^>]*-->/), "<!-- end of packages section -->"];
 piece(landing, SECTION);
-files.set("index.html", landing.replace(SECTION, () =>
+const COLOURS = /(<!-- app colours, built by [^>]*-->\n)[^]*?(<!-- end of app colours -->)/;
+piece(landing, COLOURS);
+const coloured = landing.replace(COLOURS, (all, first, last) => first + app_colours(landing.replace(all, "")) + last);
+files.set("index.html", coloured.replace(SECTION, () =>
   `${start}\n<style>\n${shared}${read("section.css")}${read("ask.css")}</style>\n${read("section.html")}<script>${section_script}</script>\n${end}`));
 /** @type {Record<string, string>} */
 const parts = {

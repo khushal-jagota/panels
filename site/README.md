@@ -16,7 +16,7 @@ The **Ask AI** button floats on the docs and on the landing page. It opens Claud
 
 ## The parts that come from the app
 
-`web/site/` builds the packages section of `index.html`, all of `packages.html`, all of `docs/`, `characters/` and `pictures/grain.png`. The characters, scenes and colours are the code of the app. After a change there, or in `web/site/`, run this and commit the result:
+`web/site/` builds the packages section of `index.html`, all of `packages.html`, all of `docs/`, `characters/` and `pictures/grain.png`. The characters, scenes and colours are the code of the app. It also writes the light colours of the app into `index.html`. Where the page draws the app, write `var(--app-<name>)` for the token `--<name>` in `assets/tokens.css`, never a colour value, and put no filter or gradient over the screen, because that changes its whites. The chart keeps its own blue and the ink of its dates. After a change there, or in `web/site/`, run this and commit the result:
 
 ```sh
 npm --prefix web ci
