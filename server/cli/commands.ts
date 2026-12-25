@@ -201,7 +201,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
 
   group(
     'credential',
-    'List and request saved keys by name. Only a running command reads a value. For a service in `panels service`, connect it instead.',
+    'List and request saved keys by name. Only a running command reads a value.',
     'data',
   );
   command('credential list', 'List credential names and metadata without secret values.', [
@@ -227,7 +227,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   command(
     'credential request',
-    'Ask the User for a named key in this conversation. Use it only for a service that `panels service request` does not know.',
+    'Ask the User for a named key in this conversation. Use it when a program needs the key itself, such as a website, or when `panels service` does not know the service.',
     [
       option('request_id', '--request-id <UUID>', uuid, { required: true }),
       option('name', '--name <TEXT>', text, { required: true }),
