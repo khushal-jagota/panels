@@ -291,6 +291,14 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   s.lease(Number.MAX_SAFE_INTEGER);
   await expect(s.removals.gone(machine_id, HOME_MACHINE_ID)).rejects.toThrow('answers again');
   s.lease(0);
+  const logins = [{ service_name: 'Fictional Notes', account_name: 'Studio' }];
+  database.write((tx) =>
+    tx.run(
+      "INSERT INTO connection_copies(machine_id,account_id,service_name,account_name,sent_at) VALUES(?,'a_1','Fictional Notes','Studio',1)",
+      [machine_id],
+    ),
+  );
+  expect(s.removals.view(machine_id)).toMatchObject({ logins });
 
   // A failure after the write must not hold the work back.
   vi.spyOn(system, 'leave_removed_machine').mockRejectedValueOnce(new Error('no answer'));
@@ -298,6 +306,7 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   expect(operation!.items).toHaveLength(4);
   expect(operation!.items.filter(({ owner }) => owner.kind === 'chief')).toHaveLength(1);
   expect(s.listed()).not.toContain('Studio Mac');
+  expect(database.read(removed_machines_with_work)).toMatchObject([{ count: 0, logins }]);
   expect(read(database, ticket.id)).toMatchObject({
     machine_id: HOME_MACHINE_ID,
     conversation_id: null,

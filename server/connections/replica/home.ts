@@ -30,6 +30,9 @@ export function make_replica(
   machine_id: string,
 ): Replica | null {
   const { logins, mcp_services } = vault.saved_logins();
+  const copied_programs = Object.entries(programs).flatMap(([service, program]) =>
+    program.facts_for_machine ? [{ service, facts: program.facts_for_machine.bind(program) }] : [],
+  );
   const dangerous_mode = permissions.dangerous_mode().enabled;
   return database.read((sql) => {
     const rows = list_accounts(sql);
@@ -43,7 +46,9 @@ export function make_replica(
       if (!account) return [];
       const saved = logins.find(({ id }) => id === row.connector_id);
       const value =
-        saved && account.state === 'active' ? login_for_machine(row.service, saved.value) : null;
+        saved && account.state === 'active' && !Object.hasOwn(programs, row.service)
+          ? login_for_machine(row.service, saved.value)
+          : null;
       return [
         {
           ...account,
@@ -55,7 +60,9 @@ export function make_replica(
           is_mcp: row.mcp_address !== null,
           login: saved && value !== null ? { ...saved, value } : null,
           program_login:
-            account.state === 'active' && row.sealed_login && Object.hasOwn(programs, row.service)
+            account.state === 'active' &&
+            row.sealed_login &&
+            copied_programs.some(({ service }) => service === row.service)
               ? vault.unseal(row.sealed_login)
               : null,
         },
@@ -68,10 +75,7 @@ export function make_replica(
       accounts,
       mcp_services: mcp_services.filter(({ service }) => used.has(String(service))),
       programs: Object.fromEntries(
-        Object.entries(programs).map(([service, program]) => [
-          service,
-          program.facts_for_machine(sql, machine_id),
-        ]),
+        copied_programs.map(({ service, facts }) => [service, facts(sql, machine_id)]),
       ),
     };
   });

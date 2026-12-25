@@ -30,7 +30,7 @@ interface SavedLogin {
   providerSecret?: Record<string, unknown>;
   metadata?: Record<string, unknown>;
 }
-/** Null: this login never leaves the home. A service that is for the home only goes here too. */
+/** Null: this login never leaves the home. The login of a program has its own rule, `facts_for_machine`. */
 export function login_for_machine(service: string, saved: string): string | null {
   const login = JSON.parse(saved) as SavedLogin;
   if (login.authType === 'api_key' || login.authType === 'custom_credential') return saved;

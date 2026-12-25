@@ -231,7 +231,7 @@ it('passes Git with the login of the home, stops what may not run, and gives a s
     await git('-C', 'work', 'commit', '-q', '--allow-empty', '-m', place);
     const push = await git('-C', 'work', 'push', 'origin', 'main:' + place.replaceAll(' ', '-'));
     expect(push.code).not.toBe(0);
-    expect(push.text).toContain('remote: No answer came back. It can have happened.');
+    expect(push.text).toContain('remote: The push was cut. Push again.');
   }
   cut = null;
   expect((await git('-C', 'hub/a/b.git', 'branch')).text).toContain('in-the-answer');
