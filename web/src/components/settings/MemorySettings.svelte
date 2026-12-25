@@ -136,7 +136,7 @@
 
 <SettingsSheet title="Key for better search" bind:this={keySheet} onCancel={() => { if (!saving) void keySheet.close(); }}>
   <SearchServices {service} onchange={next => { service = next; key = ""; keyError = null; }} />
-  <p>Finds pages by meaning, not only by words. It sends the text of the memory to {serviceName}, which charges for it.</p>
+  <p>Finds pages by meaning, not only by words. It sends the text of the memory to {serviceName}, which can charge for it.</p>
   {#if savedService && savedService.id !== service}<p>When you change the service, all pages are sent to {serviceName} once. It can charge for that.</p>{/if}
   <form class="settings-form" onsubmit={event => { event.preventDefault(); void saveKey({ service, key: key.trim() }); }}>
     <input class="settings-input" aria-label={`${serviceName} key`} placeholder={`${serviceName} key`} type="password" autocomplete="off" bind:value={key} />

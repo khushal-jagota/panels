@@ -242,6 +242,8 @@ export class MemoryService {
       this.#did_not_start = true;
       await Promise.all([agents.stop(), search.stop()]);
     }
+    // A stop during the start says nothing about the setup, so the next start tries it again.
+    if (this.#closed) return;
     if (is_setup) {
       this.#setup_problem = problem;
       const finished = problem === null ? { setup_step: null } : { enabled: false };

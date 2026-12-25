@@ -1,8 +1,16 @@
 # Self-improving staff
 
-Regular Staff can remember how the owner judges work, so that agents do not make the same mistake twice. The memory is [GBrain](https://github.com/garrytan/gbrain), which ships in the package and runs beside the server. It is off until the owner sets it up in Settings → Self-improving staff. The card in the sidebar opens that page. No screen shows the memory itself.
+Regular Staff can remember how the owner judges work, so that agents do not make the same mistake twice. The memory is [GBrain](https://github.com/garrytan/gbrain), which ships in the package and runs beside the server. It is off until the owner sets it up. No screen shows the memory itself.
 
 Nothing writes notes yet. An agent can read and save with `panels memory`, but no skill tells it to.
+
+## The setup
+
+Settings → Self-improving staff has one row before the setup, and the card in the sidebar opens the same setup. It has five steps: what they get, what it learns, two models, search by meaning, and Turn on. Search can be skipped.
+
+- The server keeps the step and the choices, so the owner can leave and come back on another device. Nothing starts and nothing is read before Turn on.
+- At Turn on, each chosen agent gets one short question. If one does not answer, or GBrain does not start, the memory goes off again and the page says why. It names the agent. The next change of the owner clears that reason, and a restart of the server does too.
+- After the first good start the setup is over, and the page shows the settings.
 
 ## How it runs
 
@@ -25,7 +33,7 @@ GBrain counts the failures of a step and stops asking after three in a day. The 
 
 ## Which agent answers
 
-The owner chooses one agent of the home machine and two models. The small model reads the notes, and the middle one writes the pages. Claude, Codex and Antigravity have the newest models of a family filled in, so a new model takes over by itself. The families stand in the manifest of each driver. GBrain asks Claude by itself. For the other agents, the server answers at a private address in the usual OpenAI form. Codex and Antigravity get one question without a conversation. Every other agent gets a conversation that Regular Staff does not record. A tool that it asks for ends the question, but an agent that does not ask can use its tools, as in every conversation.
+The owner chooses two models, and each one can be of another agent of the home machine. The small model reads the notes (the row "Notes"), and the middle one writes the pages (the row "Memory"). Claude, Codex and Antigravity have the newest models of a family filled in, so a new model takes over by itself. The families stand in the manifest of each driver. GBrain asks Claude by itself. For the other agents, the server answers at a private address in the usual OpenAI form. Codex and Antigravity get one question without a conversation. Every other agent gets a conversation that Regular Staff does not record. A tool that it asks for ends the question, but an agent that does not ask can use its tools, as in every conversation.
 
 If the agent goes away or the owner switches its model off, searches and saves go on, because they need no model. No night starts, and the page says why. The night runs when the two models are there again.
 
@@ -36,6 +44,17 @@ At a usage limit, the server gives GBrain the answer 429, and GBrain waits and t
 By day, GBrain asks the small model one question for each saved page, to read its facts. For agents other than Claude it is the middle model. GBrain's limit in dollars for this work counts only for its built-in database, so with Postgres there is no limit for a day.
 
 The token count comes from GBrain's record. It is not in the normal usage. It leaves out failed questions and search.
+
+## Search by meaning
+
+Without a key, GBrain searches by words. With a key of Voyage, OpenAI, Google or OpenRouter, it also finds pages that mean the same. Each service works with GBrain as it is.
+
+**GBrain never gets the key.** With a key of OpenAI, Google or OpenRouter, it can also ask paid questions, list models and write out audio. So `search/search.ts` holds the key and opens a private address on this machine. GBrain has that address and a pass for it. Only a search goes on to the service with the key: embeddings at all four, and the sorting of results at Voyage. Every other request ends there with 404.
+
+- A new key is checked with one very small search before anything is saved. A key that the service refuses, or an account without credit, changes nothing.
+- If the service refuses the saved key later, the page says so and searches go on by words. The next good search clears that. A restart of the server forgets it until the next search.
+- The first key and each change of the service send all pages to the service once, with `gbrain migrate embeddings`. Searches and saves work meanwhile. If it does not finish, each night tries again.
+- A service that is away does not keep the memory off.
 
 ## Files, backup and restore
 
@@ -62,13 +81,14 @@ It shows no card and no page for this yet.
 
 ## Code
 
-`server/memory/` is one module with two submodules. Nothing goes around these entry points.
+`server/memory/` is one module with three submodules. Nothing goes around these entry points.
 
 | Part | Its one job | Entry points |
 |---|---|---|
 | `service.ts`, the front | What the owner chose, who can use the memory, when the night runs, what the page says | `view`, `change`, `try_again`, `commands`, `use`, `tokens`, `start`, `close` |
+| `search/search.ts` | Holds the key of the search service, and lets only a search go out with it | `check`, `start`, `stop`, `refused` |
 | `brain/brain.ts` | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `night`, `try_again`, `tokens` |
-| `agents/agents.ts` | Knows which agent gives each model, and answers GBrain | `options`, `models`, `start`, `stop` |
+| `agents/agents.ts` | Knows which agent gives each model, and answers GBrain | `options`, `models`, `check`, `start`, `stop` |
 | `backup.ts` | The one door for a backup, a restore and a move of the home | `memory_backup(database_path)`: `folder`, `refresh`, `restored` |
 
-Only `backup.ts` uses the one function of `brain/` that copies the database from another process. The front gives each model its own agent and search its service, but the saved choices hold one agent for both models. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page.
+Only `backup.ts` uses the one function of `brain/` that copies the database from another process. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page, and `web/src/components/memory/MemorySetup.svelte` is the setup.
