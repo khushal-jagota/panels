@@ -46,9 +46,10 @@ export async function open_alarm_transport(
   if (config.test_mode || backend_io_is_test())
     throw new Error('Regular Staff alarm provider transport is unavailable in test mode');
   const { StandardsWebPushAdapter } = await import('../notifications/web_push.ts');
-  const { TokenAPNsAdapter, canonical_server_origin } = await import('../notifications/apns.ts');
+  const { open_phone_sender } = await import('../notifications/phone_sender.ts');
+  const { canonical_server_origin } = await import('../notifications/payload.ts');
   const origin = canonical_server_origin(config.trusted_ingress_canonical_origin);
-  const apns = config.apns && origin ? new TokenAPNsAdapter(config.apns) : null;
+  const apns = open_phone_sender(config);
   return {
     web_push: new StandardsWebPushAdapter(),
     apns,

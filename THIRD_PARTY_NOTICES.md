@@ -148,8 +148,8 @@ SOFTWARE.
 
 ## PostgreSQL and pgvector
 
-GBrain keeps its data in PostgreSQL 17.12, built by https://github.com/theseus-rs/postgresql-binaries, with pgvector 0.8.7 from https://github.com/pgvector/pgvector. Both have the PostgreSQL License. A package holds the full texts in `memory_programs/postgres/COPYRIGHT`, `memory_programs/postgres/LICENSE` and `memory_programs/pgvector-LICENSE`.
+GBrain keeps its data in PostgreSQL 17.12, built by https://github.com/theseus-rs/postgresql-binaries, with pgvector 0.8.7 from https://github.com/pgvector/pgvector. Both have the PostgreSQL License. The packed file `memory_programs/programs.tar.zst` of a package holds the full texts in `postgres/COPYRIGHT`, `postgres/LICENSE` and `pgvector-LICENSE`.
 
-The libraries beside PostgreSQL keep their own licenses, in `memory_programs/postgres/dependency-notices`.
+The libraries beside PostgreSQL keep their own licenses, in `postgres/dependency-notices` of the same file.
 
 We removed parts of the PostgreSQL build and changed no other file: GNU Readline, ncurses, Berkeley DB, Python, LLVM, SQLite and the libraries that only those used, and the programs that a home does not use, such as `psql`. `server/memory/repack_postgres.sh` holds the full list. `server/memory/release.json` holds the checksums of the original files and of ours.
