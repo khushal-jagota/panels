@@ -26,7 +26,9 @@ export function create_codex_status(sources: {
     version_detects_upgrade: true,
     freshness_key(now) {
       const home_sign_in = sources.home_sign_in?.();
-      if (home_sign_in !== undefined) return `home:${home_sign_in.state}`;
+      // The first card asks the home. A key that moves in that read would throw the card away.
+      if (home_sign_in !== undefined)
+        return home_sign_in.state === 'signed_out' ? 'home:signed_out' : 'home';
       const current = standing();
       return current === null ? null : JSON.stringify(current.everything_a_card_reads({ now }));
     },
