@@ -118,5 +118,12 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
       "Its sign-in uses OpenAI's ChatGPT device login, whose page is auth.openai.com/codex/device and whose provider id names Codex. These are OpenAI's names, not the codex driver.",
     until: 'Permanent',
   },
+  {
+    path: 'server/watches/guide.ts',
+    driver_kind: 'claude',
+    reason:
+      'An agent copies the example, so it needs the name of a real model. The small agent runs only on these models.',
+    until: 'Permanent',
+  },
 ];
 export const DRIVER_IMPORT_ALLOWANCES: readonly DriverImportAllowance[] = [];
