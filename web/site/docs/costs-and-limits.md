@@ -5,7 +5,7 @@ Regular Staff is free. For the agents, you pay only your AI company, on the acco
 
 Many agents can use that account much faster than one. You can see how much they use, and you decide how much work they get.
 
-Two things that you can choose to add can cost money elsewhere: a server that you rent to run the agents, and voice input, which needs its own key from a company called Groq.
+One thing that you can choose to add costs money elsewhere: a server that you rent to run the agents.
 
 ## What you pay, and what runs out
 

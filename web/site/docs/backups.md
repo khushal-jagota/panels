@@ -13,13 +13,20 @@ If a new copy fails its check, Regular Staff does not keep it, and sends you a *
 
 ## What a copy brings back
 
-| A copy brings back | A copy does not bring back |
-| --- | --- |
-| Your [[Tickets]], their [[Stages\|stages]] and the text of each result | The files of a Ticket, such as pictures and documents |
-| What you and your agents said | The files that you attached to messages |
-| Your [[Managers]] and your settings | The notes and files that Managers and The Boss keep |
-| The skills of your agents | Your code |
-| | The sign-ins of your AI accounts |
+A copy brings back:
+
+- your [[Tickets]], their [[Stages|stages]] and the text of each result
+- what you and your agents said
+- your [[Managers]] and your settings
+- the skills of your agents
+
+A copy does not bring back:
+
+- the files of a Ticket, such as pictures and documents
+- the files that you attached to messages
+- the notes and files that Managers and The Boss keep
+- your code
+- the sign-ins of your AI accounts
 
 ## If your record is damaged
 

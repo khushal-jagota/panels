@@ -30,13 +30,9 @@ You need iOS 18 or newer. The app is a beta version, which you get through TestF
 
 ## Get notifications
 
-In this version, the iPhone app does not send you notifications. You can get them from the browser version of Regular Staff, added to your Home Screen:
+In this version, the iPhone app does not send you notifications. You can get them from the browser version of Regular Staff, added to your Home Screen. [[Notifications]] has the steps.
 
-1. In the iPhone app, open Settings. The top row shows the address of your Regular Staff. Press and hold it to copy the address.
-2. Open that address in Safari, tap Share, then **Add to Home Screen**.
-3. Open Regular Staff from your Home Screen. Go to Settings, **Notifications**, and tap **Turn on**.
-
-Keep both: the app to work in, and the Home Screen version to tell you when to look. [[Notifications]] shows how to choose what it tells you.
+Keep both: the app to work in, and the Home Screen version to tell you when to look.
 
 ## When the signal is bad
 

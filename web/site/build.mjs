@@ -1,9 +1,10 @@
 /**
  * Writes the parts of `site/` that come from the app: the packages section, the packages page,
  * the docs and the characters. It also writes the content security policy, which names each inline script. With `--check` it writes nothing and fails if one of them is old.
+ * `--preview FOLDER` writes a copy of the whole website there, with the held pages of the docs.
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
@@ -12,6 +13,8 @@ import { docs_page, docs_text } from "./docs_page.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), site = resolve(here, "../../site");
 const read = (/** @type {string} */ path) => readFileSync(resolve(here, path), "utf8");
+const preview = process.argv.includes("--preview") ? process.argv[process.argv.indexOf("--preview") + 1] : undefined;
+if (process.argv.includes("--preview") && !preview) throw new Error("Give --preview a folder");
 /** @type {Map<string, string | Uint8Array>} */
 const files = new Map([["pictures/grain.png", readFileSync(resolve(here, "../src/lib/storybook/grain.png"))]]);
 
@@ -72,7 +75,7 @@ const parts = {
 files.set("packages.html", read("packages.html").replace(/{{(\w+)}}/g, (_, name) => parts[name]));
 
 /** Every page of the docs uses these files, so a visitor loads them one time. */
-const pages = docs(), font = /url\(data:font\/woff2;base64,([^)]+)\)/, logo = /src="data:image\/webp;base64,([^"]+)"/;
+const pages = docs(!!preview), font = /url\(data:font\/woff2;base64,([^)]+)\)/, logo = /src="data:image\/webp;base64,([^"]+)"/;
 const part_of = (/** @type {RegExp} */ pattern, text = landing) => Buffer.from(piece(text, pattern).replace(pattern, "$1"), "base64");
 files.set("docs/inter.woff2", part_of(font));
 files.set("docs/logo.webp", part_of(logo, parts.brand));
@@ -94,15 +97,17 @@ files.set("_headers", headers.replace(POLICY, () => `  Content-Security-Policy: 
   "base-uri 'none'", "form-action 'none'",
 ].join("; ")}`));
 
-const gone = (existsSync(resolve(site, "docs")) ? readdirSync(resolve(site, "docs")) : []).map((name) => `docs/${name}`).filter((name) => !files.has(name));
+const out = preview ? resolve(preview) : site;
+if (preview) cpSync(site, out, { recursive: true });
+const gone = (existsSync(resolve(out, "docs")) ? readdirSync(resolve(out, "docs")) : []).map((name) => `docs/${name}`).filter((name) => !files.has(name));
 const old = [...files].filter(([name, content]) => {
-  try { return !readFileSync(resolve(site, name)).equals(Buffer.from(content)); } catch { return true; }
+  try { return !readFileSync(resolve(out, name)).equals(Buffer.from(content)); } catch { return true; }
 });
 if (!process.argv.includes("--check")) {
-  for (const name of gone) rmSync(resolve(site, name));
+  for (const name of gone) rmSync(resolve(out, name));
   for (const [name, content] of old) {
-    mkdirSync(dirname(resolve(site, name)), { recursive: true });
-    writeFileSync(resolve(site, name), content);
+    mkdirSync(dirname(resolve(out, name)), { recursive: true });
+    writeFileSync(resolve(out, name), content);
   }
 }
 else if (old.length || gone.length) {

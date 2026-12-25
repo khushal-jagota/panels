@@ -43,13 +43,13 @@ body{--ground:var(--deep);--mark:var(--light)}
 .cover canvas{position:absolute;right:0;bottom:-10px;width:116px;height:116px}
 .crumb{font-size:14px;line-height:36px;font-weight:500;color:rgb(255 248 236/78%)}
 h1{margin-top:auto;max-width:9.5em;font-size:54px;line-height:1;font-weight:600;letter-spacing:-.045em;color:#fff8ec;text-wrap:balance}
-h1.long{font-size:44px;max-width:none}h1.longer{font-size:32px;line-height:1.04;letter-spacing:-.035em;max-width:14em}
+h1.long{font-size:44px;max-width:calc(100% - 130px)}h1.longer{font-size:32px;line-height:1.04;letter-spacing:-.035em;max-width:14em}
 .get{position:absolute;z-index:2;right:22px;top:22px;display:flex;align-items:center;height:36px;padding:0 15px;border-radius:9px;background:rgb(255 250 241/14%);color:#fff8ec;font-size:14px;font-weight:500;transition:background-color .15s ease-out,color .15s ease-out,translate .15s ease-out}
 .get:hover{background:#fdfbf7;color:#1b1812;translate:0 -1px}.get:active{translate:0 1px}
 
 .body{padding-top:38px;padding-bottom:110px}
 .intro p:first-child{font-size:20px;line-height:1.5;letter-spacing:-.012em;color:var(--strong);text-wrap:pretty}
-.intro p+p{margin-top:16px}
+.intro>*+*{margin-top:16px}
 article section{margin-top:52px}
 article h2{font-size:28px;line-height:1.2;font-weight:650;letter-spacing:-.03em;color:var(--strong);text-wrap:balance}
 /* The same rule as the sidebar: the header stands out, and its text stands inside it. */
@@ -59,12 +59,20 @@ article :is(b,strong){color:var(--strong);font-weight:600}
 .w{color:var(--link);text-decoration:underline;text-decoration-color:var(--link-line);text-decoration-thickness:1px;text-underline-offset:3px;border-radius:4px;transition:background-color .15s ease-out,color .15s ease-out,box-shadow .15s ease-out}
 .w:hover,.w:focus-visible,.w.on{background:#1c48ff;color:#fff;box-shadow:0 0 0 3px #1c48ff;text-decoration-color:transparent;outline:0}
 h2 .n{display:inline-block;width:28px;color:var(--mark)}
-.in :is(ul,ol){list-style:none;display:grid;gap:11px}
-.in li{position:relative;padding-left:26px}
-.in ul>li::before{content:"";position:absolute;left:5px;top:.66em;width:7px;height:7px;border-radius:50%;background:var(--mark)}
-.in ol{counter-reset:n;gap:14px}
-.in ol>li{counter-increment:n;padding-left:40px;min-height:27px}
-.in ol>li::before{content:counter(n);position:absolute;left:0;top:0;display:grid;place-items:center;width:27px;height:27px;border-radius:8px;background:var(--mark);color:var(--page);font-size:14px;font-weight:700;line-height:1}
+:is(.in,.intro) :is(ul,ol){list-style:none;display:grid;gap:11px}
+:is(.in,.intro) li{position:relative;padding-left:26px}
+:is(.in,.intro) ul>li::before{content:"";position:absolute;left:5px;top:.66em;width:7px;height:7px;border-radius:50%;background:var(--mark)}
+:is(.in,.intro) ol{counter-reset:n;gap:14px}
+:is(.in,.intro) ol>li{counter-increment:n;padding-left:40px;min-height:27px}
+:is(.in,.intro) ol>li::before{content:counter(n);position:absolute;left:0;top:0;display:grid;place-items:center;width:27px;height:27px;border-radius:8px;background:var(--mark);color:var(--page);font-size:14px;font-weight:700;line-height:1}
+.in>h3{margin-top:30px;font-size:18px;line-height:1.35;font-weight:600;letter-spacing:-.012em;color:var(--strong)}
+.in>h3+*{margin-top:8px}
+:is(.in,.intro) li>*+*{margin-top:10px}:is(.in,.intro) li>:is(ul,ol){margin-top:11px}
+:is(.in,.intro) code{padding:2px 6px;border-radius:6px;background:var(--control);color:var(--strong);font:.86em/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+:is(.in,.intro) pre{padding:14px 18px;border-radius:12px;background:var(--control);white-space:pre-wrap}
+:is(.in,.intro) pre code{padding:0;background:none}
+/* A link to a download, alone on its line, is a button. */
+:is(.in,.intro) p>.w[href$=".dmg"]:only-child{display:inline-flex;align-items:center;height:44px;padding:0 20px;border-radius:10px;background:var(--strong);color:var(--page);font-size:16px;letter-spacing:0;font-weight:500;text-decoration:none;box-shadow:none}
 /* A request looks like the words that you write in the app. */
 blockquote{margin:22px 0!important;padding:16px 20px;border-radius:18px 18px 5px 18px;background:var(--control);color:var(--strong)}
 .table{margin:22px 0!important;padding:6px;border-radius:14px;background:var(--inner);box-shadow:var(--lift)}
@@ -72,8 +80,10 @@ table{width:100%;border-collapse:collapse;text-align:left}
 th{padding:9px 14px 7px;font-size:14px;font-weight:450;line-height:20px;color:var(--soft)}
 td{padding:12px 14px;line-height:1.5;vertical-align:top;border-top:1px solid var(--line)}
 td:first-child{width:132px;white-space:nowrap;font-size:15px;line-height:1.6}
+.sentences td:first-child{width:40%;white-space:normal;font-size:inherit;line-height:1.5}
 .back{margin-top:64px}@media (prefers-color-scheme:light){.back{margin-top:52px}}
 .back ul{list-style:none;display:grid;gap:8px;margin:14px 0 0 28px}
+.back .many{display:flex;flex-wrap:wrap}.back .many a{padding:8px 13px;border-radius:9px}.back .many b{font-size:14px;font-weight:500}
 .back a{display:flex;align-items:center;gap:13px;padding:12px 16px;border-radius:12px;background:var(--inner);box-shadow:var(--lift);transition:background-color .15s ease-out,box-shadow .15s ease-out,translate .15s ease-out}
 .back a:hover{box-shadow:var(--key);translate:0 -1px;background:var(--hover)}
 @media (prefers-color-scheme:light){.back a:hover{background:#fff}}
@@ -113,13 +123,22 @@ td:first-child{width:132px;white-space:nowrap;font-size:15px;line-height:1.6}
   .intro p:first-child{font-size:18.5px}
   article section{margin-top:44px}article h2{font-size:26px}
   article .in,.back ul{margin-left:0;margin-top:12px}
-  thead{display:none}tr{display:block}tr+tr{border-top:1px solid var(--line)}td{display:block;border:0;padding:0 12px 12px}td:first-child{width:auto;padding:11px 12px 1px}
+  thead{display:none}tr{display:block}tr+tr{border-top:1px solid var(--line)}td{display:block;border:0;padding:0 12px 12px}td:first-child,.sentences td:first-child{width:auto;padding:11px 12px 1px}
+  .sentences td:first-child{color:var(--strong);font-weight:500}
+  td.short{display:flex;justify-content:space-between;padding-bottom:5px}td.short:last-child{padding-bottom:12px}
+  td[data-column]::before{content:attr(data-column);display:block;font-size:13.5px;line-height:1.45;color:var(--soft)}
   .tip{display:none}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media (prefers-color-scheme:dark){
   .ask .ask-m{background:#242424;color:#ececec;box-shadow:0 0 0 1px rgb(255 255 255/11%),0 14px 34px -6px rgb(0 0 0/75%)}
   .ask .ask-m :is(a,button):is(:hover,:focus-visible){background:rgb(255 255 255/9%)}
+}
+/* Where the button stands over the text, it goes away while you read down, and comes back when you scroll up. */
+@media (max-width:1180px){
+  .body{padding-bottom:168px}
+  .float{transition:translate .25s ease-out,visibility 0s}
+  .float.away:not(:has(:focus-visible)){translate:0 160px;visibility:hidden;transition:translate .25s ease-out,visibility 0s .25s}
 }
 /* The Ask AI button of the docs and of the landing page. */
 .ask{--ivory:#fdfbf7;--key-ink:#1b1812;position:relative;display:inline-block;height:48px;font:500 16px/1 var(--font-ui);color:var(--key-ink);-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}

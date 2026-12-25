@@ -59,7 +59,7 @@ When you open Review, you see how many cards are new and how many you skipped. *
 - **One card for each Worker.** If a Worker has a result and a message for you, they are on the same card. The iPhone app shows them as separate cards.
 - **Skipped cards still count.** They stay in the number in the sidebar. **Review skipped** shows them. A skipped card is new again when something on it changes.
 - **The same on each device.** A card that you decide or skip on your phone is also gone on your computer.
-- **Keys.** On a Mac, ⌘↩ approves, ⇧⌘↩ sends back, S skips and O opens the Worker. On other computers, use Ctrl for ⌘. [[Shortcuts]] has all the keys.
+- **Keys.** On a Mac, ⌘ Return approves, ⇧⌘ Return sends back, S skips and O opens the Worker. On other computers, use Ctrl for ⌘. [[Shortcuts]] has all the keys.
 
 ## When there are too many cards
 

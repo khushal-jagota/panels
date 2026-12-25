@@ -11,7 +11,7 @@ import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 import { SKIP, visit } from "unist-util-visit";
-import { GROUPS } from "./docs/list.mjs";
+import { GROUPS, HELD } from "./docs/list.mjs";
 
 const folder = resolve(dirname(fileURLToPath(import.meta.url)), "docs");
 const LINK = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
@@ -20,14 +20,31 @@ export const slug = (/** @type {string} */ title) => title.toLowerCase().replace
 /** @typedef {{ title: string, slug: string, group: string, address: string, description: string, intro: string, sections: { id: string, title: string, html: string }[], text: string, links: string[] }} Page */
 /** @param {import("hast").Nodes} node @returns {string} */
 const words_in = (node) => "children" in node ? node.children.map(words_in).join("") : "value" in node ? node.value : "";
+/** On a phone the cells stand under each other, so a wide table says the name of the column in each cell. */
+/** @param {import("hast").Element} table */
+function name_cells(table) {
+  /** @type {import("hast").Element[]} */
+  const rows = [];
+  visit(table, "element", (node) => { if (node.tagName === "tr") rows.push(node); });
+  const cells = rows.map((row) => /** @type {import("hast").Element[]} */ (row.children.filter((cell) => cell.type === "element")));
+  const [head, ...body] = cells;
+  if (head.length > 2) for (const row of body) row.forEach((cell, column) => {
+    if (!column) return;
+    cell.properties.dataColumn = words_in(head[column]);
+    if (words_in(cell).length < 5) cell.properties.className = ["short"];
+  });
+  if (body.some(([first]) => words_in(first).length > 20)) table.properties.className = ["sentences"];
+}
 /** The first page of the menu is the first page of the docs. All pages stand in one folder. */
 const address = (/** @type {string} */ title) => title === GROUPS[0].pages[0] ? "./" : `./${slug(title)}`;
 
-export function docs() {
+/** @param {boolean} with_held a preview also has the held pages */
+export function docs(with_held = false) {
   /** @type {string[]} */
   const problems = [];
   const names = new Map(GROUPS.flatMap(({ title: group, pages }) => pages.map((title) => [title, { title, group, slug: slug(title), address: address(title) }])));
   const written = new Map();
+  for (const name of HELD) if (!names.has(name)) problems.push(`docs/list.mjs: the held page "${name}" is not in GROUPS`);
   for (const file of readdirSync(folder).filter((name) => name.endsWith(".md"))) {
     const page = [...names.values()].find((one) => `${one.slug}.md` === file);
     const found = /^---\ndescription: (.+)\n---\n([^]+)$/.exec(readFileSync(resolve(folder, file), "utf8"));
@@ -36,11 +53,16 @@ export function docs() {
     else written.set(page.title, { ...page, description: found[1], source: found[2].trim() });
   }
 
+  for (const page of names.values()) if (!written.has(page.title)) problems.push(`${page.slug}.md: this page is in docs/list.mjs, but it has no file`);
+  if (!with_held) for (const name of HELD) written.delete(name);
+
   const pages = [...names.keys()].filter((title) => written.has(title)).map((title) => {
     const { source, ...page } = written.get(title);
     /** @type {string[]} */
     const links = [];
     const tree = unified().use(remarkParse).use(remarkGfm).parse(source);
+    // A page of the website that is not in the docs, such as /privacy.
+    visit(tree, "link", (node) => { if (node.url.startsWith("/")) node.url = `..${node.url}`; });
     visit(tree, "text", (node, index, parent) => {
       /** @type {import("mdast").PhrasingContent[]} */
       const parts = [];
@@ -61,9 +83,10 @@ export function docs() {
       return index + parts.length;
     });
     const root = /** @type {import("hast").Root} */ (unified().use(remarkRehype).runSync(tree));
+    visit(root, "element", (node) => { if (node.tagName === "a") node.properties.className = ["w"]; });
     visit(root, "element", (node, index, parent) => {
-      if (node.tagName === "a") node.properties.className = ["w"];
       if (node.tagName !== "table" || !parent || index === undefined) return;
+      name_cells(node);
       parent.children[index] = { type: "element", tagName: "div", properties: { className: ["table"] }, children: [node] };
       return SKIP;
     });
@@ -75,7 +98,7 @@ export function docs() {
     const [intro, ...sections] = parts.map(({ title: name, nodes }) => ({ id: slug(name.replace(/^\d\. /, "")), title: name, html: toHtml(nodes).trim() }));
     // A table reads `|` first, so a link with its own words arrives there in two halves.
     if ([intro, ...sections].some(({ html }) => html.includes("[["))) problems.push(`${page.slug}.md: a [[link]] is not complete. In a table, write \\| in it`);
-    const text = source.replace(LINK, (_, name, words = name) => words);
+    const text = source.replace(LINK, (_, name, words = name) => words).replaceAll("](/", "](https://regularstaff.com/");
     return /** @type {Page} */ ({ ...page, intro: intro.html, sections, text, links: [...new Set(links)] });
   });
   if (problems.length) throw new Error(`The docs have mistakes:\n${problems.join("\n")}`);

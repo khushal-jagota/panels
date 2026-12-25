@@ -37,7 +37,7 @@ If you reached a usage limit, you can wait, or choose another model in the box w
 
 ## Nothing moves
 
-Nothing is red, and nothing happens. Often the work is waiting. Point at the Worker in the sidebar, and a small card says where it stands.
+Nothing is red, and nothing happens. Often the work is waiting. Point at the Worker in the sidebar, and a small card says where it stands. A Worker that is blocked or backlogged is not in the sidebar. You find it on the page of its [[Managers|Manager]].
 
 | It says | What it means | What to do |
 | --- | --- | --- |

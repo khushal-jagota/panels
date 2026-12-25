@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Find and fix a bug · Regular Staff docs</title>
+<meta name="description" content="Get the cause of a bug first, and check it, before anyone changes your code.">
+<link rel="canonical" href="https://regularstaff.com/docs/find-and-fix-a-bug">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Regular Staff">
+<meta property="og:url" content="https://regularstaff.com/docs/find-and-fix-a-bug">
+<meta property="og:title" content="Find and fix a bug · Regular Staff docs">
+<meta property="og:description" content="Get the cause of a bug first, and check it, before anyone changes your code.">
+<meta property="og:image" content="https://regularstaff.com/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../favicon.ico" sizes="any">
+<link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="alternate" type="text/plain" href="./all.txt" title="All pages as one text">
+<link rel="preload" as="fetch" crossorigin href="../characters/director.felt">
+<link rel="stylesheet" href="./docs.css">
+<script src="./docs.js" defer></script>
+</head>
+<body style="--deep:var(--colour-7-deep);--rest:var(--colour-7-rest);--lit:var(--colour-7-lit);--fill:var(--colour-7-fill);--light:var(--colour-7-light)">
+<div class="frame"></div>
+<header class="top"><a class="brand" href="../"><img src="./logo.webp" width="30" height="30" alt="">Regular Staff</a><button class="bars" aria-label="Pages" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 8.5h16M4 15.5h16"/></svg></button></header>
+<nav class="rail" aria-label="Docs"><a class="brand" href="../"><img src="./logo.webp" width="30" height="30" alt="">Regular Staff</a><div class="list">
+<section><h2>Start here</h2><a href="./">What Regular Staff is</a><a href="./install-it">Install it</a><a href="./your-first-piece-of-work">Your first piece of work</a></section>
+<section><h2>Who does what</h2><a href="./the-boss">The Boss</a><a href="./managers">Managers</a><a href="./workers">Workers</a></section>
+<section><h2>How work moves</h2><a href="./tickets">Tickets</a><a href="./stages">Stages</a><a href="./reviewers">Reviewers</a><a href="./review">Review</a><a href="./talk-to-an-agent">Talk to an agent</a><a href="./projects-and-code">Projects and code</a></section>
+<section><h2>Guides</h2><a href="./ship-a-change-to-your-code">Ship a change to your code</a><a href="./find-and-fix-a-bug" aria-current="page">Find and fix a bug</a><a href="./start-a-large-piece-of-work">Start a large piece of work</a></section>
+<section><h2>How to get good work</h2><a href="./write-a-good-brief">Write a good Brief</a><a href="./choose-what-to-review">Choose what to review</a><a href="./run-many-workers-at-once">Run many Workers at once</a></section>
+<section><h2>Using it</h2><a href="./packages">Packages</a><a href="./iphone">iPhone</a><a href="./notifications">Notifications</a><a href="./your-other-devices">Your other devices</a><a href="./more-machines">More machines</a><a href="./schedules">Schedules</a><a href="./shortcuts">Shortcuts</a></section>
+<section><h2>Your setup</h2><a href="./ai-accounts">AI accounts</a><a href="./permissions">Permissions</a><a href="./privacy-and-security">Privacy and security</a><a href="./backups">Backups</a><a href="./costs-and-limits">Costs and limits</a></section>
+<section><h2>Short answers</h2><a href="./does-my-computer-have-to-stay-on">Does my computer have to stay on?</a><a href="./how-is-this-different-from-claude-code-or-codex-alone">How is this different from Claude Code or Codex alone?</a><a href="./can-i-use-my-claude-or-chatgpt-plan">Can I use my Claude or ChatGPT plan?</a><a href="./can-i-use-it-on-windows">Can I use it on Windows?</a><a href="./can-two-workers-break-each-others-work">Can two Workers break each other's work?</a><a href="./how-do-i-stop-an-agent">How do I stop an agent?</a><a href="./does-it-release-things-without-asking-me">Does it release things without asking me?</a><a href="./is-it-free">Is it free?</a></section>
+<section><h2>Help</h2><a href="./when-something-goes-wrong">When something goes wrong</a><a href="./what-is-new">What is new</a><a href="./word-list">Word list</a></section>
+</div></nav>
+<main class="sheet">
+<header class="cover"><div class="cols"><div class="words"><div class="crumb">Guides</div><h1 class="long">Find and fix a bug</h1><canvas data-character="director" data-eyes="deadpan" data-colour="colour-7" aria-hidden="true"></canvas></div></div><a class="get" href="./install-it">Get Regular Staff</a></header>
+<div class="cols body"><article><div class="intro"><p>An AI told you "fixed", and the bug came back. This often happens when it changed the code before it knew why the bug happened. A fix for a guess can hide the bug and leave it there.</p>
+<p>So ask for the cause first. You can check a cause against what you saw, even if you cannot read code.</p>
+<p>Use this guide when something is broken and you do not know why. If you already know why, ask for the change, as in <a href="./ship-a-change-to-your-code" aria-description="Take one change from a sentence to merged code, with two decisions from you." data-name="Ship a change to your code" data-line="Take one change from a sentence to merged code, with two decisions from you." class="w">Ship a change to your code</a>. That page also shows how to add the Coding package, which you need here.</p></div>
+<section id="say-what-you-saw"><h2><span class="n">1</span>Say what you saw</h2><div class="in"><p>Write to your Coding <a href="./managers" aria-description="An agent that looks after one line of work, so that you do not have to carry it all yourself." data-name="Managers" data-line="An agent that looks after one line of work, so that you do not have to carry it all yourself." class="w">Manager</a>. Say what you did, what you saw and what you expected. Add a screenshot if you have one. Then ask to see the cause and the fix before anything changes.</p>
+<blockquote>
+<p>When I save my profile on my phone, the app says "Saved", but my old name is still there after I open it again. It should keep the new name. On my laptop it works. Find out why. Show me the cause, then the fix, and change nothing before I approve the fix.</p>
+</blockquote>
+<p>Say when it happens and when it does not, if you know. "On my laptop it works" tells a lot.</p></div></section>
+<section id="let-it-look"><h2><span class="n">2</span>Let it look</h2><div class="in"><p>The Manager starts a Debugger. This is a <a href="./workers" aria-description="One agent with one job, which stops where someone must say yes." data-name="Workers" data-line="One agent with one job, which stops where someone must say yes." class="w">Worker</a> that finds causes and plans fixes. It is told not to change your code.</p>
+<p>It can ask you for a fact that only you have, such as which phone you use. Its questions come to <a href="./review" aria-description="The one place for every decision that waits for you." data-name="Review" data-line="The one place for every decision that waits for you." class="w">Review</a>.</p></div></section>
+<section id="check-the-cause"><h2><span class="n">3</span>Check the cause</h2><div class="in"><p>The cause comes to you as a card, at the stage called Root Cause. Hold it against everything that you saw:</p>
+<ul>
+<li>Does it explain what went wrong?</li>
+<li>Does it explain when the bug does <strong>not</strong> happen? In the example, it must say why your laptop is fine.</li>
+</ul>
+<p>If it explains all of it, press <strong>Approve</strong>. If not, say what it misses and press <strong>Send back</strong>: "This does not say why it works on my laptop."</p></div></section>
+<section id="if-the-debugger-is-not-sure"><h2>If the Debugger is not sure</h2><div class="in"><p>Some bugs do not give up their cause at once. The Debugger then lists the possible causes, says how sure it is of each, and names the next check that can decide between them.</p>
+<p>That check can be something that only you can do, such as trying the same steps on a second phone. Do it, and tell the Debugger what you saw.</p></div></section>
+<section id="approve-the-fix"><h2><span class="n">4</span>Approve the fix</h2><div class="in"><p>The next card is the Proposed Fix. It is the smallest complete change that removes the cause, with the way to prove that it works. Ideas for other improvements do not belong in it.</p>
+<p>When you approve it, the Debugger starts a Coder, the type of Worker that builds one change. You do not have to explain the bug again, because the Debugger passes on the cause, the fix and the way to prove it.</p></div></section>
+<section id="try-it-yourself"><h2><span class="n">5</span>Try it yourself</h2><div class="in"><p>When the change is in your code, try your own steps again. Your users have the fix only after you release.</p>
+<p>If you do not know how to try it before a release, ask the Manager. If the bug is still there, tell the Manager what you did and what you saw this time.</p></div></section>
+</article>
+<aside class="out"><b>On this page</b><a href="#say-what-you-saw">Say what you saw</a><a href="#let-it-look">Let it look</a><a href="#check-the-cause">Check the cause</a><a href="#if-the-debugger-is-not-sure">If the Debugger is not sure</a><a href="#approve-the-fix">Approve the fix</a><a href="#try-it-yourself">Try it yourself</a></aside></div>
+</main>
+</body>
+</html>

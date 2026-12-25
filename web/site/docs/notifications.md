@@ -31,7 +31,7 @@ To reach Regular Staff from a second computer, set up [[Your other devices]] fir
 
 In this version, the [[iPhone|iPhone app]] does not send you notifications. You can get them from the browser version of Regular Staff, added to your Home Screen:
 
-1. In the iPhone app, open Settings. Press and hold the server address to copy it.
+1. In the iPhone app, open Settings. The top row shows the address of your Regular Staff. Press and hold it to copy the address.
 2. Open that address in Safari, tap Share, then **Add to Home Screen**.
 3. Open Regular Staff from your Home Screen. Go to Settings, **Notifications**, and tap **Turn on**.
 

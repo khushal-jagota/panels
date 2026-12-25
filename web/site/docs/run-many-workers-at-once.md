@@ -9,11 +9,11 @@ Say you work on an app. You have three Workers: one adds a button that copies a 
 
 A Worker stops when it needs your answer, and stays stopped until you give it.
 
-A new piece of work asks for a yes at every [[Stages|stage]], unless somebody sets it differently. A code change in the Coding package has four stages. With three Workers, that can be twelve yeses. With ten, it can be forty, and each one needs your attention. Starting seven more Workers is the easy part.
+If you ask to see every [[Stages|stage]], the number grows fast. A code change in the Coding package has four stages. With three Workers, that is twelve yeses. With ten, it is forty, and each one needs your attention. Starting seven more Workers is the easy part.
 
 ## Let a Manager check the small steps
 
-Give the ten jobs to the [[Managers|Manager]] of your app, not to ten Workers one by one. The Manager starts the Workers, and it can check their stages for you. Those stages do not come to your [[Review]].
+Give the ten jobs to the [[Managers|Manager]] of your app, not to ten Workers one by one. The Manager starts the Workers and checks their stages, unless you ask to see them. What it checks does not come to your [[Review]].
 
 Tell it what you want to see:
 

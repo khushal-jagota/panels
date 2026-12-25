@@ -1,6 +1,6 @@
 /**
  * Every page of the docs, in the order of the menu. The name of a page is its title, and other pages
- * link to it by this name. A page that has no file yet stays out of the menu, and a link to it is plain text.
+ * link to it by this name.
  */
 export const GROUPS = [
   { title: "Start here", pages: ["What Regular Staff is", "Install it", "Your first piece of work"] },
@@ -20,3 +20,9 @@ export const GROUPS = [
   },
   { title: "Help", pages: ["When something goes wrong", "What is new", "Word list"] },
 ];
+
+/**
+ * These pages describe features that are not released. The website leaves them out, and a link to one is
+ * plain text. A preview shows them. To publish a page, take its name out of this list.
+ */
+export const HELD = ["Several accounts", "Connections", "Cloud computers", "Self-improving staff"];
