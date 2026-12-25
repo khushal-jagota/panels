@@ -543,7 +543,7 @@ A Paired stage needs your answers, also when its Reviewer is None.
 
 Open a Worker to see its stages, one in each row, with the result and the Reviewer.
 
-To add or remove a stage that the Worker has not reached, ask the Manager or The Boss: "Before it builds, show me a picture of the screen." To change the stages for new Workers of one type, open Settings, Worker types.
+To add or remove a stage that the Worker has not reached, ask the Manager or The Boss: "Before it builds, show me a picture of the screen." To change the stages for new Workers of one type, open Settings, Task types.
 
 ---
 
@@ -1561,9 +1561,9 @@ You do not have to use one model for everything. Give the strongest one to the h
 
 | For | Where you choose |
 | --- | --- |
-| The Boss | Settings, Managers and Workers |
-| New Managers | Settings, Managers and Workers |
-| New Workers of one type | Settings, Worker types |
+| The Boss | Settings, Managers and staff |
+| New Managers | Settings, Managers and staff |
+| New Workers of one type | Settings, Task types |
 
 A chat that already runs keeps its choice. To change its model, use the message box of that chat. To give a Manager or a Worker another agent, choose **New conversation**. This discards messages that still wait to be sent.
 
@@ -1579,7 +1579,7 @@ All agents on one account share its limits, so more agents at once reach them so
 
 Address: https://regularstaff.com/docs/connections
 
-Connections lets your agents use your mail, your calendar, your code on GitHub and other services. You connect an account once, every agent can use it without seeing the login, and you decide what must wait for you.
+Connections lets your agents use your mail, your calendar, your code on GitHub and other services. You connect an account once, every agent can use it, and you decide what must wait for you. Regular Staff uses the login for the agent and does not give it to the agent.
 
 ## Why it exists
 
@@ -1629,7 +1629,7 @@ The Boss can change what an account allows too. The change applies at once, the 
 
 If you connected your mail inside your own Claude or ChatGPT account, your Claude or Codex agents can use it from there. It does not go through Connections, so no setting here stops it, not even Off. The same is true for an MCP server that you set up in those tools yourself. To put a service under these settings, remove it there and connect it here.
 
-These settings are also only about your services. What an agent can do on the computer itself is in Permissions.
+These settings are not a lock against what an agent can reach on the computer itself. Permissions says what that is.
 
 ## Keys and voice input
 
@@ -1762,7 +1762,7 @@ A copy does not bring back:
 - the notes and files that Managers and The Boss keep
 - your code
 - the sign-ins of your AI accounts
-- the key that opens what you saved in Connections. On a new computer, you connect your accounts and add your keys again
+- the accounts and keys that you saved in Connections. On a new computer, you connect your accounts and add your keys again.
 
 ## If your record is damaged
 
@@ -1780,7 +1780,7 @@ Keep a second copy somewhere else. We have no tested steps yet to bring Regular 
 
 ## What to do
 
-1. **Include the Regular Staff folder in your usual backup**, for example Time Machine on a Mac. The folder holds your record, the nightly copies and the files of your work. On a Mac it is `~/Library/Application Support/PanelsHome`. On a Linux server it is `~/.local/share/panels-home`. Keep this copy as safe as the computer itself, because it can hold your keys.
+1. **Include the Regular Staff folder in your usual backup**, for example Time Machine on a Mac. The folder holds your record, the nightly copies and the files of your work. On a Mac it is `~/Library/Application Support/PanelsHome`. On a Linux server it is `~/.local/share/panels-home`. Keep this copy as safe as the computer itself, because it can hold your keys and sign-ins.
 2. **Push your code** to GitHub, or to another place that is not this computer.
 3. **Save a file that you want to keep** in a place of your own. Regular Staff removes the files of a Ticket seven days after it ends.
 
