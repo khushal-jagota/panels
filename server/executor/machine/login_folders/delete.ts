@@ -53,10 +53,11 @@ export async function read_outcome(
   account: AddedAccount,
 ): Promise<RemovalOutcome | null> {
   try {
-    return JSON.parse(await readFile(outcome_path(executor_root, account), 'utf8')).outcome;
+    const { outcome } = JSON.parse(await readFile(outcome_path(executor_root, account), 'utf8'));
+    return outcome === 'deleted' ? outcome : 'sign_out_failed';
   } catch (error) {
-    if (missing(error)) return null;
-    throw error;
+    // A file that nobody can read must not stop the other accounts, and it proves no sign-out.
+    return missing(error) ? null : 'sign_out_failed';
   }
 }
 /** Written before the delete, so a crash after it cannot lose what the person must know. */
@@ -109,7 +110,7 @@ async function make_writable(folder: string): Promise<void> {
 
 /**
  * `session_folders` are the folders inside the login folder that the usage counts. Only Git work
- * folders with unsaved work stay, and it returns them.
+ * folders with unsaved work stay, and it returns them. A session folder around such work stays too.
  */
 export async function delete_login_folder(
   executor_root: string,
@@ -123,28 +124,37 @@ export async function delete_login_folder(
   const folder = own_folder(executor_root, names, { make: false });
   if (folder === null) return [];
   const { dev, ino } = await lstat(folder);
-  for (const session_folder of session_folders) {
-    const named = join(executor_root, ...names);
+  const named = join(executor_root, ...names);
+  const sessions = session_folders.map((session_folder) => {
     if (!path_is_within(named, session_folder) || session_folder === named)
       throw new Error(`${session_folder} is not inside the login folder.`);
-    const inside = relative(named, session_folder).split(sep);
+    return relative(named, session_folder).split(sep);
+  });
+  const move = async (inside: string[]) => {
     const parent = own_folder(executor_root, [...names, ...inside.slice(0, -1)], {
       make: false,
     });
-    if (parent === null || (await info_of(join(parent, inside.at(-1)!))) === null) continue;
+    if (parent === null || (await info_of(join(parent, inside.at(-1)!))) === null) return;
     signal?.throwIfAborted();
     await rename(join(parent, inside.at(-1)!), await free_place(executor_root, account, inside));
-  }
+  };
+  await make_writable(folder);
+  // Before the move, because Git finds a work folder only at its own place.
+  const work = await work_folders(folder);
+  const held = sessions.filter((inside) =>
+    work.some((path) => path_is_within(join(folder, ...inside), path)),
+  );
+  for (const inside of sessions) if (!held.includes(inside)) await move(inside);
   const now = await lstat(folder);
   if (!now.isDirectory() || now.dev !== dev || now.ino !== ino)
     throw new Error('The login folder changed before its removal.');
-  await make_writable(folder);
-  const work = await work_folders(folder);
   if (work.length) {
     // The login goes first, because the check of the work can take long.
-    await delete_all_except(work, folder, signal);
+    const stay = [...work, ...held.map((inside) => join(folder, ...inside))];
+    await delete_all_except(stay, folder, signal);
     const unsaved = await delete_saved_work(work, folder, git, signal);
     if (unsaved.length) return unsaved;
+    for (const inside of held) await move(inside);
   }
   await remove_anchored(folder, signal, { dev, ino });
   return [];

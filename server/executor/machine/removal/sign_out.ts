@@ -8,9 +8,8 @@ import { create_machine_adapter_host, load_executor_drivers } from '../adapters.
 import { create_machine_catalog } from '../catalog/production.ts';
 import type { ExecutorPaths } from '../configuration.ts';
 import type { KeptWorkItem } from '../../wire.generated.ts';
-import { delete_login_folder, login_folders_on_disk } from '../login_folders/delete.ts';
-import type { AddedAccount } from '../login_folders/index.ts';
-import { session_folders } from '../login_folders/removed_accounts.ts';
+import { login_folders_on_disk } from '../login_folders/delete.ts';
+import { remove_login } from '../login_folders/remove_login.ts';
 import { LeavingSignOuts } from '../login_folders/sign_out.ts';
 
 /** A person can end the reason of a failure in this time. It is also the wait between two looks. */
@@ -59,8 +58,7 @@ async function sign_out_and_delete(
   work: KeptWorkItem[],
 ): Promise<void> {
   const { paths, environment, child_processes, signal } = options;
-  const accounts = login_folders_on_disk(paths.root);
-  if (accounts.length === 0) return;
+  if (login_folders_on_disk(paths.root).length === 0) return;
   // The catalog closes them when it stops, and the search for unsaved work comes after it.
   const one_shot_children = new OneShotChildren(child_processes);
   const host = create_machine_adapter_host({
@@ -80,37 +78,32 @@ async function sign_out_and_delete(
     on_failure: (error) => console.warn('A sign-out left something open:', error.message),
   });
   const failed: string[] = [];
-  const signed_out: AddedAccount[] = [];
   let refused: unknown;
   try {
-    for (const account of accounts) {
+    for (const account of login_folders_on_disk(paths.root)) {
       signal.throwIfAborted();
       try {
-        if ((await sign_outs.sign_out(account, catalog)) === 'try_again')
-          failed.push(host.account(account.program).label);
-        else signed_out.push(account);
+        const removal = await remove_login(
+          {
+            executor_root: paths.root,
+            adapters: host,
+            catalog,
+            sign_outs,
+            git: { children: one_shot_children, environment },
+          },
+          account,
+          signal,
+        );
+        if (removal === 'try_again') failed.push(host.account(account.program).label);
+        else
+          for (const { path, reasons } of removal.unsaved)
+            for (const reason of reasons) work.push({ owner_id: '', path, reason });
       } catch (error) {
         signal.throwIfAborted();
-        // The other accounts still sign out.
+        // The other accounts still leave.
         refused ??= error;
       }
     }
-    // After all sign-outs, because each one looks at the logins of the other accounts.
-    for (const account of signed_out)
-      try {
-        const unsaved = await delete_login_folder(
-          paths.root,
-          account,
-          await session_folders(host, paths.root, account),
-          { children: one_shot_children, environment },
-          signal,
-        );
-        for (const { path, reasons } of unsaved)
-          for (const reason of reasons) work.push({ owner_id: '', path, reason });
-      } catch (error) {
-        signal.throwIfAborted();
-        refused ??= error;
-      }
   } finally {
     await catalog.stop({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }

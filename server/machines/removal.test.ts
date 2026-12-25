@@ -523,9 +523,13 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
     );
   // An added account signs out before its folder goes. The first account stays signed in.
   const login = join(paths.root, 'agent-accounts/claude/acc_work');
-  mkdirSync(login, { recursive: true });
   const login_file = join(login, '.credentials.json');
-  const sign_in = () => writeFileSync(login_file, 'invented');
+  /** Another login, so how the one before it ended says nothing. */
+  const sign_in = () => {
+    rmSync(join(paths.root, 'removed-agent-accounts'), { recursive: true, force: true });
+    mkdirSync(login, { recursive: true });
+    writeFileSync(login_file, '{"claudeAiOauth":{"refreshToken":"invented"}}');
+  };
   sign_in();
   const repository = join(home, 'repository');
   git(home, 'clone', origin, repository);
@@ -564,15 +568,15 @@ exit 1
   const sign_outs = join(home, 'sign-outs.log');
   expect(readFileSync(sign_outs, 'utf8')).toBe(`${login}\n`.repeat(6));
   // Unsaved work in the login folder stays too, without the login.
-  const work_folder = join(login, 'data/worktree/unsaved');
-  mkdirSync(login, { recursive: true });
+  const work_folder = join(login, 'projects/unsaved');
   sign_in();
   git(repository, 'worktree', 'add', '--detach', work_folder, 'origin/HEAD');
   writeFileSync(join(work_folder, 'idea.txt'), 'only here');
   claude(0);
-  for (const look of ['first', 'second']) {
+  for (const look of ['first', 'after a restart, without the program']) {
+    if (look !== 'first') rmSync(join(programs, 'claude'));
     expect(await remove(), look).toBe('kept');
-    expect(readdirSync(login), look).toEqual(['data']);
+    expect(readdirSync(login), look).toEqual(['projects']);
     expect(database.read(removed_machines_with_work), look).toMatchObject([
       { count: 2, erase_error: null },
     ]);
@@ -581,6 +585,7 @@ exit 1
     expect.objectContaining({ path: work_folder, reason: 'changes that are not committed' }),
   );
   rmSync(join(work_folder, 'idea.txt'));
+  claude(0);
   expect(await remove()).toBe('kept');
   expect(existsSync(checkout)).toBe(true);
   expect(database.read(removed_machines_with_work)).toMatchObject([
@@ -594,8 +599,9 @@ exit 1
   ]);
   expect(existsSync(login)).toBe(false);
   git(checkout, 'push', 'origin', 'HEAD');
+  // The restart made no second sign-out.
+  expect(readFileSync(sign_outs, 'utf8')).toBe(`${login}\n`.repeat(7));
   rmSync(sign_outs);
-  mkdirSync(login, { recursive: true });
   sign_in();
   // A link in the path can lead to the login of the person, so no sign-out may follow it.
   const person_login = join(home, 'of-the-person');
@@ -654,7 +660,12 @@ exit 1
   vi.unstubAllEnvs();
   expect(readFileSync(join(home, 'sign-outs.log'), 'utf8')).toBe(`${login}\n${login}\n`);
   const codex_calls = readFileSync(join(home, 'codex-sign-outs.log'), 'utf8').trim().split('\n');
-  expect(new Set(codex_calls)).toEqual(new Set([own_codex]));
+  // The first of the twins goes without a sign-out. Then nobody else has the login of the second.
+  const twins = ['acc_twin', 'acc_twin_too'].map((twin) => join(added_codex, twin));
+  expect(codex_calls.filter((folder) => folder !== own_codex)).toEqual([
+    expect.toSatisfy((folder: string) => twins.includes(folder)),
+  ]);
+  expect(codex_calls).toContain(own_codex);
   expect(readFileSync(own_login, 'utf8')).toBe('of the person');
   expect(existsSync(paths.root)).toBe(false);
   expect(existsSync(join(skills, 'ours'))).toBe(false);

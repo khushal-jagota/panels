@@ -15,6 +15,9 @@ export interface RemovalNotice {
 }
 type Kind = 'sign_out_failed' | 'login_stays';
 
+/** How many other work folders stay is no new reason, so it opens no closed notice. */
+const without_count = (reason: string | null) => reason?.replace(/ And \d+ more\.$/, '');
+
 /** Saves what a machine says about its folders. It can say the same again at each question. */
 export function keep_removal_reports(
   tx: TransactionSql,
@@ -25,19 +28,31 @@ export function keep_removal_reports(
   for (const { program, account_id, outcome, stays_because } of folders) {
     if (outcome === undefined && stays_because === undefined) continue;
     if (removed_accounts(tx, [{ program, account_id }]).length === 0) continue;
-    const add = (kind: Kind, reason: string | null) =>
-      tx.run(
-        `INSERT INTO removal_notices(notice_id,account_id,machine_id,kind,reason,created_at)
-         VALUES(?,?,?,?,?,?) ON CONFLICT(account_id,machine_id,kind) DO NOTHING`,
-        [newId('rn'), account_id, machine_id, kind, reason, now],
+    const add = (kind: Kind, reason: string | null) => {
+      const before = tx.get<{ notice_id: string; reason: string | null }>(
+        'SELECT notice_id,reason FROM removal_notices WHERE account_id=? AND machine_id=? AND kind=?',
+        [account_id, machine_id, kind],
       );
+      if (before === undefined)
+        tx.run(
+          `INSERT INTO removal_notices(notice_id,account_id,machine_id,kind,reason,created_at)
+           VALUES(?,?,?,?,?,?)`,
+          [newId('rn'), account_id, machine_id, kind, reason, now],
+        );
+      else if (before.reason !== reason)
+        tx.run(
+          `UPDATE removal_notices SET reason=?${without_count(before.reason) === without_count(reason) ? '' : ',closed_at=NULL'} WHERE notice_id=?`,
+          [reason, before.notice_id],
+        );
+    };
     if (stays_because !== undefined) add('login_stays', stays_because);
     if (outcome === undefined) continue;
-    // The folder is gone now.
-    tx.run(
-      "DELETE FROM removal_notices WHERE account_id=? AND machine_id=? AND kind='login_stays'",
-      [account_id, machine_id],
-    );
+    // With both, the login is gone and only unsaved work holds the folder.
+    if (stays_because === undefined)
+      tx.run(
+        "DELETE FROM removal_notices WHERE account_id=? AND machine_id=? AND kind='login_stays'",
+        [account_id, machine_id],
+      );
     // For the other programs, the person already read that the provider can still list the login.
     if (outcome === 'sign_out_failed' && can_sign_out(program)) add('sign_out_failed', null);
   }
@@ -53,7 +68,7 @@ function text_of(notice: {
   const { kind, reason, account_name, machine_name, platform } = notice;
   if (kind === 'login_stays')
     return `The login folder of "${account_name}" is still on ${machine_name}. The machine cannot delete it and tries again. ${reason}`;
-  const text = `The login of "${account_name}" is deleted on ${machine_name}, but the sign-out failed. End the session on the provider's website.`;
+  const text = `The login of "${account_name}" is deleted on ${machine_name}, but the machine did not sign it out. If no other account uses this login, end the session on the provider's website.`;
   return platform === 'darwin' ? `${text} An entry can stay in the Keychain of the Mac.` : text;
 }
 export function list_removal_notices(sql: ReadSql): RemovalNotice[] {

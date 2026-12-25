@@ -274,8 +274,9 @@ export function create_machine_catalog(options: {
     if (driver === null) return 'give_up';
     const { program } = make_account(driver, key);
     try {
-      await program.source.sign_in!.sign_out!();
-      return 'signed_out';
+      const how = await program.source.sign_in!.sign_out_for_removal!();
+      // The login is gone here, so another try can tell the provider nothing.
+      return how === 'confirmed' ? 'signed_out' : 'give_up';
     } catch (error) {
       if (closed) throw error;
       // The message of the program can name the person.
@@ -477,6 +478,7 @@ function with_sign_in(
       ? { submit_return_url: (id: string, text: string) => own.submit_return_url!(id, text) }
       : {}),
     sign_out: engine.sign_out,
+    sign_out_for_removal: engine.sign_out_for_removal,
   };
   return { ...source, sign_in };
 }

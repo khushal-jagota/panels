@@ -34,6 +34,8 @@ const LOGIN_FILES: Record<string, readonly string[]> = {
   maki: ['.local/state/maki/auth/openai.json', '.local/state'],
   kimi_code: ['credentials/kimi-code.json', 'credentials'],
 };
+const claude_login = (token: string) =>
+  JSON.stringify({ claudeAiOauth: { refreshToken: `invented-${token}` } });
 const OF_THE_PERSON = '{"of":"the person"}';
 const real_now = performance.now.bind(performance);
 
@@ -59,7 +61,10 @@ if [ "$2" = logout ]; then
   echo "$CLAUDE_CONFIG_DIR" >> "${calls}"
   [ -f "${root}/no-network" ] && exit 1
   [ -f "$login" ] || exit 1
-  rm "$login"; exit 0
+  rm "$login"
+  [ -f "${root}/unconfirmed" ] || exit 0
+  echo "Logged out on this computer, but Anthropic didn't confirm the login was revoked."
+  read code < "${root}/unconfirmed"; exit "$code"
 fi
 exit 1
 `,
@@ -174,7 +179,7 @@ echo 'Not logged in' >&2; exit 1
     login(program: string, account_id: string, login = true) {
       const path = folder(program, account_id);
       mkdirSync(path, { recursive: true });
-      if (login) writeFileSync(join(path, '.credentials.json'), 'invented');
+      if (login) writeFileSync(join(path, '.credentials.json'), claude_login(account_id));
       return path;
     },
   };
@@ -185,9 +190,9 @@ function real_programs() {
   onTestFinished(() => void vi.unstubAllEnvs());
 }
 
-// Risk: a login stays after its removal, goes under an agent that still runs, or takes the
-// recorded usage with it.
-test('a machine signs a removed account out after its agents stopped, and its usage still counts', async () => {
+// Risk: a login stays after its removal, goes under an agent that still runs or takes the recorded
+// usage or unsaved work with it. Or home hears of a delete or a sign-out that did not happen.
+test('a removed account signs out and its login goes, or home hears why not', async () => {
   real_programs();
   const m = machine();
   const usage = async () => {
@@ -207,7 +212,7 @@ test('a machine signs a removed account out after its agents stopped, and its us
   };
   const person = join(m.root, 'claude');
   mkdirSync(person);
-  writeFileSync(join(person, '.credentials.json'), 'invented');
+  writeFileSync(join(person, '.credentials.json'), claude_login('person'));
   const work = m.login('claude', 'acc_work');
   const team = m.login('claude', 'acc_team');
   const stopped_sign_in = m.login('claude', 'acc_empty', false);
@@ -285,12 +290,15 @@ test('a machine signs a removed account out after its agents stopped, and its us
   await m.minute();
   expect(m.asked.at(-1)).toEqual([{ program: 'claude', account_id: 'acc_team' }]);
   expect(await usage()).toEqual(counted);
-}, 60_000);
 
-// Risk: a login stays for ever with no word because its sign-out fails, or home hears of a delete
-// that did not happen.
-test('a sign-out that fails for one hour ends with a deleted login, and home hears both', async () => {
-  real_programs();
+  await a_sign_out_that_fails();
+  await a_folder_that_cannot_go();
+  await unsaved_work();
+  await links_to_a_login();
+  await copies_of_a_login();
+}, 180_000);
+
+async function a_sign_out_that_fails() {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   const m = machine();
   const work = m.login('claude', 'acc_work');
@@ -318,8 +326,30 @@ test('a sign-out that fails for one hour ends with a deleted login, and home hea
   await m.minute();
   expect(outcomes()).toEqual([failed, failed]);
 
-  // A folder that cannot go is no deleted login. After an hour, home hears why it stays.
-  rmSync(join(m.root, 'no-network'));
+  // Claude deletes its login here, but the provider did not confirm. Another try cannot help.
+  for (const code of ['0', '1']) {
+    const unconfirmed = machine();
+    writeFileSync(join(unconfirmed.root, 'unconfirmed'), `${code}\n`);
+    const at = unconfirmed.login('claude', 'acc_work');
+    unconfirmed.removed.add('claude/acc_work');
+    // An outcome that nobody can read stops no other account, and it proves no sign-out.
+    mkdirSync(join(unconfirmed.kept, 'claude/acc_damaged'), { recursive: true });
+    writeFileSync(join(unconfirmed.kept, 'claude/acc_damaged/removal-outcome.json'), '');
+    await unconfirmed.minute();
+    expect(existsSync(at), code).toBe(false);
+    await unconfirmed.minute();
+    expect(unconfirmed.asked.at(-1), code).toEqual([failed]);
+    expect(unconfirmed.asked[0], code).toContainEqual({
+      program: 'claude',
+      account_id: 'acc_damaged',
+      outcome: 'sign_out_failed',
+    });
+  }
+}
+async function a_folder_that_cannot_go() {
+  // It is no deleted login. After an hour, home hears why it stays.
+  const m = machine();
+  mkdirSync(join(m.kept, 'claude'), { recursive: true });
   m.login('claude', 'acc_team');
   m.removed.add('claude/acc_team');
   writeFileSync(join(m.kept, 'claude/acc_team'), 'in the way');
@@ -359,9 +389,9 @@ test('a sign-out that fails for one hour ends with a deleted login, and home hea
   expect(existsSync(in_use)).toBe(false);
   expect(kept.signed_out()).toEqual([in_use, in_use]);
   expect(kept.asked.at(-1)).toEqual([{ program: 'claude', account_id: 'acc_work' }]);
-
-  // Unsaved work of an agent stays, but the login goes. A check can ask origin, so it runs only
-  // each ten minutes.
+}
+async function unsaved_work() {
+  // It stays, but the login goes. A check can ask origin, so it runs only each ten minutes.
   const working = machine();
   const git = (cwd: string, ...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=Fern', '-c', 'user.email=fern@example.test', ...args], {
@@ -375,39 +405,55 @@ test('a sign-out that fails for one hour ends with a deleted login, and home hea
   git(repository, 'commit', '--allow-empty', '-m', 'base');
   git(repository, 'push', 'origin', 'HEAD');
   const with_work = working.login('claude', 'acc_work');
-  const work_folder = join(with_work, 'data/worktree/unsaved');
+  // Claude keeps the recorded usage in this folder, and it moves only after the work is saved.
+  const work_folder = join(with_work, 'projects/unsaved');
+  const linked_git = join(with_work, 'linked');
   const outside = join(working.root, 'outside');
-  for (const path of [work_folder, join(with_work, 'data/worktree/saved'), outside])
+  for (const path of [work_folder, join(with_work, 'projects/saved'), outside])
     git(repository, 'worktree', 'add', '--detach', path);
-  git(repository, 'worktree', 'lock', join(with_work, 'data/worktree/saved'));
+  git(repository, 'worktree', 'lock', join(with_work, 'projects/saved'));
+  mkdirSync(linked_git);
+  symlinkSync(join(repository, '.git'), join(linked_git, '.git'));
+  writeFileSync(join(with_work, 'projects/session'), 'usage');
+  writeFileSync(join(working.root, 'unconfirmed'), '0\n');
   // A link and a clone inside the login folder hold nothing back.
   symlinkSync(outside, join(with_work, 'link'));
   git(working.root, 'clone', 'origin', join(with_work, 'plugin'));
-  for (const path of [work_folder, outside, join(with_work, 'plugin')])
+  for (const path of [work_folder, linked_git, outside, join(with_work, 'plugin')])
     writeFileSync(join(path, 'idea.txt'), 'only here');
   working.removed.add('claude/acc_work');
   await working.minute();
-  expect(readdirSync(with_work, { recursive: true }).sort()).toEqual([
-    'data',
-    'data/worktree',
-    'data/worktree/unsaved',
-    'data/worktree/unsaved/.git',
-    'data/worktree/unsaved/idea.txt',
+  const left = () =>
+    (readdirSync(with_work, { recursive: true }) as string[])
+      .filter((path) => !path.startsWith('linked/.git/'))
+      .sort();
+  expect(left()).toEqual([
+    'linked',
+    'linked/.git',
+    'linked/idea.txt',
+    'projects',
+    'projects/session',
+    'projects/unsaved',
+    'projects/unsaved/.git',
+    'projects/unsaved/idea.txt',
   ]);
   expect(readFileSync(join(outside, 'idea.txt'), 'utf8')).toBe('only here');
   for (let tries = 0; tries <= TRIES; tries++) await working.minute();
+  // Home hears of the failed sign-out beside the work, because the work can stay for ever.
   // The last question asks about this account again, right before the look at its folder.
   expect(working.asked.findLast(([one]) => one?.stays_because)).toEqual([
     {
       program: 'claude',
       account_id: 'acc_work',
-      stays_because: `The login itself is deleted. This work is only there: ${work_folder}: changes that are not committed.`,
+      outcome: 'sign_out_failed',
+      stays_because: `The login itself is deleted. This work is only there: ${linked_git}: changes that are not committed. And 1 more.`,
     },
   ]);
   expect(working.signed_out()).toEqual([with_work]);
   git(work_folder, 'add', '-A');
   git(work_folder, 'commit', '-m', 'saved');
   git(work_folder, 'push', 'origin', 'HEAD:refs/heads/saved');
+  rmSync(linked_git, { recursive: true });
   let minutes = 0;
   for (; minutes < 10 && existsSync(with_work); minutes++) await working.minute();
   expect(existsSync(with_work)).toBe(false);
@@ -415,9 +461,13 @@ test('a sign-out that fails for one hour ends with a deleted login, and home hea
   expect(git(repository, 'worktree', 'list')).not.toContain(with_work);
   await working.minute();
   expect(working.asked.at(-1)).toEqual([
-    { program: 'claude', account_id: 'acc_work', outcome: 'deleted' },
+    { program: 'claude', account_id: 'acc_work', outcome: 'sign_out_failed' },
   ]);
-
+  expect(readFileSync(join(working.kept, 'claude/acc_work/projects/session'), 'utf8')).toBe(
+    'usage',
+  );
+}
+async function links_to_a_login() {
   // A link in the path can lead to the login of the person, so no sign-out may follow it.
   for (const step of ['', 'claude', 'claude/acc_work']) {
     const linked = machine();
@@ -486,7 +536,8 @@ test('a sign-out that fails for one hour ends with a deleted login, and home hea
   ).toEqual(
     expect.arrayContaining([...with_link.filter((_, index) => index % 2 === 0), second_name]),
   );
-
+}
+async function copies_of_a_login() {
   // Codex ends each saved login at the provider, so none of them may be in use somewhere else.
   const login = (token: string) => ({ tokens: { refresh_token: `invented-${token}` } });
   const saved = (token: string, other: string) => ({
@@ -538,4 +589,32 @@ test('a sign-out that fails for one hour ends with a deleted login, and home hea
       outcome: signs_out ? 'deleted' : 'sign_out_failed',
     });
   }
-}, 120_000);
+  // Claude has one login in the folder.
+  for (const [what, person, leaving, team, signs_out] of [
+    ['a login of its own', claude_login('P'), claude_login('W'), claude_login('T'), true],
+    ['no file, as on a Mac', null, claude_login('W'), claude_login('T'), true],
+    ['a copy of the first account', claude_login('P'), claude_login('P'), null, false],
+    ['a copy of another added account', null, claude_login('T'), claude_login('T'), false],
+    ['an unreadable login', claude_login('P'), '{', null, false],
+    ['an unreadable first account', '{', claude_login('W'), null, false],
+    ['an unreadable other account', null, claude_login('W'), '{"claudeAiOauth":1}', false],
+  ] as const) {
+    const claude = machine();
+    const folders = [
+      [join(claude.root, 'claude'), person],
+      [claude.login('claude', 'acc_team', false), team],
+      [claude.login('claude', 'acc_work', false), leaving],
+    ] as const;
+    for (const [folder, value] of folders) {
+      mkdirSync(folder, { recursive: true });
+      if (value !== null) writeFileSync(join(folder, '.credentials.json'), value);
+    }
+    claude.removed.add('claude/acc_work');
+    await claude.minute();
+    expect(claude.signed_out(), what).toEqual(signs_out ? [folders[2][0]] : []);
+    expect(existsSync(folders[2][0]), what).toBe(false);
+    for (const [folder, value] of folders.slice(0, 2))
+      if (value !== null)
+        expect(readFileSync(join(folder, '.credentials.json'), 'utf8'), what).toBe(value);
+  }
+}

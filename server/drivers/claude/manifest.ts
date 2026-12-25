@@ -46,7 +46,12 @@ export const claude_manifest: DriverManifest = {
     link: /https:\/\/claude\.ai\/oauth\/authorize\?\S+/,
     paste: { kind: 'code', browser_can_finish: true },
   },
-  sign_out: { kind: 'command', arguments: ['auth', 'logout'] },
+  sign_out: {
+    kind: 'command',
+    arguments: ['auth', 'logout'],
+    // It is in the program (2.1.354). Claude deletes its own copy of the login anyway.
+    unconfirmed: /didn.t confirm the login was revoked/,
+  },
   removal_sign_out: {
     ends: 'every_login',
     // Both names are in the program (2.1.354). It keeps the account of the login in the second one.

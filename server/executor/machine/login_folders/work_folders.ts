@@ -1,5 +1,5 @@
 /** Git work folders that an agent made inside its login folder. Their repository is somewhere else. */
-import { lstat, readFile, readdir } from 'node:fs/promises';
+import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { path_is_within } from '../../../core/path_containment.ts';
 import type { WorkspaceOptions } from '../../../ticket_workspaces/contracts.ts';
@@ -16,13 +16,17 @@ export interface UnsavedWork {
 const CHECK_SECONDS = 120;
 
 async function has_repository_outside(path: string, login_folder: string): Promise<boolean> {
-  const link = await readFile(join(path, '.git'), 'utf8').catch(() => null);
+  const git_path = join(path, '.git');
+  const target = await realpath(git_path).catch(() => null);
+  if (target !== null && (await lstat(target)).isDirectory())
+    return !path_is_within(await realpath(login_folder), target);
+  const link = await readFile(git_path, 'utf8').catch(() => null);
   // Nobody can say whose work it is.
   if (link === null) return true;
   const repository = /^gitdir: (.+)$/m.exec(link)?.[1];
   return repository !== undefined && !path_is_within(login_folder, resolve(path, repository));
 }
-/** It follows no link. A clone has a `.git` folder, and programs keep clones of plugins here. */
+/** It enters no link. A clone has a `.git` folder, and programs keep clones of plugins here. */
 export async function work_folders(login_folder: string): Promise<string[]> {
   const found: string[] = [];
   async function visit(folder: string): Promise<void> {
@@ -30,12 +34,13 @@ export async function work_folders(login_folder: string): Promise<string[]> {
       if (!entry.isDirectory() || entry.name === '.git') continue;
       const path = join(folder, entry.name);
       const link = await lstat(join(path, '.git')).catch(() => null);
-      if (link?.isFile() && (await has_repository_outside(path, login_folder))) found.push(path);
+      const points_away = link?.isFile() || link?.isSymbolicLink();
+      if (points_away && (await has_repository_outside(path, login_folder))) found.push(path);
       else await visit(path);
     }
   }
   await visit(login_folder);
-  return found;
+  return found.sort();
 }
 export async function delete_all_except(
   kept: readonly string[],

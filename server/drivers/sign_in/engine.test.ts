@@ -210,6 +210,23 @@ test('sign-out removes the login through ACP logout to a short-lived agent', asy
     () => null,
   );
   await expect(engine.sign_out!()).resolves.toBeUndefined();
+  await expect(engine.sign_out_for_removal!()).resolves.toBe('confirmed');
+
+  // The login goes, but the agent fails. The button asked for no more. A removal promised more.
+  for (const [sign_out, answer] of [
+    ['sign_out', undefined],
+    ['sign_out_for_removal', 'unconfirmed'],
+  ] as const) {
+    let signed_in = true;
+    await engine.shutdown();
+    engine = engine_for(claude_manifest, '#!/bin/sh\nexit 1\n', () => {
+      const before = signed_in;
+      signed_in = false;
+      return before ? '' : null;
+    });
+    if (sign_out === 'sign_out') signed_in = false;
+    await expect(engine[sign_out]!()).resolves.toBe(answer);
+  }
 });
 
 // Risk: The hidden terminal path fails, so agents that refuse a pipe (Maki, Factory Droid, Pi)

@@ -253,6 +253,25 @@ test('home removes only an added account, names a new default and tells how it e
   expect(notices()).toMatchObject([
     { text: expect.stringMatching(/is still on .+ It has no right to do it\.$/) },
   ]);
+  // Another reason opens a closed notice again. The number of the other folders is no reason.
+  const close_all = () => {
+    for (const { notice_id } of notices())
+      database.write((tx) => close_removal_notice(tx, notice_id, now));
+  };
+  close_all();
+  report({ stays_because: 'It has no right to do it.' });
+  expect(notices()).toEqual([]);
+  report({ stays_because: 'This work is only there: /garden: a stash.' });
+  expect(notices()).toMatchObject([{ text: expect.stringMatching(/\/garden: a stash\.$/) }]);
+  close_all();
+  report({ stays_because: 'This work is only there: /garden: a stash. And 2 more.' });
+  expect(notices()).toEqual([]);
+  // Unsaved work holds the folder, and the login is already gone without its sign-out.
+  report({ stays_because: 'This work is only there: /pond: a stash.', outcome: 'sign_out_failed' });
+  expect(notices()).toMatchObject([
+    { text: expect.stringMatching(/\/pond: a stash\.$/) },
+    { text: expect.stringContaining('did not sign it out') },
+  ]);
   report({ outcome: 'sign_out_failed' });
   expect(notices()).toEqual([
     {
@@ -260,7 +279,7 @@ test('home removes only an added account, names a new default and tells how it e
       program: 'claude',
       account_name: 'Work',
       machine_name: mac,
-      text: `The login of "Work" is deleted on ${mac}, but the sign-out failed. End the session on the provider's website. An entry can stay in the Keychain of the Mac.`,
+      text: `The login of "Work" is deleted on ${mac}, but the machine did not sign it out. If no other account uses this login, end the session on the provider's website. An entry can stay in the Keychain of the Mac.`,
     },
   ]);
   const { notice_id } = notices()[0]!;

@@ -3,10 +3,10 @@
  * breaks the CLI.
  */
 import { is_record as object } from '../../../core/records.ts';
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { share_a_credential } from '../../core/shared_credentials.ts';
 import type {
   CodexLoginGeneration,
   CodexLoginRejectionMemory,
@@ -162,21 +162,6 @@ export function a_logout_can_end_a_login_of(leaving: string, other: string): boo
     share_a_credential(credentials_of_every_login(leaving), credentials_of_every_login(other)) !==
     false
   );
-}
-
-function share_a_credential(
-  first: readonly string[] | null,
-  second: readonly string[] | null,
-): boolean | null {
-  if (first === null || second === null) return null;
-  if (first.length === 0 || second.length === 0) return false;
-  const key = randomBytes(32);
-  const digest = (secret: string): Buffer => createHmac('sha256', key).update(secret).digest();
-  const marked = first.map(digest);
-  return second.some((secret) => {
-    const candidate = digest(secret);
-    return marked.some((held) => timingSafeEqual(held, candidate));
-  });
 }
 
 function same_generation(one: CodexLoginGeneration | null, other: CodexLoginGeneration): boolean {

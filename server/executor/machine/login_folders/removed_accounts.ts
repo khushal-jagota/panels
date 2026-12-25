@@ -1,5 +1,4 @@
 /** Signs removed accounts out and deletes their login folders, on the word of home alone. */
-import { join } from 'node:path';
 import type { AgentAccountFolder } from '../../wire.generated.ts';
 import { capped_failure_text } from '../../../conversation/logic/backend_events.ts';
 import { MAX_WORKSPACE_STATE_IDS } from '../configuration.ts';
@@ -7,16 +6,10 @@ import type { MachineAdapterHost } from '../adapters.ts';
 import type { MachineCatalog } from '../catalog/index.ts';
 import { error_code } from '../file_metadata.ts';
 import type { MachineRunnerContract } from '../runner/lifecycle_contracts.ts';
-import {
-  clear_outcome,
-  delete_login_folder,
-  login_folders_on_disk,
-  outcomes,
-  read_outcome,
-  write_outcome,
-} from './delete.ts';
+import { clear_outcome, login_folders_on_disk, outcomes, read_outcome } from './delete.ts';
 import type { Git, UnsavedWork } from './work_folders.ts';
-import { LOGIN_FOLDERS, type AddedAccount } from './index.ts';
+import type { AddedAccount } from './index.ts';
+import { remove_login } from './remove_login.ts';
 import { LeavingSignOuts, tries_in_an_hour } from './sign_out.ts';
 
 const QUESTION_INTERVAL_SECONDS = 60;
@@ -60,25 +53,17 @@ function work_stays([first, ...others]: readonly UnsavedWork[]): string {
   const work = `${first!.path}: ${first!.reasons.join(', ')}.`;
   return `The login itself is deleted. This work is only there: ${capped_failure_text(work, WORK_MAX_CHARACTERS - 80)}${more}`;
 }
-/** The recorded usage inside the login folder. */
-export async function session_folders(
-  { drivers, login_folders }: Pick<MachineAdapterHost, 'drivers' | 'login_folders'>,
-  executor_root: string,
-  { program, account_id }: AddedAccount,
-): Promise<string[]> {
-  const usage = drivers.find(({ instance_id }) => instance_id === program)?.transcript_usage;
-  if (usage === undefined) return [];
-  const folder = join(executor_root, LOGIN_FOLDERS, program, account_id);
-  const own = login_folders.usage_folders().find((one) => one.folder === folder);
-  return own === undefined ? [] : [...((await usage(own.environment))?.home_directories ?? [])];
+interface Stays {
+  readonly reason: string;
+  /** The login is gone without its sign-out, and only unsaved work holds the folder. */
+  readonly outcome?: 'sign_out_failed';
 }
-
 export class RemovedAccounts {
   private readonly options: RemovedAccountsOptions;
   private next_question = 0;
   private readonly sign_outs = new LeavingSignOuts(QUESTION_INTERVAL_SECONDS);
-  private readonly unsaved_work = new Map<string, { reason: string; next_check: number }>();
-  private readonly failed_deletes = new Map<string, { tries: number; reason: string }>();
+  private readonly unsaved_work = new Map<string, Stays & { next_check: number }>();
+  private readonly failed_deletes = new Map<string, Stays & { tries: number }>();
   constructor(options: RemovedAccountsOptions) {
     this.options = options;
   }
@@ -96,7 +81,7 @@ export class RemovedAccounts {
       ...accounts.map((account) => {
         const failed = this.failed_deletes.get(key_of(account));
         return failed !== undefined && failed.tries >= TRIES
-          ? { ...account, stays_because: failed.reason }
+          ? { ...account, stays_because: failed.reason, outcome: failed.outcome }
           : account;
       }),
       ...ended.map(({ account, outcome }) => ({ ...account, outcome })),
@@ -137,10 +122,10 @@ export class RemovedAccounts {
     this.failed_deletes.delete(key_of(account));
     this.unsaved_work.delete(key_of(account));
   }
-  private login_stays(account: AddedAccount, reason: string): void {
+  private login_stays(account: AddedAccount, reason: string, outcome?: Stays['outcome']): void {
     const key = key_of(account);
     const before = this.failed_deletes.get(key);
-    this.failed_deletes.set(key, { tries: (before?.tries ?? 0) + 1, reason });
+    this.failed_deletes.set(key, { tries: (before?.tries ?? 0) + 1, reason, outcome });
     if (before?.reason !== reason)
       this.options.warn(`Could not delete the login of a removed account ${key}: ${reason}`);
   }
@@ -156,20 +141,20 @@ export class RemovedAccounts {
         return await this.stay(account);
       const work = this.unsaved_work.get(key_of(account));
       if (work !== undefined && performance.now() / 1000 < work.next_check)
-        return this.login_stays(account, work.reason);
-      if (!(await this.sign_out(account, signal))) return;
-      const unsaved = await delete_login_folder(
-        this.options.executor_root,
+        return this.login_stays(account, work.reason, work.outcome);
+      const removal = await remove_login(
+        { ...this.options, sign_outs: this.sign_outs },
         account,
-        await session_folders(adapters, this.options.executor_root, account),
-        this.options.git,
         signal,
       );
+      if (removal === 'try_again') return;
+      const { unsaved } = removal;
       if (unsaved.length) {
+        const outcome = removal.outcome === 'sign_out_failed' ? removal.outcome : undefined;
         const reason = work_stays(unsaved);
         const next_check = performance.now() / 1000 + WORK_CHECK_SECONDS;
-        this.unsaved_work.set(key_of(account), { reason, next_check });
-        return this.login_stays(account, reason);
+        this.unsaved_work.set(key_of(account), { reason, outcome, next_check });
+        return this.login_stays(account, reason, outcome);
       }
       this.forget(account);
       adapters.login_folders.stay(account);
@@ -177,16 +162,5 @@ export class RemovedAccounts {
       signal.throwIfAborted();
       this.login_stays(account, delete_failure(error));
     }
-  }
-  /** True when the folder can go. */
-  private async sign_out(account: AddedAccount, signal: AbortSignal): Promise<boolean> {
-    const { executor_root, catalog } = this.options;
-    await catalog.end_account(account);
-    if ((await read_outcome(executor_root, account)) !== null) return true;
-    const outcome = await this.sign_outs.sign_out(account, catalog);
-    signal.throwIfAborted();
-    if (outcome === 'try_again') return false;
-    await write_outcome(executor_root, account, outcome);
-    return true;
   }
 }
