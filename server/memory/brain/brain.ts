@@ -47,7 +47,17 @@ import { free_port } from '../command.ts';
 import { RecordedProcesses } from './processes.ts';
 import type { MemoryPrograms } from './programs.ts';
 
+/** GBrain got no answer from this model. */
+export class SilentModel extends Error {
+  readonly size: 'small' | 'middle';
+  constructor(size: SilentModel['size']) {
+    super(`The ${size} model did not answer GBrain`);
+    this.size = size;
+  }
+}
 export interface BrainSettings {
+  /** For the setup: both models must answer GBrain before the memory is on. */
+  readonly asks_models?: boolean;
   readonly time_zone: string;
   /** Null keeps the last ones. Searches and saves need no model. */
   readonly models: ChosenModels | null;
@@ -124,6 +134,7 @@ export class Brain {
       if (this.#running === null) await this.#start(settings);
       this.#closing.signal.throwIfAborted();
       await this.#configure(this.#running!, settings);
+      if (settings.asks_models) await this.#ask_models(this.#running!);
       if (this.#activity !== 'on') this.#set_activity('on');
     } catch (error) {
       if (!this.#closing.signal.aborted) {
@@ -319,6 +330,14 @@ export class Brain {
     // A stop during the start must find the programs.
     this.#running = running;
     await this.#open_database(running, settings);
+  }
+  async #ask_models({ gbrain, models }: RunningBrain): Promise<void> {
+    const sizes = ['small', 'middle'] as const;
+    const answers = await Promise.all(
+      sizes.map((size) => models === null || gbrain.gets_answer(models[size])),
+    );
+    const silent = sizes.find((_, index) => !answers[index]);
+    if (silent) throw new SilentModel(silent);
   }
   #gbrain(
     postgres: MemoryPostgres,

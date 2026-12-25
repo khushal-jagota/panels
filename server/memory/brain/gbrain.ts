@@ -120,6 +120,14 @@ export class GBrain {
     const environment = { ...this.#environment, ...extra };
     return run_command(children, [program, ...args], environment, { signal, ...limits });
   }
+  /** GBrain asks the model one short question, on the same way as in its own work. */
+  async gets_answer(model: AgentModel): Promise<boolean> {
+    const asked = ['providers', 'test', '--touchpoint', 'chat', '--model', model_name(model)];
+    const result = await this.run(asked);
+    if (result.code !== 0)
+      console.error(String(new MemoryCommandFailed(`gbrain providers test ${model.name}`, result)));
+    return result.code === 0;
+  }
   async must(args: readonly string[], options?: RunOptions): Promise<string> {
     const result = await this.run(args, options);
     if (result.code !== 0) throw new MemoryCommandFailed(`gbrain ${args[0]}`, result);

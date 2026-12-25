@@ -10,6 +10,7 @@ import type {
   MemoryProblem,
   Talk,
 } from './contracts.ts';
+import { SilentModel, type BrainSettings } from './brain/brain.ts';
 import { MemoryFolder } from './folder.ts';
 import { MemoryService, type MemoryServiceOptions, type WantedChoices } from './service.ts';
 
@@ -129,7 +130,11 @@ test('the setup starts nothing before the last step, and a failed one names the 
   const root = mkdtempSync(join(tmpdir(), 'memory-front-'));
   let activity: MemoryActivity = 'off';
   let problem: MemoryProblem | null = { kind: 'did_not_answer', agent_label: 'First' };
-  const run = vi.fn(async () => void (activity = 'on'));
+  let is_silent = true;
+  const run = vi.fn(async ({ asks_models }: BrainSettings) => {
+    if (asks_models && is_silent) throw new SilentModel('small');
+    activity = 'on';
+  });
   const agents_start = vi.fn(async () => ({ address: '', key: '' }));
   const folder = new MemoryFolder(join(root, 'planner.db'));
   const memory = new MemoryService({
@@ -143,7 +148,7 @@ test('the setup starts nothing before the last step, and a failed one names the 
       stop: async () => void (activity = 'off'),
     },
     agents: {
-      options: async () => [{ backend_key: 'first' }],
+      options: async () => [{ backend_key: 'first', label: 'First' }],
       models: async () => ({ models: {}, problem: null }),
       check: async () => problem,
       start: agents_start,
@@ -192,7 +197,15 @@ test('the setup starts nothing before the last step, and a failed one names the 
     expect((await change(half)).problem).toBe(null);
     expect(run).not.toHaveBeenCalled();
     expect(agents_start).not.toHaveBeenCalled();
+    // The agent answers us, and does not answer GBrain.
     problem = null;
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    expect(await change(on)).toMatchObject({
+      activity: 'off',
+      choices: { enabled: false, setup_step: 'on' },
+      problem: { kind: 'did_not_answer', agent_label: 'First' },
+    });
+    is_silent = false;
     expect(await change(on)).toMatchObject({
       activity: 'on',
       choices: { enabled: true, setup_step: null },

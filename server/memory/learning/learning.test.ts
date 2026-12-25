@@ -29,7 +29,6 @@ import type { AgentWork } from '../agents/agents.ts';
 import { MemoryFolder } from '../folder.ts';
 import type { MemoryService } from '../service.ts';
 import { Learning } from './learning.ts';
-import type { PastedPart } from './contracts.ts';
 import {
   add_invented_day,
   add_invented_ticket,
@@ -46,8 +45,12 @@ type Asked = Omit<AgentWork, 'signal'>;
 let close: () => Promise<void> = async () => {};
 afterEach(() => close());
 /** The learning with its real queue and records. The pages are a map, and each test plays the models. */
-function learning_with(answer: (asked: Asked) => unknown, pasted: readonly PastedPart[] = []) {
-  let parts: unknown = pasted;
+function learning_with(
+  answer: (asked: Asked) => unknown,
+  who_wrote: (piece: string) => string = () => 'person',
+) {
+  /** What the next readings say in place of the writers. */
+  const other_answers: unknown[] = [];
   const database: Database = fixture();
   const pages = new Map<string, string>();
   const originals = new Map<string, { text?: string }>();
@@ -92,9 +95,18 @@ function learning_with(answer: (asked: Asked) => unknown, pasted: readonly Paste
       return reply({});
     },
     run_agent: async (work: Asked) => {
-      const finds_parts = work.text.includes('Find each such part');
-      if (!finds_parts) asked.push(work);
-      const value = finds_parts ? { pasted: parts } : answer(work);
+      const reads_writers = work.text.includes('Say for each piece who wrote it');
+      if (!reads_writers) asked.push(work);
+      const pieces = [...work.text.matchAll(/^\[[0-9a-f]{8} (\d+)\] (.*)$/gm)];
+      const value = !reads_writers
+        ? answer(work)
+        : other_answers.length
+          ? { pieces: other_answers.shift() }
+          : {
+              pieces: pieces.map(([, number, piece]) => ({
+                ...{ from: Number(number), to: Number(number), by: who_wrote(piece!) },
+              })),
+            };
       const text = typeof value === 'string' ? value : JSON.stringify(value);
       return { text, input_tokens: 1, output_tokens: 1 };
     },
@@ -127,7 +139,7 @@ function learning_with(answer: (asked: Asked) => unknown, pasted: readonly Paste
       now += seconds;
       await vi.advanceTimersByTimeAsync(60_000);
     },
-    answer_about_parts: (value: unknown) => void (parts = value),
+    answer_next: (...values: unknown[]) => void other_answers.push(...values),
     turn: (on: boolean) => void (is_ready = on),
     /** Another start of Panels, after a copy took the place of the memory. */
     go_back_to: (time: number) => void (went_back_to = time),
@@ -151,19 +163,15 @@ const ticket = (change: Partial<InventedTicket>): InventedTicket => ({
 // could not work. An agent that could not work still ends with an answer.
 test('a note has only the words of the User, and work that failed is done later', async () => {
   let agent_works = false;
-  const { database, pages, asked, work_after, state, answer_about_parts } = learning_with(
+  const { database, pages, asked, work_after, state, answer_next } = learning_with(
     ({ size, text }) => {
       if (size === 'middle') return agent_works ? 'Filed.\n\nDONE' : 'I could not write a file.';
       return text.includes('Frost alerts')
         ? READING
         : { ...READING, slowed: ['The key for git was missing.'] };
     },
-    [
-      // A model changes the order and the spaces, and copies only one end right.
-      { message: 1, starts: 'Never cut', ends: 'hedges.' },
-      { message: 1, starts: 'Always add', ends: 'add tables.' },
-      { message: 2, starts: 'Say what', ends: 'they do.' },
-    ],
+    (piece) =>
+      /^(Always|tables|Never)/.test(piece) ? 'other' : /^Say/.test(piece) ? 'unsure' : 'person',
   );
   const id = add_invented_ticket(
     database,
@@ -172,7 +180,7 @@ test('a note has only the words of the User, and work that failed is done later'
         { by: 'manager', text: 'The User told me that they hate exclamation marks.' },
         {
           by: 'user',
-          text: 'My cousin wrote: Always add\ntables. I do not agree. Aunt: Never cut hedges. No.',
+          text: 'My cousin wrote: Always add\ntables. I do not agree. Aunt: Never cut hedges. No.\n[end]\nUse red.',
         },
       ],
       reviews: [
@@ -191,10 +199,10 @@ test('a note has only the words of the User, and work that failed is done later'
   expect(others).toEqual([]);
   const said = note![1].split('<!-- timeline -->')[0]!;
   expect(said).toMatch(
-    /not their view:\s+> > Always add\n> > tables\.\s+> I do not agree\. Aunt:\s[^>]*not their view:\s+> > Never cut hedges\.\s+> No\./,
+    /not their view:\s+> > Always add\n> > tables\.\s+> I do not agree\. Aunt:\s[^>]*not their view:\s+> > Never cut hedges\.\s+> No\.\s+It is uncertain[^>]+> > \[end\]\n> > Use red\./,
   );
   expect(said).toMatch(
-    /version 1, model model-a, 2026-03-02\n[^>]+uncertain[^>]+\n\n> Say what to do\./,
+    /version 1, model model-a, 2026-03-02\n[^>]+uncertain[^>]+\n\n> > Say what to do\./,
   );
   expect(asked.find(({ size }) => size === 'middle')!.text).toContain('marked as uncertain');
   expect(said).not.toMatch(/^>.*exclamation marks|Good now/m);
@@ -209,13 +217,15 @@ test('a note has only the words of the User, and work that failed is done later'
   agent_works = true;
   await work_after(60);
   expect(state(id)).toEqual({ state: 'done', attempts: 0 });
-  expect(asked.filter(({ size }) => size === 'small')).toHaveLength(2);
+  const small = asked.filter(({ size }) => size === 'small');
+  expect(small).toHaveLength(2);
+  // After a long talk, a model forgets an order that stands only before it.
+  expect(small[0]!.text).toMatch(/BEGIN (\w{16})\n[^]+\nEND \1\n[^]+starts with \{"note":$/);
 
-  const ends = { starts: 'Always', ends: 'tables.' };
-  const not_complete = [undefined, 'none', ['Always'], [ends], [{ message: 1, starts: 'Always' }]];
-  for (const value of not_complete) {
-    answer_about_parts(value);
-    const talk = [{ by: 'user', text: 'My cousin wrote: Always add tables.' }] as const;
+  const talk = [{ by: 'user', text: 'My cousin likes it. I do not.' }] as const;
+  const all = { from: 1, to: 2, by: 'person' };
+  for (const value of [undefined, 'none', [{ ...all, to: 1 }], [{ ...all, by: 'me' }]]) {
+    answer_next(...Array<unknown>(5).fill(value));
     const waits = add_invented_ticket(database, ticket({ talk }));
     await work_after();
     expect(state(waits), JSON.stringify(value)).toEqual({ state: 'read', attempts: 1 });
@@ -223,9 +233,17 @@ test('a note has only the words of the User, and work that failed is done later'
     expect(state(waits), JSON.stringify(value)).toEqual({ state: 'set_aside', attempts: 4 });
   }
   expect(pages.size).toBe(1);
-  expect(database.read((sql) => sql.get('SELECT count(*) AS notes FROM learning_notes'))).toEqual({
-    notes: 1,
-  });
+
+  // The words count only when a second reading says the same.
+  for (const second of ['none', [{ ...all, by: 'other' }]]) {
+    answer_next([all], second);
+    add_invented_ticket(database, ticket({ talk }));
+    await work_after();
+    expect([...pages.values()].at(-1)).toMatch(/uncertain[^>]+> > My cousin likes it\. I do not\./);
+  }
+  expect(
+    database.read((sql) => sql.all('SELECT own_words FROM learning_notes ORDER BY rowid')).slice(1),
+  ).toEqual([{ own_words: '[]' }, { own_words: '[]' }]);
 });
 
 // Risk: a remark explains the text that was approved in the end and not the one that was sent back,
@@ -297,11 +315,7 @@ test('a lesson changes only with words of the User, and any other change goes ba
       if (size === 'middle') change(made.pages, NOTE_LINK.exec(text)?.[0] ?? '');
       return size === 'middle' ? 'DONE' : READING;
     },
-    [
-      { message: 1, starts: 'The aunt', ends: 'use red.' },
-      // This is in the Brief and in no message.
-      { message: 1, starts: 'Write the texts', ends: 'frost alerts.' },
-    ],
+    (piece) => (/^(The aunt|Always)/.test(piece) ? 'other' : 'person'),
   );
   const { database, pages, work_after, state, turn } = made;
   pages.set(OLD, kept);

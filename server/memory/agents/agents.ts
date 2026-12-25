@@ -47,6 +47,13 @@ interface FoundModel {
   readonly full_id: string | null;
 }
 
+/** The server has a setting for this agent, such as a key. */
+const has_own_settings = ({ manifest, host }: MachineAdapterHost['drivers'][number]): boolean =>
+  (manifest.launcher_environment_names ?? []).some(
+    (name) =>
+      name !== manifest.executable.override_environment_name && Boolean(host.environment[name]),
+  );
+
 /** Knows which agent gives each model, and answers GBrain. */
 export class MemoryAgents {
   readonly #options: MemoryAgentsOptions;
@@ -208,6 +215,8 @@ export class MemoryAgents {
     if (one_question === undefined) return { name, program: null };
     const { drivers } = await this.#options.machine();
     const driver = drivers.find(({ instance_id }) => instance_id === backend_key)!;
+    // GBrain could ask paid questions with the key itself, so it asks for the answer here.
+    if (has_own_settings(driver)) return { name, program: null };
     const home = driver.manifest.home?.environment_name;
     const home_path = home === undefined ? undefined : driver.host.environment[home];
     return {

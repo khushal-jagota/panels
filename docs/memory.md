@@ -16,7 +16,7 @@ Ticket is Done, or a day ends
                  └► a version of the Worker type                 new Tickets get it from Regular Staff
 ```
 
-- **The page** (`sources/notes`) has what the User liked, disliked and had problems with, their exact words, what each one answers, the Brief, the guidance with its version, and facts. Only the User's own words count. Regular Staff chooses them by the saved sender, also for an answer to a question. An old answer has no saved sender, so it does not count. A remark on a proposal stands next to the text that it answers: a send back keeps its proposal whole, and older work says that the text is not kept. The middle model marks text that the User pasted from somebody else, in one question of its own that has only the User's messages and what each one answers. Without a complete answer there is no note: the work fails and waits, also after its last try.
+- **The page** (`sources/notes`) has what the User liked, disliked and had problems with, their exact words, what each one answers, the Brief, the guidance with its version, and facts. Only the User's own words count. Regular Staff chooses them by the saved sender, also for an answer to a question. An old answer has no saved sender, so it does not count. A remark on a proposal stands next to the text that it answers: a send back keeps its proposal whole, and older work says that the text is not kept. Regular Staff cuts each message into pieces, and the middle model says who wrote each one: the User, somebody else, or uncertain (`server/memory/learning/who_wrote.ts`). It reads them twice, and only a piece that both readings give to the User counts as their words. Without a complete first reading there is no note: the work fails and waits, also after its last try. Without a complete second one, no word counts and the note says that it is uncertain.
 - **The original** is stored next to the page as raw data, which no search finds: the conversation without tool steps, each proposal of each round and its HTML files. Regular Staff opens it as its search opens conversations: The Boss reads each one, a Manager reads its own and those of its Tickets, and a Worker reads none. The page itself is open to all. A picture of the proposal is in `data/memory/files`. It exists only where the preview browser is installed.
 - **A lesson** (`lessons/<Worker type>/<stage>`) is one thing that matters in one stage of one Worker type. **A taste page** (`taste`) is true about the User anywhere. Each remark keeps its date, the version of the guidance and the model that did the work. A remark about which model fits a Worker type is in its folder `model`.
 - **Each text stays in its own part of the page** (`server/memory/learning/page_parts.ts`). The User's exact words of each note also stand in the table `learning_notes`, without the pasted and uncertain parts. The check of a filing reads only that table.
@@ -55,7 +55,7 @@ Settings has one switch for the start and one for each message. Both are on from
 Settings → Self-improving staff has one row before the setup, and the card in the sidebar opens the same setup. It has six steps: what they get, what it learns, two models, the accounts, search by meaning, and Turn on. The accounts and search can be skipped.
 
 - The server keeps the step and the choices, so the owner can leave and come back on another device. Nothing is read before Turn on. Only GBrain Helper can start before, when the owner connects a Mac.
-- At Turn on, each chosen model gets one short question, also when both are of one agent. If one does not answer, or GBrain does not start, the memory goes off again and the page says why. It names the agent. The next change of the owner clears that reason, and a restart of the server does too.
+- At Turn on, each chosen model gets one short question from the server and one from GBrain, also when both are of one agent. If one does not answer, or GBrain does not start, the memory goes off again and the page says why. It names the agent. The next change of the owner clears that reason, and a restart of the server does too.
 - After the first good start the setup is over, and the page shows the settings.
 
 ## How it runs
@@ -93,14 +93,14 @@ A claim says who believes what, and how sure they are. The switch "Suggest claim
 
 Each of them gets one question in an empty folder. It has no shell, no file, no network, and none of the owner's settings and connections.
 
-- The small model, the question about pasted parts and the agent that writes the guidance have no tool at all. The same is true for a question of GBrain.
+- The small model, the question about who wrote each piece and the agent that writes the guidance have no tool at all. The same is true for a question of GBrain.
 - The agent that files notes, joins pages and removes ideas has three tools: it lists the commands of the memory, uses one, and reads a skill of GBrain. `server/memory/agents/tools.ts` answers them over MCP at a private address, with a pass that the agent program holds and the model does not see. It can use only the commands in `AGENT_COMMANDS`, the ones that the skills of its work name, so a new GBrain gives it no new command. It can also write the lessons and the taste.
 
 So both rows offer only an agent that somebody tried without its own tools: `works_without_other_tools` in its manifest. Claude and Codex have it.
 
 ## Which agent answers
 
-The owner chooses two models, and each one can be of another agent of the home machine. The small model reads the work for the notes (the row "Notes"). The middle one writes the pages, and says for each note which parts of the User's messages somebody else wrote (the row "Memory"). Claude and Codex have the newest models of a family filled in, so a new model takes over by itself. The families stand in the manifest of each driver. GBrain asks Claude by itself. For Codex, the server answers at a private address in the usual OpenAI form.
+The owner chooses two models, and each one can be of another agent of the home machine. The small model reads the work for the notes (the row "Notes"). The middle one writes the pages, and says for each note which parts of the User's messages somebody else wrote (the row "Memory"). Claude and Codex have the newest models of a family filled in, so a new model takes over by itself. The families stand in the manifest of each driver. GBrain asks Claude by itself. For Codex, the server answers at a private address in the usual OpenAI form. It does the same for Claude if the server has a setting for it, such as an API key: only Claude gets the key, and GBrain does not.
 
 If the agent goes away or the owner switches its model off, searches and saves go on, because they need no model. No night starts, and the page says why. The night runs when the two models are there again.
 
@@ -118,7 +118,7 @@ The owner chooses them on the page of self-improving staff, or with "Learn from 
 
 - The memory only reads. Its list of allowed tools and requests is in `server/connections/permissions/logic/built_in_scripts.ts`.
 - The person chooses each Slack channel. A Slack Bot starts with every channel that it is in. Direct messages are not read.
-- If another person signs in to the account, its switch goes off and its channels are forgotten.
+- If another person signs in to the account, its switch goes off and its channels are forgotten. A reading goes on only with the sign-in that it began with. If a service does not say who signed in, each sign-in counts as a new person. The renewal of a login does not.
 - A pasted key of Slack or X cannot read, so the page asks for a sign-in.
 - GBrain reads only the main calendar of an account. The list of reads refuses a calendar with `#` in its name, such as Google's calendars of holidays. Change that before the page offers other calendars.
 - Public links to videos, podcasts and blogs need no account.

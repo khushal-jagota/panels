@@ -10,7 +10,7 @@ import {
   save_model_advice,
 } from '../../worker_settings/service.ts';
 import type { MemoryService } from '../service.ts';
-import { json_answer } from './note.ts';
+import { json_answer } from './json_question.ts';
 import { list, markdown, paragraph, render_page } from './page_parts.ts';
 import { remarks_and_summary } from './page_check.ts';
 import { MODEL_FOLDER, guided_stages, stage_folder, type_folder } from './instructions.ts';

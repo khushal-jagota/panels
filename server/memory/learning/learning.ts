@@ -32,8 +32,6 @@ import {
   edit_page,
   note_page,
   original_parts,
-  pasted_question,
-  read_pasted,
   reading_questions,
   read_reading,
   text_parts,
@@ -47,6 +45,7 @@ import {
   supervisors_of_day,
   tickets_with_later_words,
 } from './records.ts';
+import { who_wrote } from './who_wrote.ts';
 
 const CHECK_SECONDS = 60;
 /** The agent has no use left, or somebody must sign in. The work itself did not fail. */
@@ -288,8 +287,8 @@ export class Learning {
     if (!is_new) return this.#queue.done(work, this.#now, note ?? undefined);
     const slug =
       work.note ?? note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
-    const pasted = read_pasted(await ask('middle', pasted_question(found)));
-    const { page, own_words } = note_page(found, reading, pasted, time_zone);
+    const pieces = await who_wrote(found.said, (text) => ask('middle', text));
+    const { page, own_words } = note_page(found, reading, pieces, time_zone);
     await this.#pages.write(slug, page);
     await this.#keep_original(slug, found);
     this.#queue.file(work, this.#now, slug, own_words);

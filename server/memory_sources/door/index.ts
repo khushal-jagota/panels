@@ -10,6 +10,7 @@ import { createServer as create_tls_server } from 'node:https';
 import type { AddressInfo, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { AccountRow } from '../../connections/accounts/data.ts';
 import { private_requests, read_body } from '../../memory/private_requests.ts';
 import { certificate_for } from './certificate.ts';
 
@@ -27,7 +28,8 @@ const WHO = { host: 'openidconnect.googleapis.com', path: '/v1/userinfo' };
 export const PASS_NAME = 'PANELS_PASS';
 
 export interface DoorAccount {
-  readonly account_id: string;
+  /** The login that the account had when the reading began. */
+  readonly login: AccountRow;
   readonly service: string;
   /** For Google the address. */
   readonly person: string;
@@ -66,7 +68,8 @@ export class Door {
   async settings(account: DoorAccount): Promise<Record<string, string>> {
     const { settings } = await (this.#open ??= this.#make());
     const known = [...this.#accounts].find(
-      ([, { account_id }]) => account_id === account.account_id,
+      ([, { login, person }]) =>
+        login.account_id === account.login.account_id && person === account.person,
     );
     const pass = known?.[0] ?? randomBytes(24).toString('hex');
     this.#accounts.set(pass, account);

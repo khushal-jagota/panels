@@ -38,6 +38,7 @@ case "$name $1" in
   "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"},"sources":[{"id":"default","local_path":"/old/pages"},{"id":"quo-1","local_path":"/old/outside-pages/quo-1"},{"id":"gmail-1","local_path":"/old/brain/.gbrain/clones/gmail-1"},{"id":"slack-1","local_path":null}]}' ;;
   "gbrain sync") if [ -e "$(dirname "$0")/reads-for-hours" ]; then exec sleep 600; fi ;;
   "gbrain jobs") exec sleep 600 ;;
+  "gbrain providers") [ "$6" != litellm:silent ] ;;
   "gbrain call") echo '[{"slug":"a","title":"Shop floor"}]' ;;
   "gbrain takes") case "$GBRAIN_SOURCE $3 $4" in
     "slack-1 --json --limit") echo '[{"id":7,"source_id":"slack-1","page_slug":"a","claim_text":"Rye sells","holder":"brain","weight":0.8,"proposed_at":"2026-12-25T00:00:10Z"}]' ;;
@@ -118,7 +119,14 @@ function home() {
 test('a program that ends starts again, and the memory works without a model', async () => {
   const { brain: make, folder, starts_slowly } = home();
   const brain = make('1');
-  await brain.run(SETTINGS);
+  const silent = { ...SETTINGS.models, middle: { name: 'silent', program: null } };
+  const logged = vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+  await expect(brain.run({ ...SETTINGS, models: silent, asks_models: true })).rejects.toMatchObject(
+    { size: 'middle' },
+  );
+  logged.mockRestore();
+  expect(brain.activity).toBe('off');
+  await brain.run({ ...SETTINGS, asks_models: true });
   const answers = async () => {
     expect((await brain.use('search', {})).text).toMatch(/^search .*client_id=gbrain_agents/);
     const { text } = await brain.use_for_learning('search', {});
