@@ -124,8 +124,9 @@ test('the catalog reads each model from a throwaway session it then removes', as
   // The key of the home opens the session. An agy that does not take it fails, and never goes on
   // without it.
   const home_key: HomeSignInOnMachine = {
-    command: process.execPath,
-    args: ['-e', "process.stdout.write('invented-key')"],
+    command: '',
+    args: [],
+    secret: async () => 'invented-key',
     state: 'signed_in',
     check: async () => 'signed_in',
   };
