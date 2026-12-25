@@ -171,6 +171,7 @@ export class MemoryService {
       ...(plan_again ? { next_night: first_night(this.#local_time(choices)) } : {}),
       ...(search_key === undefined ? {} : { search_key }),
     });
+    this.#options.announce();
     this.#apply();
   }
   /** The person says that the cause is gone, so the steps that GBrain stopped can run again. */

@@ -209,8 +209,9 @@ if (claude) {
   folder.write_state({ ...m.state, next_night: day(0) });
   night_time = new Date(`${day(0)}T06:00:00Z`);
   note('A night with the real Claude starts by itself', await until(() => m.night_runs, 70));
-  // The night goes on when the model list goes away.
+  // The night goes on when the model list goes away, also after a change of the person.
   has_models = false;
+  m.change(choices);
   let ok = 0,
     all = 0;
   while (m.night_runs) {
