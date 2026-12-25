@@ -44,7 +44,11 @@ import { create_backend_runtime } from '../conversation/snapshot/composition.ts'
 import { CredentialRequestOperations } from '../credentials/requests/service.ts';
 import { ConnectionOperations } from '../connections/service.ts';
 import { create_connections } from '../connections/compose.ts';
-import { createConnectionRoutes, createSignInReturnRoute } from '../connections/routes.ts';
+import {
+  createConnectionRoutes,
+  createServiceFileRoute,
+  createSignInReturnRoute,
+} from '../connections/routes.ts';
 import { createCredentialRequestRoutes } from '../credentials/requests/routes.ts';
 import { makeUsageService } from '../conversation/usage/composition.ts';
 import { createUsageRoutes } from '../conversation/usage/routes.ts';
@@ -473,6 +477,7 @@ export class ServerServices {
         { prefix: '/api', routes: createCredentialRequestRoutes(credentials ?? null) },
         { prefix: '/api', routes: createConnectionRoutes(connections ?? null) },
         { prefix: '', routes: createSignInReturnRoute(connections ?? null) },
+        { prefix: '', routes: createServiceFileRoute(connections ?? null) },
         {
           prefix: '/api/conversation/usage',
           routes: createUsageRoutes({

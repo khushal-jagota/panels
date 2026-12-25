@@ -39,6 +39,7 @@ export function create_connections(
     connector,
     programs,
     client: new ConnectorClient(connector),
+    directory: paths.directory,
     service: describe_service,
     was_restored: () => take_restored_mark(paths.directory),
     seal: (text) => seal(paths.key, text),

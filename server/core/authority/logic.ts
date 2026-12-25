@@ -187,7 +187,7 @@ export function commandTarget(
   if (family === 'connections') {
     // Each agent acts through the permissions of the account, and it asks in its own name.
     if (read) return section === 'sign-ins' ? panels : null;
-    return section === 'run' || section === 'sign-in-requests' ? null : panels;
+    return ['run', 'files', 'sign-in-requests'].includes(section ?? '') ? null : panels;
   }
   if (family === 'conversation') {
     if (section === 'search') return owned(actor);

@@ -19,7 +19,10 @@ import type {
   IpcResponse,
   JsonObject,
   LiveReadRequest,
+  ServiceCall,
 } from '../../wire.generated.ts';
+import { NO_ANSWER_MESSAGE } from '../../../connections/contracts.ts';
+import { SERVICE_CALL_OPERATION } from '../../service_calls.ts';
 import { safe_component } from '../files.ts';
 import { CLI_RESULT_TIMEOUT_SECONDS, CLI_READ_RETRY_SECONDS } from '../configuration.ts';
 import { same_reference } from '../../child_reference.ts';
@@ -124,8 +127,6 @@ export class AgentGateway {
       const command_run =
         this.options.runner.command_runs?.identify(request.child_id, request.capability) ?? null;
       if (command_run !== null) return await this.command_run_credential(request, command_run);
-      // The CLI hides the text of a permission refusal from an agent, so these refusals are
-      // validation errors: the caller needs the reason.
       if (request.operation === 'read' && request.payload.path === COMMAND_RUN_CREDENTIAL_READ_PATH)
         throw new ExecutorValidationError(
           'Only a running command can read a credential value. Agents use credential names.',
@@ -209,6 +210,15 @@ export class AgentGateway {
           }
         });
         if (result instanceof Error) throw result;
+        return { request_id: request.request_id, result, error: null };
+      }
+      if (incoming.operation === SERVICE_CALL_OPERATION) {
+        const { path, body } = incoming.arguments;
+        if (typeof path !== 'string' || !is_record(body))
+          throw new ExecutorValidationError('Invalid service call.');
+        if (!this.options.client?.service_call)
+          throw connection('The home is not available. Nothing was sent.');
+        const result = await this.service_call({ child: child.reference, path, body });
         return { request_id: request.request_id, result, error: null };
       }
       if (incoming.operation === 'message.attach') {
@@ -355,6 +365,21 @@ export class AgentGateway {
     }
     this.options.runner.command_runs!.remember(run.attempt_id, name, value);
     return { request_id: request.request_id, result: { value }, error: null };
+  }
+  private async service_call(call: ServiceCall): Promise<JsonObject> {
+    try {
+      return await this.options.client!.service_call!(call, this.controller.signal);
+    } catch (error) {
+      if (error instanceof ExecutorValidationError) throw error;
+      if (error instanceof ExecutorHttpError && error.status < 500) {
+        if (error.status === 403) throw permission(error.message || 'The home refused this.');
+        throw new ExecutorValidationError(error.message || 'The home refused this.');
+      }
+      const code = is_os_error(error) ? (error as NodeJS.ErrnoException).code : undefined;
+      if (['ECONNREFUSED', 'ENOENT', 'ENOTFOUND', 'EHOSTUNREACH'].includes(String(code)))
+        throw connection('The home is not available. Nothing was sent.');
+      throw new ExecutorValidationError(NO_ANSWER_MESSAGE);
+    }
   }
   private async read_through_restart(
     request: LiveReadRequest,

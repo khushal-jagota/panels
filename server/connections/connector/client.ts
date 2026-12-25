@@ -3,6 +3,7 @@ import { PlannerError } from '../../core/contracts.ts';
 import { is_record } from '../../core/records.ts';
 import type { ToolEffect } from '../../shared/connections.ts';
 import { tool_effect } from './tool_effect.ts';
+import { NO_ANSWER, NO_ANSWER_MESSAGE } from '../contracts.ts';
 import type { ServiceRefusal } from './messages.ts';
 import type { Connector } from './process.ts';
 
@@ -52,17 +53,19 @@ export interface ConnectorField {
   placeholder?: string;
   description?: string;
 }
-const LOGIN_IS_DEAD = new Set([
+export const LOGIN_IS_DEAD = new Set([
   'oauth_reauth_required',
   'oauth_token_expired',
   'connection_not_found',
   'credential_expired',
 ]);
 /** A service also refuses one calendar or one page this way, while the login still works. */
-const LOGIN_CAN_BE_DEAD = new Set(['authorization_failed', 'oauth_refresh_unavailable']);
-/** The connector says this itself when the account has a key and a direct request needs a sign-in. */
-const OTHER_WAY_IN =
-  /^(?:Connect|Configure) \S+ (?:with OAuth|(?:API key |custom )?credentials) first\.$/;
+export const LOGIN_CAN_BE_DEAD = new Set(['authorization_failed', 'oauth_refresh_unavailable']);
+/**
+ * The connector says this itself, such as "Connect slack with OAuth first.", when the account has a
+ * key and a direct request needs a sign-in. It has no code of its own.
+ */
+export const OTHER_WAY_IN = /^(?:Connect|Configure) .+ first\.$/;
 export const DIRECT_NEEDS_OTHER_WAY = 'direct_not_possible';
 
 export function login_state(outcome: ConnectorOutcome): 'works' | 'dead' | 'unsure' {
@@ -71,6 +74,12 @@ export function login_state(outcome: ConnectorOutcome): 'works' | 'dead' | 'unsu
   return LOGIN_CAN_BE_DEAD.has(outcome.code) ? 'unsure' : 'works';
 }
 
+interface ConnectorValue {
+  status: number;
+  value: unknown;
+  refusal: ServiceRefusal | null;
+  unanswered: boolean;
+}
 export class ConnectorClient {
   private readonly process: Connector;
   constructor(process: Connector) {
@@ -81,7 +90,7 @@ export class ConnectorClient {
     path: string,
     body?: unknown,
     options: { login?: string; public_origin?: string } = {},
-  ): Promise<{ status: number; value: unknown; refusal: ServiceRefusal | null }> {
+  ): Promise<ConnectorValue> {
     const answer = await this.process.call(options.public_origin ?? null, {
       method,
       path,
@@ -97,7 +106,8 @@ export class ConnectorClient {
     } catch {
       // A page or an empty answer.
     }
-    return { status: answer.status, value, refusal: answer.refusal };
+    const { status, refusal, unanswered } = answer;
+    return { status, value, refusal, unanswered };
   }
   private async read(
     method: string,
@@ -170,9 +180,25 @@ export class ConnectorClient {
     );
   }
   async direct(service: string, login: string, input: unknown): Promise<ConnectorOutcome> {
-    return outcome(
-      await this.request('POST', '/v1/proxy/' + encodeURIComponent(service), input, { login }),
-    );
+    const answer = await this.request('POST', '/v1/proxy/' + encodeURIComponent(service), input, {
+      login,
+    });
+    const given = outcome(answer);
+    return !given.ok && answer.refusal === null && OTHER_WAY_IN.test(given.message)
+      ? { ...given, code: DIRECT_NEEDS_OTHER_WAY }
+      : given;
+  }
+  /** The connector takes a copy. */
+  async save_file(path: string, name: string): Promise<{ fileId: string }> {
+    const { status, body } = await this.process.call(null, {
+      method: 'POST',
+      path: '/api/files',
+      headers: {},
+      body: null,
+      file: { path, name },
+    });
+    if (status !== 200) throw new PlannerError('validation', 'The file could not be saved.');
+    return JSON.parse(body) as { fileId: string };
   }
   async setup(service: string): Promise<ConnectorAuth[]> {
     const setup = (await this.read(
@@ -292,26 +318,25 @@ export class ConnectorClient {
     return !is_record(record) || record.syncError === undefined;
   }
 }
-function outcome({
-  status,
-  value,
-  refusal,
-}: {
-  status: number;
-  value: unknown;
-  refusal: ServiceRefusal | null;
-}): ConnectorOutcome {
+function outcome({ status, value, refusal, unanswered }: ConnectorValue): ConnectorOutcome {
   const record = is_record(value) ? value : {};
   if (status < 400 && record.success === true) return { ok: true, data: record.data ?? null };
   const message = String(record.message ?? 'The service refused this request.');
+  // The connector says 504 when it stopped waiting. The service can have done the work.
+  if (unanswered || status === 504)
+    return {
+      ok: false,
+      code: NO_ANSWER,
+      message: NO_ANSWER_MESSAGE,
+      status: null,
+      retry_after: null,
+      link: null,
+    };
   const details = is_record(record.data) ? record.data : {};
   const headers = is_record(details.headers) ? details.headers : {};
   return {
     ok: false,
-    code:
-      refusal === null && OTHER_WAY_IN.test(message)
-        ? DIRECT_NEEDS_OTHER_WAY
-        : String(record.errorCode ?? 'unknown'),
+    code: String(record.errorCode ?? 'unknown'),
     message,
     status: refusal?.status ?? null,
     retry_after: refusal?.retry_after ?? null,

@@ -14,7 +14,7 @@ An update takes its own snapshot when it must change the database. The first mac
 
 ## Restore
 
-Restore only while the service is stopped. It checks the whole snapshot, then replaces the database and the folders that the snapshot lists. It is not one transaction. The logins of connected services stay as they are on the home if they open, because they are newer. The next start checks each connected account. See [Connections](connections.md#files-and-the-key).
+Restore only while the service is stopped. It checks the whole snapshot, then replaces the database and the folders that the snapshot lists. It is not one transaction. The logins of connected services stay as they are on the home if they open, because they are newer. The next start checks each connected account. See [Connections](connections.md#the-logins-and-the-key).
 
 The previous app refuses a database at a different schema revision. To go back by hand after a schema step, you need that update's snapshot, and **data written after the step is lost**.
 

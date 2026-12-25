@@ -27,6 +27,9 @@ export const connections_step: SchemaStepBody = {
       'CREATE TABLE connection_card_delivery_attempts (attempt_id TEXT PRIMARY KEY, card_id TEXT NOT NULL REFERENCES connection_cards(card_id), sender_message_id TEXT NOT NULL UNIQUE, prompt TEXT NOT NULL, status TEXT NOT NULL, refusal_reason TEXT, created_at INTEGER NOT NULL)',
     );
     tx.run(
+      'CREATE TABLE connection_files (file_id TEXT PRIMARY KEY, owner_kind TEXT NOT NULL, owner_id TEXT NOT NULL, name TEXT NOT NULL, created_at INTEGER NOT NULL)',
+    );
+    tx.run(
       'CREATE TABLE connection_dangerous_mode (id INTEGER PRIMARY KEY CHECK (id=1), enabled INTEGER NOT NULL CHECK (enabled IN (0,1)), changed_at INTEGER NOT NULL)',
     );
     tx.run(

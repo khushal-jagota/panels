@@ -19,6 +19,7 @@ import {
 import type { CommandResult, Invocation } from './contracts.ts';
 import { CliFailure, human_error } from './errors.ts';
 import { ExecutorValidationError } from '../executor/protocol_errors.ts';
+import { is_service_call, SERVICE_CALL_OPERATION } from '../executor/service_calls.ts';
 import { executor_client_settings } from '../core/environment.ts';
 import type { IpcResponse } from '../executor/wire.generated.ts';
 
@@ -571,6 +572,11 @@ async function executor_send(
 ): Promise<any> {
   if (method.toUpperCase() === 'GET')
     return executor_request(inv, 'read', { path, params: options.params ?? {} });
+  if (is_service_call(method.toUpperCase(), path))
+    return executor_request(inv, 'write', {
+      operation: SERVICE_CALL_OPERATION,
+      arguments: { path, body: options.json_body },
+    });
   const { cli_mutation } = await import('../executor/machine/ipc_client.ts');
   // A write carries its query in the path, as the local request would send it.
   const target = new URL(path, 'http://executor');

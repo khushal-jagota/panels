@@ -24,4 +24,12 @@ export const MAXIMUM_ASKED_INPUT_BYTES = 1024 * 1024;
 /** A longer result stays on the home, and the agent reads it with a command. */
 export const MAXIMUM_PROMPT_RESULT_CHARACTERS = 20_000;
 
+/** Machine code carries an answer of 1 MiB at most, with its frame. A larger result becomes a file. */
+export const MAXIMUM_ANSWER_BYTES = 768 * 1024;
+/** The connector refuses a larger file, and removes each file after this time. */
+export const MAXIMUM_FILE_BYTES = 100 * 1024 * 1024;
+export const FILE_SECONDS = 24 * 60 * 60;
+/** The connector ends a call first, so the caller gets its words and not a broken link. */
+export const SERVICE_CALL_SECONDS = CONNECTOR_CALL_MILLISECONDS / 1000 + 60;
+
 export const CHECK_INTERVAL_SECONDS = 24 * 60 * 60;
