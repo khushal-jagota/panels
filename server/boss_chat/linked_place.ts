@@ -18,6 +18,7 @@ import {
   restore_is_told,
   save_restore,
   save_text,
+  unsent_answer,
   user_wrote_last_from,
   waiting_question,
   was_dropped_by_reset,
@@ -274,9 +275,11 @@ export class LinkedPlace {
       return act_of_the_user ? null : NOT_REACHED;
     }
     const shown =
-      payload.kind === 'message_to_owner' || payload.kind === 'turn_ended'
-        ? payload
-        : waiting_question(sql, event);
+      payload.kind === 'turn_ended' && payload.ending === 'completed'
+        ? unsent_answer(sql, from_here, event)
+        : payload.kind === 'message_to_owner' || payload.kind === 'turn_ended'
+          ? payload
+          : waiting_question(sql, event);
     const text = shown && line_for(shown, origin);
     return text !== null && user_wrote_last_from(sql, from_here, event) ? text : null;
   }

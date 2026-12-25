@@ -31,6 +31,7 @@ const registry = new ScriptedBackendRegistry();
 const ticket_choice_fault = new ScriptedTicketChoiceFault();
 
 await startServer({
+  slack_address: process.env.PANELS_TEST_SLACK_ADDRESS,
   createUsageService: ({ config, clock }) =>
     makeUsageService(config, { now: () => clock.now(), ratesFetcher: () => null }),
   createEnvironments: create_test_environment_runtime,

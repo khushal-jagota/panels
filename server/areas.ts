@@ -43,6 +43,7 @@ import { configure_manager_resources } from './managers/resource_versions.ts';
 import { routes as notifications } from './notifications/routes.ts';
 import { routes as home_setup } from './home_setup/routes.ts';
 import { routes as dangerous_mode } from './dangerous_mode/routes.ts';
+import { slack_routes, type SlackPlace } from './boss_chat/slack/index.ts';
 import { initialize_notifications } from './notifications/data.ts';
 import { close_orphaned_home_worker_setups } from './tickets/core/worker_setups.ts';
 import { record_ticket_integrity } from './tickets/core/integrity.ts';
@@ -124,6 +125,7 @@ export function createAreasRuntime(
   const previews = createPreviewRoutes();
   let publication: SignalPublicationCoordinator | undefined;
   let navigation: ReturnType<typeof createSignalNavigationRuntime> | undefined;
+  let slack: SlackPlace | undefined;
   let recordReady = false;
   let attached = false;
   const commitSteps: readonly CommitStep[] = [
@@ -189,6 +191,9 @@ export function createAreasRuntime(
       publication = source;
       navigation = createSignalNavigationRuntime(source);
     },
+    bind_slack(place: SlackPlace): void {
+      slack = place;
+    },
     attachNavigation(): void {
       navigation!.attach();
       attached = true;
@@ -215,6 +220,7 @@ export function createAreasRuntime(
         { prefix: '/api', routes: messageDelivery },
         { prefix: '/api', routes: notifications },
         { prefix: '/api', routes: dangerous_mode },
+        ...(slack ? [{ prefix: '/api', routes: slack_routes(slack) }] : []),
         { prefix: '/api', routes: home_setup },
         { prefix: '/api', routes: tickets },
         { prefix: '/api', routes: ticketCode },

@@ -7,6 +7,7 @@ import { CHIEF, OWNER } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { text_message_content } from '../conversation/message_content.ts';
 import {
+  AgentMessageEventPayload,
   CredentialRequestEventPayload,
   UserInputQuestion,
   UserInputRequestedEventPayload,
@@ -169,7 +170,7 @@ function home(options: { restart_of?: Database; restored_at?: number } = {}) {
   };
 }
 
-test('an answer follows the last message of the User before it, also when it goes out late', async () => {
+test('an answer follows the last message of the User before it, also when it is late or was not sent', async () => {
   const h = home();
   await h.app_says('before the link');
   await h.boss_says('old answer');
@@ -198,6 +199,33 @@ test('an answer follows the last message of the User before it, also when it goe
   expect(await h.place_says('second')).toBe('taken');
   await h.boss_says('second answer');
   await h.texts(['answer', 'late answer', 'second answer']);
+  const ends_turn_with = async (text: string) => {
+    await h.event(new AgentMessageEventPayload({ content: text_message_content(text) }));
+    await h.children.at(-1)!.finish({ ending: 'completed' } as never);
+  };
+  await ends_turn_with('note after an answer');
+  h.place.stuck = true;
+  await h.place_says('third');
+  await ends_turn_with('text that was not sent');
+  // The User still wrote last from the place, but an agent started this turn.
+  await h.core.send(h.conversation(), text_message_content('done'), {
+    sender_label: 'Worker',
+    sender: { kind: 'ticket', id: 't_1' },
+    recipient: CHIEF,
+    sender_message_id: 'from-a-worker',
+    mode: 'queue',
+  });
+  await ends_turn_with('note about a Worker');
+  await h.repair();
+  await h.place_says('fourth');
+  await h.boss_says('fourth answer');
+  await h.texts([
+    'answer',
+    'late answer',
+    'second answer',
+    'text that was not sent',
+    'fourth answer',
+  ]);
   await h.chat.close();
 });
 

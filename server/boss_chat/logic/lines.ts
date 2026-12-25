@@ -35,7 +35,7 @@ function card_question(payload: ConversationEventPayload): string | null {
 }
 /** Null for an event that a place does not show. */
 export function line_for(payload: ConversationEventPayload, origin: string | null): string | null {
-  if (payload.kind === 'message_to_owner') {
+  if (payload.kind === 'message_to_owner' || payload.kind === 'agent_message') {
     const text = message_content_text(payload.content).trim();
     const has_file = payload.content.some((piece) => !(piece instanceof MessageText));
     return (

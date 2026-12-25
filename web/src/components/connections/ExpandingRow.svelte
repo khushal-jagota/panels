@@ -3,7 +3,7 @@
   import Fold from "./Fold.svelte";
 
   /* One row that opens in place. `end` stands beside the row's own press. */
-  let { name, meta = "", icon, end, inside = false, rowId, flash = false, children }: {
+  let { name, meta = "", icon, end, inside = false, rowId, flash = false, open = $bindable(false), children }: {
     name: string;
     meta?: string;
     icon?: Snippet;
@@ -12,10 +12,10 @@
     inside?: boolean;
     rowId: string;
     flash?: boolean;
+    open?: boolean;
     children: Snippet;
   } = $props();
   const id = $props.id();
-  let open = $state(false);
 </script>
 
 <div class="expanding" class:open class:inside data-connection-row={rowId}>

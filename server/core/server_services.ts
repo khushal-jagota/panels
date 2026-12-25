@@ -48,6 +48,7 @@ import { ConnectionOperations } from '../connections/service.ts';
 import { CONNECTIONS_DIRECTORY } from '../connections/configuration.ts';
 import { unsettled_restore } from '../connections/restored.ts';
 import { BossChat } from '../boss_chat/index.ts';
+import { SlackPlace } from '../boss_chat/slack/index.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import { SavedKeys } from '../connections/keys/index.ts';
 import { move_voice_key } from '../conversation/voice_transcription/key.ts';
@@ -432,6 +433,7 @@ export class ServerServices {
   create_background(context: TestCompositionContext, environments: EnvironmentRuntime | undefined) {
     const { options } = this;
     const conversations = context.conversationSystem;
+    const boss_chat = conversations && this.create_boss_chat(context, conversations);
     const ownedContext: OwnedAreaContext = {
       database: context.database,
       saved_keys: context.saved_keys,
@@ -457,18 +459,35 @@ export class ServerServices {
       areaLoops: options.areaLoops,
       notificationDelivery: options.notificationDelivery,
       stallChecker: options.stallChecker,
-      boss_chat: conversations && (() => this.create_boss_chat(context, conversations)),
+      boss_chat: boss_chat && (() => boss_chat),
     });
     this.background.own(background);
     return background;
   }
 
   private create_boss_chat(
-    { database, clock, changes, config }: TestCompositionContext,
+    { database, clock, changes, config, saved_keys }: TestCompositionContext,
     conversations: ConversationSystem,
   ): ComposedBackgroundService {
     const origin = config.trusted_ingress_canonical_origin;
-    const chat = new BossChat({ database, conversations, clock, changes, origin }, []);
+    const chat = new BossChat({ database, conversations, clock, changes, origin }, [
+      {
+        id: 'slack',
+        name: 'Slack',
+        make: (saved) => {
+          const slack = new SlackPlace({
+            saved,
+            saved_keys,
+            changes,
+            now: () => clock.nowUnix(),
+            home_address: origin,
+            slack_address: this.options.slack_address,
+          });
+          this.areas.bind_slack(slack);
+          return slack;
+        },
+      },
+    ]);
     return {
       // Connections clears the mark of a restore at the end of its first check, which starts later.
       start: () =>

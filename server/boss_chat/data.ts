@@ -97,13 +97,16 @@ export function move_position(
   );
 }
 
-const SHOWN = [
+const REACHED_THE_USER = [
   'message_to_owner',
   'user_input_requested',
   'permission_asked',
-  'dangerous_mode_released',
   'credential_request',
   'connection_card',
+] satisfies ConversationEventKind[];
+const SHOWN = [
+  ...REACHED_THE_USER,
+  'dangerous_mode_released',
   'turn_ended',
   'prompt_delivery_refused',
   'prompt_discarded',
@@ -149,6 +152,37 @@ export function user_wrote_last_from(sql: ReadSql, prefix: string, event: BossEv
     [CHIEF.kind, OWNER.kind, (event.created_at + 1) * 1000],
   );
   return last?.message_id.startsWith(prefix) ?? false;
+}
+/**
+ * The last text of a turn in which The Boss took a message from the place and then neither sent the
+ * User a message nor opened a card.
+ */
+export function unsent_answer(
+  sql: ReadSql,
+  prefix: string,
+  end: BossEvent,
+): ConversationEventPayload | null {
+  const { conversation_id, sequence } = end;
+  const { asked } = sql.get<{ asked: number | null }>(
+    `SELECT MAX(sequence) AS asked FROM conversation_events
+      WHERE conversation_id=? AND kind='prompt' AND sequence<?
+      AND substr(json_extract(payload,'$.sender_message_id'),1,?)=?
+      AND sequence>COALESCE((SELECT MAX(sequence) FROM conversation_events
+        WHERE conversation_id=? AND kind='turn_ended' AND sequence<?),0)`,
+    [conversation_id, sequence, prefix.length, prefix, conversation_id, sequence],
+  )!;
+  if (asked === null) return null;
+  const kinds = [...REACHED_THE_USER, 'agent_message'] satisfies ConversationEventKind[];
+  const rows = sql.all<{ kind: ConversationEventKind; payload: string }>(
+    `SELECT kind,payload FROM conversation_events INDEXED BY conversation_event_kind
+      WHERE conversation_id=? AND kind IN (${kinds.map(() => '?').join(',')}) AND sequence>? AND sequence<?
+      ORDER BY sequence`,
+    [conversation_id, ...kinds, asked, sequence],
+  );
+  const last = rows.at(-1);
+  return last && rows.every((row) => row.kind === 'agent_message')
+    ? conversation_event_payload_from_canonical_json(last.kind, last.payload)
+    : null;
 }
 /** A reset drops what waits. Any other drop is an act of the User on that message. */
 export function was_dropped_by_reset(sql: ReadSql, conversation_id: string): boolean {
