@@ -36,7 +36,7 @@ test('refresh capture and publication share the same owner', async () => {
     .mockResolvedValueOnce({ problem: 'a.txt waits', sending: true })
     .mockResolvedValue({ problem: null });
   const runner = new MachineRunner({
-    machine_credential: () => null,
+    secrets: () => [],
     ...unexpected_workspaces,
     ticket_files_unsent: files_unsent,
     incarnation: 'test',

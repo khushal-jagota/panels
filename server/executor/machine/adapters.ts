@@ -1,3 +1,4 @@
+import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { RELEASE_COPY, managed_root } from '../../conversation/snapshot/bundled.ts';
@@ -21,6 +22,7 @@ import { resolve_native_skill_path } from '../../skills/native_publication.ts';
 import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import type { AccountSkillHome } from './skills/legacy_server_links.ts';
 import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';
+import type { MachineSignIns } from '../../agent_sign_ins/machine/index.ts';
 import type { BackendLaunchGuard, LaunchLease } from './runner/backend_launch_guard.ts';
 import { expand_executor_path } from './platform.ts';
 
@@ -50,6 +52,7 @@ export interface MachineAdapterOptions {
   readonly child_processes: OwnedChildProcesses;
   readonly one_shot_children: OwnedOneShotChildren;
   readonly worker_supervision: WorkerSupervisionRuntime;
+  readonly agent_sign_ins?: Pick<MachineSignIns, 'for_agent'>;
   readonly environment?: Readonly<NodeJS.ProcessEnv>;
   readonly platform?: NodeJS.Platform;
 }
@@ -121,6 +124,11 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
         one_shot_children: options.one_shot_children,
         worker_supervision: options.worker_supervision,
         home: home_path,
+        get home_sign_in() {
+          return driver.manifest.home_sign_in === undefined
+            ? undefined
+            : options.agent_sign_ins?.for_agent(default_instance_id_for_driver(driver.driver_kind));
+        },
         get executable() {
           return override !== undefined
             ? selected_executable(executable.name, override, environment)
@@ -164,6 +172,9 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
     native_skill_home(backend) {
       const driver = driver_of(backend);
       if (driver.host.home === null) throw cannot_run(backend);
+      // Nobody signs in there, so the agent did not run yet and did not make its folder.
+      if (driver.host.home_sign_in !== undefined)
+        mkdirSync(driver.host.home, { recursive: true, mode: 0o700 });
       return {
         path: driver.host.home,
         skills_directory: driver.manifest.home!.skills_directory ?? 'skills',

@@ -9,6 +9,8 @@ import {
 } from '../../../message_delivery/attachment_transport.ts';
 /** Protocol-22 Mac client. Each request retains its loop's independent session owner. */
 import { SERVER_LOCATION_PATH } from '../../../server_link/contracts.ts';
+import { AGENT_SIGN_IN_PATH } from '../../../agent_sign_ins/contracts.ts';
+import type { AgentSignInMaterial } from '../../../agent_sign_ins/contracts.ts';
 import type { ServerLinkAdmission } from '../../../server_link/contracts.ts';
 import type { WorkerSetupReport } from '../../wire.generated.ts';
 import { CLIENT_IDENTITY_HEADER } from '../../../client_versions/contracts.ts';
@@ -65,6 +67,8 @@ const AUTHENTICATION_HEADERS = new Set([
   'X-Panels-Executor-Platform',
   CLIENT_IDENTITY_HEADER,
 ]);
+const is_time = (value: unknown): value is number | null =>
+  value === null || typeof value === 'number';
 export class MachineHttpClient {
   readonly sessions: HttpSessions;
   readonly server_link: ServerLinkAdmission | undefined;
@@ -283,6 +287,20 @@ export class MachineHttpClient {
     if (typeof value.return_url !== 'string')
       throw new ExecutorValidationError('The sign-in return address is unavailable.');
     return value.return_url;
+  }
+  async agent_sign_in(backend_key: string, signal: AbortSignal): Promise<AgentSignInMaterial> {
+    const reply = await this.json({
+      loop: 'reads',
+      method: 'GET',
+      path: `${AGENT_SIGN_IN_PATH}/${encodeURIComponent(backend_key)}`,
+      timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+      signal,
+    });
+    if (reply.status !== 200) throw http_error(reply.status, reply.body);
+    const { secret, ends_in_ms, renew_in_ms } = decode_bounded(reply.body, 'JsonObject');
+    if (typeof secret !== 'string' || !is_time(ends_in_ms) || !is_time(renew_in_ms))
+      throw new ExecutorValidationError('The sign-in of the home is unavailable.');
+    return { secret, ends_in_ms, renew_in_ms };
   }
   async upload_message_attachment(
     child: ChildReference,

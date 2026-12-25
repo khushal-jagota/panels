@@ -172,6 +172,8 @@ export interface MachineLeaseOptions {
   readonly server_move?: { notice(notice: ServerMoveNotice | null): void };
   /** After each accepted lease, so the host can follow a server address that changed. */
   readonly after_lease?: () => void;
+  /** What each accepted lease says: do the agents here use the sign-ins of the home? */
+  readonly use_home_sign_ins?: (in_use: boolean) => void;
   readonly replaced: () => void;
   readonly holds_old_server?: boolean;
   /** The server that this machine knew before the request. */
@@ -337,6 +339,7 @@ export class MachineLeaseLoop {
     this.offered = !!reply.update.prefetch || reply.update.target?.activate === false;
     if (reply.update.target?.activate) this.activation_until = 0;
     this.away = false;
+    this.options.use_home_sign_ins?.(reply.home_sign_ins === true);
     presence.accepted(reply.agent_started_turns === true, reply.native_timers === true);
     updates.offer(reply.update);
     this.options.after_lease?.();
