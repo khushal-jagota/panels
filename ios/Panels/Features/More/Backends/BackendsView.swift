@@ -110,8 +110,6 @@ private struct BackendMachineList: View {
         let logins = BackendWords.logins(store.machines.map { machine in
             (machine.name, machine.available != false, model.cards[machine.machineId]?.first { $0.backendKey == key })
         })
-        // A home that offers no sign-in for this agent says what to do instead.
-        let setUp = card?.login == .out && card?.canSignIn != true ? card?.readiness?.login.reason : nil
         return SettingsActionRow {
             ConversationBackendMark(backend: key).accessibilityHidden(true)
         } words: {
@@ -121,9 +119,8 @@ private struct BackendMachineList: View {
                 if let lastInstall { note(lastInstall) }
                 if missing, let first = card?.installNote { note(first) }
                 if let logins { note(logins) }
-                if let setUp { note(setUp) }
                 if card?.refreshFailure != nil, !model.refreshing { note(BackendWords.readFailure(backend.label, machine: machine.name, readAt: card?.readAt)) }
-            }.systemCopyText([backend.label, status, lastInstall, missing ? card?.installNote : nil, logins, setUp].compactMap { $0 }.joined(separator: "\n"))
+            }.systemCopyText([backend.label, status, lastInstall, missing ? card?.installNote : nil, logins].compactMap { $0 }.joined(separator: "\n"))
         } menu: {
             if !actions.menu.isEmpty { menu(backend, actions) }
         } below: {
