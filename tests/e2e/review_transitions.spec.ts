@@ -1,12 +1,16 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   api,
+  cli,
   decide,
   bindConversation,
   connectedMessage,
   expect,
-  openReviewPass,
+  openPage,
   REVIEW_FRONT as FRONT,
   reviewFront,
+  openReviewPass,
   settleAnimations,
   test,
   ticketPrincipal,
@@ -102,14 +106,52 @@ test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signal
   expect(await place.evaluate((node) => node.scrollWidth <= node.clientWidth), 'the Manager is not cut short').toBe(true);
 });
 
-test('test_review_final_page_still_says_unavailable_when_the_queue_cannot_load', async ({ signalServer, newContext }) => {
+/** It presses its own button all the time. */
+const MADE_PAGE = `<h1><b data-panels-text="new"></b> new</h1><p id="cards"></p>
+<button data-panels="review-new">Review new</button><button data-panels="review-skipped">Review skipped</button>
+<div data-panels="message" style="height:48px"></div>
+<script>
+  addEventListener('review', ({ detail }) => { cards.textContent = detail.cards.map(({ title, skipped }) => title + (skipped ? ', skipped' : '')).join(); });
+  setInterval(() => document.querySelector('button').click(), 50);
+</script>`;
+
+test('the final page of The Boss follows the queue and a real press only, and gives way to the standard page', async ({ signalServer, newContext }) => {
   const server = signalServer;
   await waitingMessages(server, 1);
+  const manager = await api.post(server, '/api/managers', { title: 'Ferns', project_id: (await api.post(server, '/api/projects', { name: 'Garden' })).id });
+  const save = (html: string) => {
+    const file = join(server.root, 'final.html');
+    writeFileSync(file, html);
+    return cli(server, ['review-page', 'save'], { actor: 'chief', stdin: JSON.stringify({ page: { file, message_to: ['chief', manager.id] } }) });
+  };
+  await save(MADE_PAGE);
   const context = await newContext();
-  const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
+  const page = await openPage(context, server, '#/review', '[data-review-page-state="shown"]');
   page.setDefaultTimeout(WAIT_MS);
+  const made = page.locator('[data-review-page-state] iframe').contentFrame();
+  await expect(made.locator('h1')).toHaveText('1 new');
+  await expect(made.locator('#cards')).toHaveText('Ticket 1');
+  await expect(made.getByText('Review skipped')).toBeDisabled();
+
+  await page.getByLabel('Message to: The Boss').click();
+  await page.getByRole('menuitemradio', { name: 'Ferns' }).click();
+  await page.getByRole('textbox', { name: 'Message Ferns' }).fill('Water them.');
+  const sent = page.waitForResponse((answer) => answer.request().method() === 'POST' && answer.url().includes(`/managers/${manager.id}/`));
+  await page.getByLabel('Send message to Ferns').click();
+  expect((await sent).ok()).toBe(true);
+
+  await made.getByText('Review new').click();
+  await reviewFront(page).locator('[data-review-card][data-review-loaded="true"]').waitFor();
   await page.waitForTimeout(800);
-  await context.route(/\/api\/review\/queue|\/api\/resource-body\?key=%2Fapi%2Freview%2Fqueue/, (route) => route.abort());
+  const queue = /\/api\/review\/queue|\/api\/resource-body\?key=%2Fapi%2Freview%2Fqueue/;
+  await context.route(queue, (route) => route.abort());
   await page.locator('[data-stage-top-line] button', { hasText: /^Skip$/ }).first().click();
   await expect(reviewFront(page).locator('[data-review-final-status]')).toContainText('Unavailable', { timeout: 30_000 });
+  await context.unroute(queue);
+  await page.locator('[data-review-refresh]').click();
+  await expect(made.locator('#cards')).toHaveText('Ticket 1, skipped');
+  await expect(made.getByText('Review new')).toBeDisabled();
+
+  await save('<button data-panels="review-new">Review new</button>');
+  await expect(page.locator('[data-review-page-state="does not show review-skipped"] [data-review-return="skipped"]')).toBeVisible();
 });

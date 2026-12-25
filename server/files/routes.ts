@@ -159,12 +159,13 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     path: string,
     part: string | undefined,
     reply: FastifyReply,
-  ) =>
-    services.database.read((sql) => {
-      if (part === undefined) {
-        const html = page_html(sql, manager_id, path);
-        return html === null ? null : send_sealed_page(reply, [html]);
-      }
+  ) => {
+    if (part === undefined) {
+      const html = services.database.read((sql) => page_html(sql, manager_id, path));
+      // A reply has a then, so a database read refuses it.
+      return html === null ? null : send_sealed_page(reply, [html]);
+    }
+    return services.database.read((sql) => {
       if (filed_reference(path) === null) return null;
       const found = page_html_part(sql, manager_id, path, part_start(part), FILE_PART_BYTES);
       return (
@@ -176,6 +177,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         } satisfies FilePart)
       );
     });
+  };
   for (const family of ['tickets', 'managers', 'sprint-items'] as const) {
     const kind: OwnerKind = family === 'tickets' ? 'ticket' : 'manager';
     const parameter = kind === 'ticket' ? 'ticket_id' : 'manager_id';

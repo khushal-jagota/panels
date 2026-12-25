@@ -43,6 +43,7 @@ struct DecisionGuidance: Sendable, Equatable {
         let content = Data("\(proposal.proposedBy)\u{0}\(proposal.body)".utf8)
         let source = prefix + Data(SHA256.hash(data: content)).base64EncodedString()
         let key = draftIdentity(ticketID: ticketID, proposal: proposal) + ":guidance"
+        defer { if !discard { takeNoteOfEarlierVersion(server: server, ticketID: ticketID, proposal: proposal, key: key) } }
         if takesRefused {
             try? store.outgoing.returnDecision(server: server, to: ProposalVersion(ticketID: ticketID, field: proposal.field,
                 createdAt: proposal.createdAt, proposalID: proposal.proposalID), index: source)
@@ -64,6 +65,32 @@ struct DecisionGuidance: Sendable, Equatable {
         guard let text = store.draft(server: server, id: previous), !text.isEmpty else { return "" }
         store.saveDraft(text, server: server, id: key)
         return text
+    }
+
+    /// The Worker filed a new version while a note was half typed. The new version takes it, and
+    /// not while unfinished work still holds it.
+    @MainActor private static func takeNoteOfEarlierVersion(server: String, ticketID: String, proposal: TicketProposal, key: String) {
+        let store = LocalStore.shared
+        let lastOpened = "review:\(ticketID):\(proposal.field):lastOpened"
+        let earlier = store.draft(server: server, id: lastOpened)
+        let current = "\(proposal.createdAt):\(proposal.proposalID)"
+        guard earlier != current else { return }
+        guard let earlier, let filed = earlier.split(separator: ":").first.flatMap({ Double($0) }) else {
+            store.saveDraft(current, server: server, id: lastOpened); return
+        }
+        guard filed <= proposal.createdAt else { return }
+        let old = "review:\(ticketID):\(proposal.field):\(earlier):guidance"
+        if filed < proposal.createdAt, store.note(server: server, id: key) == nil {
+            guard let work = try? store.outgoing.summaries(server: server, draftID: old),
+                  !work.contains(where: { $0.isOpenRefusal || $0.holdsDraft }) else { return }
+            store.carryAttachments(server: server, from: old, to: key)
+            if let text = store.draft(server: server, id: old), !text.isEmpty { store.saveDraft(text, server: server, id: key) }
+            if store.note(server: server, id: old) != nil {
+                store.saveDraft("", server: server, id: old)
+                try? store.remove(server: server, kind: "attachments", id: old)
+            }
+        }
+        store.saveDraft(current, server: server, id: lastOpened)
     }
 
     static func capture(text: String, server: String, ticketID: String, proposal: TicketProposal,
@@ -577,6 +604,18 @@ struct ReviewFailedRead: Equatable {
             placed[saved.sequence] = refusal(saved, ownCard(saved, version, ReviewItem.returnedType), text: reason)
         }
         return replies + placed.sorted { $0.key < $1.key }.map(\.value)
+    }
+}
+
+extension TicketDetail {
+    func howEnded(_ item: ReviewItem) -> String {
+        if let decision, let id = item.proposalID, decision.proposalId == id, let verb = ["approve": "approved this", "send_back": "sent this back"][decision.decision ?? ""] {
+            if decision.actor?.kind == "owner" { return "You \(verb) on another device." }
+            if let name = decision.actorLabel ?? decision.actor.map(reviewerRole) { return "\(name) \(verb)." }
+        }
+        if isBacklogged { return "This task was saved for later." }
+        if pendingProposal?.field == item.field, currentReviewer.kind != "owner" { return "\(reviewerRole(currentReviewer)) reviews this now." }
+        return ReviewNotice.notWaiting
     }
 }
 

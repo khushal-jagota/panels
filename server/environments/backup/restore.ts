@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { verifyDatabaseIntegrity } from '../../core/database/index.ts';
 import { assert_test_database_path } from '../../core/test_paths.ts';
-import { MemoryFolder } from '../../memory/folder.ts';
+import { memory_backup } from '../../memory/backup.ts';
 import type { ManagedFilesEvidence, ManagedRootName, RestoreOptions } from './contracts.ts';
 import { copy_managed_tree, managed_file_roots } from './capture.ts';
 import {
@@ -74,8 +74,7 @@ async function restore_managed_files(
       }
       replaced.push({ target, old });
     }
-    if (recorded.roots.includes('memory'))
-      await fs.writeFile(new MemoryFolder(destination).load_copy_mark, '');
+    if (recorded.roots.includes('memory')) await memory_backup(destination).restored();
     for (const { old } of replaced)
       if (old !== undefined)
         await fs.rm(old, { recursive: true, force: true }).catch((cleanup: unknown) => {

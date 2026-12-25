@@ -1,0 +1,491 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync, writeFileSync } from 'node:fs';
+import { cp, readdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { ChildProcess } from 'node:child_process';
+import { PlannerError } from '../../core/contracts.ts';
+import type { OwnedChildProcesses, StopOptions } from '../../lifecycle/contracts.ts';
+import { child_lifetime, signal_child } from '../../lifecycle/owned_processes.ts';
+import { monotonic_seconds } from '../../lifecycle/configuration.ts';
+import type {
+  BrainState,
+  ChosenModels,
+  MemoryActivity,
+  MemoryCommandAnswer,
+  MemoryCommandDescription,
+  MemoryTokens,
+  SearchAccess,
+} from '../contracts.ts';
+import type { MemoryFolder } from '../folder.ts';
+import { GBrainClient } from './client.ts';
+import {
+  DATABASE_FILES_STOP_SECONDS,
+  NOTES_FOLDER,
+  PROGRAMS_STOP_SECONDS,
+  RESTART_WAITS_SECONDS,
+  START_LIMIT_SECONDS,
+} from './configuration.ts';
+import { copy_version, write_memory_copy } from './copy.ts';
+import { GBrain, SEARCH_MODELS, model_name } from './gbrain.ts';
+import { MemoryPostgres } from './postgres.ts';
+import { RecordedProcesses, free_port } from './processes.ts';
+import type { MemoryPrograms } from './programs.ts';
+
+export interface BrainSettings {
+  readonly time_zone: string;
+  /** Null keeps the last ones. Searches and saves need no model. */
+  readonly models: ChosenModels | null;
+  readonly search: SearchAccess | null;
+  /** The private address where GBrain asks a model. */
+  readonly answers: { readonly address: string; readonly key: string };
+}
+export interface BrainOptions {
+  readonly folder: MemoryFolder;
+  readonly gbrain_version: string;
+  /** Null when the package has none. */
+  readonly programs: MemoryPrograms | null;
+  readonly children: OwnedChildProcesses;
+  readonly home_environment: Readonly<Record<string, string | undefined>>;
+  activity_changed(): void;
+}
+type ProgramName = 'postgres' | 'server' | 'job_worker';
+interface RunningBrain {
+  readonly stopping: AbortController;
+  readonly postgres: MemoryPostgres;
+  readonly programs: Map<ProgramName, ChildProcess>;
+  models: ChosenModels | null;
+  gbrain: GBrain;
+  client: GBrainClient;
+  night: Promise<unknown>;
+  /** The pass for search that the programs have. */
+  search_key: string | null;
+  sending_pages: { readonly stop: AbortController; readonly ended: Promise<void> } | null;
+}
+const token_in = /gbrain_[A-Za-z0-9_-]+/;
+/** The answers of `gbrain doctor --alert`. */
+const HEALTH_ACT = 17;
+const HEALTH_UNKNOWN = 18;
+
+/** Keeps GBrain and its database running with the given settings. */
+export class Brain {
+  readonly #options: BrainOptions;
+  readonly #recorded: RecordedProcesses;
+  readonly #closing = new AbortController();
+  #running: RunningBrain | null = null;
+  #activity: MemoryActivity = 'off';
+  constructor(options: BrainOptions) {
+    this.#options = options;
+    this.#recorded = new RecordedProcesses(join(options.folder.root, 'processes.json'));
+  }
+  get available(): boolean {
+    return this.#options.programs !== null;
+  }
+  get activity(): MemoryActivity {
+    return this.#activity;
+  }
+
+  /** Starts GBrain, or changes only what differs. After a failure, nothing runs. */
+  async run(settings: BrainSettings): Promise<void> {
+    try {
+      this.#closing.signal.throwIfAborted();
+      if (this.#running === null) await this.#start(settings);
+      this.#closing.signal.throwIfAborted();
+      await this.#configure(this.#running!, settings);
+      if (this.#activity !== 'on') this.#set_activity('on');
+    } catch (error) {
+      if (!this.#closing.signal.aborted) {
+        await this.#stop_programs(PROGRAMS_STOP_SECONDS);
+        this.#set_activity('off');
+      }
+      throw error;
+    }
+  }
+  /**
+   * The notes stay. A copy of the last state goes in each later backup. With a limit the server
+   * stops, so there is no time for a copy and the brain does not run again.
+   */
+  async stop(limit?: StopOptions): Promise<void> {
+    if (limit !== undefined) {
+      this.#closing.abort(new Error('Regular Staff stops'));
+      const seconds = limit.deadline - monotonic_seconds() - DATABASE_FILES_STOP_SECONDS;
+      return this.#stop_programs(Math.max(0, seconds));
+    }
+    const running = this.#running;
+    if (running === null) return;
+    this.#set_activity('stopping');
+    running.stopping.abort(new Error('The memory was turned off'));
+    await Promise.all([
+      this.#stop_children(running, ['job_worker', 'server'], PROGRAMS_STOP_SECONDS),
+      running.night,
+      running.sending_pages?.ended,
+    ]);
+    try {
+      await write_memory_copy(this.#options.folder, running.postgres);
+    } catch (error) {
+      console.error('The memory has no new copy for the backup', error);
+    }
+    await this.#stop_programs(PROGRAMS_STOP_SECONDS);
+    this.#set_activity('off');
+  }
+  async commands(): Promise<readonly MemoryCommandDescription[]> {
+    const { client, stopping } = this.#ready();
+    return client.commands(stopping.signal);
+  }
+  async use(name: string, input: unknown): Promise<MemoryCommandAnswer> {
+    const { client, stopping } = this.#ready();
+    return client.use(name, input, stopping.signal);
+  }
+  /** Null when a stop ended it. */
+  async night(): Promise<{ readonly completed: boolean; readonly healthy: boolean } | null> {
+    const running = this.#ready();
+    const night = this.#run_night(running).catch((error: unknown) => {
+      if (running.stopping.signal.aborted) return null;
+      throw error;
+    });
+    running.night = night.catch(() => {});
+    return night;
+  }
+  /** The steps that GBrain stopped after some failures can run again. */
+  async try_again(): Promise<void> {
+    if (this.#running === null) return;
+    const { gbrain } = this.#running;
+    const { tripped } = JSON.parse(
+      await gbrain.must(['dream', 'reset-key', '--list', '--json']),
+    ) as { tripped: { base_key: string }[] };
+    for (const { base_key } of tripped) await gbrain.must(['dream', 'reset-key', base_key]);
+  }
+  /** From the record of GBrain itself. It has no failed calls and no search. */
+  async tokens(): Promise<MemoryTokens | null> {
+    if (this.#activity !== 'on' || this.#running === null) return null;
+    const { client } = this.#running;
+    const read = async (days: number) => {
+      const { text } = await client.use('get_usage', { days });
+      const { totals } = JSON.parse(text) as { totals: Record<string, number> };
+      return ['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens'].reduce(
+        (sum, name) => sum + (totals[name] ?? 0),
+        0,
+      );
+    };
+    const [day, week, month, quarter] = await Promise.all([1, 7, 30, 90].map(read));
+    return { day: day!, week: week!, month: month!, quarter: quarter! };
+  }
+
+  #ready(): RunningBrain {
+    if (this.#running === null || this.#activity !== 'on')
+      throw new PlannerError('memory_not_ready', 'The memory starts now. Try again in a minute.');
+    return this.#running;
+  }
+  get #state() {
+    return this.#options.folder.read_state();
+  }
+  #update_state(change: Partial<BrainState>) {
+    return this.#options.folder.change_state(change);
+  }
+  #set_activity(activity: MemoryActivity): void {
+    this.#activity = activity;
+    this.#options.activity_changed();
+  }
+
+  async #start(settings: BrainSettings): Promise<void> {
+    const { folder, programs, children } = this.#options;
+    if (programs === null) throw new Error('This package has no programs for the memory');
+    this.#set_activity('starting');
+    folder.make();
+    await this.#recorded.end_leftovers();
+    const postgres = new MemoryPostgres(
+      folder,
+      programs,
+      children,
+      this.#update_state({}).database_password,
+      this.#closing.signal,
+    );
+    await postgres.stop_leftover();
+    const running: RunningBrain = {
+      stopping: new AbortController(),
+      postgres,
+      programs: new Map(),
+      models: null,
+      gbrain: undefined as unknown as GBrain,
+      client: undefined as unknown as GBrainClient,
+      night: Promise.resolve(),
+      search_key: null,
+      sending_pages: null,
+    };
+    // A stop during the start must find the programs.
+    this.#running = running;
+    await this.#open_database(running, settings);
+  }
+  #gbrain(
+    postgres: MemoryPostgres,
+    { search, answers }: BrainSettings,
+    models: ChosenModels | null,
+  ): GBrain {
+    const { programs, folder, children, home_environment } = this.#options;
+    return new GBrain({
+      program: programs!.gbrain,
+      folder,
+      children,
+      signal: this.#closing.signal,
+      database_url: postgres.url,
+      home_environment,
+      answers,
+      search,
+      models,
+    });
+  }
+
+  /** Leaves a database of the shipped GBrain version, from nothing, a copy or an older version. */
+  async #open_database(running: RunningBrain, settings: BrainSettings): Promise<void> {
+    const { folder, gbrain_version: shipped } = this.#options;
+    const { postgres } = running;
+    const version = this.#state!.gbrain_version;
+    // The way back of a Panels update: this older GBrain gets the data that it had.
+    const went_back =
+      version !== null &&
+      version !== shipped &&
+      copy_version(folder.copy_before_update) === shipped;
+    const restored =
+      existsSync(folder.load_copy_mark) ||
+      (version === null && existsSync(join(folder.copy, 'database.dump')));
+    const copy = restored ? folder.copy : went_back ? folder.copy_before_update : null;
+    if (version === null && !restored) await rm(folder.database, { recursive: true, force: true });
+    if (!existsSync(folder.database)) await postgres.make_folder();
+    running.programs.set('postgres', await postgres.start(this.#recorded));
+    this.#keep_on(running, 'postgres', () => postgres.start(this.#recorded));
+    if (copy !== null) {
+      await postgres.replace_database(join(copy, 'database.dump'));
+      await this.#load_pages(join(copy, 'pages'));
+      this.#update_state({
+        applied_settings: {},
+        gbrain_token: null,
+        applied_search_service: null,
+        applied_search_key: null,
+      });
+    } else if (version === null) await postgres.create_database();
+    const gbrain = (running.gbrain = this.#gbrain(postgres, settings, null));
+    const init = ['init', '--url', postgres.url, '--no-embedding', '--non-interactive', '--json'];
+    if (copy !== null) {
+      await gbrain.must(init);
+      await gbrain.take_over_pages();
+    } else if (!existsSync(join(folder.brain, '.gbrain/config.json')))
+      await gbrain.must([...init, '--content-root', folder.pages]);
+    const present = copy === null ? version : copy_version(copy);
+    if (present !== null && present !== shipped) {
+      if (copy === null) await write_memory_copy(folder, postgres, folder.copy_before_update);
+      await gbrain.must(['apply-migrations', '--yes']);
+    }
+    this.#update_state({
+      gbrain_version: shipped,
+      ...(version === null ? { applied_settings: {} } : {}),
+    });
+    await rm(folder.load_copy_mark, { force: true });
+  }
+
+  /** GBrain starts as a new installation, because its record of the old page folder is false now. */
+  async #load_pages(copied: string): Promise<void> {
+    const { folder } = this.#options;
+    for (const path of [folder.brain, folder.pages])
+      await rm(path, { recursive: true, force: true });
+    for (const name of await readdir(folder.root))
+      if (name.startsWith('.gbrain-owner-')) await rm(join(folder.root, name));
+    folder.make();
+    await cp(copied, folder.pages, { recursive: true, preserveTimestamps: true });
+  }
+
+  async #configure(running: RunningBrain, settings: BrainSettings): Promise<void> {
+    const are_first_models = settings.models !== null && running.models === null;
+    const models = (running.models = settings.models ?? running.models);
+    const gbrain = (running.gbrain = this.#gbrain(running.postgres, settings, models));
+    const wanted: Record<string, string> = {
+      'memory.auto_writeback': 'off',
+      'cycle.propose_takes.enabled': 'false',
+      'agent.use_gateway_loop': 'true',
+      'dream.patterns.source_slug_prefix': NOTES_FOLDER,
+      'cycle.timezone': settings.time_zone,
+      'search.reranker.enabled': String(settings.search?.service === 'voyage'),
+      ...(settings.search?.service === 'voyage' && {
+        'provider_base_urls.voyage': settings.search.address,
+      }),
+      ...(models && {
+        'models.tier.utility': model_name(models.small),
+        'models.tier.reasoning': model_name(models.middle),
+        'models.tier.deep': model_name(models.middle),
+        'models.tier.subagent': model_name(models.middle),
+        'facts.extraction_model': model_name(
+          models.small_model_takes_facts ? models.small : models.middle,
+        ),
+      }),
+    };
+    const { applied_settings } = this.#state!;
+    const changed = Object.entries(wanted).filter(
+      ([key, value]) => applied_settings[key] !== value,
+    );
+    for (const [key, value] of changed) await gbrain.must(['config', 'set', key, value]);
+    if (Object.keys(applied_settings).length === 0)
+      await gbrain.must(['transcripts', 'archive', 'off']);
+    if (changed.length)
+      this.#update_state({ applied_settings: { ...applied_settings, ...wanted } });
+
+    let state = this.#state!;
+    const { search } = settings;
+    const service = search?.service ?? null;
+    const search_key = search?.key ?? null;
+    const new_service = service !== state.applied_search_service;
+    if (state.gbrain_token === null) {
+      // A restored database has the token of the old home under this name.
+      await gbrain.run(['auth', 'revoke', 'panels']);
+      const token = token_in.exec(await gbrain.must(['auth', 'create', 'panels']))?.[0];
+      if (token === undefined) throw new Error('GBrain gave no token');
+      state = this.#update_state({ gbrain_token: token });
+    }
+    if (
+      changed.length === 0 &&
+      !new_service &&
+      search_key === running.search_key &&
+      !are_first_models &&
+      running.programs.has('server')
+    )
+      return this.#send_pages(running, search);
+    this.#set_activity('starting');
+    running.sending_pages?.stop.abort(new Error('The search changes'));
+    await Promise.all([
+      this.#stop_children(running, ['server', 'job_worker'], PROGRAMS_STOP_SECONDS),
+      running.sending_pages?.ended,
+    ]);
+    running.sending_pages = null;
+    if (new_service) await this.#change_search_service(running, settings);
+    const port = await free_port();
+    const owner_token = randomBytes(32).toString('hex');
+    running.client = new GBrainClient(port, state.gbrain_token!);
+    const start_server = async () => gbrain.start_server(port, owner_token, this.#recorded);
+    const start_job_worker = async () => gbrain.start_job_worker(this.#recorded);
+    running.programs.set('server', await start_server());
+    this.#keep_on(running, 'server', start_server);
+    await this.#server_ready(running);
+    running.programs.set('job_worker', await start_job_worker());
+    this.#keep_on(running, 'job_worker', start_job_worker);
+    running.search_key = search_key;
+    this.#send_pages(running, search);
+  }
+  /** A service that is away must not keep the memory off. The next night tries again. */
+  async #change_search_service(running: RunningBrain, settings: BrainSettings): Promise<void> {
+    const service = settings.search?.service ?? null;
+    try {
+      const without_key = this.#gbrain(
+        running.postgres,
+        { ...settings, search: null },
+        running.models,
+      );
+      await without_key.allow_search_data(service !== null);
+      if (service !== null) await running.gbrain.move_search_data(service, 'prepare');
+      this.#update_state({ applied_search_service: service, applied_search_key: null });
+    } catch (error) {
+      this.#closing.signal.throwIfAborted();
+      console.error('The search service of the memory did not change', error);
+    }
+  }
+  /** Searches and saves work meanwhile. A large memory can take long with a new key. */
+  #send_pages(running: RunningBrain, search: SearchAccess | null): void {
+    const { applied_search_service, applied_search_key } = this.#state!;
+    if (search === null || search.service !== applied_search_service) return;
+    if (search.key === applied_search_key || running.sending_pages !== null) return;
+    const stop = new AbortController();
+    const signal = AbortSignal.any([stop.signal, running.stopping.signal]);
+    const send = async () => {
+      try {
+        const options = { limit_seconds: null, signal };
+        await running.gbrain.move_search_data(search.service, 'send_pages', options);
+        this.#update_state({ applied_search_key: search.key });
+      } catch (error) {
+        if (!signal.aborted) console.error('Better search does not have all pages yet', error);
+      }
+      running.sending_pages = null;
+    };
+    running.sending_pages = { stop, ended: send() };
+  }
+  async #server_ready(running: RunningBrain): Promise<void> {
+    const limit = monotonic_seconds() + START_LIMIT_SECONDS;
+    while (!(await running.client.healthy())) {
+      running.stopping.signal.throwIfAborted();
+      if (monotonic_seconds() > limit) throw new Error('The GBrain server did not start');
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+
+  /** A program that ends without our request starts again, with a longer wait each time. */
+  #keep_on(running: RunningBrain, name: ProgramName, start: () => Promise<ChildProcess>): void {
+    const watch = async (child: ChildProcess): Promise<void> => {
+      let attempt = 0;
+      for (let current = child; ;) {
+        const started = monotonic_seconds();
+        await child_lifetime(current).exited;
+        // A stop takes the program out of the list before it ends it.
+        if (running.programs.get(name) !== current) return;
+        console.error(`The ${name} of the memory ended and starts again`, current.exitCode);
+        if (monotonic_seconds() - started > 600) attempt = 0;
+        const wait = RESTART_WAITS_SECONDS[Math.min(attempt++, RESTART_WAITS_SECONDS.length - 1)]!;
+        await new Promise((resolve) => setTimeout(resolve, wait * 1000));
+        if (running.programs.get(name) !== current) return;
+        try {
+          current = await start();
+          running.programs.set(name, current);
+        } catch (error) {
+          console.error(`The ${name} of the memory did not start again`, error);
+        }
+      }
+    };
+    void watch(running.programs.get(name)!);
+  }
+
+  async #run_night({ gbrain, stopping: { signal } }: RunningBrain) {
+    const { logs } = this.#options.folder;
+    const night = await gbrain.run(['dream', '--source', 'default', '--json'], {
+      limit_seconds: null,
+      signal,
+    });
+    signal.throwIfAborted();
+    writeFileSync(join(logs, 'last-night.json'), night.out + night.err, { mode: 0o600 });
+    const health = await gbrain.run(['doctor', '--alert', '--json'], { signal });
+    signal.throwIfAborted();
+    if (health.code !== 0)
+      writeFileSync(join(logs, 'last-health.json'), health.out + health.err, { mode: 0o600 });
+    const unknown = health.code === HEALTH_UNKNOWN;
+    const was_unknown = this.#state!.health_unknown;
+    this.#update_state({ health_unknown: unknown });
+    return {
+      completed: night.code === 0,
+      healthy: health.code !== HEALTH_ACT && !(unknown && was_unknown),
+    };
+  }
+
+  async #stop_programs(seconds: number): Promise<void> {
+    const running = this.#running;
+    if (running === null) return;
+    this.#running = null;
+    running.stopping.abort(new Error('The memory stops'));
+    await Promise.all([
+      this.#stop_children(running, ['job_worker', 'server'], seconds),
+      running.night,
+      running.sending_pages?.ended,
+    ]);
+    await this.#stop_children(running, ['postgres'], DATABASE_FILES_STOP_SECONDS, 'SIGINT');
+  }
+  async #stop_children(
+    running: RunningBrain,
+    names: readonly ProgramName[],
+    seconds: number,
+    signal: NodeJS.Signals = 'SIGTERM',
+  ): Promise<void> {
+    await Promise.all(
+      names.map(async (name) => {
+        const child = running.programs.get(name);
+        if (child === undefined) return;
+        running.programs.delete(name);
+        signal_child(child, signal, name !== 'postgres');
+        const timer = setTimeout(() => signal_child(child, 'SIGKILL'), seconds * 1000);
+        await child_lifetime(child).exited;
+        clearTimeout(timer);
+      }),
+    );
+  }
+}

@@ -1,48 +1,24 @@
-import type { MemoryActivity, MemoryAgentOption, MemoryTokens, NightInterval } from "../../../../server/memory/contracts";
+import { SEARCH_SERVICES, SETUP_STEPS, type MemoryAgentOption, type MemoryChoices, type MemoryProblem, type MemoryTokens, type MemoryView, type ModelChoice, type SearchKey, type SearchService, type SetupStep } from "../../../../server/memory/contracts";
 import { PlannerFetchError } from "../api";
 import { mutateJson } from "../mutate";
 import { saveFailureText } from "../settings/saveFailure";
 import { settingsHref } from "../settings/address";
 import { sidebarRequests, type SidebarCard } from "../sidebarCards";
 
-export const SETUP_STEPS = ["memory", "learn", "models", "search", "on"] as const;
-export type SetupStep = (typeof SETUP_STEPS)[number];
-export const SEARCH_SERVICES = [
-  { id: "voyage", name: "Voyage", url: "https://dashboard.voyageai.com/" },
-  { id: "openai", name: "OpenAI", url: "https://platform.openai.com/api-keys" },
-  { id: "google", name: "Google", url: "https://aistudio.google.com/api-keys" },
-  { id: "openrouter", name: "OpenRouter", url: "https://openrouter.ai/settings/keys" },
-] as const;
-export type SearchServiceId = (typeof SEARCH_SERVICES)[number]["id"];
-export const searchService = (id: SearchServiceId) => SEARCH_SERVICES.find(service => service.id === id)!;
+export { SETUP_STEPS };
+export type { MemoryChoices, MemoryView, ModelChoice, SearchKey, SetupStep };
+export type SearchServiceId = SearchService;
+/** Where a person gets a key. */
+const KEY_PAGES: Record<SearchServiceId, string> = {
+  voyage: "https://dashboard.voyageai.com/",
+  openai: "https://platform.openai.com/api-keys",
+  google: "https://aistudio.google.com/api-keys",
+  openrouter: "https://openrouter.ai/settings/keys",
+};
+export const searchService = (id: SearchServiceId) => ({ id, name: SEARCH_SERVICES[id], url: KEY_PAGES[id] });
+export const searchServices = (Object.keys(SEARCH_SERVICES) as SearchServiceId[]).map(searchService);
 
-/** Null follows the newest model of the family that the agent names. */
-export type ChosenModel = { backend_key: string; model: string | null };
 export type ModelUse = "notes" | "memory";
-export type MemoryChoices = {
-  enabled: boolean;
-  only_my_taste: boolean;
-  notes_model: ChosenModel | null;
-  memory_model: ChosenModel | null;
-  days_between_nights: NightInterval;
-  time_zone: string;
-  /** Null: the memory was turned on once. */
-  setup_step: SetupStep | null;
-};
-export type MemoryProblem =
-  | { kind: "not_in_package" | "no_model" | "did_not_start" | "night_failed" }
-  | { kind: "signed_out" | "did_not_answer"; agent_label: string };
-export type MemoryView = {
-  available: boolean;
-  choices: MemoryChoices | null;
-  /** The service of the saved key. */
-  search_service: SearchServiceId | null;
-  /** The service refused the saved key at the last search. */
-  search_key_refused: boolean;
-  activity: MemoryActivity;
-  problem: MemoryProblem | null;
-  agents: readonly MemoryAgentOption[];
-};
 export type MemoryTokensView = { tokens: MemoryTokens | null };
 
 export const MEMORY_NAME = "Self-improving staff";
@@ -52,22 +28,22 @@ const newest = (agent: MemoryAgentOption, use: ModelUse) => use === "notes" ? ag
 const agentOf = (agents: readonly MemoryAgentOption[], key: string | undefined) => agents.find(({ backend_key }) => backend_key === key);
 
 /** The saved model, or else the first agent that is signed in and has this model filled in. */
-export function chosenModel(view: MemoryView, use: ModelUse): ChosenModel | null {
+export function chosenModel(view: MemoryView, use: ModelUse): ModelChoice | null {
   const { agents } = view;
   const saved = view.choices?.[`${use}_model`];
   if (saved) return saved;
   const agent = agents.find(one => !one.signed_out && newest(one, use)) ?? agents.find(one => !one.signed_out) ?? agents[0];
-  return agent ? { backend_key: agent.backend_key, model: null } : null;
+  return agent ? { backend_key: agent.backend_key, model_id: null } : null;
 }
 /** Null when the agent has no such model, so the person must choose one. */
-export function modelIdOf(agents: readonly MemoryAgentOption[], chosen: ChosenModel | null, use: ModelUse): string | null {
+export function modelIdOf(agents: readonly MemoryAgentOption[], chosen: ModelChoice | null, use: ModelUse): string | null {
   const agent = agentOf(agents, chosen?.backend_key);
   if (!chosen || !agent) return null;
-  return chosen.model ?? newest(agent, use);
+  return chosen.model_id ?? newest(agent, use);
 }
-export function pickModel(agents: readonly MemoryAgentOption[], use: ModelUse, backend_key: string, model: string): ChosenModel {
-  const agent = agentOf(agents, backend_key);
-  return { backend_key, model: agent && newest(agent, use) === model ? null : model };
+export function pickModel(agents: readonly MemoryAgentOption[], use: ModelUse, backend_key: string, model_id: string): ModelChoice {
+  const agent = agentOf(agents, backend_key)!;
+  return { backend_key: agent.backend_key, model_id: newest(agent, use) === model_id ? null : model_id };
 }
 /** Each agent of the two models that must sign in first. */
 export function signedOutAgents(view: MemoryView): readonly MemoryAgentOption[] {
@@ -89,7 +65,6 @@ export function setupFailure(problem: MemoryProblem | null): string {
   return "The memory could not start. Nothing was read.";
 }
 
-export type SearchKey = { service: SearchServiceId; key: string };
 /** Changes what is given and keeps the rest. A key is checked at its service first, and null removes it. */
 export function saveMemory(view: MemoryView | undefined, change: Partial<MemoryChoices>, search_key?: SearchKey | null): Promise<MemoryView> {
   const choices: MemoryChoices = {

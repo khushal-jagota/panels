@@ -6,7 +6,7 @@ import {
   issue_launch_token,
   revoke_launch_tokens,
 } from '../agent_identity/data.ts';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
@@ -17,8 +17,9 @@ import { registerArea } from '../core/authority/register.ts';
 import { decision_routes } from '../tickets/decision_routes.ts';
 import { create_memory_routes } from '../memory/routes.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
+import type { MemoryActivity } from '../memory/contracts.ts';
+import { MemoryFolder } from '../memory/folder.ts';
 import { MemoryService } from '../memory/service.ts';
-import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { monotonic_seconds } from '../lifecycle/configuration.ts';
 import { installCompatibility } from '../core/http/compatibility.ts';
 import { install_request_lifetime } from '../core/http/lifetime.ts';
@@ -33,21 +34,6 @@ import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
 import { send_message, sender_label } from '../message_delivery/service.ts';
 import { PromptDeliveryStarted, type ConversationSystem } from '../conversation/contracts.ts';
-/** Stands in for GBrain and for each program of Postgres. Its server answers with the command. */
-const MEMORY_PROGRAMS = `#!/bin/sh
-case "$1 $3" in
-  "auth "*) echo gbrain_token ;;
-  "jobs "* | "-D -c") exec sleep 600 ;;
-  "serve "*) exec node -e '
-    require("http").createServer(async (request, response) => {
-      let body = "";
-      for await (const part of request) body += part;
-      const text = body && JSON.parse(body).params.name;
-      response.end(JSON.stringify({ result: { content: [{ type: "text", text }] } }));
-    }).listen(Number(process.argv[1]), "127.0.0.1");
-  ' "$4" ;;
-esac
-`;
 // Risk: A new area can bypass rank admission or lose matched parameter names.
 test('registered area applies rank admission for owner, Worker, Manager, and Chief', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'panels-authority-')),
@@ -67,45 +53,63 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     PLAN_FAKE_NOW: '2026-11-11T10:00:00+00:00',
   });
   installMiddleware(app, config);
-  const programs = join(dir, 'memory-programs');
-  writeFileSync(programs, MEMORY_PROGRAMS);
-  chmodSync(programs, 0o700);
   let memory_agent_is_there = true;
+  let memory_activity: MemoryActivity = 'off';
+  const memory_folder = new MemoryFolder(path);
   const memory = new MemoryService({
-    database_path: path,
-    gbrain_version: '1',
-    programs: { gbrain: programs, postgres: () => programs },
-    children: new ChildProcesses(),
-    home_environment: { PATH: process.env.PATH },
-    chosen_agent: async () =>
-      memory_agent_is_there
-        ? {
-            small_model: 'small',
-            middle_model: 'middle',
-            gbrain_small_model: 'litellm:small',
-            gbrain_middle_model: 'litellm:middle',
-            small_model_takes_facts: true,
-            own_agent: null,
-          }
-        : null,
-    ask: async () => ({ text: '', input_tokens: 0, output_tokens: 0 }),
+    folder: memory_folder,
+    brain: {
+      available: true,
+      get activity() {
+        return memory_activity;
+      },
+      run: async () => void (memory_activity = 'on'),
+      stop: async () => void (memory_activity = 'off'),
+      commands: async () => [],
+      use: async (name) => ({ is_error: false, text: name }),
+      night: async () => null,
+      try_again: async () => {},
+      tokens: async () => null,
+    },
+    agents: {
+      options: async () =>
+        memory_agent_is_there
+          ? [
+              {
+                backend_key: parse_backend_instance_id('claude'),
+                label: 'Claude',
+                signed_out: false,
+                models: [],
+                newest_small_model: 'small',
+                newest_middle_model: 'middle',
+              },
+            ]
+          : [],
+      models: async () =>
+        memory_agent_is_there
+          ? {
+              models: {
+                small: { name: 'small', program: null },
+                middle: { name: 'middle', program: null },
+                small_model_takes_facts: true,
+              },
+              problem: null,
+            }
+          : { models: null, problem: { kind: 'no_model' } },
+      check: async () => null,
+      start: async () => ({ address: '', key: '' }),
+      stop: async () => {},
+    },
+    search: {
+      refused: false,
+      check: async () => {},
+      start: async ({ service }) => ({ service, key: '', address: '' }),
+      stop: async () => {},
+    },
     agents_work: () => false,
     now: () => new Date(),
     announce: () => {},
   });
-  const memory_agents = async () =>
-    memory_agent_is_there
-      ? [
-          {
-            backend_key: parse_backend_instance_id('claude'),
-            label: 'Claude',
-            signed_out: false,
-            models: [],
-            newest_small_model: 'small',
-            newest_middle_model: 'middle',
-          },
-        ]
-      : [];
   const admitted = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
   registerArea(
@@ -156,10 +160,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         scope.post('/messages/send', async (request) => services.identity(request));
         scope.get('/updates/identity-proof', async (request) => services.identity(request));
         await scope.register(decision_routes, services);
-        await scope.register(
-          create_memory_routes({ service: memory, agents: memory_agents }),
-          services,
-        );
+        await scope.register(create_memory_routes(memory), services);
       },
     },
     { database: db, config, clock: buildClock(config) },
@@ -213,11 +214,11 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     const choices = {
       enabled: true,
       only_my_taste: false,
-      backend_key: 'claude',
-      small_model: null,
-      middle_model: null,
+      notes_model: { backend_key: 'claude', model_id: null },
+      memory_model: { backend_key: 'claude', model_id: null },
       days_between_nights: 1,
       time_zone: 'UTC',
+      setup_step: null,
     };
     const change_memory = async (change: Partial<typeof choices>) => {
       const payload = { ...choices, ...change };
@@ -253,7 +254,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         expect(refused.json().error.code).toBe('agent_forbidden');
       }
     }
-    expect(memory.choices?.only_my_taste).toBe(true);
+    expect(memory_folder.read_choices()?.only_my_taste).toBe(true);
     expect(await change_memory({ enabled: false })).toEqual({
       statusCode: 200,
       activity: 'off',

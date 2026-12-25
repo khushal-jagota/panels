@@ -18,6 +18,8 @@ The publisher also checks the committed [iOS review](ios-compatibility.md). GitH
 
 The archives and a manifest hold the server, the built screens, the Node runtime and the machine code for each system. Installation runs no package installer and no source build. They also hold the programs of [the memory](memory.md#how-a-release-gets-the-programs).
 
+All four packages (the home and the machine code, for Linux and the Mac) get their files from one step, `export_app` in `server/environments/release/build.ts`. It exports the whole commit, removes the iPhone app and the tests (`unused_in_packages`), installs the server dependencies and builds the web app. After that, each system only adds its own native files, start files and signed launcher. No list of folders decides what a Mac gets.
+
 The host supplies the system libraries in the release's runtime contract, media tools such as `ffprobe`, and credentials. Credentials, data and logs stay outside the release, so replacing the app does not replace them. Conversations use owner-maintained agent CLIs that an app update does not change ([Conversations](conversations.md)).
 
 The release holds no agent. An older release carried Claude Code and Codex, and [the update keeps those copies](conversations.md#agents-from-an-older-release).

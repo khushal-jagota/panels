@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import type { ReleaseExecution, RuntimeTarget } from '../environments/release/contracts.ts';
 import { MAC_HOME_MINIMUM_OS } from '../environments/release/mac_home_configuration.ts';
 import { run_release_command } from '../environments/release/process.ts';
-import { MEMORY_PROGRAMS_DIRECTORY } from './programs.ts';
+import { MEMORY_PROGRAMS_DIRECTORY } from './brain/programs.ts';
 import { PINNED, read_pinned_file, type PinnedFile } from './release_files.ts';
 
 const POSTGRES_PROGRAMS = [

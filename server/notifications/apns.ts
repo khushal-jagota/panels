@@ -29,6 +29,7 @@ export function notification_payload(intent: NotificationIntent, origin: string)
       aps: {
         alert: { title: intent.title, body: intent.body },
         sound: 'default',
+        ...(intent.urgent ? { 'interruption-level': 'time-sensitive' } : {}),
         'thread-id': intent.tag,
         ...(reply === null ? {} : { category: MESSAGE_REPLY_CATEGORY }),
       },

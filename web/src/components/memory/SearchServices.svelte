@@ -1,11 +1,11 @@
 <script lang="ts">
   /** The services that give a key for search by meaning. Voyage is recommended, and the others are one press away. */
-  import { SEARCH_SERVICES, type SearchServiceId } from "../../lib/memory/memory";
+  import { searchServices, type SearchServiceId } from "../../lib/memory/memory";
   let { service, onchange }: { service: SearchServiceId; onchange: (service: SearchServiceId) => void } = $props();
 </script>
 
 <div class="services" role="radiogroup" aria-label="Service">
-  {#each SEARCH_SERVICES as item (item.id)}
+  {#each searchServices as item (item.id)}
     <label><input class="sr" type="radio" name="service" value={item.id} checked={item.id === service} onchange={() => onchange(item.id)} />{item.name}{#if item.id === "voyage"}<small>Recommended</small>{/if}</label>
   {/each}
 </div>

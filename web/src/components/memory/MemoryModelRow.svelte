@@ -2,12 +2,12 @@
   /** One of the two models of the memory, with the usual picker. Only an agent of the home machine can answer. */
   import { createQuery } from "@tanstack/svelte-query";
   import { resolveModelPicker } from "../../lib/conversation/modelPicker";
-  import { chosenModel, modelIdOf, pickModel, type ChosenModel, type MemoryView, type ModelUse } from "../../lib/memory/memory";
+  import { chosenModel, modelIdOf, pickModel, type ModelChoice, type MemoryView, type ModelUse } from "../../lib/memory/memory";
   import { queries } from "../../lib/queryCatalogue";
   import UnifiedModelPicker from "../conversation/UnifiedModelPicker.svelte";
   import SettingsRow from "../settings/SettingsRow.svelte";
 
-  let { use, view, error = null, onchoose }: { use: ModelUse; view: MemoryView; error?: string | null; onchoose: (chosen: ChosenModel) => void } = $props();
+  let { use, view, error = null, onchoose }: { use: ModelUse; view: MemoryView; error?: string | null; onchoose: (chosen: ModelChoice) => void } = $props();
   const label = $derived(use === "notes" ? "Notes" : "Memory");
   const backends = createQuery(() => queries.backends());
   const drivers = createQuery(() => queries.drivers());

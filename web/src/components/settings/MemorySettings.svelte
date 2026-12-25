@@ -5,7 +5,7 @@
   import { settingsHref } from "../../lib/settings/address";
   import { saveFailureText } from "../../lib/settings/saveFailure";
   import { MEMORY_NAME, saveMemory, searchKeyFailure, searchService, SETUP_HREF, setupFailure, setupState, tryMemoryAgain,
-    type ChosenModel, type MemoryChoices, type ModelUse, type SearchKey, type SearchServiceId } from "../../lib/memory/memory";
+    type ModelChoice, type MemoryChoices, type ModelUse, type SearchKey, type SearchServiceId } from "../../lib/memory/memory";
   import { formatTokens } from "../../lib/usage/usageFormat";
   import Button from "../Button.svelte";
   import ChoiceMenu from "../ChoiceMenu.svelte";
@@ -35,7 +35,7 @@
     await memory.refetch();
   }
   let modelError = $state<{ use: ModelUse; text: string } | null>(null);
-  async function chooseModel(use: ModelUse, chosen: ChosenModel): Promise<void> {
+  async function chooseModel(use: ModelUse, chosen: ModelChoice): Promise<void> {
     modelError = null;
     try { await save({ [`${use}_model`]: chosen }); }
     catch (failure) { modelError = { use, text: saveFailureText(failure, "Could not save. Regular Staff did not change the model.") }; }
@@ -96,12 +96,12 @@
         {/if}
       </SettingsSection>
     {:else}
-      {#if view.problem}
+      {#if view.problem && view.problem.kind !== "did_not_answer"}
         {@const problem = view.problem}
         <SettingsSection first>
           <SettingsRow danger role="alert" {error}
-            label={`Learning has stopped: ${problem.kind === "signed_out" ? `${problem.agent_label} is signed out.` : problem.kind === "did_not_answer" ? `${problem.agent_label} did not answer.` : PROBLEMS[problem.kind][0]}`}>
-            {#snippet description()}{#if problem.kind === "signed_out"}Sign in under <a href={settingsHref("backends")}>Backends</a>, then try again.{:else if problem.kind === "did_not_answer"}Regular Staff tries again each minute.{:else}{PROBLEMS[problem.kind][1]}{/if}{/snippet}
+            label={`Learning has stopped: ${problem.kind === "signed_out" ? `${problem.agent_label} is signed out.` : PROBLEMS[problem.kind][0]}`}>
+            {#snippet description()}{#if problem.kind === "signed_out"}Sign in under <a href={settingsHref("backends")}>Backends</a>, then try again.{:else}{PROBLEMS[problem.kind][1]}{/if}{/snippet}
             {#snippet control()}{#if problem.kind !== "not_in_package"}<Button disabled={trying} onclick={() => void tryAgain()}>Try again</Button>{/if}{/snippet}
           </SettingsRow>
         </SettingsSection>

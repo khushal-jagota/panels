@@ -89,8 +89,9 @@ struct ReviewView: View {
         let resource = store.resources.handle(TicketResources.detail(id))
         let detail = resource.value?.detail
         return TicketActionsSheet(ticketID: id, ticket: detail, manifest: nil, client: store.client,
-            loadError: resource.error, onDeleted: {
+            loadError: resource.error, onBacklogged: { session.putAway(id) }, onDeleted: {
                 actionItem = nil
+                session.putAway(id)
                 Task { await store.reviewQueueResource.refreshNow() }
             }, refresh: {
                 if detail == nil { await resource.refresh() }
@@ -255,6 +256,18 @@ private struct ReviewCardScreen<Bar: View>: View {
     @State private var motion = ReviewCardMotion()
 
     var body: some View {
+        card.environment(\.reviewEnded, session.ended(item) { opensNewVersion in
+            guard opensNewVersion else { skip(nil); return }
+            motion.leave(swipeWidth: nil) {
+                guard session.presents(item, at: presentation) else { return }
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { session.openNewVersion(item) }
+            }
+        })
+    }
+
+    @ViewBuilder private var card: some View {
         let proposal = item.reviewItemType == "proposal"
         topBar(proposal ? { skip(nil) } : nil, busyAction != nil || motion.leaving || (proposal && session.decisions.decision(for: item).busy))
         switch item.reviewItemType {
@@ -391,8 +404,14 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
     }
     @ScaledMetric(relativeTo: .title) private var titleSize: CGFloat = 23
     @ScaledMetric private var recapSize: CGFloat = 14
+    private struct Heading: Equatable { let title: String; let recap: String? }
+    /// A new title or recap can have more lines, so it waits until the reader is at the top.
+    @State private var heading: Heading?
+    @State private var scrolled = false
 
     var body: some View {
+        let latest = Heading(title: self.title, recap: self.recap)
+        let title = (heading ?? latest).title, recap = (heading ?? latest).recap
         GeometryReader { geometry in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -467,6 +486,11 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
                     }
                 }
             }
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 1 } action: { _, away in
+                scrolled = away
+                if !away { heading = latest }
+            }
+            .onChange(of: latest, initial: true) { _, latest in if !scrolled || heading == nil { heading = latest } }
             .accessibilityIdentifier("review-content")
             .gesture(TapGesture().onEnded { textEntry?.endEditing() })
             .scrollDismissesKeyboard(.interactively)

@@ -8,7 +8,7 @@ struct ReviewProposalCard: View {
     @Bindable var decision: ReviewDecision
     /// Why a decision on this proposal, or on the version before it, came back.
     let refusal: ReturnedDecision?
-    /// Set when the proposal moved to another reviewer while on screen.
+    /// Set when the proposal stopped waiting while on screen.
     let notice: ReviewNotice?
     @Binding var cardHeight: CGFloat
     let motion: ReviewCardMotion
@@ -35,10 +35,7 @@ struct ReviewProposalCard: View {
         ReviewCardFrame(title: decision.ticket?.title ?? item.title, recap: recap, recapTarget: item.recapTarget, inline: true, motion: motion,
                         locked: busyAction != nil || decision.busy, onSkip: onSkip, refresh: { await refresh() }) {
             VStack(alignment: .leading, spacing: 14) {
-                if let notice {
-                    ReviewInlineNote(tone: .info, title: "Reviewer changed", text: "\(notice.reviewer) reviews this now.")
-                }
-                if notice == nil, let olderHome = decision.olderHome, refusal?.shown(on: decision.ticket)?.homeTooOld != true {
+                if let olderHome = decision.olderHome, refusal?.shown(on: decision.ticket)?.homeTooOld != true {
                     ReviewInlineNote(tone: .info, title: olderHome)
                 }
                 if let proposal = decision.proposal, let ticket = decision.ticket {
@@ -49,7 +46,7 @@ struct ReviewProposalCard: View {
                             // The words line up with the proposal. The key reaches into the corner of the card.
                             .padding(.horizontal, -12).padding(.top, -10)
                         ProposalContent(card: proposal.card, text: proposal.body, pages: proposal.pages, lead: true, bleed: 14)
-                            .environment(\.answersScope, notice == nil ? AnswersScope(server: LocalStore.server(store.baseURL), ticketID: ticket.id, proposal: proposal) : nil)
+                            .environment(\.answersScope, AnswersScope(server: LocalStore.server(store.baseURL), ticketID: ticket.id, proposal: proposal))
                         CommandRunLine(proposal: proposal, ticketID: ticket.id)
                         if proposal.isBrief {
                             WorkerSetupLine(ticket: ticket, refresh: refresh)
@@ -62,10 +59,10 @@ struct ReviewProposalCard: View {
                 } else if decision.error == nil {
                     ScreenLoadingView(title: "review").frame(height: cardHeight)
                 }
-                if notice == nil, let error = decision.error, refusal?.shown(on: decision.ticket) == nil, decision.proposal == nil || decision.changed {
+                if notice == nil, decision.proposal == nil, let error = decision.error, refusal?.shown(on: decision.ticket) == nil {
                     Text(error).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
-                    Button(decision.changed ? "Reload proposal" : "Try again") {
-                        Task { await store.refresh(); await load(.now, discardDraft: decision.changed) }
+                    Button("Try again") {
+                        Task { await store.refresh(); await load(.now) }
                     }.disabled(decision.busy).panelsScaledFont(size: 13)
                 }
             }
@@ -104,8 +101,8 @@ struct ReviewProposalCard: View {
         .disabled(!actionable || busyAction != nil)
     }
 
-    private func load(_ reading: ReviewDecision.Reading, discardDraft: Bool = false) async {
-        await decision.load(item: item, api: store.client, resources: store.resources, reading: reading, discardDraft: discardDraft)
+    private func load(_ reading: ReviewDecision.Reading) async {
+        await decision.load(item: item, api: store.client, resources: store.resources, reading: reading)
     }
     private func refresh() async {
         guard notice == nil else { return }
@@ -128,7 +125,7 @@ struct ReviewProposalDock: View {
     @Bindable var decision: ReviewDecision
     /// Why a decision on this proposal, or on the version before it, came back.
     let refusal: ReturnedDecision?
-    /// Set when the proposal moved to another reviewer while on screen.
+    /// Set when the proposal stopped waiting while on screen.
     let notice: ReviewNotice?
     @Binding var sheet: DecisionSheet?
     @Binding var busyAction: String?
@@ -147,10 +144,10 @@ struct ReviewProposalDock: View {
     private var actionable: Bool { notice == nil && decision.ready }
     private var ready: Bool { actionable && sheet == nil }
     private var answers: KeptAnswers.Summary? {
-        guard notice == nil, let ticket = decision.ticket, let proposal = decision.proposal else { return nil }
+        guard let ticket = decision.ticket, let proposal = decision.proposal else { return nil }
         return KeptAnswers.shared.summary(AnswersScope(server: LocalStore.server(api.baseURL), ticketID: ticket.id, proposal: proposal))
     }
-    /// A refusal and a changed proposal say so where the dock's screen shows them.
+    /// A refusal says so where the dock's screen shows it, and the queue says what changed.
     private var error: String? { decision.error == refusal?.note || decision.changed ? nil : decision.error }
 
     var body: some View {
@@ -169,8 +166,10 @@ struct ReviewProposalDock: View {
         }
         // The first stamp is not a change: the view gets the Ticket's record only after its card asks.
         .onChange(of: decision.ticket.flatMap { store.ticketStamp($0.id) }) { old, _ in if old != nil { decision.ticketChanged() } }
-        // A move to another reviewer turns the decision off, an open sheet included.
-        .onChange(of: notice != nil) { _, moved in if moved { sheet = nil } }
+        // The Ticket can say before the queue does that the proposal no longer waits.
+        .task(id: decision.changed) { if decision.changed, notice == nil { await store.reviewQueueResource.refreshNow() } }
+        // The end of the card turns the decision off, an open sheet included.
+        .onChange(of: notice != nil) { _, ended in if ended { sheet = nil } }
         .onChange(of: sheet) { _, value in
             if value != nil { sheetPresented = true }
         }

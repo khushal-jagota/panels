@@ -110,6 +110,7 @@
   .c2-status[data-conversation-row="turn_ended"] {
     align-items: center;
     .cv-system-line { align-self: center; color: var(--cv-failure-ink); font-size: 12px; line-height: 16px; }
+    p.c2-failed-next { max-width: 420px; padding: 0; text-align: center; }
   }
   .c2-failed { width: min(100%, 420px); margin: 0; padding: 0; background: none; }
   .c2-failed .c2-failed-line {

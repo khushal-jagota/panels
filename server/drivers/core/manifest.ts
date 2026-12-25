@@ -51,13 +51,11 @@ export interface DriverManifest {
     readonly middle_model_family: string;
     /** The small model may take facts from notes. GBrain tested this for few models. */
     readonly small_model_takes_facts?: boolean;
-    /** GBrain asks this agent by itself. */
-    readonly gbrain_provider?: {
-      readonly name: string;
-      readonly program_environment_name: string;
-      /** Keeps these questions out of the sessions of the person. */
-      readonly arguments: readonly string[];
-    };
+    /**
+     * Another program can start this agent for one question. These arguments keep the questions
+     * out of the sessions of the person.
+     */
+    readonly one_question_arguments?: readonly string[];
   };
   readonly status_recipe: ProbeRecipe;
   readonly sign_in?: SignInRecipe;

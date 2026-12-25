@@ -63,6 +63,7 @@ import {
   ClaudeEvents,
   composer_catalog,
   durable_session_id,
+  record,
   validate_message,
   result_matches_background_task,
   is_background_result,
@@ -71,6 +72,7 @@ import { ClaudeBackground } from './background.ts';
 import { ClaudeAsks } from './asks.ts';
 import { native_timer_hooks, timer_turn_reason } from './native_timers.ts';
 import { system_notice } from './notices.ts';
+import { claude_account_limit } from './account_limit.ts';
 import {
   CLAUDE_CAPABILITIES,
   claude_selection_transition,
@@ -141,6 +143,8 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
   private readonly client_settlements = new Set<Promise<void>>();
   private reader_cancel: AbortController | null = null;
   private wire_broken = false;
+  /** Claude sends this only when it changes, so it outlives a turn. */
+  private rate_limit_info: Record<string, unknown> | null = null;
   private wire_failure: { why: string; cause: unknown } | null = null;
   private readonly standard_error: string[] = [];
   private available_command_names = new Set<string>();
@@ -740,6 +744,10 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
             ending === ConversationTurnEnding.failed ? this.standard_error_tail() : null,
           child_disposition: this.wire_broken ? 'broken' : 'reusable',
           model_not_found: ending === ConversationTurnEnding.failed && turn.model_not_found,
+          account_limit:
+            ending === ConversationTurnEnding.failed && turn.rate_limited
+              ? claude_account_limit(this.rate_limit_info, new Date())
+              : null,
         }),
       );
     } finally {
@@ -850,6 +858,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     const session_id = durable_session_id(message);
     if (session_id !== null) await this.note_session_id(session_id);
     if (this.wire_broken) return;
+    if (message.type === 'rate_limit_event') this.rate_limit_info = record(message.rate_limit_info);
     let result_names: ReadonlySet<string> | undefined;
     const activation = this.agent_turn_activation;
     if (message.type === 'result' && activation !== null) {
@@ -909,6 +918,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     else if (message.type === 'assistant') {
       if (message.error === 'model_not_found' && message.parent_tool_use_id == null)
         turn.model_not_found = true;
+      if (message.parent_tool_use_id == null) turn.rate_limited = message.error === 'rate_limit';
       await this.events.assistant_message(turn, message);
     } else if (message.type === 'user') await this.events.user_message(turn, message);
     else if (message.type === 'result') await this.result_message(turn, message, result_names);

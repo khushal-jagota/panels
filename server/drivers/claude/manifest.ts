@@ -29,11 +29,7 @@ export const claude_manifest: DriverManifest = {
     small_model_family: 'haiku',
     middle_model_family: 'sonnet',
     small_model_takes_facts: true,
-    gbrain_provider: {
-      name: 'claude-cli',
-      program_environment_name: 'GBRAIN_CLAUDE_CLI_BIN',
-      arguments: ['--no-session-persistence'],
-    },
+    one_question_arguments: ['--no-session-persistence'],
   },
   status_recipe: {
     executable_name: 'claude',
