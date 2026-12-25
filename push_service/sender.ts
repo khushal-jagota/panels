@@ -77,13 +77,19 @@ class Connection {
   check(): void {
     const session = this.session;
     if (!session || session.connecting || session.closed || session.destroyed) return;
-    const timer = setTimeout(() => session.destroy(), ANSWER_MS);
+    const timer = setTimeout(() => this.replace(session), ANSWER_MS);
     session.ping(() => clearTimeout(timer));
+  }
+  /** New messages get a new connection. Messages on the old one can still get their answer. */
+  private replace(session: ClientHttp2Session): void {
+    if (this.session === session) this.session = undefined;
+    session.close();
+    setTimeout(() => session.destroy(), ANSWER_MS).unref();
   }
   close(): void {
     this.session?.close();
   }
-  ask(request: AppleRequest, now: number): Promise<AppleAnswer> {
+  ask(request: Omit<AppleRequest, 'proven'>, now: number): Promise<AppleAnswer> {
     return new Promise((resolve) => {
       const none = (reason: string) => resolve({ status: 0, reason, dead_at: null });
       const session = this.open();
@@ -100,8 +106,8 @@ class Connection {
       });
       const timer = setTimeout(() => {
         none('Timeout');
-        // A connection that gives no answer must not hold the next message.
-        session.destroy();
+        stream.close();
+        this.replace(session);
       }, ANSWER_MS);
       let status = 0;
       let text = '';
@@ -153,6 +159,7 @@ class Results {
 
 class Sender {
   private readonly results = new Results();
+  private readonly proven_results = new Results();
   /** Null without a usable key. */
   private readonly messages: Connection | null = null;
   /** Test requests make errors at Apple, so they stay away from the messages. */
@@ -179,7 +186,10 @@ class Sender {
     this.messages?.close();
     this.tests?.close();
   }
-  private async ask(connection: Connection | null, request: AppleRequest): Promise<AppleAnswer> {
+  private async ask(
+    connection: Connection | null,
+    request: Omit<AppleRequest, 'proven'>,
+  ): Promise<AppleAnswer> {
     if (!connection) return { status: 0, reason: 'NoKey', dead_at: null };
     return connection
       .ask(request, this.clock())
@@ -188,6 +198,7 @@ class Sender {
   async send(request: AppleRequest) {
     const answer = await this.ask(this.messages, request);
     this.results.add(answer, this.clock());
+    if (request.proven) this.proven_results.add(answer, this.clock());
     return { ...answer, sends_ok: this.results.ok(this.clock()) };
   }
   private async test(topics: string[]): Promise<Record<string, string>> {
@@ -210,7 +221,7 @@ class Sender {
     const apple = await this.held.answers;
     // Apple knows our sign-in and our topic, and does not know the phone.
     const apple_ok = topics.every((topic) => apple[topic] === 'BadDeviceToken');
-    return { apple, apple_ok, sends_ok: this.results.ok(now) };
+    return { apple, apple_ok, sends_ok: this.proven_results.ok(now) };
   }
 }
 

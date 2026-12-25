@@ -1,10 +1,19 @@
 /** The one place that starts the sender. Another way to run it changes only this file and its entry in wrangler.jsonc. */
-import type { AppleRequest, SendAnswer, SenderHealth, Services } from './contracts.ts';
+import type {
+  AppleRequest,
+  Database,
+  HealthState,
+  SendAnswer,
+  SenderHealth,
+  Services,
+} from './contracts.ts';
+import { HeldHealth, read_health } from './health.ts';
 
 const PORT = 8080;
 /** A home waits ten seconds. */
 const ANSWER_MS = 9_000;
 const START_MS = 8_000;
+const READY_MS = 2_000;
 const KEEP_MS = 6 * 3600 * 1000;
 
 interface Container {
@@ -26,6 +35,7 @@ interface Environment {
   /** Changes with each deploy and each new secret. */
   VERSION: { id: string };
   APPLE_KEY?: string;
+  DB: Database;
 }
 export interface SenderNamespace {
   idFromName(name: string): unknown;
@@ -39,6 +49,9 @@ export abstract class ContainerHost {
   private readonly environment: Environment;
   private ready: Promise<void> | undefined;
   private up = false;
+  private readonly health = new HeldHealth((now) =>
+    read_health(this.environment.DB, (topics) => this.ask_health(topics), now),
+  );
   constructor(state: State, environment: Environment) {
     this.state = state;
     this.environment = environment;
@@ -64,7 +77,9 @@ export abstract class ContainerHost {
             enableInternet: true,
           });
         }
-        const answer = await container.getTcpPort(PORT).fetch('http://sender/ready');
+        const answer = await container
+          .getTcpPort(PORT)
+          .fetch('http://sender/ready', { signal: AbortSignal.timeout(READY_MS) });
         if (answer.ok) break;
       } catch (error) {
         if (Date.now() > until) throw error;
@@ -74,8 +89,17 @@ export abstract class ContainerHost {
     }
     await container.setInactivityTimeout(KEEP_MS);
   }
+  private async ask_health(topics: string[]): Promise<SenderHealth> {
+    const response = await this.ask('/health', JSON.stringify(topics));
+    if (!response.ok) throw new Error('The sender did not answer.');
+    return (await response.json()) as SenderHealth;
+  }
   async fetch(request: Request): Promise<Response> {
-    const body = await request.text();
+    const { pathname } = new URL(request.url);
+    if (pathname === '/health') return Response.json(await this.health.get(Date.now()));
+    return this.ask(pathname, await request.text());
+  }
+  private async ask(path: string, body: string): Promise<Response> {
     // The container can stop at any time. A start that still runs is no stop.
     if (this.up && !this.state.container.running) this.ready = undefined;
     if (!this.ready) this.up = false;
@@ -84,9 +108,11 @@ export abstract class ContainerHost {
       await this.ready;
       this.up = true;
       // Only once. A second try can start a second card on the phone.
-      return await this.state.container
-        .getTcpPort(PORT)
-        .fetch(request.url, { method: 'POST', body });
+      return await this.state.container.getTcpPort(PORT).fetch(`http://sender${path}`, {
+        method: 'POST',
+        body,
+        signal: AbortSignal.timeout(ANSWER_MS),
+      });
     } catch {
       this.ready = undefined;
       return new Response(null, { status: 503 });
@@ -94,8 +120,8 @@ export abstract class ContainerHost {
   }
 }
 
-export function sender_of(namespace: SenderNamespace): Services['sender'] {
-  const ask = async (path: string, body: unknown) => {
+export function sender_of(namespace: SenderNamespace): Pick<Services, 'send' | 'health'> {
+  const ask = async (path: string, body?: unknown) => {
     const response = await namespace
       .get(namespace.idFromName('sender'))
       .fetch(`http://sender${path}`, {
@@ -108,6 +134,6 @@ export function sender_of(namespace: SenderNamespace): Services['sender'] {
   };
   return {
     send: (request: AppleRequest): Promise<SendAnswer> => ask('/send', request),
-    health: (topics: string[]): Promise<SenderHealth> => ask('/health', topics),
+    health: (): Promise<HealthState> => ask('/health'),
   };
 }

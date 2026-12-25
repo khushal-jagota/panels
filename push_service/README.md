@@ -7,7 +7,7 @@ It is not live yet, and no home or app uses it. It is separate from the website 
 - **The front** is a Cloudflare Worker with one D1 database. `passes.ts` keeps which address leads to which Apple token. `sending.ts` turns a request of a home into a request to Apple.
 - **The sender** (`sender.ts`) is one Node process in a Cloudflare Container. Only the front can reach it. It holds the connections to Apple and has the key in memory. `host.ts` starts it.
 
-It keeps no messages, names, home addresses or network addresses. Addresses and phone keys are stored as hashes. A daily job at 00:05 UTC deletes the counts of earlier days and each pass that nobody used or renewed for 90 days. The restore history of D1 (Time Travel) can hold deleted rows for 30 days on the paid plan, and nobody can turn it off.
+It keeps no messages, names, home addresses or network addresses. Addresses and phone keys are stored as hashes. A daily job at 00:05 UTC deletes the counts of earlier days and each pass that nobody used or renewed for 90 days. A pass that never got a message through goes after 14 days without a renewal. The restore history of D1 (Time Travel) can hold deleted rows for 30 days on the paid plan, and nobody can turn it off.
 
 ## Requests
 
@@ -17,9 +17,9 @@ Each answer is JSON with a `code`. Times to wait (`retry_after`) are in seconds.
 - `POST /v1/send`: a home sends an alert or a card to one address. Answers: `sent`, `bad_request`, `gone`, `limit`, `unavailable`.
 - `GET /health`: the state of the service.
 
-An Apple token can get 500 sends a day, and 50 more only to end a card. It can be in ten passes. A new one closes the pass with the oldest renewal. One network address can make about 20 pass requests a minute.
+An Apple token can get 500 sends a day, and 50 more only to end a card. It can be in ten passes. A new one closes the pass with the oldest renewal. One network address can make about 20 pass requests a minute, and one wide IPv6 network (/48) about 100. The service takes 20,000 new passes a day. Renewals do not count.
 
-If Apple refuses a token, the service pauses the address for one day. Only a second refusal after the pause deletes it, and never while many sends fail or many addresses are paused.
+If Apple refuses a token, the service pauses the address for one day. Only a second refusal after the pause deletes it. It deletes none while many sends fail, or if several addresses paused in the last seven days and got no message through since.
 
 ## First setup
 
@@ -99,15 +99,16 @@ The sender starts again with the new key at the next request. Then check the hea
 
 `curl -s https://push.regularstaff.com/health`
 
-It sends no notification. The sender asks Apple about a token that no phone has. `BadDeviceToken` is the good answer: Apple knows our key and our topic. An answer holds for five minutes, so wait that long after a repair. A new key or a deploy asks again at once.
+It sends no notification. The sender asks Apple about a token that no phone has. `BadDeviceToken` is the good answer: Apple knows our key and our topic. The answer of Apple holds for five minutes and the whole state for two, so wait seven minutes after a repair. A new key or a deploy asks again at once.
 
 | `false` | Meaning | What to do |
 | --- | --- | --- |
 | `database` | D1 does not answer. | Look at the status page of Cloudflare. |
 | `sender` | The container does not answer. | Wait two minutes. Then look at the container in the dashboard. |
 | `apple` | Apple refuses us or does not answer. `apple_answers` gives the reason. | `NoKey`: the secret is missing or has the wrong form. `InvalidProviderToken`: wrong Key ID, Team ID or key, or the key was revoked. `TopicDisallowed` or `DeviceTokenNotForTopic`: the key does not have that topic. |
-| `sends` | At least five sends failed in 15 minutes, and more than one in five. | Read the log of the Worker in the dashboard. It has one line for each fault, with its kind and status. |
-| `pauses` | More than five addresses are paused, and more than one in twenty. | Find and repair the wrong setting. Then end the pauses. |
+| `sends` | For passes that got a message through before: at least five sends failed in 15 minutes, and more than one in five. | Read the log of the Worker in the dashboard. It has one line for each fault, with its kind and status. |
+| `pauses` | For the same passes: more than five addresses are paused, and more than one in twenty. | Find and repair the wrong setting. Then end the pauses. |
+| `new_passes` | The daily total of new passes is reached. Phones with a pass are not affected. | Look at the number of requests in the dashboard. The total starts again at 00:00 UTC. |
 
 ```sh
 npx wrangler@4.176.2 d1 execute regularstaff-push --remote --command "UPDATE addresses SET paused_until = NULL"

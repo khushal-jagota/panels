@@ -6,6 +6,8 @@ export interface AppleRequest {
   expiration: number;
   collapse_id?: string;
   payload: string;
+  /** Apple accepted a message for this pass before, so a fault now is probably ours. */
+  proven: boolean;
 }
 export interface AppleAnswer {
   /** Zero means that Apple gave no answer. */
@@ -15,12 +17,14 @@ export interface AppleAnswer {
   dead_at: number | null;
 }
 export interface SendAnswer extends AppleAnswer {
+  /** Counts all sends, because no pass is proven at the first launch. */
   sends_ok: boolean;
 }
 export interface SenderHealth {
   /** Apple's answer for a token that no phone has, for each topic. */
   apple: Record<string, string>;
   apple_ok: boolean;
+  /** Counts proven passes only. */
   sends_ok: boolean;
 }
 
@@ -35,10 +39,22 @@ export interface Statement {
 }
 export interface Services {
   database: Database;
-  sender: {
-    send(request: AppleRequest): Promise<SendAnswer>;
-    health(topics: string[]): Promise<SenderHealth>;
-  };
-  /** False when this network address made too many pass requests in the last minute. */
-  permits(network_address: string): Promise<boolean>;
+  send(request: AppleRequest): Promise<SendAnswer>;
+  health(): Promise<HealthState>;
+  /** False when one of these networks made too many pass requests in the last minute. */
+  permits(networks: Networks): Promise<boolean>;
+}
+export interface Networks {
+  near: string;
+  /** Only for IPv6, where one customer can have many near networks. */
+  wide: string | null;
+}
+export interface HealthState {
+  database: boolean;
+  sender: boolean;
+  apple: boolean;
+  sends: boolean;
+  pauses: boolean;
+  new_passes: boolean;
+  apple_answers: Record<string, string>;
 }

@@ -3,6 +3,7 @@ import {
   answer,
   bad_request,
   bearer,
+  count_today,
   DAY_MS,
   day_of,
   exact_fields,
@@ -21,7 +22,10 @@ const SENDS_PER_DAY = 500;
 /** A card must always be able to end. */
 const EXTRA_ENDS = 50;
 const PAUSE_MS = DAY_MS;
+const REMEMBERED_MS = 7 * DAY_MS;
 const CARD_LIFETIME_SECONDS = 3600;
+/** The clock of a home can be a little ahead. */
+const CLOCK_SECONDS = 300;
 const LATEST_EXPIRY_SECONDS = 24 * 3600;
 /** The version, the nonce and the check add 29 bytes to a filled message. */
 const SEALED_BYTES = [1024, 2048, 2800].map((filled) => filled + 29);
@@ -36,12 +40,13 @@ interface AddressRow {
   kind: AddressKind;
   token: string;
   used_on: string;
+  proven: number;
   paused_until: number | null;
 }
 interface Push {
   address_kind: AddressKind;
   ends: boolean;
-  build(row: AddressRow): AppleRequest;
+  build(row: AddressRow): Omit<AppleRequest, 'proven'>;
 }
 
 function sealed_size(value: unknown): number | null {
@@ -84,7 +89,7 @@ function read_card(value: unknown, now_seconds: number): Push | null {
   const { kind, count, skipped, generation, at } = body;
   if (!is_whole(count, 0, 99_999) || !is_whole(skipped, 0, 99_999)) return null;
   if (!is_whole(generation, 0, Number.MAX_SAFE_INTEGER)) return null;
-  if (!is_whole(at, 1, now_seconds + LATEST_EXPIRY_SECONDS)) return null;
+  if (!is_whole(at, 1, now_seconds + CLOCK_SECONDS)) return null;
   // Same form as live_activity_payload in server/notifications/live_activity.ts.
   const aps = {
     timestamp: at,
@@ -128,7 +133,7 @@ export async function send(request: Request, services: Services, now: number): P
   const hash = await hash_of(address);
   const row = await database
     .prepare(
-      `SELECT a.pass_id, a.kind, a.token, a.paused_until, p.used_on
+      `SELECT a.pass_id, a.kind, a.token, a.paused_until, p.used_on, p.proven
       FROM addresses a JOIN passes p ON p.id = a.pass_id WHERE a.hash = ? AND p.deleted = 0`,
     )
     .bind(hash)
@@ -137,12 +142,14 @@ export async function send(request: Request, services: Services, now: number): P
   if (row.kind !== push.address_kind) return bad_request();
   if (row.paused_until !== null && row.paused_until > now)
     return unavailable(Math.ceil((row.paused_until - now) / 1000));
-  if (!(await count_send(database, row.token, push.ends, now)))
+  // A refused send does not count, so ends keep their place.
+  const most = SENDS_PER_DAY + (push.ends ? EXTRA_ENDS : 0);
+  if (!(await count_today(database, await hash_of(row.token), most, now)))
     return answer(429, 'limit', { retry_after: Math.ceil((DAY_MS - (now % DAY_MS)) / 1000) });
 
   let result: SendAnswer;
   try {
-    result = await services.sender.send(push.build(row));
+    result = await services.send({ ...push.build(row), proven: row.proven === 1 });
   } catch {
     log_fault('sender', 0);
     return unavailable();
@@ -179,22 +186,6 @@ export async function send(request: Request, services: Services, now: number): P
   return unavailable();
 }
 
-/** False when the daily limit is reached. A refused send does not count, so ends keep their place. */
-async function count_send(
-  database: Database,
-  token: string,
-  ends: boolean,
-  now: number,
-): Promise<boolean> {
-  const counted = await database
-    .prepare(
-      `INSERT INTO counts(day, token_hash, sends) VALUES(?, ?, 1)
-      ON CONFLICT(day, token_hash) DO UPDATE SET sends = sends + 1 WHERE sends < ? RETURNING sends`,
-    )
-    .bind(day_of(now), await hash_of(token), SENDS_PER_DAY + (ends ? EXTRA_ENDS : 0))
-    .first();
-  return counted !== null;
-}
 async function mark_used(
   database: Database,
   hash: string,
@@ -202,9 +193,9 @@ async function mark_used(
   now: number,
 ): Promise<void> {
   const today = day_of(now);
-  if (row.used_on < today)
+  if (row.used_on < today || !row.proven)
     await database
-      .prepare('UPDATE passes SET used_on = ? WHERE id = ?')
+      .prepare('UPDATE passes SET used_on = ?, proven = 1 WHERE id = ?')
       .bind(today, row.pass_id)
       .run();
   if (row.paused_until !== null)
@@ -222,7 +213,7 @@ async function wrong_token(
   now: number,
 ): Promise<Response> {
   const paused_before = row.paused_until !== null;
-  if (paused_before && sends_ok && (await pauses_ok(database, now))) {
+  if (paused_before && sends_ok && !(await looks_like_our_fault(database, now))) {
     await database
       .prepare('DELETE FROM addresses WHERE hash = ? AND token = ?')
       .bind(hash, row.token)
@@ -235,13 +226,30 @@ async function wrong_token(
     .run();
   return unavailable(PAUSE_MS / 1000);
 }
-/** Many paused addresses point to a wrong setting of ours. */
+/**
+ * Pauses that start together also end together, so this counts each address that paused in the last
+ * days and had no accepted message since. Two are enough to keep the addresses.
+ */
+async function looks_like_our_fault(database: Database, now: number): Promise<boolean> {
+  const since = now + PAUSE_MS - REMEMBERED_MS;
+  const { every, paused } = await count_pauses(database, 'SELECT * FROM addresses', since);
+  return paused > 1 && paused * 20 > every;
+}
+/** For the alarm. Only proven passes count, because anyone can send a false token. */
 export async function pauses_ok(database: Database, now: number): Promise<boolean> {
+  const { every, paused } = await count_pauses(
+    database,
+    'SELECT a.* FROM addresses a JOIN passes p ON p.id = a.pass_id WHERE p.proven = 1',
+    now,
+  );
+  return paused <= 5 || paused * 20 <= every;
+}
+async function count_pauses(database: Database, addresses: string, since: number) {
   const counted = await database
     .prepare(
-      'SELECT COUNT(*) AS every, COALESCE(SUM(paused_until > ?), 0) AS paused FROM addresses',
+      `SELECT COUNT(*) AS every, COALESCE(SUM(paused_until > ?), 0) AS paused FROM (${addresses})`,
     )
-    .bind(now)
+    .bind(since)
     .first<{ every: number; paused: number }>();
-  return counted!.paused <= 5 || counted!.paused * 20 <= counted!.every;
+  return counted!;
 }

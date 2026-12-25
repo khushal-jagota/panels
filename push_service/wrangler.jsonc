@@ -13,6 +13,7 @@
   "version_metadata": { "binding": "VERSION" },
   "ratelimits": [
     { "name": "PASS_REQUESTS", "namespace_id": "2601", "simple": { "limit": 20, "period": 60 } },
+    { "name": "WIDE_PASS_REQUESTS", "namespace_id": "2602", "simple": { "limit": 100, "period": 60 } },
   ],
   "durable_objects": { "bindings": [{ "name": "SENDER", "class_name": "SenderHost" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SenderHost"] }],

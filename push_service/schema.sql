@@ -5,9 +5,10 @@ CREATE TABLE passes (
   revision INTEGER NOT NULL,
   renewed_at INTEGER NOT NULL,
   used_on TEXT NOT NULL,
+  -- Apple accepted a message for this pass.
+  proven INTEGER NOT NULL DEFAULT 0,
   deleted INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX passes_used ON passes(used_on);
 CREATE TABLE addresses (
   hash TEXT PRIMARY KEY,
   pass_id TEXT NOT NULL REFERENCES passes(id),
@@ -19,9 +20,10 @@ CREATE TABLE addresses (
   UNIQUE (pass_id, kind)
 );
 CREATE INDEX addresses_token ON addresses(token);
+-- The subject is the hash of an Apple token, or the new passes of the day.
 CREATE TABLE counts (
   day TEXT NOT NULL,
-  token_hash TEXT NOT NULL,
-  sends INTEGER NOT NULL,
-  PRIMARY KEY (day, token_hash)
+  subject TEXT NOT NULL,
+  total INTEGER NOT NULL,
+  PRIMARY KEY (day, subject)
 );

@@ -1,5 +1,5 @@
 /** The push service with its real schema, its real sender process code and a stand-in for Apple. */
-import { generateKeyPairSync, randomBytes, verify } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, randomUUID, verify } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
@@ -8,17 +8,23 @@ import { createServer, type Http2Server, type ServerHttp2Session } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import Sqlite from 'better-sqlite3';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { Database, Services, Statement } from '../../push_service/contracts.ts';
-import { network_of, respond } from '../../push_service/front.ts';
+import type { Database, Networks, Services, Statement } from '../../push_service/contracts.ts';
+import { networks_of, respond } from '../../push_service/front.ts';
+import { HeldHealth, read_health } from '../../push_service/health.ts';
 import { ContainerHost } from '../../push_service/host.ts';
 import { clean_up } from '../../push_service/passes.ts';
 import { serve } from '../../push_service/sender.ts';
-import { live_activity_payload } from '../notifications/live_activity.ts';
+import type { NotificationIntent } from '../notifications/contracts.ts';
+import { failed_reply_tag } from '../notifications/logic/failed_reply.ts';
+import { live_activity_payload } from '../notifications/payload.ts';
+import { ServiceSender } from '../notifications/service_sender.ts';
+import { open_alert } from '../notifications/testing/open_alert.ts';
 
 const DAY = 24 * 3600 * 1000;
 const START = Date.parse('2027-01-10T12:00:00Z');
 const APP = 'com.khushaljagota.panels';
 const CARD = `${APP}.push-type.liveactivity`;
+const real_fetch = globalThis.fetch;
 const secret = () => randomBytes(32).toString('hex');
 const pass_id = () => randomBytes(16).toString('hex');
 /** Made for this test only. It belongs to no Apple account. */
@@ -38,6 +44,8 @@ interface Push {
 type Answer = { status: number; reason?: string; timestamp?: number } | 'silent';
 const apple = {
   answer: { status: 200 } as Answer,
+  delay: 0,
+  opened: 0,
   pushes: [] as Push[],
   sessions: new Set<ServerHttp2Session>(),
 };
@@ -47,6 +55,9 @@ let sender: Server;
 let sender_url = '';
 let sqlite: Sqlite.Database;
 let permitted = true;
+let asked_networks: Networks[] = [];
+/** Runs once, just before the next transaction. It stands for a request at the same moment. */
+let meanwhile: (() => Promise<unknown>) | null = null;
 let services: Services;
 
 function database_of(source: Sqlite.Database): Database {
@@ -65,10 +76,14 @@ function database_of(source: Sqlite.Database): Database {
       rows,
     };
   };
-  const batch = async (statements: Statement[]) =>
-    source.transaction(() =>
+  const batch = async (statements: Statement[]) => {
+    const other = meanwhile;
+    meanwhile = null;
+    await other?.();
+    return source.transaction(() =>
       statements.map((statement) => ({ results: (statement as Bound).rows() })),
     )();
+  };
   return { prepare, batch };
 }
 async function start_sender(key = THROWAWAY_KEY) {
@@ -85,10 +100,15 @@ async function stop(server: Server) {
 beforeEach(async () => {
   now = START;
   permitted = true;
+  asked_networks = [];
+  meanwhile = null;
   apple.answer = { status: 200 };
   apple.pushes = [];
+  apple.delay = 0;
+  apple.opened = 0;
   apple_server = createServer();
   apple_server.on('session', (session) => {
+    apple.opened += 1;
     apple.sessions.add(session);
     session.on('close', () => apple.sessions.delete(session));
   });
@@ -105,8 +125,13 @@ beforeEach(async () => {
         test_request && apple.answer.status !== 403
           ? { status: 400, reason: 'BadDeviceToken' }
           : apple.answer;
-      stream.respond({ ':status': status });
-      stream.end(status === 200 ? '' : JSON.stringify(detail));
+      const reply = () => {
+        if (stream.destroyed) return;
+        stream.respond({ ':status': status });
+        stream.end(status === 200 ? '' : JSON.stringify(detail));
+      };
+      if (apple.delay) setTimeout(reply, apple.delay);
+      else reply();
     });
   });
   apple_server.listen(0, '127.0.0.1');
@@ -116,18 +141,22 @@ beforeEach(async () => {
   sqlite.exec(readFileSync(new URL('../../push_service/schema.sql', import.meta.url), 'utf8'));
   const ask = async (path: string, body: unknown) =>
     (await fetch(sender_url + path, { method: 'POST', body: JSON.stringify(body) })).json();
+  const database = database_of(sqlite);
   services = {
-    database: database_of(sqlite),
-    sender: {
-      send: (request) => ask('/send', request),
-      health: (topics) => ask('/health', topics),
+    database,
+    send: (request) => ask('/send', request),
+    // A later test proves how long the state holds.
+    health: () => read_health(database, (topics) => ask('/health', topics), now),
+    permits: async (networks) => {
+      asked_networks.push(networks);
+      return permitted;
     },
-    permits: async () => permitted,
   };
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 afterEach(async () => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   if (sender.listening) await stop(sender);
   for (const session of apple.sessions) session.destroy();
   apple_server.close();
@@ -280,7 +309,12 @@ test('an unknown field or a wrong form never reaches Apple', async () => {
     alert({ sealed: 'A'.repeat(9000) }),
   ])
     expect(await own.send('alert', body as object)).toEqual({ status: 400, code: 'bad_request' });
-  for (const change of [{ arrivedTitle: 'Open words' }, { count: 'Open words' }, { skipped: -1 }])
+  for (const change of [
+    { arrivedTitle: 'Open words' },
+    { count: 'Open words' },
+    { skipped: -1 },
+    { at: Math.floor(now / 1000) + 301 },
+  ])
     expect(await own.send('card_update', card('update', change))).toMatchObject({ status: 400 });
   expect(await call('POST', '/v1/send', null, alert())).toMatchObject({ status: 400 });
   expect(apple.pushes).toEqual([]);
@@ -376,35 +410,51 @@ test('a refused token pauses the address first, and only a second refusal delete
   expect(rows("SELECT kind FROM addresses WHERE kind = 'alert'")).toEqual([]);
 });
 
-test('a wrong setting pauses many addresses, deletes none and shows in the health', async () => {
-  const phones = Array.from({ length: 7 }, phone);
+test('a wrong setting deletes no address, however slowly the homes send', async () => {
+  const phones = Array.from({ length: 20 }, phone);
   for (const own of phones) await own.put(1);
+  // The first one is proven, and the others never got a message. Both kinds must stay.
+  await phones[0].send('alert', alert());
   apple.answer = BAD_TOKEN;
-  const send_all = async () => {
-    for (const own of phones)
+  for (let day = 0; day < 4; day++) {
+    for (const own of phones) {
       expect(await own.send('alert', alert())).toMatchObject({ code: 'unavailable' });
-  };
-  await send_all();
+      now += 16 * 60_000;
+    }
+    // All pauses ended, and all failed sends left the window of 15 minutes.
+    now += 25 * 3600 * 1000;
+  }
+  expect(count('addresses')).toBe(60);
+  // The repair works at once for an address whose pause ended.
+  apple.answer = { status: 200 };
+  for (const own of phones)
+    expect(await own.send('alert', alert())).toMatchObject({ code: 'sent' });
+});
+
+test('the alarm hears failures of proven passes, and not of false tokens', async () => {
+  const strangers = Array.from({ length: 7 }, phone);
+  for (const own of strangers) await own.put(1);
+  apple.answer = BAD_TOKEN;
+  for (const own of strangers) await own.send('alert', alert());
+  expect(await call('GET', '/health')).toMatchObject({ code: 'ok', sends: true, pauses: true });
+
+  apple.answer = { status: 200 };
+  const phones = Array.from({ length: 7 }, phone);
+  for (const own of phones) {
+    await own.put(1);
+    await own.send('card_update', card('update'));
+  }
+  apple.answer = BAD_TOKEN;
+  for (const own of phones) await own.send('alert', alert());
   expect(await call('GET', '/health')).toMatchObject({ code: 'bad', sends: false, pauses: false });
-  // The failed sends left the window of 15 minutes. The pauses still show the fault.
   now += 16 * 60_000;
   expect(await call('GET', '/health')).toMatchObject({ code: 'bad', sends: true, pauses: false });
-  now += DAY;
-  // All pauses ended, so failed sends must protect the last addresses.
-  for (const own of phones.slice(0, 5)) await own.send('card_update', card('update'));
-  await send_all();
-  expect(count('addresses')).toBe(21);
-  // Pauses alone also protect an address.
-  now += DAY - 60_000;
-  sqlite.exec('UPDATE addresses SET paused_until = 1 WHERE rowid = 1');
-  expect(await phones[0].send('alert', alert())).toMatchObject({ code: 'unavailable' });
-  expect(count('addresses')).toBe(21);
 });
 
 test('the daily limit holds for the phone, and a card can still end', async () => {
   const own = phone();
   await own.put(1);
-  const fill = (sends: number) => sqlite.prepare('UPDATE counts SET sends = ?').run(sends);
+  const fill = (sends: number) => sqlite.prepare('UPDATE counts SET total = ?').run(sends);
   await own.send('card_update', card('update'));
   fill(499);
   expect(await own.send('card_update', card('update'))).toMatchObject({ code: 'sent' });
@@ -491,7 +541,14 @@ test('one connection and one sign-in serve many messages, and a lost connection 
 }, 20_000);
 
 test('health tells apart the database, the sender, the key and Apple', async () => {
-  const good = { database: true, sender: true, apple: true, sends: true, pauses: true };
+  const good = {
+    database: true,
+    sender: true,
+    apple: true,
+    sends: true,
+    pauses: true,
+    new_passes: true,
+  };
   const apple_answers = { [APP]: 'BadDeviceToken', [CARD]: 'BadDeviceToken' };
   expect(await call('GET', '/health')).toEqual({ status: 200, code: 'ok', ...good, apple_answers });
   apple.answer = { status: 403, reason: 'InvalidProviderToken' };
@@ -559,13 +616,17 @@ test('the front starts the sender from its text, and again for a new version or 
       'utf8',
     );
   }
-  const host = (version: string) => new Host({ container, storage }, { VERSION: { id: version } });
+  const host = (version: string) =>
+    new Host({ container, storage }, { VERSION: { id: version }, DB: services.database });
   const ask = async (at: Host, path = '/health') =>
     at.fetch(new Request(`http://sender${path}`, { method: 'POST', body: '["topic"]' }));
   try {
     const first = host('1');
     const answers = await Promise.all([ask(first), ask(first)]);
-    expect(await answers[0].json()).toMatchObject({ apple: { topic: 'NoKey' } });
+    expect(await answers[0].json()).toMatchObject({
+      sender: true,
+      apple_answers: { [APP]: 'NoKey' },
+    });
     expect(starts).toBe(1);
     await ask(host('1'));
     expect(starts).toBe(1);
@@ -573,7 +634,7 @@ test('the front starts the sender from its text, and again for a new version or 
     expect((await ask(second)).status).toBe(200);
     expect(starts).toBe(2);
     await container.destroy();
-    expect((await ask(second)).status).toBe(200);
+    expect((await ask(second, '/send')).status).toBe(200);
     expect(starts).toBe(3);
     // A message goes to the sender only once, even if the sender dies in that moment.
     child!.kill('SIGKILL');
@@ -590,20 +651,211 @@ test('the daily job forgets old counts, unused passes and old marks of deleted p
   const [used, unused, deleted] = [phone(), phone(), phone()];
   for (const own of [used, unused, deleted]) await own.put(1);
   await deleted.remove();
-  now += 60 * DAY;
   await used.send('alert', alert());
+  now += 14 * DAY;
   await clean_up(services.database, now);
-  expect([count('passes'), count('counts')]).toEqual([3, 1]);
-  now += 31 * DAY;
+  expect(count('passes')).toBe(3);
+  now += DAY;
+  await clean_up(services.database, now);
+  // Nobody renewed the pass that never got a message through.
+  expect(rows('SELECT id FROM passes')).toEqual([{ id: used.id }]);
+  now += 74 * DAY;
+  await used.send('card_update', card('update'));
+  now += 90 * DAY;
   await clean_up(services.database, now);
   expect(rows('SELECT id FROM passes')).toEqual([{ id: used.id }]);
   expect([count('addresses'), count('counts')]).toEqual([3, 0]);
   // Nothing is left of the unused pass, so the phone can make it again.
   expect(await unused.put(2)).toEqual({ status: 200, code: 'saved' });
+  now += DAY;
+  await clean_up(services.database, now);
+  expect(rows('SELECT id FROM passes')).toEqual([{ id: unused.id }]);
 });
 
-test('a network counts once, whatever the spelling of its IPv6 address', () => {
-  expect(network_of('203.0.113.7')).toBe('203.0.113.7');
+test('the pass requests of a network count together, and new passes have a daily total', async () => {
+  expect(networks_of('203.0.113.7')).toEqual({ near: '203.0.113.7', wide: null });
   for (const address of ['2001:db8::1', '2001:0DB8:0:0:ffff::', '2001:db8:0:0:1:2:3:4'])
-    expect(network_of(address)).toBe('2001:db8:0:0');
+    expect(networks_of(address)).toEqual({ near: '2001:db8:0:0', wide: '2001:db8:0' });
+  const request = new Request(`https://push.example/v1/passes/${pass_id()}`, {
+    method: 'DELETE',
+    headers: { 'cf-connecting-ip': '2001:db8:1:2::3' },
+  });
+  await respond(request, services, now);
+  expect(asked_networks).toEqual([{ near: '2001:db8:1:2', wide: '2001:db8:1' }]);
+
+  const own = phone();
+  await own.put(1);
+  sqlite.exec('UPDATE counts SET total = 20000');
+  const limit = { status: 429, code: 'limit', retry_after: 3600 };
+  expect(await phone().put(1)).toEqual(limit);
+  expect(await phone().remove()).toEqual(limit);
+  expect(await call('GET', '/health')).toMatchObject({ code: 'bad', new_passes: false });
+  expect(await own.put(2)).toMatchObject({ code: 'saved' });
+  expect(await own.remove()).toMatchObject({ code: 'deleted' });
+  now += DAY;
+  expect(await phone().put(1)).toMatchObject({ code: 'saved' });
+});
+
+test('requests for one pass at the same moment never mix', async () => {
+  const own = phone();
+  await own.put(1);
+  const later = own.addresses;
+  const again = { status: 503, code: 'unavailable', retry_after: 1 };
+  own.addresses.alert = own.pair();
+  const early = { addresses: { ...own.addresses, alert: own.pair() } };
+  meanwhile = () => own.put(3);
+  expect(await own.put(2, early)).toEqual(again);
+  expect(rows('SELECT revision FROM passes')).toEqual([{ revision: 3 }]);
+  expect(await call('POST', '/v1/send', later.alert!.address, alert())).toMatchObject({
+    code: 'sent',
+  });
+  expect(await call('POST', '/v1/send', early.addresses.alert.address, alert())).toMatchObject({
+    code: 'gone',
+  });
+  meanwhile = () => own.remove();
+  expect(await own.put(4)).toEqual(again);
+  expect(count('addresses')).toBe(0);
+  expect(await own.put(4)).toEqual({ status: 410, code: 'deleted' });
+  // The first request of a pass, and its delete.
+  const fresh = phone();
+  meanwhile = () => fresh.remove();
+  expect(await fresh.put(1)).toEqual(again);
+  expect(count('addresses')).toBe(0);
+});
+
+test('a sign-in that Apple calls too old is made again, but not within 20 minutes', async () => {
+  const own = phone();
+  await own.put(1);
+  const sign_in = async () => {
+    await own.send('alert', alert());
+    return apple.pushes.at(-1)!.headers.authorization;
+  };
+  const first = await sign_in();
+  apple.answer = { status: 403, reason: 'ExpiredProviderToken' };
+  now += 19 * 60_000;
+  await sign_in();
+  expect(await sign_in()).toBe(first);
+  now += 60_000;
+  await sign_in();
+  expect(await sign_in()).not.toBe(first);
+});
+
+test('a silent answer of Apple does not stop another message on the same connection', async () => {
+  const own = phone();
+  await own.put(1);
+  await own.send('alert', alert());
+  apple.answer = 'silent';
+  const silent = own.send('alert', alert());
+  await vi.waitFor(() => expect(apple.pushes).toHaveLength(2));
+  apple.answer = { status: 200 };
+  apple.delay = 2500;
+  await new Promise((resolve) => setTimeout(resolve, 5500));
+  const slow = own.send('card_start', card('start'));
+  expect(await silent).toEqual({ status: 503, code: 'unavailable' });
+  apple.delay = 0;
+  // New messages do not wait for the old connection.
+  expect(await own.send('alert', alert())).toMatchObject({ code: 'sent' });
+  expect(apple.opened).toBe(2);
+  expect(await slow).toEqual({ status: 200, code: 'sent' });
+}, 20_000);
+
+test('a message that Apple took is sent, even when the database fails after it', async () => {
+  const own = phone();
+  await own.put(1);
+  sqlite.exec("CREATE TRIGGER full BEFORE UPDATE ON passes BEGIN SELECT RAISE(ABORT, 'full'); END");
+  expect(await own.send('alert', alert())).toEqual({ status: 200, code: 'sent' });
+});
+
+test('the state of the service holds for two minutes, also for many requests at once', async () => {
+  let reads = 0;
+  const held = new HeldHealth((at) => {
+    reads++;
+    return read_health(services.database, async () => Promise.reject(new Error('off')), at);
+  });
+  await Promise.all([held.get(now), held.get(now), held.get(now + 119_000)]);
+  expect(reads).toBe(1);
+  await held.get(now + 120_000);
+  expect(reads).toBe(2);
+  services.health = async () => Promise.reject(new Error('off'));
+  expect(await call('GET', '/health')).toMatchObject({
+    code: 'bad',
+    database: true,
+    sender: false,
+  });
+});
+
+test('the sender of a home and this service understand each other', async () => {
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) =>
+    url.startsWith('https://push.example')
+      ? respond(new Request(url, { ...init, redirect: 'follow' }), services, now)
+      : real_fetch(url, init),
+  );
+  const own = phone();
+  await own.put(1);
+  const message_key = secret();
+  const home = new ServiceSender('https://push.example');
+  const seconds = Math.floor(now / 1000);
+  const device = {
+    device_id: 'd_example',
+    device_token: own.addresses.alert!.address,
+    bundle_id: APP,
+    environment: 'production' as const,
+    registration_version: 1,
+    updated_at: seconds,
+    message_key,
+  };
+  const edge = {
+    subject_kind: 'ticket',
+    subject_id: 't_example',
+    notification_type: 'awaiting_reply',
+    generation: 1,
+  };
+  const send = (change: Partial<NotificationIntent>) =>
+    home.send(
+      {
+        edge,
+        device,
+        attempts: 0,
+        created_at: seconds,
+        intent: {
+          title: 'Wren',
+          body: 'The plan is ready.',
+          route: '/#/workspace/t_example',
+          tag: 'panels-ticket-t_example',
+          reply: null,
+          ...change,
+        },
+      },
+      { server_url: 'https://home.example', now: seconds },
+    );
+  expect(await send({})).toMatchObject({ delivered: true });
+  const push = apple.pushes[0];
+  expect(push.token).toBe(own.addresses.alert!.token);
+  const { text } = open_alert(message_key, String(push.body.sealed));
+  expect(JSON.parse(text).aps.alert).toEqual({ title: 'Wren', body: 'The plan is ready.' });
+  // An alarm of any length fits after the cut of the home.
+  expect(await send({ body: 'Long alarm. '.repeat(500) })).toMatchObject({ delivered: true });
+  const tag = failed_reply_tag(randomUUID());
+  expect(await send({ tag })).toMatchObject({ delivered: true });
+  expect(apple.pushes.at(-1)!.headers['apns-collapse-id']).toBe(tag);
+
+  for (const kind of ['start', 'update', 'end'] as const) {
+    const plan = { kind, token: '', content: { count: 2, skipped: 1 }, generation: now };
+    const { address: token } = own.addresses[kind === 'start' ? 'card_start' : 'card_update']!;
+    const activity = { token, bundle_id: APP, environment: 'production' as const, message_key };
+    expect(
+      await home.send_live_activity(
+        { ...activity, plan: { ...plan, content: { ...plan.content, arrivedTitle: 'Wren' } } },
+        { now: seconds },
+      ),
+    ).toMatchObject({ delivered: true });
+    expect(apple.pushes.at(-1)!.body).toEqual(
+      JSON.parse(live_activity_payload(plan, seconds).toString()),
+    );
+  }
+  const dead_at = now + 1000;
+  apple.answer = { status: 410, reason: 'Unregistered', timestamp: dead_at };
+  const dead = { delivered: false, dead_token: true };
+  expect(await send({})).toMatchObject({ ...dead, invalidated_at_ms: dead_at });
+  expect(await send({})).toMatchObject({ ...dead, invalidated_at_ms: null });
 });

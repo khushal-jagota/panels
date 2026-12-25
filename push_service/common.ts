@@ -1,4 +1,5 @@
 import { limited_text } from '../server/packages/logic/limits.ts';
+import type { Database } from './contracts.ts';
 
 const BODY_MAX_BYTES = 8 * 1024;
 export const DAY_MS = 24 * 3600 * 1000;
@@ -46,3 +47,20 @@ export async function json_body(request: Request): Promise<unknown> {
 }
 export const is_whole = (value: unknown, least: number, most: number): value is number =>
   Number.isSafeInteger(value) && (value as number) >= least && (value as number) <= most;
+
+/** False when the total of this day is reached. A refused request does not count. */
+export async function count_today(
+  database: Database,
+  subject: string,
+  most: number,
+  now: number,
+): Promise<boolean> {
+  const counted = await database
+    .prepare(
+      `INSERT INTO counts(day, subject, total) VALUES(?, ?, 1)
+      ON CONFLICT(day, subject) DO UPDATE SET total = total + 1 WHERE total < ? RETURNING total`,
+    )
+    .bind(day_of(now), subject, most)
+    .first();
+  return counted !== null;
+}
