@@ -53,6 +53,7 @@ export interface Passage<T> {
   /** With the copy. */
   readonly alone: () => Promise<T>;
 }
+export { copy_folder, delete_copy } from './saved.ts';
 /** How long nothing moves before this asks if the home is still there. */
 const QUIET_MILLISECONDS = 10_000;
 type CopiedAnswer = (copy: Pick<MachineConnections, 'list' | 'tools'>) => unknown;
@@ -113,11 +114,19 @@ export class MachineDoor {
           // A change can have happened, and nothing does it a second time.
           const read = await copy.run(request, true).catch(() => null);
           if (read === null) throw error;
-          return read;
+          return await this.tell(agent, request, read);
         }
       }
     }
-    const answer = (await copy.run(request))!;
+    return await this.tell(agent, request, (await copy.run(request))!);
+  }
+  /** What the agent gets from the copy, and what the home hears of it later. */
+  private async tell(
+    agent: WaitingAgent | null,
+    request: ActionRequest,
+    answer: ActionResult,
+  ): Promise<ActionResult> {
+    const { copy } = this;
     const account_id = copy.account_id(request.account);
     if (answer.state === 'failed' && answer.code === WAITS_FOR_HOME)
       return { ...answer, message: `${answer.message} ${await this.wait(agent, account_id)}` };
@@ -286,11 +295,8 @@ export class MachineDoor {
       if (!existsSync(done_file)) return;
       renameSync(done_file, sending);
     }
-    const lines = readFileSync(sending, 'utf8').split('\n').filter(Boolean);
-    while (lines.length)
-      await home.log_done(
-        lines.splice(0, DONE_AT_ONCE).map((line) => JSON.parse(line) as DoneAlone),
-      );
+    const done = readFileSync(sending, 'utf8').split('\n').flatMap(read_done);
+    while (done.length) await home.log_done(done.splice(0, DONE_AT_ONCE));
     rmSync(sending);
   }
   stop(): Promise<void> {
@@ -298,5 +304,14 @@ export class MachineDoor {
   }
   async settled(): Promise<void> {
     await this.stopped;
+  }
+}
+/** A stop in the middle of a write leaves a broken line, and the others still go to the home. */
+function read_done(line: string): DoneAlone[] {
+  if (!line) return [];
+  try {
+    return [JSON.parse(line) as DoneAlone];
+  } catch {
+    return [];
   }
 }

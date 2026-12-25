@@ -68,7 +68,7 @@ import { MachineGitHubAccess } from '../../../github/relay/machine_access.ts';
 import { GitHubAtMachine } from '../../../github/relay/at_machine.ts';
 import { GIT_TOOLS } from '../../../github/logic/tools.ts';
 import { child_ticket_id } from '../runner/logic/child_owner.ts';
-import { MachineDoor } from '../../../connections/replica/door.ts';
+import { copy_folder, MachineDoor } from '../../../connections/replica/door.ts';
 import { home_fault } from '../transport/errors.ts';
 import type { MachineCatalog } from '../catalog/index.ts';
 import { failure_detail } from '../failure_detail.ts';
@@ -341,7 +341,7 @@ export class MachineHostService {
     });
     this.gateway_outbox = new GatewayOutbox(outbox);
     this.connections = new MachineDoor({
-      folder: join(configuration.paths.root, 'connections-copy'),
+      folder: copy_folder(configuration.paths.root),
       child_processes: this.child_processes,
       programs: { github: GIT_TOOLS },
       home: {

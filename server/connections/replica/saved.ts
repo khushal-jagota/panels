@@ -14,6 +14,14 @@ import { join } from 'node:path';
 import { new_key, read_key, seal_with, unseal_with } from '../vault.ts';
 import type { Replica } from './contracts.ts';
 
+/** Beside it are the store of the connector and the list of what the home does not know yet. */
+export const copy_folder = (machine_root: string): string => join(machine_root, 'connections-copy');
+export const store_folder = (folder: string): string => folder + '-store';
+/** For a machine that the home removed. */
+export function delete_copy(machine_root: string): void {
+  const folder = copy_folder(machine_root);
+  for (const path of [folder, store_folder(folder)]) rmSync(path, { recursive: true, force: true });
+}
 /** The User decided this: a machine without its home stops to use the logins after it. */
 export const COPY_LIVES_MILLISECONDS = 7 * 24 * 60 * 60 * 1000;
 /** The time of the last contact is the time of the file, so a lease writes it only so often. */
@@ -28,6 +36,9 @@ export class SavedReplica {
     this.folder = folder;
     this.file = join(folder, 'copy');
     this.now = now;
+  }
+  exists(): boolean {
+    return existsSync(this.folder);
   }
   /** Null without a copy. A copy that is too old is deleted here. */
   read(): Replica | null {

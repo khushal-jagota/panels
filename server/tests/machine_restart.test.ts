@@ -334,6 +334,10 @@ test.each(['socket', 'https'] as const)(
         'agent_message_completed',
       ]);
 
+      // Risk: an agent sleeps for ever, because the User disconnected the account that it waits for.
+      const stopped_home = new BetterSqlite3(database);
+      stopped_home.prepare("DELETE FROM connection_accounts WHERE account_id='garden'").run();
+      stopped_home.close();
       server = await start_native_server(credential);
       target = server.address;
       const [read_result, write_result] = await Promise.all([read, write]);
@@ -348,7 +352,9 @@ test.each(['socket', 'https'] as const)(
             "SELECT payload FROM conversation_events WHERE payload LIKE '%The home of Regular Staff is back%'",
           ),
         );
-      expect(await until(wakes, (told) => told.length > 0)).toHaveLength(1);
+      const told = await until(wakes, (told) => told.length > 0);
+      expect(told).toHaveLength(1);
+      expect(told[0]!.payload).toContain('waited for it with a service');
       // Risk: a paused home reads as an action that can have happened. The copy answers in its place.
       const pause_admission = server.context.write_admission;
       const generation = pause_admission.close('update', 'writes_closed');

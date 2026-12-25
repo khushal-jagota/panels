@@ -1,6 +1,13 @@
 /** A machine without its home: the real connector on a copy, with an invented network. */
 import dns from 'node:dns/promises';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -120,13 +127,25 @@ async function check_door(
     expect(await door.run(agent, change, () => Promise.reject('not_taken'))).toMatchObject({
       state: 'done',
     });
+    // A stop in the middle of a write leaves half a line.
+    appendFileSync(options.folder + '-done.jsonl', '{"at":');
     door.leased('another');
-    await vi.waitFor(() => expect(logged.map(({ tool }) => tool)).toEqual(['list_labels', null]));
+    await vi.waitFor(() =>
+      expect(logged.map(({ tool }) => tool)).toEqual(['list_labels', 'list_labels', null]),
+    );
     // The new copy has no Dangerous mode, so this waits. The second try asks for no second message.
     near = false;
     for (const _try of [1, 2])
       expect(await door.run(agent, change, never)).toMatchObject({ code: WAITS_FOR_HOME });
     expect(new Set(later).size).toBe(1);
+    // Risk: an agent that must wait is not told what to do, and nobody wakes it.
+    near = true;
+    const no_login = { account: 'linear', tool: 'list_teams', input: {} };
+    expect(await door.run(agent, no_login, breaks)).toMatchObject({
+      code: WAITS_FOR_HOME,
+      message: expect.stringContaining('You get a message when the home is back.'),
+    });
+    expect(new Set(later).size).toBe(2);
   } finally {
     await door.stop();
   }
@@ -274,9 +293,12 @@ export async function check_machine_without_home(): Promise<void> {
     await check_door(options, replica, sent);
     await works.keep({ ...replica, connector_version: 'other' });
     expect(await works.run(direct('mcp_invented'))).toMatchObject(waits);
+    await expect(works.tools('gmail')).rejects.toThrow('different versions');
     now += COPY_LIVES_MILLISECONDS;
-    expect(works.hash()).toBeNull();
+    // The machine starts again, and no agent asks for anything.
+    const later = machine();
     expect(existsSync(folder)).toBe(false);
+    await later.stop();
   } finally {
     await connector?.stop();
     dns.lookup = real_lookup;

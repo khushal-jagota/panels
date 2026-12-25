@@ -32,13 +32,14 @@ import { decide } from '../permissions/logic/decide.ts';
 import { fill_store, new_key, passphrase } from '../vault.ts';
 import type { CopiedAccount, Replica } from './contracts.ts';
 import { connector_version, replica_hash } from './home.ts';
-import { SavedReplica } from './saved.ts';
+import { SavedReplica, store_folder } from './saved.ts';
 import { RENEWED_ON_MACHINES } from './what_travels.ts';
 
 const USE_THE_PROGRAM = 'Use the program of this service for this, such as git or gh.';
 export const WAITS_FOR_HOME = 'waits_for_home';
 /** The connector needs about 220 MB, and an agent uses it a few times and then not for long. */
 const IDLE_MILLISECONDS = 10 * 60_000;
+const LOOKS_AT_AGE_MILLISECONDS = 60 * 60_000;
 
 export interface MachineConnectionsOptions {
   readonly folder: string;
@@ -56,14 +57,28 @@ export class MachineConnections {
   private readonly programs: MachineConnectionsOptions['programs'];
   private changing: Promise<void> = Promise.resolve();
   private idle: NodeJS.Timeout | undefined;
+  private readonly looks_at_age: NodeJS.Timeout;
   constructor(options: MachineConnectionsOptions) {
     this.saved = new SavedReplica(options.folder, options.now ?? Date.now);
-    this.store = options.folder + '-store';
+    this.store = store_folder(options.folder);
     this.programs = options.programs;
     const settings = () => this.settings();
     this.connector =
       options.start?.(settings) ?? new ConnectorProcess(options.child_processes, settings);
     this.client = new ConnectorClient(this.connector);
+    const delete_old = () =>
+      void this.delete_old().catch((error: unknown) =>
+        console.warn('An old copy of the connections was not deleted:', String(error)),
+      );
+    this.looks_at_age = setInterval(delete_old, LOOKS_AT_AGE_MILLISECONDS);
+    this.looks_at_age.unref();
+    delete_old();
+  }
+  /** A copy that is too old goes also when no agent asks for it. */
+  private async delete_old(): Promise<void> {
+    if (!this.saved.exists() || this.saved.read()) return;
+    await this.rest();
+    rmSync(this.store, { recursive: true, force: true });
   }
   /** The connector makes an empty store, and the logins of the copy go into it. */
   private settings(): ConnectorSettings {
@@ -103,10 +118,6 @@ export class MachineConnections {
   works_until(): number | null {
     return this.saved.until();
   }
-  async forget(): Promise<void> {
-    this.saved.remove();
-    await this.rest();
-  }
   has_copy(): boolean {
     return this.saved.read() !== null;
   }
@@ -132,7 +143,10 @@ export class MachineConnections {
     named: string,
     only: string | null = null,
   ): Promise<{ account: ConnectionAccount; tools: ConnectionTool[] }> {
-    const account = named_account(this.copy().accounts, named);
+    const replica = this.copy();
+    const account = named_account(replica.accounts, named);
+    const other = other_version(replica, account);
+    if (other) throw new PlannerError('retry_later', other.message);
     const tools = (await this.all_tools(account)).filter(
       ({ tool }) => only === null || tool === only,
     );
@@ -151,8 +165,8 @@ export class MachineConnections {
   async run(request: ActionRequest, only_reads = false): Promise<ActionResult | null> {
     const replica = this.copy();
     const account = named_account(replica.accounts, request.account);
-    if (replica.connector_version !== connector_version())
-      return waits(account, 'this machine and the home have different versions');
+    const other = other_version(replica, account);
+    if (other) return other;
     const tool =
       request.tool === null
         ? null
@@ -201,7 +215,11 @@ export class MachineConnections {
       from.filter(({ tool }) => tools.includes(tool));
     let actions = named(own);
     // Git works also when the connector does not.
-    if (actions.length !== new Set(tools).size) actions = named(await this.all_tools(account));
+    if (actions.length !== new Set(tools).size) {
+      const other = other_version(replica, account);
+      if (other) return other;
+      actions = named(await this.all_tools(account));
+    }
     if (actions.length !== new Set(tools).size)
       return waits(account, 'this machine does not know what this does');
     if (!itself || account.state !== 'active') {
@@ -246,7 +264,10 @@ export class MachineConnections {
     await writeFile(result_file, text, { mode: 0o600 });
     return {
       state: 'done',
-      result: { result_file, note: 'This is done. The result is large, so it is in this file.' },
+      result: {
+        result_file,
+        note: 'This is done. The result is large, so it is in this file. The file goes away soon, so copy it if you need it later.',
+      },
     };
   }
 
@@ -265,6 +286,7 @@ export class MachineConnections {
     await (this.changing = this.changing.then(() => this.connector.rest()));
   }
   async stop(): Promise<void> {
+    clearInterval(this.looks_at_age);
     clearTimeout(this.idle);
     await this.connector.stop();
     rmSync(this.store, { recursive: true, force: true });
@@ -280,6 +302,11 @@ function waits({ service_name }: CopiedAccount, why: string): FailedAction {
     `Nothing was done. The home of Regular Staff is away, and ${service_name} needs it: ${why}.`,
   );
 }
+/** The names of the tools and the form of a login belong to one version of the connector. */
+const other_version = (replica: Replica, account: CopiedAccount): FailedAction | null =>
+  replica.connector_version === connector_version()
+    ? null
+    : waits(account, 'this machine and the home have different versions');
 function shown(account: CopiedAccount): ConnectionAccount {
   const { account_id, service, service_name, name, state, permissions } = account;
   return {

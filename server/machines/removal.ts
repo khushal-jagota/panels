@@ -313,7 +313,8 @@ export class MachineRemovals {
  */
 export function record_kept_work(tx: TransactionSql, machine_id: string, kept: KeptWork): void {
   if (!machine_is_removed(tx, machine_id) && kept.erase_error === undefined) return;
-  if (kept.erase_error === undefined) forget_copies(tx, machine_id);
+  // It deleted its copy before it looked for work, so each report says that no login is left there.
+  forget_copies(tx, machine_id);
   tx.run('UPDATE machines SET kept_work_json=? WHERE machine_id=?', [
     kept.count || kept.erase_error !== undefined ? JSON.stringify(kept) : null,
     machine_id,

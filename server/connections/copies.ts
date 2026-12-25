@@ -16,7 +16,7 @@ import type { ReplicaSource } from './replica/home.ts';
 const RENEW_EARLY_MILLISECONDS = 5 * 60_000;
 
 export interface CopiesRuntime extends ReplicaSource {
-  readonly accounts: Pick<Accounts, 'renew_early' | 'find'>;
+  readonly accounts: Pick<Accounts, 'renew_early' | 'list'>;
   readonly core: Pick<ConversationSystem, 'send'>;
   now(): number;
 }
@@ -74,7 +74,10 @@ export class ConnectionCopies {
   ): Promise<void> {
     if (ctx.conversationId === null)
       throw new PlannerError('agent_forbidden', 'Only an agent waits for the home.');
-    const what = account === null ? 'a service' : this.runtime.accounts.find(account).service_name;
+    // The User can disconnect the account while the agent waits, and the agent must still wake.
+    const what =
+      this.runtime.accounts.list().find(({ account_id }) => account_id === account)?.service_name ??
+      'a service';
     await this.runtime.core.send(
       ctx.conversationId,
       text_message_content(

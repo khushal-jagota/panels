@@ -37,6 +37,7 @@ import { ExecutorPaths } from '../executor/machine/configuration.ts';
 import { KeptWorkSearch } from '../executor/machine/removal/kept_work.ts';
 import { server_install_root } from '../executor/machine/server_move/logic.ts';
 import { order_removal, removal_order } from '../executor/machine/removal/order.ts';
+import { copy_folder, store_folder } from '../connections/replica/saved.ts';
 import { remove_once, server_confirms_removal } from '../executor/machine/removal/run.ts';
 import { MachineHttpClient } from '../executor/machine/transport/http.ts';
 import { MachineLeaseLoop, MachinePresence } from '../executor/machine/transport/presence.ts';
@@ -505,7 +506,15 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
       },
       new AbortController().signal,
     );
+  // Risk: a machine that keeps work keeps the logins too, and the home says that it has none.
+  const copy = copy_folder(paths.root);
+  const copied = [join(copy, 'key'), join(store_folder(copy), 'connect.sqlite')];
+  for (const path of copied) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, 'an invented login');
+  }
   expect(await remove()).toBe('kept');
+  expect(copied.filter((path) => existsSync(path))).toEqual([]);
   expect(existsSync(checkout)).toBe(true);
   expect(database.read(removed_machines_with_work)).toMatchObject([
     {
