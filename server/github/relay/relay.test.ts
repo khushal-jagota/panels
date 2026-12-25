@@ -211,6 +211,8 @@ beforeEach(async () => {
   await git('init', '-q', '--bare', 'hub/a/b.git');
   await git('-C', 'hub/a/b.git', 'config', 'http.receivepack', 'true');
   await git('clone', '-q', 'https://github.com/a/b.git', 'work');
+  // A checkout from before the update still has the SSH address.
+  await git('-C', 'work', 'remote', 'set-url', 'origin', 'git@github.com:a/b.git');
   await git('-C', 'work', 'commit', '-q', '--allow-empty', '-m', 'one');
 });
 afterEach(async () => {
@@ -220,8 +222,14 @@ afterEach(async () => {
 
 it('passes Git with the login of the home, stops what may not run, and gives a stranger nothing', async () => {
   expect(await git('-C', 'work', 'push', 'origin', 'main')).toMatchObject({ code: 0 });
-  const over_ssh = await git('ls-remote', 'git@github.com:a/b.git');
-  expect(over_ssh.text).toContain('refs/heads/main');
+  for (const over_ssh of [
+    'git@github.com:a/b.git',
+    'github.com:a/b.git',
+    'ssh://git@github.com/a/b.git',
+    'ssh://git@github.com:22/a/b.git',
+    'ssh://git@ssh.github.com:443/a/b.git',
+  ])
+    expect((await git('ls-remote', over_ssh)).text).toContain('refs/heads/main');
   expect(new Set(seen)).toEqual(new Set([HOME_LOGIN]));
   await expect(readFile(join(folder, 'personal'))).rejects.toThrow('ENOENT');
 

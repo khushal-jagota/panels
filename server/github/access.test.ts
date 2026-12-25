@@ -74,6 +74,9 @@ function start(answer: (request: Asked) => ProgramAnswer<never> | null = () => n
       repository_of_id: async (_login: string, id: string) =>
         id === '12' ? 'acorn-books/shop' : null,
       repository_of_nodes: async () => 'acorn-books/shop',
+      repositories: async (login: string) => [
+        { full_name: `${login}/shop`, default_branch: 'main' },
+      ],
       branch_heads: async (login: string) => new Map([['ticket/one', login]]),
     },
     relay: {
@@ -200,7 +203,10 @@ test('the account follows the repository, then access, then the Project, and a n
 
 test('the permission module gets the action, and its answer reaches the program', async () => {
   let next: ProgramAnswer<never> | null = null;
-  const { db, asked, decide, login } = start(() => next);
+  let only_for: string | null = null;
+  const { db, access, asked, decide, login } = start(({ account_id }) =>
+    only_for === null || only_for === account_id ? next : null,
+  );
   account(db, 'one', 'mira');
   await decide(
     agent,
@@ -244,7 +250,17 @@ test('the permission module gets the action, and its answer reaches the program'
     Buffer.from('x-access-token:one').toString('base64'),
   );
   expect(await login(itself, push)).toContain('only an agent');
+  // The list of names needs the permission of each account when an agent asks, and not for the User.
+  account(db, 'two', 'sam', 'active', 2);
+  expect((await access.repositories(null)).repositories).toHaveLength(2);
   expect(asked).toHaveLength(count);
+  await expect(access.repositories(AGENT)).rejects.toThrow('mira: Merge is off.');
+  only_for = 'two';
+  expect(await access.repositories(AGENT)).toMatchObject({
+    repositories: [{ full_name: 'one/shop', account_id: 'one' }],
+    not_listed: ['sam: Merge is off.'],
+  });
+  expect(asked.at(-1)).toMatchObject({ ctx: AGENT, tools: ['read_with_git_and_gh'] });
 });
 
 test('a Ticket waits for the GitHub sign-in or a machine update, and goes on after it', async () => {

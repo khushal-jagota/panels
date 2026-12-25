@@ -933,6 +933,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           inv,
           'send-message requires exactly one of --owner, --chief, --ticket, or --manager',
         );
+      if (v.urgent && !v.owner) fail_validation(inv, '--urgent works only with --owner');
       const text = await read_text(inv, { inline: 'message', label: 'message' });
       const target = v.owner
         ? { kind: 'owner', id: 'owner' }
@@ -954,6 +955,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           target,
           message: text,
           mode: v.mode,
+          ...(v.urgent ? { urgent: true } : {}),
           ...(attachment_upload_ids.length ? { attachment_upload_ids } : {}),
           ...(executor_client_settings(inv.environment).root ? {} : { message_id }),
         },
@@ -1103,16 +1105,19 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         words.every((word) => full_name.toLowerCase().includes(word)),
       );
       return emit(
-        { repositories },
+        { repositories, not_listed: data.not_listed },
         as_json,
-        lines(repositories, (row) =>
-          [
-            row.full_name,
-            row.default_branch,
-            `account ${scalar(row.account)}`,
-            row.project_id ?? 'not in a Project',
-          ].join('\t'),
-        ),
+        [
+          lines(repositories, (row) =>
+            [
+              row.full_name,
+              row.default_branch,
+              `account ${scalar(row.account)}`,
+              row.project_id ?? 'not in a Project',
+            ].join('\t'),
+          ),
+          ...data.not_listed.map((reason: string) => `Not listed. ${reason}`),
+        ].join('\n'),
       );
     }
     case 'project list':

@@ -7,6 +7,7 @@ interface DurableRow {
   conversation_id: string;
   owner_read_through_sequence: number | null;
   latest_owner_message: number | null;
+  unread_urgent_message: number | null;
   latest_turn_ending: string | null;
   has_live_background_task: number;
   turn_starting: number;
@@ -16,8 +17,11 @@ interface DurableRow {
 const durable_facts_sql = (conversations: string) =>
   'SELECT f.conversation_id,f.latest_owner_message,f.latest_turn_ending,f.has_live_background_task,f.turn_starting,f.continues_on_newer_model,' +
   'CASE WHEN f.latest_owner_message IS NULL THEN NULL ELSE (SELECT o.owner_read_through_sequence ' +
-  'FROM conversations o WHERE o.conversation_id=f.conversation_id) END AS owner_read_through_sequence ' +
-  'FROM (SELECT c.conversation_id,' +
+  'FROM conversations o WHERE o.conversation_id=f.conversation_id) END AS owner_read_through_sequence,' +
+  '(SELECT MAX(u.sequence) FROM conversation_events u WHERE u.conversation_id=f.conversation_id ' +
+  `AND u.kind='${USER_MESSAGE}' AND u.sequence>f.read_through ` +
+  "AND json_extract(u.payload,'$.urgent')) AS unread_urgent_message " +
+  'FROM (SELECT c.conversation_id,c.owner_read_through_sequence AS read_through,' +
   '(SELECT MAX(sequence) FROM conversation_events e WHERE ' +
   `e.conversation_id=c.conversation_id AND e.kind='${USER_MESSAGE}') AS latest_owner_message,` +
   // The last turn failed when no work started after its ending. A walk back over all events reads
@@ -43,6 +47,10 @@ function durable_facts(
     conversation_id: row.conversation_id,
     durable: {
       message_for_owner: unreadMessage(row.latest_owner_message, row.owner_read_through_sequence!),
+      unread_urgent_message:
+        row.unread_urgent_message === null
+          ? null
+          : `${row.conversation_id}:${row.unread_urgent_message}`,
       last_turn_failed: row.latest_turn_ending === 'failed' && !row.continues_on_newer_model,
       has_live_background_task: !!row.has_live_background_task,
       turn_starting: !!row.turn_starting,

@@ -256,7 +256,9 @@ export class ConnectionOperations {
       console.error('a connection answer was not used', String(error));
       return false;
     });
-    return signed_out && late ? failed(SIGNED_OUT, await this.ask_again(late, row.account_id)) : result;
+    return signed_out && late
+      ? failed(SIGNED_OUT, await this.ask_again(late, row.account_id))
+      : result;
   }
   private async send_by_program(permit: Permit, asker: RequestContext): Promise<ActionResult> {
     const { row, login } = this.logins.open_own(permit);

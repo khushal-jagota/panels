@@ -9,7 +9,7 @@ GitHub is one [connection](connections.md) of the home. The User signs in once, 
 
 ## The way of a request
 
-- **The agent's settings.** Each agent starts with its own settings for `git` and `gh` (`relay/agent_settings.ts`). They send `github.com` to the relay and turn off the logins of the person. No file of the person changes. An SSH address of GitHub becomes an HTTPS address.
+- **The agent's settings.** Each agent starts with its own settings for `git` and `gh` (`relay/agent_settings.ts`). They send `github.com` to the relay and turn off the logins of the person. No file of the person changes. An SSH address of GitHub becomes an HTTPS address. Git compares an address letter by letter, so the settings know only the usual SSH forms. A Project saves each form of a GitHub address as HTTPS (`logic/repository.ts`).
 - **The relay on the machine.** `gh` reaches it through a socket, and Git through a proxy on the loopback address. The relay makes its certificate itself. The key stays on that machine, and only the settings of agents trust the certificate. It never goes into the trusted certificates of the computer.
 - **The home.** `account_choice.ts` finds the account. `access.ts` calls [`use`](connections.md#a-program-of-ours) of Connections, which asks the permissions and gives the login for this one request. A separate thread sends the data on as it comes, so a large clone does not hold up the home or fill its memory.
 
@@ -67,7 +67,7 @@ A person's own `gh` login on a machine stays for that person's terminal.
 
 ## Projects
 
-`panels project repositories --search WORDS` lists the repositories that the accounts can change, with the account and the Project of each one. `panels project create` and `panels project repository add` make a Project from them. Nobody names the account there. The setup asks for no repositories. The Boss finds the right one with these commands.
+`panels project repositories --search WORDS` lists the repositories that the accounts can change, with the account and the Project of each one. An agent needs the permission "Read with git and gh" of each account. The answer says which account is not in the list, and why. `panels project create` and `panels project repository add` make a Project from them. Nobody names the account there. The setup asks for no repositories. The Boss finds the right one with these commands.
 
 The home asks each connected account for the [pull requests of a Ticket](projects.md) and joins the answers. If one account gets no answer, the last answers stay.
 

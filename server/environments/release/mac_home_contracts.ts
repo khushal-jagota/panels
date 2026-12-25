@@ -4,14 +4,6 @@ export interface MacHomeBuildOptions {
   readonly source_root: string;
   readonly requested_sha: string;
   readonly output_directory: string;
-  readonly production_node_modules: string;
-  readonly web_dist: string;
-}
-export interface MacHomePayloadOptions {
-  readonly exported_source: string;
-  readonly app: string;
-  readonly production_node_modules: string;
-  readonly web_dist: string;
 }
 export interface MacHomeBuildResult {
   readonly manifest: AppManifest;

@@ -56,6 +56,7 @@ import {
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { check_page_actions } from '../action_buttons/check.ts';
 import { keep_page_html } from './page_html.ts';
+import { read_review_final_page, write_review_final_page } from './review_final_page.ts';
 import {
   named_choice,
   parse_owner_send_body,
@@ -256,6 +257,19 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     return { ...database.read((sql) => views.manager_detail(sql, item.id)), startup };
   });
   app.get('/avatars', async () => database.read(read_avatars));
+  app.get('/managers/chief/review-page', async () => database.read(read_review_final_page));
+  app.patch('/managers/chief/review-page', async (request, reply) => {
+    if (!dictionaryBody(request.body, reply)) return;
+    const body = request.body;
+    return database.write((tx) =>
+      write_review_final_page(
+        tx,
+        () => new AttachmentUploadService(database, services.config.db_path),
+        body,
+        clock.nowUnix(),
+      ),
+    );
+  });
   app.patch<{ Params: { item_id: string } }>('/managers/:item_id/order', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     const body = request.body;
