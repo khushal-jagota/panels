@@ -228,7 +228,9 @@ test('machines share usage by account and keep failures with the account they ch
     });
     const key = { ...primary, account_id };
     keep_card(tx, key, { snapshot: current });
-    keep_allowance(tx, key, { ...figures(88, '2026-12-01T16:00:00Z'), account });
+    const read = figures(88, '2026-12-01T16:00:00Z');
+    const windows = [{ ...read.windows[0]!, resets_at: new Date('2026-12-05T16:00:00Z') }];
+    keep_allowance(tx, key, { ...read, windows, account });
     expect(work()).toMatchObject({
       readiness: { selectable: true, login: { state: 'signed_in' } },
       cached_usage: { windows: [{ remaining_percent: 12 }] },
