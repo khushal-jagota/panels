@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   AgentMessageCompleted,
   AgentMessageDelta,
@@ -12,6 +12,7 @@ import {
 import type { BackendEventValue } from '../conversation/backends/contracts.ts';
 import {
   ConversationAccess,
+  ConversationRoleMaterials,
   PromptDeliveryMode,
   ResolvedConversationStart,
   WorkspacePathPolicy,
@@ -25,6 +26,7 @@ import {
   type AgentQuestion,
 } from '../drivers/core/question.ts';
 import type { MachineAdapterHost } from '../executor/machine/adapters.ts';
+import { RECORD_ROOT_ENV } from '../worker_supervision/config.ts';
 
 /** Answers one question with the agent that the person chose. */
 export async function ask_agent(
@@ -42,7 +44,8 @@ export async function ask_agent(
 
 /**
  * For an agent with no command for one question. It gets a conversation of its own that Panels
- * does not record, in an empty folder, and each request to use a tool is refused.
+ * does not record, in an empty folder. A tool that it asks for ends the question. As in every
+ * conversation of Panels, an agent that does not ask can use its tools.
  */
 async function ask_in_conversation(
   host: MachineAdapterHost,
@@ -54,7 +57,12 @@ async function ask_in_conversation(
     backend_key: host.drivers.find(({ instance_id }) => instance_id === backend_key)!.instance_id,
     model: question.model,
     reasoning_effort: null,
-    role_materials: null,
+    role_materials: new ConversationRoleMaterials({
+      role_text: '',
+      identity_environment_variables: [
+        [RECORD_ROOT_ENV, join(dirname(question.folder), 'agent-processes')],
+      ],
+    }),
     workspace_folder: question.folder,
     workspace_path_policy: WorkspacePathPolicy.absolute,
     access: ConversationAccess.full,

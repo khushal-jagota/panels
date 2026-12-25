@@ -1,0 +1,60 @@
+# Take in a new GBrain
+
+Our copy of GBrain is the public repository `khushal-jagota/gbrain`. Put nothing of Regular Staff or of a person in it.
+
+- The branch `gbrain` is a stable release of GBrain. It never holds a change of ours.
+- The branch `main` is `gbrain` with our changes. `git diff origin/gbrain origin/main` shows them. There are none now.
+- A release `build-<GBrain version>-<count>` holds the exact files that we ship.
+
+## 1. Get the code
+
+```sh
+git clone https://github.com/khushal-jagota/gbrain && cd gbrain
+git remote add upstream https://github.com/garrytan/gbrain
+git remote set-url --push upstream no-push-to-gbrain
+git fetch upstream --tags
+```
+
+## 2. Take in a stable release
+
+`git tag -l 'stable-v*' --sort=-v:refname | head -1` names the newest one.
+
+```sh
+git checkout gbrain && git merge --ff-only stable-v<version>
+git checkout main && git merge gbrain
+```
+
+If `--ff-only` refuses, use `git reset --hard stable-v<version>` on the branch `gbrain` only, and push that branch with `--force-with-lease`. If the merge into `main` conflicts, the conflict is in one of our changes. Keep what the change does.
+
+To take in one change that is not in a stable release yet, use `git cherry-pick -x <commit>` on `main`. Ask the owner first. If it conflicts outside generated files, it needs other new changes, so wait for the next stable release.
+
+## 3. Get the programs
+
+If `main` has no change of ours, use GBrain's own files: `gbrain-linux-x64.tar.xz` and `gbrain-darwin-arm64.tar.xz` of its release `v<version>`. If it has one, build them on Linux with the bun version that `package.json` names:
+
+```sh
+bun install --frozen-lockfile --ignore-scripts
+bun run build:flag-registry
+(cd admin && bun install --frozen-lockfile --ignore-scripts)
+bun run build:admin && bun run build:all
+tar --transform 's,.*,gbrain,' -cJf gbrain-linux-x64.tar.xz bin/gbrain-linux-x64
+tar --transform 's,.*,gbrain,' -cJf gbrain-darwin-arm64.tar.xz bin/gbrain-darwin-arm64
+```
+
+If `build:flag-registry` changes a file, commit it. For a new Postgres, get both files of [theseus-rs/postgresql-binaries](https://github.com/theseus-rs/postgresql-binaries/releases) and pack each one with `server/memory/repack_postgres.sh`. Read its list of removed libraries against the new file. Stay on Postgres 17. A new main version needs a change in our code, because it cannot read the old database folder.
+
+## 4. Publish the files
+
+Put the five files and `SHA256SUMS` in a new release of our repository. Copy the text of the last one and correct it. Never change the files of an old release.
+
+```sh
+git push origin gbrain main
+gh release create build-<version>-<count> --repo khushal-jagota/gbrain --target main --notes-file notes.md *.tar.* SHA256SUMS
+```
+
+## 5. Change Regular Staff
+
+1. Write the new address, versions, commit and sums in `server/memory/release.json`.
+2. Read GBrain's list of changes for a new setting, a new step of the night or a changed command. Ask the owner about each one that changes what GBrain does here.
+3. Build the package and run `server/memory/testing/package_proof.ts` with it, on Linux and on a Mac. It uses invented text and its own folder. The hosted run `typescript-lifecycle-native.yml` with `prove_first_install` builds both packages.
+4. Try the update of an older memory: the database must be copied first and the notes must still be there.

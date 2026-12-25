@@ -33,6 +33,10 @@ Keep the × visible on setup and cleanup steps, even on touch screens. Dismissal
 
 “Your staff, on real stickers” opens Order stickers in Settings. It shows in the wide layout when the oldest Manager is two weeks old and the home has at least two Managers beside The Boss. It stays for one day from the moment it is on screen. Ignored, it returns after two months. A press or the × hides it on this device for good. `web/src/lib/stickers/offer.ts` holds the rule. It is the one card that is not about setup, and its picture shows real characters as stickers in place of the felt room.
 
+## Self-improving staff
+
+This card offers [the memory](memory.md) and opens its page in Settings. It shows on the web and in the Mac app after the steps for this device and the iPhone, while nobody has set the memory up. The iPhone app does not show it.
+
 ## The felt room
 
 Every card shows a felt scene, with its words on the empty wall. The images are in `assets/sidebar-cards/`, each named by its use, and every app reads the same files. The whole card activates its action. The × is a separate button.

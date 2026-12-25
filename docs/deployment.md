@@ -16,7 +16,7 @@ The publisher also checks the committed [iOS review](ios-compatibility.md). GitH
 
 ## What a release is
 
-The archives and a manifest hold the server, the built screens, the Node runtime and the machine code for each system. Installation runs no package installer and no source build.
+The archives and a manifest hold the server, the built screens, the Node runtime and the machine code for each system. Installation runs no package installer and no source build. They also hold the programs of [the memory](memory.md#how-a-release-gets-the-programs).
 
 The host supplies the system libraries in the release's runtime contract, media tools such as `ffprobe`, and credentials. Credentials, data and logs stay outside the release, so replacing the app does not replace them. Conversations use owner-maintained agent CLIs that an app update does not change ([Conversations](conversations.md)).
 
