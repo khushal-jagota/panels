@@ -1350,6 +1350,19 @@ struct StubUploads {
         let running = #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}}}"#
         model.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(running.utf8))
         XCTAssertEqual(model.queueSteer, .enabled)
+        // Risk: a waiting message that changes the model keeps a Steer that does nothing, or
+        // says nothing, or an older server's message changes.
+        let plain = try XCTUnwrap(configuration.heldPrompts.first)
+        XCTAssertNil(model.switchLine(for: plain, in: nil))
+        XCTAssertEqual(model.queueSteer(for: plain), .enabled)
+        let switching = json.replacingOccurrences(of: #""text":"Waiting""#, with: #""text":"Waiting","selection_change":{"model":"family-9-1","reasoning_effort":"high"}"#)
+        let change = try XCTUnwrap(APIClient.decoder().decode(ConversationConfiguration.self, from: Data(switching.utf8)).heldPrompts.first)
+        XCTAssertEqual(model.switchLine(for: change, in: try Self.modelCard()), "Switches to Family 9.1 High when this turn ends")
+        XCTAssertEqual(model.queueSteer(for: change), .hidden)
+        let ended = #"{"authority":"current","turn_running":false,"rest":{"plan_progress":{}}}"#
+        model.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(ended.utf8))
+        XCTAssertNil(model.switchLine(for: change, in: nil), "No turn runs, so the line has nothing to wait for")
+        model.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(running.utf8))
         let withoutSteer = json.replacingOccurrences(of: #""model":"sol""#, with: #""supports_steer":false,"model":"sol""#)
         let refused = try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(withoutSteer.utf8))
         XCTAssertFalse(refused.supportsSteer)

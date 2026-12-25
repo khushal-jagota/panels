@@ -213,12 +213,16 @@ enum ConversationItemPresentation {
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
+    static func runValuesName(model: String?, effort: String?, in backend: TicketBackend?) -> String {
+        var parts = [model.flatMap { ModelName.display($0, in: backend) } ?? "the backend's own model"]
+        if let effort, !effort.isEmpty { parts.append(effort.prefix(1).uppercased() + effort.dropFirst()) }
+        return parts.joined(separator: " ")
+    }
+
     static func statusLine(_ body: ConversationBody, turnDuration: Double?, backend: TicketBackend? = nil) -> ConversationStatusLine? {
         switch body.kind {
         case "model_changed":
-            var parts = [body.model.flatMap { ModelName.display($0, in: backend) } ?? "the backend's own model"]
-            if let effort = body.reasoningEffort, !effort.isEmpty { parts.append(effort.prefix(1).uppercased() + effort.dropFirst()) }
-            return .init(mark: .icon(.model), words: "Model changed to " + parts.joined(separator: " "))
+            return .init(mark: .icon(.model), words: "Model changed to " + runValuesName(model: body.model, effort: body.reasoningEffort, in: backend))
         case "context_compacted": return .init(mark: .icon(.compact), words: "Context compacted")
         case "agent_turn_started": return body.reason.map { .init(mark: .dot, words: $0) }
         case "turn_stopped": return .init(mark: .icon(.stop), words: "Stopped before it finished")
