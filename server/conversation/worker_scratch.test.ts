@@ -118,6 +118,8 @@ test('public Ticket files and catalogs hide private checkouts, markers and alias
   await symlink('../worktree/src', join(owner, 'artifacts/s'));
   await symlink('s/..', join(owner, 'artifacts/x'));
   await writeFile(join(owner, 'worktree/secret.txt'), 'private');
+  await mkdir(join(owner, 'shop-server/.git'), { recursive: true });
+  await writeFile(join(owner, 'shop-server/secret.txt'), 'private');
   await writeFile(join(owner, '.panels-workspace.json'), '{}');
   await writeFile(join(owner, '.panels-workspace.json.' + 'a'.repeat(32) + '.tmp'), '{}');
   await writeFile(join(owner, 'report.html'), 'public');
@@ -128,6 +130,7 @@ test('public Ticket files and catalogs hide private checkouts, markers and alias
   expect(private_ticket_path(owner, 'artifacts/x/missing.txt')).toBe(true);
   expect(() => resolveFile(database, 'ticket', ticket.id, 'artifacts/x/file.txt')).toThrow();
   expect(() => resolveFile(database, 'ticket', ticket.id, 'alias/secret.txt')).toThrow();
+  expect(() => resolveFile(database, 'ticket', ticket.id, 'shop-server/secret.txt')).toThrow();
   expect(() => resolveFile(database, 'ticket', ticket.id, '.panels-workspace.json')).toThrow();
   expect(resolveFile(database, 'ticket', ticket.id, 'report.html')).toBe(
     join(owner, 'report.html'),

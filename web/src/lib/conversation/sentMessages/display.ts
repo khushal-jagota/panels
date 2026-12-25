@@ -1,10 +1,12 @@
 import { messageUploads } from "./parts";
+import type { BackendModel } from "../wire";
 import type { SentMessage } from "./fate";
 
 export const TRANSCRIPT_SEND_ACTIONS = Symbol("transcript-send-actions");
 export type TranscriptSendActions = {
   running(): boolean;
   canSteer(): boolean;
+  models(): readonly BackendModel[];
   discard(heldPromptId: string): Promise<unknown> | void;
   promote(heldPromptId: string, mode: "send_now" | "steer"): Promise<unknown> | void;
   editHeld(message: SentMessage): Promise<unknown> | void;

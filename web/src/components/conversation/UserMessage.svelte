@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { runValuesName } from "../../lib/conversation/composer";
   import { copyToClipboard } from "../../lib/clipboard";
   import { requestSignIn } from "../../lib/conversation/signInRequest";
   import type { ConversationLens } from '../../lib/conversation/lens';
@@ -43,6 +44,7 @@
     if (!node.closest('[data-conversation-lens="focus"]')) return conversationHeight(node);
   }
   const held = $derived(!row && local?.fate.kind === "held" ? local.fate : null);
+  const switchTo = $derived(held?.selectionChange ?? null);
   const upload = $derived(!row && local ? uploadPresentation(local) : null);
   // The pictures and videos this browser sent with the message, from its own files. While the
   // message is on its way they are drawn in place of their upload, at their final size, with
@@ -176,7 +178,7 @@
 {#snippet heldLineActions()}
   {#if hasQueuedActions && held?.heldPromptId && actions}
     {@const heldPromptId = held.heldPromptId}
-    <QueuedMessageActions {heldPromptId} showSteer={actions.canSteer()} running={actions.running()}
+    <QueuedMessageActions {heldPromptId} showSteer={actions.canSteer() && !switchTo} running={actions.running()} sendNowSwitches={!!switchTo && actions.running()}
       onDiscard={() => actions.discard(heldPromptId)} onPromote={mode => actions.promote(heldPromptId, mode)}
       onEdit={local && actions.canEditHeld() ? () => actions.editHeld(local!) : undefined}/>
   {/if}
@@ -229,6 +231,11 @@
       <TranscriptStatusRow {status} align={label === null ? 'end' : 'start'} role={status.tone === 'error' ? 'alert' : 'status'}
         data-conversation-message-status={status.tone} data-conversation-outgoing-label={local && !row ? '' : undefined}
         actions={hasHeldLineActions ? heldLineActions : undefined}/>
+    {:else if hasQueuedActions && switchTo && actions?.running()}
+      <div class="message-switch" data-conversation-held-switch-line>
+        <span role="status">Switches to {runValuesName(actions.models(), switchTo.model, switchTo.reasoning_effort)} when this turn ends</span>
+        <span class="message-switch-actions">{@render heldLineActions()}</span>
+      </div>
     {:else if hasQueuedActions}
       {@render heldLineActions()}
     {/if}
@@ -264,5 +271,17 @@
 
   .message-status-window { align-self: stretch; margin-block-start: calc(var(--cv-gap-bubble-stack) * -1); }
   .message-status { display: flex; flex-direction: column; }
+  .message-switch {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--cv-s1) var(--cv-s2);
+    margin-block-start: var(--cv-gap-bubble-stack);
+    color: var(--cv-t2);
+    font: var(--cv-weight-body) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font);
+    text-align: end;
+  }
+  .message-switch-actions { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--cv-s2); }
   .message-status > :global(.c2-status) { margin-block-start: var(--cv-gap-bubble-stack); }
 </style>

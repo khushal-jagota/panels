@@ -119,7 +119,7 @@ export interface ValidWorkspaceTicket
 export type { Principal };
 
 export interface TicketFieldApproval {
-  method: 'explicit_accept' | 'auto_accept' | 'sent_back' | 'unknown';
+  method: 'explicit_accept' | 'auto_accept' | 'sent_back' | 'failed' | 'unknown';
   principal: Principal | null;
   display_label: string;
   sent_back?: {

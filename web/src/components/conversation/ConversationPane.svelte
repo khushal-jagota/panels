@@ -324,6 +324,7 @@
   const transcriptHidden = $derived(hiddenTranscript({ placementReady, entryPhase: reader?.entryPhase ?? null, newOutgoing: hasNewOutgoing, history: hasHistory }));
   const sendActions: TranscriptSendActions = {
     running: () => running,
+    models: () => models,
     canSteer: () => supportsSteer && ask === null && userInput === null,
     discard: heldPromptId => onDiscardHeldPrompt?.(heldPromptId),
     promote: (heldPromptId, mode) => onPromoteHeldPrompt?.(heldPromptId, mode),

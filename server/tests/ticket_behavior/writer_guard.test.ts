@@ -14,6 +14,7 @@ const NAMED_EXCEPTIONS: Record<string, string[]> = {
   ],
 };
 const DATA_READS = new Set([
+  'addable_repositories',
   'audit_ticket_registry_integrity',
   'awaited_ticket_files',
   'blocked_ticket_ids',
@@ -51,6 +52,8 @@ const DATA_READS = new Set([
   'read_resume_attempt',
   'read_ticket',
   'read_ticket_by_conversation_id',
+  'read_ticket_code',
+  'read_ticket_repositories',
   'receipt_sender_message_id',
   'recognized_failure_sentence',
   'refuse_message_the_ticket_would_drop',

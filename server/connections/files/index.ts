@@ -1,5 +1,6 @@
 /** Files from and for the tools of a service. Only the agent that asked, and the User, get one. */
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { PlannerError } from '../../core/contracts.ts';
@@ -35,6 +36,8 @@ export interface ServiceFilesRuntime {
   now(): number;
 }
 const FILE_ID = /^[0-9a-f]{32}(?:\.[a-z0-9]{1,16})?$/;
+/** Also inside a link. */
+const FILE_IDS = /(?<![0-9a-z])[0-9a-f]{32}(?:\.[a-z0-9]{1,16})?(?![0-9a-z])/g;
 const CONNECTOR_LINK =
   /https?:\/\/[^\s"\\]+\/api\/files\/([0-9a-f]{32}(?:\.[a-z0-9]{1,16})?)(?![\w.])/g;
 const FILE_LINK = '/files/connections/';
@@ -175,22 +178,47 @@ export class ServiceFiles {
   }
 
   /**
-   * An input names a file by its ID. The card must show the User which file goes out, and an agent
-   * can send only its own.
+   * The connector takes a file by its ID in any field, at any depth, and it takes a name from the
+   * same object. So each ID of a stored file is looked up. An agent can send only its own files, and
+   * the card shows the name that the home knows.
    */
   name_files<T>(owner: Owner, input: T): T {
+    if (typeof input === 'string') {
+      for (const [file_id] of input.matchAll(FILE_IDS))
+        if (this.is_stored(file_id)) this.open(owner, file_id);
+      return input;
+    }
     if (Array.isArray(input)) return input.map((item) => this.name_files(owner, item)) as T;
     if (!is_record(input)) return input;
     const named = Object.fromEntries(
       Object.entries(input).map(([key, value]) => [key, this.name_files(owner, value)]),
     );
-    const { fileId } = named;
-    if (
-      typeof fileId === 'string' &&
-      FILE_ID.test(fileId) &&
-      Object.keys(named).every((key) => ['fileId', 'name', 'mimeType'].includes(key))
-    )
-      named.name ??= this.open(owner, fileId).name;
+    // The connector ignores spaces around an ID.
+    const file_id = typeof named.fileId === 'string' ? named.fileId.trim() : '';
+    if (FILE_ID.test(file_id) && this.is_stored(file_id)) {
+      named.fileId = file_id;
+      named.name = this.open(owner, file_id).name;
+    }
     return named as T;
+  }
+  /**
+   * A tool that takes the ID beside its other fields refuses a name there, and sends the name of
+   * the stored file. The card still showed that name.
+   */
+  without_shown_name(input: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+    const { name: _shown, ...sent } = input;
+    const { fileId } = input;
+    return typeof fileId === 'string' && FILE_ID.test(fileId) && this.is_stored(fileId)
+      ? sent
+      : input;
+  }
+  /** Other services also have IDs of 32 such characters, and those stay as they are. */
+  private is_stored(file_id: string): boolean {
+    return (
+      existsSync(this.stored(file_id)) ||
+      this.runtime.database.read((sql) =>
+        sql.get('SELECT 1 FROM connection_files WHERE file_id=?', [file_id]),
+      ) !== undefined
+    );
   }
 }

@@ -5,7 +5,9 @@ import { stage_ownership_mode, gating_field } from '../../tickets/logic/rules/st
 import {
   brief_field,
   first_round,
+  is_failed,
   is_sent_back,
+  last_round,
   stage_before,
 } from '../../tickets/logic/rules/rounds.ts';
 import type { WorkflowDefinition } from '../../worker_types/contracts.ts';
@@ -51,10 +53,9 @@ export function new_stage_request(ticket: Ticket): string {
 /** The Worker knows the stage by the ID in its guide. */
 function new_round_text(ticket: Ticket): string {
   const { stages } = ticket.workflow;
-  const at = stages.findIndex(({ id }) => id === ticket.stage);
-  const stage = stages[at];
+  const stage = stages.find(({ id }) => id === ticket.stage);
   if (!stage?.repeats) return '';
-  const last = stages[at - 1]!;
+  const last = last_round(ticket.workflow, stage)!;
   return (
     ` '${stage.label}' is a new round of '${first_round(ticket.workflow, stage).label}' with the same instructions, ` +
     `because the proposal of '${last.label}' was sent back. That proposal stays in the Ticket: panels ticket show ${last.gating_field}.`
@@ -123,7 +124,14 @@ export function compose_worker_step_prompt(
       'Check what it left behind, and do not repeat an external action that may already have happened. ' +
       instruction;
   const before = stage_before(options.worker_type_definition, ticket.stage);
-  if (before?.ownership_mode === 'command' && options.previous_command_run)
+  const failed =
+    before?.gating_field && is_failed(ticket, before.gating_field) ? before : undefined;
+  if (failed)
+    instruction =
+      `The command of the Stage before this one, '${failed.label}', failed. How it ended is below. ` +
+      'After this Regular Staff runs the command again, so you do not start it. ' +
+      instruction;
+  else if (before?.ownership_mode === 'command' && options.previous_command_run)
     instruction =
       `The Stage before this one, '${before.label}', was a command that Regular Staff ran. ` +
       `Its run record is in your Ticket folder at artifacts/${options.previous_command_run.run_record}/ ` +
@@ -157,6 +165,15 @@ export function compose_worker_step_prompt(
         quoted: false,
       },
       ...(include_brief ? [{ name: 'Ticket Brief', text: brief, quoted: true }] : []),
+      ...(failed
+        ? [
+            {
+              name: 'How the command failed',
+              text: ticket.field_values[failed.gating_field!]!,
+              quoted: true,
+            },
+          ]
+        : []),
       ...(help ? [{ name: 'How to file this proposal', text: help, quoted: true }] : []),
     ],
   });
@@ -165,7 +182,11 @@ function _render_worker_step_input(item: WorkerStepInput): string {
   return item.quoted ? `[${item.name}]\n${item.text}\n[/${item.name}]` : item.text;
 }
 
-export function worker_step_memory_loss_prompt(ticket: Ticket, has_last_text = false): string {
+export function worker_step_memory_loss_prompt(
+  ticket: Ticket,
+  has_last_text = false,
+  repositories_text = '',
+): string {
   const help = proposal_help(ticket, has_last_text);
   return (
     'Your context was compacted, so the conversation you were working from is gone. ' +
@@ -181,13 +202,18 @@ export function worker_step_memory_loss_prompt(ticket: Ticket, has_last_text = f
     (help ? `\n\n[How to file this proposal]\n${help}\n[/How to file this proposal]` : '') +
     (ticket.starting_branch
       ? `\n\nThe Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`
-      : '')
+      : '') +
+    repositories_text
   );
 }
 
-export function mid_step_memory_loss_prompt(ticket: Ticket, has_last_text = false): string {
+export function mid_step_memory_loss_prompt(
+  ticket: Ticket,
+  has_last_text = false,
+  repositories_text = '',
+): string {
   return (
     `You are part-way through a step on ticket ${ticket.id} — ${ticket.title}, at Stage '${ticket.stage}'. ` +
-    worker_step_memory_loss_prompt(ticket, has_last_text)
+    worker_step_memory_loss_prompt(ticket, has_last_text, repositories_text)
   );
 }

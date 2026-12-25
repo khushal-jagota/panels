@@ -13,7 +13,7 @@ import { installCompatibility } from '../../core/http/compatibility.ts';
 import { OneShotChildren } from '../../lifecycle/owned_processes.ts';
 import { launch_headers } from '../../testing/launch_identity.ts';
 import { createConversationSearchRoutes } from './routes.ts';
-import { search_query, type SearchResults } from './contracts.ts';
+import { search_query, type SearchCaller, type SearchResults } from './contracts.ts';
 import { search_messages } from './read.ts';
 
 function stored_prompt(
@@ -148,6 +148,10 @@ async function fixture(deadline_ms?: number) {
     chief,
     worker,
     app,
+    // The same search without a reader process, which takes most of the time of a request.
+    read(caller: SearchCaller, options: Record<string, string>) {
+      return search_messages(path, caller, search_query({ query: 'needle', ...options }))!;
+    },
     search(headers: Record<string, string>, options: Record<string, string> = {}) {
       return app.inject({
         method: 'GET',
@@ -181,6 +185,9 @@ test('search resolves current scope before filtering and pages equal timestamps 
       'validation',
     );
 
+    // One request for each kind of caller proves the route and its reader. The other cases read
+    // directly.
+    const manager: SearchCaller = { kind: 'manager', id: 'a' };
     const options = { since: '2026-12-10', before: '2026-12-11', from: 'owner', sort: 'newest' };
     const worker = (await f.search(f.worker, options)).json<SearchResults>();
     expect(references(worker)).toEqual(['ticket-old:1', 'ticket-new:1']);
@@ -193,9 +200,7 @@ test('search resolves current scope before filtering and pages equal timestamps 
       created_at: DAY,
       excerpt: 'A ⟦NeEdLe⟧%_ at the start',
     });
-    const next = (
-      await f.search(f.manager, { ...options, cursor: first.next_cursor! })
-    ).json<SearchResults>();
+    const next = f.read(manager, { ...options, cursor: first.next_cursor! });
     expect(references(next)).toEqual(['manager-old:1', 'manager-new:1']);
     expect(next.next_cursor).toBeNull();
 
@@ -208,9 +213,9 @@ test('search resolves current scope before filtering and pages equal timestamps 
         })
       ).json().error.code,
     ).toBe('validation');
-    const managerReplies = (await f.search(f.manager, { from: 'manager' })).json<SearchResults>();
+    const managerReplies = f.read(manager, { from: 'manager' });
     expect(references(managerReplies)).toEqual(['manager-new:2']);
-    const workerMessages = (await f.search(f.manager, { from: 'ticket' })).json<SearchResults>();
+    const workerMessages = f.read(manager, { from: 'ticket' });
     expect(references(workerMessages)).toEqual(['ticket-new:2']);
 
     const chief = (await f.search(f.chief, options)).json<SearchResults>();
@@ -232,7 +237,7 @@ test('search resolves current scope before filtering and pages equal timestamps 
       'chief-old:1',
     ]);
     f.database.write((tx) => tx.run("UPDATE tickets SET manager_id='b' WHERE id='t'"));
-    const moved = (await f.search(f.manager, options)).json<SearchResults>();
+    const moved = f.read(manager, options);
     expect(references(moved)).toEqual(['manager-old:1', 'manager-new:1']);
   } finally {
     await f.close();

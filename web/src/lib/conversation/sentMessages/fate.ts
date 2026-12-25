@@ -8,7 +8,7 @@
  * (`no_answer`). A discarded message leaves the ledger, and its row says what happened.
  */
 import { messageContentOf, type HeldPrompt, type OwnerSendBody, type OwnerSendOutcome,
-  type PendingMessage, type PromptDeliveryFate, type PromptDeliveryMode, type PromptQueueReason } from "../wire";
+  type PendingMessage, type PromptDeliveryFate, type PromptDeliveryMode, type PromptQueueReason, type SelectionChange } from "../wire";
 import type { PendingAttachment } from "../attachmentUploads/contracts";
 import type { ConversationLens } from "../lens";
 import type { RefusalCode } from "../view/contracts";
@@ -25,7 +25,7 @@ export type SentMessageFate =
   | { kind: "checking" }
   | { kind: "no_answer"; neverArrived?: true }
   | { kind: "accepted" }
-  | { kind: "held"; heldPromptId: string | null; position: number; count: number; queueReason: PromptQueueReason | null }
+  | { kind: "held"; heldPromptId: string | null; position: number; count: number; queueReason: PromptQueueReason | null; selectionChange?: SelectionChange }
   | { kind: "delivered" }
   /** Not sent. `local` is a refusal this browser made, such as a failed upload. `rowOnly`: a row
    *  says it, and home did not yet say whether the row's conversation stays. */
@@ -368,7 +368,8 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
       for (const [index, held] of input.held.entries()) {
         const id = held.sender_message_id ?? `held:${held.held_prompt_id}`;
         const fate: SentMessageFate = { kind: "held", heldPromptId: held.held_prompt_id, position: index + 1,
-          count: input.held.length, queueReason: held.queue_reason };
+          count: input.held.length, queueReason: held.queue_reason,
+          ...(held.selection_change ? { selectionChange: held.selection_change } : {}) };
         place(id, fate, () => ({
           messageId: id, restored: true, fromServer: true, shownInLenses: input.shownInLenses(held),
           conversationId: input.conversationId, content: messageContentOf(held), senderLabel: held.sender_label,

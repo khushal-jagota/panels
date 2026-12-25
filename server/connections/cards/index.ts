@@ -7,7 +7,13 @@ import { RequestCardOperations } from '../../request_cards/service.ts';
 import type { RequestCardRuntime } from '../../request_cards/service.ts';
 import type { ConnectionCard, ConnectionCardRowBody } from '../../shared/conversationView.ts';
 import { NO_ANSWER_MESSAGE } from '../contracts.ts';
-import { connection_cards, insert_card, pending_cards, untold_unknown_cards } from './data.ts';
+import {
+  connection_cards,
+  insert_card,
+  open_cards,
+  pending_cards,
+  untold_unknown_cards,
+} from './data.ts';
 import { card_words } from './logic/card_words.ts';
 
 /** The value is the prompt to send, or null if the agent hears nothing. */
@@ -119,25 +125,37 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
       };
     });
   }
-  /** Ends waiting cards that nobody can answer now, and tells their agents. */
+  /**
+   * Ends cards that must not lead to an action now, and tells their agents. Such a card waits, or
+   * its agent did not use its "Allow once" yet.
+   */
   async close(
-    applies: (card: ConnectionCard) => boolean,
+    applies: (card: ConnectionCard, created_at: number) => boolean,
     message: string,
     end: (body: ConnectionCardRowBody) => void,
   ): Promise<void> {
-    for (const row of this.runtime.database.read((sql) => pending_cards(sql))) {
-      if (!applies(connection_cards.tables.decode(JSON.parse(row.body)).card)) continue;
+    for (const row of this.runtime.database.read((sql) => open_cards(sql))) {
+      if (!applies(connection_cards.tables.decode(JSON.parse(row.body)).card, row.created_at))
+        continue;
       await this.change(row.card_id, (tx, body) => {
-        if (body.state !== 'pending') return { value: null, payloads: [] };
+        if (!open_cards(tx).some(({ card_id }) => card_id === row.card_id))
+          return { value: null, payloads: [] };
         end(body);
         return this.tell_agent(tx, body, message);
       });
     }
   }
-  /** The person can have answered after the backup, so an answer now can do the same thing twice. */
-  async close_after_restore(): Promise<void> {
+  async close_for_account(account_id: string, message: string): Promise<void> {
     await this.close(
-      (card) => card.type !== 'sign_in',
+      (card) => card.type !== 'sign_in' && card.account_id === account_id,
+      message,
+      (body) => (body.state = 'canceled'),
+    );
+  }
+  /** The person can have answered after the backup, so an answer now can do the same thing twice. */
+  async close_after_restore(restored_at: number): Promise<void> {
+    await this.close(
+      (card, created_at) => card.type !== 'sign_in' && created_at <= restored_at,
       'Regular Staff went back to a backup, so this request ended. It can have happened after the backup. Look at the service before you ask again.',
       (body) => (body.state = 'canceled'),
     );

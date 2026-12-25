@@ -221,6 +221,7 @@ export type CommandResult = {
   command_id: string;
   model_list?: JsonObject | null;
   preview_result?: PreviewResult | null;
+  ticket_code_result?: TicketCodeResult | null;
   work_move_result?: WorkMoveSourceResult | null;
 };
 export type CommandRunCredentialRead = {
@@ -323,6 +324,14 @@ export type FileManifest = {
 export type FileScope = 'ticket' | 'conversation' | 'manager' | 'home';
 export type FileSnapshot = { local_path: string; manifest: FileManifest };
 export type FileUploadRequest = { child: ChildReference; manifest: FileManifest };
+export type FurtherProof = { name: string; published_branch: string; published_revision: string };
+export type FurtherRepository = {
+  default_branch: string | null;
+  name: string;
+  published_branch?: string | null;
+  published_revision?: string | null;
+  repository_url: string;
+};
 export type HomeEntry = {
   byte_count?: number;
   kind: 'file' | 'folder' | 'link';
@@ -422,6 +431,7 @@ export type LeaseRequest = {
   removes_itself?: boolean;
   simulator_public_key?: string;
   starts_reviewers?: boolean;
+  ticket_code?: boolean;
   ticket_previews?: boolean;
   waiting_conversations: WaitingConversation[];
   waiting_conversations_truncated: boolean;
@@ -511,6 +521,7 @@ export type MailboxCommand = {
   created_at_vps_ms: number;
   model_list_request?: ModelListRequest | null;
   preview_request?: PreviewRequest | null;
+  ticket_code_request?: TicketCodeRequest | null;
   work_move_request?: WorkMoveSourceRequest | null;
 };
 export type MailboxPollReply = { commands: MailboxCommand[]; warm_repository?: string };
@@ -614,7 +625,30 @@ export type Steer = {
 };
 export type StopRun = { kind?: 'stop' };
 export type SystemNoticeReported = { notice_text: string };
+export type TicketCheckout = { name: string; unpushed_files: number };
+export type TicketCodeRequest = {
+  notice?: string;
+  operation: 'prepare' | 'read';
+  repository: WorkspaceRepository;
+  ticket_id: string;
+};
+export type TicketCodeResult = {
+  checkouts: TicketCheckout[];
+  error: string | null;
+  pull_requests: TicketPullRequest[] | null;
+};
 export type TicketFileListLine = { file?: FileManifest; unsent?: UnsentTicketFile };
+export type TicketPullRequest = {
+  additions: number;
+  base_branch: string;
+  deletions: number;
+  head_repository: string | null;
+  number: number;
+  repository: string;
+  state: 'open' | 'draft' | 'merged' | 'closed';
+  title: string;
+  url: string;
+};
 export type TokenUsageReported = {
   cached_input_tokens?: number | null;
   cost_usd?: number | null;
@@ -679,7 +713,11 @@ export type UserInputQuestion = {
 export type UserInputRequested = { request: BackendUserInputRequest };
 export type VendorSessionCursorRebound = { vendor_session_cursor: string };
 export type WaitingConversation = { conversation_id: string; oldest_sequence: number };
-export type WorkMoveProof = { published_branch: string | null; published_revision: string | null };
+export type WorkMoveProof = {
+  further?: FurtherProof[];
+  published_branch: string | null;
+  published_revision: string | null;
+};
 export type WorkMoveSourceRequest = {
   files_only?: boolean;
   home?: HomeMoveQuestion;
@@ -712,6 +750,8 @@ export type WorkspacePathPolicy = 'home_relative' | 'absolute' | 'executor_defau
 export type WorkspaceRegistrationRequest = { child: ChildReference; workspace: WorkspaceIdentity };
 export type WorkspaceRepository = {
   default_branch: string | null;
+  further?: FurtherRepository[];
+  name?: string;
   published_branch?: string | null;
   published_revision?: string | null;
   repository_url: string | null;
@@ -867,5 +907,7 @@ export interface WireTypes {
   CommandRunCredentialValue: CommandRunCredentialValue;
   TicketFileListLine: TicketFileListLine;
   HomeEntry: HomeEntry;
+  TicketCodeRequest: TicketCodeRequest;
+  TicketCodeResult: TicketCodeResult;
 }
 export type WireRootName = keyof WireTypes;

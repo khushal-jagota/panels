@@ -1,4 +1,5 @@
 import { SvelteMap } from "svelte/reactivity";
+import type { AfterFail } from "../../../../server/shared/workflow";
 import type { StageReviewerSetting } from "../../../../server/shared/agentReviewer";
 import { PlannerFetchError } from "../api";
 import type { StageOwnershipMode, WorkerTypeRecord, WorkerTypeRecordStage } from "../types";
@@ -176,6 +177,10 @@ export class WorkflowSaves {
 
   review(stage: string, value: StageReviewerSetting | undefined): void {
     this.#choose({ kind: "reviewer", stage, value });
+  }
+
+  afterFail(stage: string, value: AfterFail | undefined): void {
+    this.#choose({ kind: "after_fail", stage, value });
   }
 
   move(stage: string, before: string): void {

@@ -17,6 +17,7 @@ import {
   conversation_holds_an_unanswered_memory_loss,
   new_memory_notice_message_id,
 } from '../../../runtime/worker_memory.ts';
+import { ticket_repositories_text } from '../../../ticket_workspaces/repository_text.ts';
 import { worker_step_memory_loss_prompt } from '../../../runtime/logic/worker_step_prompt.ts';
 import { randomUUID } from 'node:crypto';
 import { capture_savepoint_rollback } from '../../../core/database/index.ts';
@@ -945,7 +946,11 @@ export class ConversationStore
         return {
           after_sender_message_id: sender_message_id,
           sender_message_id: new_memory_notice_message_id(),
-          text: worker_step_memory_loss_prompt(ticket, has_current_filed_text(sql, ticket)),
+          text: worker_step_memory_loss_prompt(
+            ticket,
+            has_current_filed_text(sql, ticket),
+            ticket_repositories_text(sql, ticket),
+          ),
           told_stages: { ticket_id, told: stages_for_worker(ticket.workflow) },
         };
       }

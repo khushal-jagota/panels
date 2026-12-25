@@ -349,6 +349,28 @@ export function insert_preview_request(
     machine_id,
   );
 }
+export function insert_ticket_code_request(
+  tx: TransactionSql,
+  request: WireValue<'TicketCodeRequest'>,
+  now: number,
+  machine_id: string,
+): WireValue<'MailboxCommand'> {
+  const incarnation = current_incarnation(tx, machine_id);
+  if (incarnation === null) throw new ExecutorValidationError('No machine process is known.');
+  return insert(
+    tx,
+    {
+      command_sequence: 0,
+      command_id: randomUUID(),
+      created_at_vps_ms: now,
+      child_command: null,
+      model_list_request: null,
+      ticket_code_request: request,
+    },
+    incarnation,
+    machine_id,
+  );
+}
 /** A run's result travels through the outbox. The mailbox only carries the run there. */
 export function insert_command_run_request(
   tx: TransactionSql,
@@ -1166,9 +1188,19 @@ function result_refusal(
       value.model_list != null ||
       value.backend_result != null ||
       value.work_move_result != null ||
+      value.preview_result != null ||
+      value.ticket_code_result != null
+      ? 'malformed_result'
+      : null;
+  if (row.command.ticket_code_request != null)
+    return value.child_outcome != null ||
+      value.model_list != null ||
+      value.backend_result != null ||
+      value.work_move_result != null ||
       value.preview_result != null
       ? 'malformed_result'
       : null;
+  if (value.ticket_code_result != null) return 'malformed_result';
   if (row.command.preview_request != null)
     return value.child_outcome != null ||
       value.model_list != null ||

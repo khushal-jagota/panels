@@ -22,6 +22,11 @@ export interface MailboxRunner {
   inspect_work_move?(
     request: import('../../wire.generated.ts').WorkMoveSourceRequest,
   ): Promise<import('../../wire.generated.ts').WorkMoveSourceResult>;
+  /** Gets the further repositories of a Ticket, or reads what its checkouts and GitHub have. */
+  ticket_code?(
+    request: import('../../wire.generated.ts').TicketCodeRequest,
+    signal: AbortSignal,
+  ): Promise<import('../../wire.generated.ts').TicketCodeResult>;
   /** Cancel only this waiter, never the runner's planned-replay gate. */
   planned_replay_finished(signal: AbortSignal): Promise<void>;
   /** Abort stops owned native work and joins its actual custody, not only this waiter.

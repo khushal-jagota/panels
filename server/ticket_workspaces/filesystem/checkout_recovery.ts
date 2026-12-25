@@ -1,0 +1,100 @@
+/** What the main checkout and each further one share when they come back from origin. */
+import { join, resolve } from 'node:path';
+import type { ProjectRepository, RecoveredMove, WorkspaceOptions } from '../contracts.ts';
+import { inspect_workspace_safety } from './safety.ts';
+import { entry_stat, git } from './shared.ts';
+
+export async function validate_clone(
+  destination: string,
+  branch: string | null | undefined,
+  options: WorkspaceOptions,
+): Promise<void> {
+  const metadata = await entry_stat(join(destination, '.git'));
+  if (!metadata?.isDirectory() || metadata.isSymbolicLink())
+    throw new Error('Ticket workspace is not its independent Git checkout');
+  const actual = await git(destination, ['rev-parse', '--show-toplevel'], options);
+  if (actual.returncode || resolve(actual.stdout.trim()) !== destination)
+    throw new Error('Ticket workspace belongs to another repository or path');
+  if (branch != null) {
+    const current = await git(destination, ['symbolic-ref', '--short', 'HEAD'], options);
+    if (current.returncode || current.stdout.trim() !== branch)
+      throw new Error('Interrupted Ticket checkout branch changed; User review required');
+  }
+}
+
+export async function fetch_published_revision(
+  destination: string,
+  revision: string,
+  options: WorkspaceOptions,
+): Promise<void> {
+  if (!/^[0-9a-f]{40,64}$/.test(revision)) throw new Error('Published Ticket revision is invalid.');
+  const fetched = await git(destination, ['fetch', 'origin', revision], options);
+  const recovered = await git(destination, ['rev-parse', 'FETCH_HEAD^{commit}'], options);
+  if (fetched.returncode || recovered.returncode || recovered.stdout.trim() !== revision)
+    throw new Error('The recorded Ticket revision is unavailable on origin.');
+}
+
+// Compare with the last move, never with the branch or commit the Worker subsequently checked
+// out.
+type PublishedWork = Pick<ProjectRepository, 'published_branch' | 'published_revision'>;
+export function pending_move(
+  repository: PublishedWork | null,
+  previous: RecoveredMove & { branch?: string | null },
+) {
+  const branch = repository?.published_branch;
+  const revision = repository?.published_revision;
+  if (branch == null && revision == null) return null;
+  if (!branch || !revision || !/^[0-9a-f]{40,64}$/.test(revision))
+    throw new Error('Published Ticket checkout identity is invalid.');
+  if (
+    previous.recovered_published_revision === revision &&
+    (previous.recovered_published_branch ?? previous.branch) === branch
+  )
+    return null;
+  return { branch, revision };
+}
+
+/** Brings a checkout that is here already to what the Ticket published on another machine. */
+export async function recover_published_checkout(
+  root: string,
+  record: RecoveredMove & { branch?: string | null },
+  destination: string,
+  repository: PublishedWork | null,
+  options: WorkspaceOptions,
+): Promise<boolean> {
+  const move = pending_move(repository, record);
+  if (!move) return false;
+  const { branch, revision } = move;
+  if ((await git(destination, ['check-ref-format', '--branch', branch], options)).returncode)
+    throw new Error('Published Ticket branch is invalid.');
+  const { reason, advertised_refs } = await inspect_workspace_safety(
+    root,
+    undefined,
+    new Set(),
+    options,
+  );
+  if (reason) throw new Error(`Cannot recover published work: ${reason}`);
+  await fetch_published_revision(destination, revision, options);
+  const local = await git(
+    destination,
+    ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`],
+    options,
+  );
+  if (local.returncode === 0) {
+    const remote_revisions = [...new Set(advertised_refs.get(destination)?.values() ?? [])];
+    if (!remote_revisions.length) throw new Error('Cannot verify the destination Ticket branch.');
+    const unpublished = await git(
+      destination,
+      ['rev-list', '-n', '1', branch, '--not', ...remote_revisions],
+      options,
+    );
+    if (unpublished.returncode || unpublished.stdout.trim())
+      throw new Error('The destination has unpublished work on the Ticket branch.');
+  }
+  if ((await git(destination, ['switch', '-C', branch, revision], options)).returncode)
+    throw new Error('Cannot recover the published Ticket branch.');
+  record.recovered_published_revision = revision;
+  record.recovered_published_branch = branch;
+  record.branch = branch;
+  return true;
+}

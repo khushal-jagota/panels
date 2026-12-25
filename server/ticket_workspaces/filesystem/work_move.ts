@@ -1,9 +1,16 @@
 import { basename, dirname, join } from 'node:path';
 import { ticket_worktree, workspace_machine_marker } from '../../files/logic/ticket_folder.ts';
 import { OWNERSHIP_FILE } from '../contracts.ts';
-import type { ProjectRepository, WorkspaceMarker, WorkspaceOptions } from '../contracts.ts';
-import type { WorkMoveProof } from '../../work_moves/contracts.ts';
-import { pending_move } from './preparation.ts';
+import type {
+  ProjectRepository,
+  RecoveredMove,
+  WorkspaceMarker,
+  WorkspaceOptions,
+  WorkspaceSafetyInspection,
+} from '../contracts.ts';
+import type { FurtherProof, WorkMoveProof } from '../../work_moves/contracts.ts';
+import { pending_move } from './checkout_recovery.ts';
+import { further_checkouts } from './further_folders.ts';
 import { inspect_workspace_safety } from './safety.ts';
 import { CHECKOUT_RECORD, read_checkout_record } from './checkout_record.ts';
 import { admit, entry_stat, git, json, read_workspace_machine } from './shared.ts';
@@ -42,11 +49,8 @@ async function origin_heads(
   }
   return heads.size ? heads : null;
 }
-/**
- * Cleanup took the checkout and recorded what it held. There is no work to lose here, so a lost
- * origin does not refuse the move. Without a proof, the home uses the last commit that it knows.
- */
-async function cleaned_checkout(
+/** The checkouts that cleanup took, as it recorded them. */
+async function cleaned_checkouts(
   root: string,
   repository: ProjectRepository | null,
   options: WorkspaceOptions,
@@ -63,8 +67,61 @@ async function cleaned_checkout(
           machine_id: read_workspace_machine(tickets),
         })
       : null;
+  if (!record) return NO_CHECKOUT;
+  const { repository_url, starting_branch, default_branch } = repository;
+  // Each one can wait for a lost network, so they ask at the same time.
+  const [main, ...further] = await Promise.all([
+    cleaned_checkout(
+      root,
+      record,
+      { ...repository, repository_url },
+      [starting_branch ?? default_branch],
+      options,
+    ),
+    ...(repository.further ?? []).map(async (item) => {
+      const kept = record.further?.[item.name];
+      if (!kept?.revision) return { name: item.name, ...NO_CHECKOUT };
+      const proof = await cleaned_checkout(
+        root,
+        { ...kept, revision: kept.revision },
+        item,
+        [starting_branch, item.default_branch],
+        options,
+      );
+      return { name: item.name, ...proof };
+    }),
+  ]);
+  const notes = [
+    main.checkout_note,
+    ...further.map(({ name, checkout_note }) => checkout_note && `In ${name}: ${checkout_note}`),
+  ].filter((note) => note);
+  const proofs = further.flatMap(({ name, published_branch, published_revision }) =>
+    published_branch !== null && published_revision !== null
+      ? [{ name, published_branch, published_revision }]
+      : [],
+  );
+  return {
+    published_branch: main.published_branch,
+    published_revision: main.published_revision,
+    ...(proofs.length ? { further: proofs } : {}),
+    ...(notes.length ? { checkout_note: notes.join(' ') } : {}),
+  };
+}
+/**
+ * Cleanup took the checkout and recorded what it held. There is no work to lose here, so a lost
+ * origin does not refuse the move. Without a proof, the home uses the last commit that it knows.
+ */
+async function cleaned_checkout(
+  root: string,
+  record: RecoveredMove & { branch: string; revision: string },
+  repository: Pick<ProjectRepository, 'published_branch' | 'published_revision'> & {
+    readonly repository_url: string;
+  },
+  starting_branches: readonly (string | null | undefined)[],
+  options: WorkspaceOptions,
+): Promise<CheckoutProof> {
   // The Ticket was elsewhere after this checkout. What the home recorded there is newer.
-  if (!record || pending_move(repository, record) !== null) return NO_CHECKOUT;
+  if (pending_move(repository, record) !== null) return NO_CHECKOUT;
   const { branch, revision } = record;
   const heads = await origin_heads(root, repository.repository_url, options);
   if (heads === null)
@@ -85,7 +142,8 @@ async function cleaned_checkout(
     };
   if ([...heads.values()].includes(revision))
     return { published_branch: branch, published_revision: revision };
-  const starting = repository.starting_branch ?? repository.default_branch ?? null;
+  const named = starting_branches.filter((name) => name != null);
+  const starting = named.find((name) => heads.has(`refs/heads/${name}`)) ?? named.at(-1) ?? null;
   const gone = `Branch ${branch}, which the old machine left at commit ${revision}, is not on origin, for example after its merge.`;
   const from = starting === null ? undefined : heads.get(`refs/heads/${starting}`);
   if (from !== undefined)
@@ -120,28 +178,52 @@ export async function inspect_work_move(
   if (reason !== null) throw new Error(reason);
   const checkout = ticket_worktree(root);
   if (!ticket) return NO_CHECKOUT;
-  if (!(await entry_stat(checkout))) return cleaned_checkout(root, repository, options);
+  if (!(await entry_stat(checkout))) return cleaned_checkouts(root, repository, options);
   if (!(await entry_stat(join(checkout, '.git')))) return NO_CHECKOUT;
   // The Ticket was elsewhere after this checkout. What the home recorded there is newer.
   const path = join(root, OWNERSHIP_FILE);
-  const marker = (await entry_stat(path)) ? await json<WorkspaceMarker>(path) : {};
-  if (pending_move(repository, marker) !== null) return NO_CHECKOUT;
+  const marker: Partial<WorkspaceMarker> = (await entry_stat(path))
+    ? await json<WorkspaceMarker>(path)
+    : {};
+  const further: FurtherProof[] = [];
+  for (const [name, folder] of await further_checkouts(root)) {
+    const known = repository?.further?.find((item) => item.name === name) ?? null;
+    if (pending_move(known, marker.further?.[name] ?? {}) === null)
+      further.push({
+        name,
+        ...(await published_head(folder, advertised_refs, ` of ${name}`, options)),
+      });
+  }
+  return {
+    ...(pending_move(repository, marker) === null
+      ? await published_head(checkout, advertised_refs, '', options)
+      : NO_CHECKOUT),
+    ...(further.length ? { further } : {}),
+  };
+}
+async function published_head(
+  checkout: string,
+  advertised_refs: WorkspaceSafetyInspection['advertised_refs'],
+  of_repository: string,
+  options: WorkspaceOptions,
+): Promise<{ published_branch: string; published_revision: string }> {
   const branch = await git(checkout, ['symbolic-ref', '--short', 'HEAD'], options);
   const revision = await git(checkout, ['rev-parse', 'HEAD'], options);
   if (branch.returncode || revision.returncode)
-    throw new Error('Cannot identify the published Ticket branch.');
+    throw new Error(`Cannot identify the published Ticket branch${of_repository}.`);
   const published_branch = branch.stdout.trim();
   const published_revision = revision.stdout.trim();
   // Recheck the captured HEAD against the same advertisement. The local branch
   // can advance after the safety check, but it need not share a remote ref name.
   const remote_revisions = [...new Set(advertised_refs.get(checkout)?.values() ?? [])];
-  if (!remote_revisions.length) throw new Error('Cannot verify the published Ticket revision.');
+  if (!remote_revisions.length)
+    throw new Error(`Cannot verify the published Ticket revision${of_repository}.`);
   const unpublished = await git(
     checkout,
     ['rev-list', '-n', '1', published_revision, '--not', ...remote_revisions],
     options,
   );
   if (unpublished.returncode || unpublished.stdout.trim())
-    throw new Error('Push the current Ticket branch before the move.');
+    throw new Error(`Push the current Ticket branch${of_repository} before the move.`);
   return { published_branch, published_revision };
 }

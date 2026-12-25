@@ -69,7 +69,8 @@ export const TICKET_NEEDS = Object.values(NEED_BY_GROUP);
 export type TicketNeed = (typeof TICKET_NEEDS)[number];
 export const TICKET_LIST_SCOPES = ['live', 'backlog', 'done', 'all'] as const;
 export type TicketListScope = (typeof TICKET_LIST_SCOPES)[number];
-export type TicketApprovalMethod = 'explicit_accept' | 'auto_accept' | 'sent_back' | 'unknown';
+export type TicketApprovalMethod =
+  'explicit_accept' | 'auto_accept' | 'sent_back' | 'failed' | 'unknown';
 /** What a sent back proposal keeps beside its text. */
 export interface SentBackProposal {
   /** The decision, with its note. */
@@ -149,6 +150,15 @@ export interface Ticket extends EmployeeLaunchConfiguration {
   machine_id: string;
   is_backlogged: boolean;
   proposal_id: number;
+}
+/** One of the further repositories of a Ticket. Its checkout has its name, beside `worktree`. */
+export interface TicketRepository {
+  name: string;
+  repository_url: string;
+  default_branch: string | null;
+  /** What the last machine had on origin when the Ticket left it. */
+  published_branch: string | null;
+  published_revision: string | null;
 }
 /** A file that a Worker sent with its proposal, before Panels keeps a copy. */
 export interface SentFile {
