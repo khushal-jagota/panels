@@ -381,6 +381,7 @@
   .revision[hidden], .actions[hidden] { display:none; }
   :is(.worker-proposal, .step-content):has(> .revision) > .actions .decision :global(.button) { height:var(--cv-composer-rest-height); border-radius:var(--cv-surface-radius); }
   @media (max-width:720px) {
+    .decision { flex-wrap:wrap; justify-content:flex-end; }
     :is(.worker-proposal, .step-content):has(> .revision) > .actions { grid-column:1 / -1; margin-top:var(--space-3); }
   }
   /* The picker's own trigger is hidden here, so its empty line must not add height. */

@@ -23,7 +23,7 @@ export class StandInGmail implements Connector {
   readonly outbox: OutboxMail[] = [];
   /** Gmail refuses the next email to one of these. */
   readonly refuses = new Set<string>();
-  /** Gmail sends the email to these, and then no answer comes back. */
+  /** Gmail sends the next email to one of these, and then no answer comes back. */
   readonly goes_silent = new Set<string>();
   readonly threads = new Map<string, Record<string, unknown>[]>();
   /** The people whose sign-in works, by the ID of their login. */
@@ -82,7 +82,7 @@ export class StandInGmail implements Connector {
         }),
       };
     this.outbox.push({ tool, input });
-    if (this.goes_silent.has(to))
+    if (this.goes_silent.delete(to))
       return { status: 504, unanswered: true, refusal: null, body: '{}' };
     return answer({ messageId: `m${this.outbox.length}` });
   }

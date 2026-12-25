@@ -288,12 +288,12 @@
     item?.review_item_type === 'ticket' && item.proposal ? [[reviewProposalIdentity(item.proposal), item.proposal] as const] : [])).values()]);
   // The shown proposal's workflow says whether its approval ends the Ticket. The card reads the same answer.
   const proposalReads = createQueries(() => ({ queries: proposals.map((proposal) => queries.workspaceTicket(proposal.ticket_id)) }));
-  const approvalEnds = $derived.by(() => {
-    if (currentItem?.review_item_type !== "ticket" || !currentItem.proposal) return false;
+  const shownTicket = $derived.by(() => {
+    if (currentItem?.review_item_type !== "ticket" || !currentItem.proposal) return null;
     const ticket = proposalReads[0]?.data;
-    if (!ticket || isBrokenTicket(ticket)) return false;
-    return finalApprovalFor(buildLifecycle(ticket.workflow), ticket.stage);
+    return !ticket || isBrokenTicket(ticket) ? null : ticket;
   });
+  const approvalEnds = $derived(!!shownTicket && finalApprovalFor(buildLifecycle(shownTicket.workflow), shownTicket.stage));
   createQueries(() => ({ queries: (nextItem ? messagesOf(nextItem) : []).map(reviewMessages) }));
   createQueries(() => {
     const ask = nextItem?.review_item_type === 'ticket' ? nextItem.ask : nextItem?.review_item_type === 'ask' ? nextItem : null;
@@ -742,7 +742,7 @@
 {#snippet askKeys()}{@render keyHints([["skip", "skip"], ["openTicket", "open"]])}{/snippet}
 
 {#snippet proposalKeys(field: string)}
-  {@render keyHints([["approve", approvalWords(approvalEnds).action.toLowerCase()], ...(is_brief_field(field) ? [] : [["sendBack", "send back"] as [ShortcutId, string]]), ["skip", "skip"], ["openTicket", "open task"]])}
+  {@render keyHints([...(shownTicket?.pending_proposal?.draft ? [] : [["approve", approvalWords(approvalEnds).action.toLowerCase()] as [ShortcutId, string]]), ...(is_brief_field(field) ? [] : [["sendBack", "send back"] as [ShortcutId, string]]), ["skip", "skip"], ["openTicket", "open task"]])}
 {/snippet}
 
 {#snippet partKeys(part: CardPart)}

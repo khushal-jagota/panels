@@ -22,7 +22,7 @@
   <h3>{email.subject}</h3>
   <dl>
     {#each receivers as [label, people] (label)}
-      <div><dt>{label}</dt><dd>{#each people as one, index (index)}{#if index}, {/if}{@render person(one)}{/each}</dd></div>
+      <div><dt>{label}</dt><dd>{#each people as one, index (index)}{#if index},{" "}{/if}{@render person(one)}{/each}</dd></div>
     {/each}
   </dl>
   <div class="body">{email.body}</div>
@@ -33,7 +33,7 @@
       {/each}
     </div>
   {/if}
-  {#if email.other.length}<p class="other">Also in this request: {#each email.other as { name, value }, index (name)}{#if index}, {/if}{name} <span>{value}</span>{/each}</p>{/if}
+  {#if email.other.length}<p class="other">Also in this request: {#each email.other as { name, value }, index (name)}{#if index},{" "}{/if}{name} <span>{value}</span>{/each}</p>{/if}
   {#if answered}
     <details>
       <summary><span><span class="name">{answered.from.replace(/\s*<.*>$/, "") || answered.from}</span> wrote{#if answered.at}, {dayAndTime(new Date(answered.at))}{/if}</span></summary>

@@ -13,6 +13,8 @@ export interface WorkspaceProposal {
   body: string;
   /** Present when the proposal has parts. `body` is then the same proposal as plain text. */
   card?: ProposalCard;
+  /** The User sends this message from the card. */
+  draft?: boolean;
   proposed_by: string;
   created_at: number;
   proposal_id: number;

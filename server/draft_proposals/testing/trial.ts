@@ -9,6 +9,7 @@ import { insert_draft, write_draft } from '../../connections/drafts/data.ts';
 import type { Draft } from '../../connections/drafts/data.ts';
 import { connection_paths } from '../../connections/vault.ts';
 import { apply } from '../../tickets/core/apply.ts';
+import { link_ticket_conversation } from '../../tickets/testing/conversation_link.ts';
 import { workflow_from_preset } from '../../worker_types/store.ts';
 import { configured_worker_type_registry } from '../../worker_types/configuration.ts';
 import { add_stand_in_account, StandInGmail } from './stand_in_gmail.ts';
@@ -20,6 +21,7 @@ const ACCOUNTS = {
   billing: { name: 'billing@northlight.example', login: 'login-billing', off: ['send_email'] },
   signed_out: { name: 'studio@northlight.example', login: null },
 };
+const conversation_of = (ticket_id: string) => `trial-${ticket_id}`;
 const escaped = (text: string) => text.replace(/[&<>"]/g, (sign) => `&#${sign.charCodeAt(0)};`);
 
 export class EmailTrial {
@@ -35,7 +37,29 @@ export class EmailTrial {
   readonly area: Area = {
     prefix: '/api/test/emails',
     routes: async (app, services) => {
-      app.post('/seed', async () => ({ ticket_ids: this.seed(services) }));
+      app.post('/seed', async () => {
+        const ticket_ids = this.seed(services);
+        // Send back needs a conversation that can get the note.
+        for (const ticket_id of ticket_ids) {
+          const started = await app.inject({
+            ...{ method: 'POST', url: '/api/conversation/conversations' },
+            payload: {
+              ...{ conversation_id: conversation_of(ticket_id) },
+              ...{ backend_key: 'codex', model: 'sample-primary' },
+            },
+          });
+          if (started.statusCode !== 201) throw new Error(started.body);
+          services.database.write((tx) =>
+            link_ticket_conversation(
+              tx,
+              ticket_id,
+              conversation_of(ticket_id),
+              services.clock.nowUnix(),
+            ),
+          );
+        }
+        return { ticket_ids };
+      });
       app.get('/count', async () => ({ emails: this.gmail!.outbox }));
       app.get('/', async (_request, reply) => reply.type('text/html').send(this.page()));
     },
@@ -111,16 +135,22 @@ export class EmailTrial {
         workflow: {
           ...preset,
           specialist_skill: null,
-          fields: preset.fields.filter(({ id }) =>
-            [brief.gating_field, first.gating_field].includes(id),
-          ),
+          fields: preset.fields
+            .filter(({ id }) => [brief.gating_field, first.gating_field].includes(id))
+            .map((field) =>
+              field.id === first.gating_field ? { ...field, label: 'Email' } : field,
+            ),
           stages: [brief, { ...first, label: 'Email', structure }, last],
         },
         ...{ brief: email.recap, principal: OWNER, now, title_max_chars: 200 },
         ...{ stage_reviewers: { [brief.id]: null, [first.id]: OWNER } },
       });
       const requester = { requester_kind: 'ticket', requester_id: ticket.id } as const;
-      insert_draft(tx, draft, { conversation_id: 'trial', ...requester, created_at: now });
+      insert_draft(tx, draft, {
+        conversation_id: conversation_of(ticket.id),
+        ...requester,
+        created_at: now,
+      });
       const principal = { kind: 'ticket', id: ticket.id } as const;
       apply(tx, 'propose', ticket.id, { body: draft.card_id, principal, now });
       apply(tx, 'edit', ticket.id, {

@@ -258,6 +258,7 @@ test('an email that possibly went out stays unknown until the User says what hap
   const { card_id, state } = await h.view();
   expect(state).toBe('waits');
   expect(gmail.outbox).toHaveLength(1);
+  gmail.goes_silent.add('silent@fernhill.example');
   await press('send', card_id);
   await settled('unknown');
 
