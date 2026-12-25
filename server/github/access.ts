@@ -19,12 +19,19 @@ import { is_record } from '../core/records.ts';
 import type { TicketPullRequest } from '../executor/wire.generated.ts';
 import { github_no_access, github_not_connected } from '../ticket_workspaces/start_failures.ts';
 import { AccountChoice } from './account_choice.ts';
-import { authorization } from './client.ts';
+import { authorization, limited_until } from './client.ts';
 import type { GitHubAnswer, GitHubClient } from './client.ts';
 import * as data from './data.ts';
 import type { AccountRepository } from './contracts.ts';
 import type { JudgedRequest } from './logic/request.ts';
 import { PROGRAM_TOOLS, tools_of } from './logic/tools.ts';
+import {
+  branch_rules_path,
+  checks_answer,
+  checks_question,
+  required_by_rules,
+} from './pull_request_checks.ts';
+import type { FoundChecks, PullRequestName } from './pull_request_checks.ts';
 import { ticket_pull_requests, ticket_pull_requests_question } from './pull_requests.ts';
 import type { RelayRequest } from './relay/contracts.ts';
 import type { HeldAnswer, HomeGitHubRelay, Refusal, SendWithLogin } from './relay/home.ts';
@@ -42,6 +49,17 @@ export interface GitHubCaller {
   readonly ctx: RequestContext | null;
   readonly ticket_id: string | null;
 }
+export interface SeenChecks {
+  readonly checks: FoundChecks;
+  /** The checks that the rules of the target branch require. Null: GitHub did not give the rules. */
+  readonly rules: readonly string[] | null;
+}
+export type ChecksLook =
+  /** In the order of the question. Null: the account cannot see that pull request. */
+  | { readonly state: 'answered'; readonly pulls: readonly (SeenChecks | null)[] }
+  | { readonly state: 'limited'; readonly until: number }
+  /** Signed out, or not allowed. */
+  | { readonly state: 'refused'; readonly words: string };
 export interface GitHubAccessRuntime {
   readonly database: Database;
   readonly client: GitHubClient;
@@ -273,12 +291,92 @@ export class HomeGitHubAccess {
     }
     return [...found.values()];
   }
+  /** The account that the agent's own `gh` would use there. */
+  async account_for_checks(ctx: RequestContext, { repository }: PullRequestName): Promise<string> {
+    const ticket_id = ctx.principal.kind === 'ticket' ? ctx.principal.id : null;
+    const named = { repository, repository_id: null };
+    const { account } = await this.choice.choose(
+      ticket_id,
+      { account: null, path: '' },
+      named,
+      null,
+    );
+    if (account?.state === 'active') return account.account_id;
+    const reason = reason_for(repository);
+    throw new PlannerError(
+      'agent_forbidden',
+      await this.runtime.connections.ask_for_sign_in(
+        ctx,
+        'github',
+        reason,
+        account?.account_id ?? null,
+      ),
+    );
+  }
+  /** One question for all. `rules` are those from an earlier look. Without a caller, the home looks. */
+  async look_at_checks(
+    ctx: RequestContext | null,
+    account_id: string,
+    pulls: readonly (PullRequestName & { readonly rules: readonly string[] | null })[],
+    signal: AbortSignal,
+  ): Promise<ChecksLook> {
+    const signed_out = 'GitHub is signed out. The User must sign in to it.';
+    if (!this.active_accounts().some((account) => account.account_id === account_id))
+      return { state: 'refused', words: signed_out };
+    const { client } = this.runtime;
+    const used = await this.runtime.connections.use(
+      ctx,
+      {
+        account_id,
+        tools: [PROGRAM_TOOLS.read.tool],
+        input: { checks: pulls.map(({ repository, number }) => `${repository}#${number}`) },
+        after_allow: 'agent_repeats_it',
+        sign_in_reason: reason_for(pulls[0]!.repository),
+      },
+      async (login): Promise<Acted<ChecksLook>> => {
+        const body = checks_question(pulls);
+        const answer = await client.call(login, { method: 'POST', path: '/graphql', body, signal });
+        if (answer.status === 401)
+          return { signed_in: false, pass_on: () => ({ state: 'refused', words: signed_out }) };
+        const until = limited_until(answer);
+        if (until !== null) return { signed_in: true, value: { state: 'limited', until } };
+        if (answer.status !== 200) throw new Error(`GitHub answered ${answer.status}.`);
+        const found = checks_answer(pulls.length, answer.text);
+        const seen = await Promise.all(
+          found.map(async (checks, index) => {
+            const { repository, rules } = pulls[index]!;
+            return (
+              checks && {
+                checks,
+                rules: rules ?? (await this.branch_rules(login, repository, checks, signal)),
+              }
+            );
+          }),
+        );
+        return { signed_in: true, value: { state: 'answered', pulls: seen } };
+      },
+    );
+    return used.state === 'done' ? used.value : { state: 'refused', words: not_read(used) };
+  }
+  private async branch_rules(
+    login: string,
+    repository: string,
+    { target_branch }: FoundChecks,
+    signal: AbortSignal,
+  ): Promise<readonly string[] | null> {
+    const path = branch_rules_path(repository, target_branch);
+    const answer = await this.runtime.client.call(login, { path, signal }).catch(() => null);
+    if (answer === null || limited_until(answer) !== null) return null;
+    if (answer.status === 200) return required_by_rules(answer.text);
+    // A private repository without a paid plan has no rules, and GitHub says 403.
+    return NO_ACCESS.includes(answer.status) ? [] : null;
+  }
 }
 
 function not_read(answer: Exclude<ProgramAnswer<unknown>, { state: 'done' }>): string {
   if (answer.state === 'blocked') return answer.reason;
   if (answer.state === 'signed_out') return answer.message;
-  return `The User must allow this. Card ${answer.card_id} waits in the chat. After the answer you get a message. Then ask for the list again.`;
+  return `The User must allow this. Card ${answer.card_id} waits in the chat. After the answer you get a message. Then do the same again.`;
 }
 const reason_for = (repository: string | null): string =>
   repository ? `To work with ${repository}` : 'To work with GitHub';

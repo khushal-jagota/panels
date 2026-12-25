@@ -69,8 +69,21 @@ A person's own `gh` login on a machine stays for that person's terminal.
 
 The home asks each connected account for the [pull requests of a Ticket](projects.md) and joins the answers. If one account gets no answer, the last answers stay.
 
+## Wait for checks
+
+An agent runs `panels wait-for-checks URL` and ends its turn. The home then looks at GitHub on the clock of the [schedules](managers.md#schedules), once a minute, and sends the agent a [notice](needs.md) with the result. One question covers all pull requests of an account, up to 25, so more agents hardly cost more requests. When nobody waits, the home asks nothing.
+
+- **A result** is: the required checks passed, one failed, or the pull request cannot merge. Without required checks, all checks count. A required check that GitHub does not show yet still runs. Of two runs of one check, only the newer one counts.
+- **Two looks.** Green and "cancelled" count only when two looks in a row see the same on the same commit, because GitHub shows the old state for some seconds after a push. A failure or a conflict counts at once, and the command prints it if it is there already.
+- **The end.** Each message ends the wait. A push before the message does not end it. The same command again starts anew and takes back a message that did not go out yet. After 2 hours, or when GitHub is signed out, the agent hears that there is no result. A wait of a finished Ticket or an archived Manager goes without a message.
+- **Permissions.** The first look asks the permissions of the agent. The later looks are the home's own reads.
+- **Limits.** If GitHub says that its limit is used up, the looks on that account stop until the time that it gives. A pull request without required checks and with more than 100 checks never shows green.
+
+The waits are in `check_waits`, so they go on after a restart. The home looks, so the machine of the agent does not matter.
+
 ## Code
 
 - `server/github/access.ts`: one request, and what the program hears. `account_choice.ts`: which account. It gets the facts of the home from outside. `short_code.ts`: the sign-in.
 - `server/github/logic/`: what a request does. `server/github/relay/`: both ends of the way to GitHub.
 - `server/github/machine.ts`: Git and `gh` on each machine.
+- `server/github/check_waits/`: who waits for checks, and what a result is. `pull_request_checks.ts`: the question to GitHub.
