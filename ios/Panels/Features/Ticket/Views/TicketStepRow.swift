@@ -14,6 +14,7 @@ struct TicketStepRow: View {
     private var expanded: Bool { disclosure ?? current }
     private var complete: Bool { presentation.isComplete(field.id) }
     private var sentBack: Bool { ticket.fieldApprovals[field.id]?.wasSentBack == true }
+    private var failed: Bool { ticket.fieldApprovals[field.id]?.commandFailed == true }
     private var proposal: TicketProposal? {
         guard current, ticket.pendingProposal?.field == field.id else { return nil }
         return ticket.pendingProposal
@@ -59,7 +60,7 @@ struct TicketStepRow: View {
                         }
                         WorkerSetupLine(ticket: ticket, refresh: refresh)
                     } else {
-                        StageResult(ticket: ticket, field: field, editable: complete && !sentBack, refresh: refresh).padding(.leading, 20)
+                        StageResult(ticket: ticket, field: field, editable: complete && !sentBack && !failed, refresh: refresh).padding(.leading, 20)
                     }
                 }
                 .padding(.horizontal, 12).padding(.bottom, 14)
@@ -92,7 +93,7 @@ struct TicketStepRow: View {
     }
 
     @ViewBuilder private var mark: some View {
-        let state = sentBack ? "sent-back" : complete ? "completed" : current && decision.pending ? "current-decided" : current ? presentation.display?.mark ??
+        let state = sentBack ? "sent-back" : failed ? "errored" : complete ? "completed" : current && decision.pending ? "current-decided" : current ? presentation.display?.mark ??
             (proposal == nil ? "current-waiting" : "current-awaiting-approval") : "upcoming"
         Group {
             switch state {
