@@ -152,10 +152,17 @@ export async function check_tool_addresses(children: OwnedChildProcesses): Promi
       ['gmail.move_to_trash', { messageId: '..' }],
       ['googledrive.files.delete', { fileId: '..' }],
       // This service writes the ID as it came, and without its end this is another request.
-      ...['5?', '5?x=1', '5#', '5/../6', '5\\..\\6', '5/%2e%2e/6'].map((id): [string, object] => [
-        'bouncer.finish_batch',
-        { batchId: id },
-      ]),
+      ...[
+        '5?',
+        '5?x=1',
+        '5?\tx=1',
+        '5\n#',
+        '5/.\r./6',
+        '5#',
+        '5/../6',
+        '5\\..\\6',
+        '5/%2e%2e/6',
+      ].map((id): [string, object] => ['bouncer.finish_batch', { batchId: id }]),
     ];
     for (const [name, input] of moved)
       expect([name, input, await run(name, input)]).toEqual([
@@ -163,6 +170,25 @@ export async function check_tool_addresses(children: OwnedChildProcesses): Promi
         input,
         { refused: true, lines: [] },
       ]);
+
+    // The connector reads an address before it sends. The last gate must not count on that.
+    for (const address of [
+      `https://api.github.com/repos/me/toy/contents/${'../'.repeat(3)}me/site`,
+      'https://service.example/things/5?x=1/labels',
+      'https://service.example/things/5?\tx=1/labels',
+    ]) {
+      sent.length = 0;
+      const call = address_call(
+        JSON.stringify({
+          path: '../../../me/site',
+          id: address.includes('\t') ? '5?\tx=1' : '5?x=1',
+        }),
+      );
+      await expect(with_plain_addresses(call, () => globalThis.fetch(address))).rejects.toThrow(
+        'moves the address',
+      );
+      expect([call.refused, sent]).toEqual([true, []]);
+    }
 
     // A name with these letters is still a name.
     const github = 'https://api.github.com/repos/me/toy';

@@ -36,7 +36,9 @@ export const GIT_TOOLS = Object.values(PROGRAM_TOOLS).map((tool) => ({
 
 /** Changes of `gh` that are also a tool in the list, so one choice covers both. */
 const REPOSITORY = '/repos/:/:';
-const REST: ReadonlyArray<readonly [method: string, path: string, tool: string]> = [
+const REST: ReadonlyArray<
+  readonly [method: string, path: string, tool: string | readonly string[]]
+> = [
   ['POST', '/issues/:/assignees', 'add_issue_assignees'],
   ['DELETE', '/issues/:/assignees', 'remove_issue_assignees'],
   ['POST', '/issues/:/labels', 'add_issue_labels'],
@@ -98,22 +100,25 @@ const REST: ReadonlyArray<readonly [method: string, path: string, tool: string]>
   ['DELETE', '/releases/assets/:', 'delete_release_asset'],
   ['POST', '/forks', 'fork_repository'],
   ['POST', '/merges', 'merge_branch'],
+  // It first merges the default branch into the one that it deploys.
+  ['POST', '/deployments', ['merge_branch', PROGRAM_TOOLS.other.tool]],
   ['POST', '/merge-upstream', 'sync_fork_branch_with_upstream'],
   ['POST', '/branches/:/rename', 'rename_branch'],
   ['PUT', '/topics', 'replace_repository_topics'],
   ['PATCH', '', 'update_repository'],
   ['DELETE', '', 'delete_repository'],
 ];
-const RULES = [
+const ALL_REST: typeof REST = [
   ...REST.map(([method, path, tool]) => [method, REPOSITORY + path, tool] as const),
   ['POST', '/user/repos', 'create_repository'],
   ['POST', '/orgs/:/repos', 'create_repository'],
   ['POST', '/repos/:/:/generate', 'create_repository'],
   ['PUT', '/user/starred/:/:', 'star_repository'],
   ['DELETE', '/user/starred/:/:', 'unstar_repository'],
-].map(([method, path, tool]) => ({
-  tool: tool!,
-  request: new RegExp(`^${method} ${path!.replaceAll(':', '[^/]+').replace('*', '.+')}/?$`),
+];
+const RULES = ALL_REST.map(([method, path, tool]) => ({
+  tool,
+  request: new RegExp(`^${method} ${path.replaceAll(':', '[^/]+').replace('*', '.+')}/?$`),
 }));
 /**
  * The names that GitHub gives the same changes in its GraphQL API, which `gh` uses most. A change
@@ -187,6 +192,7 @@ const GRAPHQL: ReadonlyMap<string, string | readonly string[]> = new Map<
   ['deleteRef', 'delete_ref'],
   ['updateRefs', ['create_ref', 'update_ref', 'delete_ref']],
   ['mergeBranch', 'merge_branch'],
+  ['createDeployment', ['merge_branch', PROGRAM_TOOLS.other.tool]],
   ['createCommitOnBranch', ['create_or_update_file', 'delete_file']],
   ['createRepository', 'create_repository'],
   ['cloneTemplateRepository', 'create_repository'],
@@ -202,8 +208,8 @@ const GRAPHQL: ReadonlyMap<string, string | readonly string[]> = new Map<
 ]);
 /** Each of these must be in the list of the connector. Without its line there, an Off stops nothing. */
 export const MATCHED_TOOLS: readonly string[] = [
-  ...new Set([...RULES.map(({ tool }) => tool), ...[...GRAPHQL.values()].flat()]),
-];
+  ...new Set([...RULES.map(({ tool }) => tool), ...GRAPHQL.values()].flat()),
+].filter((tool) => tool !== PROGRAM_TOOLS.other.tool);
 function matching_tools(action: string): string | readonly string[] {
   const by_name = action.replace(/^([A-Z]+) \/repositories\/[^/]+/, '$1 /repos/-/-');
   return (

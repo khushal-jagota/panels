@@ -25,11 +25,13 @@ export const address_call = (body: string | null): AddressCall => ({
   refused: false,
 });
 
+/** `URL` leaves these out of an address without a word. */
+const as_read = (text: string): string => text.trim().replace(/[\t\n\r]/g, '');
 function texts_of(body: string | null): string[] {
   const found = new Set<string>();
   const visit = (value: unknown): void => {
     if (typeof value === 'string') {
-      const text = value.trim();
+      const text = as_read(value);
       if (/[/\\?#@]/.test(text)) found.add(text).add(encodeURI(text.toWellFormed()));
     } else if (typeof value === 'object' && value !== null) Object.values(value).forEach(visit);
   };
@@ -45,7 +47,7 @@ const START = /^[a-z][a-z\d+.-]*:[/\\]*/i;
 /** `text` is what the connector wrote, and `url` is what `URL` made of it. */
 function is_moved({ input }: AddressCall, text: string, base: URL | null, url: URL): boolean {
   if (!/^https?:$/.test(url.protocol)) return false;
-  const written = text.trim().replace(/[\t\n\r]/g, '');
+  const written = as_read(text);
   const start = (START.exec(written) ?? /^[/\\]{2,}/.exec(written))?.[0].length ?? 0;
   const host_length = start === 0 ? 0 : written.slice(start).search(/[/\\?#]|$/);
   const path_start = start + host_length;
@@ -73,18 +75,21 @@ function is_moved({ input }: AddressCall, text: string, base: URL | null, url: U
 }
 
 const key_of = (url: URL): string => (url.origin + url.pathname).replace(/\/+$/, '');
-function look(text: string, base: URL | null, url: URL): void {
-  const call = calls.getStore();
-  if (!call || call.redirects.has(text)) return;
-  // The connector reads each address one more time directly before it sends, also where it does not
-  // use `fetch` of this process. A link in a text is read too, and nothing goes there.
+function refuse_moved(call: AddressCall, url: URL): void {
   const key = key_of(url);
   for (const moved of call.moved)
     if (key === moved || key.startsWith(moved + '/')) {
       call.refused = true;
       throw new AddressRefused('The input moves the address of this request.');
     }
-  if (is_moved(call, text, base, url)) call.moved.add(key);
+}
+function look(text: string, base: URL | null, url: URL): void {
+  const call = calls.getStore();
+  if (!call || call.redirects.has(text)) return;
+  // The connector reads each address one more time directly before it sends, also where it does not
+  // use `fetch` of this process. A link in a text is read too, and nothing goes there.
+  refuse_moved(call, url);
+  if (is_moved(call, text, base, url)) call.moved.add(key_of(url));
 }
 
 const PlainURL = globalThis.URL;
@@ -134,7 +139,9 @@ export async function send_to_plain_address(
 ): Promise<Response> {
   const call = calls.getStore();
   if (!call) return await send(input, init);
-  new WatchedURL(input instanceof Request ? input.url : String(input));
+  const url = new WatchedURL(input instanceof Request ? input.url : String(input));
+  // This can be the first read of the address, and that one only remembers it.
+  refuse_moved(call, url);
   const response = await send(input, init);
   const next = response.headers.get('location');
   if (next !== null) call.redirects.add(next);

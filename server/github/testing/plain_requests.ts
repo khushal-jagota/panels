@@ -205,8 +205,14 @@ export async function check_named_is_sent(given: {
       expect(arrived, unclear.path).toEqual([]);
       expect((await read_card(card_id!)).card.tool).toBeNull();
     }
-    expect(await send(graphql({ query: two }))).toContain('merge_branch is Off');
-    expect(arrived).toEqual([]);
+    for (const merges of [
+      graphql({ query: two }),
+      graphql({ query: 'mutation{createDeployment(input:{}){x}}' }),
+      { method: 'POST', path: `${TOY}/deployments`, body: { ref: 'main' } },
+    ]) {
+      expect(await send(merges)).toContain('merge_branch is Off');
+      expect(arrived).toEqual([]);
+    }
     await send({ method: 'POST', path: `${TOY}/dispatches`, body: { event_type: 'x' } });
     expect(arrived).toHaveLength(1);
     await custom({ other_changes_with_gh: 'off' });
