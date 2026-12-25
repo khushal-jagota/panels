@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
+import { git_install_command } from './logic/git_command.ts';
 import { GitHubMachine } from './machine.ts';
 
 /**
@@ -206,4 +207,12 @@ test('a refused clone names its cause, or gives Git the sign-in that it lacks', 
   expect(await machine.explain_refused_clone('https://github.com/mira/lost', REFUSED)).toEqual({
     sentence: 'GitHub does not let mira open mira/lost from this machine.',
   });
+});
+
+// Risk: a system that only resembles Ubuntu gets a command that nobody tried there.
+test('only Ubuntu and Debian get a command that installs Git', () => {
+  const command = 'sudo apt update && sudo apt install git';
+  expect(git_install_command('NAME="Ubuntu"\nVERSION_ID="24.04"\nID=ubuntu\n')).toBe(command);
+  expect(git_install_command('ID=debian\nID_LIKE=x\n')).toBe(command);
+  expect(git_install_command('ID=linuxmint\nID_LIKE="ubuntu debian"\n')).toBeUndefined();
 });
