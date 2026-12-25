@@ -32,5 +32,6 @@ Agents use `panels measure`, `panels dataset`, `panels measure-source` and `pane
 ## Code
 
 - `server/measures/`: definitions, formulas, coverage and manual writes.
-- `server/measure_sources/`: sources, the script runtime, scheduling and failure notices.
+- `server/measure_sources/`: sources, the helpers of a chart script, scheduling and failure notices.
+- `server/script_runner/`: runs one script in its own process, with limits. The caller brings the helpers.
 - `server/datasets/` and `server/connections/`.
