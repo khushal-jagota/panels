@@ -20,6 +20,9 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertEqual(turn.reason + ".", limit)
         XCTAssertFalse(turn.offersAnotherModel)
         XCTAssertNotNil(turn.next)
+        let chatGPT = "ChatGPT's usage limit is reached. See Settings > Usage in ChatGPT for the reset time and the app limit."
+        XCTAssertEqual(ConversationItemPresentation.turnFailure("the turn failed: " + chatGPT).reason + ".", chatGPT)
+        XCTAssertFalse(ConversationItemPresentation.turnFailure(chatGPT).offersAnotherModel)
         let forModel = ConversationItemPresentation.turnFailure("Claude is at its usage limit for this model.")
         XCTAssertEqual(forModel.reason, "Claude is at its usage limit for this model")
         XCTAssertTrue(forModel.offersAnotherModel)
