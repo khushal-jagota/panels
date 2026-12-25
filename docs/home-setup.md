@@ -36,6 +36,8 @@ The page lists the agents of the home machine. It installs them and signs in wit
 
 The Boss uses the agent's own default model, or its first model when that default is not on its list.
 
+Ready agents stand at the top. Then come the agents whose driver has `first_in_setup` in its client description, Codex and Claude. The others are behind one line with their number, and those that a person installs are last there. An agent that installs, whose install failed, or that the person started here and that still needs a sign-in, stays above the line.
+
 A driver names its account in `account_name`. An agent that Regular Staff cannot install says how a person does it in `installed_by_person`.
 
 ## The first task
