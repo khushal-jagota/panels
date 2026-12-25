@@ -66,12 +66,17 @@ export const pasted_question = ({ said }: Work): string =>
       `### Message ${index + 1}\n${text}`,
     ]),
   ].join('\n\n');
-export const read_pasted = (answer: string): PastedPart[] =>
-  items(json_answer(answer).pasted).flatMap((item) =>
-    is_record(item)
-      ? [{ message: Number(item.message), starts: words(item.starts), ends: words(item.ends) }]
-      : [],
-  );
+/** An answer that is not complete does not say that nothing is pasted, so the work waits. */
+export function read_pasted(answer: string): PastedPart[] {
+  const { pasted } = json_answer(answer);
+  if (!Array.isArray(pasted)) throw new Error('The model gave no list of pasted parts');
+  return pasted.map((item: unknown) => {
+    const { message, starts, ends } = is_record(item) ? item : {};
+    if (typeof message !== 'number' || !words(starts) || !words(ends))
+      throw new Error('The model gave a pasted part without its message or its ends');
+    return { message, starts: words(starts), ends: words(ends) };
+  });
+}
 
 /** The questions for the small model. Long work has more than one. */
 export function reading_questions(work: Work): string[] {

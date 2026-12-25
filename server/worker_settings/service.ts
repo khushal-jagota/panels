@@ -34,14 +34,18 @@ import {
 } from '../worker_types/store.ts';
 import {
   read_type_learning,
-  read_stage_learning,
   set_lock,
   text_of,
   write_advice,
   write_waiting_guidance,
   type GuidanceChange,
 } from '../worker_types/versions.ts';
-import type { WaitingGuidance, WorkerTypeLearning } from '../shared/workflow.ts';
+import {
+  back_at_version,
+  type WaitingGuidance,
+  type WorkerTypeLearning,
+} from '../shared/workflow.ts';
+import { apply } from '../tickets/core/apply.ts';
 import { keep_stage_designs } from '../worker_types/stage_designs.ts';
 import { render_workflow_guide } from '../worker_types/guidance.ts';
 import {
@@ -316,8 +320,9 @@ export interface SeenStage {
 }
 /**
  * The memory wrote this text for a stage. The first one waits until the User lets the stage use it.
- * A later one is a version at once, and the answer is its number, except when it only waits. Nothing is saved when somebody
- * changed the stage or a lock while the model wrote.
+ * A later one is a version at once, and the answer is its number, except when it only waits or when
+ * the User went back to an older version. Nothing is saved when somebody changed the stage or a
+ * lock while the model wrote.
  */
 export function save_learned_guidance(
   database: Database,
@@ -328,18 +333,22 @@ export function save_learned_guidance(
   options: SaveOptions,
   only_waits = false,
 ): number | 'waits' | 'changed_meanwhile' {
-  const { stage, locks } = database.read((sql) => ({
-    stage: find_definition(sql, worker_type)?.stages.find(({ id }) => id === stage_id),
-    locks: read_stage_learning(sql, worker_type, stage_id),
-  }));
+  const { stage, locks } = database.read((sql) => {
+    const definition = find_definition(sql, worker_type);
+    return {
+      stage: definition?.stages.find(({ id }) => id === stage_id),
+      locks: definition && read_type_learning(sql, definition).stages[stage_id],
+    };
+  });
   if (
     stage === undefined ||
+    !locks ||
     !isDeepStrictEqual(text_of(stage), text_of(seen.stage)) ||
     locks.guidance_locked !== seen.guidance_locked ||
     !isDeepStrictEqual(locks.locked_questions, seen.locked_questions)
   )
     return 'changed_meanwhile';
-  if (stage.learned && !only_waits)
+  if (stage.learned && !only_waits && back_at_version(locks.versions) === null)
     return put_into_use(database, worker_type, stage_id, written, options);
   database.write((tx) => write_waiting_guidance(tx, worker_type, stage_id, written));
   return 'waits';
@@ -390,8 +399,8 @@ function put_into_use(
   return saved.stages.find(({ id }) => id === stage_id)?.version ?? 1;
 }
 /**
- * The yes of the User for each stage of one Worker type that waits for its first text. `read` has
- * the texts that the User read, by stage, because the memory can write a newer one meanwhile.
+ * The yes of the User for some stages of one Worker type. `read` has the texts that the User read,
+ * by stage, because the memory can write a newer one meanwhile.
  */
 export function use_learned_guidance(
   database: Database,
@@ -399,17 +408,64 @@ export function use_learned_guidance(
   read: Readonly<Record<string, WaitingGuidance>>,
   options: SaveOptions,
 ): void {
-  const { stages, learning } = database.read((sql) => {
+  const { stages } = database.read((sql) => read_worker_type_learning(sql, worker_type));
+  for (const [id, text] of Object.entries(read))
+    if (stages[id]?.guidance_locked !== false || !isDeepStrictEqual(stages[id].waiting, text))
+      throw new PlannerError('revision_conflict', 'The memory wrote a newer text');
+  for (const [id, text] of Object.entries(read))
+    put_into_use(database, worker_type, id, text, options);
+}
+/**
+ * The User takes the newer texts of one stage back. What they locked stays. Open Tickets that have
+ * one of these texts and did not start the stage follow, so no Worker gets it any more.
+ */
+export function go_back_to_version(
+  database: Database,
+  worker_type: string,
+  { stage: stage_id, version }: { readonly stage: string; readonly version: number },
+  options: SaveOptions & { readonly by: GuidanceChange['by'] },
+): void {
+  const { definition, learning } = database.read((sql) => {
     const definition = read_definition(sql, worker_type);
-    return { ...definition, learning: read_type_learning(sql, definition).stages };
+    return { definition, learning: read_type_learning(sql, definition).stages[stage_id] };
   });
-  const waits = stages.flatMap(({ id, learned }) => {
-    const { waiting, guidance_locked } = learning[id]!;
-    return waiting && !learned && !guidance_locked ? [[id, waiting] as const] : [];
-  });
-  if (!isDeepStrictEqual(Object.fromEntries(waits), read))
-    throw new PlannerError('revision_conflict', 'The memory wrote a newer text');
-  for (const [id, waiting] of waits) put_into_use(database, worker_type, id, waiting, options);
+  const stage = definition.stages.find(({ id }) => id === stage_id);
+  const back = learning?.versions.find((one) => one.version === version);
+  if (!stage || !learning || !back)
+    throw new PlannerError('not_found', 'The stage or the version is not there any more', {
+      stage: stage_id,
+      version,
+    });
+  const { guidance_locked, locked_questions } = learning;
+  // A text without a paragraph is the whole guidance, so it cannot stand next to a locked one.
+  const keeps_text = guidance_locked && !(stage.learned && back.learned);
+  const kept = (stage.review_questions ?? []).filter(
+    (one) => locked_questions.includes(one) && !back.review_questions.includes(one),
+  );
+  const { learned: _learned, ...rest } = stage;
+  const learned = guidance_locked ? stage.learned : back.learned;
+  const next: StageDefinition = {
+    ...rest,
+    ...(learned ? { learned } : {}),
+    instructions: keeps_text ? stage.instructions : back.instructions,
+    review_questions: [...kept, ...back.review_questions],
+  };
+  save_worker_type_definition(
+    database,
+    { ...definition, stages: definition.stages.map((one) => (one === stage ? next : one)) },
+    null,
+    {
+      ...options,
+      change: { by: options.by, reason: `Back to version ${version}.`, went_back_to: version },
+    },
+    definition,
+    (tx) =>
+      apply(tx, 'guidance_taken_back', worker_type, {
+        stage: read_definition(tx, worker_type).stages.find(({ id }) => id === stage_id)!,
+        taken_back: learning.versions.filter((one) => one.version > version),
+        now: options.now,
+      }),
+  );
 }
 export function save_model_advice(database: Database, worker_type: string, advice: string): void {
   database.write((tx) => write_advice(tx, worker_type, advice));

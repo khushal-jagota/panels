@@ -40,6 +40,8 @@ import type {
   WorkflowDefinition,
 } from '../../worker_types/contracts.ts';
 import { worker_stage } from '../../worker_types/guidance.ts';
+import { text_of } from '../../worker_types/versions.ts';
+import type { StageGuidanceText } from '../../shared/workflow.ts';
 import { keep_stage_designs } from '../../worker_types/stage_designs.ts';
 import { forget_notification_subject } from '../../notifications/attention.ts';
 import { capture_gate, record_approval } from '../../attention/history.ts';
@@ -950,6 +952,65 @@ function remember_known_stages(tx: TransactionSql, before: Ticket): void {
     'UPDATE ticket_conversations SET known_stages=? WHERE conversation_id=? AND known_stages IS NULL',
     [stages_for_worker(before.workflow), before.conversation_id],
   );
+}
+interface TakenBackGuidance {
+  /** The stage as its Worker type has it now. */
+  readonly stage: StageDefinition;
+  readonly taken_back: readonly StageGuidanceText[];
+}
+/** The open Tickets that did not start this stage, and have exactly one of these texts for it. */
+export function tickets_with_guidance(
+  sql: ReadSql,
+  worker_type: string,
+  { stage, taken_back }: TakenBackGuidance,
+): string[] {
+  const text = ({ learned, instructions, review_questions }: StageGuidanceText) =>
+    JSON.stringify([learned, instructions, review_questions]);
+  const old = new Set(taken_back.map(text));
+  old.delete(text(text_of(stage)));
+  return sql
+    .all<{ id: string; stage: string }>(
+      `SELECT tickets.id,copy.value AS stage FROM tickets,
+         json_each(tickets.workflow_json,'$.stages') copy,
+         json_each(tickets.workflow_json,'$.stages') present
+       WHERE tickets.worker_type=? AND tickets.integrity_error_reason IS NULL
+         AND json_extract(copy.value,'$.id')=? AND json_extract(present.value,'$.id')=tickets.stage
+         AND (copy.key>present.key OR (copy.key=present.key AND tickets.pending_proposal IS NULL
+           AND NOT EXISTS(SELECT 1 FROM ticket_step_attempts a WHERE a.ticket_id=tickets.id
+             AND a.stage=tickets.stage AND a.opener_message_id IS NOT NULL
+             AND NOT (a.state='closed' AND a.opener_dispatch='prepared'))))
+       ORDER BY tickets.id`,
+      [worker_type, stage.id],
+    )
+    .filter((row) => old.has(text(text_of(JSON.parse(row.stage) as StageDefinition))))
+    .map(({ id }) => id);
+}
+export function take_back_guidance(
+  tx: TransactionSql,
+  worker_type: string,
+  o: TakenBackGuidance & { now: number },
+): void {
+  const { learned, instructions, review_questions, version } = o.stage;
+  for (const id of tickets_with_guidance(tx, worker_type, o)) {
+    const t = load_ticket_for_write(tx, id);
+    const stages = t.workflow.stages.map((stage) => {
+      if (stage.id !== o.stage.id) return stage;
+      const { learned: _learned, ...rest } = stage;
+      return {
+        ...rest,
+        ...(learned ? { learned } : {}),
+        instructions,
+        review_questions,
+        version,
+      };
+    });
+    tx.run('UPDATE tickets SET workflow_json=?,updated_at=? WHERE id=?', [
+      workflow_to_json({ ...t.workflow, stages }),
+      o.now,
+      id,
+    ]);
+    remember_known_stages(tx, t);
+  }
 }
 /** False when the Ticket has nothing to do after a fail, or did it often enough. */
 export function continue_after_fail(

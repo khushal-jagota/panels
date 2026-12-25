@@ -13,8 +13,8 @@
   import { holderFromValue, reviewWaiting } from "../../../lib/ceilingHolder";
   import type { StageReviewerSetting } from "../../../../../server/shared/agentReviewer";
   import { after_fail_words, type AfterFail } from "../../../../../server/shared/workflow";
-  import type { WorkerTypeLearning } from "../../../../../server/shared/workflow";
-  import { setLock, useLearned, versionLabel, versionReason } from "../../../lib/settings/stageLearning";
+  import { back_at_version, type WorkerTypeLearning } from "../../../../../server/shared/workflow";
+  import { goBack, setLock, useLearned, versionLabel, versionReason } from "../../../lib/settings/stageLearning";
   import { PlannerFetchError } from "../../../lib/api";
   import { saveFailureText } from "../../../lib/settings/saveFailure";
   import Button from "../../Button.svelte";
@@ -92,17 +92,26 @@
     catch (error) { learningError = error instanceof PlannerFetchError && error.code === "revision_conflict" ? "Not used. Your staff wrote a newer text. It is here now." : saveFailureText(error, "Could not use the new text."); }
     finally { using = false; }
   }
-  /** The first text of a stage waits for a yes. One yes counts for each stage that waits. */
-  const waitsForYes = (one: WorkerTypeRecordStage) => { const item = learning?.stages[one.id]; return !!item?.waiting && !one.learned && !item.guidance_locked; };
-  const waitingStages = $derived(stage && waitsForYes(stage) ? saves.saved.stages.filter(waitsForYes) : []);
+  async function goBackTo(to: number): Promise<void> {
+    using = true;
+    learningError = null;
+    try { await goBack(saves.saved.worker_type, { stage: id, version: to }); version = PRESENT; }
+    catch (error) { learningError = saveFailureText(error, "Could not go back to this version."); }
+    finally { using = false; }
+  }
+  const waitsForYes = (one: WorkerTypeRecordStage) => { const item = learning?.stages[one.id]; return !!item?.waiting && !item.guidance_locked; };
+  /** One yes counts for each stage that waits for its first text. A later text has its own yes. */
+  const waitingStages = $derived(!stage || !waitsForYes(stage) ? [] : learned ? [stage] : saves.saved.stages.filter(one => !one.learned && waitsForYes(one)));
 
   /** Why the text is there, and what the person can do. */
   const waitingNote = $derived.by(() => {
     if (!waiting) return "";
-    const byHand = "If you like it better, put its words in the text above yourself. If not, do nothing.";
-    if (waitingStages.length) return `Your staff learned this text. If you use it, it takes the place of the text above${waitingStages.length > 1 ? `, in ${waitingStages.length} stages of this task type` : ""}. Later changes then come by themselves. Why this text: ${waiting.reason}`;
-    if (known?.guidance_locked) return `The text above is locked, so this newer text waits. ${learned ? byHand : "To use it, unlock the text above."} Why this text: ${waiting.reason}`;
-    return `This newer text waits, and the text above stays in use. ${waiting.reason}${/[.!?"]$/.test(waiting.reason) ? "" : "."} ${byHand}`;
+    if (known?.guidance_locked) return `The text above is locked, so this newer text waits. To use it, unlock the text above. Why this text: ${waiting.reason}`;
+    if (learned) {
+      const back = back_at_version(versions);
+      return `${back === null ? "This newer text waits" : `You went back to version ${back}, so this newer text waits`}. If you use it, it takes the place of the text above, and later changes come by themselves again. If not, do nothing. Why ${back === null ? "it waits" : "this text"}: ${waiting.reason}`;
+    }
+    return `Your staff learned this text. If you use it, it takes the place of the text above${waitingStages.length > 1 ? `, in ${waitingStages.length} stages of this task type` : ""}. Later changes then come by themselves. Why this text: ${waiting.reason}`;
   });
 
   /* ---------- Name ---------- */
@@ -219,11 +228,12 @@
   {#if hasLocks && known}<LockButton locked={known.guidance_locked} what="the guidance" onchange={(next) => void lock(next)} />{/if}
 {/snippet}
 {#snippet useAction()}<Button variant="primary" disabled={using} onclick={() => void useText()}>Use it</Button>{/snippet}
+{#snippet backAction()}<Button disabled={using} onclick={() => void goBackTo(older!.version)}>Go back to this version</Button>{/snippet}
 {#snippet textProblem()}
   <NotSaved {saves} edit={saves.editOf(learned ? "learned" : "text", id)} />
   {#if learningError}<p class="learning-error" role="alert">{learningError}</p>{/if}
   {#if older}
-    <LearnedText note={`${versionLabel(older)}. ${versionReason(older)}${older.problem ? ` It had to fix: ${older.problem}` : ""}`} text={older.learned} facts={older.instructions} questions={older.review_questions} />
+    <LearnedText note={`${versionLabel(older)}. ${versionReason(older)}${older.problem ? ` It had to fix: ${older.problem}` : ""}${known?.guidance_locked ? " The text above is locked, so it stays if you go back." : ""}`} text={older.learned} facts={older.instructions} questions={older.review_questions} action={backAction} />
   {/if}
   {#if waiting}
     <LearnedText text={waiting.learned} facts={waiting.hard_facts} questions={waiting.review_questions} action={waitingStages.length ? useAction : undefined} note={waitingNote} />

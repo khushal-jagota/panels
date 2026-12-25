@@ -13,8 +13,11 @@ async function change(type: string, path: string, method: "PUT" | "POST", body?:
 }
 export const setLock = (type: string, lock: { stage: string; question?: string; locked: boolean }): Promise<void> => change(type, "lock", "PUT", lock);
 /** `read` has the texts on the page. The memory can have a newer one, and then nothing changes and the page gets it. */
-export async function useLearned(type: string, read: Record<string, WaitingGuidance>): Promise<void> {
-  try { await change(type, "use", "POST", { read }); }
+export const useLearned = (type: string, read: Record<string, WaitingGuidance>): Promise<void> => changeText(type, "use", { read });
+/** What the User locked stays. */
+export const goBack = (type: string, to: { stage: string; version: number }): Promise<void> => changeText(type, "back", to);
+async function changeText(type: string, path: string, body: object): Promise<void> {
+  try { await change(type, path, "POST", body); }
   catch (error) { await queryClient.invalidateQueries({ queryKey: queries.workerTypeLearning(type).queryKey, exact: true }); throw error; }
   await queryClient.invalidateQueries({ queryKey: queries.workerTypeRecord(type).queryKey, exact: true });
 }

@@ -16,6 +16,8 @@ export interface GuidanceChange {
   readonly by: { readonly kind: string; readonly id: string };
   readonly reason?: string | null;
   readonly problem?: string | null;
+  /** The User went back to this version. */
+  readonly went_back_to?: number;
 }
 /** The page saves each edit by itself, so edits that follow each other are one version. */
 const ONE_EDIT_SECONDS = 600;
@@ -59,7 +61,9 @@ function add_version(
       change?.by.id ?? null,
       change?.reason ?? null,
       change?.problem ?? null,
-      JSON.stringify(text),
+      JSON.stringify(
+        change?.went_back_to === undefined ? text : { ...text, went_back_to: change.went_back_to },
+      ),
     ],
   );
 }
@@ -100,13 +104,16 @@ export function follows_an_edit_of_the_user(
   now: number,
 ): (stage_id: string) => boolean {
   return (stage_id) => {
-    if (change?.by.kind !== 'owner') return false;
-    const last = sql.get<{ saved_by_kind: string | null; saved_at: number }>(
-      `SELECT saved_by_kind,saved_at FROM stage_versions WHERE worker_type=? AND stage_id=?
+    if (change?.by.kind !== 'owner' || change.went_back_to !== undefined) return false;
+    const last = sql.get<{ saved_by_kind: string | null; saved_at: number; went_back: number }>(
+      `SELECT saved_by_kind,saved_at,
+         json_extract(text_json,'$.went_back_to') IS NOT NULL AS went_back FROM stage_versions WHERE worker_type=? AND stage_id=?
        ORDER BY version DESC LIMIT 1`,
       [worker_type, stage_id],
     );
-    return last?.saved_by_kind === 'owner' && now - last.saved_at < ONE_EDIT_SECONDS;
+    return (
+      last?.saved_by_kind === 'owner' && !last.went_back && now - last.saved_at < ONE_EDIT_SECONDS
+    );
   };
 }
 /** Keeps the text of each changed stage, after the Worker type itself is saved. */
