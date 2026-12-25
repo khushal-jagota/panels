@@ -8,6 +8,8 @@ import { ChangeSignal } from '../core/changes/index.ts';
 import { choose_program_access } from '../agent_access/index.ts';
 import { CommandApprovals } from '../command_approvals/index.ts';
 import * as watches from '../watches/data.ts';
+import { edit_ticket } from '../tickets/data/index.ts';
+import { setTimeout as delay } from 'node:timers/promises';
 import { TestClock } from '../core/clock.ts';
 import { rmSync, statSync } from 'node:fs';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -998,9 +1000,10 @@ test('a watch script asks once, with the account that it uses', async () => {
     sql.get<{ program: string }>('SELECT backend_key AS program FROM conversations')!,
   );
   f.database.write((tx) => choose_program_access(tx, { [program]: 'ask_first' }, 100));
+  const changes = new ChangeSignal();
   const approvals = new CommandApprovals({
     database: f.database,
-    changes: new ChangeSignal(),
+    changes,
     connections: operations,
     now: () => 100,
   });
@@ -1077,6 +1080,46 @@ test('a watch script asks once, with the account that it uses', async () => {
   expect(cards().filter(({ state }) => state === 'pending')).toEqual([]);
   // The yes for the text before holds.
   expect(await read_by(id, text)).toBe('done');
+
+  // Risk: a service that does not answer holds up the other cards, and an old look undoes a new one.
+  let answers!: (none: []) => void;
+  const lists = vi
+    .spyOn(operations.permissions, 'named_in_script')
+    .mockImplementationOnce(() => new Promise((resolve) => (answers = resolve)));
+  save(`${text} // slow`);
+  const command = {
+    text: 'npm test',
+    time_limit_seconds: 9,
+    secret_names: [],
+    safe_to_rerun: true,
+  };
+  const checks = { before: 'done', label: 'Checks', ownership_mode: 'command', command } as const;
+  f.database.write((tx) =>
+    edit_ticket(tx, ticket_id, {
+      edit: { add_stages: [checks] },
+      title_max_chars: 200,
+      principal: ctx.principal,
+      now: 100,
+    }),
+  );
+  const looks = vi.spyOn(approvals, 'settle');
+  approvals.start();
+  const shown = () =>
+    cards().flatMap(({ state, card }) => (state === 'pending' ? [card.accounts.length] : []));
+  await vi.waitFor(() => expect(lists).toHaveBeenCalledTimes(1), { timeout: 5_000 });
+  await vi.waitFor(() => expect(shown()).toEqual([0]));
+  changes.emit();
+  await delay(700);
+  expect(looks).toHaveBeenCalledTimes(1);
+  // The limit ends the wait, and the look after it asks nothing of the service that still waits.
+  await vi.waitFor(() => expect(shown()).toEqual([0, 0]), { timeout: 5_000 });
+  await vi.waitFor(() => expect(looks.mock.calls.length).toBeGreaterThan(1), { timeout: 5_000 });
+  expect(lists).toHaveBeenCalledTimes(1);
+  answers([]);
+  await delay(0);
+  changes.emit();
+  await vi.waitFor(() => expect(shown()).toEqual([0, 1]), { timeout: 5_000 });
+  approvals.stop();
 });
 
 test('a refused login and a lost key show signed out, and a new sign-in continues the agent', async () => {
