@@ -436,6 +436,7 @@ function start_request(
     const account = account_for_start(sql, {
       program: backend_key,
       account_id: values.account_id,
+      runs_on: machine_id,
     });
     const account_id = 'account_id' in account ? account.account_id : values.account_id;
     const model = values.model || stored_default_model(sql, machine_id, backend_key, account_id);

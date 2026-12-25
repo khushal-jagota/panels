@@ -9,6 +9,11 @@ import { installCompatibility } from '../core/http/compatibility.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
 import { add_account } from '../agent_accounts/index.ts';
+import { mark } from '../agent_sign_ins/data.ts';
+import {
+  resolve_chief_launch_defaults,
+  write_chief_launch_defaults,
+} from '../worker_settings/service.ts';
 import { routes } from '../managers/routes.ts';
 import { create_manager } from '../managers/data.ts';
 import { manager_agent_key } from '../managers/supervisors.ts';
@@ -199,16 +204,12 @@ test('Manager configuration updates choices, pins existing backends, and applies
 
     // An app that does not know accounts sends none, and must not take a chosen one away.
     const work = database.write((tx) => add_account(tx, { program: 'codex', name: 'Work', now }));
+    const choice = { employee_backend: 'codex', employee_launch_reasoning_effort: 'high' };
     const save = async (model: string, account: { employee_account_id?: string | null }) => {
       const saved = await app.inject({
         method: 'PUT',
         url: `/api/managers/${target_id}/launch-defaults`,
-        payload: {
-          employee_backend: 'codex',
-          employee_launch_model: model,
-          employee_launch_reasoning_effort: 'high',
-          ...account,
-        },
+        payload: { ...choice, employee_launch_model: model, ...account },
       });
       const kept = database.read((sql) =>
         sql.get('SELECT manager_model,manager_account_id FROM managers WHERE id=?', [target_id]),
@@ -227,6 +228,21 @@ test('Manager configuration updates choices, pins existing backends, and applies
     expect(await save('sample-secondary', default_account)).toEqual(
       saved('sample-secondary', null),
     );
+
+    // A cloud computer runs only the first account. Its menu shows none, so a choice there means it.
+    await save('sample-primary', named);
+    const chief = { ...choice, employee_launch_model: 'sample-primary' };
+    database.write((tx) => {
+      write_chief_launch_defaults(tx, { ...chief, ...named });
+      mark(tx, HOME_MACHINE_ID);
+    });
+    expect(await save('sample-secondary', {})).toEqual(saved('sample-secondary', 'codex'));
+    expect((await save('sample-primary', named)).status).toBe(400);
+    const boss = (account: { employee_account_id?: string }) =>
+      database.read((sql) => resolve_chief_launch_defaults(sql, { ...chief, ...account }));
+    expect(boss({})).toMatchObject({ employee_account_id: 'codex' });
+    database.write((tx) => write_chief_launch_defaults(tx, boss({})));
+    expect(() => boss(named)).toThrow('A cloud computer cannot use the account "Work".');
 
     const backend_change = await app.inject({
       method: 'PUT',

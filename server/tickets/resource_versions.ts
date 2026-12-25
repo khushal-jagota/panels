@@ -1,3 +1,4 @@
+import { cloud_view } from '../cloud/view.ts';
 import { CHIEF_ID } from '../managers/supervisors.ts';
 import type { FastifyRequest } from 'fastify';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
@@ -57,7 +58,10 @@ export class TicketWorkspaceResources implements ResourceProvider {
       manager_id: string;
       project_id: string | null;
       conversation_id: string | null;
-    }>('SELECT manager_id, project_id, conversation_id FROM tickets WHERE id=?', [ticket_id]);
+      machine_id: string;
+    }>('SELECT manager_id, project_id, conversation_id, machine_id FROM tickets WHERE id=?', [
+      ticket_id,
+    ]);
     if (!row) throw new PlannerError('not_found', 'ticket not found', { ticket_id });
     const dependencies: [string, string][] = [['ticket', ticket_id]];
     if (row.manager_id !== CHIEF_ID) dependencies.push(['manager', row.manager_id]);
@@ -84,6 +88,7 @@ export class TicketWorkspaceResources implements ResourceProvider {
       step_attempts.unresolved_notes(sql, ticket_id).map((row) => [row.decision_id, row.status]),
       worker_facts(sql, ticket_id, row.conversation_id),
       review_conversations(sql, ticket_id).map((review) => review.conversation_id),
+      cloud_view(sql, row.machine_id),
     ]);
     return {
       revision,

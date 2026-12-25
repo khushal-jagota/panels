@@ -38,4 +38,4 @@ A Reviewer only decides who checks a finished stage.
 
 - An agent can still ask you a question, or ask for your permission before it does something.
 - A Paired stage is a conversation between you and the Worker. It needs you, also when its Reviewer is None.
-- It does not limit what an agent can do. [[Permissions]] is about that.
+- What an agent can do is a separate choice. See [[Permissions]].

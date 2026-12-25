@@ -13,6 +13,7 @@ Connections holds the logins and keys that people and agents use for outside ser
 - **The logins.** `accounts/logins.ts` gives a login only for a permit, so no action or read of an account can reach a service without the question. It is also the one place that decides if a refused login is dead. The daily check asks too, with `for_regular_staff`, which allows only reads. Only the steps of a sign-in come before a permit: the service confirms the new login, says whose it is and lists its tools.
 - **The two ways in.** Both are in `server/connections/service.ts`. Agents and scripts call `run`, and the connector acts. A program of ours, such as `git`, calls `use` and acts itself: `use` asks, gives the login to one function and judges the answer. No permit is visible outside. `native_style.ts` refuses code that goes around this. Other areas read the accounts of a service with `connected_accounts` in `connected.ts`.
 - **The saved keys.** Names, fields and sealed values in the database of the home. They do not go through the connector. The home makes one `SavedKeys` (`server/connections/keys/index.ts`) at its start, and each part that needs a key gets it: `get`, `resolve`, `list`, `save`, `replace_value`, `rename`, `remove`. `move_in` takes over an old setting one time. The requests for a key are in `keys/requests/`.
+- **Private texts.** `server/connections/private_texts.ts` seals a secret that the home itself needs, such as its sign-in or key for an agent: `save`, `open`, `remove`. The names have two fixed forms in the code. No list shows one. Only `server/agent_sign_ins/` reads them, and it gives a sign-in only to a machine that the home marked. `open` says that nothing is there if the key was lost.
 - **The vault.** `server/connections/vault.ts` holds the one key that seals the logins and the saved keys. It opens itself at each use, and only it decides that the logins are lost. Only a backup, a restore and a move of the server get the key or its place, through `home_files.ts`.
 - **Who waits.** Other areas ask `server/connections/waiting.ts` if a card waits for a person. They do not read the tables. `server/tools/native_style.ts` has a list of the files that other code can use, and refuses each other import and each use of these tables. It reads the text of the code, so it stops a mistake and not a trick.
 - **The cards.** An action that must ask, a sign-in that an agent needs and a permission change by The Boss each make a card in the chat of that agent. The code that delivers the answer is shared with key requests, in `server/request_cards/`.
@@ -81,6 +82,16 @@ A card stays open after the turn of the agent ends. After "Allow once", the home
 `use` holds back an update of the home only during the question and the mark on the account, and not while `act` runs. So a large `git push` does not hold an update back, and an update or a stop can cut it. The agent then hears that it can have happened. During an update or a move, `use` refuses the question before anything goes out.
 
 A service brings its program as a `ServiceProgram` (`contracts.ts`): its tools, `send` for a late "Allow", `login_works`, and the start and the end of its sign-in. A script of Regular Staff can call `use` with its name and needs an approval, as in `run`. The caller null is the home in its own work, such as a checkout. It only reads, and nobody can turn it off.
+
+### A login for the home only
+
+A program with `for_the_home_only` keeps its login at the home. Fly is the first one (`server/fly/compose.ts`). The rest of Connections asks for this one property, and never for the name of the service.
+
+- The connector gets no copy, and no [copy on a machine](#while-the-home-is-away) names the account. The sign-in says whose login it is.
+- `panels service` does not show the account, and a tool there has no choice of a person. The screens read it in `cloud_accounts` of `GET /api/connections`, which is empty for an agent. Only the User can connect or disconnect it, and `use` refuses an agent.
+- The sign-in saves the approval for the one script of Regular Staff that can use it. That script calls `use` with its name.
+- The home renews the login itself: after `renew_after_seconds`, and when the service refuses the login during `use`. The same request then goes one more time, because the service did nothing with the first one. The earlier login must go on working after a renewal, so running calls need no lock.
+- `task_count` holds a disconnect back while Tickets need the account and it is active. The home asks for it before anything changes.
 
 ## Sign-in and renewal
 
@@ -168,7 +179,7 @@ Otherwise the command gets the reason, for example "This command stage does not 
 
 ## Keys that an agent prints
 
-Machine code replaces a key with `[redacted]` in every event of every agent, before the event leaves the machine. So the notebook, the live view and the search get the clean text. It knows these forms: GitHub, Anthropic, OpenAI, Slack (`xox…`), AWS (`AKIA…`) and Google (`AIza…`, `AQ.Ab…`) keys, Google access and refresh tokens (`ya29.…`, `1//0…`), and private key blocks. A form needs its prefix and enough of the key, so a short example such as `gho_…` stays. It also replaces two exact values. `[redacted:PLAN_EXECUTOR_CAPABILITY]` stands for the private token that Regular Staff gives each agent process, and `[redacted:MACHINE_CREDENTIAL]` for the access key of the machine that runs the agent. The text of a failed delivery gets the check for the forms too.
+Machine code replaces a key with `[redacted]` in every event of every agent, before the event leaves the machine. So the notebook, the live view and the search get the clean text. It knows these forms: GitHub, Anthropic, OpenAI, Slack (`xox…`), AWS (`AKIA…`) and Google (`AIza…`, `AQ.Ab…`) keys, Google access and refresh tokens (`ya29.…`, `1//0…`), private key blocks, and signed tokens (`eyJ…`) with a long signature. A form needs its prefix and enough of the key, so a short example such as `gho_…` stays. It also replaces exact values. `[redacted:PLAN_EXECUTOR_CAPABILITY]` stands for the private token that Regular Staff gives each agent process, and `[redacted:MACHINE_CREDENTIAL]` for the access key of the machine that runs the agent. `[redacted:AGENT_SIGN_IN]` stands for a token of a [sign-in of the home](agent-sign-ins.md). The text of a failed delivery gets the check for the forms too.
 
 These stay as they are:
 

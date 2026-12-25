@@ -11,6 +11,7 @@ import {
   type ProcessInspector,
 } from './contracts.ts';
 import type { MachineRelay } from '../executor/relay.ts';
+import { CHANNEL_RETURN_SECONDS } from './config.ts';
 import { MachinePreviews } from './machine.ts';
 
 interface Entry {
@@ -19,8 +20,9 @@ interface Entry {
   generation: string;
   worktree: string;
   process: ProcessIdentity;
-  relay: MachineRelay;
+  relay?: MachineRelay;
   restart_deadline?: number;
+  return_deadline?: number;
 }
 interface Access {
   prepared: Map<string, Entry>;
@@ -168,10 +170,13 @@ test('a browser close during admission retires only its connection and permits t
 async function lifecycle_fixture() {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
   const { owner, access, entry, close_preview } = await prepared_preview();
+  const preview_channel = vi.fn().mockRejectedValue(new Error('403'));
+  Object.assign(owner.client, { preview_channel });
   const check = vi.spyOn(access.inspector, 'check').mockResolvedValue();
   const discover = vi.spyOn(access.inspector, 'discover');
   return {
     entry,
+    preview_channel,
     close: close_preview,
     check,
     discover,
@@ -230,5 +235,32 @@ test('the same relay serves a proven replacement, then ends if no listener passe
     expect(close).toHaveBeenCalledExactlyOnceWith('The app stopped listening on port 1234.');
   } finally {
     await stop();
+  }
+});
+
+test('after a cut, a preview tries again until its listener is gone or the time is over', async () => {
+  for (const listener_gone of [true, false]) {
+    const { entry, preview_channel, check, discover, tick, stop } = await lifecycle_fixture();
+    try {
+      entry.relay = undefined;
+      entry.return_deadline = performance.now() + CHANNEL_RETURN_SECONDS * 1000;
+      for (let tries = 0; tries < 3; tries++) await tick();
+      expect(preview_channel).toHaveBeenCalledTimes(3);
+      expect(preview_channel).toHaveBeenLastCalledWith(entry.generation, entry.process.port);
+      if (listener_gone) {
+        check.mockRejectedValue(new PreviewListenerLost('The pinned preview listener ended.'));
+        discover.mockRejectedValue(new PreviewError('Listener ownership is missing or shared.'));
+      }
+      if (listener_gone) await tick();
+      await tick(listener_gone ? 30 : CHANNEL_RETURN_SECONDS - 3);
+      await tick();
+      expect(entry.ended).toBe(true);
+      const tries = preview_channel.mock.calls.length;
+      expect(tries).toBeLessThanOrEqual(listener_gone ? 3 : CHANNEL_RETURN_SECONDS);
+      await tick();
+      expect(preview_channel).toHaveBeenCalledTimes(tries);
+    } finally {
+      await stop();
+    }
   }
 });

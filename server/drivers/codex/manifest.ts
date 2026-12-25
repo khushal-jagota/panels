@@ -30,5 +30,6 @@ export const codex_manifest: DriverManifest = {
     native_update_beside_active_files: true,
     manual_only_detail: 'Update this copy of Codex with its installer on this machine.',
   },
+  home_sign_in: 'chatgpt',
   sign_out: { kind: 'command', arguments: ['logout'] },
 };

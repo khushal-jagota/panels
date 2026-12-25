@@ -421,7 +421,15 @@ export type ConnectionCard =
       before: ConnectionPermission;
       after: ConnectionPermission;
       tools: Array<{ tool: string; before: ToolChoice | null; after: ToolChoice }>;
-    });
+    })
+  | {
+      /** A Ticket in the cloud waits for the one setup of cloud computers. */
+      type: 'cloud_setup';
+      ticket_id: string;
+      ticket_title: string;
+      /** The agent of the Ticket. Its sign-in is the last step. */
+      backend_key: string;
+    };
 
 /** The home chooses the words of a card, so that each app says the same. */
 export interface ConnectionCardWords {

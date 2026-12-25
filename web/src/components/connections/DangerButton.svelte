@@ -3,9 +3,8 @@
   import Button from "../Button.svelte";
 
   /* Asks once more, in place, before it removes something. */
-  let { label, question, busy, onconfirm }: { label: string; question: string; busy?: string | null; onconfirm: () => void } = $props();
+  let { label, question, busy, armed = $bindable(false), onconfirm }: { label: string; question: string; busy?: string | null; /** It asks now. */ armed?: boolean; onconfirm: () => void } = $props();
   const CALM_MS = 4000;
-  let armed = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
   function calm(): void { clearTimeout(timer); armed = false; }
   function press(): void {

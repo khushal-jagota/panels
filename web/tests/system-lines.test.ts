@@ -42,6 +42,9 @@ describe("what a status says", () => {
     expect(turnFailureSentence(limit)).toBe(limit);
     const named = limit.replace("Codex is", 'Codex account "Work 2" is');
     expect(turnEndingStatus("failed", named)).toMatchObject({ title: named, action: "wait", next: expect.stringContaining("Another Codex model does not help") });
+    const chatgpt = "ChatGPT's usage limit is reached. See Settings > Usage in ChatGPT for the reset time and the app limit.";
+    expect(turnEndingStatus("failed", chatgpt)).toMatchObject({ title: chatgpt, detail: null, action: "wait", next: expect.stringContaining("Another ChatGPT model does not help") });
+    expect(turnFailureSentence(`the turn failed: ${chatgpt}`)).toBe(chatgpt);
     const forModel = "Claude is at its usage limit for this model.";
     expect(turnEndingStatus("failed", forModel)).toMatchObject({ title: forModel, action: "choose-model" });
     const spend = "You've hit your monthly spend limit · your weekly limit resets 8pm (UTC)";

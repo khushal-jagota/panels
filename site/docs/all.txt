@@ -31,7 +31,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Schedules (https://regularstaff.com/docs/schedules): Ask one time, say when, and the job starts without you.
 - Shortcuts (https://regularstaff.com/docs/shortcuts): The keys, so that you can work without the mouse.
 - AI accounts (https://regularstaff.com/docs/ai-accounts): The AI account that you have is enough. Sign in with it, and choose which model does which job.
-- Permissions (https://regularstaff.com/docs/permissions): What an agent can reach on your computer, and how to give it less.
+- Permissions (https://regularstaff.com/docs/permissions): Choose what your agents ask you, and what they can reach.
 - Privacy and security (https://regularstaff.com/docs/privacy-and-security): Who can see your work, what leaves your computer, and what reaches us.
 - Backups (https://regularstaff.com/docs/backups): What Regular Staff saves each night, and what you must keep yourself.
 - Costs and limits (https://regularstaff.com/docs/costs-and-limits): Regular Staff is free. You pay your AI company, and you can see and control how much you use.
@@ -41,8 +41,27 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Can I use it on Windows? (https://regularstaff.com/docs/can-i-use-it-on-windows): Yes, in your browser. Your agents run on a Mac or a Linux server, not on Windows.
 - Can two Workers break each other's work? (https://regularstaff.com/docs/can-two-workers-break-each-others-work): Not while they work. Each Worker has its own copy of your code.
 - How do I stop an agent? (https://regularstaff.com/docs/how-do-i-stop-an-agent): Press the stop button in its chat. The work stays, and you can say what to do instead.
-- Does it release things without asking me? (https://regularstaff.com/docs/does-it-release-things-without-asking-me): No. With the Coding package, agents are told to leave each release to you. It is not a lock.
+- Does it release things without asking me? (https://regularstaff.com/docs/does-it-release-things-without-asking-me): No. With the Coding package, agents are told to leave each release to you.
 - Is it free? (https://regularstaff.com/docs/is-it-free): Yes. You pay only your AI company, as you do now.
+- Regular Staff and AI bots (https://regularstaff.com/docs/regular-staff-and-ai-bots): Do you want an assistant that acts for you, or a say on the plan and the result of each piece of work?
+- Regular Staff and coding apps (https://regularstaff.com/docs/regular-staff-and-coding-apps): Coding apps help you work with your agents. Regular Staff helps you hand out jobs and judge what comes back.
+- Regular Staff and OpenClaw (https://regularstaff.com/docs/regular-staff-and-openclaw): One assistant that you message about anything, or separate jobs where you approve the plan and the result.
+- Regular Staff and Hermes Agent (https://regularstaff.com/docs/regular-staff-and-hermes-agent): Hermes Agent is an agent of your own that goes where you go. Regular Staff runs jobs that stop for your yes at the steps you chose.
+- Regular Staff and Dots (https://regularstaff.com/docs/regular-staff-and-dots): A dot looks after your day. Regular Staff runs your projects, and stops where you choose.
+- Regular Staff and Claude Duet (https://regularstaff.com/docs/regular-staff-and-claude-duet): Duet helps with your day. Regular Staff does jobs that you hand out, and you judge them at the steps that you choose.
+- Regular Staff and Muse (https://regularstaff.com/docs/regular-staff-and-muse): Muse is a personal agent for your life and goals. Regular Staff is for work where you want to judge the plan and the result.
+- Regular Staff and Manus (https://regularstaff.com/docs/regular-staff-and-manus): Manus makes the thing for you. Regular Staff runs your own agents on your project, and stops where you choose.
+- Regular Staff and Lindy (https://regularstaff.com/docs/regular-staff-and-lindy): Lindy takes office work off your plate. Regular Staff is for changes to your website or app, with your yes at the steps that you choose.
+- Regular Staff and Grok Bot (https://regularstaff.com/docs/regular-staff-and-grok-bot): Grok Bot is a teammate in your team chat. Regular Staff runs your own agents on jobs that stop at the steps you choose.
+- Regular Staff and Paperclip (https://regularstaff.com/docs/regular-staff-and-paperclip): Paperclip is for running a company of agents. Regular Staff is for handing out jobs and deciding at the steps you choose.
+- Regular Staff and Claude desktop (https://regularstaff.com/docs/regular-staff-and-claude-desktop): Both can run Claude on many jobs at once. Choose by the part that you want to play.
+- Regular Staff and ChatGPT with Codex (https://regularstaff.com/docs/regular-staff-and-chatgpt-with-codex): Keep Codex and your ChatGPT plan. Choose whether to work in each chat, or to judge what comes back.
+- Regular Staff and Conductor (https://regularstaff.com/docs/regular-staff-and-conductor): Choose Conductor to work close to the code, or Regular Staff to judge the plans and results that come back.
+- Regular Staff and T3 Code (https://regularstaff.com/docs/regular-staff-and-t3-code): T3 Code is for steering your agents yourself. Regular Staff is for handing them jobs that stop where you choose.
+- Regular Staff and Orca (https://regularstaff.com/docs/regular-staff-and-orca): Orca keeps you close to the agents and the code. Regular Staff is for judging plans and results, and a Manager can check the rest.
+- Regular Staff and Herdr (https://regularstaff.com/docs/regular-staff-and-herdr): Work inside your agents' terminals with Herdr, or hand over a job and judge the plan and the result with Regular Staff.
+- Regular Staff and Warp (https://regularstaff.com/docs/regular-staff-and-warp): Warp is for working with your agents, or for a team that builds its own process. Regular Staff is for one person who wants to hand out jobs.
+- Regular Staff and Paradev (https://regularstaff.com/docs/regular-staff-and-paradev): Paradev is for working close to the code with many agents. Regular Staff is for giving out jobs and deciding at the steps that you chose.
 - When something goes wrong (https://regularstaff.com/docs/when-something-goes-wrong): Find what you see on the screen, fix that one thing, and go on.
 - What is new (https://regularstaff.com/docs/what-is-new): What changed in the latest release of Regular Staff.
 - Word list (https://regularstaff.com/docs/word-list): The special words of the app, one line each, and the things that have two names.
@@ -227,7 +246,7 @@ Add two things to the task: what must be true at the end, and why. Then ask to s
 
 You do not say how to build it. The agents can read your code and find the way.
 
-Ask for the plan even if the task is small. Your agents can check small steps without you, so a plan does not come to you by itself. Your request tells them what you want. It does not lock anything.
+Ask for the plan even if the task is small. Your agents can check small steps without you, so a plan does not come to you by itself. Your request tells them what you want.
 
 ## The Boss takes it from there
 
@@ -587,7 +606,7 @@ A Reviewer only decides who checks a finished stage.
 
 - An agent can still ask you a question, or ask for your permission before it does something.
 - A Paired stage is a conversation between you and the Worker. It needs you, also when its Reviewer is None.
-- It does not limit what an agent can do. Permissions is about that.
+- What an agent can do is a separate choice. See Permissions.
 
 ---
 
@@ -709,7 +728,7 @@ Address: https://regularstaff.com/docs/projects-and-code
 
 A Worker does not work in your folder. It gets its own copy of your code from GitHub, on its own branch. So you can go on working in your files, and other Workers can work at the same time.
 
-The copy is where a Worker does its job. It is not a wall around the Worker: Permissions says what an agent can reach.
+The copy is where a Worker does its job. Permissions shows how to choose what an agent can reach.
 
 ## Push what the Worker must see
 
@@ -792,7 +811,7 @@ If something is not clear, open the Worker and ask it. If the result is wrong, s
 
 Nothing is in your main code yet. When you approve, the Worker starts the last stage, Consequences. It brings the change in the way that your project does it. Usually that is a pull request, which it merges when the required checks pass.
 
-The Worker does not release the change to the people who use your product. That is your decision. If a merge starts a release in your project, the Worker is told to ask you first. Does it release things without asking me? tells you how firm that is.
+The Worker does not release the change to the people who use your product. That is your decision. If a merge starts a release in your project, the Worker is told to ask you first. Does it release things without asking me? says more.
 
 ## The next change
 
@@ -1141,7 +1160,7 @@ The Manager is yours, like any other. To change how it works, tell it what you w
 
 ## Read before you add
 
-A package is only text, but agents that can do a lot on your computer follow that text. Other people can publish packages too, so read all of such a package on its page before you add it.
+A package is text that your agents follow. Other people can publish packages too, so read the whole text on its page before you add one.
 
 ## Make your own
 
@@ -1321,7 +1340,7 @@ Look at three things:
 1. Remove it from your Tailscale account, on Tailscale's website. This shuts it out.
 2. In Regular Staff, open Settings, **Devices**, choose the device, and remove it.
 
-Do both. Removing it in Regular Staff alone is not a lock: while the device is in your Tailscale account, the person who has it can add it again. What the device already saved can still be on it.
+Do both, because while the device is in your Tailscale account, the person who has it can add it again. What the device already saved can still be on it.
 
 ## More
 
@@ -1575,38 +1594,77 @@ All agents on one account share its limits, so more agents at once reach them so
 
 Address: https://regularstaff.com/docs/permissions
 
-An agent can reach what your account can reach on the computer where it runs: your files, your sign-ins and your tools. That is how it does real work for you. Claude Code and Codex rarely ask you before they act.
+Regular Staff runs the agents that you already use, such as Claude Code and Codex, on your own computer. You choose what they ask you and what they can reach.
 
-For example, you connect GitHub and choose one project. The choice does not limit the agents. They use your GitHub sign-in, so they can still change your other code there, also the files that tell GitHub what to run by itself.
+## Choose what your accounts ask
 
-To give agents less, limit what they can reach on the computer where they run.
+In **Settings**, Connections, you choose for each account what your agents must ask you. A new account, such as your mail, starts on **Ask before changes**: reading goes ahead, and a change asks first. GitHub starts on **No permissions**, which means that nothing asks. You can set it to **Ask before changes** too.
 
-## Nothing in Regular Staff is a fence
+## Make Claude Code ask
 
-These help you steer the work, but they do not limit what an agent can open or run:
+One line in Claude Code's own settings makes it ask you before it changes a file or runs most commands. The question waits for you in Review. Simple steps, such as listing files, need no question.
 
-- A stage decides when work goes on.
-- A Worker's own copy of your code keeps Workers out of each other's way.
+1. On the computer where your agents work, open the file `~/.claude/settings.json`. If it is not there, make it.
+2. Put this in it. If the file has settings already, add these to them.
 
-The approval rules of Regular Staff set the order of work, and they are not a lock against an agent that wants to get round them.
+   ```json
+   {
+     "permissions": {
+       "disableBypassPermissionsMode": "disable",
+       "allow": [
+         "Bash(panels ticket show *)",
+         "Bash(panels ticket propose *)",
+         "Bash(panels recap *)",
+         "Bash(panels send-message *)",
+         "Bash(panels file get *)"
+       ]
+     }
+   }
+   ```
 
-## How to give an agent less
+3. Save the file, and start a new conversation with the agent.
 
-Give your agents a computer of their own, and put on it only what the work needs.
+The first line inside `permissions` makes Claude Code ask. With the lines under `allow`, agents can read their job and report without a question.
 
-1. **Use a separate computer.** Install Regular Staff on a spare Mac or a Linux server that does not hold your own files. You can still use it from your own computer and phone.
-2. **Sign in to only what the work needs.** That is your AI account, and the services that the job uses.
-3. **Give GitHub its own account.** Make a second GitHub account, invite it only to the code that the agents work on, and connect that one. Do not sign in there with your own GitHub account.
-4. **Give keys that can do little.** If a job only reads from a service, give a key that can only read. Such a key cannot delete anything.
-5. **Keep release keys away.** Do not put the keys that publish your product on that computer, or where its GitHub account can use them. Read more about releases.
+This helps you to set it up well:
 
-## When an agent asks you
+- **Fewer questions.** The work waits for each answer. If a command that you trust asks too often, add a line for it under `allow`, such as `"Bash(npm test *)"`. Put a comma between the lines.
+- **More than one computer.** The file counts for the computer that it is on, also when you use Claude Code there yourself. If your agents work on more machines, add the lines on each one.
+- **Dangerous mode.** Leave it off in Settings, as it is at the start. When it is on, it answers these questions for you.
 
-Some other agents ask before they act, and the request waits for you in Review. **Dangerous mode**, in Settings, says yes to these requests for you. It is off at the start, and leaving it off does not make Claude Code or Codex ask.
+## Set a rule for one command
 
-## Keys for other services
+You can also leave the rest as it is, and choose single commands. A rule covers the command as you write it.
 
-When an agent needs a key for another service, a card appears in its chat. The key that you type into the card does not become part of the chat. A script that uses the key can still read it.
+**In Claude Code**, use the same file. With this, it asks before it pushes code, and it cannot run the command that publishes a package:
+
+```json
+{
+  "permissions": {
+    "ask": ["Bash(git push *)"],
+    "deny": ["Bash(npm publish *)"]
+  }
+}
+```
+
+**In Codex**, a rule can block a command. Put this line in the file `~/.codex/rules/default.rules`:
+
+```
+prefix_rule(pattern = ["npm", "publish"], decision = "forbidden")
+```
+
+## Choose what an agent can reach
+
+An agent works with the files, sign-ins and tools of the computer that it is on. So you can choose what is there:
+
+- **Sign in only to what the work needs.** An agent cannot use an account that is not signed in there.
+- **Give a key that can only read,** if the job only reads. When an agent needs a key, a card appears in its chat. What you type there stays out of the chat, and a script that uses the key can read it.
+- **Use a second GitHub account.** Invite it only to the code that the agents work on, and connect that one.
+- **Give the agents a computer of their own,** such as a spare Mac or a Linux server. Install it there, and use it from your own computer and phone.
+
+## Full access
+
+Claude Code and Codex start with full access here, so they work without stopping to ask. Some other agents ask first, and **Dangerous mode**, in Settings, says yes to them for you. A stage decides when work goes on, and not what an agent can open.
 
 For where your work goes and who can see it, read Privacy and security.
 
@@ -1624,9 +1682,9 @@ It is on the computer that you chose as the home of Regular Staff: your Mac, or 
 
 ## What your agents send
 
-To do a job, an agent sends what it reads to its AI company. It does this on your account and under that company's terms, as when you use the agent without Regular Staff. So choose the company and the plan with care.
+To do a job, an agent sends what it reads to its AI company. It does this on your account and under that company's terms, as when you use the agent without Regular Staff. So choose a company and a plan whose terms suit you.
 
-An agent can also use the internet. Claude Code and Codex start with full access and rarely ask before they act. If some data must never leave, keep it, and the keys to it, out of reach of your agents. Permissions says how.
+An agent can also use the internet. Claude Code and Codex start with full access, so they rarely ask first. To keep some data on your computer only, keep it, and the keys to it, where your agents cannot reach it. Permissions shows how.
 
 ## What else leaves
 
@@ -1807,7 +1865,7 @@ Regular Staff takes much of that off you:
 
 Keep your agents and your plan. Give Regular Staff two or three tasks that can run at the same time, and see one through. Your plan's limits still count, and with several agents at work you reach them sooner.
 
-Here the agents rarely ask before they act, so read Permissions before you start.
+You also choose what the agents ask you and what they can reach: see Permissions. We also compare Regular Staff with AI bots and coding apps.
 
 ---
 
@@ -1923,13 +1981,13 @@ Say you ask for a button on your website that copies the link of a page. A Worke
 
 In some projects, a merge publishes by itself: the code goes in, and the website changes. There the merge is the release, so the Worker is told to ask you before it merges. Its Manager is also told to ask before a release.
 
-## Why it is not a lock
+## How sure is that?
 
-These are written instructions, and an agent can make a mistake. For example, it can miss that a merge publishes your website. An agent that can reach the keys that publish your product can also use them.
+These are written instructions, and an agent can miss one. If a release must never happen without you, keep the keys that publish your product away from your agents.
 
 ## What to do
 
-- **Keep those keys away from your agents.** This does not rest on an instruction: without the keys, an agent cannot use them. Permissions shows how to give an agent less.
+- **Keep the release keys yourself.** An agent cannot use a key that it cannot reach. Permissions shows how to choose what it can reach.
 - **If a merge publishes, tell your Manager.** Keeping keys away does not stop this, because the agent needs no key to merge.
 - **To see each change before it goes in, ask for that.** Tell your Manager: "Show me the finished change before you merge it." The change then comes to Review and waits for your yes.
 
@@ -1956,6 +2014,1103 @@ Every agent that works counts. That includes The Boss and your Managers when the
 Start with the plan that you have, and with a few tasks. Then open Settings, Usage, and look at Limits to see what is left. When you know how fast your work uses your plan, give out more.
 
 To learn what the numbers there mean and how to use less, read Costs and limits. To sign in, read Can I use my Claude or ChatGPT plan?.
+
+---
+
+# Regular Staff and AI bots
+
+Address: https://regularstaff.com/docs/regular-staff-and-ai-bots
+
+Choose a bot if you want an assistant that acts for you. Choose Regular Staff if you want to agree the plan and judge the result of each piece of work.
+
+## What each one is
+
+A bot is an assistant or a teammate that you send messages to. Some bots answer mail and book things. Some do large work, such as a whole website or a project for a team.
+
+Regular Staff is an app that runs AI agents, such as Claude Code and Codex, on your own computer. You give each agent one piece of work. A Manager, which is also an agent, can look after that work for you.
+
+## What a bot does better
+
+Choose a bot for these:
+
+- **Help across your own apps.** Mail, calendar, chat apps and, with some bots, buying things.
+- **Work while your computer is off.** Many bots run on a computer in the cloud. Regular Staff needs your computer or your server to be on.
+- **A quick start.** With many bots there is nothing to install on a computer.
+
+## One job: a booking form
+
+You want people to book a visit on your website.
+
+Many bots ask you before they act, for example before they send an email or spend money. That protects you from an action that you did not want. It does not tell you if the form is the one that you had in mind.
+
+With Regular Staff and its Coding package, you can choose to see two things:
+
+1. You ask: "Add a booking form to my website."
+2. An agent reads the code of your website and writes a plan. It has not changed anything yet.
+3. In the plan, the form asks for a home address. You do not want that. You send the plan back with one sentence.
+4. You read the new plan and approve it.
+5. The agent builds the form and shows it to you.
+6. On a phone, the Book button is hard to find. You send the form back with one note.
+7. You approve the repaired form, and it goes into the code of your website.
+
+You can also ask a bot for a plan first. In Regular Staff the plan is a step of the job, so you do not have to remember to ask.
+
+## More agents. Less to watch.
+
+Now say that you also want new prices on the website, a fix for a broken link and a new page about your work.
+
+Each piece of work gets its own agent. The four do not mix in one long chat. When one needs you, it shows in one list, Review, and you do not have to open each chat to look.
+
+You also do not have to check all of it. Each step of a job is a stage, and you choose who checks it:
+
+- **You,** where your taste or your aim matters, such as how the booking form looks.
+- **A Manager,** where someone can compare the work with what you asked. It approves the work or sends it back.
+- **None,** where a mistake costs little. The work goes on at once.
+
+## Some bots check work too
+
+Review steps are not ours alone. [Hermes Agent](https://hermesagent.com/docs/user-guide/features/kanban) has a task board where a second agent can review a task and ask for changes. [Manus](https://manus.im/docs/features/parallel-tasks) has a main task that reads the results of other tasks and sends changes to them. [Paperclip](https://docs.paperclip.ing/guides/power/execution-policy/) lets you set review and approval steps on a task, and the app itself sends the work to the reviewer.
+
+If you want this inside one of those products, compare it with Regular Staff before you choose.
+
+## What Regular Staff asks of you
+
+- A Mac with Apple silicon or a Linux server, which stays on while the agents work.
+- Your own account with an AI company. Regular Staff is free, and you pay that company.
+- Windows works through a browser, but you cannot install Regular Staff on it.
+- On a phone you get less than many bots give you. The iPhone app is a beta and sends no notifications. A web version on your Home Screen sends them. There is no Android app.
+
+Coding is the package that you can add today. You can give agents other work, but you start without a ready-made Manager for it.
+
+## Which one to pick
+
+| Pick | When |
+| --- | --- |
+| OpenClaw | You want one assistant on your own computer, also Windows, that you message from your chat apps. |
+| Hermes Agent | You want an agent that remembers you and can run all the time in the cloud. |
+| Dots | You use ChatGPT and want an agent that keeps work moving across your tools. |
+| Claude Duet | You use Claude and want a morning brief and help with mail and calendar. |
+| Muse | You want a personal agent for daily tasks and purchases, also in WhatsApp. |
+| Manus | You want finished work, such as slides or a website, made in the cloud. |
+| Lindy | You want repeated business work done, such as leads and invoices. |
+| Grok Bot | Your team works in Slack or Teams and wants several bots, each with its own job. |
+| [Viktor](https://www.getviktor.com/) | You want one AI colleague in Slack, Teams or email. |
+| Paperclip | You want to run agents as a company, with an org chart, budgets that can stop the spending, and review steps that the app enforces, for one person or several. It is free, runs on your computer or a server, and can run agents such as Claude Code and Codex. |
+| Regular Staff | You want to hand out pieces of work, agree the plan, and judge the result, with a Manager to check what you leave to it. |
+
+Some of these bots are not sold in every country, so check that before you choose. For one bot in detail, read Regular Staff and OpenClaw, Hermes Agent, Dots, Claude Duet, Muse, Manus, Lindy, Grok Bot or Paperclip. To work on code with your agents, see Regular Staff and coding apps.
+
+You can also use both: a bot for your mail and calendar, and Regular Staff for your projects.
+
+_Checked on 25 December 2026. The links go to each maker's own pages._
+
+---
+
+# Regular Staff and coding apps
+
+Address: https://regularstaff.com/docs/regular-staff-and-coding-apps
+
+A coding app is the better choice if you want to work on the code together with your agents. Regular Staff is for handing out jobs, and saying yes or no to the plans and results that come back.
+
+## What they have in common
+
+Coding apps and Regular Staff can both run your agents side by side, and tell you which one needs you. Some coding apps also have an agent that runs the others, or one that reviews their work. So the question is what you want your own part to be. Do you want to work in each chat and in the code, or do you want to judge what comes back?
+
+## One job in each
+
+Say you want people to be able to reset their password from your app.
+
+In a coding app, you usually do this:
+
+1. You start a chat for the job.
+2. You ask the agent for a plan, and answer it in that chat.
+3. The agent builds. You read the code change and ask for fixes.
+4. You open the pull request and merge it, or ask the agent to.
+
+In Regular Staff, with the Coding package, and with two steps that you chose to approve:
+
+1. You write to The Boss: "Let people reset their password from the app." It gives the task to the Manager of your app, which starts a Worker.
+2. The Worker hands in a plan. It waits for you in Review. You press **Approve**, or **Send back** with a note that says what is wrong.
+3. The Worker builds the change and checks it. You approve the result, or send it back.
+4. The change goes into your code, and the Worker is done.
+
+You can still open the Worker at any time, to read along or talk to it.
+
+## With ten jobs
+
+Many coding apps can make a plan first too. Some can also hold work at steps. [Warp Factories](https://docs.warp.dev/factories/blueprints/gates/) is a cloud service where a team runs its work through steps and approvals. [T3 Code](https://github.com/pingdotgg/t3code/blob/main/docs/user/workflows.md) has Workflows, an experimental feature that you turn on, where you or an agent write the steps as a script. With the Coding package of Regular Staff, the steps are there from your first job, on your own computer, with no script to write.
+
+Each job has a set of steps, called stages, and each step has a Reviewer: you, a Manager or None. A Manager is an agent that reads a result, and approves it or sends it back. With None, the work goes on at once.
+
+With one job, this changes little. With ten, a Manager answers the small steps, and you see the ones that you kept. A Worker can still ask you a question. More agents. Less to watch.
+
+The work also does not have to be code. A Worker can look into a question or write a document. Coding is the one ready package today, so for other work you start without one.
+
+## When a coding app is better
+
+Choose a coding app for these:
+
+- **You want to steer as the agent works.** You type along and change course in the middle.
+- **You want a terminal or an editor.** Your agents and your own work are in one window.
+- **You review code line by line.** Many coding apps have better tools for this.
+- **Your computer must be able to be off.** Some coding apps can run agents in the cloud.
+- **You need Windows or Android.** Several install on Windows or have an Android app. Regular Staff works on Windows in a browser, and has no Android app.
+
+You can also use both. Regular Staff runs Claude Code and Codex with your own account, so your coding app stays there for the work that you want to do by hand.
+
+## Which one to pick
+
+| App | Pick it if |
+| --- | --- |
+| Claude desktop | You use Claude, and want chat, office work and code from one company. |
+| ChatGPT with Codex | You use ChatGPT for most things, and want your code work in the same app. |
+| Conductor | All your work is code, and you want to read each change, alone or with teammates. |
+| T3 Code | You like to steer each agent yourself, at your desk or from your phone. |
+| Orca | You want AI teammates that take jobs from Slack, next to a place to work on code. |
+| Herdr | You live in the terminal. |
+| Warp | You want a terminal made for agents, or your team wants to build its own process for agents in the cloud. |
+| Paradev | You want to work on many branches of your code at once. |
+| [Paseo](https://paseo.sh/) | You want to start and follow coding agents from your phone as much as from your computer. |
+| [Multica](https://multica.ai/) | Your team wants one shared board to give issues to agents. |
+| Regular Staff | You have several pieces of work at once, and want to judge plans and results, not follow chats. |
+
+For a closer look at one app, read Regular Staff and Claude desktop, Regular Staff and ChatGPT with Codex, Regular Staff and Conductor, Regular Staff and T3 Code, Regular Staff and Orca, Regular Staff and Herdr, Regular Staff and Warp, or Regular Staff and Paradev. For an assistant that acts for you, see Regular Staff and AI bots.
+
+## Before you pick Regular Staff
+
+Your agents' computer must be on, and it is a Mac with Apple silicon or a Linux server. The iPhone app is a beta and sends no notifications.
+
+_Checked on 25 December 2026. The links go to each maker's own pages._
+
+---
+
+# Regular Staff and OpenClaw
+
+Address: https://regularstaff.com/docs/regular-staff-and-openclaw
+
+Choose OpenClaw if you want one assistant that you message about anything. Choose Regular Staff if you have separate pieces of work, and you want to approve the plan before the work and the result after it.
+
+Both are free and run AI agents on your own computer, with your own AI account. You pay your AI company. So choose by the work that you want to hand over.
+
+## For one assistant, choose OpenClaw
+
+[OpenClaw](https://openclaw.ai/) is an assistant that you message from [your chat apps](https://docs.openclaw.ai/channels), such as WhatsApp or Telegram. It can work with your email, files and browser, and do tasks [on a schedule](https://docs.openclaw.ai/automation/cron-jobs).
+
+It does this better than Regular Staff. You cannot message Regular Staff from a chat app. OpenClaw also installs on [Windows](https://docs.openclaw.ai/platforms/windows), and it has an [Android app](https://docs.openclaw.ai/platforms/android).
+
+## One job in both
+
+Say that customers must be able to cancel a booking on your website.
+
+**In OpenClaw,** you send the assistant a message. You can ask it for a plan first, and answer in the chat. It can also [ask you before it runs a command](https://docs.openclaw.ai/gateway/permission-modes), if you set it up that way.
+
+**In Regular Staff,** with the Coding package, you tell the Manager of your website. It starts a Worker, an agent for this one job. The job has set steps, called stages, and here you chose to approve two of them: the plan and the result.
+
+1. The Worker reads your code and hands in a plan: a **Cancel** button on the booking page.
+2. You send it back: "A customer can cancel until the day before, and not later."
+3. The Worker hands in a new plan, and you approve it.
+4. The Worker makes the change, checks it and shows you the result.
+5. You approve it, and the change goes into your code.
+
+The wrong rule was fixed in the plan, before any code was written. The job has other steps too, and the Manager answered those.
+
+That matters more with many jobs. You do not follow ten chats. Each job comes to Review at the steps that you kept, and the Manager checks the others and sends back what is wrong. More agents. Less to watch.
+
+## Many agents in OpenClaw
+
+OpenClaw can also run [several agents](https://docs.openclaw.ai/concepts/multi-agent). It has a [board](https://docs.openclaw.ai/plugins/workboard) that you can turn on. Finished work goes to a review column, and you move it to done when you accept it. Another agent can record a check there, but the check does not stop the work from being done.
+
+In Regular Staff, a Manager that reviews a step can send the work back, and the Worker does the step again.
+
+## Before you choose Regular Staff
+
+- **Coding is the one ready-made package.** You can give other work, but you start without one.
+- **It is not for every device.** You install it on a Mac with Apple silicon or on Linux. From Windows, you use it in a browser. There is no Android app, and the iPhone app is a beta version without notifications.
+
+_Checked on 25 December 2026. What we say about OpenClaw comes from its [website](https://openclaw.ai/) and its [docs](https://docs.openclaw.ai/). It changes often, so check there for what is new._
+
+---
+
+# Regular Staff and Hermes Agent
+
+Address: https://regularstaff.com/docs/regular-staff-and-hermes-agent
+
+Choose [Hermes Agent](https://hermesagent.com/) if you want an agent of your own that remembers you and goes where you go. Choose Regular Staff if you want to hand out jobs, and say yes to each one at the steps that you chose.
+
+## What Hermes does better
+
+Hermes, from Nous Research, remembers you from one talk to the next, and writes down how it solved a problem so that it can do it again. You can write to it in [more than 20 chat apps](https://hermesagent.com/compare). It can stay on in [Hermes Cloud](https://hermesagent.com/) while your laptop is closed. It runs on Windows, works with hundreds of models, and has iPhone and Android apps that [notify you](https://hermesagent.com/docs/user-guide/mobile). Before it runs a command that looks dangerous, it [checks it](https://hermesagent.com/docs/user-guide/security), and asks you when it is not sure.
+
+Regular Staff runs your agents on your own computer, so that computer must stay on. It does not install on Windows, and its iPhone app does not send notifications. The browser version does.
+
+## Your part in a job
+
+Both can run many jobs at once, show a plan before the work, let another agent check the result and tell your phone. The difference is what you do to get this.
+
+In Hermes, you have the parts. You can type [`/plan`](https://hermesagent.com/docs/reference/slash-commands) to get a plan before it acts. It also has a [board](https://hermesagent.com/docs/user-guide/features/kanban) for many tasks, where a reviewer agent can finish a task or ask for changes. You and your agents bring these in when a job needs them.
+
+In Regular Staff, a job comes in stages. With the Coding package, a change to your code has its plan and its result as stages from the start. For each stage you can say who says yes: you, a Manager that can send the work back, or nobody.
+
+## One job
+
+Say that your restaurant has a website. You ask: "Let people see which dishes are vegetarian." You chose to approve the plan and the finished change.
+
+1. A Worker reads the code of the site and hands in a plan: a switch that hides all the other dishes.
+2. That does what you asked, but not what you meant. A guest who eats everything must still see the whole menu. You press **Send back** and write: "Keep the whole menu. Put a small leaf next to those dishes."
+3. The new plan does that. You approve it, and the Worker builds it.
+4. The finished change comes to you. On a phone, the leaf falls onto a line of its own. You send it back with that one note.
+5. The Worker fixes it. You approve, and the change goes into your code.
+
+The wrong idea cost one sentence, because you saw it before anything was built.
+
+In Hermes, you can do the same job: ask for `/plan`, read it, correct it and tell it to go on. In Regular Staff, the job stops at those two places by itself.
+
+## With ten jobs
+
+A menu is one job. With ten, the question is how much comes to you. Give the small steps to a Manager. It reads each result, and approves it or sends it back. The steps that you kept wait for you in Review. More agents, less to watch.
+
+## You can have both
+
+Regular Staff runs agents that you may know already, such as Claude Code and Codex. Hermes Agent is one of them. You install it on the computer yourself, and then you can choose it as the agent that does a job, with the same stages.
+
+_Checked on 25 December 2026. What we say about Hermes Agent comes from its [website](https://hermesagent.com/) and its [docs](https://hermesagent.com/docs). It changes often, so check there for what is new._
+
+---
+
+# Regular Staff and Dots
+
+Address: https://regularstaff.com/docs/regular-staff-and-dots
+
+Choose a dot for one assistant that looks after your day. Choose Regular Staff to hand out work on your projects, and to say where each job stops for your yes.
+
+With both, you can hand over work, leave, and come back when you are needed. The difference is in the kind of work that you hand over.
+
+## When a dot is the better choice
+
+Your dot is an agent in ChatGPT that stays on. For the things in your day, such as mail, plans and something that you want watched, it is the better choice:
+
+- You install nothing. It has its own computer in OpenAI's cloud, so it works while your computer is off.
+- It can use the apps that you connect to it.
+- You can call it, or write to it in Slack.
+- It is in the ChatGPT app on your phone. Our iPhone app is still a beta.
+
+It can build software too, also on your own computer if you connect it. It comes with [ChatGPT Plus, Pro and business plans](https://learn.chatgpt.com/docs/dots#access).
+
+## A project: you choose where it stops
+
+In a project, you want to see the right things before the work goes further.
+
+A dot brings you decisions that need you, and it asks before many actions that touch your accounts. You can ask it for a plan or a draft first. It can also check the results of the tasks that it starts, and send them new instructions.
+
+In Regular Staff, each job has set steps. At the end of each step, you choose who says yes: you, a Manager that can send the work back, or no review.
+
+## One change, step by step
+
+Say you have a recipe site. You want people to change a recipe for more or fewer people. You give the job to a Worker, and you keep two steps for yourself: the plan and the finished change.
+
+1. **The plan comes to you.** The Worker wants to replace the amounts on the page with new ones. You send it back: "Keep the original amounts visible." Nothing is built yet.
+2. **You approve the new plan.** The Worker builds the change and checks it.
+3. **The result comes to you.** For one person, a recipe says "half an egg". You send it back with that one note.
+4. **You approve the repaired result.** Then the change goes into your code.
+
+Ship a change to your code shows how to set up such a job.
+
+## More agents, less to watch
+
+Now say you have ten such jobs. A Manager answers the steps that you gave to it. You see the ones that you kept, in one list, Review.
+
+## What you need for Regular Staff
+
+Your agents work on your own computer, with your own sign-in. Use Codex, Claude Code or another of twenty agents. Regular Staff is free, and you pay your AI company.
+
+The computer is a Mac with Apple silicon or a Linux server, and it must be on while the agents work.
+
+## Keep your dot
+
+You do not have to choose against ChatGPT. Keep the dot for your day, and let Regular Staff run Codex on your project, with the same ChatGPT plan. That work counts against the limits of your plan.
+
+_Checked on 25 December 2026. What we say about dots comes from OpenAI's pages about [dots](https://learn.chatgpt.com/docs/dots), [how to control a dot](https://learn.chatgpt.com/docs/dots/controls) and [its tasks](https://learn.chatgpt.com/docs/dots/tasks-and-memory). It changes often, so check there for what is new._
+
+---
+
+# Regular Staff and Claude Duet
+
+Address: https://regularstaff.com/docs/regular-staff-and-claude-duet
+
+Claude Duet, from Anthropic, and Regular Staff both work while you are away and come back to you. The difference is the part that you play. With Duet, you get help with your day. With Regular Staff, you hand out jobs and judge what comes back, at the steps that you choose.
+
+## For your day, Duet is the better choice
+
+Duet watches your mail and calendar and can [start work before you ask](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet). It works in the apps that you connect, and it can pay for things when you say yes. It has phone apps, and it runs on a computer in the cloud, so your own can be off.
+
+Choose it if what you need is to stay on top of messages, meetings and admin.
+
+## One change to your website, in both
+
+Duet does code too. It can [build web apps](https://claude.com/blog/claude-duet) and [start Claude Code sessions](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet). It is [designed to ask before important actions](https://claude.com/product/claude-duet), such as making a payment, and you can ask it for a plan in the chat.
+
+In Regular Staff, a job has steps from the start, and you choose who says yes at each one. Say that you run a small studio, and you want a waiting list on your website for classes that are full. With the Coding package, you keep two steps for yourself: the plan and the result.
+
+1. You tell the Manager of your website: "When a class is full, people can join a waiting list."
+2. A Worker reads the code of your website and hands in a plan. When a place opens, the first person in line is booked and charged.
+3. You do not want that. You write: "Offer them the place. Book it only when they accept." Nothing is built yet.
+4. The Worker writes a new plan. You say yes, and it builds the waiting list.
+5. You look at the result. The message to the person does not say until when the offer holds. You send it back with that one note.
+6. The Worker repairs it. You say yes, and the change goes into your code.
+
+You did not have to think of asking for a plan, or remember to look at the result. Both came to you.
+
+## With ten jobs
+
+One job is easy to follow in a chat. With ten, you do not want every plan and every result. So each step has a Reviewer: you, a Manager or nobody. A Manager is an agent that reads what a Worker hands in, and approves it or sends it back.
+
+The Manager answers the steps that you leave to it, and you see the ones that you kept. More agents, less to watch. Choose what to review helps you to decide which to keep.
+
+## What you need
+
+Regular Staff is free. It runs agents such as Claude Code and Codex, with your own account. Duet comes with the [Pro, Max, Ultra and Team plans](https://claude.com/pricing) of Claude. As of today, Anthropic [does not offer it](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet) on plans billed in the European Economic Area, the UK or Switzerland.
+
+Regular Staff needs a Mac with Apple silicon or a Linux server, and it must stay on while the agents work. Its iPhone app is still a beta, and there is no Android app.
+
+## You can use both
+
+Keep Duet for your day, and give Regular Staff the changes that you want to judge. If both run on your Claude plan, they share its limits.
+
+To try it, take one small change from a sentence to your code.
+
+_Checked on 25 December 2026. What we say about Claude Duet comes from its [product page](https://claude.com/product/claude-duet) and its [help page](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet). It changes often, so check there for what is new._
+
+---
+
+# Regular Staff and Muse
+
+Address: https://regularstaff.com/docs/regular-staff-and-muse
+
+Give Muse your personal tasks and goals. Give Regular Staff the work where you want to judge the plan and the result, such as a change to your own website or app.
+
+You can use both. They are good at different things.
+
+## Muse does the work for you
+
+[Muse](https://muse.ai/) is Meta's personal AI agent. You write to it as you write to a person, and it [makes plans and does the work](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/) on its own computer in the cloud. It can [write code, and make web pages, documents and dashboards](https://muse.ai/blog/how-we-designed-muse).
+
+You can send it several tasks at once. It goes on when you close the app, and it tells you when it needs you.
+
+## Where Muse is better
+
+Choose Muse for errands and personal goals. It does these things better than we do:
+
+- **Nothing to set up.** It has its own computer, so you have none to leave on.
+- **No AI plan to bring.** It is [free for most of what people need](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/), with paid plans for more.
+- **Where you already are.** It has apps for iPhone and Android, it works on the web, and you can write to it in WhatsApp.
+- **It buys and sends.** It can shop or send an email for you, and a separate agent, Sentinel, makes it ask you first.
+
+Meta opens Muse country by country, so check that you can get it where you live.
+
+## Your website needs another kind of yes
+
+A yes before something is sent or bought is useful for an errand. For your own website, you also want a say on what gets built, and on how it turned out.
+
+In Regular Staff, a job has steps, and they are there from the first job. You choose which steps need your yes.
+
+Say you have a small shop online. You add the Coding package, which gives you a Manager: an agent that looks after your shop. You write to it:
+
+> Let buyers add a note to a gift. Show me the plan, and show me the finished change before you merge it.
+
+1. The Manager starts a Worker that has this one job.
+2. The Worker reads your code and brings you a plan. The note is printed on the slip that goes in the box.
+3. You see a problem: that slip also shows the prices. You send the plan back with one line: "No prices on the slip for a gift." Nothing is built yet.
+4. The new plan gives a gift its own slip, with the note and no prices. You approve it.
+5. The Worker builds it, checks it and shows you the result.
+6. You try it and write a long note, and the end of it is cut off. You send it back: "Show the buyer how many characters are left."
+7. The Worker repairs it. You approve, and the change goes into your code.
+
+## More agents. Less to watch.
+
+The shop has more to do than one gift note. You give out the next job, and the next, and they run at the same time.
+
+That does not mean more for you to watch. The Manager can check the steps that you did not keep for yourself, and send work back. What needs your yes, from all your jobs, is in one list, Review.
+
+## What Regular Staff asks of you
+
+Regular Staff is free, but it takes more to start. You bring your own AI account, and a Mac with Apple silicon or a Linux server that stays on. Our iPhone app is a beta that sends no notifications, though the browser version can notify you.
+
+## Which one to choose
+
+| | Muse | Regular Staff |
+| --- | --- | --- |
+| **Give it** | Errands, plans and personal goals | Work that you want to judge, such as changes to your website |
+| **You say yes** | Before actions such as sending and buying | At the steps that you choose, such as the plan and the result |
+| **The work runs on** | Its own computer in the cloud | Your Mac or a Linux server |
+| **You pay** | Nothing for most needs, or a Muse plan | Your AI company |
+
+Keep Muse for your errands, and give your shop to Regular Staff.
+
+_Checked on 25 December 2026. What we say about Muse comes from [muse.ai](https://muse.ai/), [Meta's announcement](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/) and [Meta's notes on how it designed Muse](https://muse.ai/blog/how-we-designed-muse). It changes often, so check there for what is new._
+
+---
+
+# Regular Staff and Manus
+
+Address: https://regularstaff.com/docs/regular-staff-and-manus
+
+Manus makes the thing for you, in its own service. Regular Staff runs your own agents on your own project, and each job stops at the steps that you chose.
+
+## Two ways to get work done
+
+[Manus](https://manus.im/) is a service that makes finished things, such as websites, slides and videos. Its own agent does the work, in its cloud or [on your computer](https://manus.im/docs/features/desktop) with its app, Manus Studio. Its credits pay for the work.
+
+Regular Staff is a free app that runs agents such as Claude Code and Codex on your computer, with the AI plan that you already have.
+
+## Where Manus is better
+
+Choose Manus if you want something made, with little to set up:
+
+- **Nothing to install.** In its cloud version, the work goes on while your computer is off.
+- **A website from one description.** It can [build the site, host it and publish it](https://manus.im/docs/website-builder/getting-started), and you can click a part of the page to change it.
+- **More than code.** It has ready tools for [slides](https://manus.im/docs/features/slides) and [video](https://manus.im/docs/features/video-editor).
+- **More devices.** It has [apps](https://manus.im/download) for iPhone, Android and Windows. Our iPhone app is a beta, we have no Android app, and from Windows you use Regular Staff in a browser.
+- **A yes before it acts.** On your computer, you can set it to [ask you before it acts](https://manus.im/docs/features/desktop).
+
+## You choose who says yes at each step
+
+Say you want readers of your website to sign up for your newsletter. In Manus, you ask for the box in a task. Manus Studio can [work on the website in a folder on your computer](https://manus.im/docs/website-builder/build-locally). Manus can show you a plan that you change before it builds. You watch a preview, and ask for more changes until it is right.
+
+In Regular Staff, each job has steps, and for each step you choose who says yes: you, a Manager or nobody.
+
+For the same box, you add the Coding package, which gives you a Manager: an agent that looks after your website. You write to it:
+
+> Add a box where readers can sign up for my newsletter. Show me the plan, and show me the finished change before you merge it.
+
+1. The Manager starts a Worker that has this one job.
+2. The Worker reads your code and brings you a plan. The box opens over the page. That is a fair guess, but you want it at the end of each article, so you send the plan back. Nothing is built yet.
+3. The new plan puts the box at the end of each article. You approve it.
+4. The Worker builds the box, checks it and shows you the result. You send it back with one note: "After a person signs up, nothing tells them that it worked."
+5. The Worker adds a short thank-you message and shows you the result again. You approve it.
+6. The change goes into your code, and the Worker is done.
+
+With ten jobs like this, the Manager checks the steps that you left to it, and can send work back. You see the steps that you kept, from all your jobs, in one list, Review. That is **More agents. Less to watch.**
+
+Manus has something close: a [main task](https://manus.im/docs/features/parallel-tasks) can read the results of other tasks and send them changes. In Regular Staff, you also say who judges each step.
+
+## Which one to choose
+
+| | Manus | Regular Staff |
+| --- | --- | --- |
+| **Good for** | Having the thing made for you | Judging each change at the steps that you chose |
+| **Who does the work** | The Manus agent | Agents such as Claude Code and Codex |
+| **Where it runs** | Its cloud, or your computer | Your Mac or your Linux server |
+| **What you pay** | A free plan, or [paid plans](https://help.manus.im/en/articles/11711111-what-is-the-current-membership-pricing-for-manus) with more credits. With [your own API key](https://manus.im/docs/models/manus-flex) (beta), your provider bills the model | Nothing for the app. You pay your AI company |
+
+Choose Manus to get a site, a deck or a video made for you. Choose Regular Staff to hand out jobs and judge each one. You install it on a Mac with Apple silicon or a Linux server, and that computer stays on while the agents work.
+
+You can use both: Manus for your decks, and Regular Staff for your project.
+
+_Checked on 25 December 2026. What we say about Manus comes from its [website](https://manus.im/) and its [docs](https://manus.im/docs). It changes often, so check there for what is new._
+
+---
+
+# Regular Staff and Lindy
+
+Address: https://regularstaff.com/docs/regular-staff-and-lindy
+
+Choose Lindy to take office work off your plate. Choose Regular Staff when the job is a change to your own website or app, and you want to say yes to the plan and to the result.
+
+## Where Lindy is better
+
+[Lindy](https://www.lindy.ai/) is an "AI employee" for the work of a business. For email, meetings, sales and reports, it does more than Regular Staff does:
+
+- **It is ready in minutes.** It runs in the cloud, so your own computer can be off.
+- **It works where your business works.** It connects to more than 3,000 tools. You can text it, or ask it in Slack or Teams.
+- **It can talk.** It makes and answers phone calls, and it takes notes in your meetings.
+
+## Lindy can work on your website too
+
+Lindy can [build apps](https://docs.lindy.ai/teammate/apps), and it can [work with your code on GitHub](https://www.lindy.ai/integrations/github). You ask in a chat, follow the job there and ask for changes there. By default, it [asks before it sends or changes something outside](https://docs.lindy.ai/integrations/overview#when-lindy-asks-for-approval), and you can change that. For a job that repeats, you can [save the steps as a skill](https://docs.lindy.ai/teammate/skills).
+
+So both can take on a job. They differ in how it comes back to you.
+
+## In Regular Staff, the job has steps
+
+Say your business closes for the holidays, and your website must say so. You add the Coding package, which gives you a Manager: an agent that looks after your website. You write to it:
+
+> Put a notice on our website that we are closed for the holidays, and open again on 2 January. Show me the plan, and show me the finished change before you merge it.
+
+1. The Manager starts a Worker, an agent that has this one job.
+2. The Worker reads your code and brings you a plan. The notice stays up until you take it down. That is a fair guess, but you want it to go away by itself on 2 January. You send the plan back. Nothing is built yet.
+3. The new plan has the end date. You approve it.
+4. The Worker builds the notice, checks it and shows you the result. On a phone, the notice covers the menu. You send it back with one note.
+5. The Worker repairs it. You approve, and the change goes into your code.
+
+The steps were there from the start. You chose which two need your yes.
+
+## With ten jobs, you do not watch ten
+
+Ten jobs in chats are ten chats to read. In Regular Staff, you choose who says yes at each step: you, the Manager, or no review. The Manager can check a step and send the work back. The plans and results that you kept for yourself wait in one list, Review.
+
+That is what we mean by **More agents. Less to watch.**
+
+## What you pay and what you need
+
+**Lindy** costs [from $49.99 a month for each active user](https://www.lindy.ai/pricing), with a set number of credits that its work uses. You can try it free first.
+
+**Regular Staff** is free, but the AI is not. You pay your AI company, such as Anthropic for Claude or OpenAI for ChatGPT, and the work counts against your plan there.
+
+For Regular Staff, you also need a Mac with Apple silicon or a Linux server, and it must stay on while the agents work. Windows works through a browser. Coding is the one package that you can add today. The iPhone app is a beta that needs Tailscale, a private network for your own devices, and it sends no notifications. The browser version on your Home Screen can notify you.
+
+You can also keep both: Lindy for your inbox and your calendar, and Regular Staff for your website.
+
+_Checked on 25 December 2026. What we say about Lindy comes from its [website](https://www.lindy.ai/), its [pricing page](https://www.lindy.ai/pricing) and its [docs](https://docs.lindy.ai/). It changes often, so check there for what is new._
+
+---
+
+# Regular Staff and Grok Bot
+
+Address: https://regularstaff.com/docs/regular-staff-and-grok-bot
+
+Choose Grok Bot if you want AI teammates in your team chat that work in the cloud, day and night. Choose Regular Staff if you want agents such as Claude Code or Codex to do jobs on your own computer, and to bring you the plan and the result.
+
+## What Grok Bot does better
+
+[Grok Bot](https://grok.com/product/bot) is from xAI. You give a Bot its job in chat, and it works on a computer in the cloud. Before some actions it [shows you a card and waits for your OK](https://docs.grok.com/grok-bot/approvals-security-and-privacy), and you can set rules for this. In these points it is ahead of us:
+
+- **It works while your computer is off.** A Bot can start work at a set time, or [when something happens in an app that you use](https://docs.grok.com/grok-bot/skills-routines-and-automations).
+- **It works where your team talks.** It joins Slack and Teams, and you can add it to a meeting.
+- **It learns when you show it.** Show a Bot a task once, and it can save the steps and do them again.
+- **It has ready Bots** for work such as sales and support.
+- **It is on your phone,** with apps for iPhone and Android. Our iPhone app is a beta, and we have no Android app.
+
+## One change, with each of them
+
+Say you have a café, and you want your opening hours on its website. You are open Tuesday to Sunday, from 8 to 4.
+
+**With Grok Bot,** you ask in chat. The Bot [asks you to connect the code of the website](https://grok.com/product/bot/changelog) and does the work. If you want to see a plan first, write that in your message, and tell it to wait. It stops where your message tells it to.
+
+**With Regular Staff,** you add the Coding package. This gives you a Manager, an agent that looks after your website. You write to it:
+
+> Add our opening hours to the website. We are open Tuesday to Sunday, from 8 to 4. Show me the plan, and show me the finished change with a picture before you merge it.
+
+1. The Manager starts a Worker that has this one job.
+2. The Worker reads your code and brings you a plan. It puts the hours at the bottom of each page. That is a fair guess, but people come to your website to see if you are open. You send the plan back: "Put them at the top of the first page." Nothing is built yet.
+3. You approve the new plan, and the Worker builds it.
+4. It shows you the finished page. The hours say Tuesday to Sunday, and nothing about Monday. You send it back with one note: "A closed day must say Closed."
+5. The Worker repairs it. You approve, and the change goes into your code.
+
+You chose two places where the work needs your yes: the plan and the finished change. The steps were there from the start.
+
+## With ten jobs
+
+One job is easy to follow. With ten, you do not want to read each step of each one.
+
+So you choose, for each step, who says yes: you, a Manager that can send work back, or nobody. The plans and results that wait for you are in one list, Review. **More agents. Less to watch.**
+
+## You can use both
+
+Keep Grok Bot for your team chat, and give your project to Regular Staff. If you have a Grok Build plan, Grok Build is one of the agents that Regular Staff can run.
+
+Regular Staff is free, and you pay your AI company on your own account. It runs on a Mac with Apple silicon or on a Linux server, and that computer must stay on while the agents work. To start, Install it.
+
+_Checked on 25 December 2026. What we say about Grok Bot comes from its [product page](https://grok.com/product/bot), its [docs](https://docs.grok.com/grok-bot/overview) and its [changelog](https://grok.com/product/bot/changelog). It changes often, so check there for what is new._
+
+---
+
+# Regular Staff and Paperclip
+
+Address: https://regularstaff.com/docs/regular-staff-and-paperclip
+
+Paperclip is for running a company of AI agents toward a goal. Regular Staff is for handing over jobs, and judging each one at the steps that you chose.
+
+The two are close. Both are free and use your own AI accounts, such as Claude or ChatGPT. Both run agents on your computer or a server. In both, a person or an agent can check work and send it back.
+
+## In Paperclip, you run a company
+
+[Paperclip](https://paperclip.ing/) gives your agents an org chart, goals, tasks and budgets. Its makers put it as ["Manage business goals, not pull requests"](https://github.com/paperclipai/paperclip).
+
+You name the company and hire its first agent, the CEO. Then you [talk through what you want](https://docs.paperclip.ing/guides/getting-started/your-first-company/) with it, and it suggests a task. The CEO can hand work to other agents and ask to hire more. You set the direction and [approve the big calls](https://docs.paperclip.ing/guides/day-to-day/approvals/), such as a strategy.
+
+## Where Paperclip is better
+
+Choose Paperclip if you want that company. It is built for it, and it does these things better:
+
+- **Review stages that the app enforces.** You name a reviewer or an approver on a task, and [the app sends the work to them](https://docs.paperclip.ing/guides/power/execution-policy/) before the task can count as done.
+- **Spending limits.** If you pay for each use, a [monthly budget can pause an agent](https://docs.paperclip.ing/guides/day-to-day/costs/) when it reaches the limit.
+- **More kinds of agents.** It also runs [others](https://docs.paperclip.ing/guides/org/agent-adapters/), such as Cursor and OpenClaw.
+- **Several people.** You can [invite others](https://docs.paperclip.ing/guides/org/members-and-access/) into the same company.
+- **Windows.** It [runs on Windows](https://docs.paperclip.ing/guides/welcome/what-is-paperclip/) too.
+
+## In Regular Staff, you give out jobs
+
+Say you have a shop on the web, and people order things that are gone. You add the Coding package, which gives you a Manager: an agent that looks after your shop. You write to it:
+
+> Show which products are sold out. Show me the plan, and show me the finished change before you merge it.
+
+1. The Manager starts a Worker that has this one job.
+2. The Worker reads your code and brings you a plan: hide the sold-out products. That is a fair guess, but you want people to see them. You send the plan back: "Keep them in the list, with a Sold out label." Nothing is built yet.
+3. You approve the new plan.
+4. The Worker builds the change, checks it and shows it to you.
+5. You see that on a phone the label covers the price. You send it back with that one note.
+6. The Worker repairs it. You approve, the change goes into your code, and the job is done.
+
+Paperclip can do this too. You turn on [Plan mode](https://docs.paperclip.ing/guides/day-to-day/work-modes/) for a plan first, and set yourself as the approver of the task. In Regular Staff, a change comes with its steps from the first job, and each step has a Reviewer: you, a Manager or nobody.
+
+That matters when the jobs add up. With ten of them, the Manager checks the steps that you gave to it and sends weak work back. You see the steps that you kept, in one list, Review. **More agents. Less to watch.**
+
+## Which one to choose
+
+Decide which part you want: to run the company, or to decide on the work.
+
+| | Paperclip | Regular Staff |
+| --- | --- | --- |
+| **You look after** | A company: its goals, agents and budgets | Your jobs, and the steps that you kept |
+| **A plan before the work** | You choose Plan mode | A step of the job |
+| **To install** | [A terminal command](https://docs.paperclip.ing/guides/getting-started/installation/), with Node.js | A Mac app, or one command on a Linux server |
+| **On Windows** | It runs there | The browser, with the agents on a Mac or Linux server |
+
+You can also use both: keep your company in Paperclip, and give the changes to your shop to Regular Staff.
+
+When you run either one yourself, the computer that runs your agents must stay on.
+
+_Checked on 25 December 2026. What we say about Paperclip comes from its [docs](https://docs.paperclip.ing/) and its [repository](https://github.com/paperclipai/paperclip). It changes often, so check there for what is new._
+
+---
+
+# Regular Staff and Claude desktop
+
+Address: https://regularstaff.com/docs/regular-staff-and-claude-desktop
+
+Claude desktop and Regular Staff can both run Claude Code on many jobs at once, on your own Claude plan. Stay with Claude desktop if you want to work with Claude yourself. Choose Regular Staff if you would rather judge a plan and a result for each job, and let a Manager check the rest.
+
+## What part do you want to play?
+
+Both can tell you when a job needs you. In Claude desktop, [Projects](https://code.claude.com/docs/en/claude-projects#see-what-needs-you-in-overview) (a beta that not everyone has yet) lists what is "Waiting on you". The choice is what you do next: work in each chat and in the code, or judge what comes back.
+
+## What Claude desktop does better
+
+It is made for working close to the job, as its [guide](https://code.claude.com/docs/en/desktop) shows:
+
+- You comment on a changed line, and Claude makes the change.
+- You watch your app run beside the chat.
+- You can have it ask before each edit and command.
+- Cloud sessions go on when your computer is off.
+- It runs on Windows, macOS and Linux (in beta), with [iPhone and Android apps](https://code.claude.com/docs/en/mobile).
+- It works with your calendar, messages and other connected apps.
+
+## One change, from start to finish
+
+You want a button that lets people delete their account. In Regular Staff, with the Coding package, you keep two steps for yourself: the plan and the finished change.
+
+1. A Worker reads your code and hands in a plan: the button removes the account and all its data at once. You press **Send back** and write: "Keep the data for 30 days, so that people can come back."
+2. You approve the new plan, and the Worker builds it.
+3. In the finished change, the delete button is next to **Save**. You send it back: "Move it to the bottom of the page."
+4. You approve, and the change goes into your code. The Manager checked the other steps, so no card came to you for them.
+
+For one job, the two are close. Claude desktop has a [plan mode](https://code.claude.com/docs/en/permission-modes#analyze-before-you-edit-with-plan-mode), which shows you a plan before it starts the work, and you can comment on the changed lines.
+
+## Ten changes at once
+
+The difference grows with the number of jobs. In Claude desktop, you choose plan mode or say when Claude must stop for you, and you open a thread to read what it did. A thread can fix failed checks, and you can ask for a code review by an agent.
+
+In Regular Staff, a job comes with its steps, and each has a Reviewer: you, a Manager or nobody. A Manager is an agent that approves a plan or a result, or sends it back. What it checks does not come to you. The steps that you kept arrive in Review, ready to answer. More agents. Less to watch.
+
+## Claude and Codex in one Review
+
+Claude desktop runs Claude. Regular Staff runs Claude Code, Codex and other agents, each with your own account. You choose which agent does each kind of job: the Coding package suggests Codex to build a change and Claude to design a screen. What waits for you from both is in the same Review.
+
+## What you need
+
+Regular Staff is free, and you pay your AI companies as before. Your agents run on a Mac with Apple silicon or a Linux server, which must stay on while they work. On Windows you use a browser, and there is no Android app. The iPhone app is a beta, and on the phone, notifications come from the browser version. Install it has the steps.
+
+_Checked on 25 December 2026. What we say about Claude desktop comes from Anthropic's [docs](https://code.claude.com/docs/en/desktop). It changes often, so check there for what is new._
+
+---
+
+# Regular Staff and ChatGPT with Codex
+
+Address: https://regularstaff.com/docs/regular-staff-and-chatgpt-with-codex
+
+Regular Staff runs Codex for you, with your own ChatGPT sign-in. So you do not have to give up Codex. You choose what part you play: work in each chat and in the code, or judge the plans and results that come back.
+
+Regular Staff is a free app that runs AI agents on your computer. It uses the ChatGPT plan that you have, if the plan includes Codex, with the same limits.
+
+## When ChatGPT is the better choice
+
+In the ChatGPT app, you choose [Codex in the sidebar](https://learn.chatgpt.com/docs/app) to work on code. Stay there if you like to steer each chat yourself, or if these matter to you:
+
+- **One app for all of it.** Chat, office files and code are in one place.
+- **Work while your computer sleeps.** Tasks in [Codex Cloud](https://learn.chatgpt.com/docs/cloud) go on.
+- **Windows.** The app runs on your Windows PC.
+- **A check before risky actions.** By default, [a second AI checks](https://learn.chatgpt.com/docs/permission-modes) an action that needs approval, before Codex does it.
+
+## The difference
+
+Both can give you a plan before the work, and both show what waits for you. In ChatGPT, you can [ask for a plan with `/plan`](https://learn.chatgpt.com/docs/prompting), and [Activity](https://learn.chatgpt.com/docs/notifications) lists the chats that wait.
+
+In Regular Staff, each job has set steps. For each step, you choose who says yes before the job goes on. The plan or the result itself waits for you in one list, Review.
+
+## One change, step by step
+
+Say you have a web shop, and you want a "Cancel order" button. With the Coding package, you give the job to a Worker and ask to see two things: the plan and the finished change.
+
+1. **The plan comes to you.** In the plan, a press on the button cancels the order at once, also an order that is on its way. You send it back: "A shipped order cannot be canceled." Your code is not changed yet.
+2. **You approve the new plan.** The Worker builds the button and checks it.
+3. **The result comes to you.** After a cancel, the page does not say what happens to the money. You send it back with one note: "Say when the money comes back."
+4. **You approve the repaired result.** Then the change goes into your code.
+
+You can do this in one Codex chat too: ask for a plan, correct it, then correct the result. For one job, the two are close. In Regular Staff, the two stops are part of the job.
+
+## Ten jobs
+
+Now say that you have ten such jobs. You do not want ten plans and ten results to read.
+
+For each step, you say who answers: you, a Manager or nobody. A Manager is an agent that reads the plan or the result, then approves it or sends it back. You see the steps that you kept. More agents. Less to watch.
+
+ChatGPT has agents that check work too. You can ask it to [use helper agents](https://learn.chatgpt.com/docs/agent-configuration/subagents) to review a change, and it can [review pull requests](https://learn.chatgpt.com/docs/third-party/github). It also has dots, an agent that stays on and works for you: see Regular Staff and Dots.
+
+## Which one to choose
+
+- **Choose ChatGPT** if you like to work in one or two chats that you steer, or if you need Windows, cloud tasks or the check before actions.
+- **Choose Regular Staff** if you have many jobs and want to judge what comes back. It also runs Claude Code, and the work of both agents waits in one Review.
+
+For Regular Staff, you need a Mac with Apple silicon or a Linux server, which stays on while the agents work. In the [ChatGPT phone app](https://learn.chatgpt.com/docs/mobile), you can approve what Codex asks to do and read the changed code. Our iPhone app is still a beta without notifications.
+
+_Checked on 25 December 2026. What we say about ChatGPT comes from OpenAI's [docs](https://learn.chatgpt.com/docs/app). It changes often, so check there for what is new._
+
+---
+
+# Regular Staff and Conductor
+
+Address: https://regularstaff.com/docs/regular-staff-and-conductor
+
+Choose Conductor if you want to work close to the code. Choose Regular Staff if you want to judge the plans and results that come back to you. Both run many agents, such as Claude Code and Codex, with your own account.
+
+[Conductor](https://www.conductor.build/) is a Mac app that gives each piece of work its own copy of your code. Its new [chat that runs your agents](https://www.conductor.build/changelog), also called a Conductor, "comes back to you only when it needs you".
+
+## What Conductor does better
+
+- **The code is in front of you.** You read each change and [comment on its lines](https://www.conductor.build/docs/guides/review-and-merge). One button has an agent open the pull request, repair failed checks and merge it.
+- **Agents can run in its cloud.** With a [Pro, Teams or Enterprise plan](https://www.conductor.build/docs/cloud/faq), they [keep running when you close your Mac](https://www.conductor.build/docs/cloud).
+- **A team can share the work.** In the cloud, teammates [open the same chats](https://www.conductor.build/docs/cloud/collaboration) and write to the agents.
+
+## The difference
+
+In Conductor you can ask for a plan first, with [plan mode](https://www.conductor.build/docs/concepts/agent-modes), and you can ask an agent to [review a change](https://www.conductor.build/docs/guides/review-and-merge).
+
+In Regular Staff each job has set steps, called stages. For each stage you choose who says yes: you, a Manager or nobody. A Manager is an agent that looks after one line of work, such as your website. It can approve a result or send it back.
+
+A Conductor asks you when it needs a decision. In Regular Staff you can also set, before the work starts, which results come to you.
+
+## One job, step by step
+
+You want a page with photos from the matches of your club, on its website. With the Coding package, you tell the Manager what you want and that you want to see the plan and the finished change. A Worker takes the job.
+
+1. **The plan.** The Worker reads your code and plans to put the photos on a paid photo service. You did not want a new bill. You press **Send back** and write: "Keep the photos with the website." Nothing is built yet.
+2. **The new plan.** It keeps the photos with the website. You press **Approve**.
+3. **The result.** The Worker builds the page on its own copy of your code and shows it to you. You try the page on your phone, and the photos are slow to appear. You send it back with one note: "Show small photos first."
+4. **The merge.** The new result is right. You approve it, and the change goes into your code.
+
+In Conductor you can make the same two corrections. You turn on plan mode for the chat and answer the plan, also [from its iPhone app](https://www.conductor.build/changelog). Then you read the change and comment on it.
+
+The difference grows with ten jobs. In Regular Staff, a Manager can check the steps that you leave to it, and Review shows you the ones that you kept. More agents. Less to watch.
+
+## What part do you want to play?
+
+- **You want to be in the work:** in each chat, in the changed lines and in the pull request. Choose Conductor.
+- **You want to judge what comes back:** is this the right plan, and is this the right result? Choose Regular Staff.
+
+## Before you choose Regular Staff
+
+It needs a computer that stays on: a Mac with Apple silicon, or a Linux server. Its iPhone app is a beta version that sends no notifications.
+
+To try it, install Regular Staff and give it one change that you can check yourself.
+
+_Checked on 25 December 2026. What we say about Conductor comes from its [website](https://www.conductor.build/) and its [docs](https://www.conductor.build/docs). It changes often, so check there for what is new._
+
+---
+
+# Regular Staff and T3 Code
+
+Address: https://regularstaff.com/docs/regular-staff-and-t3-code
+
+T3 Code is a very good app for steering your agents yourself. Regular Staff is for when you want to hand them a job, and look only at the steps that you chose.
+
+Both are free apps that run agents such as Claude Code and Codex on your own computer, with your own sign-in. So the choice is about how you want to work.
+
+## In T3 Code, you steer each thread
+
+In [T3 Code](https://t3.codes/), each task gets its own thread, which is a chat with one agent. Say you want a button in your app that copies the link of a page:
+
+1. You start a thread and ask for the button.
+2. The agent works. It can ask you a question, or ask for permission, depending on how you set it.
+3. When it is done, you read what it changed. You can comment on single lines.
+4. You say what comes next: repair this, commit it, open a pull request.
+
+All your threads are in one list, also those on other machines. An agent can hand parts of its task to other agents. You decide where each thread goes.
+
+## Where T3 Code is better
+
+Choose T3 Code if you like to work this way. It does it better than we do:
+
+- **On your phone.** It has apps for iPhone and Android, and they can [tell you when an agent finishes or needs you](https://t3.codes/docs/mobile-notifications). For that, you sign in to T3 Connect, its connection service. Our iPhone app is a beta that needs Tailscale, a private network for your own devices, and it sends no notifications. We have no Android app. Our browser version, added to your Home Screen, can notify you.
+- **On Windows.** It has a Windows app. Regular Staff runs on a Mac with Apple silicon or on Linux, and from Windows you use it in a browser.
+- **Close to the code.** You can [read each change and comment on its lines](https://t3.codes/docs/diffs) inside the app.
+
+## In Regular Staff, you give a job
+
+One thread is easy to steer. With five, you must remember where each one is, judge what it made and tell it the next step. That becomes your work.
+
+So take the same button. You add the Coding package, which gives you a Manager: an agent that looks after your app. You write to it:
+
+> Add a button that copies the link of a page. Show me the plan, and show me the finished change before you merge it.
+
+1. The Manager starts a Worker that has this one job.
+2. The Worker reads your code and brings you a plan. It puts the button in the menu. That is a fair guess, but you want it next to the title, so you send the plan back. Nothing is built yet.
+3. The new plan puts the button next to the title. You approve it.
+4. The Worker builds the button and checks it. You did not have to say that building comes next.
+5. It shows you the finished change. You approve it.
+6. The change goes into your code, and the Worker is done.
+
+You chose two places where the work needs your yes: the plan and the finished change. The Manager can check the other steps and send work back. What waits for you, from all your jobs, is in one list, Review.
+
+That is what we mean by **More agents. Less to watch.** A sixth job does not give you a sixth chat to steer. It brings you a plan or a result when it is your turn to decide.
+
+## T3 Code can work in steps too
+
+T3 Code has [Workflows](https://t3.codes/docs/workflows). A workflow is a script of steps, and it can stop to ask for your approval. You write the script, or an agent writes it for you. Workflows are experimental and off at the start.
+
+Choose this if you want to design your own process as code. Choose Regular Staff if you want to add a package and give out the first job, with steps that are ready.
+
+## Which one to choose
+
+| | T3 Code | Regular Staff |
+| --- | --- | --- |
+| **You want to** | Steer each agent | Hand out jobs and decide at chosen steps |
+| **The next step comes from** | You, or a workflow that you set up | The steps of the job |
+| **Who checks the work** | You read it, or ask another agent to | You or a Manager, as you choose for each step |
+| **On a phone** | iPhone and Android apps | An iPhone beta, or the browser |
+| **On Windows** | An app | The browser, with the agents on a Mac or Linux server |
+
+With either one, the computer that runs your agents must stay on.
+
+_Checked on 25 December 2026. What we say about T3 Code comes from its [website](https://t3.codes/) and its [docs](https://t3.codes/docs). It changes often, so check there for what is new._
+
+---
+
+# Regular Staff and Orca
+
+Address: https://regularstaff.com/docs/regular-staff-and-orca
+
+Choose Orca if you want to work close to your agents and your code. Choose Regular Staff if you want to judge plans and results, and let a Manager check the rest.
+
+Both are free apps that run agents such as Claude Code and Codex on your own computer, with your own plan, and both tell you what needs you. The difference is the part that you play.
+
+## Where Orca is better
+
+- **Work in the code.** [Orca](https://orca.dev/) has an editor and a [browser](https://orca.dev/docs/browser/overview) inside, and you can [comment on single lines](https://orca.dev/docs/review/annotate-ai-diff) of what an agent changed.
+- **Jobs from where you work.** Its [Bots](https://orca.dev/bots) are AI teammates that keep a memory. They take jobs from Slack or Telegram, and can start on their own from a new email or issue.
+- **Windows.** You can [install it](https://orca.dev/docs/install) there. Regular Staff works on Windows in a browser.
+- **The phone.** It has apps for [iPhone and Android](https://orca.dev/docs/mobile) that send you alerts.
+
+## Who says yes
+
+An Orca Bot can ask you before it builds. Many of its ready-made Bots [do this](https://orca.dev/docs/bots/use-cases), and you can tell any Bot when to ask. Orca also has [Orchestration](https://orca.dev/docs/cli/orchestration), still experimental: one agent splits a job into tasks, starts other agents on them and can hold a task until a question has an answer.
+
+In Regular Staff, a job has set steps from the start, called stages. For each one you choose who says yes: you, a Manager that can send the work back, or no review at all. A Manager is an agent that looks after one line of work, such as your shop.
+
+## One change, step by step
+
+Say you want a search box for your shop.
+
+**In Orca,** you ask a Bot, and you can tell it to show you a plan first. It can give the code to another agent, which works in its own copy. You read what changed, try it in the browser and comment on the lines that you want different.
+
+**In Regular Staff,** you add the Coding package, which gives you a Manager for your code. You write to it:
+
+> Add a search box to my shop. Show me the plan, and show me the finished search before you merge it.
+
+1. The Manager starts a Worker that has this one job.
+2. The Worker reads your code and brings you a plan. The search will leave out products that are sold out. That is a fair guess, but people come back for those products. You write "Show them, marked Sold out" and send the plan back. Nothing is built yet.
+3. You approve the new plan. The Worker builds the search and shows you the result. A search for "mug" finds your mugs, but "mugs" finds nothing. You send it back with one note: "Find them both ways."
+4. The Worker repairs it. You approve, the change goes into your code and the job is done.
+
+Now say you have ten changes like this one. The Manager answers the steps that you gave it, and what you kept waits for you in one list, Review. That is what we mean by **More agents. Less to watch.**
+
+## Which one to choose
+
+**Choose Orca** if you like to be in the work: to open each agent's copy, edit the code yourself and steer. Choose it too if you want your team to ask for jobs in Slack.
+
+**Choose Regular Staff** if you would sooner say what you want, decide at the steps that matter to you and leave the running to a Manager. It needs a Mac with Apple silicon or a Linux server, and that computer must stay on. There is no Android app, and our iPhone app is a beta that sends no notifications. A browser version on your Home Screen can send them.
+
+_Checked on 25 December 2026. What we say about Orca comes from its [website](https://orca.dev/) and its [docs](https://orca.dev/docs). It changes often, so check there for what is new._
+
+---
+
+# Regular Staff and Herdr
+
+Address: https://regularstaff.com/docs/regular-staff-and-herdr
+
+Choose Herdr if you want to work inside your agents' terminals. Choose Regular Staff if you want to hand over a job, and judge its plan and its result.
+
+Both run many agents at once on your own computers, and both show you which one needs you. So that does not decide it.
+
+## What you get when an agent needs you
+
+[Herdr](https://herdr.dev/) is a free app that runs coding agents in real terminals. It marks the agent that waits for you, and you open its terminal, read, and type your answer.
+
+Regular Staff brings you a plan or a result in Review. You approve it, or send it back with a note.
+
+This page is about the Herdr desktop app. The older [Herdr TUI](https://herdr.dev/tui/), which runs in your terminal, is a separate program.
+
+## Where Herdr is better
+
+- **The terminal is yours.** Any program that runs in a terminal runs in Herdr, and your agents work there the way they do now.
+- **You can change the app.** Ask an agent for another layout or a new panel, and it changes Herdr for you.
+- **Windows.** Herdr runs there. With Regular Staff, a Windows computer can use it through a browser, but the agents run on a Mac or a Linux server.
+- **Phones.** Herdr has [iPhone and Android apps](https://herdr.dev/mobile/) that open the live terminal. Our iPhone app is a beta that sends no notifications.
+
+## One change, in both
+
+You want a dark look for your website.
+
+**In Herdr,** you start an agent and ask for a plan first. You read the plan in its terminal and answer there. When it has built the change, you read what changed. You can also ask it to have a second agent review the work, and report back.
+
+**In Regular Staff,** with the Coding package, you tell the Manager of your website what you want, and that you want to see the plan and the finished change.
+
+1. The Worker reads your code, and its plan waits for you. The plan adds a light and dark switch to the menu. You send it back: "Follow the phone's setting. Add no switch."
+2. The new plan does that. You approve it, and the Worker builds.
+3. The result waits for you, with pictures. You send it back with one note: "The price table is still white."
+4. The Worker repairs it. You say yes, and the change goes into your code.
+
+The steps were there from the start of the job.
+
+## With ten jobs
+
+For each step of a job, you choose who says yes: you, a Manager that can send work back, or nobody. A Manager can check the small steps of ten jobs, and you see the ones that you kept. A question from an agent can still reach you.
+
+More agents. Less to watch.
+
+## What part do you want to play?
+
+If you like to be in each terminal, see each command and steer as you go, use Herdr.
+
+If you want to say what you want and then judge what comes back, use Regular Staff. It needs a Mac with Apple silicon or a Linux server, and that computer must stay on.
+
+_Checked on 25 December 2026. What we say about Herdr comes from its [website](https://herdr.dev/), its [phone page](https://herdr.dev/mobile/) and the [description of the app](https://github.com/herdrdev/herdr-app#readme). It changes often, so check there for what is new._
+
+---
+
+# Regular Staff and Warp
+
+Address: https://regularstaff.com/docs/regular-staff-and-warp
+
+[Warp](https://www.warp.dev/) is two things: a terminal that you work in, and Warp Factories, a cloud service where agents work through the tasks of a team. This page compares the terminal first, and Factories further down.
+
+In short: choose the Warp terminal to work beside your agents. Choose Regular Staff to hand them jobs, and to decide at the steps that you chose.
+
+## In the Warp terminal, you stay with the agent
+
+You can run agents such as Claude Code and Codex [in Warp](https://docs.warp.dev/agents/cli-agents/overview/), each in its own tab. Say you have an app for your expenses, and you want a button that downloads them as a file:
+
+1. You open a tab, start the agent and ask for the button.
+2. If you want a plan first, you ask for one.
+3. The agent works. Warp [can tell you](https://docs.warp.dev/agents/capabilities/agent-notifications/) when it finishes or needs you.
+4. You read what changed, and you can comment on the lines.
+5. You say what comes next: repair this, commit it, open a pull request.
+
+Warp shows you which agent needs you. With ten agents, you still say what each one does next.
+
+## Where Warp is better
+
+- **The terminal and the code.** It is a fine modern terminal with your files and changes beside the agent, and it is [open source](https://www.warp.dev/open-source/warp-terminal).
+- **More computers.** It [runs on](https://docs.warp.dev/getting-started/quickstart/installation-and-setup/) Mac, Linux and Windows. Regular Staff installs on a Mac with Apple silicon or a Linux server, and from Windows you use it in a browser.
+- **On your phone.** You can [share a session](https://docs.warp.dev/agents/cli-agents/remote-control/) and steer it from a phone browser. Our iPhone app is a beta that needs Tailscale, a private network for your devices, and it sends no notifications. Our browser version on your Home Screen can send them.
+
+## In Regular Staff, you give a job
+
+You add the Coding package, which gives you a Manager: an agent that looks after your app. You write to it:
+
+> Add a button that downloads my expenses as a file. Show me the plan, and show me the finished change before you merge it.
+
+1. The Manager starts a Worker that has this one job.
+2. The Worker reads your code and brings you a plan. The file will hold all your expenses. That is a fair guess, but you want the month that is on the screen. You send the plan back with that note, before anything is built.
+3. The new plan takes the month on the screen. You approve it.
+4. The Worker builds the button, checks it and shows you the finished change. You send it back with one note: "Put the total in the last line."
+5. It adds the total. You approve, and the change goes into your code.
+
+The steps were there from the start. For each one, you choose who says yes: you, a Manager that can send the work back, or none, and then the work goes on. So with ten jobs, the Manager answers the steps that you gave to it, and the ones that you kept wait in one list, Review. **More agents. Less to watch.**
+
+## What about Warp Factories?
+
+[Factories](https://docs.warp.dev/factories/) also works in steps. It comes with [ready stages](https://docs.warp.dev/factories/how-factories-work/): an agent reviews the change, a person approves a plan when a task needs one, and what waits for you is in a list called [Waiting on you](https://docs.warp.dev/factories/factory-home/). It is better for a team: it takes work from Slack, GitHub or Linear, it runs in Warp's cloud while your computer is off, and the team can keep its process as code.
+
+It [costs money](https://www.warp.dev/pricing) for each hour that an agent works, plus the AI model, and a ChatGPT or Claude plan [does not work there](https://docs.warp.dev/factories/harnesses/). To start, its site asks you to [request early access](https://www.warp.dev/factories).
+
+Regular Staff is free, and you pay your AI company, with the plan that you may have already. It runs on your computer, so that computer must stay on. Your code must be on GitHub.
+
+## Which one to choose
+
+- **Warp terminal:** you want to work beside your agents and say each next step.
+- **Warp Factories:** you want to build a process for a team, which runs in Warp's cloud.
+- **Regular Staff:** you want to hand out jobs as one person, and decide at the steps that you chose.
+
+You can also keep Warp as your terminal and give Regular Staff the jobs. Claude Code or Codex can use the same plan in both.
+
+_Checked on 25 December 2026. What we say about Warp comes from its [website](https://www.warp.dev/) and its [docs](https://docs.warp.dev/). It changes often, so check there for what is new._
+
+---
+
+# Regular Staff and Paradev
+
+Address: https://regularstaff.com/docs/regular-staff-and-paradev
+
+Paradev, which was called Superset, is for working close to the code with many agents. Regular Staff is for giving out jobs and judging what comes back, at the steps that you chose.
+
+Both run agents such as Claude Code and Codex with your own account, many at once, each on its own copy of your code. So the choice is about the part that you want to play.
+
+## In Paradev, you run the work
+
+In [Paradev](https://paradev.com/), each task gets a workspace, with its own branch and its own agents. Say you want people to download their invoices from your app:
+
+1. You make a workspace and tell an agent what you want.
+2. The agent works. In a chat, it can stop to ask a question, for permission or for you to review its plan, and Paradev [marks the workspace](https://docs.paradev.com/agent-status).
+3. You [read the changes](https://docs.paradev.com/diff-viewer), say what comes next and open a pull request.
+
+You can also tell one agent to [direct the others](https://docs.paradev.com/orchestration). It starts them, follows them and checks their reports, and you review each branch.
+
+## Where Paradev is better
+
+- **Close to the code.** You read each change, edit files and merge the pull request inside the app.
+- **With your computer off.** Its paid plans have [cloud workspaces](https://docs.paradev.com/cloud-workspaces). Regular Staff runs on your own computer or server, which must stay on.
+- **On your phone.** It has [apps for iPhone and Android](https://docs.paradev.com/mobile), where you can comment on single lines. They need the Pro plan. Our iPhone app is a beta that needs Tailscale, a private network for your own devices, and it sends no notifications. We have no Android app. Our browser version, added to your Home Screen, can notify you.
+- **For a team,** and on Intel Macs.
+
+Paradev is [free for one person](https://paradev.com/pricing) on their own computer. Pro is $20 a month for each person. Regular Staff is free. With both, you pay your AI company.
+
+## In Regular Staff, you give a job
+
+With five branches open, keeping track of them becomes your work. So take the same invoices. You add the Coding package, which gives you a Manager: an agent that looks after your app. You write to it:
+
+> Let people download their invoices. Show me the plan, and show me the finished change before you merge it.
+
+1. The Manager starts a Worker that has this one job.
+2. The Worker reads your code and brings you a plan: a download button on each invoice. That is a fair guess. But your customers send a whole year to their accountant, so you send the plan back and say so. Nothing is built yet.
+3. The new plan also has one button for all invoices of a year. You approve it.
+4. The Worker builds it, checks it and shows you the finished change. The files are named with a number only, so you send it back with one note: "Put the date in the name of each file."
+5. The Worker repairs that and shows you again. You approve, the change goes into your code, and the Worker is done.
+
+## With ten jobs
+
+For each step, you choose who says yes: you, a Manager that can send the work back, or nobody. These are the Reviewers.
+
+What waits for you, from all your jobs, is in one list, Review. That is what we mean by **More agents. Less to watch.** You do not follow ten branches. You see the decisions that you kept.
+
+## Which one to choose
+
+**Choose Paradev** if you like to have your hands in the code, work in a team, or need the work to go on while your computer is off.
+
+**Choose Regular Staff** if you want to judge plans and results, and your agents can run on a Mac with Apple silicon or a Linux server that stays on. From Windows, you use it in a browser.
+
+You can also keep both: write the code that you care most about in Paradev, and give Regular Staff the other jobs. Your plan's limits count for both.
+
+_Checked on 25 December 2026. What we say about Paradev comes from its [website](https://paradev.com/) and its [docs](https://docs.paradev.com/). It changes often, so check there for what is new._
 
 ---
 

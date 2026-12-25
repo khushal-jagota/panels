@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { CloudView } from "../../../../server/shared/cloud";
+  import { cloudStatusLine } from "../../lib/cloud/words";
   import { unreadMessage } from "../../../../server/shared/conversation";
   import type { PendingAttachment, UploadDestination, ComposerSendContext } from "../../lib/conversation/attachmentUploads/contracts";
   import type { ConversationViewStatus } from "../../lib/conversation/view/contracts";
@@ -8,6 +10,7 @@
   import { accountName, accountWasRemoved, removedAccount } from "../../lib/agentAccounts";
   import type { EmployeeConfigurationSnapshot } from "../../lib/types";
   import { machineName, machineActivityKnown, EXTERNAL_LOCALE, type TicketLocale } from "../../lib/ticketMachines";
+  import { readKnownMachines } from "../../lib/machines/knownMachines.svelte";
   import { executorAnswerAvailable, executorAnswerSentence, executorAskUncertain } from "../../lib/conversation/executorEvidence";
   import { answeredOnItsPage, readOnItsPage, repliedOnItsPage } from "../../lib/review/returnPlace";
   import type { HistoryOwnerKind } from "../../lib/catalogs/history";
@@ -118,6 +121,7 @@
     selectedPastConversationId = $bindable(null),
     workerSetup = null,
     runningCommand = false,
+    cloud = null,
     title = null,
     subtitle = null
   }: {
@@ -183,22 +187,27 @@
     workerSetup?: import("../../lib/navigation/contracts").WorkerSetup | null;
     /** The owning Ticket's stage runs its command; the status line says so while no turn runs. */
     runningCommand?: boolean;
+    /** The cloud computer of the owner, or null. */
+    cloud?: CloudView | null;
   } = $props();
 
   let view = $state<ConversationView | null>(null);
   // Ticket suggestions use the same resolved workspace as ordinary creation.
   let pickerTicketId = $derived(uploadOwner?.kind === "ticket" ? uploadOwner.id : null);
   const destinationMachineId = $derived(view?.machine_id ?? machineId ?? startValues?.machine_id);
-  const machines = createQuery(() => ({...queries.machines(), enabled: !!destinationMachineId}), () => queryClient);
-  const destinationName = $derived(machineName(locale, destinationMachineId, machines.data?.machines, savedMachineName));
+  const machines = readKnownMachines(() => !!destinationMachineId, () => queryClient);
+  const destinationName = $derived(machineName(locale, destinationMachineId, machines.list, savedMachineName));
   let remote = $derived(locale === EXTERNAL_LOCALE);
   const healthQuery = createQuery(() => ({...queries.executorHealth(destinationMachineId ?? ""), enabled:remote && !!destinationMachineId}), () => queryClient);
-  let activityUncertain = $derived(remote && (healthQuery.isError || !machineActivityKnown(healthQuery.data)));
+  const machineSilent = $derived(remote && (healthQuery.isError || !machineActivityKnown(healthQuery.data)));
+  const cloudLine = $derived(cloudStatusLine(cloud));
+  // A cloud computer that does not run is no fault: its own line says why nobody hears from it.
+  let activityUncertain = $derived(machineSilent && cloudLine === null);
   const pickerQuery = createQuery(() => ({
     ...queries.ticketBackends(pickerTicketId ?? "", machineId, locale, startValues),
     // A Mac Panels cannot reach cannot list its models: the read would only be refused (409)
     // again on every change. It reads when the Mac is back.
-    enabled: pickerTicketId !== null && !readOnly && startValues?.workspace_folder !== undefined && !activityUncertain
+    enabled: pickerTicketId !== null && !readOnly && startValues?.workspace_folder !== undefined && !machineSilent
   }), () => queryClient);
   let pickerReadError = $derived.by(() => {
     const problem = pickerTicketId === null ? null : shownReadError(pickerQuery.error, pickerQuery.data !== undefined);
@@ -1192,6 +1201,7 @@
   {permissionAvailable}
   {userInputAvailable}
   {activityUncertain}
+  {cloudLine}
   {destinationName}
   {current}
   readError={pickerReadError}

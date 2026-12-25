@@ -2,13 +2,14 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
   import { machineName, machineActivityKnown, machineTicketActivityLabel, EXTERNAL_LOCALE, type TicketLocale } from "../../lib/ticketMachines";
+  import { readKnownMachines } from "../../lib/machines/knownMachines.svelte";
   import type { ConversationSignal } from "../../lib/conversationSignal";
   import type { AgentHoldFacts } from "../../lib/ticketMachines";
   import ConversationSignalMark from "../ConversationSignalMark.svelte";
   let {locale,machineId,signal,conversationId=null,completed=false,working=true,agentHold}: {locale?:TicketLocale;machineId?:string;signal?:Partial<ConversationSignal>;conversationId?:string|null;completed?:boolean;working?:boolean;agentHold?:AgentHoldFacts}=$props();
   const health=createQuery(() => ({...queries.executorHealth(machineId ?? ""),enabled:locale === EXTERNAL_LOCALE && !!machineId,refetchInterval:false}));
-  const machines=createQuery(() => queries.machines());
-  const name=$derived(machineName(locale, machineId, machines.data?.machines));
+  const machines=readKnownMachines();
+  const name=$derived(machineName(locale, machineId, machines.list));
   let unknown=$derived(locale === EXTERNAL_LOCALE && (health.isError || !machineActivityKnown(health.data)));
   let savedSignal=$derived(signal ? {...signal,working:signal.working && !unknown && !completed && working,setting_up:signal.setting_up && !unknown && !completed && working,running_command:signal.running_command && !unknown && !completed && working} : undefined);
   let activityLabel=$derived(completed ? null : machineTicketActivityLabel(health.isError ? undefined : health.data, {...agentHold, locale, conversation_signal: signal}, name));

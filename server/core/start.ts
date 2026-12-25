@@ -1,3 +1,5 @@
+import type { CloudHome } from '../cloud/compose.ts';
+import type { CloudComputers } from '../cloud/index.ts';
 import type { AskSmallAgent } from '../small_agent/index.ts';
 import { clear_abandoned_server_state } from './abandoned_state_cleanup.ts';
 import { writeSync } from 'node:fs';
@@ -90,6 +92,8 @@ export interface ServerOptions {
   onShutdownComplete?: ShutdownCompletion;
   createExecutor?: (context: ExecutorCompositionContext) => HomeExecutorRegistry | null;
   createMemory?: (context: MemoryCompositionContext) => Memory;
+  /** Null: this home has no cloud computers. */
+  createCloudComputers?: (home: CloudHome) => CloudComputers | null;
   createBackendServices?: (context: ConversationCompositionContext) => BackendHttpRuntime;
   createSmallAgent?: (context: ConversationCompositionContext) => AskSmallAgent;
   /** The test server runs no machine code, so it answers for the usage of its home itself. */
@@ -238,6 +242,9 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
         services.background,
         services.memory,
         services.memory_sources,
+        services.cloud,
+        services.cloud_setup,
+        services.agent_sign_ins,
         services.environments,
       ])
         resource.begin(stages, stop);
