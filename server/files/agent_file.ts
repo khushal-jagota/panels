@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { admitCommand } from '../core/authority/intake.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
@@ -15,10 +15,13 @@ export async function read_file_for_agent(
   db_path: string,
   agent: Principal,
   address: string,
+  most_bytes = Infinity,
 ): Promise<Buffer | null> {
+  const read = async (path: string) =>
+    (await stat(path)).size > most_bytes ? null : readFile(path);
   const [family, ...names] = address_names(address);
   try {
-    if (family === 'chief') return await readFile(resolveChiefFile(db_path, names.join('/')));
+    if (family === 'chief') return await read(resolveChiefFile(db_path, names.join('/')));
     const [owner, ...rest] = names;
     const path = rest.join('/');
     const kind = family === 'tickets' ? 'ticket' : 'manager';
@@ -42,7 +45,7 @@ export async function read_file_for_agent(
       return stored_id && read_filed_file(sql, db_path, owner!, stored_id);
     });
     if (kept && 'html' in kept) return Buffer.from(kept.html);
-    return await readFile(
+    return await read(
       kept
         ? kept.file
         : resolveFile(

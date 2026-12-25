@@ -338,7 +338,10 @@ test('a repeated first message reaches each owner once and the repeat is answere
     const artifacts = join(root, 'files', 'tickets', ticket.id, 'artifacts');
     await mkdir(artifacts, { recursive: true });
     await writeFile(join(artifacts, 'dot.png'), 'dot');
-    await writeFile(join(artifacts, 'plan.html'), '<h1>First</h1><img src="dot.png">');
+    await writeFile(join(artifacts, 'notes.txt'), 'private');
+    await writeFile(join(artifacts, 'look.css'), '@import "look.css";');
+    const others = '<img src="notes.txt"><link rel="stylesheet" href="look.css">';
+    await writeFile(join(artifacts, 'plan.html'), `<h1>First</h1><img src="dot.png">${others}`);
     const folder = `/files/tickets/${ticket.id}/artifacts`;
     const question =
       '<title>Pick</title>\n<form data-answers><button name="Size">Small</button></form>';
@@ -358,14 +361,21 @@ test('a repeated first message reaches each owner once and the repeat is answere
       expect(row?.pages).toEqual([0, 1]);
       return row;
     });
-    const copy = async (place: number) => {
-      const file = await fetch(
+    const open_copy = (place: number, headers = {}) =>
+      fetch(
         `${server!.address}/api${conversation}/files/page_${message.source_sequence}_${place}`,
+        { headers },
       );
-      return file.text();
-    };
+    const copy = async (place: number) => (await open_copy(place)).text();
     const plan = await copy(1);
-    expect(plan).toBe(`<h1>First</h1><img src="data:image/png;base64,${btoa('dot')}">`);
+    // A page can send what it holds, so it gets no text file. A style that names itself must end.
+    expect(plan).toBe(
+      `<h1>First</h1><img src="data:image/png;base64,${btoa('dot')}">` +
+        others.replace('look.css', `data:text/css;base64,${btoa('@import "look.css";')}`),
+    );
+    // The copy can hold private files of its agent.
+    const other = await open_copy(1, { authorization: 'Bearer other' });
+    expect(await other.json()).toMatchObject({ error: { code: 'agent_forbidden' } });
     expect(await copy(0)).toBe(question);
     await writeFile(join(artifacts, 'plan.html'), 'Second');
     expect(await copy(1)).toBe(plan);
@@ -380,7 +390,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
         text: `Two pages:\n\n[Pick.html](${file}_0)\n\n[Plan.html](${file}_1)\n\nEnd.`,
       },
     ]);
-    const answer = (device: string, size: string) =>
+    const answer = (device: string, size: string, place = 0, mode = 'steer') =>
       call(
         'POST',
         worker.base + '/send',
@@ -388,11 +398,11 @@ test('a repeated first message reaches each owner once and the repeat is answere
           conversation_id,
           content: [{ piece: 'text', text: `Size: ${size}` }],
           sender_label: 'You',
-          mode: 'steer',
+          mode,
           sender_message_id: `answer-${device}`,
           answers_page: {
             sequence: message.source_sequence,
-            place: 0,
+            place,
             fields: [['Size', [size]]],
           },
         }),
@@ -410,6 +420,14 @@ test('a repeated first message reaches each owner once and the repeat is answere
     expect((await call('GET', `${conversation}/view`)).body.status.answered_pages).toEqual([
       `${message.source_sequence}:0`,
     ]);
+    expect((await answer('no-page', 'Small', 7)).status).toBe(400);
+    // A message that the User withdraws gives its page back.
+    expect((await answer('withdrawn', 'Small', 1, 'queue')).status).toBe(200);
+    const answered = async () =>
+      (await call('GET', `${conversation}/view`)).body.status.answered_pages.length;
+    expect(await answered()).toBe(2);
+    await call('DELETE', `${conversation}/held-prompts/answer-withdrawn`);
+    expect(await answered()).toBe(1);
     // A list can lose a model that still runs, as Claude's did after an account switch. Each
     // owner route must still deliver to an agent on that model.
     for (const owner of owners) {

@@ -52,18 +52,17 @@ export function read_message_page(
   conversation_id: string,
   { sequence, place }: MessagePageKey,
 ): MessagePage | null {
+  if (!message_page_places(sql, conversation_id, sequence).includes(place)) return null;
+  return saved_pages(sql, conversation_id, sequence)[place] ?? null;
+}
+function saved_pages(sql: ReadSql, conversation_id: string, sequence: number): MessagePage[] {
   const event = sql.get<{ kind: ConversationEventPayload['kind']; payload: string }>(
-    `SELECT kind,payload FROM conversation_events e WHERE conversation_id=? AND sequence=?
-      AND EXISTS (SELECT 1 FROM conversation_message_pages p
-        WHERE p.conversation_id=e.conversation_id AND p.sequence=e.sequence AND p.place=?)`,
-    [conversation_id, sequence, place],
+    'SELECT kind,payload FROM conversation_events WHERE conversation_id=? AND sequence=?',
+    [conversation_id, sequence],
   );
-  if (event === undefined) return null;
-  return (
-    pages_of_event(conversation_event_payload_from_canonical_json(event.kind, event.payload))[
-      place
-    ] ?? null
-  );
+  return event === undefined
+    ? []
+    : pages_of_event(conversation_event_payload_from_canonical_json(event.kind, event.payload));
 }
 
 /** "sequence:place" of each page that has its answer. */
@@ -91,16 +90,33 @@ export function read_page_answers(
 export function save_page_answers(
   tx: TransactionSql,
   conversation_id: string,
-  { sequence, place, fields }: AnsweredPage,
+  page: AnsweredPage,
+  message_id: string,
 ): void {
-  require_unanswered(tx, conversation_id, { sequence, place });
+  require_unanswered(tx, conversation_id, page);
   tx.run(
-    `INSERT INTO conversation_message_pages(conversation_id,sequence,place,answers) VALUES (?,?,?,?)
-      ON CONFLICT(conversation_id,sequence,place) DO UPDATE SET answers=excluded.answers`,
-    [conversation_id, sequence, place, JSON.stringify(fields)],
+    `INSERT INTO conversation_message_pages(conversation_id,sequence,place,answers,message_id) VALUES (?,?,?,?,?)
+      ON CONFLICT(conversation_id,sequence,place) DO UPDATE SET answers=excluded.answers,message_id=excluded.message_id`,
+    [conversation_id, page.sequence, page.place, JSON.stringify(page.fields), message_id],
   );
 }
-export function require_unanswered(sql: ReadSql, conversation_id: string, page: MessagePageKey) {
-  if (read_page_answers(sql, conversation_id, page) !== null)
+export function require_unanswered(sql: ReadSql, conversation_id: string, page: AnsweredPage) {
+  if (!saved_pages(sql, conversation_id, page.sequence)[page.place])
+    throw new PlannerError('validation', 'the message has no such page', {});
+  const answer = read_page_answers(sql, conversation_id, page);
+  if (answer === null) return;
+  // The User can send the same answer again when nobody knows if the agent got it.
+  const in_doubt = sql.get(
+    `SELECT 1 FROM conversation_message_pages p JOIN messages m USING(message_id)
+      WHERE p.conversation_id=? AND p.sequence=? AND p.place=? AND m.state='uncertain'`,
+    [conversation_id, page.sequence, page.place],
+  );
+  if (!in_doubt || JSON.stringify(answer) !== JSON.stringify(page.fields))
     throw new PlannerError('page_answered', 'this page has its answer already', {});
+}
+/** The agent never got this message, so its page takes an answer again. */
+export function drop_page_answers(tx: TransactionSql, message_id: string): void {
+  tx.run('UPDATE conversation_message_pages SET answers=NULL,message_id=NULL WHERE message_id=?', [
+    message_id,
+  ]);
 }

@@ -26,7 +26,6 @@ export function page_of_file_id(stored_file_id: string): MessagePageKey | null {
   return found && { sequence: Number(found[1]), place: Number(found[2]) };
 }
 
-const WRITTEN = 'panels-written-page:';
 /** An address below `/files/`, or the path of such a file on the disk of the home or a joined machine. */
 const HTML_FILE =
   /^(?:file:\/\/)?(?:\/files|\/[^?#]*?(?:\/data\/files|\/Panels\/[^/]+\/artifacts))\/(?:tickets|managers|chief)\/[^?#]+\.html?(?:[?#]|$)/i;
@@ -41,24 +40,36 @@ export function split_message_pages<Part extends object>(
 ): (string | Part | PlacedPage)[] {
   if (!may_hold_pages(text)) return split_message_lines(text, claim);
   const written: string[] = [];
+  // A new address each time, because a text can hold a fixed one.
+  const address_of_written = `panels-written-page-${Math.random().toString(36).slice(2)}:`;
   const marked = map_content(text, {
-    html: (html) => image_line(page_name(html), `${WRITTEN}${written.push(html) - 1}`),
+    html: (html) => image_line(page_name(html), `${address_of_written}${written.push(html) - 1}`),
     file: () => null,
   });
   let place = first_place;
-  return split_message_lines<Part | PlacedPage>(marked, (line, is_last) => {
+  const parts = split_message_lines<Part | PlacedPage>(marked, (line, is_last) => {
     const only = line.startsWith('![') ? line_reference(line) : null;
     if (!only) return claim(line, is_last);
     const { label, address } = only;
-    if (address.startsWith(WRITTEN))
+    if (address.startsWith(address_of_written))
       return {
-        page: { label, html: written[Number(address.slice(WRITTEN.length))]! },
+        page: { label, html: written[Number(address.slice(address_of_written.length))]! },
         place: place++,
       };
     return HTML_FILE.test(address)
       ? { page: { label, address }, place: place++ }
       : claim(line, is_last);
   });
+  // The two rules for a code block differ in rare texts, and HTML in one stays code.
+  const in_code = new RegExp(
+    `!\\[(?:\\\\.|[^\\\\\\]\\n]){0,240}\\]\\(${address_of_written}(\\d+)\\)`,
+    'g',
+  );
+  return parts.map((part) =>
+    typeof part === 'string' && part.includes(address_of_written)
+      ? part.replace(in_code, (_, index: string) => written[Number(index)]!)
+      : part,
+  );
 }
 
 export const is_page = (part: string | object): part is PlacedPage =>
@@ -107,8 +118,8 @@ export function words_of_message(text: string): string {
 }
 const visible_words = (html: string) =>
   html
-    .replace(/<(script|style|title|template)\b[^]*?<\/\1\s*>|<!--[^]*?-->/gi, ' ')
-    .replace(/<[^>]*>/g, ' ')
+    .replace(/<(script|style|title|template)\b[^]*?(?:<\/\1\s*>|$)|<!--[^]*?(?:-->|$)/gi, ' ')
+    .replace(/<[^>]*(?:>|$)/g, ' ')
     .replace(/&nbsp;/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();

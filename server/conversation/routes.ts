@@ -515,7 +515,8 @@ export function createConversationRoutes(
           reply.header('x-content-type-options', 'nosniff');
           return sendFile(request, reply, path, {
             mime: media_type,
-            cache: 'private, max-age=31536000, immutable',
+            // The copy of a page can still get a picture that arrives later.
+            cache: page ? 'private, no-cache' : 'private, max-age=31536000, immutable',
           });
         },
       });
