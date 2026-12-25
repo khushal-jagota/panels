@@ -168,6 +168,11 @@ test('offline event publication preserves every delta and its order with complet
     expect(
       error_outcome({ child: reference } as ChildCommand, new Error(printed)).result.error_message,
     ).toBe(hidden);
+    expect(
+      error_outcome({ child: reference } as ChildCommand, new Error(`Refused ${agent_sign_in}`), [
+        ['AGENT_SIGN_IN', agent_sign_in],
+      ]).result.error_message,
+    ).toBe('Refused [redacted:AGENT_SIGN_IN]');
     // Codex text and failure text are cut before they reach the sink.
     expect(shortened(`${'. '.repeat(90)}${keys[0]}`, 200)).toBe(`${'. '.repeat(90)}[redacted]`);
     expect(recorded_failure_detail(`Refused ${keys[0]}`)).toBe('Refused [redacted]');

@@ -480,6 +480,18 @@ export function models_of_account(
   }
   return models;
 }
+/** The models that an agent listed on the machines of the person. */
+export function models_seen(sql: ReadSql, backend_key: string): readonly BackendModel[] {
+  const models = new Map<string, BackendModel>();
+  for (const { snapshot_json } of sql.all<{ snapshot_json: string }>(
+    'SELECT card.snapshot_json FROM machine_backend_snapshots card JOIN machines USING(machine_id) ' +
+      'WHERE card.backend_key=? ORDER BY card.machine_id',
+    [backend_key],
+  ))
+    for (const model of decode_machine_snapshot(snapshot_json).available_models)
+      if (!models.has(model.model_id)) models.set(model.model_id, model);
+  return [...models.values()];
+}
 const signed_in_account = (snapshot: BackendSnapshot): string | null =>
   snapshot.identity?.status === 'authenticated' ? snapshot.identity.account_label : null;
 /** After the tool said that it cannot use `model_id`: the newer model of its line, or null. */

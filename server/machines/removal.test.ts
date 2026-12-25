@@ -407,6 +407,7 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   const before = row();
   const seal = vi.fn();
   const loop = new MachineLeaseLoop({
+    can_sleep: () => false,
     client,
     workspace_root: paths.ticket_folders,
     presence: new MachinePresence(identity(LOST)),

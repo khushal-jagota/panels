@@ -3,6 +3,7 @@ import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
 import { default_instance_id_for_driver } from '../drivers/core/identity.ts';
 import type { PrivateTexts } from '../connections/private_texts.ts';
 import { PlannerError } from '../core/contracts.ts';
+import { models_seen } from '../conversation/backend_state.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { OPENAI } from './chatgpt/configuration.ts';
 import type { OpenAiAddresses } from './chatgpt/configuration.ts';
@@ -18,6 +19,7 @@ import type {
   HomeSignInView,
   ListedSignIn,
   OfferedAgent,
+  OfferedModel,
   PageSignIn,
 } from './contracts.ts';
 import * as data from './data.ts';
@@ -106,7 +108,7 @@ export class AgentSignIns {
     const answers = await Promise.allSettled(
       agents.map(async ([backend_key, sign_in]) => ({
         backend_key,
-        models: await sign_in.models(),
+        models: this.with_seen(backend_key, await sign_in.models()),
       })),
     );
     const offered = answers.flatMap((answer) =>
@@ -167,6 +169,25 @@ export class AgentSignIns {
   close(): void {
     clearInterval(this.timer);
     for (const sign_in of this.sign_ins.values()) sign_in.close();
+  }
+  /** A company without a list of its own: the agent can have shown its models on another machine. */
+  private with_seen(backend_key: string, models: readonly OfferedModel[]): readonly OfferedModel[] {
+    const kind = AGENTS.get(backend_key)?.kind;
+    if (typeof kind !== 'object' || 'kind' in kind || typeof kind.models === 'function')
+      return models;
+    const known = new Set(models.map(({ model_id }) => model_id));
+    const seen = this.database.read((sql) => models_seen(sql, backend_key));
+    return [
+      ...models,
+      ...seen
+        .filter(({ model_id }) => !known.has(model_id))
+        .map(({ model_id, display_name, reasoning_effort_options }) => ({
+          model_id,
+          display_name: display_name ?? model_id,
+          reasoning_effort_options: reasoning_effort_options ?? [],
+          default_reasoning_effort: null,
+        })),
+    ];
   }
   private task_count(backend_key: string): number {
     return this.database.read((sql) => data.task_count(sql, backend_key));

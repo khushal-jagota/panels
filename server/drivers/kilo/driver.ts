@@ -37,6 +37,24 @@ export const kilo_driver: AgentDriver<null> = {
       code: /Enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
     },
     sign_out: { kind: 'command', arguments: ['account', 'logout'] },
+    // No free request takes this key. Kilo checks it before it looks for the model.
+    home_sign_in: {
+      company: 'Kilo Code',
+      page: 'https://app.kilo.ai/profile',
+      pays: 'use',
+      environment_name: 'KILO_API_KEY',
+      test: {
+        address: 'https://ai-gateway.kilo.ai/api/v1/chat/completions',
+        body: () => ({ model: 'none/none', messages: [] }),
+        works: [404],
+        refused: [{ status: 401, says: 'invalid_token' }],
+      },
+      models: {
+        'kilo/kilo-auto/balanced': 'Kilo Auto Balanced',
+        'kilo/kilo-auto/frontier': 'Kilo Auto Frontier',
+        'kilo/kilo-auto/efficient': 'Kilo Auto Efficient',
+      },
+    },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {
