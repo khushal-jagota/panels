@@ -109,8 +109,13 @@ process.on('message', (message: ConnectorMessage) => {
     adminToken: ADMIN,
     runtimeToken: ADMIN,
     providerHttpDispatch: {
-      beforeAttempt: ({ context }) =>
-        clock.may_send(context.operation) ? { allow: true } : { allow: false },
+      beforeAttempt: ({ context }) => ({
+        allow:
+          clock.may_send(context.operation) &&
+          (context.operation !== 'oauth' ||
+            message.renews_only === null ||
+            message.renews_only.includes(context.service!)),
+      }),
     },
     customMcpOAuthClient: { clientName: 'Regular Staff' },
   }).then(

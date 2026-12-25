@@ -34,6 +34,7 @@ import type {
 } from '../contracts.ts';
 import * as data from './data.ts';
 import { decide } from './logic/decide.ts';
+import type { Facts } from './logic/decide.ts';
 import {
   default_permission,
   tool_choice,
@@ -503,6 +504,10 @@ export class Permissions {
     await cards.shield_operation(async () =>
       database.write((tx) => data.forget_script(tx, account_id, approval_id)),
     );
+  }
+  /** What the rule reads, for a machine that decides while the home is away. */
+  facts(sql: ReadSql, account_id: string): Facts {
+    return data.read_facts(sql, account_id);
   }
   /** Each tool with what it does now. */
   show<Tool extends AskedTool>(

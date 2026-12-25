@@ -17,7 +17,7 @@ const fake_python_error_name =
 
 /** Nothing reaches a connected service past its permissions. */
 const connections_inside =
-  /['"][^'"]*\bconnections\/(?:connector\/(?:client|process|child)|accounts\/|permissions\/(?:data|logic))/;
+  /['"][^'"]*\bconnections\/(?:act\.ts|connector\/(?:client|process|child)|accounts\/|permissions\/(?:data|logic)|replica\/(?!machine\.ts))/;
 /** Nothing outside knows how a key is saved, or where the key file is. Also a type tells that. */
 const saved_keys_inside =
   /['"][^'"]*\bconnections\/(?:vault|keys\/(?!(?:index|routes)\.ts|cli\/|requests\/(?:service|routes|data)\.ts))/;
@@ -27,7 +27,7 @@ const connection_sql_owners =
   /^server\/(?:connections\/|core\/database\/schema_steps\/|environments\/updates\/installer\/testing\/|tools\/)|\.test\.ts$/;
 const connector_import = /['"][^'"]*\bconnector\/(?:client|process|child)\.ts['"]/;
 const connector_owners =
-  /^server\/connections\/(?:connector\/|accounts\/|service\.ts$|compose\.ts$|testing\/connector_borders\.ts$)/;
+  /^server\/connections\/(?:connector\/|accounts\/|act\.ts$|replica\/machine\.ts$|service\.ts$|compose\.ts$|testing\/connector_borders\.ts$)/;
 const permission_tables =
   /\bconnection_(?:tool_choices|script_approvals|permission_changes|dangerous_mode)\b/;
 const permission_table_owners =

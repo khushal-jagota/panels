@@ -1,0 +1,231 @@
+/**
+ * The connections of a machine while its home is away. It decides with the same rule and acts with
+ * the same part as the home. What only the home can do gets one answer: it waits for the home.
+ */
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, rmSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { PlannerError } from '../../core/contracts.ts';
+import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
+import type { ConnectionAccount, ConnectionTool } from '../../shared/connections.ts';
+import { named_account } from '../accounts/data.ts';
+import { act } from '../act.ts';
+import { tool_label } from '../cards/logic/card_words.ts';
+import { MAXIMUM_ANSWER_BYTES } from '../configuration.ts';
+import { ConnectorClient, LOGIN_IS_DEAD } from '../connector/client.ts';
+import type { ConnectorTool } from '../connector/client.ts';
+import { ConnectorProcess } from '../connector/process.ts';
+import type { Connector, ConnectorSettings } from '../connector/process.ts';
+import { failed } from '../contracts.ts';
+import type { ActionRequest, ActionResult } from '../contracts.ts';
+import { CONNECTOR_FILE_LINK, takes_a_file } from '../files/logic/links.ts';
+import { tool_choice } from '../permissions/logic/choices.ts';
+import { decide } from '../permissions/logic/decide.ts';
+import { fill_store, new_key, passphrase } from '../vault.ts';
+import type { CopiedAccount, Replica } from './contracts.ts';
+import { connector_version, replica_hash } from './home.ts';
+import { SavedReplica } from './saved.ts';
+import { RENEWED_ON_MACHINES } from './what_travels.ts';
+
+export const WAITS_FOR_HOME = 'waits_for_home';
+/** The connector needs about 220 MB, and an agent uses it a few times and then not for long. */
+const IDLE_MILLISECONDS = 10 * 60_000;
+
+export interface MachineConnectionsOptions {
+  readonly folder: string;
+  readonly child_processes: OwnedChildProcesses;
+  readonly now?: () => number;
+  readonly start?: (settings: () => ConnectorSettings) => Connector;
+}
+export class MachineConnections {
+  private readonly saved: SavedReplica;
+  private readonly connector: Connector;
+  private readonly client: ConnectorClient;
+  private readonly store: string;
+  private changing: Promise<void> = Promise.resolve();
+  private idle: NodeJS.Timeout | undefined;
+  constructor(options: MachineConnectionsOptions) {
+    this.saved = new SavedReplica(options.folder, options.now ?? Date.now);
+    this.store = options.folder + '-store';
+    const settings = () => this.settings();
+    this.connector =
+      options.start?.(settings) ?? new ConnectorProcess(options.child_processes, settings);
+    this.client = new ConnectorClient(this.connector);
+  }
+  /** The connector makes an empty store, and the logins of the copy go into it. */
+  private settings(): ConnectorSettings {
+    const { accounts, mcp_services } = this.copy();
+    const key = new_key();
+    rmSync(this.store, { recursive: true, force: true });
+    mkdirSync(this.store, { recursive: true, mode: 0o700 });
+    return {
+      directory: this.store,
+      encryption_key: passphrase(key),
+      renews_only: [...RENEWED_ON_MACHINES],
+      fill: () =>
+        fill_store(this.store, key, {
+          logins: accounts.flatMap(({ login }) => login ?? []),
+          mcp_services,
+        }),
+    };
+  }
+
+  // The copy
+
+  /** Goes with each lease. The home answers if its own is another one. */
+  hash(): string | null {
+    const replica = this.saved.read();
+    return replica && replica_hash(replica);
+  }
+  async keep(replica: Replica): Promise<void> {
+    this.saved.write(replica);
+    await this.rest();
+  }
+  in_contact(): void {
+    this.saved.in_contact();
+  }
+  /** Until when it works without the home. Null without a copy. */
+  works_until(): number | null {
+    return this.saved.until();
+  }
+  async forget(): Promise<void> {
+    this.saved.remove();
+    await this.rest();
+  }
+  private copy(): Replica {
+    const replica = this.saved.read();
+    if (!replica)
+      throw new PlannerError(
+        'validation',
+        'The home is away, and this machine has no connections.',
+      );
+    return replica;
+  }
+
+  // The answers
+
+  list(): ConnectionAccount[] {
+    return this.copy().accounts.map(shown);
+  }
+  async tools(
+    named: string,
+    only: string | null = null,
+  ): Promise<{ account: ConnectionAccount; tools: ConnectionTool[] }> {
+    const account = named_account(this.copy().accounts, named);
+    const tools = (await this.all_tools(account)).filter(
+      ({ tool }) => only === null || tool === only,
+    );
+    if (only !== null && !tools.length) throw this.no_tool(account, only);
+    return {
+      account: shown(account),
+      tools: tools.map(({ input_schema, ...tool }) => ({
+        ...tool,
+        label: tool_label(account.service, tool.tool),
+        choice: tool_choice(account.permissions, { name: tool.tool, effect: tool.effect }),
+        ...(only === null ? {} : { input_schema }),
+      })),
+    };
+  }
+  /** With `only_reads`, a request that can change something gives null and does nothing. */
+  async run(request: ActionRequest, only_reads = false): Promise<ActionResult | null> {
+    const replica = this.copy();
+    const account = named_account(replica.accounts, request.account);
+    if (replica.connector_version !== connector_version())
+      return waits(account, 'this machine and the home have different versions');
+    const tool =
+      request.tool === null
+        ? null
+        : (await this.all_tools(account)).find(({ tool }) => tool === request.tool);
+    if (tool === undefined) throw this.no_tool(account, request.tool!);
+    if (only_reads && tool?.effect !== 'read') return null;
+    const decision = decide(
+      { account, dangerous_mode: replica.dangerous_mode },
+      {
+        actions: tool ? [tool] : 'request',
+        input: request.input,
+        script: request.script ?? null,
+      },
+    );
+    if (decision.state === 'blocked') throw new PlannerError('agent_forbidden', decision.reason);
+    if (decision.state === 'ask') return waits(account, 'the User must allow this');
+    if (takes_a_file(request.input)) return waits(account, 'the file is there');
+    if (!account.login) return waits(account, 'its login is only there');
+    const { result, outcome } = await this.use(() =>
+      act(this.client, account, account.login!.id, tool?.tool ?? null, request.input),
+    );
+    // The home can still have a newer login, so nothing here says that the login is dead.
+    if (outcome && !outcome.ok && (outcome.status === 401 || LOGIN_IS_DEAD.has(outcome.code)))
+      return waits(account, 'the login of this machine ended');
+    return await this.with_files(result);
+  }
+  private async all_tools(account: CopiedAccount): Promise<readonly ConnectorTool[]> {
+    return await this.use(() => this.client.tools(account.connector_service, account.is_mcp));
+  }
+  private no_tool({ service, service_name }: CopiedAccount, tool: string): PlannerError {
+    return new PlannerError(
+      'not_found',
+      `${service_name} has no tool ${tool}. See \`panels service tools ${service}\`.`,
+    );
+  }
+  /** The agent is on this computer, so a file of a service and a large result are a path here. */
+  private async with_files(answer: ActionResult): Promise<ActionResult> {
+    if (answer.state !== 'done') return answer;
+    const files = join(this.store, 'files');
+    const text = (JSON.stringify(answer.result) ?? 'null').replace(
+      CONNECTOR_FILE_LINK,
+      (_link, id) => JSON.stringify(join(files, id)).slice(1, -1),
+    );
+    if (Buffer.byteLength(text) <= MAXIMUM_ANSWER_BYTES)
+      return { state: 'done', result: JSON.parse(text) as unknown };
+    const result_file = join(files, `result-${randomUUID()}.json`);
+    mkdirSync(files, { recursive: true, mode: 0o700 });
+    await writeFile(result_file, text, { mode: 0o600 });
+    return {
+      state: 'done',
+      result: { result_file, note: 'This is done. The result is large, so it is in this file.' },
+    };
+  }
+
+  // The connector
+
+  private async use<T>(work: () => Promise<T>): Promise<T> {
+    await this.changing;
+    clearTimeout(this.idle);
+    this.idle = setTimeout(() => void this.rest(), IDLE_MILLISECONDS);
+    this.idle.unref();
+    return await work();
+  }
+  /** The next use starts with a new store. */
+  private async rest(): Promise<void> {
+    clearTimeout(this.idle);
+    await (this.changing = this.changing.then(() => this.connector.rest()));
+  }
+  async stop(): Promise<void> {
+    clearTimeout(this.idle);
+    await this.connector.stop();
+    rmSync(this.store, { recursive: true, force: true });
+  }
+}
+
+function waits({ service_name }: CopiedAccount, why: string): ActionResult {
+  return failed(
+    WAITS_FOR_HOME,
+    `Nothing was done. The home of Regular Staff is away, and ${service_name} needs it: ${why}. You get a message when the home is back. Then do this again. Do your other work until then, and end your turn after it.`,
+  );
+}
+function shown(account: CopiedAccount): ConnectionAccount {
+  const { account_id, service, service_name, name, state, permissions } = account;
+  return {
+    account_id,
+    service,
+    service_name,
+    name,
+    auth_type: account.auth_type,
+    permission: permissions.permission,
+    scripts: [],
+    state,
+    stopped_at: null,
+    updated_at: account.updated_at,
+  };
+}

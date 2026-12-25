@@ -47,7 +47,11 @@ export function read_account(sql: ReadSql, account_id: string): AccountRow {
 }
 /** An agent names an account by its ID, by the address, or by the service when it has only one. */
 export function resolve_account(sql: ReadSql, named: string): AccountRow {
-  const rows = list_accounts(sql);
+  return named_account(list_accounts(sql), named);
+}
+export function named_account<
+  Row extends Pick<AccountRow, 'account_id' | 'service' | 'service_name' | 'name'>,
+>(rows: readonly Row[], named: string): Row {
   const wanted = named.trim().toLowerCase();
   const exact = rows.find((row) => row.account_id === named);
   if (exact) return exact;
