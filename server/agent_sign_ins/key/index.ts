@@ -11,8 +11,8 @@ import type {
   OfferedModel,
 } from '../contracts.ts';
 
-/** A machine asks again after this time, so it soon has a key that replaced this one. */
-const RENEW_MS = 5 * 60_000;
+/** Shorter than the time that an agent retries a refused key, so a turn goes on with a new key. */
+const RENEW_MS = 60_000;
 const TEST_AGAIN_MS = 10 * 60_000;
 const TEST_TIMEOUT_MS = 10_000;
 

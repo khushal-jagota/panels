@@ -36,7 +36,7 @@ The person makes the key at the page of the company. The driver says where that 
 - The key is a private text with the name `agent_key:<agent>`. It also holds the models and the end date from the last test.
 - The home tests the key each day, and when a machine asks and the last test is older than 10 minutes. All that ask at one time share one test.
 - Only an answer that the driver names as a refusal ends the key. Then the home does not test it again, because some companies block a person after many wrong tries. With each other fault the key stays in use.
-- A machine asks again after 5 minutes, but only when an agent needs the key. So an idle machine asks nothing.
+- A machine asks again after one minute, but only when an agent needs the key. So an idle machine asks nothing.
 - `sign_out` removes the key from the home only. The person deletes it at the company too.
 
 Claude does not say when a normal key ends, so `ends_at` is null.
