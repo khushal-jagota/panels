@@ -28,8 +28,14 @@ const source = (path: string) => readFileSync(source_path(path), 'utf8');
 export async function check_connector_borders(
   connector: Connector,
   files: ServiceFiles,
+  /** The tools that the program of a service matches its own actions to. */
+  matched: Readonly<Record<string, readonly string[]>>,
 ): Promise<void> {
   const client = new ConnectorClient(connector);
+  for (const [service, names] of Object.entries(matched)) {
+    const listed = new Set((await client.tools(service, false)).map(({ tool }) => tool));
+    expect(names.filter((name) => !listed.has(name))).toEqual([]);
+  }
 
   const missing = await client.run('gmail', 'list_labels', 'missing', {});
   expect(login_state(missing)).toBe('dead');

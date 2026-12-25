@@ -64,6 +64,8 @@ A card stays open after the turn of the agent ends. After "Allow once", the home
 
 The connector renews a login when it uses it. The home checks each account after a start and then once each day with a small read that needs no input. If the service refuses the login, the account shows "Signed out". Some services have no such read. Their next real use shows the fault.
 
+The home can also renew a login early, when less than half of its time is left (`renew_early` in `accounts/index.ts`). This keeps the copy of a login on another machine useful for long after the home goes away. Some services, such as Airtable, end the old login at once. So a renewal waits for the running calls of that login, and new calls wait for the renewal. This lock is in the connector process (`connector/login_turns.ts`), because a call can go on there after the home stopped waiting for it. If the calls do not end in 30 seconds, nothing is renewed that time.
+
 One refusal does not stop an account. A service also refuses one calendar or one page that the person cannot open. So if the code can mean both, the home first does the small read, and stops the account only if the service refuses that too. A service without such a read stops its account only with a 401.
 
 The caller gets the refusal back: the status of the service, its message, `Retry-After`, and for a direct request also `Link`. A direct request of a service can need another way to connect than the account has. For example, Slack takes one only from a sign-in, not from a key. The answer then says so.
@@ -77,6 +79,8 @@ A sign-in ends at `/connections/oauth/callback` of the home. A sign-in that bega
 ## From another machine
 
 A service can take minutes, so a call from a joined machine does not go through the ordered writes of its chat. It has its own way to the home (`server/executor/service_calls.ts`). The chat continues, and two calls run at the same time. The machine sends a call one time only. If the link breaks after that, or if the service does not answer in time, the agent hears "No answer came back. It can have happened."
+
+One part of the machine knows if the home is near: `near()` in `server/executor/machine/transport/presence.ts`. "Away" starts when a lease fails or when a ping of 2 seconds before a call fails. It ends at the next accepted lease. So a silent home costs 2 seconds one time. When the home refuses a request before it does anything, such as in a pause, an update or a move, its answer has one mark (`server/core/http/not_taken.ts`). Only that mark, or a connection that never opened, tells the agent "Nothing was sent" or "Nothing was done". A status such as 502 does not.
 
 ## Files of a tool
 
@@ -95,6 +99,10 @@ A key is a bearer token, a named header, basic authentication or a set of named 
 An agent asks with `panels credential request`, and a card appears in its chat. The User or The Boss can save the value. Anyone above the requesting work can decline. The request does not stop the agent, and it learns the result through an ordinary prompt. A saved value does not prove that the service accepts it. The User can also replace one value of a key and keep the others.
 
 Regular Staff does not know the token rules of a service. A script that needs a signed or exchanged token makes it from the saved values.
+
+### The voice key
+
+Voice input sends a recording to Groq. The home uses the saved key with the name `Voice transcription`. If that key is missing, the voice button says so. Before this release the key was the variable `PLAN_GROQ_API_KEY`, or a file after a server move. The first start saves it as a key one time, so a key that the User removes later stays removed. The file goes together with the old key file. A transcription service on the home itself (`voice_transcription_base_url` at a loopback address) is not an outside service, and it still uses the variable. The code is `server/conversation/voice_transcription/key.ts`.
 
 ### Keys for command runs
 

@@ -13,7 +13,7 @@ import type {
 import * as data from './data.ts';
 import { invalid } from './logic/validation.ts';
 import { secret_values } from './logic/values.ts';
-import { move_old_values, remove_old_key_file } from './old_store.ts';
+import { move_old_values, remove_old_key_files } from './old_store.ts';
 
 export { MAX_NAME_LENGTH } from './configuration.ts';
 export type {
@@ -32,6 +32,7 @@ export class SavedKeys implements CredentialResolver {
   private readonly settings: Settings;
   private readonly now: () => number;
   private readonly vault: Vault;
+  private readonly old_files = new Set<string>();
   constructor(database: Database, settings: Settings, now: () => number) {
     this.database = database;
     this.settings = settings;
@@ -86,9 +87,11 @@ export class SavedKeys implements CredentialResolver {
 
   /**
    * Takes over the value of an old setting, one time. A key that the User removes later does not
-   * come back at the next start, and a key that already has this name stays.
+   * come back at the next start, and a key that already has this name stays. If the old value was in
+   * a file, the file goes when no backup needs it.
    */
-  move_in(name: string, token: string): void {
+  move_in(name: string, token: string, old_file: string): void {
+    this.old_files.add(old_file);
     if (this.database.read((sql) => data.has_moved_in(sql, name))) return;
     this.database.write((tx) => {
       const reference = { scheme: 'local', name } as const;
@@ -105,8 +108,8 @@ export class SavedKeys implements CredentialResolver {
   move_old_values(): void {
     move_old_values(this.database, this.settings.old_credential_key_path, this.options());
   }
-  remove_old_key_file(): void {
-    remove_old_key_file(this.database, this.settings);
+  remove_old_key_files(): void {
+    remove_old_key_files(this.database, this.settings, [...this.old_files]);
   }
   private options(): actions.CredentialWriteOptions {
     return { now: this.now(), vault: this.vault };

@@ -1,5 +1,6 @@
 import { rm } from 'node:fs/promises';
 import type { WorkspaceOptions } from '../contracts.ts';
+import { read_start_failure } from '../start_failures.ts';
 import { link_mirror_packs, with_mirror } from './mirror.ts';
 import { git } from './shared.ts';
 
@@ -39,22 +40,12 @@ export async function clone_from_origin(
         return clone(null);
       }
     });
-  let cloned = await clone_through_mirror();
-  if (cloned.returncode) {
-    let explained = await options.git_execution?.explain_refused_clone?.(
-      repository_url,
-      cloned.stderr,
-    );
-    if (explained === 'retry') {
-      cloned = await clone_through_mirror();
-      explained = cloned.returncode
-        ? await options.git_execution?.explain_refused_clone?.(repository_url, cloned.stderr)
-        : null;
-    }
-    if (explained != null && explained !== 'retry') throw new Error(explained.sentence);
-  }
+  const cloned = await clone_through_mirror();
   if (cloned.returncode) {
     const detail = cloned.stderr.trim();
+    // The home shortens a long text in the middle, which can cut the known sentence.
+    const known = read_start_failure(detail, 'this machine');
+    if (known !== null) throw new Error(known.sentence);
     throw new Error(
       detail
         ? `Cannot clone the Project repository ${target}: ${detail}`
