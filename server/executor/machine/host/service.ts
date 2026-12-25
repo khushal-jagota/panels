@@ -338,6 +338,7 @@ export class MachineHostService {
       runner: this.runner,
       outbox: this.gateway_outbox,
       presence: this.presence,
+      home: { near: () => this.lease.near() },
       client: this.client,
       request_exit: () => this.request_exit(0),
       settle_catalogs: () => this.catalog.settle(),
