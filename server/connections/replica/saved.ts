@@ -73,9 +73,6 @@ export class SavedReplica {
     utimesSync(this.file, now / 1000, now / 1000);
     this.known!.contact_at = now;
   }
-  until(): number | null {
-    return this.read() && this.known!.contact_at + COPY_LIVES_MILLISECONDS;
-  }
   remove(): void {
     this.known = null;
     rmSync(this.folder, { recursive: true, force: true });

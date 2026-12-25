@@ -199,6 +199,7 @@ export class ConnectionOperations {
     act: (login: string) => Promise<Acted<T>>,
   ): Promise<ProgramAnswer<T>> {
     const { account_id, tools, input, after_allow, sign_in_reason } = action;
+    await this.checked(account_id);
     // A lease of the cards still saves in a pause, and no new work can start there.
     const { write_admission } = this.runtime.core;
     if (!write_admission.admits('write')) throw write_admission.refusal();
@@ -256,14 +257,20 @@ export class ConnectionOperations {
     const { service } = this.accounts.find(account_id);
     return await this.ask_for_sign_in(asker, service, 'To do what you allowed', account_id);
   }
+  /**
+   * After a restore, an account waits until the check asked its service. The check itself never
+   * comes here: it opens each login with a permit of its own.
+   */
+  private async checked(account_id: string): Promise<void> {
+    if (this.accounts.find(account_id).checked_at === null) await this.checking;
+  }
   /** Only here does an action go to the connector, and only the action of the permit. */
   private async perform(permit: Permit, late: RequestContext | null = null): Promise<ActionResult> {
     const { client } = this.runtime;
     const { actions, input } = permit;
     if (actions !== 'request' && actions.length !== 1)
       throw new Error('The connector does one action at a time.');
-    // After a restore, an account waits until this check asked its service.
-    if (this.accounts.find(permit.account_id).checked_at === null) await this.checking;
+    await this.checked(permit.account_id);
     const row = this.logins.open(permit);
     const name = actions === 'request' ? null : actions[0]!;
     const { result, outcome } = await act(
@@ -285,6 +292,7 @@ export class ConnectionOperations {
       : result;
   }
   private async send_by_program(permit: Permit, asker: RequestContext): Promise<ActionResult> {
+    await this.checked(permit.account_id);
     const { row, login } = this.logins.open_own(permit);
     const acted = await this.program(row)!.send(login, permit.input);
     const answer = await this.judged(asker, row, 'To do what you allowed', acted);

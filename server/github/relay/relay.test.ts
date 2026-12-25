@@ -180,7 +180,8 @@ beforeEach(async () => {
       ticket_id: 't_one',
       waits: {
         conversation_id: 'one',
-        write_later: async (_path, _body, id) => void waits.push(id),
+        turn: 1,
+        write_later: async (_path, _body, id) => waits.push(id) > 0,
       },
     }),
     line: {
