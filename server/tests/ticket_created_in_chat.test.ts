@@ -23,6 +23,7 @@ import { turn_cloud } from '../cloud/switch.ts';
 import { bind_cloud_setup } from '../cloud_setup/bound.ts';
 import { CloudSetup } from '../cloud_setup/index.ts';
 import { ConnectionCards } from '../connections/cards/index.ts';
+import { pendingAsk } from '../navigation/data/derivation_helpers.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { setup } from './conversation_core_fixture.ts';
 
@@ -246,6 +247,21 @@ test('an agent creation records the real Ticket in the chat that asked, and only
     await add('Second');
     await setup_of_cloud.settle();
     expect(asked()).toEqual([['First', 'pending']]);
+    // Review shows one card of a chat, and a setup must not hide a later question there.
+    const shown = () => {
+      const body = database.read((sql) => pendingAsk(sql, author))?.body;
+      return body?.kind === 'connection_card' ? body.card.card.type : null;
+    };
+    expect(shown()).toBe('cloud_setup');
+    database.write((tx) =>
+      tx.run(
+        `INSERT INTO connection_cards SELECT 'later',conversation_id,requester_kind,requester_id,account_id,
+          json_set(body,'$.card_id','later','$.card',json(?)),result,created_at+1,updated_at FROM connection_cards`,
+        [JSON.stringify({ type: 'sign_in', service: 's', service_name: 'S', reason: 'r' })],
+      ),
+    );
+    expect(shown()).toBe('sign_in');
+    database.write((tx) => tx.run("DELETE FROM connection_cards WHERE card_id='later'"));
     missing = false;
     await setup_of_cloud.settle();
     await add('Third');

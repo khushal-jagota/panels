@@ -12,7 +12,7 @@ import type {
 import { PENDING_ASK_MAXIMUM_BYTES, RECAP_PREVIEW_CHARACTERS } from './derivation_configuration.ts';
 import { digest } from '../logic/json.ts';
 import { PlannerError } from '../../core/contracts.ts';
-import { waiting_card, waiting_key_request } from '../../connections/waiting.ts';
+import { first_waiting } from '../../connections/waiting.ts';
 export type Row = Record<string, any>;
 import type { ManifestStage as WorkflowStage } from '../../shared/workflow.ts';
 export type { WorkflowStage };
@@ -152,38 +152,27 @@ interface WaitingAsk {
 }
 
 export function pendingAsk(sql: ReadSql, id: string): WaitingAsk | null {
-  const ask =
-    openTurnAsk(sql, id) ?? firstCard(pendingCredentialAsk(sql, id), pendingConnectionAsk(sql, id));
+  const ask = openTurnAsk(sql, id) ?? connectionAsk(sql, id);
   if (ask && Buffer.byteLength(JSON.stringify(ask.body)) > PENDING_ASK_MAXIMUM_BYTES)
     ask.body = null;
   return ask;
 }
 
-function firstCard(left: WaitingAsk | null, right: WaitingAsk | null): WaitingAsk | null {
-  if (!left || !right) return left ?? right;
-  return right.created_at < left.created_at ? right : left;
-}
-
-function pendingConnectionAsk(sql: ReadSql, id: string): WaitingAsk | null {
-  const waiting = waiting_card(sql, id);
-  return (
-    waiting && {
-      identity: digest([id, 'connection_card', waiting.card.card_id]),
-      created_at: waiting.created_at,
-      body: { kind: 'connection_card', card: waiting.card },
-    }
-  );
-}
-
-function pendingCredentialAsk(sql: ReadSql, id: string): WaitingAsk | null {
-  const waiting = waiting_key_request(sql, id);
-  if (!waiting) return null;
-  const { request, created_at } = waiting;
-  return {
-    identity: digest([id, 'credential_request', request.request_id]),
-    created_at,
-    body: { kind: 'credential_request', request },
-  };
+function connectionAsk(sql: ReadSql, id: string): WaitingAsk | null {
+  const waiting = first_waiting(sql, id);
+  if (waiting === null) return null;
+  const { created_at } = waiting;
+  return 'card' in waiting
+    ? {
+        identity: digest([id, 'connection_card', waiting.card.card_id]),
+        created_at,
+        body: { kind: 'connection_card', card: waiting.card },
+      }
+    : {
+        identity: digest([id, 'credential_request', waiting.request.request_id]),
+        created_at,
+        body: { kind: 'credential_request', request: waiting.request },
+      };
 }
 
 /** The question that the conversation shows. A key request outlives its turn, so it is not one. */
