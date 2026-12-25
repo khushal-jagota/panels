@@ -26,7 +26,9 @@ export function read_claude_identity(
   // Claude ends with code 1 when nobody is signed in.
   // It is asked without the API key of the machine, but a start gets that key.
   if (!value.loggedIn)
-    return identity(environment.ANTHROPIC_API_KEY ? 'unknown' : 'unauthenticated');
+    return environment.ANTHROPIC_API_KEY
+      ? identity('authenticated', null, 'API key')
+      : identity('unauthenticated');
   if (outcome.exit_code !== 0) return identity('unknown');
   const subscription = optional_text(value.subscriptionType);
   const method = optional_text(value.authMethod);

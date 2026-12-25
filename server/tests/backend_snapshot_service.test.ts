@@ -1093,12 +1093,20 @@ test('Claude freshness_key invalidates on credentials metadata and oauthAccount 
     await vps_service.snapshot(claude);
     expect(vps_probes).toBe(2);
 
-    // Claude is asked without the API key that its agents start with, so this is no "signed out".
     vps_identity = recorded(JSON.stringify({ loggedIn: false }), 1);
-    vps_settings.ANTHROPIC_API_KEY = 'invented';
     utimesSync(vps_paths.credentials_path, new Date(2_000_000), new Date(2_000_000));
-    expect((await vps_service.snapshot(claude)).identity?.status).toBe('unknown');
+    expect((await vps_service.snapshot(claude)).identity?.status).toBe('unauthenticated');
     expect(vps_probes).toBe(3);
+    // Claude is asked without the API key that its agents start with. Only a clear answer takes
+    // the place of "signed out" on the last card.
+    vps_settings.ANTHROPIC_API_KEY = 'invented';
+    utimesSync(vps_paths.credentials_path, new Date(3_000_000), new Date(3_000_000));
+    expect((await vps_service.snapshot(claude)).identity).toMatchObject({
+      status: 'authenticated',
+      account_label: null,
+      detail: 'API key',
+    });
+    expect(vps_probes).toBe(4);
 
     // Mac layout: no .credentials.json exists; Keychain login switches update ~/.claude.json.
     const mac_home = join(root, 'mac-home');
