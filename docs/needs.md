@@ -11,6 +11,7 @@ A notice already handed to delivery is not removed. It moves to `stopping`, and 
 The rule set derives step openers, review notices, error alerts and memory notices. A Worker that asked for a [rerun](worker-steps.md#command-stages) also gets an error alert if that run fails. Some events write their notices in the same transaction:
 
 - a [Manager schedule](managers.md#schedules) wake or failure, to its Manager or The Boss. A newer due wake replaces an undelivered wake from the same schedule. Delivery checks again before a held message leaves the queue.
+- the news or the fault of a [script that watches a service](watches.md), to the agent that owns it. Each one arrives, and a newer one replaces none;
 - a [measure source](measures.md) failure, to the Manager or the Chief that is responsible for it;
 - an agent's message that its record settles as discarded or refused, to its sender, once. Owner messages and Regular Staff's own notices have no such notice;
 - a Ticket that moves to another Manager or the Chief, to the new one, unless it made the move. The old one is not told;
