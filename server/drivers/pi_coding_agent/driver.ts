@@ -52,6 +52,7 @@ export const pi_driver: AgentDriver<null> = {
       code: /enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
     },
     sign_out: { kind: 'command', arguments: ['auth', 'logout', 'openai-codex'] },
+    removal_sign_out: 'some_logins',
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

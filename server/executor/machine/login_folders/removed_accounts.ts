@@ -1,0 +1,168 @@
+/** Signs removed accounts out and deletes their login folders, on the word of home alone. */
+import { join } from 'node:path';
+import type { AgentAccountFolder } from '../../wire.generated.ts';
+import { capped_failure_text } from '../../../conversation/logic/backend_events.ts';
+import { MAX_WORKSPACE_STATE_IDS } from '../configuration.ts';
+import type { MachineAdapterHost } from '../adapters.ts';
+import type { MachineCatalog } from '../catalog/index.ts';
+import { error_code } from '../file_metadata.ts';
+import type { MachineNativeChildrenContract } from '../runner/contracts.ts';
+import {
+  clear_outcome,
+  delete_login_folder,
+  login_folders_on_disk,
+  outcomes,
+  read_outcome,
+  write_outcome,
+} from './delete.ts';
+import { LOGIN_FOLDERS, type AddedAccount } from './index.ts';
+
+const QUESTION_INTERVAL_SECONDS = 60;
+/** One try with each question makes an hour in which the machine runs and home answers. */
+export const SIGN_OUT_TRIES = 60;
+const REASON_MAX_CHARACTERS = 200;
+
+export interface RemovedAccountsOptions {
+  readonly executor_root: string;
+  readonly adapters: Pick<MachineAdapterHost, 'drivers' | 'login_folders' | 'account_to_sign_out'>;
+  readonly catalog: Pick<MachineCatalog, 'end_account' | 'sign_out_account'>;
+  readonly client: {
+    /** Null from a home that is too old for the question. */
+    removed_accounts(
+      folders: readonly AgentAccountFolder[],
+      signal: AbortSignal,
+    ): Promise<readonly AgentAccountFolder[] | null>;
+  };
+  readonly children: Pick<MachineNativeChildrenContract, 'uses_account'>;
+  readonly warn: (message: string) => void;
+}
+const key_of = ({ program, account_id }: AddedAccount) => `${program}/${account_id}`;
+
+/** What the person reads. The error of a delete can name a path of this process alone. */
+export function delete_failure(error: unknown): string {
+  const code = error_code(error);
+  if (code === 'EACCES' || code === 'EPERM')
+    return 'This machine account has no right to delete its folder.';
+  return capped_failure_text(
+    error instanceof Error ? error.message : String(error),
+    REASON_MAX_CHARACTERS,
+  );
+}
+/** The recorded usage inside the login folder. */
+export async function session_folders(
+  { drivers, login_folders }: Pick<MachineAdapterHost, 'drivers' | 'login_folders'>,
+  executor_root: string,
+  { program, account_id }: AddedAccount,
+): Promise<string[]> {
+  const usage = drivers.find(({ instance_id }) => instance_id === program)?.transcript_usage;
+  if (usage === undefined) return [];
+  const folder = join(executor_root, LOGIN_FOLDERS, program, account_id);
+  const own = login_folders.usage_folders().find((one) => one.folder === folder);
+  return own === undefined ? [] : [...((await usage(own.environment))?.home_directories ?? [])];
+}
+
+export class RemovedAccounts {
+  private readonly options: RemovedAccountsOptions;
+  private next_question = 0;
+  private readonly sign_out_tries = new Map<string, number>();
+  private readonly failed_deletes = new Map<string, { tries: number; reason: string }>();
+  constructor(options: RemovedAccountsOptions) {
+    this.options = options;
+  }
+  async cleanup(signal: AbortSignal): Promise<void> {
+    if (performance.now() / 1000 < this.next_question) return;
+    this.next_question = performance.now() / 1000 + QUESTION_INTERVAL_SECONDS;
+    const { executor_root, adapters } = this.options;
+    const accounts = login_folders_on_disk(executor_root);
+    const present = new Set(accounts.map(key_of));
+    // Home may only hear that a login is deleted when its folder is gone.
+    const ended = (await outcomes(executor_root)).filter(
+      ({ account }) => !present.has(key_of(account)),
+    );
+    const folders: AgentAccountFolder[] = [
+      ...accounts.map((account) => {
+        const failed = this.failed_deletes.get(key_of(account));
+        return failed !== undefined && failed.tries >= SIGN_OUT_TRIES
+          ? { ...account, stays_because: failed.reason }
+          : account;
+      }),
+      ...ended.map(({ account, outcome }) => ({ ...account, outcome })),
+    ];
+    const removed = await this.removed(folders, signal);
+    if (removed === null) return;
+    for (const { account } of ended) await clear_outcome(executor_root, account);
+    for (const account of accounts)
+      if (removed.has(key_of(account))) await this.remove(account, signal);
+      else adapters.login_folders.stay(account);
+  }
+  private async removed(
+    folders: readonly AgentAccountFolder[],
+    signal: AbortSignal,
+  ): Promise<Set<string> | null> {
+    const removed = new Set<string>();
+    for (let offset = 0; offset < folders.length; offset += MAX_WORKSPACE_STATE_IDS) {
+      const answer = await this.options.client.removed_accounts(
+        folders.slice(offset, offset + MAX_WORKSPACE_STATE_IDS),
+        signal,
+      );
+      signal.throwIfAborted();
+      if (answer === null) return null;
+      for (const account of answer) removed.add(key_of(account));
+    }
+    return removed;
+  }
+  private async remove(account: AddedAccount, signal: AbortSignal): Promise<void> {
+    const { adapters, children } = this.options;
+    const key = key_of(account);
+    // The account must leave before the look at the agents, or a start can come between.
+    adapters.login_folders.leave(account);
+    if (children.uses_account(account.program, account.account_id)) return;
+    try {
+      // The removals before this one can take minutes, so the first answer can be old.
+      if (!(await this.removed([account], signal))?.has(key)) {
+        adapters.login_folders.stay(account);
+        return;
+      }
+      if (!(await this.sign_out(account, signal))) return;
+      await delete_login_folder(
+        this.options.executor_root,
+        account,
+        await session_folders(adapters, this.options.executor_root, account),
+        signal,
+      );
+      this.sign_out_tries.delete(key);
+      this.failed_deletes.delete(key);
+      adapters.login_folders.stay(account);
+    } catch (error) {
+      signal.throwIfAborted();
+      const reason = delete_failure(error);
+      const before = this.failed_deletes.get(key);
+      this.failed_deletes.set(key, { tries: (before?.tries ?? 0) + 1, reason });
+      if (before?.reason !== reason)
+        this.options.warn(`Could not delete the login of a removed account ${key}: ${reason}`);
+    }
+  }
+  /** True when the folder can go. */
+  private async sign_out(account: AddedAccount, signal: AbortSignal): Promise<boolean> {
+    const { executor_root, adapters, catalog } = this.options;
+    const key = key_of(account);
+    await catalog.end_account(account);
+    if ((await read_outcome(executor_root, account)) !== null) return true;
+    const signed_out = await catalog.sign_out_account(account);
+    signal.throwIfAborted();
+    // For the other programs, the person already read that the provider can still list the login.
+    const promised =
+      adapters.account_to_sign_out(account)?.manifest.removal_sign_out === 'every_login';
+    if (!signed_out && promised) {
+      const tries = (this.sign_out_tries.get(key) ?? 0) + 1;
+      this.sign_out_tries.set(key, tries);
+      if (tries < SIGN_OUT_TRIES) return false;
+    }
+    await write_outcome(
+      executor_root,
+      account,
+      !signed_out && promised ? 'sign_out_failed' : 'deleted',
+    );
+    return true;
+  }
+}

@@ -43,6 +43,7 @@ import {
 import { InboxStore, require_manager_files_machine } from './data/inbox.ts';
 import { current_manager_id } from '../managers/id_replacements.ts';
 import { deleted_manager_ids } from './data/deleted_managers.ts';
+import { removed_accounts } from '../agent_accounts/removal.ts';
 import { remove_folders_of_deleted_managers } from '../files/lifecycle.ts';
 import { acting_child_owner, current_agent_owner } from './data/child_custody.ts';
 import { FileStaging, HomeFiles } from './home_files.ts';
@@ -337,6 +338,9 @@ export class HomeExecutor {
                     request.manager_ids,
                   ),
                 }
+              : {}),
+            ...(request.account_folders
+              ? { removed_accounts: removed_accounts(sql, request.account_folders) }
               : {}),
           };
         }),

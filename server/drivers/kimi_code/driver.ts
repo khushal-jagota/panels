@@ -56,6 +56,7 @@ export const kimi_code_driver: AgentDriver<null> = {
     },
     // The CLI has no logout command. Its ACP server offers logout.
     sign_out: { kind: 'acp', arguments: ['acp'] },
+    removal_sign_out: 'some_logins',
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

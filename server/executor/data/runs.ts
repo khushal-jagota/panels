@@ -7,6 +7,8 @@ import type {
 import { PlannerError } from '../../core/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { reviewedStage } from '../../shared/agentReviewer.ts';
+import { removed_account_of_conversation } from '../../agent_accounts/removal.ts';
+import { account_removed } from '../../ticket_workspaces/start_failures.ts';
 import { machine_unavailable_reason } from '../../tickets/locale_configuration.ts';
 import { current_incarnation, require_incarnation_owner } from '../home_presence_store.ts';
 import { ExecutorValidationError, decode_json } from '../protocol.ts';
@@ -136,6 +138,9 @@ export class ExecutorStore {
           throw new PlannerError('validation', 'Child assignment identity conflicts');
         return;
       }
+      // The account can go after the check of the start and before this write.
+      const removed = removed_account_of_conversation(tx, child.conversation_id);
+      if (removed !== null) throw new BackendSpawnFailed(account_removed(removed.name));
       const retained = tx.get<{ stop_state: string }>(
         'SELECT stop_state FROM machine_runs WHERE conversation_id=?',
         [child.conversation_id],

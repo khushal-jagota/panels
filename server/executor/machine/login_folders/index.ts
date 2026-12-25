@@ -25,6 +25,22 @@ export interface LoginFolders {
   /** Only a sign-in calls this. A start must never make an empty login. */
   create(program: string, account_id?: string): LoginFolder;
   list(): AddedAccount[];
+  /** From now on, nothing starts, signs in or reads with this account here. */
+  leave(account: AddedAccount): void;
+  /** Home no longer calls the account removed, or its folder is gone. */
+  stay(account: AddedAccount): void;
+  /**
+   * The folder of an account that leaves, for its sign-out. Null: only the folder goes, because a
+   * sign-out has no proof or can reach another account.
+   */
+  open_for_sign_out(account: AddedAccount): LoginFolder | null;
+  /** Every folder with recorded usage of an added account, also of a removed one. */
+  usage_folders(): UsageFolder[];
+}
+export interface UsageFolder {
+  readonly program: string;
+  readonly folder: string;
+  readonly environment: Readonly<NodeJS.ProcessEnv>;
 }
 export interface LoginFolderOptions {
   readonly drivers: readonly {
@@ -37,12 +53,15 @@ export interface LoginFolderOptions {
   readonly executor_root: string;
   readonly platform: NodeJS.Platform;
 }
+/** Below the executor root: the logins, and what the usage still counts after a removal. */
+export const LOGIN_FOLDERS = 'agent-accounts';
+export const KEPT_FOLDERS = 'removed-agent-accounts';
 export class NotSignedInHere extends BackendSpawnFailed {}
 
 /** The ID becomes a folder name, and it comes from the wire. */
-const ACCOUNT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+export const ACCOUNT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
-function names_in(folder: string): string[] {
+export function names_in(folder: string): string[] {
   try {
     return readdirSync(folder);
   } catch (error) {
@@ -55,7 +74,9 @@ const is_folder = (path: string) =>
 
 export function create_login_folders(options: LoginFolderOptions): LoginFolders {
   const { environment, platform } = options;
-  const root = join(options.executor_root, 'agent-accounts');
+  const root = join(options.executor_root, LOGIN_FOLDERS);
+  const leaving = new Set<string>();
+  const key = ({ program, account_id }: AddedAccount) => `${program}/${account_id}`;
 
   function first_home({ home }: DriverManifest): string | null {
     if (home === undefined) return null;
@@ -98,8 +119,12 @@ export function create_login_folders(options: LoginFolderOptions): LoginFolders 
       throw new BackendSpawnFailed(`${label} can have one account only.`);
     if (!ACCOUNT_ID.test(account_id)) throw new BackendSpawnFailed('The account ID is not valid.');
     const folder = join(root, program, account_id);
+    if (leaving.has(key({ program, account_id }))) throw new NotSignedInHere(ACCOUNT_NOT_SIGNED_IN);
     if (make) mkdirSync(folder, { recursive: true, mode: 0o700 });
     if (!is_folder(folder)) throw new NotSignedInHere(ACCOUNT_NOT_SIGNED_IN);
+    return in_folder(manifest, folder);
+  }
+  function in_folder(manifest: DriverManifest, folder: string) {
     return {
       environment: {
         ...added_environment(manifest),
@@ -123,5 +148,26 @@ export function create_login_folders(options: LoginFolderOptions): LoginFolders 
           .filter((name) => ACCOUNT_ID.test(name) && is_folder(join(root, program, name)))
           .map((account_id) => ({ program, account_id })),
       ),
+    leave: (account) => void leaving.add(key(account)),
+    stay: (account) => void leaving.delete(key(account)),
+    open_for_sign_out({ program, account_id }) {
+      const manifest = programs.get(program)?.manifest;
+      if (manifest?.accounts !== 'several' || manifest.removal_sign_out === undefined) return null;
+      return in_folder(manifest, join(root, program, account_id));
+    },
+    usage_folders: () =>
+      [...programs].flatMap(([program, { manifest }]) => {
+        if (manifest.home === undefined) return [];
+        return [root, join(options.executor_root, KEPT_FOLDERS)].flatMap((folders) =>
+          names_in(join(folders, program))
+            .map((name) => join(folders, program, name))
+            .filter(is_folder)
+            .map((folder) => ({
+              program,
+              folder,
+              environment: in_folder(manifest, folder).environment,
+            })),
+        );
+      }),
   };
 }

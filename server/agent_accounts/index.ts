@@ -25,11 +25,14 @@ const FIRST_NAME = 'Personal';
 const NAME = /^[\p{L}\p{N}]+(?:[ -][\p{L}\p{N}]+)*$/u;
 const NAME_MAX_CHARS = 24;
 /** The one owner of today. */
-const OWNER = ['person', 'owner'] as const;
+export const OWNER = ['person', 'owner'] as const;
 
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
   throw new PlannerError('validation', message, detail);
 };
+export function account_is_removed(sql: ReadSql, account_id: string): boolean {
+  return find_account(sql, account_id)?.removed_at != null;
+}
 function read_rows(sql: ReadSql, where: string, value: string): AgentAccount[] {
   return sql
     .all<Omit<AgentAccount, 'is_default'> & { is_default: number }>(
@@ -39,7 +42,7 @@ function read_rows(sql: ReadSql, where: string, value: string): AgentAccount[] {
     )
     .map((row) => ({ ...row, is_default: Boolean(row.is_default) }));
 }
-function find_account(sql: ReadSql, account_id: string): AgentAccount | undefined {
+export function find_account(sql: ReadSql, account_id: string): AgentAccount | undefined {
   return read_rows(sql, 'account_id=?', account_id)[0];
 }
 

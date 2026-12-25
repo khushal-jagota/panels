@@ -117,6 +117,7 @@ export interface MachineNativeChildrenContract {
   authenticate(child_id: string | null, capability: string | null): MachineRunningChild;
   get(child_id: string): MachineRunningChild | null;
   retained_children(): readonly MachineRunningChild[];
+  uses_account(program: string, account_id: string): boolean;
   is_retiring(child_id: string): boolean;
   tell_worker(ticket_id: string, words: string): Promise<void>;
   /** Fence new native work first. The command owner joins its commands/source work separately. */

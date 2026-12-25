@@ -9,7 +9,7 @@ import {
 } from '../../../message_delivery/attachment_transport.ts';
 /** Protocol-22 Mac client. Each request retains its loop's independent session owner. */
 import type { ServerLinkAdmission } from '../../../server_link/contracts.ts';
-import type { WorkerSetupReport } from '../../wire.generated.ts';
+import type { AgentAccountFolder, WorkerSetupReport } from '../../wire.generated.ts';
 import { CLIENT_IDENTITY_HEADER } from '../../../client_versions/contracts.ts';
 import type { ClientIdentity } from '../../../client_versions/contracts.ts';
 import type { ExecutorIdentity } from '../../../execution_identity.ts';
@@ -391,6 +391,30 @@ export class MachineHttpClient {
     return (
       decode_bounded(reply.body, 'WorkspaceStatesReply', { limit }).deleted_manager_ids ?? null
     );
+  }
+  /** Null from a home that is too old for the question. */
+  async removed_accounts(
+    account_folders: readonly AgentAccountFolder[],
+    signal?: AbortSignal,
+  ): Promise<readonly AgentAccountFolder[] | null> {
+    const limit = settings.MAX_WORKSPACE_STATES_BYTES;
+    const reply = await this.compressed_json(
+      {
+        loop: 'reads',
+        method: 'POST',
+        path: '/api/executor/workspaces/states',
+        body: encode_bounded(
+          { ticket_ids: [], account_folders: [...account_folders] },
+          'WorkspaceStatesRequest',
+          { limit },
+        ),
+        timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+        signal,
+      },
+      limit,
+    );
+    if (reply.status !== 200) throw http_error(reply.status, reply.body);
+    return decode_bounded(reply.body, 'WorkspaceStatesReply', { limit }).removed_accounts ?? null;
   }
   async register_workspace(
     child: ChildReference,

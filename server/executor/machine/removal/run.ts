@@ -24,6 +24,7 @@ import { HomeDepartures } from '../transport/home_departure.ts';
 import { MachineHttpClient } from '../transport/http.ts';
 import { KeptWorkSearch } from './kept_work.ts';
 import { erase_contents, finish_erase, plan_erase } from './erase.ts';
+import { sign_out_added_accounts, type SignOutState } from './sign_out.ts';
 import { order_removal, removal_order, type RemovalOrder } from './order.ts';
 
 /** A person pushes or copies the work in this time, so the removal looks again. */
@@ -47,6 +48,7 @@ export interface RemovalState {
   order?: RemovalOrder;
   /** The machine's key is gone or about to go, so no server can answer any more. */
   finishing?: boolean;
+  sign_outs?: SignOutState;
 }
 
 /** True when the saved server itself says it now. Null when this answer decides nothing. */
@@ -201,6 +203,13 @@ export async function remove_once(
     }
     const plan = state.order!.erasing!;
     try {
+      await sign_out_added_accounts({
+        ...erase_options,
+        panels_server_url: options.panels_server_url,
+        one_shot_children,
+        worker_supervision: supervision,
+        state: (state.sign_outs ??= { tries: new Map() }),
+      });
       await erase_contents(erase_options, plan, link.current());
     } catch (error) {
       signal.throwIfAborted();

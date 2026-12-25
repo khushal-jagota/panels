@@ -16,6 +16,7 @@ import {
   model_catalog_cleanup_pending,
   remember_model_catalog_failure,
 } from '../../../conversation/backends/catalog_cleanup.ts';
+import type { AddedAccount } from '../login_folders/index.ts';
 import type { ModelListRequest } from '../../wire.generated.ts';
 import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import type { CanonicalCatalogResult } from '../mailbox/contracts.ts';
@@ -188,6 +189,13 @@ export class MachineCatalog {
       }
     }
     return this.failure;
+  }
+  async end_account(account: AddedAccount): Promise<void> {
+    await this.dependencies.end_account?.(account);
+  }
+  async sign_out_account(account: AddedAccount): Promise<boolean> {
+    if (this.closed) throw new ServerLifecycleError('Mac catalog is stopped.');
+    return (await this.dependencies.sign_out_account?.(account)) ?? true;
   }
   launched(backend: string) {
     if (!this.closed) this.dependencies.launched?.(backend);

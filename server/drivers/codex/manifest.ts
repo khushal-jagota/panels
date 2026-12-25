@@ -25,4 +25,5 @@ export const codex_manifest: DriverManifest = {
     manual_only_detail: 'Update this copy of Codex with its installer on this machine.',
   },
   sign_out: { kind: 'command', arguments: ['logout'] },
+  removal_sign_out: 'every_login',
 };

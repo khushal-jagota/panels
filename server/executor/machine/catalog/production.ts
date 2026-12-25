@@ -19,6 +19,7 @@ import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../../lifecyc
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import type { MachineAdapterHost, MachineDriver } from '../adapters.ts';
 import { NotSignedInHere } from '../login_folders/index.ts';
+import type { AddedAccount as LeavingAccount } from '../login_folders/index.ts';
 import { BackendSpawnFailed } from '../../../conversation/backends/contracts.ts';
 import type { BackendRequest, JsonObject } from '../../wire.generated.ts';
 import { MachineCatalog } from './index.ts';
@@ -69,8 +70,9 @@ export function create_machine_catalog(options: {
   const failed_cleanup = new Map<ModelCatalogCleanupFailed, string>();
   let environment_stop: Promise<PromiseSettledResult<void | undefined>[]> | undefined;
   let source_stop_options: StopOptions | undefined;
-  const controllers = new Set<AbortController>(),
-    probes = new Set<Promise<unknown>>();
+  /** Each open probe with the key of its source. */
+  const controllers = new Map<AbortController, string>(),
+    probes = new Map<Promise<unknown>, string>();
   let closed = false;
   // Only log the stage and system code. Provider errors can contain private output.
   function warn(backend: string, error: unknown) {
@@ -105,7 +107,7 @@ export function create_machine_catalog(options: {
       async probe(read) {
         if (closed) throw new DOMException('Mac catalogs stopped.', 'AbortError');
         const controller = new AbortController();
-        controllers.add(controller);
+        controllers.set(controller, backend);
         const reading = Promise.resolve().then(async () => {
           // Do not pile up stuck processes on repeated refreshes of this tool.
           for (const [failure, key] of failed_cleanup)
@@ -113,7 +115,7 @@ export function create_machine_catalog(options: {
           controller.signal.throwIfAborted();
           return read(controller.signal);
         });
-        probes.add(reading);
+        probes.set(reading, backend);
         try {
           return await reading;
         } catch (error) {
@@ -216,14 +218,16 @@ export function create_machine_catalog(options: {
     readonly cards: BackendSnapshotService;
     readonly probes: BackendProbeEnvironment;
   }
+  const account_key = (backend: string, account_id: string) => `${backend}/${account_id}`;
   /** Made at the first request that names the account. */
   const added = new Map<string, AddedAccount>();
   const all_sources = () => [...sources, ...[...added.values()].map(({ program }) => program)];
   function added_account(backend: string, account_id: string, create: boolean): AddedAccount {
     const driver = options.host.account(backend, account_id, { create });
-    const key = `${backend}/${account_id}`;
-    const known = added.get(key);
-    if (known) return known;
+    const key = account_key(backend, account_id);
+    return added.get(key) ?? make_account(driver, key);
+  }
+  function make_account(driver: MachineDriver, key: string): AddedAccount {
     if (closed) throw new DOMException('Mac catalogs stopped.', 'AbortError');
     // The status commands of a program run with the environment of the account too.
     const probes =
@@ -243,6 +247,41 @@ export function create_machine_catalog(options: {
     const account = { program, cards, probes };
     added.set(key, account);
     return account;
+  }
+  /** Ends each process of the account, and forgets it. It throws if one did not end. */
+  async function end_account(key: string): Promise<void> {
+    const account = added.get(key);
+    if (account === undefined) return;
+    const reason = new DOMException('The account was removed.', 'AbortError');
+    for (const [controller, of_key] of controllers) if (of_key === key) controller.abort(reason);
+    const { program, probes: own_probes } = account;
+    await release(key, () => program.source.shutdown?.());
+    await program.engine?.shutdown();
+    if (own_probes !== options.environment) await own_probes.shutdown?.();
+    await Promise.allSettled(
+      [...probes].flatMap(([probe, of_key]) => (of_key === key ? [probe] : [])),
+    );
+    for (const [failure, of_key] of failed_cleanup) if (of_key === key) await retry(failure, key);
+    added.delete(key);
+  }
+  /** False when the program could not sign out and does not say that nobody is signed in. */
+  async function sign_out_account(account: LeavingAccount): Promise<boolean> {
+    const driver = options.host.account_to_sign_out(account);
+    if (driver === null) return true;
+    const key = account_key(account.program, account.account_id);
+    await end_account(key);
+    const { program } = make_account(driver, key);
+    try {
+      await program.source.sign_in!.sign_out!();
+      return true;
+    } catch (error) {
+      if (closed) throw error;
+      // The message of the program can name the person.
+      console.warn('The sign-out of a removed account failed', account.program);
+      return false;
+    } finally {
+      await end_account(key);
+    }
   }
   const is_added = (backend: string, account_id: string | undefined): account_id is string =>
     account_id !== undefined && account_id !== backend;
@@ -334,14 +373,16 @@ export function create_machine_catalog(options: {
       }
     },
     backend_request,
+    end_account: ({ program, account_id }) => end_account(account_key(program, account_id)),
+    sign_out_account,
     backend_ids: sources.map(({ instance_id }) => instance_id),
     on_failure: options.on_failure,
     async cancel_sources(reason) {
-      for (const controller of controllers) controller.abort(reason);
+      for (const controller of controllers.keys()) controller.abort(reason);
       const cancels = all_sources().map(({ key, source }) =>
         release(key, () => source.cancel?.(reason)),
       );
-      const cleanup = await Promise.allSettled([...cancels, ...probes]);
+      const cleanup = await Promise.allSettled([...cancels, ...probes.keys()]);
       for (const result of cleanup.slice(0, cancels.length))
         if (result.status === 'rejected') throw result.reason;
     },
@@ -349,7 +390,7 @@ export function create_machine_catalog(options: {
       source_stop_options ??= stop_options;
       closed = true;
       const reason = new DOMException('Mac catalogs stopped.', 'AbortError');
-      for (const controller of controllers) controller.abort(reason);
+      for (const controller of controllers.keys()) controller.abort(reason);
       // Retry failed native closes before joining the barrier, since its wait depends on that
       // retry.
       environment_stop ??= Promise.allSettled([
@@ -367,7 +408,7 @@ export function create_machine_catalog(options: {
         Promise.resolve().then(() => options.github?.shutdown(stop_options)),
         Promise.resolve().then(() => options.recorded_usage?.stop(stop_options)),
       ];
-      const cleanup = await Promise.allSettled([...shutdowns, ...probes]);
+      const cleanup = await Promise.allSettled([...shutdowns, ...probes.keys()]);
       // A probe never shuts the host down. The host still joins actual child lifetimes.
       await Promise.allSettled([...failed_cleanup].map(([failure, key]) => retry(failure, key)));
       const errors = [...(await environment_stop), ...cleanup.slice(0, shutdowns.length)].flatMap(

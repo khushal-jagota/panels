@@ -59,6 +59,7 @@ import { MachineInputs } from '../inputs.ts';
 import { AgentGateway } from '../ipc/gateway.ts';
 import { GatewayOutbox } from '../ipc/outbox.ts';
 import { MachinePreviews } from '../../../previews/machine.ts';
+import { RemovedAccounts } from '../login_folders/removed_accounts.ts';
 import { DeletedManagerFolders } from '../runner/deleted_manager_folders.ts';
 import { work_folders_are_served } from '../server_folders.ts';
 import { production_server_move } from '../server_move/production.ts';
@@ -397,6 +398,15 @@ export class MachineHostService {
         folders_are_served: () => this.work_folders_are_served(),
         client: this.client,
         children: () => this.runner.native_children.retained_children(),
+        warn: console.warn,
+      }),
+      // The home machine runs this too, because only its machine code can sign out.
+      removed_accounts: new RemovedAccounts({
+        executor_root: configuration.paths.root,
+        adapters,
+        catalog: this.catalog,
+        client: this.client,
+        children: this.runner.native_children,
         warn: console.warn,
       }),
       updates: this.updates,

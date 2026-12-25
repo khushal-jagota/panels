@@ -46,4 +46,5 @@ export const claude_manifest: DriverManifest = {
     paste: { kind: 'code', browser_can_finish: true },
   },
   sign_out: { kind: 'command', arguments: ['auth', 'logout'] },
+  removal_sign_out: 'every_login',
 };

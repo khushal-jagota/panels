@@ -55,4 +55,9 @@ export interface DriverManifest {
   readonly status_recipe: ProbeRecipe;
   readonly sign_in?: SignInRecipe;
   readonly sign_out?: SignOutRecipe;
+  /**
+   * What `sign_out` ends when a person removes an added account. Absent: the removal only deletes
+   * the login folder. Say `every_login` only with proof, because the person then reads no warning.
+   */
+  readonly removal_sign_out?: 'every_login' | 'some_logins';
 }
