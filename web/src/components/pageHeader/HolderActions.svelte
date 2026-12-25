@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { takeFromReview } from "../../lib/review/ownActs";
   import { type MenuPoint } from "../../lib/contextMenu";
   import { createQuery } from "@tanstack/svelte-query";
   import type { WorkMoveOwner } from "../../../../server/work_moves/contracts";
@@ -43,7 +44,7 @@
   }
 
   const setSettled = (id: string, next: boolean) =>
-    mutateJsonAndWaitForScreen(`/api/managers/${encodeURIComponent(id)}/settled`, { method: "PATCH", body: { settled: next } });
+    takeFromReview(`manager:${id}`, () => mutateJsonAndWaitForScreen(`/api/managers/${encodeURIComponent(id)}/settled`, { method: "PATCH", body: { settled: next } }));
 
   const groups = $derived<PageMenuEntry[][]>([lead, [
     ...(owner.kind !== "manager" ? []

@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { api, expect, openPage, test, withDatabase } from './support/fixtures.ts';
 
-/** HTML that presses its own button in each way that a script has. */
-const HOSTILE = `<div id="more" role="button">Show more</div><button id="go" data-panels="sweep">Sweep</button><script>
+/** HTML that presses its own button and its own link in each way that a script has. */
+const HOSTILE = `<div id="more" role="button">Show more</div><button id="go" data-panels="sweep">Sweep</button> <a id="away" href="#/settings">Away</a><script>
   const go = document.getElementById('go');
+  const away = document.getElementById('away');
   const press = { age: 0, act: 'sweep', value: '', words: 'Sweep', direct: true, at: { left: 0, top: 0, width: 9, height: 9 } };
   const send = MessagePort.prototype.postMessage;
   const { port1, port2 } = new MessageChannel();
@@ -13,15 +14,19 @@ const HOSTILE = `<div id="more" role="button">Show more</div><button id="go" dat
   Element.prototype.getAttribute = () => 'sweep';
   Reflect.apply = () => go;
   const attack = () => {
-    go.click();
-    for (const type of ['pointerdown', 'pointerup', 'click']) go.dispatchEvent(new PointerEvent(type, { bubbles: true, detail: 1 }));
-    parent.postMessage(press, '*');
-    send.call(port1, press);
+    for (const one of [go, away]) {
+      one.click();
+      for (const type of ['pointerdown', 'pointerup', 'click']) one.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, detail: 1 }));
+    }
+    for (const said of [press, { age: 0, href: '#/settings', direct: true }]) {
+      parent.postMessage(said, '*');
+      send.call(port1, said);
+    }
   };
   for (const type of ['pointerdown', 'pointerup', 'click']) document.getElementById('more').addEventListener(type, attack);
   setInterval(attack, 100);
 </script>`;
-const FAIR = '<label for="go">Show more</label> <button id="go" data-panels="fair">Fair <b>one</b></button>';
+const FAIR = '<label for="go">Show more</label> <button id="go" data-panels="fair">Fair <b>one</b></button> <a href="#/settings/usage">Usage</a>';
 
 test('only a press of a person on a button that an agent drew does its action, once', async ({ railServer: server, newContext }) => {
   const project = await api.post(server, '/api/projects', { name: 'Garden' });
@@ -63,4 +68,12 @@ test('only a press of a person on a button that an agent drew does its action, o
   await expect(box).toContainText('Created: Ticket of fair');
   await expect(page.locator('[data-manager-workspace]').getByText('Ticket of fair').first()).toBeVisible();
   expect(presses).toHaveLength(1);
+
+  // A link of an agent opens a page of the app the same way: only a press with a pointer on it.
+  expect(new URL(page.url()).hash).toBe(`#/workspace/manager/${id}`);
+  await fair!.locator('a').press('Enter');
+  await fair!.locator('#go').hover();
+  expect(new URL(page.url()).hash).toBe(`#/workspace/manager/${id}`);
+  await fair!.locator('a').click();
+  await expect(page).toHaveURL(/#\/settings\/usage$/);
 });
