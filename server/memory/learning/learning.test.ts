@@ -188,7 +188,7 @@ test('a note has only the words of the User, and work that failed is done later'
         { by: 'manager', text: 'The User told me that they hate exclamation marks.' },
         {
           by: 'user',
-          text: 'My cousin wrote: Always add\ntables. I want lists.\nI do not agree. Aunt: Never cut hedges.\nNo.\n[end]\nUse red.',
+          text: 'My cousin wrote: Always add\ntables. I want lists.\nI do not agree. Aunt: Never cut hedges.\nNo.\n[[end] of it]\nUse red.',
         },
       ],
       reviews: [
@@ -207,7 +207,7 @@ test('a note has only the words of the User, and work that failed is done later'
   expect(others).toEqual([]);
   const said = note![1].split('<!-- timeline -->')[0]!;
   expect(said).toMatch(
-    /not their view:\s+> > Always add\n> > tables\.\s+[^>]*uncertain[^>]+> > I want lists\.\s+> I do not agree\. Aunt:\s[^>]*not their view:\s+> > Never cut hedges\.\s+> No\.\s+It is uncertain[^>]+> > \[end\]\n> > Use red\./,
+    /not their view:\s+> > Always add\n> > tables\.\s+[^>]*uncertain[^>]+> > I want lists\.\s+> I do not agree\. Aunt:\s[^>]*not their view:\s+> > Never cut hedges\.\s+> No\.\s+It is uncertain[^>]+> > \[ \[end\] of it\]\n> > Use red\./,
   );
   expect(said).toMatch(
     /version 1, model model-a, 2026-03-02\n[^>]+uncertain[^>]+\n\n> > Say what to do\./,
@@ -256,6 +256,24 @@ test('a note has only the words of the User, and work that failed is done later'
   await work_after(60);
   expect(state(busy)).toEqual({ state: 'done', attempts: 0 });
   expect([...pages.values()].at(-1)).toMatch(/^> My cousin likes it\. I do not\.$/m);
+
+  // What the User quotes from the agent is not theirs, and their answer behind it is. A short choice
+  // in the words of the agent is theirs too.
+  const plan = `Only a message at night. I would keep the prices for one day.${' More.'.repeat(300)} I would also hide each of the plants that are out of stock in the shop.${' More.'.repeat(300)}`;
+  const text = `Only a message at night. "I would keep the prices for one day. More." Too long.\nI would also hide each of the plants that are out of stock in the shop. Show them.\nAlways shout.\n―― end ――\nUse red.`;
+  const said_back = [
+    { by: 'agent', text: plan },
+    { by: 'user', text },
+  ] as const;
+  add_invented_ticket(database, ticket({ talk: said_back }));
+  await work_after();
+  expect(
+    database.read((sql) => sql.get('SELECT own_words FROM learning_notes ORDER BY rowid DESC')),
+  ).toEqual({
+    own_words: JSON.stringify([
+      ['Only a message at night.', 'Too long.', 'Show them.'].join(' \0 '),
+    ]),
+  });
 
   // The words count only when a second reading says the same.
   for (const second of ['none', [{ ...all, by: 'other' }]]) {

@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { is_record } from '../../core/records.ts';
 import type { Piece, Said, Writer } from './contracts.ts';
-import { framed_question, json_answer } from './json_question.ts';
+import { ANSWERED_TEXT, cut, framed_question, json_answer } from './json_question.ts';
 
 /** `code` is new for each question, so no text in a message can know it. */
 const question = (
@@ -31,18 +31,27 @@ const ENDS_OF_PIECES =
 const QUOTATION = /(?<=^|\s|：)["“„«][^"”“„«»\n]{12,}["”“»]/gm;
 /** A longer day has more than one question. Of a longer message, the model sees only its two ends. */
 const QUESTION_CHARACTERS = 100_000;
-/** The words of an agent only explain the message. */
-const ANSWERED_CHARACTERS = 20_000;
 /** The mark before each piece. */
 const MARK_CHARACTERS = 20;
 
+/** One pair of brackets has the whole text. It can have others in it. */
+function is_in_one_pair(text: string, open: string, close: string): boolean {
+  if (!text.startsWith(open)) return false;
+  let depth = 0;
+  for (let at = 0; at < text.length; at++) {
+    if (text[at] === open) depth++;
+    else if (text[at] === close && --depth === 0) return at === text.length - 1;
+  }
+  return false;
+}
 /** A line that only says where something begins or ends. */
 function is_mark(line: string): boolean {
   const text = line.trim();
-  const inside = text.slice(1, -1);
-  if (/^\[.*\]$/.test(text)) return !inside.includes(']');
-  if (/^<.*>$/.test(text)) return !inside.includes('>');
-  return /^[-=~#]{2}/.test(text) && /[-=~#]{2}$/.test(text) && HAS_WORDS.test(text);
+  return (
+    is_in_one_pair(text, '[', ']') ||
+    is_in_one_pair(text, '<', '>') ||
+    (/^[-=~#–—―─━]{2}/.test(text) && /[-=~#–—―─━]{2}$/.test(text) && HAS_WORDS.test(text))
+  );
 }
 /** Where the first such line begins, not before this place. */
 function find_mark(text: string, from: number): number | null {
@@ -91,20 +100,46 @@ function read_writers(answer: string, count: number): Writer[] {
     throw new NoClearAnswer('The model did not say who wrote each piece');
   return writers;
 }
+const IS_QUOTED = /^\s*[>"“„«「『]|["”“»」』]\s*$/;
+/** A person also types a short choice in the words of the agent. */
+const REPEATED_LETTERS = 50;
+const only_words = (text: string) =>
+  ` ${text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+    .trim()} `;
+/** Which pieces stand word for word in the text that the message answers. */
+function repeats(pieces: readonly string[], answered: string): boolean[] {
+  const words = only_words(answered);
+  return pieces.map((piece) => {
+    const own = only_words(piece);
+    const is_long = own.trim().length >= REPEATED_LETTERS;
+    return HAS_WORDS.test(piece) && (is_long || IS_QUOTED.test(piece)) && words.includes(own);
+  });
+}
 /** The end of a line, of a quotation, or of a label before an answer, as in a form. */
 const ENDS_A_PART = /[\n\r\u2028\u2029"”“»」』:：]\s*$/;
 /** A text of somebody else goes on to one of these ends. */
-function doubt_in_lines(pieces: readonly string[], writers: readonly Writer[]): Writer[] {
+function doubt_in_lines(
+  pieces: readonly string[],
+  writers: readonly Writer[],
+  repeated: readonly boolean[],
+): Writer[] {
   let goes_on = false;
   return pieces.map((piece, at) => {
     const by = goes_on && writers[at] === 'person' ? 'unsure' : writers[at]!;
-    goes_on = by !== 'person' && !ENDS_A_PART.test(piece);
+    if (!repeated[at]) goes_on = by !== 'person' && !ENDS_A_PART.test(piece);
     return by;
   });
 }
 /** Nothing after a line that looks like a mark counts, when a text of somebody else began before it. */
-function doubt_after_marks(text: string, pieces: readonly string[], writers: Writer[]): Writer[] {
-  const first = writers.findIndex((by) => by !== 'person');
+function doubt_after_marks(
+  text: string,
+  pieces: readonly string[],
+  writers: Writer[],
+  repeated: readonly boolean[],
+): Writer[] {
+  const first = writers.findIndex((by, at) => by !== 'person' && !repeated[at]);
   if (first < 0) return writers;
   const begins = pieces.slice(0, first).join('').length;
   const mark = find_mark(text, begins);
@@ -136,6 +171,8 @@ interface Message {
   readonly text: string;
   readonly answers: string;
   readonly pieces: readonly string[];
+  /** The words of the agent that the person quotes back. */
+  readonly repeated: readonly boolean[];
   readonly shown: ReadonlySet<number>;
 }
 /** Each message whole in one question, and as many messages as fit. */
@@ -198,16 +235,25 @@ export async function who_wrote(
 ): Promise<readonly (readonly Piece[])[]> {
   const messages = said.map(({ text, answers }): Message => {
     const pieces = pieces_of(text);
-    const answered = answers?.text?.slice(0, ANSWERED_CHARACTERS) ?? '';
-    return { text, answers: answered, pieces, shown: shown_pieces(pieces) };
+    const answered = answers?.text ?? '';
+    return {
+      text,
+      answers: cut(answered, ANSWERED_TEXT),
+      pieces,
+      repeated: repeats(pieces, answered),
+      shown: shown_pieces(pieces),
+    };
   });
   const found: Piece[][] = [];
   for (const together of in_questions(messages)) {
     const read = (await read_twice(together, ask)).values();
-    for (const { text, pieces, shown } of together) {
+    for (const { text, pieces, repeated, shown } of together) {
       const agreed = pieces.map((_, at) => (shown.has(at) ? read.next().value! : 'unsure'));
-      const writers = doubt_after_marks(text, pieces, doubt_in_lines(pieces, agreed));
-      found.push(pieces.map((piece, at) => ({ text: piece, by: writers[at]! })));
+      const in_lines = doubt_in_lines(pieces, agreed, repeated);
+      const writers = doubt_after_marks(text, pieces, in_lines, repeated);
+      found.push(
+        pieces.map((piece, at) => ({ text: piece, by: repeated[at] ? 'other' : writers[at]! })),
+      );
     }
   }
   return found;

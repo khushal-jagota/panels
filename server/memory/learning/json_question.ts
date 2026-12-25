@@ -1,6 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { is_record } from '../../core/records.ts';
 
+/** The start and the end of a long text. */
+export const cut = (text: string, limit: number) =>
+  text.length <= limit ? text : `${text.slice(0, limit / 2)} […] ${text.slice(-limit / 2)}`;
+/** So much of the text that a message answers stands in the question and in the note. */
+export const ANSWERED_TEXT = 700;
+
 /** A model can put words around its JSON. */
 export function json_answer(text: string): Record<string, unknown> {
   const from = text.indexOf('{');

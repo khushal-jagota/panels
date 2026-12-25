@@ -13,7 +13,7 @@ import {
   type Writer,
 } from './contracts.ts';
 import { local_time } from '../night.ts';
-import { framed_question, json_answer } from './json_question.ts';
+import { ANSWERED_TEXT, cut, framed_question, json_answer } from './json_question.ts';
 import { are_words_of } from './page_check.ts';
 import { heading, list, paragraph, quotation, render_page, type PagePart } from './page_parts.ts';
 
@@ -31,8 +31,6 @@ const NAMES: Readonly<Record<Speaker, string>> = {
   unknown: 'Somebody, and nobody knows who',
 };
 
-const cut = (text: string, limit: number) =>
-  text.length <= limit ? text : `${text.slice(0, limit / 2)} […] ${text.slice(-limit / 2)}`;
 const stage_name = ({ label, version }: WorkStage) =>
   version === null ? `stage ${label}` : `stage ${label}, version ${version}`;
 
@@ -196,7 +194,7 @@ function answered_words({ by, text }: NonNullable<Said['answers']>): string {
   const name = NAMES[by].replace(/^(The|A|Somebody) /, (word) => word.toLowerCase());
   return text === null
     ? `It answers a proposal of ${name}. The text of that proposal is not kept.`
-    : `It answers these words of ${name}, which are not the User's: "${text}"`;
+    : `It answers these words of ${name}, which are not the User's: "${cut(text, ANSWERED_TEXT)}"`;
 }
 /**
  * GBrain takes facts only from the part above the line, so the words of agents stand below it. What
