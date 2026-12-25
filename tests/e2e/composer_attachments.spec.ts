@@ -325,10 +325,10 @@ test('drop and paste reach an artifact reply and the final Chief composer', asyn
   await post(server, `/api/test/signals/${chiefConversation}/start`);
   await bindConversation(server, 'agent', 'manager_chief', chiefConversation);
   await post(server, `/api/test/signals/${chiefConversation}/finish`);
-  const page = await openPage(context, server, '#/review', '[data-review-chief-composer]');
+  const page = await openPage(context, server, '#/review', '[data-review-staff-message]');
   page.setDefaultTimeout(WAIT_MS);
   await expect(page.locator('[data-review-empty]')).toBeVisible();
-  const chief = page.locator('[data-review-chief-composer]');
+  const chief = page.locator('[data-review-staff-message]');
   const input = chief.locator('[data-review-reply]');
   const chiefText = 'Chief, review the attached recording and binary file.';
   await input.fill(chiefText);
