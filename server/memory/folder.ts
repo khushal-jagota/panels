@@ -55,6 +55,10 @@ export class MemoryFolder {
   get copy_before_update() {
     return join(this.root, 'copy-before-update');
   }
+  /** The start of the name. The time of each copy follows. */
+  get copy_before_going_back() {
+    return join(this.root, 'copy-before-going-back');
+  }
   /** GBrain's files of a mailbox or a repository. It refuses files that are newer than its database. */
   get clones() {
     return join(this.brain, '.gbrain/clones');

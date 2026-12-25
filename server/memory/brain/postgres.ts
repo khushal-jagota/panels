@@ -6,8 +6,8 @@ import { DATABASE_NAME, DATABASE_USER, START_LIMIT_SECONDS } from './configurati
 import type { MemoryFolder } from '../folder.ts';
 import {
   MemoryCommandFailed,
-  free_port,
   run_command,
+  runs,
   start_program,
   type RecordedProcesses,
 } from './processes.ts';
@@ -24,14 +24,14 @@ export class MemoryPostgres {
   readonly #password: string;
   readonly #temporary: string;
   readonly #signal: AbortSignal | undefined;
-  #port: number;
+  readonly #port: number;
   constructor(
     folder: MemoryFolder,
     programs: MemoryPrograms,
     children: OwnedChildProcesses,
     password: string,
-    signal?: AbortSignal,
-    port = 0,
+    signal: AbortSignal | undefined,
+    port: number,
   ) {
     this.#folder = folder;
     this.#programs = programs;
@@ -42,16 +42,11 @@ export class MemoryPostgres {
     this.#port = port;
   }
   /** Null while no Postgres runs on this folder. The nightly backup is another process. */
-  static running_port(folder: MemoryFolder): number | null {
+  static async running_port(folder: MemoryFolder): Promise<number | null> {
     const record = join(folder.database, 'postmaster.pid');
     if (!existsSync(record)) return null;
     const [pid, , , port] = readFileSync(record, 'utf8').split('\n');
-    try {
-      process.kill(Number(pid), 0);
-    } catch {
-      return null;
-    }
-    return Number(port);
+    return (await runs(Number(pid), folder.database)) ? Number(port) : null;
   }
   get url(): string {
     return `postgresql://${DATABASE_USER}:${this.#password}@127.0.0.1:${this.#port}/${DATABASE_NAME}`;
@@ -99,11 +94,18 @@ export class MemoryPostgres {
   }
   /** A killed server can leave Postgres on. It must end before a second one opens the folder. */
   async stop_leftover(): Promise<void> {
-    if (MemoryPostgres.running_port(this.#folder) === null) return;
+    const record = join(this.#folder.database, 'postmaster.pid');
+    if (!existsSync(record)) return;
+    if ((await MemoryPostgres.running_port(this.#folder)) === null) {
+      // After a power loss another program can have this number, and then Postgres does not start.
+      // With a free number, Postgres itself must check the file.
+      if (await runs(Number.parseInt(readFileSync(record, 'utf8')), '')) rmSync(record);
+      return;
+    }
     await this.#run('pg_ctl', ['stop', '-D', this.#folder.database, '-m', 'fast', '-w']);
   }
-  async start(recorded: RecordedProcesses): Promise<ChildProcess> {
-    this.#port ||= await free_port();
+  /** Gives the program at once, so that a stop finds it before it is ready. */
+  start(recorded: RecordedProcesses): ChildProcess {
     const program = this.#programs.postgres('postgres');
     const child = start_program(
       this.#children,
@@ -122,6 +124,9 @@ export class MemoryPostgres {
       join(this.#folder.logs, 'postgres.log'),
     );
     recorded.add(child, program);
+    return child;
+  }
+  async ready(child: ChildProcess): Promise<void> {
     const limit = performance.now() + START_LIMIT_SECONDS * 1000;
     const ready = [...this.#server.slice(0, 4), '-q'];
     while ((await this.#run('pg_isready', ready, { allowed: [0, 1, 2] })).code !== 0) {
@@ -129,7 +134,6 @@ export class MemoryPostgres {
         throw new Error('Postgres did not start. Its log is in the folder of the memory.');
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
-    return child;
   }
   async create_database(): Promise<void> {
     await this.#run('createdb', [...this.#server, DATABASE_NAME]);

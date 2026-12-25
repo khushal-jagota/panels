@@ -18,13 +18,15 @@ test('the setup goes on after a refused key, a reload and a failed start, up to 
   page.setDefaultTimeout(WAIT_MS);
   let view = EMPTY;
   const turned_on: boolean[] = [];
+  let sent: string[] = [];
   await page.route(/\/api\/memory$/, async (route) => {
     if (route.request().method() === 'PUT') {
       const { search_key, ...choices } = route.request().postDataJSON();
       if (search_key?.key === 'wrong')
         return route.fulfill({ status: 400, json: { error: { code: 'search_key_refused', message: 'OpenAI did not accept this key.' } } });
       turned_on.push(choices.enabled);
-      view = { ...view, choices, problem: null, search_service: search_key?.service ?? view.search_service };
+      sent = Object.keys(choices).sort();
+      view = { ...view, choices: { ...view.choices, ...choices }, problem: null, search_service: search_key?.service ?? view.search_service };
     }
     return route.fulfill({ json: view });
   });
@@ -67,6 +69,8 @@ test('the setup goes on after a refused key, a reload and a failed start, up to 
 
   await press('Turn on');
   await expect(page.getByRole('button', { name: 'Turning on' })).toBeDisabled();
+  // An older page must not bring its other choices back.
+  expect(sent).toEqual(['enabled', 'setup_step', 'time_zone']);
   await server_changes({ choices: { ...view.choices!, enabled: false }, problem: { kind: 'did_not_answer', agent_label: 'Claude' } });
   await expect(page.getByText('Claude did not answer on the home machine. Nothing was read.')).toBeVisible();
   await step('failed');

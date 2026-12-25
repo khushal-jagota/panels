@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -11,12 +12,14 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { spawn } from 'node:child_process';
 import { afterEach, expect, test, vi } from 'vitest';
 import { monotonic_seconds } from '../../lifecycle/configuration.ts';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { MemoryFolder } from '../folder.ts';
 import { Brain } from './brain.ts';
 import { renew_copy } from './copy.ts';
+import { MemoryPostgres } from './postgres.ts';
 
 /** Stands in for GBrain and for each program of Postgres. It writes down each call. */
 const PROGRAM = `#!/bin/sh
@@ -25,6 +28,7 @@ echo "$name $*" >> "$(dirname "$0")/calls"
 case "$name $1" in
   "initdb "*) mkdir -p "$2" ;;
   "postgres "*) exec sleep 600 ;;
+  "pg_isready "*) while [ -e "$(dirname "$0")/starts-slowly" ]; do sleep 0.1; done ;;
   "pg_dump "*) while [ "$1" != --file ]; do shift; done; echo dump > "$2"; echo "pg_dump: reading user-defined tables" >&2 ;;
   "pg_restore --data-only") printf 'COPY t (intent, state, recovery) FROM stdin;\na\\342\\200\\250page\tcommitted\t\\\\N\n\\\\.\n' ;;
   "gbrain apply-migrations") [ ! -e "$(dirname "$0")/cut-off" ] || exit 1 ;;
@@ -77,6 +81,7 @@ function home() {
     folder,
     cut_off_mark: join(programs, 'cut-off'),
     service_is_away: join(programs, 'service-is-away'),
+    starts_slowly: join(programs, 'starts-slowly'),
     reads_for_hours: join(programs, 'reads-for-hours'),
     calls: () => readFileSync(join(programs, 'calls'), 'utf8').split('\n'),
     brain(gbrain_version: string) {
@@ -95,17 +100,20 @@ function home() {
 }
 
 // Risk: one GBrain or Postgres that ends leaves the memory off, or a missing model stops searches.
+// Risk: a Postgres that starts again during a stop runs on, and holds the database.
 test('a program that ends starts again, and the memory works without a model', async () => {
-  const { brain: make, folder } = home();
+  const { brain: make, folder, starts_slowly } = home();
   const brain = make('1');
   await brain.run(SETTINGS);
   const answers = async () => {
     expect((await brain.use('search', {})).text).toBe('search');
   };
   await answers();
-  const { processes } = JSON.parse(readFileSync(join(folder.root, 'processes.json'), 'utf8')) as {
-    processes: [number, string][];
-  };
+  const recorded = () =>
+    JSON.parse(readFileSync(join(folder.root, 'processes.json'), 'utf8')) as {
+      processes: [number, string][];
+    };
+  const { processes } = recorded();
   expect(processes).toHaveLength(3);
   for (const [pid] of processes) process.kill(pid, 'SIGKILL');
   await expect(brain.use('search', {})).rejects.toThrow();
@@ -113,8 +121,21 @@ test('a program that ends starts again, and the memory works without a model', a
   await brain.run({ ...SETTINGS, models: null });
   expect(brain.activity).toBe('on');
   await answers();
-});
 
+  const postgres = () => recorded().processes.find(([, name]) => name.endsWith('/postgres'))?.[0];
+  const ended = postgres()!;
+  writeFileSync(starts_slowly, '');
+  process.kill(ended, 'SIGKILL');
+  await vi.waitFor(() => expect([undefined, ended]).not.toContain(postgres()), {
+    ...{ timeout: 15_000, interval: 20 },
+  });
+  const again = postgres()!;
+  await brain.stop();
+  rmSync(starts_slowly);
+  expect(() => process.kill(again, 0)).toThrow('ESRCH');
+}, 30_000);
+
+// Risk: after a power loss, the memory stops another program that has the number of its Postgres.
 // Risk: a restored home starts with an empty memory, saves with the token of the old home, or
 // GBrain does not start because a source outside still has its folder in the old home.
 test('a restored copy loads once, with its notes and a new token', async () => {
@@ -125,7 +146,22 @@ test('a restored copy loads once, with its notes and a new token', async () => {
   writeFileSync(join(folder.copy, 'version.json'), '{"gbrain_version":"1"}');
   writeFileSync(folder.load_copy_mark, '');
   writeFileSync(join(folder.pages, 'note.md'), 'before');
+  // The first process has the folder in its command line, as a Postgres does.
+  const programs = [folder.database, 'other'].map((name) =>
+    spawn('sh', ['-c', 'sleep 60; exit', name]),
+  );
+  stops.unshift(async () => programs.forEach((program) => void program.kill()));
+  mkdirSync(folder.database);
+  const record = join(folder.database, 'postmaster.pid');
+  const ports: (number | null)[] = [];
+  for (const { pid } of programs) {
+    writeFileSync(record, `${pid}\n${folder.database}\n1\n5555\n`);
+    ports.push(await MemoryPostgres.running_port(folder));
+  }
+  expect(ports).toEqual([5555, null]);
   await make('1').run(SETTINGS);
+  expect(calls().join()).not.toContain('pg_ctl');
+  expect(existsSync(record)).toBe(false);
   expect(readFileSync(join(folder.pages, 'note.md'), 'utf8')).toBe('restored');
   expect(calls().filter((call) => /^pg_restore .*--dbname/.test(call))).toEqual([
     expect.stringContaining(join(folder.copy, 'database.dump')),
@@ -170,6 +206,7 @@ test('a reading adds its source once, and a stop ends it', async () => {
 });
 
 // Risk: a new GBrain changes the only database, so the older Panels cannot open it any more.
+// Risk: the notes from after the update are gone on the way back.
 test('a new version copies the database first, and the older version gets that copy back', async () => {
   const { brain: make, folder, calls, cut_off_mark } = home();
   const note = join(folder.pages, 'note.md');
@@ -206,6 +243,12 @@ test('a new version copies the database first, and the older version gets that c
   const loaded = () => calls().filter((call) => /^pg_restore .*--dbname/.test(call));
   const before_update = expect.stringContaining(join(folder.copy_before_update, 'database.dump'));
   expect(loaded()).toEqual([before_update]);
+  const kept = () =>
+    readdirSync(folder.root).filter((name) => name.startsWith('copy-before-going-back'));
+  expect(kept()).toHaveLength(1);
+  const newest = join(folder.root, kept()[0]!);
+  expect(readFileSync(join(newest, 'pages/note.md'), 'utf8')).toBe('changed by the new version');
+  expect(existsSync(join(newest, 'database.dump'))).toBe(true);
 
   // The next update fails in the middle of the change, and the version in the state is still old.
   writeFileSync(note, 'saved just before the update');
@@ -220,6 +263,7 @@ test('a new version copies the database first, and the older version gets that c
   expect(readFileSync(mark_of_owner, 'utf8')).toBe('this home');
   await run('1');
   expect(loaded()).toHaveLength(2);
+  expect(kept()).toHaveLength(1);
 }, 30_000);
 
 // Risk: GBrain refuses a copy that caught a save, two copies mix, or a failed one takes the good one.

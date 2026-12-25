@@ -65,13 +65,10 @@ export function setupFailure(problem: MemoryProblem | null): string {
   return "The memory could not start. Nothing was read.";
 }
 
-/** Changes what is given and keeps the rest. A key is checked at its service first, and null removes it. */
+/** Sends only the change, so that an old page brings no old choice back. A key is checked at its service first, and null removes it. */
 export function saveMemory(view: MemoryView | undefined, change: Partial<MemoryChoices>, search_key?: SearchKey | null): Promise<MemoryView> {
-  const choices: MemoryChoices = {
-    enabled: false, only_my_taste: false, notes_model: null, memory_model: null, days_between_nights: 1, brings_at_start: true, brings_with_messages: true, setup_step: "memory",
-    ...view?.choices, ...change, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-  };
-  return mutateJson<MemoryView>("/api/memory", { method: "PUT", body: { ...choices, ...(search_key === undefined ? {} : { search_key }) } });
+  const zone = change.enabled || !view?.choices ? { time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone } : {};
+  return mutateJson<MemoryView>("/api/memory", { method: "PUT", body: { ...change, ...zone, ...(search_key === undefined ? {} : { search_key }) } });
 }
 /** The server names the service in its own words, so nothing stands before them. */
 export function searchKeyFailure(error: unknown): string {
