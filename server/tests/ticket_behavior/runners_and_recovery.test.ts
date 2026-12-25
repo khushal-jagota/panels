@@ -38,6 +38,33 @@ test('a step goes on when its tool drops the model, and a turn that fails for go
   expect(notice!.text).toContain('failed');
 });
 
+// Risk: the limit is lost between the tool and the people who must act on it.
+test('a used-up allowance is named on the Ticket and in the alert to its Manager', async () => {
+  const world = await open_world();
+  const reset = new Date(Date.now() + 86_400_000);
+  reset.setUTCHours(14, 5, 0, 0);
+  const day = `${reset.getUTCDate()} ${reset.toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' })}`;
+  for (const [limit, text] of [
+    [
+      { resets_at: reset.toISOString(), this_model_only: false },
+      `Codex is at its limit. It resets on ${day} at 14:05 UTC.`,
+    ],
+    [{ resets_at: null, this_model_only: true }, 'Codex is at its limit for this model.'],
+  ] as const) {
+    const { manager, ticket } = await working_ticket(world);
+    await world.reach_limit(ticket, limit);
+    await world.settle();
+    expect(await world.ticket(ticket)).toMatchObject({
+      needs: 'errored',
+      worker_error_reason: `the turn failed: ${text}`,
+    });
+    const deliveries = world.take();
+    expect(deliveries).toMatchObject([{ to: `manager:${manager}`, kind: 'notice', ticket }]);
+    expect(deliveries[0]!.text).toContain(text);
+    expect(deliveries[0]!.text).not.toContain('own words');
+  }
+});
+
 test('a failed turn alerts the Chief that supervises the Ticket (incident #11)', async () => {
   // Risk: a failed turn on an owner-held Ticket alerts nobody.
   const world = await open_world();

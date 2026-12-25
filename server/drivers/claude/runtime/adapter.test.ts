@@ -631,6 +631,41 @@ it('ends a resumed turn on the result for its prompt, not on the CLI result befo
   result('refused-result', [prompt_uuids[1]!], { is_error: true, result: 'No.' });
   await vi.waitFor(() => expect(turn_endings).toHaveLength(2));
   expect(turn_endings.map((ending) => ending.model_not_found)).toEqual([false, true]);
+  // Claude reports a limit only when it changes, so the second failed turn gets no new event. An
+  // answer after the rate limit error proves that the turn went on, so its failure is another one.
+  const resetsAt = Math.floor(Date.now() / 1000) + 3600;
+  frame({
+    type: 'rate_limit_event',
+    rate_limit_info: { status: 'rejected', resetsAt, rateLimitType: 'seven_day' },
+    uuid: 'limit',
+    session_id: null,
+  });
+  for (const [index, errors] of [
+    ['rate_limit'],
+    ['rate_limit'],
+    ['rate_limit', undefined],
+  ].entries()) {
+    await prompt(3 + index, 'low');
+    for (const error of errors)
+      frame({
+        type: 'assistant',
+        uuid: `limited-${index}-${error}`,
+        session_id: null,
+        parent_tool_use_id: null,
+        ...(error && { error }),
+        message: { role: 'assistant', model: 'sample', content: [{ type: 'text', text: 'No.' }] },
+      });
+    result(`limited-${index}`, [prompt_uuids[2 + index]!], { is_error: true, result: 'No.' });
+    await vi.waitFor(() => expect(turn_endings).toHaveLength(3 + index));
+  }
+  const limit = { resets_at: new Date(resetsAt * 1000).toISOString(), this_model_only: false };
+  expect(turn_endings.map((ending) => ending.account_limit)).toEqual([
+    null,
+    null,
+    limit,
+    limit,
+    null,
+  ]);
   await child.stop();
 });
 

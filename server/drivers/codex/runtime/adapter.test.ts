@@ -1029,6 +1029,26 @@ test('tracks direct sub-agent work beyond the root turn and deduplicates termina
         event instanceof B.TurnEnded ? [event.model_not_found] : [],
       ),
     ).toEqual([false, true]);
+    const limited = state.prompt();
+    await Promise.resolve();
+    state.reply(3, { turn: { id: 'limited-turn', status: 'inProgress' } });
+    await limited;
+    await state.handler.on_notification('turn/completed', {
+      threadId: 'thread',
+      turn: {
+        id: 'limited-turn',
+        status: 'failed',
+        error: {
+          message: 'You’ve hit your usage limit. Try again later.',
+          codexErrorInfo: 'usageLimitExceeded',
+          additionalDetails: null,
+        },
+      },
+    });
+    expect(state.report.mock.calls.at(-1)![1]).toMatchObject({
+      model_not_found: false,
+      account_limit: { resets_at: null, this_model_only: false },
+    });
   } finally {
     await state.child.stop();
   }
