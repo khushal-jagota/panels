@@ -7,12 +7,13 @@ import type { ConnectorOutcome } from '../connector/client.ts';
 import type { Permissions, Permit } from '../permissions/index.ts';
 import * as data from './data.ts';
 import type { AccountRow } from './data.ts';
+import { check_login, fits, is_same_login } from './logic/made_for.ts';
 import type { WaysToSignIn } from './ways/contracts.ts';
 
 export interface LoginsRuntime {
   readonly database: Database;
   readonly cards: Pick<ConnectionCards, 'shield_operation'>;
-  readonly permissions: Pick<Permissions, 'redeem'>;
+  readonly permissions: Pick<Permissions, 'made_for' | 'redeem'>;
   ways(service: string): WaysToSignIn;
   seal(text: string): string;
   unseal(sealed: string): string | null;
@@ -47,18 +48,22 @@ export class Logins {
   own_login(row: AccountRow): string | null {
     return row.sealed_login && this.runtime.unseal(row.sealed_login);
   }
-  private active({ account_id }: Permit): AccountRow {
-    const row = this.runtime.database.read((sql) => data.read_account(sql, account_id));
-    if (row.state !== 'active')
-      throw new PlannerError('validation', `${row.service_name} is signed out.`);
+  /** Nothing waits between this and the use of the login, so the account cannot change there. */
+  private active(permit: Permit): AccountRow {
+    const row = this.runtime.database.read((sql) => data.read_account(sql, permit.account_id));
+    check_login(this.runtime.permissions.made_for(permit), row);
     return row;
   }
 
   /**
    * The login after this one, when the home renews it itself. Calls at the same time get the same
-   * one. Null: there is none, so the refusal or the login of `row` stands.
+   * one. Null: there is none for the person of `row`, so the refusal or the login of `row` stands.
    */
   async next(row: AccountRow): Promise<OpenLogin | null> {
+    const next = await this.renewal(row);
+    return next && fits(row, next.row) ? next : null;
+  }
+  private async renewal(row: AccountRow): Promise<OpenLogin | null> {
     const { renew } = this.runtime.ways(row.service);
     if (!renew) return null;
     const { account_id } = row;
@@ -146,6 +151,3 @@ export class Logins {
     );
   }
 }
-/** An account that only the home uses has no login in the connector, so both must be equal. */
-export const is_same_login = (one: AccountRow, other: AccountRow): boolean =>
-  one.connector_id === other.connector_id && one.sealed_login === other.sealed_login;

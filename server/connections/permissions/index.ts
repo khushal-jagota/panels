@@ -19,6 +19,8 @@ import type {
 } from '../../shared/connections.ts';
 import type { ConnectionCard, ConnectionCardRowBody } from '../../shared/conversationView.ts';
 import { find_account, read_account } from '../accounts/data.ts';
+import { check_login } from '../accounts/logic/made_for.ts';
+import type { MadeFor } from '../accounts/logic/made_for.ts';
 import { cards_in_state, connection_cards, pending_cards, save_result } from '../cards/data.ts';
 import type { CardMutation, ConnectionCards } from '../cards/index.ts';
 import { MAXIMUM_ASKED_INPUT_BYTES, MAXIMUM_PROMPT_RESULT_CHARACTERS } from '../configuration.ts';
@@ -91,6 +93,8 @@ export interface Question {
   only_reads?: boolean;
   /** Only for a program of the service, such as `git`. */
   after_allow?: AfterAllow;
+  /** The login of an earlier decision, when this question must not be about another one. */
+  made_for?: MadeFor;
 }
 export type PermissionAnswer =
   | { state: 'run'; permit: Permit }
@@ -113,9 +117,12 @@ export interface PermissionsRuntime {
 }
 const invalid = (message: string): PlannerError => new PlannerError('validation', message);
 
+const NOT_A_PERMIT = 'A connection permit was not made here or was used before.';
+
 export class Permissions {
   private readonly runtime: PermissionsRuntime;
-  private readonly permits = new WeakSet<Permit>();
+  /** Each permit that is not used yet, with the login that its decision was made for. */
+  private readonly permits = new WeakMap<Permit, MadeFor | null>();
   constructor(runtime: PermissionsRuntime) {
     this.runtime = runtime;
   }
@@ -128,19 +135,22 @@ export class Permissions {
     const permit = this.permit(account_id, question.actions, question.input);
     const { input } = permit;
     const actions = await this.looked_up(account_id, permit.actions);
-    const decision = database.read((sql) =>
-      decide(data.read_facts(sql, account_id), {
+    // One read gives both, so the decision is about this login.
+    const { decision, row } = database.read((sql) => ({
+      decision: decide(data.read_facts(sql, account_id), {
         actions,
         unclear: question.unclear,
         input,
         script: 'built_in' in ctx ? ctx : (question.script ?? null),
         only_reads: question.only_reads,
       }),
-    );
-    if (decision.state === 'run') return { state: 'run', permit: this.valid(permit) };
+      row: read_account(sql, account_id),
+    }));
     if (decision.state === 'blocked') return decision;
+    if (question.made_for) check_login(question.made_for, row);
+    if (decision.state === 'run') return { state: 'run', permit: this.valid(permit, row) };
     if ('built_in' in ctx || ctx.conversationId === null) {
-      const { service_name } = database.read((sql) => read_account(sql, account_id));
+      const { service_name } = row;
       return {
         state: 'blocked',
         reason: question.script
@@ -149,10 +159,10 @@ export class Permissions {
       };
     }
     const card_id = await cards.record(ctx.conversationId, (tx) =>
-      this.wait(tx, ctx, { ...question, input, actions }, decision.tool),
+      this.wait(tx, ctx, { ...question, input, actions, made_for: row }, decision.tool),
     );
     return card_id === null
-      ? { state: 'run', permit: this.valid(permit) }
+      ? { state: 'run', permit: this.valid(permit, row) }
       : { state: 'waiting', card_id };
   }
   /** For a read that Regular Staff makes itself, when no agent asks. */
@@ -160,12 +170,16 @@ export class Permissions {
     account_id: string,
     actions: readonly string[],
     input: Input,
+    made_for?: MadeFor,
   ): Promise<Permit> {
     const permit = this.permit(account_id, actions, input);
     const known = await this.looked_up(account_id, permit.actions);
     if (known === 'request' || !known.every(({ effect }) => effect === 'read'))
       throw new Error('Regular Staff itself only reads.');
-    return this.valid(permit);
+    return this.valid(
+      permit,
+      made_for ?? this.runtime.database.read((sql) => read_account(sql, account_id)),
+    );
   }
   /** A tool that the service does not list can do anything, so it asks. */
   private async looked_up(
@@ -184,18 +198,23 @@ export class Permissions {
         },
     );
   }
+  /** The part that opens a login compares this with the login that the account has then. */
+  made_for(permit: Permit): MadeFor | null {
+    const made_for = this.permits.get(permit);
+    if (made_for === undefined) throw new Error(NOT_A_PERMIT);
+    return made_for;
+  }
   /** Uses the permit up. The part that acts calls this before it touches the login. */
   redeem(permit: Permit): string {
-    if (!this.permits.delete(permit))
-      throw new Error('A connection permit was not made here or was used before.');
+    if (!this.permits.delete(permit)) throw new Error(NOT_A_PERMIT);
     return permit.account_id;
   }
   private permit(account_id: string, actions: Actions, input: Input): Permit {
     return new Permit(account_id, actions, input);
   }
   /** Until this, a permit opens nothing. */
-  private valid(permit: Permit): Permit {
-    this.permits.add(permit);
+  private valid(permit: Permit, made_for: MadeFor | null): Permit {
+    this.permits.set(permit, made_for);
     return permit;
   }
   /** Null if an earlier "Allow once" fits this repeated request. That uses it up. */
@@ -208,11 +227,17 @@ export class Permissions {
       input,
       script,
       after_allow,
-    }: Omit<Question, 'actions'> & { actions: readonly AskedTool[] | 'request' },
+      made_for,
+    }: Omit<Question, 'actions' | 'made_for'> & {
+      actions: readonly AskedTool[] | 'request';
+      made_for: MadeFor;
+    },
     tool: AskedTool | null,
   ): EventMutation<string | null> {
     const conversation = origin_conversation(tx, ctx);
     const row = read_account(tx, account_id);
+    // The cards of an earlier login are closed now, so a new one must not be about that login.
+    check_login(made_for, row);
     const account = {
       service: row.service,
       service_name: row.service_name,
@@ -275,10 +300,18 @@ export class Permissions {
     return await this.settle(card_id, answer);
   }
   private async settle(card_id: string, answer: Settlement): Promise<ConnectionCardRowBody> {
-    const body = await this.runtime.cards.change(card_id, (tx, body) =>
-      this.settle_card(tx, body, answer),
-    );
-    if (body.card.type === 'action' && body.card.outcome === 'running') this.run_allowed(card_id);
+    // Only the answer that settles the card starts the action, for the login of that moment.
+    let made_for: MadeFor | null | undefined;
+    const body = await this.runtime.cards.change(card_id, (tx, body) => {
+      const { state, card } = body;
+      made_for =
+        state === 'pending' && card.type === 'action'
+          ? (find_account(tx, card.account_id) ?? null)
+          : undefined;
+      return this.settle_card(tx, body, answer);
+    });
+    if (made_for !== undefined && body.card.type === 'action' && body.card.outcome === 'running')
+      this.run_allowed(card_id, made_for);
     return body;
   }
   private settle_card(
@@ -354,24 +387,20 @@ export class Permissions {
     card.outcome = 'running';
     return { value: null, payloads: [connection_cards.update(tx, body, now())] };
   }
-  private readonly running_cards = new Set<string>();
-  private run_allowed(card_id: string): void {
-    if (this.running_cards.has(card_id)) return;
-    this.running_cards.add(card_id);
+  private run_allowed(card_id: string, made_for: MadeFor | null): void {
     void this.runtime.cards
-      .shield_operation(() => this.perform_allowed(card_id))
-      .catch((error: unknown) => console.error('allowed connection action failed', card_id, error))
-      .finally(() => this.running_cards.delete(card_id));
+      .shield_operation(() => this.perform_allowed(card_id, made_for))
+      .catch((error: unknown) => console.error('allowed connection action failed', card_id, error));
   }
   /** Runs exactly the allowed action, one time. */
-  private async perform_allowed(card_id: string): Promise<void> {
+  private async perform_allowed(card_id: string, made_for: MadeFor | null): Promise<void> {
     const { database, cards } = this.runtime;
     const { card } = database.read((sql) => connection_cards.read(sql, card_id));
     if (card.type !== 'action') return;
     const { requester_kind, requester_id, conversation_id } = database.read((sql) =>
       connection_cards.row(sql, card_id),
     );
-    const result = await this.result_of(card, {
+    const result = await this.result_of(card, made_for, {
       principal: { kind: requester_kind, id: requester_id } as RequestContext['principal'],
       conversationId: conversation_id,
     });
@@ -383,7 +412,11 @@ export class Permissions {
     });
   }
   /** Never throws, because the card must end and its agent must hear what happened. */
-  private async result_of(card: ActionCard, asker: RequestContext): Promise<ActionResult> {
+  private async result_of(
+    card: ActionCard,
+    made_for: MadeFor | null,
+    asker: RequestContext,
+  ): Promise<ActionResult> {
     let permit: Permit | null = null;
     try {
       // The account can be gone, signed out, or a tool Off since the question.
@@ -410,6 +443,7 @@ export class Permissions {
           actions === 'request' ? actions : actions.map(({ tool }) => tool),
           input,
         ),
+        made_for,
       );
       return await this.runtime.perform(permit, card.done_by === 'program', asker);
     } catch (error) {
