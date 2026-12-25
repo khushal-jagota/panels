@@ -27,6 +27,15 @@ const RUN = 'script=$(cat); exec </dev/null; eval "$script"';
 export function fly_boxes({ use, address }: { use: UseLogin; address?: string }): BoxSeller {
   return new FlyBoxes(new FlyApi(use, address));
 }
+/** False: this login cannot make the key that each link needs, so `connect` can never work. */
+export async function login_opens_links(use: UseLogin, address?: string): Promise<boolean> {
+  return (await read_login(new FlyApi(use, address))).max_child_ttl > 0;
+}
+const read_login = async (api: FlyApi) =>
+  (await api.request('GET', '/tokens/self')) as {
+    expires_at?: string | null;
+    max_child_ttl: number;
+  };
 
 class FlyBoxes implements BoxSeller {
   /** Fly holds a box awake for a fixed time only, so this asks again before the time ends. */
@@ -122,10 +131,7 @@ class FlyBoxes implements BoxSeller {
       const { data } = (await this.api.request('GET', `${box_path(name)}/services/${LINK}`)) as {
         data: { public_url: string };
       };
-      const login = (await this.api.request('GET', '/tokens/self')) as {
-        expires_at?: string | null;
-        max_child_ttl: number;
-      };
+      const login = await read_login(this.api);
       const now = Math.floor(Date.now() / 1000);
       const login_ends = login.expires_at ? Math.floor(Date.parse(login.expires_at) / 1000) : null;
       // Fly cuts the link when this key or the login above it ends, and it does not say the earlier one.
