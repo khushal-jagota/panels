@@ -9,11 +9,17 @@ import {
   fixture,
   fixture_path,
   propose,
+  read as read_ticket,
   start_step,
 } from '../../tests/ticket_fixture.ts';
 import { apply } from '../../tickets/core/apply.ts';
+import type { Ticket } from '../../tickets/contracts.ts';
+import { read_known_stages } from '../../tickets/data/index.ts';
+import { link_ticket_conversation } from '../../tickets/testing/conversation_link.ts';
+import { stage_change_note } from '../../runtime/logic/stage_change_note.ts';
 import {
   change_guidance_lock,
+  go_back_to_version,
   read_worker_type_learning,
   save_worker_type_definition,
   use_learned_guidance,
@@ -502,7 +508,8 @@ test('words after the end of the work are read once, in the one note of the work
 });
 
 // Risk: an agent changes what a Worker reads before the User agreed, changes a locked text, takes the
-// edit of another agent for the taste of the User, or undoes an edit with an older text.
+// edit of another agent for the taste of the User, or undoes an edit with an older text. After the
+// User goes back to a version, a Worker still gets the text that they took back.
 test('learned guidance waits for the User, keeps what they locked, and reads their edits', async () => {
   const written = { guidance: 'Show the flow.', questions: ['Is there a picture?'], reason: 'New' };
   let while_it_writes = () => {};
@@ -619,4 +626,91 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   );
   expect(stage().learned).toBe('My own line. Draw it by hand.');
   expect(learned().waiting).toMatchObject({ learned: 'Another text.' });
+
+  // The User goes back to an older version, and no Worker gets the newer text any more.
+  change_guidance_lock(database, 'coding', { stage: stage().id, locked: false });
+  const learns = async (guidance: string) => {
+    Object.assign(written, { guidance, questions: ['My own question?'] });
+    const talk = [{ by: 'user', text: 'Show me the flow.' }] as const;
+    add_invented_ticket(database, ticket({ done_at: options().now, talk }));
+    await work_after(60);
+    await work_after(DAY);
+    await work_after(DAY);
+  };
+  const OLD = 'My own line. Draw it by hand.';
+  await learns(`${OLD} Ask first.`);
+  expect(stage().learned).toBe(`${OLD} Ask first.`);
+  const older_version = learned().versions.find((one) => one.learned === OLD)!.version;
+  const starts_ticket = (conversation_id: string) => {
+    const made = create(database, { now: options().now, settle_kickoff: false });
+    database.write((tx) => {
+      tx.run(
+        "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,identity_environment_variables,created_at) VALUES(?,'codex','/w','full',0,'[]',0)",
+        [conversation_id],
+      );
+      link_ticket_conversation(tx, made.id, conversation_id, options().now);
+    });
+    return made;
+  };
+  const copy = ({ id }: Ticket) =>
+    read_ticket(database, id).workflow.stages.find((one) => one.id === stage().id)!;
+  const reads_old_guide = starts_ticket('reads_old_guide');
+  const has_started = starts_ticket('has_started');
+  accept(database, has_started, 'brief', 'what_changes', OWNER, options().now);
+  propose(database, has_started, 'A list.', options().now);
+  const has_own_text = starts_ticket('has_own_text');
+  database.write((tx) =>
+    tx.run(
+      "UPDATE tickets SET workflow_json=replace(workflow_json,'Ask first.','Ask me.') WHERE id=?",
+      [has_own_text.id],
+    ),
+  );
+  expect(copy(reads_old_guide).learned).toBe(`${OLD} Ask first.`);
+
+  const to = { stage: stage().id, version: older_version };
+  go_back_to_version(database, 'coding', to, { ...options(), by: OWNER });
+  const went_back = stage();
+  expect(went_back.learned).toBe(OLD);
+  expect(copy(starts_ticket('new'))).toEqual(went_back);
+  expect(copy(reads_old_guide)).toEqual(went_back);
+  expect(copy(has_started).learned).toBe(`${OLD} Ask first.`);
+  expect(copy(has_own_text).learned).toBe(`${OLD} Ask me.`);
+  const told = () => {
+    const { ticket, known } = database.read((sql) => read_known_stages(sql, 'reads_old_guide'))!;
+    return stage_change_note(ticket, known);
+  };
+  expect(told()).toBeNull();
+  accept(database, reads_old_guide, 'brief', 'what_changes', OWNER, options().now);
+  expect(told()).toContain(OLD);
+  expect(told()).not.toMatch(/Ask first|## Implementation/);
+
+  await learns(`${OLD} Keep it small.`);
+  await work_after(DAY);
+  expect(stage()).toEqual(went_back);
+  expect(learned().waiting).toMatchObject({ learned: `${OLD} Keep it small.`, reason: 'New' });
+  use_learned_guidance(database, 'coding', read_text(), options());
+  expect(stage().learned).toBe(`${OLD} Keep it small.`);
+  await learns(`${OLD} Say why.`);
+  expect(stage().learned).toBe(`${OLD} Say why.`);
+
+  // The model brings back a sentence that the User removed by hand.
+  edit({ learned: OLD });
+  await learns(`${OLD} Say why.`);
+  expect(stage().learned).toBe(OLD);
+  expect(learned().waiting).toMatchObject({
+    reason: 'It brings back what you removed: "Say why."',
+  });
+  use_learned_guidance(database, 'coding', read_text(), options());
+  await learns(`${OLD} Say why. Keep it small.`);
+  expect(stage().learned).toBe(`${OLD} Say why. Keep it small.`);
+
+  // A lock keeps its text, also when the version that comes back has no paragraph.
+  change_guidance_lock(database, 'coding', { stage: stage().id, locked: true });
+  const locked = stage();
+  go_back_to_version(database, 'coding', { ...to, version: 1 }, { ...options(), by: OWNER });
+  expect(stage()).toMatchObject({ learned: locked.learned, instructions: locked.instructions });
+  change_guidance_lock(database, 'coding', { stage: stage().id, locked: false });
+  go_back_to_version(database, 'coding', { ...to, version: 1 }, { ...options(), by: OWNER });
+  expect(stage()).toMatchObject({ instructions: before.instructions });
+  expect(stage()).not.toHaveProperty('learned');
 });

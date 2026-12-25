@@ -29,7 +29,7 @@ A type cannot take the name of a skill that already exists. Panels refuses the s
 
 A new skill name can have lowercase letters a to z, digits, hyphens and underscores. It starts with a letter or a digit. An edit that keeps the type's own skill name works, even if the name is older than this rule.
 
-A preset edit changes future Tickets. Existing Tickets keep their stages, fields, ownership, approvals, guidance, and current position. Their Workers follow the Ticket's own guide, not the type's current skill.
+A preset edit changes future Tickets. Existing Tickets keep their stages, fields, ownership, approvals, guidance, and current position. Their Workers follow the Ticket's own guide, not the type's current skill. The one exception is [going back to a version](#go-back-to-a-version).
 
 Removing a type stops new Tickets of it. Existing Tickets keep running on their own copy, and its specialist skill stays until explicitly deleted. Tickets use their saved guide even after that skill is deleted. A type with an unfinished Ticket that saved no model cannot be removed, because that Ticket launches from the type's defaults.
 
@@ -55,9 +55,15 @@ A [package](managers.md#packages) carries types to another home and saves them t
 
 ## Versions, locks and what the memory learned
 
-Each change to the text, the questions or the proposal of a stage is a version with its date, who made it, the reason and the problem that it must fix. Edits of the User within ten minutes are one version. The menu on each stage shows the older versions. A Ticket keeps the version that it started with.
+Each change to the text, the questions or the proposal of a stage is a version with its date, who made it, the reason and the problem that it must fix. Edits of the User within ten minutes are one version. The menu on each stage shows the older versions. A Ticket keeps the version that it started with, unless the User goes back.
 
 [The memory](memory.md) writes one paragraph and the review questions of a stage. Next to the paragraph stand only the hard facts. The lock beside the paragraph or a question keeps the agent away from it. Only the User opens a lock. When the agent has a better text for a locked one, the page shows it next to it.
+
+### Go back to a version
+
+While the memory is shown, each older version has the button "Go back to this version". Only the User can press it. The stage gets the paragraph, the hard facts and the questions of that version, as a new version. What is locked stays. The parts of the proposal and the look of its card do not change.
+
+Open Tickets follow, so no Worker gets the newer text any more. The copy of a Ticket changes only if the Ticket did not start the stage and its copy still has exactly one of the texts that the User took back. A copy with other words stays. A Worker that already has its guide [gets the text when the stage starts](worker-steps.md#when-the-stages-change).
 
 ## Code
 

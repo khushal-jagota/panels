@@ -312,7 +312,7 @@ export class Learning {
         await this.#options.memory.keep_file(slug, name, bytes);
     }
   }
-  /** An edit by an agent is not the taste of the User, so only the User's makes a note. */
+  /** Only an edit by the User makes a note. An agent's is not their taste, and going back to a version says no words. */
   async #take_edit(
     work: QueuedWork,
     worker_type: string,
@@ -326,7 +326,9 @@ export class Learning {
       const { versions } = read_worker_type_learning(sql, worker_type).stages[stage_id]!;
       const after = versions.find(({ version }) => version === Number(work.moment));
       const before = versions.find(({ version }) => version === Number(work.moment) - 1);
-      return before && after?.saved_by === 'owner' ? { definition, stage, before, after } : null;
+      return before && after?.saved_by === 'owner' && after.went_back_to === undefined
+        ? { definition, stage, before, after }
+        : null;
     });
     const lines = (text: StageGuidanceText) => guidance_lines(text);
     if (!found || lines(found.before).join('\n') === lines(found.after).join('\n'))

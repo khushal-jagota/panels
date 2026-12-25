@@ -116,6 +116,8 @@ export interface StageGuidanceText {
   /** The parts of the proposal and the look of its card. */
   readonly structure?: readonly unknown[];
   readonly design?: Readonly<Record<string, unknown>>;
+  /** The older version that the User went back to. */
+  readonly went_back_to?: number;
 }
 export interface SavedStageVersion extends StageGuidanceText {
   readonly version: number;
@@ -141,6 +143,16 @@ export interface StageLearning {
   /** The text of the memory that waits for the yes of the User, or that a lock keeps out. */
   readonly waiting: WaitingGuidance | null;
   readonly versions: readonly SavedStageVersion[];
+}
+/** The version that the User went back to, until they let the stage use a text of the memory again. */
+export function back_at_version(versions: readonly SavedStageVersion[]): number | null {
+  const last = versions
+    .filter(({ went_back_to, saved_by }) => went_back_to !== undefined || saved_by === 'memory')
+    .reduce<SavedStageVersion | null>(
+      (newest, one) => (newest && newest.version > one.version ? newest : one),
+      null,
+    );
+  return last?.went_back_to ?? null;
 }
 export interface WorkerTypeLearning {
   /** Which model and effort fit, in the words of the User. It changes no setting. */
