@@ -1403,7 +1403,7 @@ The account settings still apply. What must ask you first waits for the home, an
 
 This works because each machine that you add keeps a copy of your connection logins. The copy works for seven days at most after the machine last reached the home. Some logins end sooner, and then that account waits for the home. In Regular Staff on your computer, Settings, Machines says since when a machine is away and until when its copy can work.
 
-**So your logins are on that machine for that time. If you lose a machine, remove it.** A removed machine deletes its copy when it next reaches the home. A lost one may never do that. Settings, Machines then lists the logins that it has. End each one on the website of its service, then press **Done**. **Done** only takes the list away. It does not end a login.
+**So your logins are on that machine too. If you lose a machine, remove it.** A removed machine deletes its copy when it next reaches the home. A lost one may never do that. Settings, Machines then lists the logins that it has. End each one on the website of its service, then press **Done**. **Done** only takes the list away. It does not end a login.
 
 ## When the machine is away
 
@@ -2152,7 +2152,7 @@ This page is for you after an update. It says first what you must do, and then w
 
 - **Connect your accounts.** Your agents can use your mail, your calendar, your code on GitHub and other services, and you decide what must wait for you. See Connections.
 - **Let a script watch.** Ask an agent to watch a connected account. The script looks without tokens, and wakes the agent or starts a Worker when it finds something. See Schedules.
-- **Use your accounts on other machines while the home is off.** A machine that you added keeps a copy of your connection logins for seven days at most. Remove a machine that you lose. See More machines.
+- **Use your accounts on other machines while the home is off.** A machine that you added keeps a copy of your connection logins, which works for seven days at most. Remove a machine that you lose. See More machines.
 - **Speak a message.** To set up voice input in the app, add a Groq key in **Settings**, **Connections**. Connections shows how. A key that was set up before stays.
 
 ## 23 December 2026
