@@ -70,10 +70,10 @@
     {#if error}<p class="failure" role="alert">{errorMessage(error)}</p>{/if}
     {#snippet actions()}
       {#each words.steps as { step, label, variant } (step)}
-        {#if step === "delete_with_work" && sure}<Button {variant} class="cloud-delete" disabled={busy} onclick={() => void take(step)}>Delete the work</Button>
-        {:else if hrefs[step]?.startsWith("#")}<Button {variant} href={hrefs[step]}>{label}</Button>
+        {@const armed = step === "delete_with_work" && sure}
+        {#if hrefs[step]?.startsWith("#")}<Button {variant} href={hrefs[step]}>{label}</Button>
         {:else if hrefs[step]}<Button {variant} href={hrefs[step]} target="_blank" rel="noopener noreferrer">{label}</Button>
-        {:else}<Button {variant} disabled={busy} onclick={() => void take(step)}>{label}</Button>{/if}
+        {:else}<Button {variant} class={armed ? "cloud-delete" : ""} disabled={busy} onclick={() => void take(step)}>{armed ? "Delete the work" : label}</Button>{/if}
       {/each}
     {/snippet}
   </ProblemLine>
