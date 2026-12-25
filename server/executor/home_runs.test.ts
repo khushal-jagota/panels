@@ -1709,7 +1709,9 @@ test('a delete removes a Ticket whose Worker has no process that can prove its s
   const target = { database: f.database, conversations: f.core, principal: OWNER };
   const check_deletes = async () => {
     f.database.write((tx) =>
-      tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)"),
+      tx.run(
+        "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
+      ),
     );
     for (const machine of ['present', 'away']) {
       const manager_id = f.database.write((tx) =>

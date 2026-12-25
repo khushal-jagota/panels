@@ -222,7 +222,9 @@ test('launch checks switched-off models, and a model that its tool drops gets a 
       "UPDATE tickets SET employee_launch_model='',employee_launch_reasoning_effort=NULL WHERE id=?",
       [ticket.id],
     );
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','',NULL)");
+    tx.run(
+      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','',NULL)",
+    );
     return create_manager(tx, { title: 'Fresh', project_id: 'project_other', clock });
   });
   const probe = vi.fn(async () => {

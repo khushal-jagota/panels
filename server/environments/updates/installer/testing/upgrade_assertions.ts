@@ -1,3 +1,4 @@
+import { agent_accounts_upgrade } from '../../../../agent_accounts/testing/upgrade.ts';
 import { account_readings_upgrade } from '../../../../conversation/account_readings/upgrade.ts';
 import assert from 'node:assert/strict';
 import { application_schema_seed } from '../../../../core/database/admission.ts';
@@ -931,6 +932,7 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { html: 0 },
     };
   },
+  ts_20270216_agent_accounts: agent_accounts_upgrade,
   ts_20270215_account_readings: account_readings_upgrade,
   ts_20270213_project_repositories(tx) {
     // The code of each project from before the update becomes its main repository.
