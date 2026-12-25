@@ -122,9 +122,6 @@
    * its sentence; pictures and videos keep their own shape and open one at a time in
    * a near-black expanded view. Media overlays sit on arbitrary pictures, so they are
    * fixed black and white rather than surface tones. */
-  --link-artifact: #a9bde6;
-  --link-artifact-weight: 500;
-  --link-artifact-underline-offset: 3px;
   --media-max-width: min(100%, 28rem);
   --media-max-height: 20rem;
   --media-max-height-phone: 280px;
@@ -844,7 +841,6 @@
   --cv-primary-fill: #ededed;
   --cv-primary-ink: #141414;
 
-  --cv-link-underline: rgb(255 255 255 / 35%);
 
   --cv-chart-grid: rgb(255 255 255 / 6%);
 
@@ -1015,7 +1011,6 @@
   --surface-ink: #1a1611;
   --interaction-hover: linear-gradient(rgb(var(--lift-rgb) / 4%), rgb(var(--lift-rgb) / 4%));
   --scrim: rgb(34 30 24 / 24%);
-  --link-artifact: #385598;
 
   /* Text: warm near-black down to a warm grey. Tertiary keeps 4.5:1 on the page and cards. */
   --tone-strong: #1b1812;
@@ -1233,7 +1228,6 @@
   --cv-caution: #8f5d07;
   --cv-primary-fill: #1a1611;
   --cv-primary-ink: var(--paper-page);
-  --cv-link-underline: rgb(var(--lift-rgb) / 30%);
   --cv-chart-grid: rgb(var(--lift-rgb) / 8%);
   --cv-code-ink: #2c261f;
   --cv-syntax-keyword: #7444b8;
