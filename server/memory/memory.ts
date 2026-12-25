@@ -12,7 +12,7 @@ export class Memory {
   }
   start(): void {
     this.front.start();
-    this.learning.start();
+    if (this.front.available) this.learning.start();
   }
   async close(stop: StopOptions): Promise<void> {
     await Promise.all([this.front.close(stop), this.learning.close()]);

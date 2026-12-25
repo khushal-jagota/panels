@@ -202,9 +202,13 @@ export class MemoryService {
     return answer;
   }
 
+  /** False when the package has no programs of the memory. */
+  get available(): boolean {
+    return this.#options.brain.available;
+  }
   start(): void {
     this.#adopt_copy_choices();
-    if (!this.#options.brain.available) return;
+    if (!this.available) return;
     if (this.#choices?.enabled) this.#apply();
     this.#timer = setInterval(() => this.#check(), NIGHT_CHECK_SECONDS * 1000);
     this.#timer.unref();

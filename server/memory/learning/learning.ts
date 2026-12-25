@@ -4,6 +4,7 @@ import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import { AgentAnswerRefused } from '../../drivers/core/question.ts';
 import type { OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import type { StageGuidanceText } from '../../shared/workflow.ts';
+import { apply } from '../../tickets/core/apply.ts';
 import { read_worker_type_learning } from '../../worker_settings/service.ts';
 import { find_definition, read_definitions } from '../../worker_types/store.ts';
 import type { LearningView } from '../contracts.ts';
@@ -239,7 +240,7 @@ export class Learning {
   /** The small model reads the work. Without a word of the User there is no note. */
   async #take_note(work: QueuedWork, { time_zone }: Ready): Promise<void> {
     const { kind, subject_id, moment } = work;
-    const { memory, announce } = this.#options;
+    const { memory } = this.#options;
     const found = this.#read((sql): Work | null => {
       const table = kind === 'ticket' ? 'tickets' : 'managers';
       if (!sql.get(`SELECT 1 FROM ${table} WHERE id=?`, [subject_id])) return null;
@@ -252,13 +253,10 @@ export class Learning {
     for (const text of reading_questions(found))
       answers.push((await memory.run_agent({ size: 'small', text, uses_memory: false })).text);
     const reading = read_reading(answers);
-    if (kind === 'ticket') {
-      const slowed = reading.slowed.length ? JSON.stringify(reading.slowed) : null;
+    if (kind === 'ticket')
       this.#options.database.write((tx) =>
-        tx.run('UPDATE tickets SET slowed_down=? WHERE id=?', [slowed, subject_id]),
+        apply(tx, 'slowed_down_read', subject_id, { now: this.#now, list: reading.slowed }),
       );
-      announce();
-    }
     // A Ticket that opened again has one note. New words of the User change it.
     const before = kind === 'ticket' ? this.#queue.last(kind, subject_id) : null;
     const is_new = found.said.some(({ at }) => before === null || at > Number(before.moment));

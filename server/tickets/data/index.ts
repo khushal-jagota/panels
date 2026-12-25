@@ -1718,6 +1718,16 @@ export function awaited_ticket_files(
 export function record_files_arrived(tx: TransactionSql, id: string, _: { now: number }): void {
   tx.run('UPDATE tickets SET files_await_machine=0 WHERE id=?', [id]);
 }
+export function record_what_slowed(
+  tx: TransactionSql,
+  id: string,
+  { list }: { now: number; list: readonly string[] },
+): void {
+  tx.run('UPDATE tickets SET slowed_down=? WHERE id=?', [
+    list.length ? JSON.stringify(list) : null,
+    id,
+  ]);
+}
 /** The Ticket whose Worker talks in this conversation, while the note of its move is unread. */
 export function unread_move_note_ticket(sql: ReadSql, conversation_id: string): string | null {
   return (
