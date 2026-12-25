@@ -168,4 +168,5 @@
   .note { margin-bottom:var(--section-pad); padding-left:var(--cv-s3); border-left:var(--border-strong) solid rgb(var(--lift-rgb) / 14%); color:var(--tone-secondary); }
   .work:not(:empty), .detail { padding:var(--section-pad) var(--list-pad) var(--section-pad) var(--list-inset); }
   @media (max-width:359px) { .step .page-meta { font-size:var(--cv-type-caption); } }
+  @media (max-width:265px) { .step .page-name { font-size:var(--type-small); } }
 </style>

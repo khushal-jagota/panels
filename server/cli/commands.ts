@@ -1134,6 +1134,12 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     { audience: 'everyone' },
   );
   command(
+    'wait-for-checks',
+    'Get a message when the GitHub checks of a pull request end, so that you can end your turn.',
+    [argument('url', '<PULL_REQUEST_URL>', text), json_output()],
+    { audience: 'everyone' },
+  );
+  command(
     'send-message',
     'Send one message to the User, The Boss, a Ticket, or a Manager.',
     [

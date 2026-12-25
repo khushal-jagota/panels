@@ -9,7 +9,8 @@
   import { createComposerTextareaMeasurement } from "./composer/textareaMeasurement";
   import type { PendingAttachment } from "../../lib/conversation/attachmentUploads/contracts";
   import { formatVoiceTime, voiceFailureText, type VoiceCaptureState } from "../../lib/conversation/voiceCapture";
-  import { isDesktopWindow } from "../../lib/stage/frame.svelte";
+  import { makePhoneRoom } from "./composer/phoneRoom";
+  import { isDesktopWindow, wideLayout } from "../../lib/stage/frame.svelte";
 
   type Attributes = Record<string, string | boolean | undefined>;
   type Send = {
@@ -129,6 +130,17 @@
     if (submitBlocked || event.repeat) return;
     onsubmit();
   }
+
+  let shownHint = $state<string | null>(null);
+  $effect(() => {
+    if (wideLayout.current || !compact || !box || !input) { shownHint = null; return; }
+    const line = box, field = input, words = placeholder;
+    const fit = () => { if (line.clientWidth > 0) shownHint = makePhoneRoom(line, field, words); };
+    const seen = new ResizeObserver(fit);
+    seen.observe(line);
+    seen.observe(field);
+    return () => { seen.disconnect(); delete line.dataset.modelShows; };
+  });
 
   $effect(() => {
     if (disabled) addMenuOpen = false;
@@ -447,8 +459,8 @@
   <textarea
     class="chat-ta"
     rows="1"
-    {placeholder}
-    aria-label={label}
+    placeholder={shownHint ?? placeholder}
+    aria-label={label ?? (shownHint !== null && shownHint !== placeholder ? placeholder : undefined)}
     bind:this={input}
     value={displayedText}
     disabled={disabled || sentText !== null}
@@ -690,6 +702,15 @@
   .chat-box.is-compact > .chat-foot > :global([data-conversation-model-picker]) { margin-inline-start: 0; }
   .chat-box:not(.has-ask) > .chat-foot > :global(.chat-submit) { gap: var(--cv-s2); }
   .chat-box:not(.has-ask) > .chat-foot > :global([data-conversation-model-picker]) { margin-inline-end: var(--cv-s1); }
+  @media (max-width:720px) {
+    .chat-box.is-compact:not(.has-ask) { flex-wrap:nowrap; }
+    .chat-box.is-compact[data-model-shows] :global(.model-picker-face), .chat-box.is-compact[data-model-shows="nothing"] :global([data-conversation-model-picker]) { display:none; }
+  }
+  @media (max-width:265px) {
+    .chat-box.is-compact:not(.has-ask) { column-gap:0; }
+    .chat-box.is-compact:not(.has-ask) > .chat-ta { padding-inline:0; }
+    .chat-box.is-compact:not(.has-ask) > .chat-foot > :global(.chat-submit) { gap:0; }
+  }
   .chat-box.is-compact .chat-ta::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   .chat-box.has-ask, .chat-box.has-ask.is-compact { padding: var(--cv-s1) var(--cv-s2) var(--cv-s2); }

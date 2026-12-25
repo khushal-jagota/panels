@@ -273,7 +273,11 @@ export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOpt
     sources = new SourceScheduleLoop({
       database: context.database,
       clock: context.clock,
-      participants: [...source_participants(context, new SourceRuntime()), schedule_clock],
+      participants: [
+        ...source_participants(context, new SourceRuntime()),
+        schedule_clock,
+        ...(context.check_waits ? [context.check_waits] : []),
+      ],
       assert_database_owned: context.assert_database_owned,
       write_admission: context.conversationSystem?.write_admission,
     });

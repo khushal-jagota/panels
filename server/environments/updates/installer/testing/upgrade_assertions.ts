@@ -1835,6 +1835,34 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270216_check_waits(tx) {
+    // A schedule wake that waits is still there, in its place, and nobody waits for checks yet.
+    const has_shape = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='manager_schedules'");
+    const wake = {
+      need_key: 'schedule_wake:moss',
+      kind: 'schedule_wake',
+      recipient_kind: 'chief',
+      recipient_id: 'chief',
+      summary: 'Water the moss.',
+      state: 'open',
+      not_before: 30,
+      created_at: 10,
+      updated_at: 20,
+    };
+    const columns = Object.keys(wake).join(',');
+    if (has_shape)
+      tx.run(
+        `INSERT INTO needs(${columns}) VALUES(${columns.replace(/\w+/g, '?')})`,
+        Object.values(wake),
+      );
+    return {
+      read: (sql) => ({
+        wakes: sql.all(`SELECT ${columns} FROM needs WHERE need_key='schedule_wake:moss'`),
+        waits: sql.all('SELECT * FROM check_waits'),
+      }),
+      expected: { wakes: has_shape ? [wake] : [], waits: [] },
+    };
+  },
 };
 
 function pending(revision: string) {

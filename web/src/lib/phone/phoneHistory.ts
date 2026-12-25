@@ -1,8 +1,8 @@
 /** The browser's own history, with the layers of a phone in it: the open sidebar, the open
- *  conversation, and a file that is not in the address. Each has its own entry, so Back closes it.
+ *  conversation, a sheet, and a file that is not in the address. Each has its own entry, so Back closes it.
  *  Every entry keeps a stamp, which says where it stands. An entry without one is a new page. */
 
-export type PhoneLayer = "sidebar" | "conversation" | "file";
+export type PhoneLayer = "sidebar" | "conversation" | "file" | "sheet";
 export type PhonePlace = {
   /** How many entries of the app stand before this one. */
   n: number;
@@ -59,7 +59,7 @@ export function createPhoneHistory(view: View, changed: (move: PhoneMove) => voi
   let step: { timer: ReturnType<typeof setTimeout> } | null = null;
   let waiting: (() => void)[] = [];
   let goesOut = false;
-  /** The conversation is over a file that the page still holds. A reload loses the file. */
+  /** The conversation or a sheet is over a file that the page still holds. A reload loses the file. */
   let overFile = false;
 
   function stepBack(): void {
@@ -87,8 +87,8 @@ export function createPhoneHistory(view: View, changed: (move: PhoneMove) => voi
     // A page that opened over the sidebar goes back to the page under it, and a file that the page
     // held is gone.
     const uncovers = overFile && to.layer === "file" && to.n === from.n - 1;
-    overFile = false;
-    if (stamp && to.n !== from.n && (to.layer === "file" && !uncovers || to.layer === "sidebar" && to.n < from.n)) return stepBack();
+    if (stamp && to.n !== from.n && (to.layer === "sheet" || to.layer === "file" && !uncovers || to.layer === "sidebar" && to.n < from.n)) return stepBack();
+    overFile = overFile && from.layer === "sheet" && to.layer === "conversation";
     at = to;
     entries = history.length;
     const kind = goesOut || to.n < from.n ? "out" : to.n > from.n ? "in" : "same";
@@ -103,7 +103,7 @@ export function createPhoneHistory(view: View, changed: (move: PhoneMove) => voi
     else act();
   }
 
-  if (at.layer === "file") stepBack();
+  if (at.layer === "file" || at.layer === "sheet") stepBack();
 
   return {
     get at(): PhonePlace { return at; },
@@ -115,8 +115,8 @@ export function createPhoneHistory(view: View, changed: (move: PhoneMove) => voi
         at = { n: from.n + 1, layer, before: from.hash, hash: from.hash };
         write(at, "pushState");
         entries = history.length;
-        overFile = from.layer === "file" && layer === "conversation";
-        changed({ kind: "in", from, to: at, returns: false, slides: true, covers: overFile });
+        overFile = from.layer === "file" && (layer === "conversation" || layer === "sheet") || overFile && layer === "sheet";
+        changed({ kind: "in", from, to: at, returns: false, slides: true, covers: overFile || layer === "sheet" });
       });
     },
     close(layer: PhoneLayer): void { run(() => {
