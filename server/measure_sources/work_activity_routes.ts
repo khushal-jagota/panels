@@ -3,11 +3,8 @@ import { once } from 'node:events';
 import { Worker } from 'node:worker_threads';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
-import { PlannerError } from '../core/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { raw_header_map } from '../core/http/middleware.ts';
-import { connection_paths } from '../connections/configuration.ts';
-import { saved_key_resolver } from '../connections/keys/resolver.ts';
 import { scalarQueries } from '../list_reads/http.ts';
 import { WORK_ACTIVITY_CREDENTIAL } from './configuration.ts';
 import type { WorkActivityJob } from './contracts.ts';
@@ -25,19 +22,8 @@ function allowed(request: FastifyRequest, services: AreaServices): boolean {
   const token = /^Bearer\s+(\S+)$/i.exec(headers[0]!)?.[1];
   if (!token) return false;
   // This credential authorizes only this read and never becomes a Panels identity.
-  try {
-    return services.database.read((sql) => {
-      const { key } = connection_paths(services.config.db_path);
-      const { secret } = saved_key_resolver(sql, key).resolve({
-        scheme: 'local',
-        name: WORK_ACTIVITY_CREDENTIAL,
-      });
-      return secret.kind === 'bearer' && timingSafeEqual(digest(secret.token), digest(token));
-    });
-  } catch (error) {
-    if (error instanceof PlannerError && error.code === 'validation') return false;
-    throw error;
-  }
+  const secret = services.saved_keys.get(WORK_ACTIVITY_CREDENTIAL);
+  return secret?.kind === 'bearer' && timingSafeEqual(digest(secret.token), digest(token));
 }
 
 async function report(job: WorkActivityJob) {

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { Runtime } from '../measure_sources/runtime/supervisor.ts';
 import { DEFAULT_LIMITS } from '../measure_sources/configuration.ts';
 import type { RunAdmission } from '../measure_sources/contracts.ts';
-import type { CredentialResolver } from '../connections/keys/contracts.ts';
+import type { CredentialResolver } from '../connections/keys/index.ts';
 import { GitHubUpdateProvider } from '../environments/updates/provider.ts';
 import { message_chief } from '../stalls/alarms.ts';
 import { numeric_value } from '../core/http/numeric_json.ts';

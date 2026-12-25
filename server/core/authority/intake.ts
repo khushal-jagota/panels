@@ -1,3 +1,4 @@
+import { key_request_asker } from '../../connections/waiting.ts';
 import { CHIEF_ID } from '../../managers/supervisors.ts';
 import { canonical_principal } from '../../agent_identity/data.ts';
 import { is_body_read } from '../http/body_reads.ts';
@@ -72,12 +73,7 @@ function facts(sql: AuthoritySql, deps: AdmissionDependencies): TargetFacts {
       );
     },
     credentialRequest(id) {
-      return workTarget(
-        sql.get(
-          'SELECT requester_kind AS kind, requester_id AS id FROM connection_key_requests WHERE request_id=?',
-          [id],
-        ),
-      );
+      return workTarget(key_request_asker(sql, id));
     },
     source: (id) => required(deps.sourceResponsible, 'sourceResponsible')(sql, id),
     output: (kind, id) => required(deps.outputOwner, 'outputOwner')(sql, kind, id),
