@@ -31,7 +31,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Schedules (https://regularstaff.com/docs/schedules): Ask one time, say when, and the job starts without you.
 - Shortcuts (https://regularstaff.com/docs/shortcuts): The keys, so that you can work without the mouse.
 - AI accounts (https://regularstaff.com/docs/ai-accounts): The AI account that you have is enough. Sign in with it, and choose which model does which job.
-- Permissions (https://regularstaff.com/docs/permissions): What an agent can reach on your computer, and how to give it less.
+- Permissions (https://regularstaff.com/docs/permissions): Choose what your agents ask you, and what they can reach.
 - Privacy and security (https://regularstaff.com/docs/privacy-and-security): Who can see your work, what leaves your computer, and what reaches us.
 - Backups (https://regularstaff.com/docs/backups): What Regular Staff saves each night, and what you must keep yourself.
 - Costs and limits (https://regularstaff.com/docs/costs-and-limits): Regular Staff is free. You pay your AI company, and you can see and control how much you use.
@@ -41,7 +41,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Can I use it on Windows? (https://regularstaff.com/docs/can-i-use-it-on-windows): Yes, in your browser. Your agents run on a Mac or a Linux server, not on Windows.
 - Can two Workers break each other's work? (https://regularstaff.com/docs/can-two-workers-break-each-others-work): Not while they work. Each Worker has its own copy of your code.
 - How do I stop an agent? (https://regularstaff.com/docs/how-do-i-stop-an-agent): Press the stop button in its chat. The work stays, and you can say what to do instead.
-- Does it release things without asking me? (https://regularstaff.com/docs/does-it-release-things-without-asking-me): No. With the Coding package, agents are told to leave each release to you. It is not a lock.
+- Does it release things without asking me? (https://regularstaff.com/docs/does-it-release-things-without-asking-me): No. With the Coding package, agents are told to leave each release to you.
 - Is it free? (https://regularstaff.com/docs/is-it-free): Yes. You pay only your AI company, as you do now.
 - When something goes wrong (https://regularstaff.com/docs/when-something-goes-wrong): Find what you see on the screen, fix that one thing, and go on.
 - What is new (https://regularstaff.com/docs/what-is-new): What changed in the latest release of Regular Staff.
@@ -227,7 +227,7 @@ Add two things to the task: what must be true at the end, and why. Then ask to s
 
 You do not say how to build it. The agents can read your code and find the way.
 
-Ask for the plan even if the task is small. Your agents can check small steps without you, so a plan does not come to you by itself. Your request tells them what you want. It does not lock anything.
+Ask for the plan even if the task is small. Your agents can check small steps without you, so a plan does not come to you by itself. Your request tells them what you want.
 
 ## The Boss takes it from there
 
@@ -587,7 +587,7 @@ A Reviewer only decides who checks a finished stage.
 
 - An agent can still ask you a question, or ask for your permission before it does something.
 - A Paired stage is a conversation between you and the Worker. It needs you, also when its Reviewer is None.
-- It does not limit what an agent can do. Permissions is about that.
+- What an agent can do is a separate choice. See Permissions.
 
 ---
 
@@ -709,7 +709,7 @@ Address: https://regularstaff.com/docs/projects-and-code
 
 A Worker does not work in your folder. It gets its own copy of your code from GitHub, on its own branch. So you can go on working in your files, and other Workers can work at the same time.
 
-The copy is where a Worker does its job. It is not a wall around the Worker: Permissions says what an agent can reach.
+The copy is where a Worker does its job. Permissions shows how to choose what an agent can reach.
 
 ## Push what the Worker must see
 
@@ -792,7 +792,7 @@ If something is not clear, open the Worker and ask it. If the result is wrong, s
 
 Nothing is in your main code yet. When you approve, the Worker starts the last stage, Consequences. It brings the change in the way that your project does it. Usually that is a pull request, which it merges when the required checks pass.
 
-The Worker does not release the change to the people who use your product. That is your decision. If a merge starts a release in your project, the Worker is told to ask you first. Does it release things without asking me? tells you how firm that is.
+The Worker does not release the change to the people who use your product. That is your decision. If a merge starts a release in your project, the Worker is told to ask you first. Does it release things without asking me? says more.
 
 ## The next change
 
@@ -1141,7 +1141,7 @@ The Manager is yours, like any other. To change how it works, tell it what you w
 
 ## Read before you add
 
-A package is only text, but agents that can do a lot on your computer follow that text. Other people can publish packages too, so read all of such a package on its page before you add it.
+A package is text that your agents follow. Other people can publish packages too, so read the whole text on its page before you add one.
 
 ## Make your own
 
@@ -1321,7 +1321,7 @@ Look at three things:
 1. Remove it from your Tailscale account, on Tailscale's website. This shuts it out.
 2. In Regular Staff, open Settings, **Devices**, choose the device, and remove it.
 
-Do both. Removing it in Regular Staff alone is not a lock: while the device is in your Tailscale account, the person who has it can add it again. What the device already saved can still be on it.
+Do both, because while the device is in your Tailscale account, the person who has it can add it again. What the device already saved can still be on it.
 
 ## More
 
@@ -1575,38 +1575,67 @@ All agents on one account share its limits, so more agents at once reach them so
 
 Address: https://regularstaff.com/docs/permissions
 
-An agent can reach what your account can reach on the computer where it runs: your files, your sign-ins and your tools. That is how it does real work for you. Claude Code and Codex rarely ask you before they act.
+Regular Staff runs the agents that you already use, such as Claude Code and Codex, on your own computer. You choose what they ask you and what they can reach.
 
-For example, you connect GitHub and choose one project. The choice does not limit the agents. They use your GitHub sign-in, so they can still change your other code there, also the files that tell GitHub what to run by itself.
+## Make Claude Code ask
 
-To give agents less, limit what they can reach on the computer where they run.
+One line in Claude Code's own settings makes it ask you before it changes a file or runs most commands. The question waits for you in Review. Simple steps, such as listing files, need no question.
 
-## Nothing in Regular Staff is a fence
+1. On the computer where your agents work, open the file `~/.claude/settings.json`. If it is not there, make it.
+2. Put this in it. If the file has settings already, add these to them.
 
-These help you steer the work, but they do not limit what an agent can open or run:
+   ```json
+   {
+     "permissions": {
+       "disableBypassPermissionsMode": "disable",
+       "allow": ["Bash(panels *)"]
+     }
+   }
+   ```
 
-- A stage decides when work goes on.
-- A Worker's own copy of your code keeps Workers out of each other's way.
+3. Save the file, and start a new conversation with the agent.
 
-The approval rules of Regular Staff set the order of work, and they are not a lock against an agent that wants to get round them.
+The first line inside `permissions` makes Claude Code ask. The `allow` line lets the `panels` commands pass. Agents report their work with them, so the work does not stop for each report.
 
-## How to give an agent less
+This helps you to set it up well:
 
-Give your agents a computer of their own, and put on it only what the work needs.
+- **Fewer questions.** The work waits for each answer. If a command that you trust asks too often, add it to the `allow` line: `["Bash(panels *)", "Bash(npm test *)"]`.
+- **More than one computer.** The file counts for the computer that it is on, also when you use Claude Code there yourself. If your agents work on more machines, add the lines on each one.
+- **Dangerous mode.** Leave it off in Settings, as it is at the start. When it is on, it answers these questions for you.
 
-1. **Use a separate computer.** Install Regular Staff on a spare Mac or a Linux server that does not hold your own files. You can still use it from your own computer and phone.
-2. **Sign in to only what the work needs.** That is your AI account, and the services that the job uses.
-3. **Give GitHub its own account.** Make a second GitHub account, invite it only to the code that the agents work on, and connect that one. Do not sign in there with your own GitHub account.
-4. **Give keys that can do little.** If a job only reads from a service, give a key that can only read. Such a key cannot delete anything.
-5. **Keep release keys away.** Do not put the keys that publish your product on that computer, or where its GitHub account can use them. Read more about releases.
+## Set a rule for one command
 
-## When an agent asks you
+You can also leave the rest as it is, and choose single commands. A rule covers the command as you write it.
 
-Some other agents ask before they act, and the request waits for you in Review. **Dangerous mode**, in Settings, says yes to these requests for you. It is off at the start, and leaving it off does not make Claude Code or Codex ask.
+**In Claude Code**, use the same file. With this, it asks before it pushes code, and it cannot run the command that publishes a package:
 
-## Keys for other services
+```json
+{
+  "permissions": {
+    "ask": ["Bash(git push *)"],
+    "deny": ["Bash(npm publish *)"]
+  }
+}
+```
 
-When an agent needs a key for another service, a card appears in its chat. The key that you type into the card does not become part of the chat. A script that uses the key can still read it.
+**In Codex**, a rule can block a command. Put this line in the file `~/.codex/rules/default.rules`:
+
+```
+prefix_rule(pattern = ["npm", "publish"], decision = "forbidden")
+```
+
+## Choose what an agent can reach
+
+An agent works with the files, sign-ins and tools of the computer that it is on. So you can choose what is there:
+
+- **Sign in only to what the work needs.** An agent cannot use an account that is not signed in there.
+- **Give a key that can only read,** if the job only reads. When an agent needs a key, a card appears in its chat. What you type there stays out of the chat, and a script that uses the key can read it.
+- **Use a second GitHub account.** Invite it only to the code that the agents work on, and connect that one.
+- **Give the agents a computer of their own,** such as a spare Mac or a Linux server. Install it there, and use it from your own computer and phone.
+
+## Full access
+
+Claude Code and Codex start with full access here, so they work without stopping to ask. Some other agents ask first, and **Dangerous mode**, in Settings, says yes to them for you. A stage decides when work goes on, and not what an agent can open.
 
 For where your work goes and who can see it, read Privacy and security.
 
@@ -1624,9 +1653,9 @@ It is on the computer that you chose as the home of Regular Staff: your Mac, or 
 
 ## What your agents send
 
-To do a job, an agent sends what it reads to its AI company. It does this on your account and under that company's terms, as when you use the agent without Regular Staff. So choose the company and the plan with care.
+To do a job, an agent sends what it reads to its AI company. It does this on your account and under that company's terms, as when you use the agent without Regular Staff. So choose a company and a plan whose terms suit you.
 
-An agent can also use the internet. Claude Code and Codex start with full access and rarely ask before they act. If some data must never leave, keep it, and the keys to it, out of reach of your agents. Permissions says how.
+An agent can also use the internet. Claude Code and Codex start with full access, so they rarely ask first. To keep some data on your computer only, keep it, and the keys to it, where your agents cannot reach it. Permissions shows how.
 
 ## What else leaves
 
@@ -1807,7 +1836,7 @@ Regular Staff takes much of that off you:
 
 Keep your agents and your plan. Give Regular Staff two or three tasks that can run at the same time, and see one through. Your plan's limits still count, and with several agents at work you reach them sooner.
 
-Here the agents rarely ask before they act, so read Permissions before you start.
+You also choose what the agents ask you and what they can reach: see Permissions.
 
 ---
 
@@ -1923,13 +1952,13 @@ Say you ask for a button on your website that copies the link of a page. A Worke
 
 In some projects, a merge publishes by itself: the code goes in, and the website changes. There the merge is the release, so the Worker is told to ask you before it merges. Its Manager is also told to ask before a release.
 
-## Why it is not a lock
+## How sure is that?
 
-These are written instructions, and an agent can make a mistake. For example, it can miss that a merge publishes your website. An agent that can reach the keys that publish your product can also use them.
+These are written instructions, and an agent can miss one. If a release must never happen without you, keep the keys that publish your product away from your agents.
 
 ## What to do
 
-- **Keep those keys away from your agents.** This does not rest on an instruction: without the keys, an agent cannot use them. Permissions shows how to give an agent less.
+- **Keep the release keys yourself.** An agent cannot use a key that it cannot reach. Permissions shows how to choose what it can reach.
 - **If a merge publishes, tell your Manager.** Keeping keys away does not stop this, because the agent needs no key to merge.
 - **To see each change before it goes in, ask for that.** Tell your Manager: "Show me the finished change before you merge it." The change then comes to Review and waits for your yes.
 
