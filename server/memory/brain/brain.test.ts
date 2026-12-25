@@ -24,6 +24,7 @@ case "$name $1" in
   "initdb "*) mkdir -p "$2" ;;
   "postgres "*) exec sleep 600 ;;
   "pg_dump "*) while [ "$1" != --file ]; do shift; done; echo dump > "$2" ;;
+  "gbrain init") mkdir -p "$GBRAIN_HOME/.gbrain"; echo "{}" > "$GBRAIN_HOME/.gbrain/config.json" ;;
   "gbrain auth") echo gbrain_token ;;
   "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"}}' ;;
   "gbrain jobs") exec sleep 600 ;;

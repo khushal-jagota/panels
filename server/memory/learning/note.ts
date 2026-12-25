@@ -42,7 +42,7 @@ const INSTRUCTION = `You read work that is finished and write two short lists as
 {"note":{"liked":[],"disliked":[],"problems":[]},"pasted":[],"slowed":[]}
 
 "note": what the User liked, disliked and had problems with. Each item is {"what":"...","why":"... or null","cause":"worker|brief|manager|guidance|unknown"}. The cause says who or what led to it. Only the User's own words count. What The Boss, a Manager or the Worker wrote explains them but never makes an item. A plain yes, a question or an order without a view makes no item. Write why only if the User said it.
-"pasted": text in a message of the User that somebody else wrote, such as a mail, an article or the answer of another program. It is not the User's view, so it makes no item. What the User says about it can make one. Each item is {"message":number of the message,"starts":"its first words, exactly","ends":"its last words, exactly"}.
+"pasted": a part of a numbered message of the User that somebody else wrote, such as a mail, an article or the answer of another program. It is not the User's view, so it makes no item. What the User says about it can make one. Each item is {"message":number of the message,"starts":"its first words, exactly","ends":"its last words, exactly"}.
 "slowed": at most ${MAX_SLOWED} things that held the Worker up and that are not about taste or guidance: a missing tool, a broken setup, a long wait. One short line for each. Leave it empty if nothing did.`;
 
 /** The questions for the small model. Long work has more than one. */
@@ -147,7 +147,9 @@ function with_marks(text: string, pasted: Reading['pasted']): string {
     const from = starts ? rest.indexOf(starts) : -1;
     const end = from < 0 ? -1 : rest.indexOf(ends, from);
     if (end < 0) {
-      // The model did not copy the words, so the reader must find the part.
+      // A model also names text from around the message. Words that are not in it mark nothing.
+      if (from < 0 && !(ends && rest.includes(ends))) continue;
+      // The model copied only one end, so the reader must find the part.
       pieces.push(
         '(A part of this message is text from somebody else, and not the view of the User.)',
       );

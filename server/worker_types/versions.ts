@@ -69,18 +69,30 @@ export function with_versions(
   stored: WorkerTypeDefinition | null,
   next: WorkerTypeDefinition,
   one_edit: (stage_id: string) => boolean,
+  last_version: (stage_id: string) => number,
 ): WorkerTypeDefinition {
   return {
     ...next,
     stages: next.stages.map(({ version: _given, ...stage }) => {
       const before = stored?.stages.find(({ id }) => id === stage.id);
-      if (before === undefined) return stage;
+      if (before === undefined) {
+        // A stage that was removed and comes back goes on after its last version.
+        const last = last_version(stage.id);
+        return last ? { ...stage, version: last + 1 } : stage;
+      }
       const changed = !isDeepStrictEqual(text_of(before), text_of(stage)) && !one_edit(stage.id);
       const version = (before.version ?? 1) + (changed ? 1 : 0);
       return version === 1 ? stage : { ...stage, version };
     }),
   };
 }
+export const last_version_of =
+  (sql: ReadSql, worker_type: string) =>
+  (stage_id: string): number =>
+    sql.get<{ version: number | null }>(
+      'SELECT MAX(version) AS version FROM stage_versions WHERE worker_type=? AND stage_id=?',
+      [worker_type, stage_id],
+    )!.version ?? 0;
 export function follows_an_edit_of_the_user(
   sql: ReadSql,
   worker_type: string,

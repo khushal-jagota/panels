@@ -13,16 +13,25 @@
   import { holderFromValue, reviewWaiting } from "../../../lib/ceilingHolder";
   import type { StageReviewerSetting } from "../../../../../server/shared/agentReviewer";
   import { after_fail_words, type AfterFail } from "../../../../../server/shared/workflow";
+  import type { WorkerTypeLearning } from "../../../../../server/shared/workflow";
+  import { setLock, useLearned, versionLabel, versionReason } from "../../../lib/settings/stageLearning";
+  import { saveFailureText } from "../../../lib/settings/saveFailure";
+  import Button from "../../Button.svelte";
+  import LearnedText from "./LearnedText.svelte";
+  import LockButton from "./LockButton.svelte";
   import NotSaved from "./NotSaved.svelte";
   import StageParts from "./StageParts.svelte";
   import StageQuestions from "./StageQuestions.svelte";
 
   /* The open stage: its name, who owns it, its guidance and its review questions. `stage` is
      absent for the text that every stage gets. */
-  let { saves, stage, guidance, startAgent, isNew = false, sideways = false, earlier, later, proposal, onTypeName, onNamed, onMove, onRemove }: {
+  let { saves, stage, guidance, learning, learns = false, startAgent, isNew = false, sideways = false, earlier, later, proposal, onTypeName, onNamed, onMove, onRemove }: {
     saves: WorkflowSaves;
     stage?: WorkerTypeRecordStage;
     guidance: string;
+    learning?: WorkerTypeLearning;
+    /** The memory is on, so the User can lock a text. */
+    learns?: boolean;
     /** The agent that a new choice of Reviewer starts with. */
     startAgent: string;
     /** It has no name yet, and it is not saved. */
@@ -52,6 +61,38 @@
     if (value === from || value === serializeMarkdownDomToSource(renderMarkdownToElement(from))) return;
     saves.type({ kind: "text", stage: id, value }, from);
   }
+
+  /* ---------- What the memory learned ---------- */
+  const learned = $derived(stage?.learned ?? "");
+  const known = $derived(canChange && !isNew ? learning?.stages[id] : undefined);
+  const hasLocks = $derived(known !== undefined && (learns || known.guidance_locked || known.locked_questions.length > 0));
+  const versions = $derived(known?.versions ?? []);
+  const PRESENT = "present";
+  let version = $state(PRESENT);
+  const older = $derived(versions.find((item) => String(item.version) === version));
+  const versionChoices = $derived(versions.map((item, index) => ({ value: index === 0 ? PRESENT : String(item.version), label: versionLabel(item) })));
+  const waiting = $derived(known?.waiting ?? null);
+  const learnedDraft: InlineEditDraft = { value: null, error: null, saving: false };
+  let learningError = $state<string | null>(null);
+  let using = $state(false);
+  function saveLearned(value: string, from: string): void {
+    if (value === from || value === serializeMarkdownDomToSource(renderMarkdownToElement(from))) return;
+    saves.type({ kind: "learned", stage: id, value }, from);
+  }
+  async function lock(locked: boolean, question?: string): Promise<void> {
+    learningError = null;
+    try { await setLock(saves.saved.worker_type, { stage: id, locked, ...(question && { question }) }); }
+    catch (error) { learningError = saveFailureText(error, "Could not change the lock."); }
+  }
+  async function useText(): Promise<void> {
+    using = true;
+    learningError = null;
+    try { await useLearned(saves.saved.worker_type); }
+    catch (error) { learningError = saveFailureText(error, "Could not use the new text."); }
+    finally { using = false; }
+  }
+  /** One yes counts for the whole Worker type. */
+  const waitingStages = $derived(learning?.in_use_since === null ? Object.values(learning.stages).filter((item) => item.waiting).length : 0);
 
   /* ---------- Name ---------- */
   let name = $state(untrack(() => stage?.label ?? ""));
@@ -104,6 +145,7 @@
     if (naming && !isNew && name.trim() && name.trim() !== from) saves.type({ kind: "name", stage: id, value: name.trim() }, from);
     queueMicrotask(() => {
       if (draft.value !== null) saveGuidance(draft.value, draft.replaced ?? guidance);
+      if (learnedDraft.value !== null) saveLearned(learnedDraft.value, learnedDraft.replaced ?? learned);
       saves.stopTyping();
     });
   });
@@ -147,12 +189,37 @@
   {/if}
 {/snippet}
 {#snippet problem()}{#if stage}<NotSaved {saves} edit={headEdit} note={saves.notes.get(id)} head />{/if}{/snippet}
-{#snippet text()}
-  <InlineEdit value={guidance} markdown multiline ariaLabel="Guidance" {draft}
-    placeholder={stage ? "What must this stage produce?" : "Instructions that apply to every stage"}
+{#snippet instructions()}
+  <InlineEdit value={guidance} markdown multiline ariaLabel={learned ? "Hard facts" : "Guidance"} {draft}
+    placeholder={learned ? "What must this stage know about the system?" : stage ? "What must this stage produce?" : "Instructions that apply to every stage"}
     onSave={async (raw, replaced) => saveGuidance(raw, replaced)} />
 {/snippet}
-{#snippet textProblem()}<NotSaved {saves} edit={saves.editOf("text", id)} />{/snippet}
+{#snippet text()}
+  {#if learned}
+    <InlineEdit value={learned} markdown multiline ariaLabel="Guidance" draft={learnedDraft} placeholder="What do you count as good?" onSave={async (raw, replaced) => saveLearned(raw, replaced)} />
+  {:else}{@render instructions()}{/if}
+{/snippet}
+{#snippet facts()}
+  <div class="stage-facts worker-type-text">{@render instructions()}</div>
+  <NotSaved {saves} edit={saves.editOf("text", id)} />
+{/snippet}
+{#snippet textAside()}
+  {#if versions.length > 1}<ChoiceMenu label="Version" variant="ghost" options={versionChoices} value={version} onchange={(value) => { version = value; }} />{/if}
+  {#if hasLocks && known}<LockButton locked={known.guidance_locked} what="the guidance" onchange={(next) => void lock(next)} />{/if}
+{/snippet}
+{#snippet useAction()}<Button variant="primary" disabled={using} onclick={() => void useText()}>Use it</Button>{/snippet}
+{#snippet textProblem()}
+  <NotSaved {saves} edit={saves.editOf(learned ? "learned" : "text", id)} />
+  {#if learningError}<p class="learning-error" role="alert">{learningError}</p>{/if}
+  {#if older}
+    <LearnedText note={`${versionLabel(older)}. ${versionReason(older)}${older.problem ? ` It had to fix: ${older.problem}` : ""}`} text={older.learned} facts={older.instructions} questions={older.review_questions} />
+  {/if}
+  {#if waiting}
+    <LearnedText text={waiting.learned} facts={waiting.hard_facts} questions={waiting.review_questions} action={waitingStages ? useAction : undefined}
+      note={waitingStages ? `Your staff learned this text. If you use it, it takes the place of the text above${waitingStages > 1 ? `, in ${waitingStages} stages of this task type` : ""}. Later changes then come by themselves.` : `The text above is locked. Your staff writes this now: ${waiting.reason}`} />
+  {/if}
+  {#if !stage && learning?.advice}<LearnedText note="Which model and effort fit, from what you said. It changes no setting." text={learning.advice} questions={[]} />{/if}
+{/snippet}
 {#snippet reviewer()}
   <div class="stage-reviewer">
     <ReviewerPopover stage={id} stageLabel={stage?.label ?? ""} saved={stage?.reviewer ?? OPEN} options={REVIEWERS} {startAgent} says={reviewerWords} start
@@ -166,12 +233,13 @@
   </div>
 {/snippet}
 {#snippet questions()}
-  <StageQuestions questions={stage?.review_questions ?? []} onSave={(value, replaced) => saves.type({ kind: "questions", stage: id, value }, replaced)} />
+  <StageQuestions questions={stage?.review_questions ?? []} onSave={(value, replaced) => saves.type({ kind: "questions", stage: id, value }, replaced)}
+    locked={hasLocks ? known?.locked_questions : undefined} onLock={(question, locked) => void lock(locked, question)} />
   <NotSaved {saves} edit={saves.editOf("questions", id)} />
 {/snippet}
 
 <div data-open-stage={id} onfocusin={() => { saves.typing = id; }} onfocusout={leave}>
-  <StageParts {nameField} {aside} {problem} ended={stage?.is_terminal} command={stage?.command} afterFail={canChange ? afterFail : undefined} guidance={text} guidanceProblem={textProblem} reviewer={canChange ? reviewer : undefined} questions={stage ? questions : undefined} last={stage ? proposal : undefined} />
+  <StageParts {nameField} {aside} {problem} ended={stage?.is_terminal} command={stage?.command} afterFail={canChange ? afterFail : undefined} guidanceAside={versions.length > 1 || hasLocks ? textAside : undefined} guidance={text} facts={learned ? facts : undefined} guidanceProblem={textProblem} reviewer={canChange ? reviewer : undefined} questions={stage ? questions : undefined} last={stage ? proposal : undefined} />
 </div>
 
 <style>
@@ -179,6 +247,7 @@
   h2.stage-name { display:flex; align-items:center; }
   @media (hover:hover) { input.stage-name:hover:not(:focus, :read-only) { background:var(--state-step); } }
   input.stage-name:focus { background:var(--stage-ground); outline:0; box-shadow:inset 0 0 0 var(--border-hairline) var(--border-hover); caret-color:var(--accent-bright); }
+  .learning-error { margin:var(--space-2) 0 0; color:var(--accent-error); font-size:var(--type-small); }
   .stage-reviewer { display:flex; }
   .stage-reviewer :global(.reviewer-key) { min-height:52px; width:100%; padding:0 var(--page-card-pad); border:0; border-radius:var(--page-card-radius); background:var(--stage-ground); color:var(--tone-primary); font:inherit; font-size:var(--type-body); }
   .stage-reviewer :global(.reviewer-key:is(:hover, .is-open)) { background:var(--state-step); }

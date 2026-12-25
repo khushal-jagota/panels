@@ -52,9 +52,7 @@ export class GBrainClient {
       content: { type: string; text?: string }[];
       isError?: boolean;
     }>('tools/call', { name, arguments: input }, signal);
-    return {
-      is_error: isError === true,
-      text: content.map((part) => part.text ?? '').join(''),
-    };
+    const [text = '', ...notices] = content.map((part) => part.text ?? '');
+    return { is_error: isError === true, text, notices };
   }
 }

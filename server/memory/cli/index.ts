@@ -9,7 +9,11 @@ export async function run_memory_command(inv: Invocation): Promise<CommandResult
     const answer = (await send(inv, 'POST', `/api/memory/commands/${encodeURIComponent(name!)}`, {
       json_body: await read_json_input(inv, 'fields of the command'),
     })) as MemoryCommandAnswer;
-    const result = emit(answer, inv.values.as_json as boolean, answer.text);
+    const result = emit(
+      answer,
+      inv.values.as_json as boolean,
+      [answer.text, ...answer.notices].join('\n\n'),
+    );
     return answer.is_error ? { ...result, exit_code: 1 } : result;
   }
   const { commands } = (await send(inv, 'GET', '/api/memory/commands')) as {

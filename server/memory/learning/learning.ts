@@ -14,6 +14,8 @@ import { read_proposal_files } from './files.ts';
 import { GuidanceWriter, guidance_lines } from './guidance.ts';
 import {
   filing_instruction,
+  FINISH,
+  finished_work,
   FIRST_REMOVAL_INSTRUCTION,
   guided_stages,
   JOIN_INSTRUCTION,
@@ -215,7 +217,7 @@ export class Learning {
         break;
       case 'remove':
         if (work.state === 'read' && !this.#queue.removal_allowed()) {
-          const list = (await this.#work_in_pages(FIRST_REMOVAL_INSTRUCTION)).trim();
+          const list = await this.#work_in_pages(FIRST_REMOVAL_INSTRUCTION);
           if (!list.endsWith('NONE')) return this.#queue.ask_first(work, list);
         } else await this.#work_in_pages(REMOVAL_INSTRUCTION);
         break;
@@ -329,11 +331,12 @@ export class Learning {
   async #work_in_pages(text: string): Promise<string> {
     const answer = await this.#options.memory.run_agent({
       size: 'middle',
-      text,
+      text: `${text}\n\n${FINISH}`,
       uses_memory: true,
     });
+    const words = finished_work(answer.text);
     await this.#repair_links();
-    return answer.text;
+    return words;
   }
   /** One try for each missing link, or one bad page asks an agent after each note. */
   async #repair_links(): Promise<void> {
@@ -349,7 +352,7 @@ export class Learning {
     await this.#work_in_pages(
       filing_instruction(work.note!, this.#read(read_definitions), {
         only_my_taste: ready.only_my_taste,
-        filed_before: Boolean(before?.note),
+        filed_before: Boolean(before?.note) || work.attempts > 0,
       }),
     );
     await this.#plan_guidance(work.updated_at, ready);

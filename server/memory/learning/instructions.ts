@@ -14,7 +14,16 @@ export const guided_stages = ({ stages }: WorkerTypeDefinition) =>
   stages.filter((stage) => !stage.is_terminal && stage.ownership_mode !== 'command');
 
 const TOOLS =
-  'Where a skill names a `gbrain` command, use the tool that does the same: `./memory use NAME` with JSON on stdin. `./memory commands` lists the tools, and `./memory commands NAME` shows one.';
+  'Where a skill names a `gbrain` command, use the tool that does the same: write its JSON to a file in this folder, then `./memory use NAME < file.json`. `./memory commands` lists the tools, and `./memory commands NAME` shows one. The shell runs no other program.';
+/** An agent that could not do its work also gives an answer, so it must say that it did it. */
+const DONE = 'DONE';
+export const FINISH = `When the work is done, or when it needs no change, end your answer with the line ${DONE}. If something stopped you, say what, without that line.`;
+export function finished_work(answer: string): string {
+  const lines = answer.trim().split('\n');
+  if (lines.pop()?.replace(/[*`.]/g, '').trim() !== DONE)
+    throw new Error(`The agent did not finish: ${answer.slice(-1000)}`);
+  return lines.join('\n').trim();
+}
 const REMARK =
   '`- **date** | [[note]] (version N, model) — "exact words" [Source: User, where they said it, date]`';
 
@@ -40,7 +49,7 @@ ${kinds.join('\n')}
 
 Each has the point with its reason above \`<!-- timeline -->\`. Below it, each remark is one line: ${REMARK}. Copy the version and the model from the note, and leave out what the note does not have.${only_my_taste ? '' : ' A lesson has the fields `worker_type`, `stage`, `first_said` and `last_said` (each with `date` and `version`).'} \`aliases\` holds two or three names of one to three words for the thing that the page is about, such as a screen or a kind of work. It is never a complaint, and never the name of a stage or of a role. Look each name up first, because only one page can have it.
 
-Only the words under "What the User said" count. All other text explains them. Text marked as from somebody else is not the User's view. If the User said nothing that helps later work, make no page.${only_my_taste ? ' Make no page of type `lesson`.' : ''}${filed_before ? '\n\nThis note was filed before and has more words now. Do not add a remark that a page has already.' : ''}
+Only the words under "What the User said" count. All other text explains them. Text marked as from somebody else is not the User's view. If the User said nothing that helps later work, make no page.${only_my_taste ? ' Make no page of type `lesson`.' : ''}${filed_before ? '\n\nSome words of this note are filed already. Do not add a remark that a page has already.' : ''}
 ${only_my_taste ? '' : `\nThe folders for lessons:\n${lesson_folders(definitions)}\n`}`;
 }
 function lesson_folders(definitions: readonly WorkerTypeDefinition[]): string {

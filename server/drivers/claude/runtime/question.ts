@@ -32,9 +32,11 @@ export async function answer_claude_question(
       '--output-format',
       'json',
       '--tools',
-      program === undefined ? '' : 'Bash,Read',
+      program === undefined ? '' : 'Bash,Read,Write',
       // Nobody can answer here, so Claude refuses what this does not allow.
-      ...(program === undefined ? [] : ['--allowedTools', `Bash(${program}:*),Read(./**)`]),
+      ...(program === undefined
+        ? []
+        : ['--allowedTools', `Bash(${program}:*),Read(./**),Write(./**)`]),
     ],
     question.text,
     question,

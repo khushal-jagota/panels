@@ -290,7 +290,7 @@ const night_with = async (program: string) => {
     one_shot_children,
     announce: () => {},
   });
-  const direct = (name: string, input: unknown) => memory.use(OWNER, name, input);
+  const direct = (name: string, input: unknown) => memory.front.use(OWNER, name, input);
   const state = join(m.memory, 'state.json');
   writeFileSync(
     state,
@@ -298,11 +298,11 @@ const night_with = async (program: string) => {
   );
   try {
     memory.start();
-    const night_runs = async () => (await memory.view()).night_runs;
+    const night_runs = async () => (await memory.front.view()).night_runs;
     note('A night with the real Claude starts by itself', await until(night_runs, 150));
     // The night goes on when the model list goes away, also after a change of the person.
     has_models = false;
-    await memory.change({ ...choices, only_my_taste: true });
+    await memory.front.change({ ...choices, only_my_taste: true });
     let ok = 0,
       all = 0;
     while (await night_runs()) {
@@ -314,7 +314,7 @@ const night_with = async (program: string) => {
     }
     const patterns =
       (await direct('list_pages', {})).text.match(/wiki\/personal\/patterns\/[\w-]+/g) ?? [];
-    const { last_night, next_night } = await memory.view();
+    const { last_night, next_night } = await memory.front.view();
     note(
       'The night ends well without the model list and writes theme pages',
       last_night?.completed === true && patterns.length > 0,
@@ -322,17 +322,17 @@ const night_with = async (program: string) => {
     );
     note('The next night has a plan', next_night > day(0), next_night);
     note('Saves work during the night', ok === all && all > 0, `${ok} of ${all}`);
-    const tokens = await memory.tokens();
+    const tokens = await memory.front.tokens();
     note('The token count', (tokens?.day ?? 0) > 0, tokens);
     has_models = true;
     gbrain_starts_claude = false;
-    await memory.change({ ...choices, only_my_taste: false });
+    await memory.front.change({ ...choices, only_my_taste: false });
     await memory.settled();
     await direct('put_page', page(300));
     note(
       'GBrain also gets an answer at the private address',
-      await until(async () => ((await memory.tokens())?.day ?? 0) > tokens.day, 120),
-      await memory.tokens(),
+      await until(async () => ((await memory.front.tokens())?.day ?? 0) > tokens.day, 120),
+      await memory.front.tokens(),
     );
   } finally {
     await memory.close({ deadline: performance.now() / 1000 + 40 });

@@ -98,6 +98,8 @@ export interface LearningView {
 export interface MemoryCommandAnswer {
   readonly is_error: boolean;
   readonly text: string;
+  /** What GBrain tells the agent next to its answer, for example that a part of it is slow. */
+  readonly notices: readonly string[];
 }
 export interface MemoryCommandDescription {
   readonly name: string;

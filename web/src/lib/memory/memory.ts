@@ -1,9 +1,9 @@
-import type { MemoryActivity, MemoryAgentOption, MemoryChoices, MemoryTokens, MemoryView } from "../../../../server/memory/contracts";
+import type { MemoryActivity, MemoryAgentOption, MemoryChoices, MemoryTokens, MemoryPage } from "../../../../server/memory/contracts";
 import { mutateJson } from "../mutate";
 import { settingsHref } from "../settings/address";
 import { sidebarRequests, type SidebarCard } from "../sidebarCards";
 
-export type { MemoryView };
+export type MemoryView = MemoryPage;
 export type MemoryTokensView = { tokens: MemoryTokens | null };
 export type MemorySize = "small" | "middle";
 /** The two models are of one agent. Null follows the newest model of its family. */
@@ -41,3 +41,5 @@ export function offerMemory(view: MemoryView | undefined): void {
   } : null;
   sidebarRequests.update(({ [id]: _, ...others }) => card ? { ...others, [id]: card } : others);
 }
+/** The User read the list of the first removal and said yes. */
+export const allowRemoval = () => mutateJson<MemoryView>("/api/memory/allow-removal", { method: "POST" });

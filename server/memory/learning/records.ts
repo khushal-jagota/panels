@@ -304,9 +304,9 @@ function brief_writer(sql: ReadSql, ticket: Ticket): string {
 function supervisor_conversations(sql: ReadSql, manager_id: string): string[] {
   return sql
     .all<{ conversation_id: string }>(
-      `SELECT conversation_id FROM conversation_history_catalog WHERE owner_kind='manager' AND owner_id=?1
-       UNION SELECT conversation_id FROM agents WHERE agent_key='manager_'||?1 AND conversation_id IS NOT NULL`,
-      [manager_id],
+      `SELECT conversation_id FROM conversation_history_catalog WHERE owner_kind='manager' AND owner_id=?
+       UNION SELECT conversation_id FROM agents WHERE agent_key='manager_'||? AND conversation_id IS NOT NULL`,
+      [manager_id, manager_id],
     )
     .map(({ conversation_id }) => conversation_id);
 }

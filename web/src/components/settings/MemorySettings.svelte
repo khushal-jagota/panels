@@ -4,7 +4,7 @@
   import { queries } from "../../lib/queryCatalogue";
   import { settingsHref } from "../../lib/settings/address";
   import { saveFailureText } from "../../lib/settings/saveFailure";
-  import { firstModels, MEMORY_NAME, modelOf, saveMemory, tryMemoryAgain, withModel, type ChosenModels, type MemorySize } from "../../lib/memory/memory";
+  import { allowRemoval, firstModels, MEMORY_NAME, modelOf, saveMemory, tryMemoryAgain, withModel, type ChosenModels, type MemorySize } from "../../lib/memory/memory";
   import { formatTokens } from "../../lib/usage/usageFormat";
   import AgentMark from "../AgentMark.svelte";
   import Button from "../Button.svelte";
@@ -68,10 +68,10 @@
     try { await save({ days_between_nights: Number(value) as NightInterval }); } catch (failure) { intervalError = saveFailureText(failure, NOT_SAVED); }
   }
   let trying = $state(false);
-  async function tryAgain(): Promise<void> {
+  async function tryAgain(ask = tryMemoryAgain): Promise<void> {
     trying = true;
     error = null;
-    try { await tryMemoryAgain(); await memory.refetch(); }
+    try { await ask(); await memory.refetch(); }
     catch (failure) { error = saveFailureText(failure, "Could not try again."); }
     finally { trying = false; }
   }
@@ -141,7 +141,22 @@
           </SettingsRow>
         </SettingsSection>
       {/if}
-      <SettingsSection first={!view.problem}>
+      {#if view.learning.set_aside > 0 || view.learning.first_removal}
+        <SettingsSection first={!view.problem}>
+          {#if view.learning.set_aside > 0}
+            <SettingsRow label={view.learning.set_aside === 1 ? "One note could not be read" : `${view.learning.set_aside} notes could not be read`} description="Regular Staff tried five times. Nothing is lost." rowId="memory:set-aside" error={view.problem ? null : error}>
+              {#snippet control()}<Button disabled={trying} onclick={() => void tryAgain()}>Try again</Button>{/snippet}
+            </SettingsRow>
+          {/if}
+          {#if view.learning.first_removal}
+            <SettingsRow label="Remove weak ideas" description="Once a month, your staff removes ideas that say nothing. This is a test on a few of them. It can bring each one back." rowId="memory:removal">
+              {#snippet control()}<Button disabled={trying} onclick={() => void tryAgain(allowRemoval)}>Yes, remove</Button>{/snippet}
+              {#snippet after()}<pre class="memory-removal">{view.learning.first_removal}</pre>{/snippet}
+            </SettingsRow>
+          {/if}
+        </SettingsSection>
+      {/if}
+      <SettingsSection first={!view.problem && !view.learning.set_aside && !view.learning.first_removal}>
         <SettingsSwitchRow label="Learn from my work" rowId="memory:on" checked={choices.enabled} save={enabled => save({ enabled })} />
         <SettingsSwitchRow label="Only my taste" description="Learns about you, and not about how jobs are done." rowId="memory:taste" checked={choices.only_my_taste} save={only_my_taste => save({ only_my_taste })} />
       </SettingsSection>
@@ -183,6 +198,7 @@
   .memory-intro { margin:calc(-1 * var(--space-2)) 0 var(--space-5); color:var(--tone-secondary); }
   .memory-key { width:200px; }
   .memory-error { margin:0 0 var(--space-3); color:var(--accent-error); font-size:var(--type-small); }
+  .memory-removal { margin:0; color:var(--tone-secondary); font:inherit; font-size:var(--type-small); white-space:pre-wrap; overflow-wrap:anywhere; }
   .memory-tokens { display:grid; gap:2px; padding:var(--page-card-pad); }
   .memory-tokens strong { color:var(--tone-strong); font-size:var(--page-reading); font-weight:var(--weight-page-title); line-height:1.2; font-variant-numeric:tabular-nums; }
   .memory-tokens span { color:var(--tone-tertiary); font-size:var(--type-small); }

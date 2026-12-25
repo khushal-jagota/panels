@@ -68,7 +68,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       run: async () => void (memory_activity = 'on'),
       stop: async () => void (memory_activity = 'off'),
       commands: async () => [],
-      use: async (name) => ({ is_error: false, text: name }),
+      use: async (name) => ({ is_error: false, text: name, notices: [] }),
       night: async () => null,
       try_again: async () => {},
       tokens: async () => null,
@@ -256,7 +256,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         const url = `/api/memory/commands/${name}`;
         const answer = await app.inject({ method: 'POST', url, headers, payload: { slug: 'a' } });
         expect(answer.statusCode).toBe(allowed ? 200 : 400);
-        if (allowed) expect(answer.json()).toEqual({ is_error: false, text: name });
+        if (allowed) expect(answer.json()).toEqual({ is_error: false, text: name, notices: [] });
       }
       for (const [method, url] of [
         ['PUT', '/api/memory'],
@@ -269,13 +269,13 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     }
     // Risk: a Ticket that works without the memory can still look things up.
     ticket_without_memory = 't';
-    const refused = await app.inject({
+    const without_memory = await app.inject({
       method: 'POST',
       url: '/api/memory/commands/search',
       headers: workerHeaders,
       payload: { query: 'a' },
     });
-    expect(refused.json().error.code).toBe('memory_off');
+    expect(without_memory.json().error.code).toBe('memory_off');
     expect(memory_folder.read_choices()?.only_my_taste).toBe(true);
     expect(await change_memory({ enabled: false })).toEqual({
       statusCode: 200,

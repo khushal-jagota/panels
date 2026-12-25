@@ -24,6 +24,7 @@ import {
 import {
   follows_an_edit_of_the_user,
   keep_versions,
+  last_version_of,
   with_versions,
   type GuidanceChange,
 } from './versions.ts';
@@ -336,6 +337,7 @@ export function write_definition(
     stored,
     submitted,
     follows_an_edit_of_the_user(tx, worker_type, change, now),
+    last_version_of(tx, worker_type),
   );
   validate_definition(
     definition,

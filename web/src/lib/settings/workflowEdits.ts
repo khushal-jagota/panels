@@ -13,6 +13,8 @@ export type StageField = WorkerTypeRecord["fields"][number];
 
 export type WorkflowChange =
   | { kind: "text"; stage: string; value: string }
+  /** The paragraph that the memory writes and the User can change. */
+  | { kind: "learned"; stage: string; value: string }
   | { kind: "questions"; stage: string; value: string[] }
   | { kind: "name"; stage: string; value: string }
   | { kind: "proposal"; stage: string; patch: ProposalPatch }
@@ -62,6 +64,11 @@ export function applyChange(record: WorkerTypeRecord, change: WorkflowChange): W
   switch (change.kind) {
     case "text":
       return (stage.instructions ?? "") === change.value ? record : put({ ...stage, instructions: change.value });
+    case "learned": {
+      if ((stage.learned ?? "") === change.value) return record;
+      const { learned: _learned, ...rest } = stage;
+      return put({ ...rest, ...(change.value && { learned: change.value }) });
+    }
     case "questions":
       return same(stage.review_questions ?? [], change.value) ? record : put({ ...stage, review_questions: change.value });
     case "proposal": {
@@ -104,6 +111,7 @@ export function partOf(record: WorkerTypeRecord, change: WorkflowChange | { kind
   if (!stage) return undefined;
   switch (change.kind) {
     case "text": return stage.instructions ?? "";
+    case "learned": return stage.learned ?? "";
     case "questions": return stage.review_questions ?? [];
     case "owner": return stage.ownership_mode;
     case "reviewer": return stage.reviewer ?? null;
@@ -117,4 +125,4 @@ export function partOf(record: WorkerTypeRecord, change: WorkflowChange | { kind
 
 /** Whether a person typed it. Typed text stays on the page when it does not save. */
 export const isTyped = (change: WorkflowChange): boolean =>
-  change.kind === "text" || change.kind === "questions" || change.kind === "name" || (change.kind === "proposal" && typedPath(change.patch) !== null);
+  change.kind === "text" || change.kind === "learned" || change.kind === "questions" || change.kind === "name" || (change.kind === "proposal" && typedPath(change.patch) !== null);
