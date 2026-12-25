@@ -60,6 +60,7 @@ import type { RecordedUsageService } from '../conversation/usage/contracts.ts';
 import { run_automatic_recovery } from '../conversation/deploy_interruptions/coordinator.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
+import { move_voice_key } from '../conversation/voice_transcription/key.ts';
 import { createVoiceRoutes } from '../conversation/voice_transcription/routes.ts';
 import { remove_unused_stage_designs } from '../worker_types/stage_designs.ts';
 import { remove_unnamed_proposal_files, stored_proposal_files } from '../tickets/proposal_files.ts';
@@ -290,6 +291,7 @@ export class ServerServices {
     const open_runs = options.readOpenRuns?.(before_record) ?? new Map();
     areas.initialize(database, config, clock, open_runs);
     move_old_values(database, config, clock.nowUnix());
+    move_voice_key(database, config, clock.nowUnix());
     const context: ConversationCompositionContext = {
       ...before_record,
       record: areas.getRuntime(),

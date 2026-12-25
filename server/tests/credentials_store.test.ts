@@ -25,7 +25,7 @@ import {
 } from '../connections/keys/actions.ts';
 import { connection_paths } from '../connections/configuration.ts';
 import { open_connector_key } from '../connections/connector/key.ts';
-import { move_old_values, remove_old_key_file } from '../connections/keys/old_store.ts';
+import { move_old_values, remove_old_key_files } from '../connections/keys/old_store.ts';
 import { saved_key_resolver } from '../connections/keys/resolver.ts';
 import type { CredentialMetadata, CredentialSecret } from '../connections/keys/contracts.ts';
 
@@ -87,7 +87,7 @@ test('the first start moves each old value, and the old key file stays while a b
   expect(waiting()).toBe(oracle.credentials.length);
   mkdirSync(dirname(old_file), { mode: 0o700 });
   writeFileSync(old_file, Buffer.from(oracle.key_hex, 'hex'), { mode: 0o600 });
-  remove_old_key_file(database, config);
+  remove_old_key_files(database, config);
   expect(existsSync(old_file)).toBe(true);
 
   move_old_values(database, config, 100);
@@ -111,13 +111,13 @@ test('the first start moves each old value, and the old key file stays while a b
   };
   backup('snapshot-new', 'connection_keys');
   backup('snapshot-old', 'credentials');
-  remove_old_key_file(database, config);
+  remove_old_key_files(database, config);
   expect(existsSync(old_file)).toBe(true);
   writeFileSync(join(config.backup_dir, 'snapshot-old/database.sqlite'), 'damaged');
-  remove_old_key_file(database, config);
+  remove_old_key_files(database, config);
   expect(existsSync(old_file)).toBe(true);
   rmSync(join(config.backup_dir, 'snapshot-old'), { recursive: true });
-  remove_old_key_file(database, config);
+  remove_old_key_files(database, config);
   expect(existsSync(dirname(old_file))).toBe(false);
 });
 

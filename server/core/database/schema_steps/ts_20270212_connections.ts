@@ -33,7 +33,7 @@ export const connections_step: SchemaStepBody = {
       'CREATE TABLE connection_dangerous_mode (id INTEGER PRIMARY KEY CHECK (id=1), enabled INTEGER NOT NULL CHECK (enabled IN (0,1)), changed_at INTEGER NOT NULL)',
     );
     tx.run(
-      'CREATE TABLE connection_store (singleton INTEGER PRIMARY KEY CHECK (singleton=1), key_fingerprint TEXT NOT NULL)',
+      'CREATE TABLE connection_store (singleton INTEGER PRIMARY KEY CHECK (singleton=1), key_fingerprint TEXT NOT NULL, voice_key_moved INTEGER NOT NULL DEFAULT 0 CHECK (voice_key_moved IN (0,1)))',
     );
   },
 };

@@ -9,6 +9,7 @@ import {
   VoiceTranscriptionFailed,
 } from './index.ts';
 import type { VoiceTranscriptionAdapters } from './index.ts';
+import { voice_key } from './key.ts';
 import { VOICE_ANSWER_LIMIT_SECONDS } from './configuration.ts';
 import type { ConversationHttpWriteScope } from '../http/writes.ts';
 export function createVoiceRoutes(options: {
@@ -56,7 +57,7 @@ export function createVoiceRoutes(options: {
               {
                 base_url: services.config.voice_transcription_base_url,
                 model: services.config.voice_transcription_model,
-                api_key: services.config.voice_transcription_api_key,
+                api_key: voice_key(services.database, services.config),
                 signal,
               },
               options.adapters,

@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import type { Config } from '../../core/config.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
+import { VOICE_KEY_FILE } from '../../core/moved_settings.ts';
 import { connection_paths } from '../configuration.ts';
 import { open_connector_key } from '../connector/key.ts';
 import type { CredentialSecret } from './contracts.ts';
@@ -40,6 +41,10 @@ const values_to_move = (sql: ReadSql): OldValue[] =>
   sql.all<OldValue>(
     'SELECT key_id,encryption_context,nonce,ciphertext FROM connection_keys_to_move ORDER BY key_id',
   );
+/** True once the key of the voice service is a saved key. */
+export const voice_key_moved = (sql: ReadSql): boolean =>
+  sql.get<{ voice_key_moved: number }>('SELECT voice_key_moved FROM connection_store')
+    ?.voice_key_moved === 1;
 /** A value that cannot be read stays, so that it moves when its key file is back. */
 export function move_old_values(database: Database, config: MoveConfig, now: number): void {
   const waiting = database.read(values_to_move);
@@ -75,16 +80,22 @@ export function move_old_values(database: Database, config: MoveConfig, now: num
 }
 /**
  * An update that fails, or a restore by hand, goes back to a backup whose keys need the old file.
- * So the file goes only when no backup holds the old store.
+ * So the file goes only when no backup holds the old store. The same holds for the file of the
+ * voice key, which is a saved key now.
  */
-export function remove_old_key_file(database: Database, config: MoveConfig): void {
-  if (!existsSync(config.old_credential_key_path)) return;
-  if (database.read(values_to_move).length || a_backup_needs_the_old_key(config.backup_dir)) return;
-  rmSync(config.old_credential_key_path);
-  try {
-    rmdirSync(dirname(config.old_credential_key_path));
-  } catch {
-    // Another file is in the folder.
+export function remove_old_key_files(database: Database, config: MoveConfig): void {
+  const files = [
+    ...(database.read(values_to_move).length ? [] : [config.old_credential_key_path]),
+    ...(database.read(voice_key_moved) ? [join(dirname(config.db_path), VOICE_KEY_FILE)] : []),
+  ].filter((file) => existsSync(file));
+  if (!files.length || a_backup_needs_the_old_key(config.backup_dir)) return;
+  for (const file of files) {
+    rmSync(file);
+    try {
+      rmdirSync(dirname(file));
+    } catch {
+      // Another file is in the folder.
+    }
   }
 }
 function a_backup_needs_the_old_key(backup_dir: string): boolean {
