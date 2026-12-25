@@ -6,7 +6,7 @@
   import DangerButton from "../connections/DangerButton.svelte";
   import ExpandingRow from "../connections/ExpandingRow.svelte";
   import ServiceIcon from "../connections/ServiceIcon.svelte";
-  import SignInAgainKey from "../connections/SignInAgainKey.svelte";
+  import StoppedRowKey from "../connections/StoppedRowKey.svelte";
 
   /* An account that cloud computers use, in the list of connections. It stays while a task needs it. */
   let { rowId, name, icon, account, ended, tasks, held = tasks > 0, about, isKey = false, warning, start, onagain, disconnect }: {
@@ -47,7 +47,7 @@
 </script>
 
 {#snippet mark()}<ServiceIcon service={icon} {name} />{/snippet}
-{#snippet key()}{#if ended}<SignInAgainKey {name} newKey={isKey} onclick={onagain} />{/if}{/snippet}
+{#snippet key()}{#if ended}<StoppedRowKey {name} newKey={isKey} onclick={onagain} />{/if}{/snippet}
 <ExpandingRow {rowId} {name} meta={ended ? "" : account ?? ""} icon={mark} end={key}>
   {#if about}<p>{about}</p>{/if}
   {#if refused && held}<p role="alert">{tasksRunThere(tasks)}</p>{:else if warned && warning}<p role="alert">{warning}</p>{:else if error}<p class="error" role="alert">{error}</p>{/if}

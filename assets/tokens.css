@@ -221,6 +221,7 @@
   --timing-colour-duration: 350ms;
   --timing-make-room: 113ms;
   --motion-focus-exit: 110ms;
+  --motion-lamps: 700ms;
   --timing-ease: cubic-bezier(0, 0, 0.58, 1);
   /* timings: end */
   --motion-fast: 90ms;

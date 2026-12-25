@@ -117,6 +117,10 @@ export const queries = {
     select: (result: ResourceQueryData<RecordedUsage>): RecordedUsageRead => ({ ...result.body, window: input }),
     retry: false
   }),
+  memory: () => ({...jsonQuery<import("./memory/memory").MemoryView>(["memory"], "/api/memory"), retry: false}),
+  claims: () => ({...jsonQuery<import("./memory/memory").ClaimsView>(["claims"], "/api/memory/claims"), retry: false}),
+  memorySources: () => jsonQuery<import("../../../server/memory_sources/contracts").MemorySourcesView>(["memory-sources"], "/api/memory/sources"),
+  memoryTokens: () => ({...jsonQuery<import("./memory/memory").MemoryTokensView>(["memory-tokens"], "/api/memory/tokens"), retry: false}),
   projects: () => versionedJsonQuery<ProjectsResponse>(["projects"], "/api/projects?detail=full"),
   avatars: () => versionedJsonQuery<import("../../../server/managers/contracts").AvatarsResponse>(["avatars"], "/api/avatars"),
   reviewQueue: () => ({
@@ -212,6 +216,8 @@ export const queries = {
   supportedWorkerTypeManifests: () => versionedJsonQuery<WorkerTypesResponse>(["worker-types", "supported"], "/api/worker-types?supported=true"),
   workerTypeRecord: (workerType: string) =>
     jsonQuery<import("./types").WorkerTypeRecord>(["worker-type-record", workerType], `/api/worker-types/${encodeURIComponent(workerType)}`),
+  workerTypeLearning: (workerType: string) =>
+    jsonQuery<import("../../../server/shared/workflow").WorkerTypeLearning>(["worker-type-learning", workerType], `/api/worker-types/${encodeURIComponent(workerType)}/learning`),
   // The list of other people comes from the internet, so it does not follow each change here.
   packages: () => ({
     ...jsonQuery<import("../../../server/packages/contracts").PackageListResponse>(["packages", "list"], "/api/packages"),

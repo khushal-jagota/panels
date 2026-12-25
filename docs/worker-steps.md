@@ -86,7 +86,7 @@ Each step opens with the current Brief. If it is too long, the Worker reads it i
 
 ## When the stages change
 
-The guide goes to a Worker once, so [a change of the stages ahead](tickets.md#change-the-stages-ahead) needs its own words. The next message that starts a turn brings a short note after it, whoever sent the message. The note shows the line of stages, what is gone, and the text of the new stages. It interrupts nothing and wakes nobody.
+The guide goes to a Worker once, so [a change of the stages ahead](tickets.md#change-the-stages-ahead) needs its own words. The next message that starts a turn brings a short note after it, whoever sent the message. The note shows the line of stages, what is gone, and the text of the new stages. It interrupts nothing and wakes nobody. If only the text of a stage changed, because the User [went back to an older version](worker-types.md#go-back-to-a-version), the note comes when that stage starts. It is one sentence with the new text.
 
 `ticket_conversations.known_stages` holds the stages that the Worker still knows, and is empty when it is up to date. The note is the difference from the stages now. So several changes make one note, and changes that cancel each other make none. A message into a running turn and an agent's own command, such as `/compact`, go without the note. The next turn brings it. A new conversation and a memory-loss note carry the current guide.
 

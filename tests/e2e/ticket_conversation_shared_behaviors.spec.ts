@@ -86,6 +86,7 @@ test('test_agent_questions_survive_reload_submit_as_one_map_and_replay_answers',
     request_id: '1:user_input:input-1',
     answers: expectedAnswers,
     operation_id: submitted.postDataJSON().operation_id,
+    answered_by: { kind: 'owner', id: 'owner' },
   }]);
   await page.locator('[data-conversation-user-input-state="answered"] button.cv-item-row').click({ timeout: WAIT_MS });
   await expect(page.locator('[data-conversation-user-input-answers]')).toBeVisible();

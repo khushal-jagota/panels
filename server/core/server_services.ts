@@ -78,6 +78,10 @@ import { RecordedUsageResources } from '../conversation/usage/resource_versions.
 import { run_automatic_recovery } from '../conversation/deploy_interruptions/coordinator.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
+import { create_memory_routes } from '../memory/routes.ts';
+import type { Memory } from '../memory/memory.ts';
+import { MemorySources } from '../memory_sources/index.ts';
+import { create_memory_source_routes } from '../memory_sources/routes.ts';
 import { createVoiceRoutes } from '../conversation/voice_transcription/routes.ts';
 import { remove_unused_stage_designs } from '../worker_types/stage_designs.ts';
 import { remove_unnamed_proposal_files, stored_proposal_files } from '../tickets/proposal_files.ts';
@@ -157,6 +161,11 @@ export class ServerServices {
     (value, stop) => value.shutdown(stop),
     (value) => value.settled(),
   );
+  readonly memory = this.resources.service<Memory>(
+    'memory',
+    (value, stop) => value.close(stop),
+    (value) => value.settled(),
+  );
   readonly uploads = this.resources.service<AttachmentUploadService>(
     'attachment transfers',
     (value, stop) => value.drain(stop),
@@ -185,6 +194,11 @@ export class ServerServices {
     'connections',
     (value, stop) => value.close(stop),
     (value) => value.cards.settled(),
+  );
+  readonly memory_sources = this.resources.service<MemorySources>(
+    'memory sources',
+    (value) => value.close(),
+    (value) => value.settled(),
   );
   /** Its look runs on the clock of the areas, which also stops it. */
   private check_waits: CheckWaits | undefined;
@@ -318,6 +332,7 @@ export class ServerServices {
       child_processes,
       executor,
       write_admission: this.write_admission,
+      memory: () => this.memory.value ?? undefined,
     };
     const open_runs = options.readOpenRuns?.(before_record) ?? new Map();
     areas.initialize(database, config, clock, open_runs);
@@ -394,6 +409,10 @@ export class ServerServices {
           )
         : undefined;
     this.connections.own(connections);
+    if (connections && options.createMemory)
+      this.memory_sources.own(
+        new MemorySources({ database, connections, now: () => clock.nowUnix() }),
+      );
     const github_access = github && connections ? github.connect(database, connections) : undefined;
     this.check_waits = github_access
       ? new CheckWaits({
@@ -424,6 +443,9 @@ export class ServerServices {
     );
     this.assert_startup_open();
     const conversationSystem = options.conversationSystem ?? core;
+    const memory = options.createMemory?.({ ...context, core, backends: backendServices });
+    this.memory.own(memory);
+    this.assert_startup_open();
     if (core)
       areas.bindRuntimeFacts(async (conversation_id) => ({
         running: await core.is_running(conversation_id),
@@ -602,6 +624,12 @@ export class ServerServices {
           prefix: '/api/conversation',
           routes: createVoiceRoutes({ signal: media_lifetime.signal, writes: conversationWrites }),
         },
+        ...(this.memory.value
+          ? [{ prefix: '/api', routes: create_memory_routes(this.memory.value) }]
+          : []),
+        ...(this.memory_sources.value
+          ? [{ prefix: '/api', routes: create_memory_source_routes(this.memory_sources.value) }]
+          : []),
         ...(environments?.areas ?? []),
         { prefix: '/api', routes: createDriverRoutes(backendServices) },
         {
@@ -816,6 +844,8 @@ export class ServerServices {
           this.agent_sign_ins.value?.start_keeping();
         }
         this.assert_startup_open();
+        this.memory.value?.start();
+        this.memory_sources.value?.start(() => this.memory.value?.front.reading() ?? null);
         normal_started = true;
       });
       return normal_starting;

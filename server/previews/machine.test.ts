@@ -10,7 +10,7 @@ import {
   type ProcessIdentity,
   type ProcessInspector,
 } from './contracts.ts';
-import type { PreviewRelay } from './relay.ts';
+import type { MachineRelay } from '../executor/relay.ts';
 import { CHANNEL_RETURN_SECONDS } from './config.ts';
 import { MachinePreviews } from './machine.ts';
 
@@ -20,7 +20,7 @@ interface Entry {
   generation: string;
   worktree: string;
   process: ProcessIdentity;
-  relay?: PreviewRelay;
+  relay?: MachineRelay;
   restart_deadline?: number;
   return_deadline?: number;
 }
@@ -42,7 +42,7 @@ async function prepared_preview() {
     generation: 'generation',
     worktree,
     process: { boot_id: 'boot', pid: 1, start_ticks: 1, listener_inode: 1, port: 1234, worktree },
-    relay: { close: close_preview } as unknown as PreviewRelay,
+    relay: { close: close_preview } as unknown as MachineRelay,
   };
   access.prepared.set(entry.ticket_id, entry);
   return { owner, access, entry, close_preview };

@@ -225,6 +225,7 @@ export type CommandResult = {
   backend_result?: JsonObject | null;
   child_outcome?: CommandOutcome | null;
   command_id: string;
+  mac_sources_result?: MacSourcesResult | null;
   model_list?: JsonObject | null;
   preview_result?: PreviewResult | null;
   ticket_code_result?: TicketCodeResult | null;
@@ -434,6 +435,7 @@ export type LeaseRequest = {
   holds_old_server?: boolean;
   identity: ExecutorIdentity;
   legacy_cleanup_notice?: string | null;
+  mac_sources?: boolean;
   mac_wall_clock_ms: number;
   manager_workspace_handoff?: boolean;
   oldest_item_age_ms: number | null;
@@ -479,6 +481,14 @@ export type MacRuntimeSelection = {
   request_id: string;
   runtime_path: string;
 };
+export type MacSourcesRequest = {
+  channel: string | null;
+  contacts: boolean;
+  imessage: boolean;
+  key_sha256: string;
+  show: ('imessage' | 'contacts') | null;
+};
+export type MacSourcesResult = { error: string | null };
 export type MacUpdateAuthorization = {
   application_revision: string;
   archive_sha256: string;
@@ -532,6 +542,7 @@ export type MailboxCommand = {
   command_run_stop_request?: CommandRunStopRequest | null;
   command_sequence: number;
   created_at_vps_ms: number;
+  mac_sources_request?: MacSourcesRequest | null;
   model_list_request?: ModelListRequest | null;
   preview_request?: PreviewRequest | null;
   ticket_code_request?: TicketCodeRequest | null;
@@ -917,6 +928,8 @@ export interface WireTypes {
   WritePrompt: WritePrompt;
   ServerLocation: ServerLocation;
   BackendRequest: BackendRequest;
+  MacSourcesRequest: MacSourcesRequest;
+  MacSourcesResult: MacSourcesResult;
   WorkMoveSourceRequest: WorkMoveSourceRequest;
   WorkMoveProof: WorkMoveProof;
   WorkMoveSourceResult: WorkMoveSourceResult;

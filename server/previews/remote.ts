@@ -1,16 +1,19 @@
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { WebSocketServer } from 'ws';
+import type { WebSocketServer } from 'ws';
 import type { Database } from '../core/database/contracts.ts';
 import { eligibility } from './data.ts';
 import { PreviewError, type PreviewRecord } from './contracts.ts';
 import { base_path } from './contracts.ts';
-import { PreviewRelay, preview_end_reason } from './relay.ts';
-import { CHANNEL_RETURN_SECONDS, CHUNK_BYTES, RESERVED_PANELS_PORT } from './config.ts';
+import {
+  MachineRelay,
+  RelayUnavailable,
+  relay_end_reason,
+  relay_server,
+} from '../executor/relay.ts';
+import { CHANNEL_RETURN_SECONDS, RESERVED_PANELS_PORT } from './config.ts';
 import { require_port } from './logic/eligibility.ts';
-import { SERVER_LOCATION_HEADER } from '../server_link/contracts.ts';
-import { read_server_location } from '../server_link/data.ts';
 export interface PreviewMachine {
   readonly machine_id: string;
   readonly incarnation: string;
@@ -21,17 +24,13 @@ export interface PreviewMachine {
 interface Entry {
   record: PreviewRecord;
   machine: PreviewMachine;
-  relay?: PreviewRelay;
+  relay?: MachineRelay;
   /** The channel was cut, and the machine can connect it again until then. */
   cut?: { return_deadline: number; reason: string };
 }
 export class RemotePreviews {
   private readonly entries = new Map<string, Entry>();
-  private readonly server = new WebSocketServer({
-    noServer: true,
-    maxPayload: CHUNK_BYTES + 4,
-    perMessageDeflate: false,
-  });
+  private readonly server: WebSocketServer;
   private readonly epoch = randomBytes(16).toString('hex');
   private closed = false;
   readonly database: Database;
@@ -39,12 +38,7 @@ export class RemotePreviews {
   constructor(database: Database, origin: string) {
     this.database = database;
     this.origin = origin.replace(/\/+$/, '');
-    this.server.on('headers', (headers) => {
-      const location = database.read((sql) => read_server_location(sql)!);
-      headers.push(
-        `${SERVER_LOCATION_HEADER}: ${Buffer.from(JSON.stringify(location)).toString('base64url')}`,
-      );
-    });
+    this.server = relay_server(database);
   }
   private eligible(ticket_id: string, machine: PreviewMachine): void {
     if (this.closed) throw new PreviewError('Previews are stopped.', 503);
@@ -152,7 +146,12 @@ export class RemotePreviews {
   }
   async connect(record: PreviewRecord): Promise<Duplex> {
     this.check(record.ticket_id, record.generation);
-    return this.entries.get(record.generation)!.relay!.connect();
+    try {
+      return await this.entries.get(record.generation)!.relay!.connect();
+    } catch (error) {
+      if (!(error instanceof RelayUnavailable)) throw error;
+      throw new PreviewError('Preview connection is unavailable.', 503);
+    }
   }
   private awaits_channel(entry: Entry): boolean {
     return entry.record.state === 'prepared' || entry.cut !== undefined;
@@ -186,10 +185,10 @@ export class RemotePreviews {
       entry.record.target_port = port;
       entry.record.state = 'active';
       entry.cut = undefined;
-      const relay = new PreviewRelay(ws);
+      const relay = new MachineRelay(ws);
       entry.relay = relay;
       ws.once('close', (code, reason) => {
-        const stated = preview_end_reason(code, reason);
+        const stated = relay_end_reason(code, reason);
         if (stated) return this.end(entry, stated);
         let present: boolean;
         try {

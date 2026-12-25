@@ -234,10 +234,13 @@ export const scripts_of_account = (sql: ReadSql, account_id: string): ScriptAppr
       [account_id],
     )
     .map((script) => ({ ...script, built_in: script.built_in === 1 }));
-export const approved_scripts = (sql: ReadSql, account_id: string): ApprovedScript[] =>
+export const approved_scripts = (
+  sql: ReadSql,
+  account_id: string,
+): Array<ApprovedScript & { script_id: string }> =>
   sql
-    .all<Omit<ApprovedScript, 'built_in'> & { built_in: number }>(
-      `SELECT approval_id,name,covers,kind='built_in_script' AS built_in FROM command_approvals
+    .all<Omit<ApprovedScript, 'built_in'> & { script_id: string; built_in: number }>(
+      `SELECT approval_id,owner_id AS script_id,name,covers,kind='built_in_script' AS built_in FROM command_approvals
        WHERE account_id=? ORDER BY name COLLATE NOCASE,approval_id`,
       [account_id],
     )
@@ -247,6 +250,16 @@ export function forget_script(tx: TransactionSql, account_id: string, approval_i
     account_id,
     approval_id,
   ]);
+}
+export function forget_built_in(
+  tx: TransactionSql,
+  account_id: string,
+  { built_in }: BuiltInScript,
+): void {
+  tx.run(
+    "DELETE FROM command_approvals WHERE account_id=? AND kind='built_in_script' AND owner_id=?",
+    [account_id, built_in],
+  );
 }
 export function forget_scripts(tx: TransactionSql, account_id: string): void {
   tx.run('DELETE FROM command_approvals WHERE account_id=?', [account_id]);

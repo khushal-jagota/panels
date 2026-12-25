@@ -68,6 +68,8 @@ const EDIT: Record<TicketEditKey, string> = {
     'Reviewer: User, The Boss, a Manager or an agent, as {"kind","id"}. The id of an agent is BACKEND/MODEL/REASONING.',
   review_note:
     'Only the User and an agent that reviews. Goes with a move of one review. Each line is one more review question.',
+  without_memory:
+    'true lets the Worker work without the memory. The memory still learns from the Ticket.',
 };
 const PRESET_EXAMPLE = {
   worker_type: 'ID from panels worker-type list',

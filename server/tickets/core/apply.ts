@@ -118,6 +118,8 @@ const INTENTS = {
   move: intent(data.move_ticket, ticket_and_options),
   /** The machine that the Ticket moved to has its files. */
   files_arrived: intent(data.record_files_arrived, ticket_and_options),
+  /** The memory read the finished work. */
+  slowed_down_read: intent(data.record_what_slowed, ticket_and_options),
   /** A Worker on that machine took its first message. */
   move_note_read: intent(data.record_move_note_read, ticket_and_options),
   /** The server moved, so another machine is the home now. */
@@ -142,6 +144,11 @@ const INTENTS = {
   })),
   employee_configuration: intent(data.write_employee_configuration, ticket_and_options),
   conversation_started: intent(data.write_ticket_conversation_start, ticket_and_options),
+  /** The User went back to an older guidance of a stage of this Worker type. */
+  guidance_taken_back: intent(data.take_back_guidance, ([worker_type, o], sql) => ({
+    ticket_ids: data.tickets_with_guidance(sql, worker_type, o),
+    now: o.now,
+  })),
   /** A message told the Worker which stages the Ticket has. */
   stages_told: intent(data.record_told_stages, ticket_and_options),
   conversation_start_removed: intent(data.remove_ticket_conversation_start, ticket_and_options),
