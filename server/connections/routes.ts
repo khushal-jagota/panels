@@ -197,8 +197,8 @@ export function createConnectionRoutes(
     app.delete<{ Params: { account_id: string } }>(
       '/connections/accounts/:account_id',
       async (request) => {
-        await active().accounts.disconnect(request.params.account_id);
-        return { disconnected: true };
+        const { ended } = await active().accounts.disconnect(request.params.account_id);
+        return { disconnected: true, ended };
       },
     );
     app.patch<{ Params: { account: string } }>(

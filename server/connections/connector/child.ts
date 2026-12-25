@@ -6,6 +6,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import { openAsBlob } from 'node:fs';
 import { createConnectorRuntime, type ConnectorRuntime } from '@oomol-lab/open-connector';
+import { LoginTurns } from './login_turns.ts';
+import { LOGIN_HEADER } from './messages.ts';
 import type {
   ConnectorCall,
   ConnectorMessage,
@@ -13,6 +15,7 @@ import type {
   ServiceRefusal,
 } from './messages.ts';
 
+const turns = new LoginTurns();
 const ADMIN = randomBytes(32).toString('hex');
 let runtime: ConnectorRuntime | undefined;
 let origin = '';
@@ -41,6 +44,7 @@ globalThis.fetch = async (input, init) => {
   }
   const call = current_call.getStore();
   if (call) call.unanswered = false;
+  turns.request_leaves();
   const response = await send(input, init).catch((error: unknown) => {
     const cause = error instanceof Error && error.cause;
     const code = String((cause as { code?: unknown } | null)?.code);
@@ -67,7 +71,12 @@ async function call(message: ConnectorCall): Promise<void> {
       headers: { ...message.headers, authorization: `Bearer ${ADMIN}` },
       body,
     });
-    const response = await current_call.run(seen, () => runtime!.fetch(request));
+    const work = async () => await current_call.run(seen, () => runtime!.fetch(request));
+    const response = message.renews
+      ? await turns.renew(message.renews.login, message.renews.expires_at, work)
+      : await turns.call(message.headers[LOGIN_HEADER], work);
+    if (response === null)
+      return reply({ kind: 'broken', id: message.id, message: 'This login is in use.' });
     reply({
       kind: 'answer',
       id: message.id,
@@ -89,6 +98,10 @@ process.on('message', (message: ConnectorMessage) => {
     encryptionKey: message.encryption_key,
     adminToken: ADMIN,
     runtimeToken: ADMIN,
+    providerHttpDispatch: {
+      beforeAttempt: ({ context }) =>
+        turns.may_send(context.operation) ? { allow: true } : { allow: false },
+    },
     customMcpOAuthClient: { clientName: 'Regular Staff' },
   }).then(
     (created) => {
@@ -101,7 +114,7 @@ process.on('message', (message: ConnectorMessage) => {
     },
   );
 });
+const stop = () => void Promise.resolve(runtime?.close()).finally(() => process.exit(0));
+process.on('SIGTERM', stop);
 // The home went away. Nothing else can stop this process then.
-process.on('disconnect', () => {
-  void Promise.resolve(runtime?.close()).finally(() => process.exit(0));
-});
+process.on('disconnect', stop);
