@@ -26,13 +26,13 @@ import { SERVICE_CALL_OPERATION } from '../../service_calls.ts';
 import { safe_component } from '../files.ts';
 import { CLI_RESULT_TIMEOUT_SECONDS, CLI_READ_RETRY_SECONDS } from '../configuration.ts';
 import { same_reference } from '../../child_reference.ts';
-import { ExecutorHttpError, HttpTimeout } from '../transport/errors.ts';
+import { ExecutorHttpError, HttpTimeout, was_not_taken } from '../transport/errors.ts';
 import { failure_detail } from '../failure_detail.ts';
 import type { GatewayOptions, Publication } from './contracts.ts';
 import { GatewayListener } from './listener.ts';
 import { child_ticket_id } from '../runner/logic/child_owner.ts';
 import { COMMAND_RUN_CREDENTIAL_READ_PATH } from '../../../command_runs/contracts.ts';
-import type { CommandRunIdentity } from '../../../command_runs/machine.ts';
+import type { CommandRunIdentity } from '../../../command_runs/contracts.ts';
 const monotonic = () => {
   const [seconds, nanoseconds] = process.hrtime();
   return seconds + nanoseconds / 1_000_000_000;
@@ -216,8 +216,6 @@ export class AgentGateway {
         const { path, body } = incoming.arguments;
         if (typeof path !== 'string' || !is_record(body))
           throw new ExecutorValidationError('Invalid service call.');
-        if (!this.options.client?.service_call)
-          throw connection('The home is not available. Nothing was sent.');
         const result = await this.service_call({ child: child.reference, path, body });
         return { request_id: request.request_id, result, error: null };
       }
@@ -367,17 +365,23 @@ export class AgentGateway {
     return { request_id: request.request_id, result: { value }, error: null };
   }
   private async service_call(call: ServiceCall): Promise<JsonObject> {
+    const { client, home } = this.options;
+    if (!client?.service_call || !(await home.near()))
+      throw connection('The home is not available. Nothing was sent.');
     try {
-      return await this.options.client!.service_call!(call, this.controller.signal);
+      return await client.service_call(call, this.controller.signal);
     } catch (error) {
+      if (was_not_taken(error))
+        throw connection(
+          error instanceof ExecutorHttpError && error.message
+            ? `${error.message} Nothing was done. Try again later.`
+            : 'The home is not available. Nothing was sent.',
+        );
       if (error instanceof ExecutorValidationError) throw error;
       if (error instanceof ExecutorHttpError && error.status < 500) {
         if (error.status === 403) throw permission(error.message || 'The home refused this.');
         throw new ExecutorValidationError(error.message || 'The home refused this.');
       }
-      const code = is_os_error(error) ? (error as NodeJS.ErrnoException).code : undefined;
-      if (['ECONNREFUSED', 'ENOENT', 'ENOTFOUND', 'EHOSTUNREACH'].includes(String(code)))
-        throw connection('The home is not available. Nothing was sent.');
       throw new ExecutorValidationError(NO_ANSWER_MESSAGE);
     }
   }

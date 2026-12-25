@@ -22,6 +22,11 @@ export function connectService(request: ConnectRequest): void {
 export function signInAgain(account: ConnectionAccount): void {
   connectService({ service: account.service, name: account.service_name, account });
 }
+/** An account that is signed out signs in again. Without one, a new account connects. */
+export function connectGitHub(accounts: readonly ConnectionAccount[]): void {
+  const stopped = accounts.find(({ service, state }) => service === "github" && state !== "active");
+  if (stopped) signInAgain(stopped); else connectService({ service: "github", name: "GitHub" });
+}
 
 export type ConnectTarget = { service: string } | { mcp_address: string };
 export const readSetup = (service: string): Promise<ServiceSetup> =>
@@ -31,7 +36,8 @@ export const startSignIn = (body: ConnectTarget & { account_id?: string; client?
 export const readAttempt = (attemptId: string): Promise<ConnectAttempt> => fetchJson(`${ROOT}/sign-ins/${attemptId}`);
 export const connectWithKey = (body: ConnectTarget & { account_id?: string; auth_type: string; fields: Record<string, string> }): Promise<ConnectionAccount> =>
   mutateJson(`${ROOT}/keys`, { method: "POST", body, limitMs: CONNECT_LIMIT_MS });
-export const disconnect = (accountId: string): Promise<unknown> =>
+/** `ended` is false when the service did not confirm that the login ended there too. */
+export const disconnect = (accountId: string): Promise<{ ended: boolean | null }> =>
   mutateJson(`${ROOT}/accounts/${accountId}`, { method: "DELETE", limitMs: CONNECT_LIMIT_MS });
 export const changePermissions = (accountId: string, body: { permission?: ConnectionPermission; choices?: Record<string, ToolChoice> }): Promise<ConnectionAccount> =>
   mutateJson(`${ROOT}/accounts/${accountId}/permissions`, { method: "PATCH", body });
