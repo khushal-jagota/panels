@@ -3,6 +3,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import type { SavedKeys } from '../../connections/keys/index.ts';
 import { Signal } from '../../core/changes/index.ts';
 import { PlannerError } from '../../core/contracts.ts';
+import { answer_parts } from '../logic/answer_parts.ts';
 import { NOT_REACHED } from '../logic/lines.ts';
 import type { Place, Saved } from '../place.ts';
 import { slack_call, SlackRefusal, type SlackCall } from './calls.ts';
@@ -12,13 +13,13 @@ import {
   DOWN_SECONDS,
   FIRST_WAIT_MS,
   HISTORY_PAGE,
+  LONGEST_TEXT,
   LONGEST_WAIT_MS,
   SLACK_ADDRESS,
   SLACK_KEY,
 } from './configuration.ts';
 import type { SlackEvent, SlackLink, SlackMessage, SlackState, SlackTokens } from './contracts.ts';
 import { hold_line } from './line.ts';
-import { slack_parts } from './logic/answer.ts';
 import { is_typed, judge, typed_text } from './logic/message.ts';
 
 export type { SlackState } from './contracts.ts';
@@ -411,7 +412,7 @@ export class SlackPlace implements Place {
   private async post_answer(id: string, text: string, signal: AbortSignal): Promise<void> {
     const link = this.link();
     if (!link) throw new Error('Slack is not connected');
-    const parts = slack_parts(text, this.setup.home_address);
+    const parts = answer_parts(text, this.setup.home_address, LONGEST_TEXT);
     // Each part carries the ID and its number, so the chat itself tells what is there.
     const started = link.answer?.id === id;
     const since = started ? link.answer!.since : link.settled;
@@ -444,7 +445,10 @@ export class SlackPlace implements Place {
         look = false;
         if (there.has(REFUSED_PART)) return;
         if (refused)
-          return await send(REFUSED_PART, slack_parts(NOT_POSTED, this.setup.home_address)[0]!);
+          return await send(
+            REFUSED_PART,
+            answer_parts(NOT_POSTED, this.setup.home_address, LONGEST_TEXT)[0]!,
+          );
         for (const [part, piece] of parts.entries()) if (!there.has(part)) await send(part, piece);
         return;
       } catch (error) {

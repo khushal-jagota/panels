@@ -48,7 +48,8 @@ import { ConnectionOperations } from '../connections/service.ts';
 import { CONNECTIONS_DIRECTORY } from '../connections/configuration.ts';
 import { unsettled_restore } from '../connections/restored.ts';
 import { BossChat } from '../boss_chat/index.ts';
-import { SlackPlace } from '../boss_chat/slack/index.ts';
+import { SlackPlace, slack_routes } from '../boss_chat/slack/index.ts';
+import { TelegramPlace, telegram_routes } from '../boss_chat/telegram/index.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import { SavedKeys } from '../connections/keys/index.ts';
 import { move_voice_key } from '../conversation/voice_transcription/key.ts';
@@ -483,8 +484,23 @@ export class ServerServices {
             home_address: origin,
             slack_address: this.options.slack_address,
           });
-          this.areas.bind_slack(slack);
+          this.areas.bind_boss_chat_settings(slack_routes(slack));
           return slack;
+        },
+      },
+      {
+        id: 'telegram',
+        name: 'Telegram',
+        make: (saved) => {
+          const telegram = new TelegramPlace({
+            saved,
+            saved_keys,
+            now: () => clock.nowUnix(),
+            home_address: origin,
+            telegram_address: this.options.telegram_address,
+          });
+          this.areas.bind_boss_chat_settings(telegram_routes(telegram));
+          return telegram;
         },
       },
     ]);
