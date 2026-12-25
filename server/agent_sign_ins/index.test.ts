@@ -113,9 +113,9 @@ test('one sign-in gives each marked machine a token, and one renewal serves all 
     if (entry.isFile())
       expect(statSync(join(entry.parentPath, entry.name)).mode & 0o777).toBe(0o600);
   program.order({ token_seconds: 3600 });
-  const renewals = program.calls('models');
+  const renewals = program.calls('renewal');
   const given = await Promise.all([1, 2, 3].map(() => sign_ins.material('opencode', machine_id)));
-  expect(program.calls('models')).toBe(renewals + 1);
+  expect(program.calls('renewal')).toBe(renewals + 1);
   expect(new Set(given.map(({ secret }) => secret)).size).toBe(1);
   openai.state.secrets.push(given[0]!.secret);
 
@@ -207,7 +207,7 @@ test('a fault of a company keeps the sign-in, and a refused one asks for a perso
   const borrowed = () => sign_ins.material('opencode', machine_id);
   const present = await borrowed();
   expect((await borrowed()).secret).toBe(present.secret);
-  expect(program.calls('models')).toBe(2);
+  expect(program.calls('renewal')).toBe(2);
   now = Date.now() + 201_000;
   await expect(borrowed()).rejects.toMatchObject({ code: 'retry_later' });
   program.order({ renewal: 'refused' });

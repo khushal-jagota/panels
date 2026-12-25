@@ -195,7 +195,10 @@ export class OwnProgramAtHome implements PageSignIn {
       await this.save({ ...saved, ended: true });
       throw this.needed();
     }
-    if (token.ends_at_ms <= this.now_ms()) throw new Error('The program gave an ended token.');
+    const left = token.ends_at_ms - this.now_ms();
+    if (left <= 0) throw new Error('The program gave an ended token.');
+    if (left <= RENEW_BEFORE_END_MS && token.secret === this.token?.secret)
+      throw new Error('The program did not renew its token.');
     this.token = token;
     this.failing = null;
     if (saved.ended) await this.save({ ...saved, ended: false });

@@ -39,13 +39,17 @@ else if (args.startsWith('auth login')) {
     const asked = new URLSearchParams({ redirect_uri, state: crypto.randomUUID() });
     console.log('Open https://auth.openai.com/api/accounts/authorize?' + asked + '\\nWaiting');
   });
-} else if (args.startsWith('auth export')) console.log(readFileSync(file, 'utf8'));
-else if (args.startsWith('models')) {
-  if (orders.renewal === 'broken') {
-    console.error(readFileSync(file, 'utf8'));
-    process.exit(1);
+} else if (args.startsWith('auth export')) {
+  const saved = readFileSync(file, 'utf8');
+  if (JSON.parse(saved)[0].value.expires < Date.now() + 5 * 60_000) {
+    appendFileSync(beside('calls'), 'renewal\\n');
+    if (orders.renewal === 'broken') {
+      console.error(saved);
+      process.exit(1);
+    }
+    save(orders.renewal === 'refused' ? '' : token());
   }
-  save(orders.renewal === 'refused' ? '' : token());
+  console.log(readFileSync(file, 'utf8'));
 }
 `;
 export function open_test_program() {
