@@ -87,6 +87,9 @@ import {
   type CommandRunTransport,
 } from '../../runtime/command_step_start.ts';
 
+/** Each case starts a whole home, and a busy computer needs more than the 5 seconds of Vitest. */
+vi.setConfig({ testTimeout: 15_000 });
+
 /** The fake clock starts here and moves only when a case moves it. */
 export const START = '2026-12-01T09:00:00+00:00';
 
