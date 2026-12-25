@@ -84,6 +84,27 @@ async function git_output(
     throw error;
   }
 }
+const PRUNED_PATHS = BUILT_IN_MANIFESTS.flatMap(
+  ({ manifest }) => manifest.install?.pruned_paths ?? [],
+);
+/** npm skips an optional package that is for another system. */
+async function without_pruned_packages<T>(root: string, install: () => Promise<T>): Promise<T> {
+  const path = join(root, 'server/package-lock.json'),
+    committed = await readFile(path),
+    lock = JSON.parse(committed.toString('utf8')) as {
+      packages: Record<string, { os?: string[] }>;
+    };
+  for (const pruned of PRUNED_PATHS) {
+    const locked = lock.packages[relative('server', pruned)];
+    if (locked) locked.os = ['none'];
+  }
+  await writeFile(path, JSON.stringify(lock));
+  try {
+    return await install();
+  } finally {
+    await writeFile(path, committed);
+  }
+}
 async function install_app_dependencies(
   root: string,
   home: string,
@@ -145,7 +166,9 @@ async function install_app_dependencies(
   const keep_failure = (error: unknown) => void failures.push(error);
   await Promise.all([
     timed_step('server packages', () =>
-      run('server', ['npm', 'ci', '--omit=dev', '--prefix', join(root, 'server')]),
+      without_pruned_packages(root, () =>
+        run('server', ['npm', 'ci', '--omit=dev', '--prefix', join(root, 'server')]),
+      ),
     ).catch(keep_failure),
     timed_step('web packages', async () => {
       if (await exists(join(root, 'web/package-lock.json')))
@@ -165,10 +188,7 @@ async function install_app_dependencies(
   await timed_step('remove unused files', () =>
     remove_never_loaded_files(join(root, 'server/node_modules'), execution),
   );
-  for (const name of [
-    'web/node_modules',
-    ...BUILT_IN_MANIFESTS.flatMap(({ manifest }) => manifest.install?.pruned_paths ?? []),
-  ]) {
+  for (const name of ['web/node_modules', ...PRUNED_PATHS]) {
     const unused_dependency = join(root, name);
     if (await exists(unused_dependency)) {
       let removed_bytes = 0;
