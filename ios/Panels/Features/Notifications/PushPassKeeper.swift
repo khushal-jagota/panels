@@ -13,6 +13,10 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
     private var waitUntil = Date.distantPast
     /// A wait of one delete holds back no other one, and neither does a wait of a pass.
     private var deleteAfter: [String: Date] = [:]
+    /// The service refused the form of a pass, so the same request would fail again.
+    private var refusedUntil: [UUID: Date] = [:]
+    private static let afterRefusal: Double = 86_400
+    private var putting: [String] = []
 
     init(storage: PushPassStorage = .shared, session: URLSession = .shared) {
         self.storage = storage
@@ -20,7 +24,10 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
     }
 
     /// Apple must first bring the proof of this iPhone.
-    struct WaitsForProof: Error {}
+    struct WaitsForProof: Error {
+        /// False when no alert is on its way.
+        let asked: Bool
+    }
 
     // MARK: Renew
 
@@ -33,7 +40,7 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
     /// ActivityKit gives its tokens some time after a start. A missing token keeps the address, and
     /// only a card that is gone loses it.
     func renewCards(ofPass id: String, _ tokens: LiveActivityTokens) async throws -> PushPass {
-        func change(_ pass: inout PushPass) throws {
+        let change: (inout PushPass) throws -> Void = { pass in
             if let token = tokens.pushToStart { pass.cardStart = try Self.address(pass.cardStart, for: token) }
             if tokens.selectedActivityID == nil { pass.cardUpdate = nil }
             else if let token = tokens.updateToken { pass.cardUpdate = try Self.address(pass.cardUpdate, for: token) }
@@ -48,7 +55,7 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
     }
 
     private func send(_ connection: UUID, canAsk: Bool, _ change: (inout PushPass) throws -> Void) async throws -> PushPass {
-        guard Date.now >= waitUntil else { throw PushService.Unavailable() }
+        guard Date.now >= max(waitUntil, refusedUntil[connection] ?? .distantPast) else { throw PushService.Unavailable() }
         var pass = try storage.read().passes.first { $0.connection == connection } ?? Self.make(for: connection)
         try change(&pass)
         var known = 0
@@ -57,17 +64,22 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
             let token = pass.alert?.token
             let proof = try storage.read().proof.flatMap { $0.token == token ? $0.value : nil }
             if pass.takenToken != token, proof == nil {
-                if canAsk, let token { try await askForProof(token) }
-                throw WaitsForProof()
+                throw WaitsForProof(asked: canAsk ? try await askForProof(token) : false)
             }
             // The service refuses a pass that it does not know if the revision is above 1.
             let isNew = pass.takenToken == nil && pass.revision <= 1 && known == 0
             pass.revision = isNew ? 1 : max(pass.revision, known) + 1
             pass.saved = false
             try save(pass)
+            putting.append(pass.id)
             let answer = await service.put(pass, proof: proof)
+            putting.remove(at: putting.firstIndex(of: pass.id)!)
             // The person can turn notifications off, or change something else, during the request.
-            guard let current = try storage.read().passes.first(where: { $0.id == pass.id }) else { throw CancellationError() }
+            guard let current = try storage.read().passes.first(where: { $0.id == pass.id }) else {
+                // The service can take this request after the delete.
+                Task { await sendDeletes() }
+                throw CancellationError()
+            }
             let sent = pass
             pass = current
             switch answer {
@@ -88,13 +100,13 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
                 known = 0
             case .proofNeeded:
                 try dropProof(proof)
-                if canAsk, let token { try await askForProof(token) }
-                throw WaitsForProof()
+                throw WaitsForProof(asked: canAsk ? try await askForProof(token) : false)
             case .unavailable(let seconds):
                 wait(seconds)
                 throw PushService.Unavailable()
             case .refused, .deleted, .asked:
                 pushLog.error("The push service refused a pass.")
+                refusedUntil[connection] = .now.addingTimeInterval(Self.afterRefusal)
                 throw PushService.Unavailable()
             }
         }
@@ -130,21 +142,28 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
         try storage.write(all)
     }
 
-    private func askForProof(_ token: String) async throws {
+    /// True when Apple can bring the proof soon.
+    private func askForProof(_ token: String?) async throws -> Bool {
+        guard let token else { return false }
         var all = try storage.read()
-        if let last = all.proof, last.token == token, !last.canAskAgain { return }
+        if let last = all.proof, last.token == token, !last.canAskAgain { return last.asked.addingTimeInterval(60) > .now && last.wait == PushProof.usualWait }
         all.proof = PushProof(token: token)
         try storage.write(all)
-        switch await service.askForProof(token: token) {
-        case .asked: return
-        case .unavailable(let seconds):
-            all = try storage.read()
-            guard all.proof?.token == token else { return }
-            all.proof?.wait = seconds ?? 0
-            try storage.write(all)
-            if seconds == nil { throw PushService.Unavailable() }
-        default: pushLog.error("The push service refused the question for a proof.")
+        let answer = await service.askForProof(token: token), wait: Double
+        switch answer {
+        case .asked: return true
+        case .unavailable(let seconds): wait = seconds ?? 0
+        default:
+            pushLog.error("The push service refused the question for a proof.")
+            wait = Self.afterRefusal
         }
+        all = try storage.read()
+        if all.proof?.token == token {
+            all.proof?.wait = wait
+            try storage.write(all)
+        }
+        if answer == .unavailable(retryAfter: nil) { throw PushService.Unavailable() }
+        return false
     }
 
     // MARK: Delete
@@ -165,6 +184,12 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
         ((try? storage.read()) ?? PushPasses()).deletes.contains { $0.id == passID }
     }
 
+    /// True until the service deleted the pass, and while nobody can know.
+    func canStillSend(_ passID: String) -> Bool {
+        guard let all = try? storage.read() else { return true }
+        return all.passes.contains { $0.id == passID } || all.deletes.contains { $0.id == passID }
+    }
+
     /// Each entry stays until the service answers.
     func sendDeletes() async {
         while let sending { await sending.value }
@@ -172,7 +197,10 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
         let task = Task {
             defer { sending = nil }
             for entry in deletes {
+                // A pass that is still on its way can arrive after this delete, so the entry stays.
+                let early = putting.contains(entry.id)
                 switch await service.delete(entry) {
+                case .deleted where early: break
                 case .deleted, .wrongKey:
                     guard var all = try? storage.read() else { return }
                     all.deletes.removeAll { $0 == entry }
@@ -181,6 +209,7 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
                     if let seconds { deleteAfter[entry.id] = .now.addingTimeInterval(seconds) }
                 default:
                     pushLog.error("The push service refused the delete of a pass.")
+                    deleteAfter[entry.id] = .now.addingTimeInterval(Self.afterRefusal)
                 }
             }
         }

@@ -9,6 +9,8 @@ import Foundation
     private var tokens: [String: String] = [:]
     private var followed = Set<String>()
     private var ending = Set<String>()
+    /// ActivityKit can still list a card for some time after its end.
+    private var leftCards = Set<String>()
     private var watching = false
     private var highestGeneration = 0
     private var changed: (LiveActivityTokens) -> Void = { _ in }
@@ -37,7 +39,8 @@ import Foundation
         highestGeneration = max(highestGeneration, minimumGeneration)
         let activities = Activity<ReviewActivityAttributes>.activities
         for activity in activities { follow(activity) }
-        let snapshot = ReviewActivityInventory.snapshot(activities: activities.map { Self.card($0) }, tokens: tokens, pushToStart: pushToStart,
+        let snapshot = ReviewActivityInventory.snapshot(activities: activities.filter { !leftCards.contains($0.id) }.map { Self.card($0) },
+                                                      tokens: tokens, pushToStart: pushToStart,
                                                       minimumGeneration: highestGeneration, hasPass: Self.hasPass)
         changed(snapshot)
         for activity in activities where activity.id != snapshot.selectedActivityID && !ending.contains(activity.id) {
@@ -50,8 +53,12 @@ import Foundation
         }
     }
 
-    /// The generations of one home say nothing about the cards of the next one.
-    func forgetGenerations() { highestGeneration = 0 }
+    /// The cards of one home and their generations say nothing about the next home.
+    func leaveCards() {
+        highestGeneration = 0
+        leftCards.formUnion(Activity<ReviewActivityAttributes>.activities.map(\.id))
+        endAll()
+    }
 
     func endAll() {
         for activity in Activity<ReviewActivityAttributes>.activities {
@@ -63,7 +70,7 @@ import Foundation
     private func follow(_ activity: Activity<ReviewActivityAttributes>) {
         // Keep the generation after ActivityKit removes an activity from its inventory.
         let card = Self.card(activity)
-        if ReviewActivityInventory.counts(card, hasPass: Self.hasPass) { highestGeneration = max(highestGeneration, card.generation ?? 0) }
+        if !leftCards.contains(card.id), ReviewActivityInventory.counts(card, hasPass: Self.hasPass) { highestGeneration = max(highestGeneration, card.generation ?? 0) }
         guard followed.insert(activity.id).inserted else { return }
         if let token = activity.pushToken { tokens[activity.id] = Self.hex(token) }
         Task { [weak self] in

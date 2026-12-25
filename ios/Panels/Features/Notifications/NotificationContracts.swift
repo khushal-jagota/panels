@@ -24,6 +24,7 @@ struct HomePushRegistration: Codable, Equatable {
     var told = false
     /// Nil for a home that sends directly.
     var passID: String?
+    /// Nil for an entry of an older app, and for a home without a saved connection.
     var connection: UUID?
 }
 

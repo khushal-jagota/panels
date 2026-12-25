@@ -23,6 +23,8 @@ import UserNotifications
     private var registeredDevice: NativePushRegistration?
     private var registeredPassID: String?
     private var registeredServer: URL?
+    private var registeredConnection: UUID?
+    private var lastConnection: UUID?
     private var registering = false
     /// A stop finished while a registration was on its way. The home can handle the two in
     /// either order, so one more registration follows.
@@ -31,6 +33,7 @@ import UserNotifications
     /// Only a person who opened the app can wait for the proof.
     private var opened = false
     private static let waitsForApple = "Waiting for Apple to confirm this iPhone. Keep the app open for a moment."
+    private static let notConfirmed = "Apple did not confirm this iPhone yet. Open the app again later."
     private(set) var homeStillNotifies = false
     private(set) var leftHomeStillNotifies: URL?
     private var stopping = Set<URL>()
@@ -44,7 +47,7 @@ import UserNotifications
     private var reporting = false
     private var observedGeneration = 0
     var refreshInventory: ((Int) -> Void)?
-    var forgetGenerations: (() -> Void)?
+    var leaveCards: (() -> Void)?
     var endLiveActivities: (() -> Void)?
     private var client: APIClient?
     private let notificationAuthorization: () async -> UNAuthorizationStatus
@@ -53,6 +56,7 @@ import UserNotifications
     private let environment: String
     private let replyOutbox: Outbox
     private let passes: PushPassKeeper
+    private let session: URLSession
     private let selectedServer: () -> URL?
     private let takeDeliveredProof: () async -> String?
     private let postLocalNotification: (UNNotificationRequest) async throws -> Void
@@ -88,6 +92,7 @@ import UserNotifications
         self.replyOutbox = replyOutbox ?? .shared
         self.defaults = defaults
         passes = PushPassKeeper(storage: passStorage, session: pushServiceSession)
+        session = pushServiceSession
         turnedOff = defaults.bool(forKey: Self.turnedOffKey)
         self.selectedServer = selectedServer
         self.takeDeliveredProof = takeDeliveredProof
@@ -112,6 +117,9 @@ import UserNotifications
         turnedOff = true
         defaults.set(true, forKey: Self.turnedOffKey)
         dropRegistration()
+        // The app can close during the wait below.
+        retireLeftPasses()
+        Task { await sendPassDeletes() }
         endLiveActivities?()
         // A stop from before the last Turn on can still be on its way. It would hide this one.
         while let client, stopping.contains(where: { Self.same($0, client.baseURL) }) {
@@ -136,6 +144,7 @@ import UserNotifications
         registeredDevice = nil
         registeredPassID = nil
         registeredServer = nil
+        registeredConnection = nil
         registrationVersion = nil
         reportScope = UUID()
         reports = ReviewActivityReports()
@@ -146,9 +155,16 @@ import UserNotifications
             self.registeredServer = SettingsServerAddress.latest(registeredServer, in: defaults)
         }
         let changed = self.client?.baseURL != client.baseURL
-        if changed {
-            forgetGenerations?()
-            liveActivityTokens.observedGeneration = 0
+        let connection = SettingsServerAddress.connection(to: client.baseURL, in: defaults)
+        // A home that moved keeps its cards, and so does the first refresh after a start.
+        let sameHome = if let connection, let lastConnection { connection == lastConnection }
+            else { self.client.map { SettingsServerAddress.latest($0.baseURL, in: defaults) == client.baseURL } ?? true }
+        if !sameHome {
+            leaveCards?()
+            liveActivityTokens = LiveActivityTokens(pushToStart: liveActivityTokens.pushToStart)
+        }
+        if let connection { lastConnection = connection }
+        if changed || !sameHome {
             reportScope = UUID()
             registrationVersion = nil
             reports = ReviewActivityReports()
@@ -229,7 +245,7 @@ import UserNotifications
         Task {
             try? await Task.sleep(for: .seconds(20))
             guard registrationMessage == Self.waitsForApple else { return }
-            registrationMessage = "Apple did not confirm this iPhone yet. Open the app again later."
+            registrationMessage = Self.notConfirmed
         }
     }
 
@@ -262,6 +278,8 @@ import UserNotifications
     /// Two connections decide. Without them, only the address can.
     private static func same(_ registration: HomePushRegistration, home: URL?, connection: UUID?) -> Bool {
         guard let known = registration.connection else { return same(registration.home, home) }
+        // Each registration of a direct home has the same Apple token.
+        if registration.passID == nil, sameAddress(registration.home, home) { return true }
         return connection.map { $0 == known } ?? sameAddress(registration.home, home)
     }
 
@@ -270,7 +288,6 @@ import UserNotifications
         other.map { LocalStore.origin($0) == LocalStore.origin(home) } ?? false
     }
 
-    /// Nil until the home in use stated its ID.
     private var connectionInUse: UUID? { client.flatMap { SettingsServerAddress.connection(to: $0.baseURL, in: defaults) } }
 
     private func inUse(_ registration: HomePushRegistration) -> Bool {
@@ -279,19 +296,18 @@ import UserNotifications
 
     /// Each pass of a home that must not send any more goes on the delete list. The next
     /// registration then makes a new pass.
-    @discardableResult private func retirePasses(where leaves: (_ connection: UUID) -> Bool) -> [PushPass] {
+    private func retirePasses(where leaves: (_ connection: UUID) -> Bool) {
         let retired = (try? passes.retire(where: leaves)) ?? []
         if retired.contains(where: { $0.id == registeredPassID }) { registeredToken = nil }
         // The registration that is under way can still end well, but its pass is gone.
         if registering, retired.contains(where: { $0.connection == registeringConnection }) { registerAgain = true }
-        return retired
     }
 
     private func retireLeftPasses() {
         let inUse = connectionInUse
-        let left = retirePasses { turnedOff || (inUse != nil && $0 != inUse) }
-        // The next home never gets the address of the last one.
-        if left.contains(where: { $0.id == registeredPassID }) { dropRegistration() }
+        retirePasses { turnedOff || (inUse != nil && $0 != inUse) }
+        // The next home never gets the token or the address of the last one.
+        if let inUse, let registeredConnection, registeredConnection != inUse { dropRegistration() }
     }
 
     /// It needs no home, so a delete that waits also goes out after Remove.
@@ -299,11 +315,11 @@ import UserNotifications
 
     /// A home whose pass is deleted cannot send, also when it did not answer.
     private func canStillSend(_ registration: HomePushRegistration) -> Bool {
-        registration.passID.map(passes.waitsForDelete) ?? true
+        registration.passID.map { passes.canStillSend($0) } ?? true
     }
 
     func waitsForPushService(_ home: URL?) -> Bool {
-        registrations.contains { Self.sameAddress($0.home, home) && $0.passID.map(passes.waitsForDelete) == true }
+        registrations.contains { Self.sameAddress($0.home, home) && $0.passID.map { passes.waitsForDelete($0) } == true }
     }
 
     /// While notifications are off on this iPhone, the home in use gets the stop request too. A
@@ -365,9 +381,14 @@ import UserNotifications
     /// A push-to-start launch has no scene and no foreground refresh, so the device must register
     /// itself against the selected server.
     func resumeWithoutScene() async {
+        let selected = registrationEnabled && client == nil ? selectedServer() : nil
+        if let selected {
+            client = APIClient(baseURL: selected, session: session)
+            lastConnection = connectionInUse
+        }
+        retireLeftPasses()
         Task { await sendPassDeletes() }
-        guard registrationEnabled, client == nil, let selected = selectedServer() else { return }
-        client = APIClient(baseURL: selected)
+        guard selected != nil else { return }
         authorization = await notificationAuthorization()
 #if canImport(UIKit)
         if wantsDelivery { UIApplication.shared.registerForRemoteNotifications() }
@@ -452,12 +473,12 @@ import UserNotifications
                 await registerAfterStop()
             }
         }
-        deviceToken = nil; registeredToken = nil; registeredDevice = nil; registeredPassID = nil; registeredServer = nil; registrationVersion = nil
+        deviceToken = nil; registeredToken = nil; registeredDevice = nil; registeredPassID = nil; registeredServer = nil; registeredConnection = nil; lastConnection = nil; registrationVersion = nil
         defaults.removeObject(forKey: Self.registrationsKey); leftHomeStillNotifies = nil
         defaults.removeObject(forKey: Self.turnedOffKey); turnedOff = false; homeStillNotifies = false
         defaults.removeObject(forKey: Self.replyAlertsKey)
         client = nil; pendingOpen = nil; routingError = nil
-        reportScope = UUID(); reports = ReviewActivityReports(); observedGeneration = 0; forgetGenerations?()
+        reportScope = UUID(); reports = ReviewActivityReports(); observedGeneration = 0; leaveCards?()
         liveActivityTokens = LiveActivityTokens()
         registrationMessage = "Server delivery is not connected yet."
     }
@@ -659,7 +680,11 @@ import UserNotifications
             registrationMessage = "Could not register this device. Unlock this iPhone and try again."
             return
         }
-        func current() -> Bool { self.deviceToken == deviceToken && self.client?.baseURL == client.baseURL && wantsDelivery }
+        var connection: UUID?
+        func current() -> Bool {
+            self.deviceToken == deviceToken && self.client?.baseURL == client.baseURL && wantsDelivery
+                && (connection == nil || connectionInUse == nil || connectionInUse == connection)
+        }
         var registration: HomePushRegistration?
         func startAgain() async {
             registering = false
@@ -672,9 +697,9 @@ import UserNotifications
             // not get the Apple token.
             let way = try await NativePushAPI(client: client).way()
             guard current() else { return await startAgain() }
-            let connection = connectionInUse
+            connection = connectionInUse
             // A home that does not state its ID gets no pass, because it can be another home.
-            if way == .service, connection == nil { throw URLError(.badServerResponse) }
+            if way == .service, connection == nil || SettingsServerAddress.selection(in: defaults)?.location == nil { throw URLError(.badServerResponse) }
             // Only the home in use can have a pass.
             retirePasses { way != .service || $0 != connection }
             Task { await sendPassDeletes() }
@@ -692,7 +717,7 @@ import UserNotifications
             }
             guard let address = pass == nil ? deviceToken : pass?.alert?.address else { throw PushService.Unavailable() }
             let device = NativePushRegistration(deviceToken: address, bundleId: bundleID, environment: environment)
-            let sent = HomePushRegistration(home: client.baseURL, device: device, deviceID: id, passID: pass?.id, connection: pass?.connection)
+            let sent = HomePushRegistration(home: client.baseURL, device: device, deviceID: id, passID: pass?.id, connection: connection)
             registration = sent
             remember(sent)
             let version = try await NativePushAPI(client: client).registerForLiveActivity(device, messageKey: pass?.messageKey)
@@ -705,12 +730,13 @@ import UserNotifications
             registeredDevice = device
             registeredPassID = pass?.id
             registeredServer = registerAgain ? nil : client.baseURL
+            registeredConnection = connection
             registrationMessage = "This device is registered for notifications."
             registering = false
             await reportLiveActivityIfPossible()
-        } catch is PushPassKeeper.WaitsForProof {
+        } catch let wait as PushPassKeeper.WaitsForProof {
             registering = false
-            showWaitForProof()
+            if wait.asked { showWaitForProof() } else { registrationMessage = Self.notConfirmed }
         } catch {
             registering = false
             let words = ServerActionFailure.message(error)
@@ -748,7 +774,7 @@ final class PanelsNotificationDelegate: NSObject, UIApplicationDelegate, UNUserN
         // A push-to-start can launch the app with no scene. The tokens must reach the server then too.
         OpenedApp.start.whenOpen { _ in
             NotificationController.shared.refreshInventory = { ReviewLiveActivityController.shared.refreshInventory(minimumGeneration: $0) }
-            NotificationController.shared.forgetGenerations = { ReviewLiveActivityController.shared.forgetGenerations() }
+            NotificationController.shared.leaveCards = { ReviewLiveActivityController.shared.leaveCards() }
             NotificationController.shared.endLiveActivities = { ReviewLiveActivityController.shared.endAll() }
             ReviewLiveActivityController.shared.watch { NotificationController.shared.liveActivityTokensChanged($0) }
             Task { await NotificationController.shared.resumeWithoutScene() }

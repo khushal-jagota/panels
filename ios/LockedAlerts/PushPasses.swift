@@ -36,7 +36,8 @@ struct PushProof: Codable, Equatable, Sendable {
     var value: String?
     var asked = Date.now
     /// Seconds from one question to the next.
-    var wait: Double = 600
+    var wait: Double = PushProof.usualWait
+    static let usualWait: Double = 600
 
     var canAskAgain: Bool { asked > .now || asked.addingTimeInterval(wait) <= .now }
 
@@ -95,9 +96,9 @@ private enum PushPassKeychain {
     /// An unsigned Simulator build has no Keychain, and it registers with no service.
     private static func unsigned(_ status: OSStatus) -> Bool {
 #if targetEnvironment(simulator)
-        status == errSecMissingEntitlement
+        return status == errSecMissingEntitlement
 #else
-        false
+        return false
 #endif
     }
 

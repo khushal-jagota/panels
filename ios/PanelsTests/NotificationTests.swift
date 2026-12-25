@@ -172,11 +172,13 @@ final class NotificationTests: XCTestCase {
     @MainActor private final class CardScreen {
         var highest = 0
         var cards: [LiveActivityTokens.Activity] = []
+        var left = Set<String>()
         var last = LiveActivityTokens()
     }
 
-    /// The first home names `generation` in its answer to a card report. The next one starts a card now.
-    @MainActor private func selectedCard(afterAHomeWith generation: Int) async throws -> String? {
+    /// The first home names `generation` in its answer to a card report, and can have a card with the
+    /// generation `card`. The next one starts a card now.
+    @MainActor private func selectedCard(afterAHomeWith generation: Int, card: Int? = nil) async throws -> String? {
         HomesStub.reset()
         let session = HomesStub.session()
         let suite = "card-generations-\(UUID().uuidString)"
@@ -191,19 +193,22 @@ final class NotificationTests: XCTestCase {
         let controller = NotificationController(registrationEnabled: true, defaults: UserDefaults(suiteName: suite)!,
             notificationAuthorization: { .authorized }, bundleIdentifier: { "app.panels.test" })
         let screen = CardScreen()
+        if let card { screen.cards = [.init(id: "old", generation: card, state: "active")] }
         controller.refreshInventory = { [weak controller] minimum in
             screen.highest = max(screen.highest, minimum)
-            screen.last = ReviewActivityInventory.snapshot(activities: screen.cards, tokens: [:], pushToStart: "start", minimumGeneration: screen.highest)
+            screen.last = ReviewActivityInventory.snapshot(activities: screen.cards.filter { !screen.left.contains($0.id) }, tokens: [:],
+                                                           pushToStart: "start", minimumGeneration: screen.highest)
             controller?.liveActivityTokensChanged(screen.last)
         }
-        controller.forgetGenerations = { screen.highest = 0 }
+        controller.leaveCards = { screen.highest = 0; screen.left.formUnion(screen.cards.map(\.id)) }
         controller.receivedDeviceToken(Data([1]))
         await controller.refresh(using: APIClient(baseURL: URL(string: "https://fern-cards.invalid")!, session: session))
         try await waitFor { reports("fern-cards.invalid") > 0 }
         try await Task.sleep(for: .milliseconds(30))
-        screen.cards = [.init(id: "card", generation: Self.now, state: "active")]
         await controller.refresh(using: APIClient(baseURL: URL(string: "https://oak-cards.invalid")!, session: session))
         try await waitFor { reports("oak-cards.invalid") > 0 }
+        screen.cards.append(.init(id: "card", generation: Self.now, state: "active"))
+        controller.refreshInventory?(0)
         return screen.last.selectedActivityID
     }
     private static var now: Int { Int(Date.now.timeIntervalSince1970 * 1000) }
@@ -217,6 +222,12 @@ final class NotificationTests: XCTestCase {
     /// Risk: the clock of the first home is a little fast.
     @MainActor func testAChangeOfHomeForgetsTheGenerations() async throws {
         let selected = try await selectedCard(afterAHomeWith: Self.now + 1_800_000)
+        XCTAssertEqual(selected, "card")
+    }
+
+    /// Risk: ActivityKit still lists a card of the last home, and its number raises the minimum again.
+    @MainActor func testACardOfTheLastHomeDoesNotEndTheCardOfTheNextHome() async throws {
+        let selected = try await selectedCard(afterAHomeWith: 0, card: Self.now + 1_800_000)
         XCTAssertEqual(selected, "card")
     }
 
@@ -347,7 +358,9 @@ final class NotificationTests: XCTestCase {
         controller.receivedDeviceToken(Data([1]))
         for (number, url) in [old, new].enumerated() {
             let proof = HomeLocation(address: url, id: "fern", number: number)
-            try SettingsServerAddress.select(SavedHome(address: url, location: proof), in: defaults)
+            // The home announces the move.
+            if let saved = SettingsServerAddress.selection(in: defaults) { try SettingsServerAddress.confirm(proof, replacing: saved, in: defaults) }
+            else { try SettingsServerAddress.select(SavedHome(address: url, location: proof), in: defaults) }
             await controller.refresh(using: APIClient(baseURL: url, session: session))
         }
         XCTAssertTrue(HomesStub.requests.contains { $0.httpMethod == "PUT" && $0.url?.host == new.host })

@@ -167,9 +167,9 @@ enum SettingsServerAddress {
 
     /// It names one connection to one home, and each push pass belongs to one. It holds through a
     /// move that the home announced. Each other change of home makes a new one, also when the next
-    /// home states the same ID.
+    /// home states the same ID or none.
     @MainActor static func connection(to address: URL, in defaults: UserDefaults = .standard) -> UUID? {
-        guard var book = book(in: defaults), book.selected.address == address, book.selected.location != nil else { return nil }
+        guard var book = book(in: defaults), book.selected.address == address else { return nil }
         if let connection = book.connection { return connection }
         let connection = UUID()
         book.connection = connection

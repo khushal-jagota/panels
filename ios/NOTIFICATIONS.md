@@ -127,7 +127,7 @@ that uses the service never gets an Apple token.
 for each Apple token: alerts, card starts and the card in use. A new Apple token always gets a
 new address. A pass belongs to one connection to one home (`SettingsServerAddress.connection`). It
 stays when the home announces its own move. Each other change of home puts it on the delete list,
-also when the next home states the same ID, and the next registration makes new secrets. A home that
+also when the next home states the same ID or none, and the next registration makes new secrets. A home that
 uses the service but states no ID gets no pass. The app renews the pass at each return. Each request to the
 service has a higher revision. The service deletes each address that a request leaves out, so the
 app sends the saved card addresses until ActivityKit reports that the card is gone. The app gives
@@ -135,7 +135,8 @@ card tokens to the service before it reports their addresses to the home.
 
 A new pass, or a new alert token, needs the proof of this iPhone. The app asks the push service for it,
 and Apple brings it as a silent alert. The app takes it while it is open, or finds it in Notification
-Center at the next return. It asks again at the earliest after ten minutes. The proof names no home and
+Center at the next return. It asks again at the earliest after ten minutes, and never at a start
+without a screen. The proof names no home and
 survives Remove. No home gets it.
 
 A card that comes through the service names its pass. The app ends a card of a pass that it does not
@@ -145,7 +146,8 @@ The passes are one item in the shared Keychain. It stays on this iPhone and is r
 first unlock. The same item holds the delete list. Turn off, a change of home, a withdrawn
 permission and Remove each put passes on that list. The app sends the deletes at each start and
 each return, also with no home or no screen, until the service answers. A delete that must wait
-does not hold back the others. An entry has only the pass ID and the
+does not hold back the others. An entry stays while its pass is still on its way to the service, and
+the delete goes out again after it. An entry has only the pass ID and the
 phone key. It survives Remove and names no home. The words "A notification can still arrive" show
 only while the delete waits.
 
@@ -162,7 +164,7 @@ pass a Focus. Each person can turn this off in iOS Settings.
 
 The widget extension `PanelsLiveActivity` draws the Review Live Activity. The server starts, updates, and ends it by push. See [Notifications](../docs/notifications.md#review-live-activity) for the lifecycle and start alerts. Its two lines are the Review summary's words for the pushed `count` and `skipped`. The compact Island shows the new cards in the accent, or the skipped cards in the quiet tone when only those wait. A push without `skipped` keeps the neutral `to review.` words.
 
-`ReviewLiveActivityController` enumerates activities at launch, foreground refresh, and activity changes. It keeps the newest start generation and dismisses older activities. Its generation watermark survives activity removal, and a change of address clears it. An activity with a generation more than 24 hours in the future ends, and no report names it. Token arrival order does not select the activity. Legacy IDs provide stable order without a claim about creation time.
+`ReviewLiveActivityController` enumerates activities at launch, foreground refresh, and activity changes. It keeps the newest start generation and dismisses older activities. Its generation watermark survives activity removal, and a change of home clears it and ends the activities of the last home. A home that moved keeps both. An activity with a generation more than 24 hours in the future ends, and no report names it. Token arrival order does not select the activity. Legacy IDs provide stable order without a claim about creation time.
 
 `NotificationController` serializes inventory reports to `PUT /api/notifications/apns/live-activity` after device registration. Reports include empty inventories, activity states, registration versions, and revisions. A missing token for the same selected activity preserves the server's known token. An explicit no-activity report can clear it. A newer server generation triggers a fresh enumeration. A push-to-start can launch the app without a scene, so the watch starts at launch and device registration uses the saved server. A tap opens Review through `panels://review`.
 
