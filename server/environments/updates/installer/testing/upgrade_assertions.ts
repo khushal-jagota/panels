@@ -1893,6 +1893,25 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { wakes: has_shape ? [wake] : [], waits: [] },
     };
   },
+  ts_20270217_ticket_machine_index(tx) {
+    // The index is new and every Ticket survives. A search by machine does not read each Ticket.
+    const tickets = (sql: ReadSql) => sql.all('SELECT id,title,stage FROM tickets ORDER BY id');
+    const before = tickets(tx);
+    return {
+      read: (sql) => ({
+        tickets: tickets(sql),
+        plan: sql
+          .all<{ detail: string }>('EXPLAIN QUERY PLAN SELECT id FROM tickets WHERE machine_id=?', [
+            'awake',
+          ])
+          .map((row) => row.detail),
+      }),
+      expected: {
+        tickets: before,
+        plan: ['SEARCH tickets USING INDEX idx_tickets_machine_id (machine_id=?)'],
+      },
+    };
+  },
 };
 
 function pending(revision: string) {

@@ -92,7 +92,8 @@ export function accounts_connected(sql: ReadSql): boolean {
 export function tickets_without_their_computer(sql: ReadSql): string[] {
   return sql
     .all<{ id: string }>(
-      `SELECT t.id FROM cloud_computers c JOIN machines m USING(machine_id) JOIN tickets t USING(machine_id)
+      // CROSS JOIN keeps this order. SQLite starts with every Ticket else.
+      `SELECT t.id FROM cloud_computers c CROSS JOIN machines m USING(machine_id) CROSS JOIN tickets t USING(machine_id)
        WHERE m.removed_at_ms IS NOT NULL AND NOT EXISTS (SELECT 1 FROM json_each(t.workflow_json,'$.stages') s
          WHERE json_extract(s.value,'$.id')=t.stage AND json_extract(s.value,'$.is_terminal'))`,
     )
