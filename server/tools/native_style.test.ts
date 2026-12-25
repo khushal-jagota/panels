@@ -42,7 +42,7 @@ test('added imports and helper definitions fail while shared owners and service 
 @@ -0,0 +1,1 @@
 +import { strip } from './core/whitespace.ts';
 +++ b/server/github/example.ts
-@@ -0,0 +1,9 @@
+@@ -0,0 +1,13 @@
 +import { ConnectorClient } from '../connections/connector/client.ts';
 +} from '../connections/accounts/data.ts';
 +  tx.run('DELETE FROM connection_tool_choices');
@@ -51,6 +51,10 @@ test('added imports and helper definitions fail while shared owners and service 
 +  sql.all("SELECT * FROM connection_accounts");
 +import { connection_cards } from '../connections/cards/data.ts';
 +import type { Permit } from '../connections/permissions/index.ts';
++const { AccountStore } = await import('../connections/accounts/index.ts');
++import { secrets_for_a_new_home } from '../connections/home_files.ts';
++import { createConnectorRuntime } from '@oomol-lab/open-connector';
++  sql.all('SELECT * FROM tickets t, connection_accounts a');
 +import { SavedKeys } from '../connections/keys/index.ts';
 +++ b/server/connections/cards/example.ts
 @@ -0,0 +1,1 @@
@@ -65,7 +69,7 @@ test('added imports and helper definitions fail while shared owners and service 
 `;
   expect(native_style_findings(diff).map(({ path, line }) => [path, line])).toEqual([
     ...Array.from({ length: 17 }, (_, index) => ['server/example.ts', index + 4]),
-    ...[1, 2, 3, 4, 5, 6, 7].map((line) => ['server/github/example.ts', line]),
+    ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((line) => ['server/github/example.ts', line]),
     ['server/connections/cards/example.ts', 1],
   ]);
 

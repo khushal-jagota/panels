@@ -1,6 +1,6 @@
 # Connections
 
-Connections holds every login and key that Regular Staff keeps for outside services. There are two kinds:
+Connections holds the logins and keys that people and agents use for outside services. What stays outside is [at the end](#what-does-not-go-through-connections). There are two kinds:
 
 - **An account** of a service, such as a mail account. The User connects it once, and every agent on every machine can use it. Agents never see the login. The home keeps it, renews it and sends each action itself.
 - **A saved key** with a name, for a service that is not in the list. A script or a command asks for it by name.
@@ -13,8 +13,8 @@ Connections holds every login and key that Regular Staff keeps for outside servi
 - **The logins.** `accounts/logins.ts` gives a login only for a permit, so no action or read of an account can reach a service without the question. It is also the one place that decides if a refused login is dead. The daily check asks too, with `for_regular_staff`, which allows only reads. Only the steps of a sign-in come before a permit: the service confirms the new login, says whose it is and lists its tools.
 - **The two ways in.** Both are in `server/connections/service.ts`. Agents and scripts call `run`, and the connector acts. A program of ours, such as `git`, calls `use` and acts itself: `use` asks, gives the login to one function and judges the answer. No permit is visible outside. `native_style.ts` refuses code that goes around this. Other areas read the accounts of a service with `connected_accounts` in `connected.ts`.
 - **The saved keys.** Names, fields and sealed values in the database of the home. They do not go through the connector. The home makes one `SavedKeys` (`server/connections/keys/index.ts`) at its start, and each part that needs a key gets it: `get`, `resolve`, `list`, `save`, `replace_value`, `rename`, `remove`. `move_in` takes over an old setting one time. The requests for a key are in `keys/requests/`.
-- **The vault.** `server/connections/vault.ts` holds the one key that seals the logins and the saved keys. It opens itself at each use, and only it decides that the logins are lost. Nothing outside gets the key or its place. A backup and a move of the server use `home_files.ts`.
-- **Who waits.** Other areas ask `server/connections/waiting.ts` if a card waits for a person. They do not read the tables. `native_style.ts` refuses such SQL, and an import of an inside part.
+- **The vault.** `server/connections/vault.ts` holds the one key that seals the logins and the saved keys. It opens itself at each use, and only it decides that the logins are lost. Only a backup, a restore and a move of the server get the key or its place, through `home_files.ts`.
+- **Who waits.** Other areas ask `server/connections/waiting.ts` if a card waits for a person. They do not read the tables. `server/tools/native_style.ts` has a list of the files that other code can use, and refuses each other import and each use of these tables. It reads the text of the code, so it stops a mistake and not a trick.
 - **The cards.** An action that must ask, a sign-in that an agent needs and a permission change by The Boss each make a card in the chat of that agent. The code that delivers the answer is shared with key requests, in `server/request_cards/`.
 - **The list of services.** `server/connections/catalog/services.json` ships with Regular Staff. `server/connections/tools/build_catalog.ts` writes it. `suggested.ts` beside it holds the order that a person sees first. The icons are two pictures in `assets/connections/`, one for each theme, and the list says where each icon is in them.
 - **The screens.** Settings, Connections is `ConnectionSettings.svelte`. `connections/SavedKeys.svelte` is its "Keys" part. It shows names, and never a saved value. `connections/ConnectSheet.svelte` is the one sheet that connects a service or signs an account in again, from any screen.
@@ -170,9 +170,11 @@ The old file stays after the move, because a backup from before the update can o
 
 - **Tools that an agent program brings.** If a person connected a service in their Claude or ChatGPT account, or set up an MCP server on a machine, the agents of that program have those tools too. Such a call does not come to the home, so no permission here covers it, and "Off" does not stop it. See [plugins and MCP connections](conversations.md).
 - **The sign-ins of agent programs**, with their own files, and the model keys `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`. The agent program itself uses them.
-- **The product's own services.** The updates, with an optional token for the release repository. Apple push and web push. The package list, with a key that the home makes. The desktop setup, with the SSH login of a server.
+- **The product's own services.** The updates, with an optional token for the release repository. Apple push and web push. The package list, with a key that the home makes. The downloads of agent programs, of `gh` and of prices, without a login. The desktop setup, with the SSH login of a server.
+- **HTML that an agent writes** for a page or a card. It can load from any address, but it has no login and cannot reach Regular Staff.
+- **What the network of a machine needs**, such as a login for a proxy in `HTTPS_PROXY`.
 - **What the machines of Regular Staff use between themselves**, and the login of Tailscale.
-- **Git at a host that is not GitHub.** It uses the Git login of each machine. `npm` uses the settings of each machine in the same way.
+- **Git at a host that is not GitHub,** also a GitHub Enterprise server. It uses the Git login of each machine. `npm` uses the settings of each machine in the same way.
 - **A command stage, or a script that a person or an agent writes.** It runs as an ordinary program. Nothing stops it if it brings its own login. The rule is to use a connection or a saved key.
 - **A voice service on the home itself.** It is no outside service.
 

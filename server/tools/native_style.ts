@@ -15,19 +15,35 @@ const retired_python_error_class =
 const fake_python_error_name =
   /(?:\.name\s*(?:={1,3}|!={1,2})|\bname\s*:)\s*['"](?:ValueError|RuntimeError|OSError|FileNotFoundError|PermissionError|NotADirectoryError|IsADirectoryError|JSONDecodeError|KeyError|IndexError|OverflowError|UnicodeDecodeError|UnicodeEncodeError|PydanticSerializationError|CalledProcessError|BlockingIOError)['"]/;
 
-/** Nothing reaches a connected service past its permissions. Outside, no type names a permit. */
-const connections_inside =
-  /['"][^'"]*\bconnections\/(?:connector\/(?:client|process|child)|accounts\/|permissions\/)/;
-/** Nothing outside knows how a key is saved, or where the key file is. Also a type tells that. */
-const saved_keys_inside =
-  /['"][^'"]*\bconnections\/(?:vault|keys\/(?!(?:index|routes)\.ts|cli\/|requests\/(?:service|routes|data)\.ts))/;
-/** `waiting.ts` says what waits. Only `areas.ts` puts these records into the conversations. */
-const waiting_inside = /['"][^'"]*\bconnections\/(?:cards|keys\/requests)\/data\.ts/;
-const waiting_owners = /^server\/(?:connections\/|areas\.ts$)|\.test\.ts$/;
-const connection_sql =
-  /\b(?:FROM|JOIN|INTO|UPDATE|TABLE)\s+"?connection_[a-z_]+|\bname='connection_[a-z_]+/;
-const connection_sql_owners =
-  /^server\/(?:connections\/|core\/database\/schema_steps\/|environments\/updates\/installer\/testing\/|tools\/)|\.test\.ts$/;
+/**
+ * The only ways into Connections from outside, with the files that can use each one. Null is any
+ * file. No permit, no login and no place of the key file leaves through these.
+ */
+const connection_doors: Readonly<Record<string, RegExp | null>> = {
+  'service.ts': null,
+  'contracts.ts': null,
+  'connected.ts': null,
+  'waiting.ts': null,
+  'configuration.ts': null,
+  'keys/index.ts': null,
+  'home_files.ts': /^server\/(?:environments\/(?:backup|server_state)|server_move)\//,
+  'compose.ts': /^server\/core\/server_services\.ts$/,
+  'routes.ts': /^server\/core\/server_services\.ts$/,
+  'keys/requests/routes.ts': /^server\/core\/server_services\.ts$/,
+  'keys/requests/service.ts': /^server\/core\/server_services\.ts$/,
+  'keys/routes.ts': /^server\/areas\.ts$/,
+  'keys/requests/data.ts': /^server\/areas\.ts$/,
+  'cards/data.ts': /^server\/areas\.ts$/,
+  'cli/index.ts': /^server\/cli\/main\.ts$/,
+  'keys/cli/index.ts': /^server\/cli\/main\.ts$/,
+};
+const connection_path = /['"`][^'"`\s]*\bconnections\/([\w/.-]+\.ts)['"`]/;
+const connector_package = /['"`]@oomol-lab\/open-connector/;
+/** `areas.ts` puts two of these records into the conversations, and has no SQL. */
+const connection_tables =
+  /\bconnection_(?:accounts|tool_choices|script_approvals|permission_changes|cards|card_delivery_attempts|files|dangerous_mode|store|keys|key_values|keys_to_move|key_requests|key_request_delivery_attempts)\b/;
+const connection_table_owners =
+  /^server\/(?:areas\.ts$|connections\/|core\/database\/schema_steps\/|environments\/updates\/installer\/testing\/|tools\/)|\.test\.ts$/;
 const connector_import = /['"][^'"]*\bconnector\/(?:client|process|child)\.ts['"]/;
 const connector_owners =
   /^server\/connections\/(?:connector\/|accounts\/|service\.ts$|compose\.ts$|testing\/connector_borders\.ts$)/;
@@ -37,21 +53,18 @@ const permission_table_owners =
   /^server\/(?:connections\/permissions\/|core\/database\/schema_steps\/|environments\/updates\/installer\/testing\/|tools\/)|\.test\.ts$/;
 /** For one line, or for one whole import that has more lines. */
 export function goes_around_connections(path: string, text: string, imported: boolean): boolean {
-  if (connection_sql.test(text) && !connection_sql_owners.test(path)) return true;
-  if (imported && waiting_inside.test(text) && !waiting_owners.test(path)) return true;
-  if (
-    imported &&
-    saved_keys_inside.test(text) &&
-    !path.startsWith('server/connections/') &&
-    !path.endsWith('.test.ts')
-  )
-    return true;
+  if (connection_tables.test(text) && !connection_table_owners.test(path)) return true;
+  if (!path.startsWith('server/connections/') && !path.endsWith('.test.ts')) {
+    const door = connection_path.exec(text)?.[1];
+    if (door && connection_doors[door] !== null && !connection_doors[door]?.test(path)) return true;
+    if (connector_package.test(text)) return true;
+  }
   return passes_permissions(path, text, imported);
 }
 function passes_permissions(path: string, text: string, imported: boolean): boolean {
   if (permission_tables.test(text) && !permission_table_owners.test(path)) return true;
   if (!imported || path.endsWith('.test.ts')) return false;
-  if (!path.startsWith('server/connections/')) return connections_inside.test(text);
+  if (!path.startsWith('server/connections/')) return false;
   // A type cannot act.
   return (
     !/^\s*import type\b/.test(text) && connector_import.test(text) && !connector_owners.test(path)
