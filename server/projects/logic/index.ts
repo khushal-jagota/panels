@@ -26,6 +26,13 @@ export function normalizeRepositoryUrl(raw: string | null): string | null {
   if (!value) throw new PlannerError('validation', 'repository_url cannot be empty');
   if (value.startsWith('-') || /[\s\x00-\x1f\x7f]/.test(value))
     throw new PlannerError('validation', 'invalid repository_url', { repository_url: raw });
+  // The address is ordinary Project data, which each agent reads. A name alone is no secret.
+  const login = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)@([^/?#]*)/i.exec(value);
+  if (login && (login[1]!.includes(':') || /^https?:.*@github\.com$/i.test(login[0])))
+    throw new PlannerError(
+      'validation',
+      'This address holds a password or a token. Take it out, and connect the service in Settings.',
+    );
   return value;
 }
 export function normalizeDefaultBranch(raw: string | null): string | null {

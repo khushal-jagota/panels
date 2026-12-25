@@ -214,6 +214,9 @@ test('A Project holds several repositories, one of them its main one, each with 
   add('https://github.com/mira/Shop-App');
   add('https://example.com/tools/logs.git/');
   expect(() => add('git@github.com:ACME/shop-server')).toThrow('has this repository already');
+  // Each agent reads the address, so it must not hold a login. A name alone is no secret.
+  expect(() => add('https://sam:invented@git.example/shop.git')).toThrow('a password or a token');
+  expect(() => add('https://invented@github.com/acme/other')).toThrow('a password or a token');
   const read = () => database.read((sql) => readProject(sql, id));
   const shape = () => read().repositories.map(({ name, ticket_use }) => [name, ticket_use]);
   expect(shape()).toEqual([
