@@ -45,7 +45,7 @@ export function create_memory_routes(runtime: MemoryRuntime): FastifyPluginAsync
         });
     };
     const view = async () => {
-      const agents = await runtime.agents();
+      const agents = service.available ? await runtime.agents() : [];
       const { choices, state } = service;
       const agent = agents.find(({ backend_key }) => backend_key === choices?.backend_key);
       return {
