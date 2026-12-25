@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { dirname, join, resolve } from 'node:path';
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { fixture, fixture_path } from './ticket_fixture.ts';
 import type { StartedServer } from '../core/start.ts';
@@ -10,6 +10,8 @@ import { default_production_dependencies } from '../lifecycle/production_binding
 import { start_production_server } from '../lifecycle/production.ts';
 import * as installation from '../environments/updates/installation.ts';
 import * as mac_composition from '../environments/updates/machine/composition.ts';
+import { PACKED_PROGRAMS, PACKED_PROGRAMS_CHECKSUM } from '../memory/brain/programs.ts';
+import { MemoryFolder } from '../memory/folder.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 
 afterEach(() => {
@@ -68,6 +70,25 @@ test('default production startup binds the real installer and environment runtim
     application_root = join(root, 'app');
   mkdirSync(application_root, { recursive: true });
   private_production_environment(database, root, application_root);
+  // Hidden means off, also in a home where all of the memory is saved as "on".
+  vi.stubEnv('PLAN_SHOW_SELF_IMPROVING_STAFF', undefined);
+  const memory = new MemoryFolder(path);
+  const model = { backend_key: 'claude', model_id: null } as never;
+  memory.write_choices({
+    ...{ enabled: true, only_my_taste: false, suggests_claims: true, setup_step: null },
+    ...{ notes_model: model, memory_model: model, days_between_nights: 1, time_zone: 'UTC' },
+    ...{ brings_at_start: true, brings_with_messages: true },
+  });
+  memory.change_state({ on_since: 1, next_night: '2026-01-01' });
+  mkdirSync(join(application_root, dirname(PACKED_PROGRAMS)));
+  for (const name of [PACKED_PROGRAMS, PACKED_PROGRAMS_CHECKSUM])
+    writeFileSync(join(application_root, name), 'packed');
+  const saved = () =>
+    readdirSync(memory.root, { recursive: true, encoding: 'utf8' }).map((name) => {
+      const { mtimeMs, ino } = statSync(join(memory.root, name));
+      return [name, mtimeMs, ino];
+    });
+  const saved_before = saved();
   vi.stubEnv('PLAN_APP_SHA', undefined);
   vi.stubEnv('PLAN_UPDATE_REPOSITORY', undefined);
   vi.stubEnv('PLAN_UPDATE_TOKEN_FILE', undefined);
@@ -84,6 +105,8 @@ test('default production startup binds the real installer and environment runtim
     });
     expect(health.status).toBe(200);
     expect(await health.json()).toEqual({ ready: true, app_sha: null });
+    for (const part of ['', '/commands', '/sources', '/tokens'])
+      expect((await fetch(`${server.address}/api/memory${part}`)).status).toBe(404);
     const updates = await fetch(server.address + '/api/updates');
     expect(updates.status).toBe(200);
     expect(await updates.json()).not.toHaveProperty('mac_details');
@@ -108,8 +131,10 @@ test('default production startup binds the real installer and environment runtim
     expect(server.shutdown_state.kind).toBe('closed');
     const successor = acquireRuntimeOwnership(path);
     successor.close();
+    expect(saved()).toEqual(saved_before);
   } finally {
     await server?.close(stop).catch(() => {});
+    rmSync(memory.root, { recursive: true });
     console.info(
       'DEFAULT_PRODUCTION_COMPOSITION',
       JSON.stringify({ milliseconds: performance.now() - began }),

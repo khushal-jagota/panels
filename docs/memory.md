@@ -190,6 +190,15 @@ GBrain's list of claims in the night is off until the owner turns on "Suggest cl
 
 Postgres is a build of theseus-rs. We pack it again without the parts that we do not ship. The Mac files carry an ad hoc signature of their makers. A Mac accepts that, because the package comes through the Mac app or the install script and never through a browser.
 
+The package holds the programs as one file, `memory_programs/programs.tar.zst`, with its checksum beside it. Packed so, they take about 116 MB on Linux and not 172 MB. While the memory is off, the home only looks if the file is there.
+
+At each start of the memory, `brain/programs.ts` looks for `data/memory/programs/<GBrain version>-<start of the checksum>` and unpacks the file if that folder is missing. This takes a second or two.
+
+- The files go to a folder with another name first. It gets its own name after the checksum was right and all is on the disk. So a sudden stop leaves nothing that counts, and the next start begins again.
+- The server first looks for 1 GB of free space. If there is less, or if the disk fills up meanwhile, nothing stays, the page says so, and the server tries again each minute.
+- The programs of an older release go away only after the new ones are complete. A new release has another file, so the memory goes on with the new programs after an update, and with the old ones after a way back. Both need no internet.
+- A backup does not hold the programs. Its own process uses the ones that the memory runs with, because during an update it is the new release already.
+
 ## The iPhone app
 
 It shows no card and no page for this yet, and it does not count the claims.
