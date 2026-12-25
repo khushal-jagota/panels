@@ -296,6 +296,7 @@
       const worker = workspace?.ticketsById.get(id);
       if (worker) hoverWorkerRow(target, worker);
     };
+    target.toggleAttribute("data-has-preview", true);
     target.addEventListener("pointerenter", enter);
     target.addEventListener("pointerleave", hover.leave);
     return { destroy() {

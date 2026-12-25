@@ -11,7 +11,7 @@ export const says_not_taken = (headers: Readonly<Record<string, unknown>>): bool
 
 /** Thrown only before any effect. */
 export class NotTaken extends PlannerError {
-  constructor(message: string) {
-    super('retry_later', message);
+  constructor(message: string, code = 'retry_later') {
+    super(code, message);
   }
 }

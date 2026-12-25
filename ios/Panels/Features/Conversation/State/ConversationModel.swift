@@ -686,6 +686,16 @@ struct ConversationTailWaits {
         guard supportsSteer else { return .hidden }
         return lastKnownStatus?.turnRunning == true ? .enabled : .disabled
     }
+    /// A running turn cannot change its model, so Steer does nothing on a message that changes it.
+    func queueSteer(for held: ConversationConfiguration.HeldPrompt) -> QueueSteer {
+        held.selectionChange == nil ? queueSteer : .hidden
+    }
+    /// The line of a message that waits for the running turn to end, to switch the model.
+    func switchLine(for held: ConversationConfiguration.HeldPrompt, in backend: TicketBackend?) -> String? {
+        guard lastKnownStatus?.turnRunning == true, let change = held.selectionChange else { return nil }
+        let name = ConversationItemPresentation.runValuesName(model: change.model, effort: change.reasoningEffort, in: backend)
+        return "Switches to \(name) when this turn ends"
+    }
     func offersQueueChange(_ change: ConversationQueueChange, changing: Bool) -> Bool {
         !changing && (change != .steer || queueSteer == .enabled)
     }
