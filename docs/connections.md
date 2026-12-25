@@ -12,7 +12,8 @@ Connections holds every login and key that Regular Staff keeps for outside servi
 - **The rule.** `server/connections/logic/permissions.ts` says what one tool does now. `decide` in `server/connections/service.ts` applies it. Only that function lets an action reach a service.
 - **The saved keys.** Names, fields and sealed values in the database of the home. `server/connections/keys/` holds them, with the requests for a key. They do not go through the connector.
 - **The cards.** An action that must ask, a sign-in that an agent needs and a permission change by The Boss each make a card in the chat of that agent. The code that delivers the answer is shared with key requests, in `server/request_cards/`.
-- **The list of services.** `server/connections/catalog/services.json` ships with Regular Staff. `server/connections/tools/build_catalog.ts` writes it.
+- **The list of services.** `server/connections/catalog/services.json` ships with Regular Staff. `server/connections/tools/build_catalog.ts` writes it. `suggested.ts` beside it holds the order that a person sees first. The icons are two pictures in `assets/connections/`, one for each theme, and the list says where each icon is in them.
+- **The screens.** Settings, Connections is `ConnectionSettings.svelte`. `connections/ConnectSheet.svelte` is the one sheet that connects a service or signs an account in again, from any screen.
 - **The commands.** `panels service` lists accounts and tools, runs a tool and asks for a sign-in. `panels credential` lists the names of saved keys, asks for a key and renames one.
 
 ```
@@ -51,6 +52,10 @@ A card stays open after the turn of the agent ends. After "Allow once", the home
 ## Sign-in and renewal
 
 The connector renews a login when it uses it. The home checks each account after a start and then once each day with a small read that needs no input. If the service refuses the login, the account shows "Signed out". Some services have no such read. Their next real use shows the fault.
+
+Some services want an ID and a secret that the person makes there. Google calls this its setup for personal use. The connector keeps one such setup for each service, so the home keeps its own encrypted copy on each account. A new account can use the setup of another account. A Google setup works only for the Google account that made it, so another Google account needs its own, and Calendar and Drive of the same account do not.
+
+The connector takes the address of the home only when it starts. If a sign-in brings another address, the home waits for the calls that run and then starts the connector again.
 
 A sign-in ends at `/connections/oauth/callback` of the home. A sign-in that began in the iPhone app then goes to `panels://`, with no login, code or key in that address. If the service says that a new sign-in is the same person, the account keeps its permissions. If the service does not say who it is, the account keeps its permission choice and loses each tool that was on Allow.
 

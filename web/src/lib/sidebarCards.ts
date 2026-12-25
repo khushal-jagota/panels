@@ -4,7 +4,8 @@ import { UPDATE_CONFIRMATION_MS } from "./updates/config";
 /** The felt pictures in assets/sidebar-cards, each named by its use. */
 export type SidebarPicture =
   | "cant-reach" | "back-again" | "update" | "add-iphone" | "iphone-added"
-  | "another-computer" | "notifications" | "old-iphone" | "stickers";
+  | "another-computer" | "notifications" | "old-iphone" | "stickers"
+  | "connection-stopped" | "connections-stopped";
 export const pictureUrl = (picture: SidebarPicture) => `/assets/sidebar-cards/${picture}.webp`;
 
 export type SidebarCard = {
