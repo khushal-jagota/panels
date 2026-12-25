@@ -244,6 +244,16 @@ export class AcpBackendChild implements BackendChild {
         throw new BackendSpawnFailed(this.start_failure_text(error), { cause: error });
       }
       this.require_running();
+      if (this.flavor.sign_in) {
+        try {
+          const sign_in = await this.flavor.sign_in(initialized);
+          this.require_running();
+          if (sign_in !== null) await client.request('authenticate', sign_in);
+        } catch (error) {
+          throw new BackendSpawnFailed(this.start_failure_text(error), { cause: error });
+        }
+        this.require_running();
+      }
       this.images_unsupported = initialized.declares_images_unsupported;
       const notice = options.notice;
       const session = {

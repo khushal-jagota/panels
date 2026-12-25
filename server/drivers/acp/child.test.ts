@@ -480,6 +480,22 @@ test('a signed-out agent fails its start and its prompt with the flavor sign-in 
   const signed_out_text =
     'Scripted is not signed in. Or sign in from Settings → Backends in Regular Staff.';
   expect((failure as Error).message).toBe(signed_out_text);
+  // An agent that takes its secret as a message gets it before the session opens, or does not start.
+  const message = { methodId: 'key', _meta: { 'api-key': 'invented' } };
+  const with_key = scripted({ sign_in: async () => message }, (method) =>
+    method === 'authenticate' ? { result: {} } : ordinary(method),
+  );
+  await with_key.child.start(with_key.resolved, { vendor_session_cursor: null });
+  expect(with_key.requests('authenticate')).toMatchObject([{ params: message }]);
+  await with_key.child.stop();
+  const without_key = scripted(
+    { sign_in: () => Promise.reject(new Error('It needs a new key.')) },
+    ordinary,
+  );
+  await expect(
+    without_key.child.start(without_key.resolved, { vendor_session_cursor: null }),
+  ).rejects.toThrow('It needs a new key.');
+  expect(without_key.requests('session/new')).toEqual([]);
   // The same code for a session that is gone is no sign-in failure.
   const gone = scripted({ requires_sign_in }, (method) =>
     method === 'session/load'

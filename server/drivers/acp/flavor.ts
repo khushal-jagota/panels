@@ -1,7 +1,9 @@
 /** What one ACP agent tells the shared ACP backend child. A Panels-sized subset of T3's flavor. */
 import type {
+  AuthenticateRequest,
   CreateElicitationRequest,
   ElicitationContentValue,
+  InitializeResponse,
   SessionNotification,
 } from '@agentclientprotocol/sdk/unstable';
 import type { ResolvedConversationStart } from '../../conversation/contracts.ts';
@@ -64,6 +66,12 @@ export interface AcpFlavor {
    * such as its CLI floor; a throw fails the start with `BackendSpawnFailed`.
    */
   launch(start: ResolvedConversationStart): AcpLaunch | Promise<AcpLaunch>;
+  /**
+   * The sign-in to send after `initialize` and before a session opens, for an agent that takes its
+   * secret as a message. Null: none now. A throw fails the start with its message, so that message
+   * must not hold the secret.
+   */
+  sign_in?(initialized: InitializeResponse): Promise<AuthenticateRequest | null>;
   /**
    * The signed-out text when this agent error means the agent needs a sign-in, else null. A
    * start that fails this way does not start; a prompt that fails this way fails its turn with
