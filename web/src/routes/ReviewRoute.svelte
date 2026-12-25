@@ -569,15 +569,14 @@
     const parts = ticketParts.filter(({ id }) => partsBeforeFile.has(id));
     return (artifact.origin ? parts.find(({ origin }) => origin === artifact.origin) : parts[0]) ?? null;
   });
-  const proposalTicket = createQuery(() => ({ ...queries.workspaceTicket(currentItem?.review_item_type === "ticket" ? currentItem.ticket_id : ""),
-    enabled: currentItem?.review_item_type === "ticket" && currentItem.proposal !== null }));
   /** Where the answers in an open page go. */
   const answersTo = $derived.by(() => {
     const sender = barPart?.message ?? barPart?.ask;
     if (sender) return { kind: sender.owner_kind, id: sender.owner_kind === "chief" ? "chief" : sender.owner_id };
     if (!barPart?.proposal) return artifact.origin === "proposal" ? "" : null;
     const { ticket_id, proposal_id } = barPart.proposal;
-    const proposal = proposalTicket.data && !isBrokenTicket(proposalTicket.data) ? proposalTicket.data.pending_proposal : null;
+    const ticket = proposalReads[0]?.data;
+    const proposal = ticket && !isBrokenTicket(ticket) ? ticket.pending_proposal : null;
     return proposal?.proposal_id === proposal_id ? proposalAnswers(ticket_id, proposal) : "";
   });
 
