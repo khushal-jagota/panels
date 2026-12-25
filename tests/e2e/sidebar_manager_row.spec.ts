@@ -192,8 +192,10 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await shoot('row-menu-manager');
       await page.keyboard.press('Escape');
       await expect(rowMenu).toHaveCount(0);
+      // Its Manager reviews it, because the app reads the User's first Review card before a press.
       const ticket = await api.post(server, '/api/tickets', {
         title: 'Chart the north pier', worker_type: 'coding', brief: 'Agreed brief.', manager: { kind: 'manager', id: item.id },
+        ceiling_holder: { kind: 'manager', id: item.id },
       });
       const address = `#/workspace/manager/${item.id}/${ticket.id}`;
       const row = card.locator(`a.worker-row[data-ticket-id="${ticket.id}"]`);
@@ -261,7 +263,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       const { confirmation } = await api.get(server, `/api/managers/${item.id}/deletion`);
       await head.click({ button: 'right' });
       await rowMenu.locator('[data-page-action="delete"]').click();
-      const dialog = page.locator('dialog[data-manager-retirement="delete"]');
+      const dialog = page.locator('dialog[data-manager-deletion]');
       await dialog.getByRole('radio', { name: 'Delete it too' }).check();
       const [asked] = await Promise.all([
         page.waitForRequest((request) => request.method() === 'DELETE'),

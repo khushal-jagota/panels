@@ -34,7 +34,8 @@
   import LazyRegion from "../components/LazyRegion.svelte";
   import { pageOf, readPage, releasePageAhead, ticketView, managerView } from "../lib/pageReads";
   import WorkspaceRailCard from "../components/WorkspaceRailCard.svelte";
-  import ManagerRetirementDialog, { provideManagerRetirement } from "../components/ManagerRetirementDialog.svelte";
+  import ManagerRetirementDialog, { provideManagerDeletion } from "../components/ManagerRetirementDialog.svelte";
+  import { archiveFailures, forgetArchived, leavingManagers } from "../lib/managers/archive.svelte";
   import TicketDeletionDialog, { provideTicketDeletion } from "../components/TicketDeletionDialog.svelte";
   import RailRowMenu, { type RailRowMenuTarget } from "../components/RailRowMenu.svelte";
   import WorkspaceRailHover from "../components/WorkspaceRailHover.svelte";
@@ -133,7 +134,7 @@
   let railStarts=$state({parents:0,settled:0});
   let parentWindow=$derived(navigationWindow(workspace,'rail_parents'));
   let settledWindow=$derived(navigationWindow(workspace,'settled'));
-  let desiredRail = $derived.by(()=>{
+  let serverRail = $derived.by(()=>{
     if(!workspace?.globalCounts)return buildWorkspaceRail(allCards,[...(workspace?.managers ?? []),...(workspace?.settledManagers ?? [])]);
     const parents=new Set([...(parentWindow?.members ?? []),...(settledWindow?.members ?? [])].map(key=>key.id));
     const childIds=new Set(workspace.viewWindows.filter(window=>window.request.section==='active_tickets').flatMap(window=>window.members.map(key=>key.id)));
@@ -144,6 +145,13 @@
     return {...projected,settledItems:(settledWindow?.members ?? []).flatMap(key=>{
       const item=settledById.get(key.id);return item ? [item] : [];
     })};
+  });
+  const staying = (item: { id: string }) => !leavingManagers.has(item.id);
+  let desiredRail = $derived({...serverRail, items:serverRail.items.filter(staying), settledItems:serverRail.settledItems.filter(staying)});
+  $effect(()=>{
+    if(!workspace)return;
+    const active=new Set([...workspace.managers.filter(item=>item.archived_at==null),...workspace.settledManagers].map(item=>item.id));
+    untrack(()=>forgetArchived(active));
   });
   let presentation = $state<WorkspaceRailPresentation>({rail:buildWorkspaceRail([]), settledOpen:false});
   let railScroll = $state<HTMLElement | null>(null);
@@ -383,10 +391,10 @@
     deletion.open(id, manager);
   });
   let retirement: ManagerRetirementDialog;
-  provideManagerRetirement((action, id) => {
+  provideManagerDeletion((id) => {
     // Drop the menu's retained Manager query before its record can disappear.
     if (rowMenu?.target.kind === "manager" && rowMenu.target.id === id) rowMenu = null;
-    retirement.open(action, id);
+    retirement.open(id);
   });
   let lastPointerType = "";
   function rowMenuTarget(row: HTMLElement): RailRowMenuTarget | null {
@@ -453,6 +461,7 @@
     <a use:titleWhenCut={linkLabels(item.title)} class="settled-title" href={managerHref(item.id)} draggable="false" aria-current={opening.markedManagerId === item.id ? "page" : undefined} aria-label={`Open ${linkLabels(item.title)}`} onclick={(event) => { if (!opensInPlace(event)) return; event.preventDefault(); selectItem(item.id); }} onkeydown={spaceOpensRow}><FeltAvatar owner={{kind:"manager",id:item.id}} size={32} role="settled" /><span class="settled-name">{linkLabels(item.title)}</span><ConversationSignalMark signal={item.conversationSignal} conversationId={item.conversationId} /></a>
     <button class="reopen" type="button" disabled={busyItem === item.id} aria-label={`Reopen ${linkLabels(item.title)}`} onclick={() => void settle(item,false)}>Reopen</button>
   </div>
+  {#if archiveFailures.has(item.id)}<ErrorLine error={archiveFailures.get(item.id)} />{/if}
   </div>
 {/snippet}
 
@@ -474,6 +483,7 @@
             {#if managersPaged}<LongListGap rows={drawnParents?.first_position ?? 0} rowHeight={managerCardHeight} failed={managersWaiting && navigation.selectors.unavailable} onretry={navigation.retry} />{/if}
             {#each rail.items as item (item.id)}
               <WorkspaceRailCard id={item.id} href={managerHref(item.id)} ticketHref={(id) => ticketHref(id,item.id)} colour={seamColourOf(item.id, avatars.data)} title={item.title} signal={item.conversationSignal} conversationId={item.conversationId} selected={opening.markedManagerId === item.id} selectedTicketId={opening.markedTicketId} groups={item.groups} workingTickets={crews.of(item.id)} onSelect={() => selectItem(item.id)} onTicket={(id) => selectCard(id,item.id)} onHover={(target, immediate, focusTarget) => hoverItem(target,item,immediate,focusTarget)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
+              {#if archiveFailures.has(item.id)}<ErrorLine error={archiveFailures.get(item.id)} />{/if}
             {/each}
             {#if managersPaged}<LongListGap rows={Math.max(0, (drawnParents?.total ?? 0) - (drawnParents?.first_position ?? 0) - rail.items.length)} rowHeight={managerCardHeight} failed={managersWaiting && navigation.selectors.unavailable} onretry={navigation.retry} />{/if}
             {#if settleError}<p role="alert">{settleError}</p>{/if}

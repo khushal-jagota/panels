@@ -421,7 +421,7 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
     expect(exit.at(-1)!.left, action).toBeCloseTo(away, 0);
   }
 
-  // A proposal that arrives goes below the message on screen, and the half-typed reply stays.
+  // What arrives goes below the message on screen, and the half-typed reply stays.
   const late = await reviewTicket(server, String(project.id), 'Late proposal');
   await addMessage(late, 'late');
   await startReviewNew(page);
@@ -433,14 +433,23 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   await settleAnimations(page);
   const top = () => message.evaluate((node) => node.getBoundingClientRect().top);
   const messageTop = await top();
-  await captureSuccess(page, 'late-proposal-1-message.png');
+  await captureSuccess(page, 'late-parts-1-message.png');
+  await post(server, '/api/test/signals/late/questions');
+  const question = front.locator('[data-review-ask="question"]');
+  await expect(question).toBeVisible();
+  await settleAnimations(page);
+  await captureSuccess(page, 'late-parts-2-question.png');
+  expect(await top()).toBeCloseTo(messageTop, 0);
+  const questionTop = (await question.boundingBox())!.y;
+  expect(questionTop).toBeGreaterThan(messageTop);
   await proposeAsWorker(server, late, LONG_PROPOSAL);
   const accept = front.locator('[data-accept]');
   await expect(accept).toBeVisible();
   await settleAnimations(page);
-  await captureSuccess(page, 'late-proposal-2-arrived.png');
+  await captureSuccess(page, 'late-parts-3-proposal.png');
   expect(await top()).toBeCloseTo(messageTop, 0);
-  expect((await accept.boundingBox())!.y).toBeGreaterThan(messageTop);
+  expect((await question.boundingBox())!.y).toBeCloseTo(questionTop, 0);
+  expect((await accept.boundingBox())!.y).toBeGreaterThan(questionTop);
   await expect(reply).toBeFocused();
   await page.keyboard.type(', then the rest');
   await expect(reply).toHaveValue('Half a reply, then the rest');
@@ -450,9 +459,40 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   await page.keyboard.press('ControlOrMeta+Enter');
   await expect(message).toHaveCount(0);
   await settleAnimations(page);
-  await captureSuccess(page, 'late-proposal-3-replied.png');
+  await captureSuccess(page, 'late-parts-4-replied.png');
+  // The question is the top part now. The key does not approve the proposal below it.
+  await expect(front.locator('.review-keys')).not.toContainText('send back');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await expect(page.locator('[data-ceiling-picker-choice]:visible')).toHaveCount(0);
+  await question.locator('[data-review-ask-choice="Composer"]').click();
+  await question.locator('[data-review-ask-choice="Transcript"]').click();
+  await question.locator('[data-review-ask-own-words]').last().fill('Recorded replay');
+  await question.locator('[data-review-ask-send]').click();
+  await expect(question).toHaveCount(0);
+  await expect(page.locator('[data-deck-part][data-deck-leaving]')).toHaveCount(0);
   await expect(accept).toBeVisible();
   await expect(front.locator('.review-keys')).toContainText('send back');
+
+  // A form in a late proposal gives its answer to the decision, while a message still stands above it.
+  const form = await reviewTicket(server, String(project.id), 'Late form');
+  await addMessage(form, 'late-form');
+  await expect(front.locator('[data-review-count]')).toHaveText('2');
+  await page.locator('[data-stage-top-line] [data-skip]').click();
+  await expect(front.locator(`[data-ticket-id="${form}"]`)).toBeVisible();
+  await expect(message.locator('[data-review-mark-read]')).toBeEnabled();
+  await proposeAsWorker(server, form, '<form data-answers><button name="Layout" value="Tabs">Tabs</button> <button name="Layout" value="Cards">Cards</button></form>');
+  await front.frameLocator('iframe.sp-frame').getByRole('button', { name: 'Cards' }).click();
+  await expect(front.locator('[data-answers-go]')).toHaveText('1 answer goes with your decision');
+  await expect(message).toBeVisible();
+  expect((await accept.boundingBox())!.y).toBeGreaterThan((await message.boundingBox())!.y);
+  await captureSuccess(page, 'late-parts-5-form.png');
+  const decided = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().includes(`/api/tickets/${form}/decision-operations/`));
+  await accept.click();
+  await page.locator('[data-ceiling-picker-choice="needs_implementation"]:visible').click();
+  await page.locator('[data-scope-holder="owner"]:visible').click();
+  const decision = await decided;
+  expect((await decision.json()).receipt.outcome).toBe('applied');
+  expect(await (await page.request.get(decision.url())).text()).toContain('- Layout: Cards');
 });
 
 test('a pasted proposal note keeps the artifact decisions at the bottom', async ({ railServer, newContext }) => {

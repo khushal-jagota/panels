@@ -19,7 +19,3 @@
     <a data-preview-tab-stop={standalone ? "" : undefined} data-link-hover-on href={destination(part.href)} title={part.title} {...markdownLinkAttributes(part.href)}>{part.text}</a>
   {:else}{part.text}{/if}
 {/each}
-
-<style>
-  a { color:var(--accent-bright); text-decoration:underline; text-underline-offset:0.15em; }
-</style>

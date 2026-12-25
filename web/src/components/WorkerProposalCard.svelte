@@ -332,7 +332,6 @@
   .command-run { display:flex; gap:var(--space-2); align-items:baseline; margin:var(--space-3) 0 0; font-size:var(--type-xs); }
   /* In a step, the line stands under the proposal's text. */
   .step-content .command-run { padding-left:calc(var(--list-inset) - var(--control-pad)); }
-  .command-run a { color:var(--link-ink); }
   .checkout-changed { color:var(--text-strong); }
   .utilities { display:flex; align-items:center; gap:var(--space-2); margin-right:calc(var(--space-4) - var(--space-2)); }
   .decision { display:flex; align-items:center; gap:var(--space-2); }

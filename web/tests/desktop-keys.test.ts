@@ -28,7 +28,7 @@ const inside = (node: ChildNode) => { for (let up: unknown = node; up; up = (up 
 /** These keep their own hover on desktop, each for a reason. */
 const STAYS: Record<string, RegExp> = {
   "toggles and switches": /\.focus-switch|\.segmented-option|\.snapshot-legend|\.settings-switch/,
-  "links in text": /\.markdown a:not|\.machine-contact a/,
+  "links in text": /\.markdown a:not|^a:hover$/,
   "text that a person edits in place": /input\.stage-name|\.question:hover|\.part-field:hover/,
   "tables and scrollbars": /tbody tr|::-webkit-scrollbar-thumb/,
   "a part of a card, which a person picks up": /\.paper :global\(\[data-path\]/,

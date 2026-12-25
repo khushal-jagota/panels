@@ -171,6 +171,12 @@ export const queries = {
           pending_proposal: body.pending_proposal && held.pending_proposal
             && { ...body.pending_proposal, body: held.pending_proposal.body, card: held.pending_proposal.card } } : body
     }),
+  // Outside the change stream: a read asks the machine, which is itself a change on the server.
+  // The Ticket page reads it again when the Ticket changes.
+  ticketCode: (ticketId: string) => ({
+    ...jsonQuery<import("../../../server/shared/ticketCode.ts").TicketCode>(["ticket", ticketId, "code"], `/api/tickets/${encodeURIComponent(ticketId)}/code`),
+    meta: { resourceBody: true, followsChangeStream: false }, refetchOnWindowFocus: true, retry: false
+  }),
   workspaceTicketField: (ticketId: string, field: string) =>
     versionedJsonQuery<import("./ticketWorkspace/contracts").WorkspaceFieldBody>(["ticket", ticketId, "workspace", "field", field], `/api/tickets/${encodeURIComponent(ticketId)}/workspace/fields/${encodeURIComponent(field)}`),
   // What a conversation started right now would run on, for each owner that starts one.

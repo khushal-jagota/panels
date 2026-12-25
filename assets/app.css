@@ -441,7 +441,6 @@ strong {
 
 .markdown table :is(th, td),
 .markdown table :is(th, td) *,
-.markdown table a.file-preview-artifact-link,
 .chat-thread .markdown table a {
   overflow-wrap: normal;
   word-break: normal;
@@ -472,12 +471,21 @@ strong {
   vertical-align: middle;
 }
 
-.markdown a:not(.pv-act) {
+/* The one text link: dusty rose at rest, a cobalt block under the pointer. A link with no class of
+ * its own is one, and so is a link in Markdown. A button that reads as a link takes `text-link`.
+ * A link drawn as a button, row, tab or title has its own class and is not one.
+ * `#text-link` matches nothing: it lifts the rule above every local style, so none can change the
+ * look of a link. */
+:is(#text-link, a:not([class]), a[class^="svelte-"], .markdown a:not(.pv-act), .text-link:not(:disabled)) {
   color: var(--link-ink);
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
   text-decoration: underline;
   text-decoration-color: var(--link-underline);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.2em;
+  overflow-wrap: anywhere;
   border-radius: 2px;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
@@ -487,11 +495,21 @@ strong {
     background-color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease);
 }
 
-.markdown a:not(.pv-act):hover {
+:is(#text-link, a:not([class]), a[class^="svelte-"], .markdown a:not(.pv-act), .text-link:not(:disabled)):hover {
   color: var(--link-hover-ink);
   text-decoration-color: transparent;
   background-color: var(--link-hover-block);
   box-shadow: 0 0 0 2px var(--link-hover-block);
+}
+
+:is(#text-link, a:not([class]), a[class^="svelte-"], .markdown a:not(.pv-act), .text-link:not(:disabled)):focus-visible {
+  outline: var(--focus-width) solid var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* Code in a link takes the colour of the link. */
+:is(#text-link, a:not([class]), a[class^="svelte-"], .markdown a:not(.pv-act), .text-link:not(:disabled)) code {
+  color: inherit;
 }
 
 .file-preview {
@@ -512,20 +530,7 @@ strong {
   margin: 0;
 }
 
-.file-preview-link {
-  color: var(--tone-strong);
-  text-decoration: underline;
-  text-decoration-color: var(--tone-faint);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.2em;
-  overflow-wrap: anywhere;
-}
-
-.file-preview-link:hover {
-  text-decoration-color: var(--tone-secondary);
-}
-
-.file-preview-name-link {
+[data-file-name-link] {
   display: none;
 }
 
@@ -533,8 +538,8 @@ strong {
    no frame and no duration. The name is what tells the reader which file it is, and it
    stays when the media fails, where it names the file the failure belongs to. A block,
    because an inline box drops the margin that separates it from the player. */
-.file-preview--embedded.file-preview--managed[data-file-preview-kind="video"] > .file-preview-name-link,
-.file-preview--embedded.file-preview--managed[data-file-preview-kind="audio"] > .file-preview-name-link {
+.file-preview--embedded.file-preview--managed[data-file-preview-kind="video"] > [data-file-name-link],
+.file-preview--embedded.file-preview--managed[data-file-preview-kind="audio"] > [data-file-name-link] {
   display: block;
   margin-block-end: var(--space-1);
 }
@@ -548,26 +553,6 @@ strong {
   max-height: 60vh;
   object-fit: contain;
   border-radius: var(--radius-md);
-}
-
-.file-preview-artifact-link,
-.markdown a.file-preview-artifact-link {
-  color: var(--link-artifact);
-  font-weight: var(--link-artifact-weight);
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--link-artifact) 55%, transparent);
-  text-decoration-thickness: var(--border-hairline);
-  text-underline-offset: var(--link-artifact-underline-offset);
-  overflow-wrap: anywhere;
-}
-.file-preview-artifact-link:hover { text-decoration-color: var(--link-artifact); }
-.markdown a.file-preview-artifact-link { color: var(--link-ink); text-decoration-color: var(--link-underline); }
-.markdown a.file-preview-artifact-link:hover { color: var(--link-hover-ink); text-decoration-color: transparent; }
-.file-preview-artifact-link:focus { outline: 0; }
-.file-preview-artifact-link:focus-visible {
-  outline: var(--focus-width) solid var(--focus-ring);
-  outline-offset: var(--focus-offset);
-  border-radius: var(--radius-sm);
 }
 
 .file-preview-media {
@@ -770,7 +755,7 @@ strong {
 .pv-act { position:relative; z-index:1; flex:none; display:inline-flex; align-items:center; height:var(--button-height); color:var(--tone-secondary); font-size:var(--type-button); font-weight:var(--weight-button); white-space:nowrap; text-decoration:none; padding:0 var(--button-pad-x); border-radius:var(--button-radius); }
 @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .pv-act:hover { background:var(--button-ghost-fill-hover); color:var(--tone-strong); } }
 .pv-act:focus-visible, .file-preview-play:focus-visible, .file-preview-seek:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:calc(var(--space-1) / 2); }
-.file-preview--embedded .file-preview-name-link { display:block; margin-block-end:var(--space-1); }
+.file-preview--embedded [data-file-name-link] { display:block; margin-block-end:var(--space-1); }
 .file-preview-media-download { display:inline-block; margin-block-end:var(--space-1); }
 .file-preview-play { display:grid; place-items:center; flex:none; width:var(--space-7); height:var(--space-7); padding:0; border:0; border-radius:var(--radius-pill); background:var(--text-strong); color:var(--surface-ink); cursor:pointer; }
 .file-preview-play svg { width:var(--space-5); height:var(--space-5); fill:currentColor; }
@@ -1103,7 +1088,7 @@ select {
   color: var(--text-faintest);
 }
 
-/* A late proposal stands under these keys. */
+/* A part that arrived later stands under these keys. */
 [data-deck-part] > .review-keys {
   padding-bottom: var(--space-5);
 }
@@ -3703,16 +3688,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
   color: var(--cv-narration-code-ink);
 }
 
-.chat-thread .markdown a { overflow-wrap: anywhere; }
-.chat-thread .markdown a:not(.file-preview-artifact-link, .pv-act) {
-  text-underline-offset: 3px;
-}
-.chat-thread .markdown a:focus-visible {
-  outline: var(--cv-focus-width) solid var(--cv-accent);
-  outline-offset: var(--cv-focus-offset);
-  border-radius: var(--cv-r-sm);
-}
-
 .chat-thread .markdown table {
   font-size: var(--cv-type-prose);
   line-height: var(--cv-leading-prose);
@@ -3795,15 +3770,6 @@ details:not([open]) > summary > .manager-workspace-chevron {
 .chat-thread .chat-a .markdown :not(pre) > code.cv-code-before-punctuation { padding-inline-end: 0.15em; }
 .chat-thread .chat-a .markdown :not(pre) > code.cv-code-after-punctuation { padding-inline-start: 1px; }
 .chat-thread .chat-a .markdown li > code.cv-code-leads { margin-inline-start: 0; }
-.chat-thread .chat-a .markdown a.cv-ticket-ref {
-  font-family: var(--cv-mono);
-  font-size: var(--cv-type-code);
-  color: var(--cv-t3);
-  text-decoration: none;
-  background: none;
-}
-.chat-thread .chat-a .markdown a.cv-ticket-ref:hover { color: var(--cv-t2); text-decoration: underline; text-underline-offset: 3px; }
-
 .chat-thread .chat-a .markdown .markdown-code { border-color: transparent; border-radius: var(--cv-r-md); }
 .chat-thread .chat-a .markdown .markdown-code-head { min-height: 32px; padding: 2px 4px 0 14px; font-size: var(--cv-type-caption); }
 .chat-thread .chat-a .markdown .markdown-code-copy { height: 28px; padding: 0 10px; font-size: var(--cv-type-caption); }
@@ -4473,7 +4439,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 
   /* Selected, or its menu is open: held down. */
   :is(#key, .settings-sections-item[aria-current], :is(.chat-foot, .settings-model-control) .listbox-picker-trigger.is-open, button.tile[aria-checked="true"], button.home[aria-checked="true"], .avatar-editor-pick[aria-checked="true"],
-    .button[aria-haspopup][aria-expanded="true"], .stage-reviewer [data-reviewer-heading][aria-expanded="true"], :is(.stage-place, .chat-add-btn, .cv-icon-button, .cv-message-menu-more, .chat-qrow-more, .provider-filter-key)[aria-expanded="true"]):not([data-key="down"]) {
+    .button[aria-haspopup][aria-expanded="true"], .stage-reviewer [data-reviewer-heading][aria-expanded="true"], :is(.chat-add-btn, .cv-icon-button, .cv-message-menu-more, .chat-qrow-more, .provider-filter-key)[aria-expanded="true"]):not([data-key="down"]) {
     background:var(--key-held); box-shadow:var(--key-held-shadow); color:var(--tone-strong); transition:var(--key-motion);
   }
   :is(#key, .stage-reviewer [data-reviewer-heading][aria-expanded="true"]:not([data-key="down"])) .label { color:var(--tone-secondary); }
@@ -4543,7 +4509,4 @@ details:not([open]) > summary > .manager-workspace-chevron {
   /* An open list does not cut the shadow of its last line, nor a slot or a card the key inside it. */
   .page-fold.open:has(.page-line:hover), .status-slot[data-open] > div:has([data-size="slim"] > .card-button:enabled:hover) { overflow:visible; }
   :is([data-size="slim"] > .card-button:enabled, .action[data-request-recap-action]:not([aria-disabled="true"])):hover { overflow:visible; }
-
-  /* A link in a message takes its hover color, so its words stay readable on the cobalt block. */
-  :is(#key, .markdown a:not(.pv-act, .cv-ticket-ref)):hover { color:var(--link-hover-ink); }
 }

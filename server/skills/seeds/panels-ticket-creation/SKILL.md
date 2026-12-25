@@ -68,6 +68,10 @@ Read `panels machine list` before choosing a destination. Set `machine_id` in th
 
 The owner, Chief or current Manager can move the Ticket with `panels machine move-work <MACHINE_ID> --ticket <id>`. The owner and Chief can also move a Manager or the Chief. A move starts a fresh conversation on the destination machine. Use a machine ID. Ticket creation does not accept `locale`.
 
+## Code
+
+A Ticket takes the code of its Project: the main repository, and each other one with the use `every_ticket`. If it also needs one with the use `when_needed`, name it in `repositories`. `panels project show <project-id>` lists them. One Ticket can change several repositories, so do not split a job only because its code is in two.
+
 ## Timing and dependencies
 
 A real calendar constraint belongs in the deadline. A genuine prerequisite belongs in

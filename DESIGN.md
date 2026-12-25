@@ -208,9 +208,12 @@ character lives in the frame (the seams, the dark ground between the panels) and
   Review independently picks a random active Manager’s portrait, or the Chief’s if none are active.
   The portrait fills 80% of the square before the panel clips it. Its eyes and head follow the pointer across the page.
   The square moves or shrinks to clear the headline, buttons and composer. It disappears if less than 80 px fits.
-- **Small touches.** The bottom card's places show a deep tile on hover, one colour each; the
+- **Small touches.** The bottom card's places show a deep tile on hover, one colour each, and keep it, pushed in, while open; the
   Focus switch rests gray, takes color on hover and pulses on each change. The conversation switch does the same. Links in text are rose at rest and show a cobalt block with
-  white words on hover.
+  white words on hover. One rule in `assets/app.css` owns them: a link with no class of its own
+  and a Markdown link. A button that reads as a link takes `text-link`. Do not give a link a class
+  or a colour for its look. The sealed frame of a
+  designed card has its own copy.
 - **Controls under the pointer.** A few controls keep their look at rest. On hover they rise like
   the other keys and take a deep fill with white ink: a ready Send cobalt, Stop pink, the dock's Open and Close pink, the sidebar
   button violet, and Approve, Send it back and the Reviewer key cobalt. With its panel open, Approve or the Reviewer key is held down like any other menu key. A dim Send stays grey.

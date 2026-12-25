@@ -39,6 +39,8 @@ import type {
   CommandRunRequest,
   CommandRunStopRequest,
   PreviewRequest,
+  TicketCodeRequest,
+  TicketCodeResult,
   ServerMoveNotice,
   KeptWork,
   WorkMoveSourceRequest,
@@ -319,6 +321,24 @@ export class HomeExecutorRegistry {
       const answer = result?.preview_result;
       if (!answer) throw new PreviewError("The Ticket's machine did not answer.", 503);
       if (answer.error !== null) throw new PreviewError(answer.error);
+    } finally {
+      await endpoint.mailbox.withdraw_waiting(command.command_id, 'delivery_withdrawn');
+    }
+  }
+
+  /** Null when the machine is away or has older code, so nobody can say. */
+  async ask_ticket_code(
+    machine_id: string,
+    request: TicketCodeRequest,
+    limit_seconds: number,
+  ): Promise<TicketCodeResult | null> {
+    this.admit();
+    const endpoint = this.get(machine_id);
+    if (!endpoint?.presence.is_present() || !endpoint.presence.supports_ticket_code()) return null;
+    const command = await endpoint.mailbox.put_ticket_code_request(request);
+    try {
+      const result = await endpoint.mailbox.wait_result(command.command_id, limit_seconds);
+      return result?.ticket_code_result ?? null;
     } finally {
       await endpoint.mailbox.withdraw_waiting(command.command_id, 'delivery_withdrawn');
     }

@@ -13,7 +13,7 @@
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
 
-  let { id, title: name, read, files = new Set(), part = false, inText = false, instead }: {
+  let { id, title: name, read, files = new Set(), part = false, inText = false, scrolls = false, instead }: {
     /** Names this HTML. The same HTML always has the same name. For HTML in a part or a text, it is its address. */
     id: string;
     title: string;
@@ -25,6 +25,8 @@
     part?: boolean;
     /** HTML in a text can be a whole page with its own look. */
     inText?: boolean;
+    /** Tall HTML scrolls in its own window and never shows whole. A side panel or a bar in it is as tall as the window. */
+    scrolls?: boolean;
     /** Shown in place of HTML that cannot run. */
     instead?: Snippet;
   } = $props();
@@ -55,12 +57,12 @@
   let opener: HTMLElement | null = null;
   /** It stays true at the height of the cut, because a page can measure its own window. */
   let tall = $state(false);
-  const cut = $derived(part && !whole && tall);
+  const cut = $derived(part && !scrolls && !whole && tall);
   /** The place before the page has its height. */
   const expected = untrack(() => (part ? lastHeight(id) ?? PART_HEIGHT : 0));
   /** False while the skeleton stands over the page. */
   let shown = $state(untrack(() => !part));
-  const frameHeight = $derived(!shown ? expected : height === null ? (part ? expected : null) : cut ? PART_HEIGHT : Math.min(height, FRAME_HEIGHT_LIMIT));
+  const frameHeight = $derived(!shown ? expected : height === null ? (part ? expected : null) : cut ? PART_HEIGHT : Math.min(height, scrolls ? PART_HEIGHT : FRAME_HEIGHT_LIMIT));
   /** The page is too long for a text, so its frame has the address. */
   let source = $state<string | null>(null);
   const placed = $derived(page !== null || source !== null);
@@ -216,7 +218,7 @@
       keepPlace();
       height = message.height;
       if (!full) tall = height > PART_HEIGHT * 1.25 || (tall && height > PART_HEIGHT);
-      if (part && !full) keepHeight(id, tall ? PART_HEIGHT : height);
+      if (part && !full) keepHeight(id, tall ? PART_HEIGHT : scrolls ? Math.min(height, PART_HEIGHT) : height);
       settleHeight();
     }
   }
@@ -295,7 +297,7 @@
 
 <div bind:this={place} style:min-height={kept ? `${kept}px` : undefined}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_static_element_interactions -->
-  <div class="sp-html" bind:this={box} data-part={part || undefined} data-more={cut && !full ? "" : undefined} onkeydown={onKeydown}
+  <div class="sp-html" bind:this={box} data-part={part || undefined} data-scrolls={scrolls || undefined} data-more={cut && !full ? "" : undefined} onkeydown={onKeydown}
     role={full ? "dialog" : undefined} aria-modal={full || undefined} aria-label={full ? title : undefined}>
     {#if full}
       <div class="sp-bar"><span>{title}</span>
@@ -320,7 +322,7 @@
           style:height={frameHeight === null ? undefined : `${frameHeight}px`}></iframe>
       {:else if !part}<div class="sp-frame"></div>{/if}
       {#if !shown}
-        <div class="waiting" class:over={placed} role="img" aria-label={`Loading ${title}`} style:height={`${expected}px`}>
+        <div class="waiting" class:over={placed} data-html-loading role="img" aria-label={`Loading ${title}`} style:height={`${expected}px`}>
           {#each [38, 92, 84, 88, 56] as width}<span class="skeleton-line" style:width={`${width}%`}></span>{/each}
         </div>
       {/if}
@@ -334,6 +336,8 @@
 
 <style>
   .waits { opacity:0; }
+  /* Some of the page stays beside the window, so that a person can always scroll past it. */
+  .sp-html[data-scrolls]:not(:popover-open) :is(.sp-frame, .waiting, .held) { max-height:70svh; }
   .waiting { box-sizing:border-box; display:flex; flex-direction:column; gap:14px; overflow:hidden; padding:20px; border-radius:8px; background:var(--skeleton-block); }
   .held { display:grid; place-items:center; border-radius:8px; background:var(--skeleton-block); }
   .waiting.over { position:absolute; inset:0 0 auto; }
