@@ -526,9 +526,11 @@ export class CloudLife {
     const problem = this.parts.database.write((tx) => {
       const computer = read_cloud_computer(tx, machine_id);
       if (computer === null) return null;
-      const problem = this.problem_after(computer, step, refusal, reason);
-      if (is_failed_try(step, refusal))
-        write_failed_tries(tx, machine_id, computer.failed_tries + 1);
+      // A box that joined is complete, also when its last command then lost its connection.
+      const counts =
+        is_failed_try(step, refusal) && !(step === 'set_up' && machine_joined(tx, machine_id));
+      const problem = problem_after(computer, step, refusal, counts ? reason : null);
+      if (counts) write_failed_tries(tx, machine_id, computer.failed_tries + 1);
       if (problem !== null) write_problem(tx, machine_id, problem, now_ms());
       return problem;
     });
@@ -555,26 +557,6 @@ export class CloudLife {
     this.failing.get(machine_id)?.close();
     this.failing.delete(machine_id);
   }
-  private problem_after(
-    computer: CloudComputer,
-    step: CloudStep,
-    refusal: BoxRefusal | null,
-    reason: string,
-  ): CloudProblem | null {
-    switch (refusal?.kind) {
-      case 'payment':
-      case 'plan_full':
-        return { kind: refusal.kind };
-      case 'login_ended':
-        return { kind: 'sign_in', account: CLOUD_ACCOUNT };
-      case 'gone':
-        // The seller also says so for a moment after we removed a box ourselves.
-        if (step === 'open_link') return { kind: 'lost' };
-    }
-    return is_failed_try(step, refusal) && computer.failed_tries + 1 >= START_TRIES
-      ? { kind: 'setup_failed', reason }
-      : null;
-  }
   private drop_failed_box(machine_id: string): void {
     const account_id = this.parts.database.read((sql) =>
       read_cloud_computer(sql, machine_id),
@@ -585,6 +567,27 @@ export class CloudLife {
       .remove(this.name(machine_id))
       .catch((error: unknown) => console.warn('Cannot delete the box of a failed setup', error));
   }
+}
+/** `failed_try` is the reason of a try that counts, or null. */
+function problem_after(
+  computer: CloudComputer,
+  step: CloudStep,
+  refusal: BoxRefusal | null,
+  failed_try: string | null,
+): CloudProblem | null {
+  switch (refusal?.kind) {
+    case 'payment':
+    case 'plan_full':
+      return { kind: refusal.kind };
+    case 'login_ended':
+      return { kind: 'sign_in', account: CLOUD_ACCOUNT };
+    case 'gone':
+      // The seller also says so for a moment after we removed a box ourselves.
+      if (step === 'open_link') return { kind: 'lost' };
+  }
+  return failed_try !== null && computer.failed_tries + 1 >= START_TRIES
+    ? { kind: 'setup_failed', reason: failed_try }
+    : null;
 }
 /** The words for a person hide what the seller or the network said. */
 function with_causes(error: unknown): string {

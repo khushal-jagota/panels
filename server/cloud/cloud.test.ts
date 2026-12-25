@@ -394,6 +394,12 @@ test('three failed tries stop with the reason, a refusal of the seller is no fai
   expect(at.view()?.problem).toEqual({ kind: 'setup_failed', reason: 'No disk.' });
   expect([at.set_up.mock.calls.length, at.boxes.size]).toEqual([3, 0]);
   at.set_up.mockImplementation(at.joins);
+  // It joins, and then the last command of the setup loses its connection. The box stays.
+  for (let tries = 0; tries < 2; tries++) at.set_up.mockRejectedValueOnce(new Error('No disk.'));
+  at.set_up.mockImplementationOnce(async (box) => {
+    await at.joins(box);
+    throw new Error('cut');
+  });
   at.database.write((tx) => {
     tx.run("UPDATE connection_accounts SET state='signed_out' WHERE service=?", [CLOUD_ACCOUNT]);
     tx.run(
@@ -402,7 +408,11 @@ test('three failed tries stop with the reason, a refusal of the seller is no fai
     );
   });
   at.cloud.try_again(at.machine_id);
-  await at.until(() => expect(at.view()?.state).toBe('working'));
+  await at.until(() => expect(at.set_up).toHaveBeenCalledTimes(6));
+  await at.until(() => expect(at.open.links).toBe(1));
+  await at.lease(at.machine_id, false);
+  await at.until(() => expect(at.view()).toMatchObject({ state: 'working', problem: null }));
+  expect([at.set_up.mock.calls.length, at.boxes.size]).toEqual([6, 1]);
   expect(at.database.read((sql) => read_cloud_computer(sql, at.machine_id))?.account_id).toBe(
     'later',
   );
