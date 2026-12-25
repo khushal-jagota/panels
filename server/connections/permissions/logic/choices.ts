@@ -3,7 +3,7 @@ import type {
   PermissionSnapshot,
   ToolChoice,
   ToolEffect,
-} from '../../shared/connections.ts';
+} from '../../../shared/connections.ts';
 
 export const DEFAULT_PERMISSION: ConnectionPermission = 'changes';
 /** A service can start on another choice than the rest. */

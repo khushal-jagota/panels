@@ -15,6 +15,24 @@ const retired_python_error_class =
 const fake_python_error_name =
   /(?:\.name\s*(?:={1,3}|!={1,2})|\bname\s*:)\s*['"](?:ValueError|RuntimeError|OSError|FileNotFoundError|PermissionError|NotADirectoryError|IsADirectoryError|JSONDecodeError|KeyError|IndexError|OverflowError|UnicodeDecodeError|UnicodeEncodeError|PydanticSerializationError|CalledProcessError|BlockingIOError)['"]/;
 
+/** Nothing reaches a connected service past its permissions. */
+const connections_inside =
+  /['"][^'"]*\bconnections\/(?:connector\/(?:client|process|child)|accounts\/|permissions\/(?:data|logic))/;
+const connector_import = /['"][^'"]*\bconnector\/(?:client|process|child)\.ts['"]/;
+const connector_owners =
+  /^server\/connections\/(?:connector\/|accounts\/|service\.ts$|compose\.ts$)/;
+const permission_tables =
+  /\bconnection_(?:tool_choices|script_approvals|permission_changes|dangerous_mode)\b/;
+const permission_table_owners =
+  /^server\/(?:connections\/permissions\/|core\/database\/schema_steps\/|environments\/updates\/installer\/testing\/|tools\/)|\.test\.ts$/;
+function passes_permissions(path: string, text: string, imported: boolean): boolean {
+  if (permission_tables.test(text) && !permission_table_owners.test(path)) return true;
+  if (!imported || path.endsWith('.test.ts')) return false;
+  return path.startsWith('server/connections/')
+    ? connector_import.test(text) && !connector_owners.test(path)
+    : connections_inside.test(text);
+}
+
 export function native_style_findings(diff: string): Finding[] {
   const findings: Finding[] = [];
   let path = '',
@@ -54,6 +72,10 @@ export function native_style_findings(diff: string): Finding[] {
           /['"][^'"]*\/(?:python_integer|whitespace)\.ts['"]/.test(text)))
     )
       add('Keep Python path, integer and whitespace compatibility at the executor wire boundary.');
+    if (passes_permissions(path, text, imported))
+      add(
+        'Ask server/connections/permissions/index.ts, or call run in server/connections/service.ts.',
+      );
     if (fake_python_error_name.test(text))
       add('Use native error classes instead of Python error-name assignments or branches.');
     if (imported && /['"]koffi(?:\/[^'"]*)?['"]/.test(text) && path !== flock_owner)

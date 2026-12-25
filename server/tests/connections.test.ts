@@ -172,6 +172,7 @@ async function home() {
   };
   const operations = create_connections(
     runtime,
+    {},
     (settings) => (connector = new InventedConnector(settings)),
   );
   const app = await createApp(config, {
@@ -202,11 +203,23 @@ async function home() {
             .body,
       ),
     );
-  return { f, operations, connector, runtime, config, sent, call, agent, connect, card };
+  return {
+    ticket_id: ticket.id,
+    f,
+    operations,
+    connector,
+    runtime,
+    config,
+    sent,
+    call,
+    agent,
+    connect,
+    card,
+  };
 }
 
 test('an action reaches the service only as the permissions of its account say', async () => {
-  const { operations, connector, sent, call, agent, connect, card } = await home();
+  const { ticket_id, operations, connector, sent, call, agent, connect, card } = await home();
   connector.accepts = false;
   expect((await connect()).json().error.message).toBe('The service did not accept this key.');
   expect(connector.logins.size).toBe(0);
@@ -238,7 +251,7 @@ test('an action reaches the service only as the permissions of its account say',
   await answer(waiting.card_id, 'once');
   await answer(waiting.card_id, 'once');
   await vi.waitFor(async () => expect((await card(waiting.card_id)).card.outcome).toBe('done'));
-  await operations.settled();
+  await operations.cards.settled();
   expect(connector.calls).toEqual(['list_notes', 'add_note']);
   expect(JSON.stringify(sent.mock.calls.at(-1))).toContain('invented.add_note');
   expect(JSON.stringify(sent.mock.calls)).not.toContain(KEY);
@@ -246,7 +259,7 @@ test('an action reaches the service only as the permissions of its account say',
   // "Always allow" opens this one tool and shows the list.
   const again = await run('add_note');
   await answer(again.card_id, 'always');
-  await operations.settled();
+  await operations.cards.settled();
   expect((await run('add_note')).state).toBe('done');
   // A refusal goes back whole. The account stops only if the service refuses its own check too.
   connector.refuses = 'add_note';
@@ -256,7 +269,7 @@ test('an action reaches the service only as the permissions of its account say',
     status: 403,
     headers: { 'retry-after': '30', link: expect.stringContaining('rel="next"') },
   });
-  expect(operations.accounts()[0]!.state).toBe('active');
+  expect(operations.accounts.list()[0]!.state).toBe('active');
   expect((await run('unlabelled')).state).toBe('waiting');
   const listed = (await call('GET', `/accounts/${account}/tools`)).json();
   expect(listed.account.permission).toBe('custom');
@@ -267,11 +280,41 @@ test('an action reaches the service only as the permissions of its account say',
   await call('PATCH', `/accounts/${account}/permissions`, { choices: { unlabelled: 'off' } });
   const before = connector.calls.length;
   expect((await call('PUT', '/dangerous-mode', { enabled: true })).json().enabled).toBe(true);
-  await operations.settled();
+  await operations.cards.settled();
   expect((await card(held.card_id)).card.outcome).toBe('failed');
   expect((await agent('/run', { account, tool: 'unlabelled', input: {} })).statusCode).toBe(400);
   expect(connector.calls).toHaveLength(before);
   await call('PUT', '/dangerous-mode', { enabled: false });
+
+  // `git` asks about all its tools at once. A push runs again after "Allow once", one time.
+  const { permissions } = operations;
+  const ctx = {
+    principal: { kind: 'ticket', id: ticket_id },
+    conversationId: 'connections-conversation',
+  } as const;
+  const push = (input: object, conversationId: string | null = ctx.conversationId) =>
+    permissions.ask({
+      ctx: { ...ctx, conversationId },
+      account_id: account,
+      actions: [
+        { tool: 'list_notes', description: null, effect: 'read' },
+        { tool: 'push', description: null, effect: 'change' },
+      ],
+      input: { ...input },
+      after_allow: 'agent_repeats_it',
+    });
+  expect(await push({ commit: 1 }, null)).toMatchObject({ state: 'blocked' });
+  const first = await push({ commit: 1 });
+  if (first.state !== 'waiting') throw new Error('the push did not wait');
+  expect((await card(first.card_id)).card.tool).toBe('push');
+  await answer(first.card_id, 'once');
+  expect((await push({ commit: 2 })).state).toBe('waiting');
+  const allowed = await push({ commit: 1 });
+  if (allowed.state !== 'run') throw new Error('the allowed push did not run');
+  expect(operations.accounts.login_for(allowed.permit).account_id).toBe(account);
+  expect(() => operations.accounts.login_for(allowed.permit)).toThrow('used before');
+  expect((await push({ commit: 1 })).state).toBe('waiting');
+  expect(connector.calls).toHaveLength(before);
 
   // One approval holds for one script, until the script changes.
   const script = { script_id: '/invented/check.py', name: 'check.py', sha256: 'a'.repeat(64) };
@@ -292,8 +335,8 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   await connector.stop();
   rmSync(connection_paths(config.db_path).key);
 
-  await operations.check_accounts();
-  expect(operations.accounts()[0]).toMatchObject({ state: 'signed_out', permission: 'none' });
+  await operations.accounts.check();
+  expect(operations.accounts.list()[0]).toMatchObject({ state: 'signed_out', permission: 'none' });
   const asked = (await agent('/sign-in-requests', { service: name, reason: 'Read notes' })).json();
   expect(asked.state).toBe('waiting');
   const next = (await connect({ account_id: account })).json();
@@ -303,8 +346,8 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
 
   connector.accepts = false;
   f.database.write((tx) => tx.run('UPDATE connection_accounts SET checked_at=NULL'));
-  await operations.check_accounts();
-  expect(operations.accounts()[0]!.state).toBe('signed_out');
+  await operations.accounts.check();
+  expect(operations.accounts.list()[0]!.state).toBe('signed_out');
 
   // A Google setup works for one Google account, so each account signs in with its own.
   const sign_in = async (service: string, person: string, extra: object = {}) => {
@@ -318,7 +361,7 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   expect(await sign_in('gmail', 'ada@invented.example', { account_id: ada })).toBe(ada);
   expect(connector.client).toBe('of-ada');
   expect(
-    operations
+    operations.accounts
       .saved_setups('googlecalendar')
       .map((saved) => saved.name)
       .sort(),
@@ -329,8 +372,7 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   // The real process starts with its own key, opens no port, and lists the tools of a service.
   const real = create_connections(runtime);
   cleanups.push(() => real.close({ deadline: monotonic_seconds() + 10 }));
-  expect(await real.runtime.client.logins()).toEqual([]);
-  const tools = await real.runtime.client.tools('gmail', false);
+  const { tools } = await real.tools(ada);
   expect(tools.find(({ tool }) => tool === 'send_email')!.effect).toBe('change');
   expect(statSync(connection_paths(config.db_path).key).mode & 0o777).toBe(0o600);
 }, 30_000);
