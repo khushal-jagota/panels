@@ -22,6 +22,8 @@ const CHOICES_SCHEMA = {
     'memory_model',
     'days_between_nights',
     'time_zone',
+    'brings_at_start',
+    'brings_with_messages',
     'setup_step',
   ],
   properties: {
@@ -31,6 +33,8 @@ const CHOICES_SCHEMA = {
     memory_model: MODEL_SCHEMA,
     days_between_nights: { type: 'integer', enum: [...NIGHT_INTERVALS] },
     time_zone: { type: 'string', minLength: 1 },
+    brings_at_start: { type: 'boolean' },
+    brings_with_messages: { type: 'boolean' },
     setup_step: { enum: [...SETUP_STEPS, null] },
     /** Absent keeps the saved key. Null removes it. */
     search_key: {

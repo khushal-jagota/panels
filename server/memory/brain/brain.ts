@@ -9,14 +9,17 @@ import { child_lifetime, signal_child } from '../../lifecycle/owned_processes.ts
 import { monotonic_seconds } from '../../lifecycle/configuration.ts';
 import type {
   BrainState,
+  BroughtPages,
   ChosenModels,
   MemoryActivity,
   MemoryCommandAnswer,
   MemoryCommandDescription,
   MemoryTokens,
+  Talk,
   SearchAccess,
 } from '../contracts.ts';
 import type { MemoryFolder } from '../folder.ts';
+import { bring_pages } from './bring.ts';
 import { GBrainClient } from './client.ts';
 import {
   DATABASE_FILES_STOP_SECONDS,
@@ -158,6 +161,12 @@ export class Brain {
     const { pages } = this.#options.folder;
     const found = await gbrain.must(['check-backlinks', 'check', '--dir', pages]);
     return [...found.matchAll(/^ {2}(\S.* <- .*\S)$/gm)].map(([, line]) => line!);
+  }
+  /** The pages that fit what is said now. With cards, GBrain also gives what it knows about each. */
+  async bring(talk: Talk, with_cards: boolean, limit: AbortSignal): Promise<BroughtPages | null> {
+    const { client, stopping } = this.#ready();
+    const signal = AbortSignal.any([stopping.signal, limit]);
+    return bring_pages((name, input) => client.use(name, input, signal), talk, with_cards);
   }
   /** Null when a stop ended it. */
   async night(): Promise<{ readonly completed: boolean; readonly healthy: boolean } | null> {

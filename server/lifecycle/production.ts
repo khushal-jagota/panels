@@ -26,7 +26,7 @@ import {
 } from './production_bindings.ts';
 import { driver_transcript_sources } from '../conversation/usage/driverTranscriptSources.ts';
 import type { UsageTranscriptSource } from '../conversation/usage/contracts.ts';
-import { create_memory } from '../memory/composition.ts';
+import { bring_memories, create_memory } from '../memory/composition.ts';
 import type { ProductionBackendBindings } from './production_bindings.ts';
 import type { ShutdownCompletion } from './contracts.ts';
 import { makeUsageService } from '../conversation/usage/composition.ts';
@@ -148,6 +148,7 @@ export function create_production_conversation_core(
     publish_event: (event) => context.record.live_tail.publish_event(event),
     publish_frame: (id, frame) => context.record.live_tail.publish_frame(id, frame),
     publish_status_changed: (id) => context.record.live_tail.publish_status_changed(id),
+    bring_memories: bring_memories(context),
     dangerous_mode: () => context.database.read(read_dangerous_mode).enabled,
     emit_change: () => context.changes.emit(),
   });

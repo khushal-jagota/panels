@@ -69,7 +69,7 @@ export function setupFailure(problem: MemoryProblem | null): string {
 /** Changes what is given and keeps the rest. A key is checked at its service first, and null removes it. */
 export function saveMemory(view: MemoryView | undefined, change: Partial<MemoryChoices>, search_key?: SearchKey | null): Promise<MemoryView> {
   const choices: MemoryChoices = {
-    enabled: false, only_my_taste: false, notes_model: null, memory_model: null, days_between_nights: 1, setup_step: "memory",
+    enabled: false, only_my_taste: false, notes_model: null, memory_model: null, days_between_nights: 1, brings_at_start: true, brings_with_messages: true, setup_step: "memory",
     ...view?.choices, ...change, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   };
   return mutateJson<MemoryView>("/api/memory", { method: "PUT", body: { ...choices, ...(search_key === undefined ? {} : { search_key }) } });

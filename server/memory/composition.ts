@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { canonical_principal } from '../agent_identity/data.ts';
 import { disabled_models } from '../conversation/backend_state.ts';
 import { backend_executable_path } from '../conversation/snapshot/environment.ts';
 import type { BackendHttpRuntime, BackendSnapshot } from '../conversation/snapshot/contracts.ts';
@@ -18,6 +19,7 @@ import { AgentTokens } from './agent_tokens.ts';
 import { MemoryAgents } from './agents/agents.ts';
 import { Brain } from './brain/brain.ts';
 import { memory_programs, shipped_gbrain_version } from './brain/programs.ts';
+import type { BroughtPages, Talk } from './contracts.ts';
 import { MemoryFolder } from './folder.ts';
 import { Learning } from './learning/learning.ts';
 import { Memory } from './memory.ts';
@@ -108,4 +110,17 @@ export function create_memory(context: MemoryContext): Memory {
     announce: context.announce,
   });
   return new Memory(front, learning);
+}
+/** What each conversation asks when a message goes to its agent. */
+export function bring_memories(context: {
+  readonly database: Database;
+  memory(): Memory | undefined;
+}): (read_talk: () => Talk | null) => Promise<BroughtPages | null> {
+  return async (read_talk) =>
+    (await context.memory()?.front.bring(() => {
+      const talk = read_talk();
+      const caller =
+        talk && context.database.read((sql) => canonical_principal(sql, talk.conversation_id));
+      return talk && caller && { caller, talk };
+    })) ?? null;
 }

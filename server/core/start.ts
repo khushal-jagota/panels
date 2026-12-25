@@ -64,6 +64,8 @@ export interface ConversationCompositionContext extends Omit<
   child_processes: OwnedChildProcesses;
   executor?: HomeExecutorRegistry | null;
   write_admission: WriteAdmission;
+  /** The memory starts after the conversations, so this asks for it at each message. */
+  memory(): Memory | undefined;
 }
 export interface TestCompositionContext extends ConversationCompositionContext {
   /** Existing original stop only. Test close hooks must never create another budget. */

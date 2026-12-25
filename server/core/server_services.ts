@@ -280,6 +280,7 @@ export class ServerServices {
       child_processes,
       executor,
       write_admission: this.write_admission,
+      memory: () => this.memory.value ?? undefined,
     };
     const open_runs = options.readOpenRuns?.(before_record) ?? new Map();
     areas.initialize(database, config, clock, open_runs);

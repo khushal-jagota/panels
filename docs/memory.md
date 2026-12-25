@@ -25,7 +25,20 @@ Ticket is Done, or a day ends
 
 The work stands in the table `learning_work`, one row for each piece, and runs one piece at a time. A Ticket does not know about it, so nothing here holds back Done. A failed piece tries again after 1 minute, 10 minutes, 1 hour and 4 hours. Then it is set aside, and Settings shows "Try again". At a usage limit or a login that ended, the work waits and loses nothing. Work that finished before the memory was on is not read.
 
-A Ticket can work without the memory: the switch is in its menu, or `without_memory` in the CLI. Its Worker then gets the guide without the learned paragraph and cannot use the commands. The memory still learns from that Ticket.
+A Ticket can work without the memory: the switch is in its menu, or `without_memory` in the CLI. Its Worker then gets the guide without the learned paragraph and cannot use the commands, and no pages come to it. The memory still learns from that Ticket.
+
+## What an agent gets without a search
+
+Regular Staff asks GBrain when a message goes to an agent. The same place does this for each Worker, each Manager and The Boss, for each agent program and each machine.
+
+- **At the start and after a compaction,** GBrain chooses the pages that fit what is said, and its `context_pack` gives a card for each. A compaction in the middle of a turn counts at the next message. Only Claude and Codex report a compaction.
+- **With each message,** GBrain chooses up to three pages with `volunteer_context`. A page comes once, until a compaction takes it away. If GBrain is not sure, nothing comes.
+
+GBrain chooses by names and titles, without a model. It sees the last 4 turns, and after a compaction the last 20. For a Worker step it sees the title, the Brief and the decision notes, but not the guide, whose capital letters hide the names of the work. A notice from Regular Staff and a slash command bring nothing with them.
+
+The text goes beside the message with the mark "From the memory" and says that it is data and that nobody says it. Its row in the chat is from Regular Staff, never from the User, so the notes can leave it out: `memory_pages` in the row holds the number of pages. Full shows the line "The memory added 2 pages", which opens. Focus and Team do not show it.
+
+Settings has one switch for the start and one for each message. Both are on from the start. With both off, agents can still search. If GBrain is off, the server does not even read the conversation. If it is broken or slow, the message goes without the text. The limits are those of GBrain's own hooks: 0.8 seconds for a message and 1.5 seconds for a start. If only the cards are slow, the agent gets the short list of pages.
 
 ## The setup
 
@@ -108,13 +121,13 @@ It shows no card and no page for this yet.
 
 | Part | Its one job | Entry points |
 |---|---|---|
-| `service.ts`, the front | What the owner chose, who can use the memory, when the night runs, what the page says | `view`, `change`, `try_again`, `commands`, `use`, `tokens`, `start`, `close` |
+| `service.ts`, the front | What the owner chose, who can use the memory, when the night runs, what the page says | `view`, `change`, `try_again`, `commands`, `use`, `bring`, `tokens`, `start`, `close` |
 | `search/search.ts` | Holds the key of the search service, and lets only a search go out with it | `check`, `start`, `stop`, `refused` |
-| `brain/brain.ts` | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `night`, `try_again`, `tokens` |
+| `brain/brain.ts` | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `bring`, `night`, `try_again`, `tokens` |
 | `agents/agents.ts` | Knows which agent gives each model, and answers GBrain | `options`, `models`, `check`, `start`, `stop` |
 | `learning/learning.ts` | Turns finished work into pages, lessons and guidance | `start`, `close`, `learn_from`, `try_again`, `allow_removal`, `view` |
 | `backup.ts` | The one door for a backup, a restore and a move of the home | `memory_backup(database_path)`: `folder`, `refresh`, `restored` |
 
 `memory.ts` holds the front and the learning together. The versions, the locks and the text that waits belong to the Worker types (`server/worker_types/versions.ts`), so the guidance works with the memory off.
 
-Only `backup.ts` uses the one function of `brain/` that copies the database from another process. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page, and `web/src/components/memory/MemorySetup.svelte` is the setup.
+Only `backup.ts` uses the one function of `brain/` that copies the database from another process. `server/conversation/runtime/memories.ts` is the one place in a conversation that asks for pages, for a prompt and for a steer. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page, and `web/src/components/memory/MemorySetup.svelte` is the setup.
