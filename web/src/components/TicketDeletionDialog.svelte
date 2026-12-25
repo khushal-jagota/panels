@@ -19,6 +19,7 @@
   import { takeFromReview } from "../lib/review/ownActs";
   import { leaveDeletedTicket } from "../lib/settings/returnPlace";
   import { openDialog, closeDialog, POP_AWAY } from "../lib/motion/presence";
+  import { closesWithBack } from "../lib/phone/travel.svelte";
   import Button from "./Button.svelte";
   import KeptWorkList from "./settings/KeptWorkList.svelte";
 
@@ -129,7 +130,7 @@
   }
 </script>
 
-<dialog bind:this={dialog} aria-labelledby={heading} aria-describedby={view.kind === "pending" ? undefined : heading + "-detail"}
+<dialog bind:this={dialog} {@attach closesWithBack} aria-labelledby={heading} aria-describedby={view.kind === "pending" ? undefined : heading + "-detail"}
   oncancel={event => { event.preventDefault(); cancel(); }} data-ticket-deletion>
   {#if view.kind === "pending"}
     <h2 id={heading} role="status">{view.label}</h2>
