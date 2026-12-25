@@ -1,4 +1,4 @@
-import type { ToolEffect } from '../../shared/connections.ts';
+import type { ToolEffect } from '../../../shared/connections.ts';
 
 const PREFERRED = [
   /^(get|read|fetch)_(me|my|self|current|authenticated|viewer|profile|account|user_info|userinfo)/,

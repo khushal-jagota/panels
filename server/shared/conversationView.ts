@@ -396,8 +396,14 @@ export type ConnectionCard =
       tool: string | null;
       description: string | null;
       effect: ToolEffect;
+      /** One `git` or `gh` request can use more tools. `tool` is the one that asks. */
+      tools: Array<{ tool: string; effect: ToolEffect }>;
       /** The whole request, as JSON text. */
       input: string;
+      /** Who does it after "Allow once". A program of the service is `git` or `gh`. */
+      done_by: 'connector' | 'program' | 'agent';
+      /** The agent did its one repeat. */
+      used: boolean;
       outcome: 'running' | 'done' | 'failed' | 'unknown' | null;
       failure: string | null;
     })

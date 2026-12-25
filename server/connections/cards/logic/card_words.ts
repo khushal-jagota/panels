@@ -1,5 +1,8 @@
-import type { ConnectionPermission, ToolChoice } from '../../shared/connections.ts';
-import type { ConnectionCardRowBody, ConnectionCardWords } from '../../shared/conversationView.ts';
+import type { ConnectionPermission, ToolChoice } from '../../../shared/connections.ts';
+import type {
+  ConnectionCardRowBody,
+  ConnectionCardWords,
+} from '../../../shared/conversationView.ts';
 
 const PERMISSION_WORDS: Record<ConnectionPermission, string> = {
   none: 'no permissions',
@@ -115,7 +118,7 @@ export function card_words({
         : state === 'declined'
           ? `You said no. ${nothing}`
           : state in allowed
-            ? `${allowed[state as keyof typeof allowed]} ${outcome[card.outcome ?? 'running']}`
+            ? `${allowed[state as keyof typeof allowed]} ${card.done_by === 'agent' ? (card.used ? 'The agent used this.' : 'The agent can do it now.') : outcome[card.outcome ?? 'running']}`
             : `Canceled. ${nothing}`,
   };
 }
