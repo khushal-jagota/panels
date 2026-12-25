@@ -297,6 +297,16 @@ test('a lesson changes only with words of the User, and any other change goes ba
     'a point without a remark': (all) => all.set(OLD, lesson('Use red.', old_remark)),
     'a line that is no remark': (all, note) =>
       all.set(OLD, lesson('Warm.', old_remark, remark(note, words), '- They want red.')),
+    'a sentence in a link': (all, note) =>
+      all.set(
+        OLD,
+        lesson(
+          'Warm.',
+          old_remark,
+          remark(note, words),
+          '- See [[taste/warm]]: they also want each alert in red letters and at night.',
+        ),
+      ),
     'a page without a remark': (all) => all.set('taste/red', lesson('Use red.')),
     'a page that is gone': (all) => all.delete(OLD),
     'another text of the guidance': (all) => all.set('guidance/coding/red', lesson('Use red.')),
@@ -327,10 +337,19 @@ test('a lesson changes only with words of the User, and any other change goes ba
   await work_after();
   expect(pages.get(OLD)).toBe(kept);
 
+  const warm = lesson('Warm words.', old_remark);
+  const facts = (slug: string) =>
+    warm.replace(
+      '<!-- timeline -->',
+      `## Facts\n\n<!--- gbrain:facts:begin -->\n\n| # | claim |\n|---|---|\n| 1 | It names [[${slug}]]. |\n<!--- gbrain:facts:end -->\n\n<!-- timeline -->`,
+    );
+  pages.set('taste/warm', warm);
   let good = '';
+  const link = `- **2026-03-02** | Referenced in [Write the texts of the frost alerts for the greenhouse and the lemon trees](${OLD}) -- same words`;
   const state_of_good = await file((all, note) => {
-    good = lesson('Warm words.', old_remark, remark(note, words), '- See [[taste/warm]].');
+    good = lesson('Warm words.', old_remark, remark(note, words), link);
     all.set(OLD, good);
+    all.set('taste/warm', facts('taste/warm'));
   });
   expect(state_of_good).toEqual({ state: 'done', attempts: 0 });
   expect(pages.get(OLD)).toBe(good);
@@ -404,12 +423,18 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     '---\ntype: lesson\nlast_said:\n  date: 2026-03-01\n  version: 1\n---\n\nShow the flow.\n',
   );
   pages.set('taste/_merged/old', '---\ntype: taste\n---\n\nA copy from a join.\n');
+  const quiet = remark('sources/notes/2026-01-01-t-old', 'Quiet colors, please.');
+  const link = '- **2026-01-02** | Referenced in [Colors](notes/colors) -- two screens';
+  pages.set('taste/colors', lesson('Bright colors.', link, quiet));
   add_invented_ticket(database, ticket({ talk: [{ by: 'user', text: 'Show me the flow.' }] }));
   await work_after();
   await work_after(DAY);
   expect(stage()).toEqual(before);
   expect(learned().waiting).toMatchObject({ learned: 'Show the flow.' });
   expect(last_question()).not.toContain('A copy from a join.');
+  expect(last_question()).toContain(
+    `## taste/colors\n### Remarks\n${quiet}\n\n### Summary\n---\ntype: lesson\ntitle: "Alerts"\n---\n\nBright colors.\n${link}`,
+  );
   expect(pages.get('lessons/coding/what-changes/flow')).toContain(
     '\nstate: "not in the guidance yet"\n---\n\nShow the flow.',
   );
