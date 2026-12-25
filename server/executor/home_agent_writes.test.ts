@@ -45,6 +45,7 @@ import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { MachineRuns } from './home_runs.ts';
 import { AgentWrites, agent_request_context, agent_response_json } from './home_agent_writes.ts';
+import { MAX_ENVELOPE_BYTES } from './configuration.ts';
 import type { FileStaging } from './home_files.ts';
 import type { JsonObject, QueuedEnvelope } from './wire.generated.ts';
 
@@ -186,6 +187,21 @@ test('an agent request runs its route once as the child and keeps that one recei
     });
     expect(seen).toHaveLength(3);
 
+    // Risk: an answer that no machine can take comes again and holds up the chat behind it.
+    answer = { status: 200, body: { text: 'x'.repeat(MAX_ENVELOPE_BYTES) } };
+    const inbox = new MachineInbox(writes.store, writes.clock, writes.runs);
+    inbox.agent_writes.app = app;
+    const large = {
+      sender_id: 'sender',
+      items: [{ envelope: envelope(6, probe), sender_refusal: null }],
+    };
+    for (let sent = 0; sent < 2; sent++)
+      expect(await inbox.accept_batch(child.conversation_id, large, identity)).toMatchObject({
+        receipts: [{ disposition: 'accepted', result: { error: { code: 'answer_too_large' } } }],
+        stop: null,
+      });
+    expect(seen).toHaveLength(4);
+
     // A nested relay continues admitted work after the external HTTP door seals.
     // It stays in the same scope until the real handler completes.
     scope.seal();
@@ -200,7 +216,7 @@ test('an agent request runs its route once as the child and keeps that one recei
       route_started = resolve;
     });
     answer = { status: 200, body: { continued: true } };
-    const continuation = send(envelope(6, probe));
+    const continuation = send(envelope(7, probe));
     await started;
     let settled = false;
     const settlement = scope.settled().then(() => {
@@ -222,8 +238,8 @@ test('an agent request runs its route once as the child and keeps that one recei
         child.child_id,
       ]),
     );
-    await expect(send(envelope(7, probe))).rejects.toMatchObject({ code: 'agent_forbidden' });
-    expect(seen).toHaveLength(4);
+    await expect(send(envelope(8, probe))).rejects.toMatchObject({ code: 'agent_forbidden' });
+    expect(seen).toHaveLength(5);
   } finally {
     await app.close();
   }

@@ -6,6 +6,7 @@ import {
   EXECUTOR_MESSAGE_ATTACHMENT_PATH,
 } from '../message_delivery/attachment_transport.ts';
 import { receive_message_attachment } from '../message_delivery/message_attachments.ts';
+import { SERVICE_CALL_PATH } from './service_calls.ts';
 import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 /** Machine credentials select an executor owner before work-incarnation admission. */
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
@@ -780,6 +781,17 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         const value = await endpoint.read(
           identity,
           decode(await body(request, MAX_ENVELOPE_BYTES), 'LiveReadRequest', MAX_ENVELOPE_BYTES),
+        );
+        return reply.type('application/json').send(JSON.stringify(value));
+      }),
+    );
+    app.post(
+      SERVICE_CALL_PATH,
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request);
+        const value = await endpoint.service_call(
+          identity,
+          decode(await body(request, MAX_ENVELOPE_BYTES), 'ServiceCall', MAX_ENVELOPE_BYTES),
         );
         return reply.type('application/json').send(JSON.stringify(value));
       }),

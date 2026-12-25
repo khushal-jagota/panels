@@ -72,6 +72,20 @@ The connector takes the address of the home only when it starts. If a sign-in br
 
 A sign-in ends at `/connections/oauth/callback` of the home. A sign-in that began in the iPhone app then goes to `panels://`, with no login, code or key in that address. If the service says that a new sign-in is the same person, the account keeps its permissions. If the service does not say who it is, the account keeps its permission choice and loses each tool that was on Allow.
 
+## From another machine
+
+A service can take minutes, so a call from a joined machine does not go through the ordered writes of its chat. It has its own way to the home (`server/executor/service_calls.ts`). The chat continues, and two calls run at the same time. The machine sends a call one time only. If the link breaks after that, or if the service does not answer in time, the agent hears "No answer came back. It can have happened."
+
+## Files of a tool
+
+A tool can give a file, such as a mail attachment. Its result then has a link `/files/connections/<file>`, and `panels file get <link>` copies the file on each machine. A result above 768 KB comes as such a file too, because a machine carries 1 MB at most. Only the agent that asked and the User can get the file. The User gets a download, never a page.
+
+To give a file to a tool, an agent runs `panels service file <path>` and puts the printed object in the input of the tool. The card then shows the name of the file. An agent can send only its own files. The connector keeps each file for one day, 100 MB at most. The code is in `server/connections/files/`.
+
+## An update of the connector
+
+`server/connections/testing/connector_borders.ts` holds what the home takes for granted about the connector: its addresses, its error codes, one English sentence, where it keeps a file, and the list of services. A test runs it against the installed version. If the list of services changed, write it again with `tools/build_catalog.ts`.
+
 ## Saved keys
 
 A key is a bearer token, a named header, basic authentication or a set of named values. Its name is descriptive and reusable, such as `Panels_posthog_production`. No Project owns it. Agents see names, never values. A script that asks for the name gets the value on the home, and a saved key never asks for permission. This keeps a key out of the text of a script. It is not a sandbox, because the running script receives the value.
@@ -106,7 +120,7 @@ These stay as they are:
 - text that is saved already;
 - text that an agent sends with a `panels` command, such as a proposal or a message.
 
-## Files and the key
+## The logins and the key
 
 The logins are in `connections/` beside the database, encrypted with the key in `connection-secrets/key`. The database knows a fingerprint of that key. If the key is missing or does not open the logins, the home still starts. It keeps the unreadable logins in `connections.no-key` and their key in `connection-secrets/key.before`, makes a new key and shows each account as signed out, with its permissions.
 

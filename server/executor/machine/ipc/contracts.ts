@@ -27,7 +27,12 @@ export interface GatewayOptions {
   };
   readonly client:
     | (Pick<MachineHttpClient, 'read'> &
-        Partial<Pick<MachineHttpClient, 'upload_message_attachment' | 'command_run_credential'>>)
+        Partial<
+          Pick<
+            MachineHttpClient,
+            'upload_message_attachment' | 'command_run_credential' | 'service_call'
+          >
+        >)
     | null;
   readonly request_exit: () => void;
   readonly settle_catalogs: (signal: AbortSignal) => Promise<void>;

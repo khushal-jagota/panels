@@ -37,7 +37,11 @@ import { AgentWrites } from './home_agent_writes.ts';
 import { now_ms } from './clock.ts';
 import { observe_promise } from '../core/promise_observer.ts';
 import { is_record as is_json_object } from './../core/records.ts';
-import { MACHINE_ITEM_RETRY_LATER_SECONDS, MAX_ITEM_BATCH_ITEMS } from './configuration.ts';
+import {
+  MACHINE_ITEM_RETRY_LATER_SECONDS,
+  MAX_ENVELOPE_BYTES,
+  MAX_ITEM_BATCH_ITEMS,
+} from './configuration.ts';
 import { CommandRunReceiverSlot, end_command_run } from '../command_runs/home.ts';
 import { command_run_stream } from '../command_runs/contracts.ts';
 
@@ -218,13 +222,14 @@ export class MachineInbox {
       // Saves hold the server's only thread. The pause stays between items, never inside one.
       if (receipts.length) await let_other_work_run();
       try {
-        receipts.push(
+        const receipt = receipt_that_fits(
           item.sender_refusal != null
             ? await this.refuse_item(envelope, identity, item.sender_refusal, {
                 retry_later_at: deadline,
               })
             : await this.accept(envelope, identity, { retry_later_at: deadline }),
         );
+        receipts.push(receipt);
       } catch (error) {
         if (storage_error(error))
           return {
@@ -667,4 +672,19 @@ export function validate_batch(conversation_id: string, batch: WireValue<'ItemBa
         'a batch ends after its first item that is not a plain event',
       );
   }
+}
+/** The machine puts its own frame around a receipt. The agent's command comes alone in a batch. */
+const RECEIPT_FRAME_BYTES = 16 * 1024;
+/**
+ * An answer that no machine can take would come again and again, and hold up the chat behind it. The
+ * work is done, so the agent hears that and not a failure to repeat.
+ */
+function receipt_that_fits(receipt: Receipt): Receipt {
+  const bytes = Buffer.byteLength(JSON.stringify(receipt));
+  if (bytes <= MAX_ENVELOPE_BYTES - RECEIPT_FRAME_BYTES) return receipt;
+  const message =
+    receipt.disposition === 'refused'
+      ? 'The home refused this, and its reason is too large to send to this machine.'
+      : 'This is done, so do not do it again. Only its answer is too large to send to this machine.';
+  return { ...receipt, result: { error: { code: 'answer_too_large', message, detail: {} } } };
 }

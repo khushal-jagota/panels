@@ -4,7 +4,7 @@ import type { ServerLinkAdmission } from '../../../server_link/contracts.ts';
 import type { MachineHttpConnectorSettings } from '../configuration.ts';
 
 export type MachineLoop =
-  'lease' | 'poll' | 'outcomes' | 'items' | 'downloads' | 'reads' | 'failures';
+  'lease' | 'poll' | 'outcomes' | 'items' | 'downloads' | 'reads' | 'services' | 'failures';
 export interface HttpRequest {
   readonly loop: MachineLoop;
   readonly method: string;

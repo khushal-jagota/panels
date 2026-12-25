@@ -20,7 +20,7 @@ const connections_inside =
   /['"][^'"]*\bconnections\/(?:connector\/(?:client|process|child)|accounts\/|permissions\/(?:data|logic))/;
 const connector_import = /['"][^'"]*\bconnector\/(?:client|process|child)\.ts['"]/;
 const connector_owners =
-  /^server\/connections\/(?:connector\/|accounts\/|service\.ts$|compose\.ts$)/;
+  /^server\/connections\/(?:connector\/|accounts\/|service\.ts$|compose\.ts$|testing\/connector_borders\.ts$)/;
 const permission_tables =
   /\bconnection_(?:tool_choices|script_approvals|permission_changes|dangerous_mode)\b/;
 const permission_table_owners =

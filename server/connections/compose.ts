@@ -29,6 +29,7 @@ export function create_connections(
     connector,
     programs,
     client: new ConnectorClient(connector),
+    directory: paths.directory,
     service: describe_service,
     remove_old_key_file: () => remove_old_key_file(database, config),
     was_restored: () => take_restored_mark(paths.directory),
