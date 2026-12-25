@@ -1024,6 +1024,13 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270218_waiting_claims() {
+    // The switch is off after the update, so no claim waits.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS cards FROM waiting_claims'),
+      expected: { cards: 0 },
+    };
+  },
   ts_20270213_project_repositories(tx) {
     // The code of each project from before the update becomes its main repository.
     const has_columns = tx.get(
