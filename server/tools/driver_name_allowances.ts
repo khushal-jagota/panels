@@ -118,5 +118,12 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
       "Its sign-in uses OpenAI's ChatGPT device login, whose page is auth.openai.com/codex/device and whose provider id names Codex. These are OpenAI's names, not the codex driver.",
     until: 'Permanent',
   },
+  {
+    path: 'server/github/logic/tools.ts',
+    driver_kind: 'copilot',
+    name: 'requestCopilotCodeReview',
+    reason: "GitHub's own name for a change in its API, and not the copilot driver.",
+    until: 'Permanent',
+  },
 ];
 export const DRIVER_IMPORT_ALLOWANCES: readonly DriverImportAllowance[] = [];

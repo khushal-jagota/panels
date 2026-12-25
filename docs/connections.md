@@ -43,7 +43,7 @@ A tool of an MCP address counts as reading or changing only if the service says 
 
 `connector/tool_effect.ts` is the one place that says what a tool does. The connector marks some tools as reading that change something, and that file corrects them. A test fails when an update of the connector brings another tool with a doubtful mark. Then look at each tool that `tools/doubtful_reads.ts` prints, correct it or save it as looked at.
 
-A request outside the list of tools asks each time, and its card shows the whole request. Under "No permissions" it runs. A script gets one approval for one account, until the script changes. The home gets the name and the SHA-256 of the script from the machine, so this shows a changed script and does not stop an agent that lies. The permissions of the account list each approved script, and the User can take an approval back with "Ask again".
+A request outside the list of tools asks each time, and its card shows the whole request. Under "No permissions" it runs. A script gets one approval for one account, until the script changes. The home gets the name and the SHA-256 of the script from the machine, so this shows a changed script and does not stop an agent that lies about a file. A script in a request must be a file with its full path, so no request can name a script that the home runs itself, such as a chart script. The permissions of the account list each approved script, and the User can take an approval back with "Ask again".
 
 An approval covers everything or only reading. "Only reading" lets the tools run that say they read, and the raw requests in `permissions/logic/raw_reads.ts`. It blocks all else, also under "No permissions". An approval on a card covers everything.
 

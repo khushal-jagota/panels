@@ -412,8 +412,11 @@ test('an action reaches the service only as the permissions of its account say',
   for (const blocked of ['add_note', 'unlabelled', null])
     await expect(home_run(blocked)).rejects.toThrow('can only read');
   await call('PATCH', `/accounts/${account}/permissions`, { permission: 'changes' });
-  const named = { script_id: 'memory', name: 'Memory', sha256: 'c'.repeat(64) };
-  expect((await run(null, { script: named })).state).toBe('waiting');
+  // The home runs a chart script itself, so no request can take its name and its approval.
+  const of_the_home = { script_id: 'source_1', name: 'Memory', sha256: 'c'.repeat(64) };
+  expect(
+    (await agent('/run', { account, tool: null, input: {}, script: of_the_home })).statusCode,
+  ).toBe(400);
   const reads = { invented: [{ method: 'GET', endpoint: '/notes/*' }] } as const;
   const raw = (endpoint: string, method = 'GET', headers = {}) =>
     is_raw_read('invented', { method, endpoint, headers }, reads);
