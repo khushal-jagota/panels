@@ -15,6 +15,7 @@ struct ConnectionsView: View {
 
     var body: some View {
         List {
+            LoginNotEndedNote()
             connected
             if dangerousMode.value != nil {
                 Section { ConnectionsDangerousModeRow(editor: editor) }.listRowBackground(PanelsTheme.raised)
@@ -33,6 +34,7 @@ struct ConnectionsView: View {
             _ = await (list, mode, services)
         }
         .task(id: catalog.showsStopped && accounts.value != nil) { await lightStopped() }
+        .onDisappear { catalog.loginNotEnded = false }
         .onChange(of: store.baseURL) { _, _ in editor.resetError(); connecting = nil }
         .sheet(item: $connecting) { ConnectSheet($0, store: store) }
     }
@@ -142,6 +144,18 @@ struct ConnectionsView: View {
             .animation(PanelsTiming.state.animation, value: chip)
         }
         .scrollClipDisabled()
+    }
+}
+
+struct LoginNotEndedNote: View {
+    @Environment(AppStore.self) private var store
+    var body: some View {
+        if store.connectionCatalog.loginNotEnded {
+            Section {
+                Text("GitHub is disconnected here, but GitHub did not confirm that the login ended. Remove \"GitHub CLI\" [on GitHub](https://github.com/settings/applications).")
+                    .font(.subheadline).foregroundStyle(PanelsTheme.muted)
+            }.listRowBackground(PanelsTheme.raised)
+        }
     }
 }
 

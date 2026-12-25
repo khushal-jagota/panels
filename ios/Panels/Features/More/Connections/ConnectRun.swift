@@ -34,8 +34,8 @@ struct GoogleSetupDraft: Codable, Equatable {
 
 /// One sheet, from the first press to "Done".
 @MainActor @Observable final class ConnectRun {
-    enum Way: Equatable { case signIn, key, google, ownSetup, address }
-    enum Phase: Equatable { case loading, form, opening, signingIn, checking, done }
+    enum Way: Equatable { case signIn, key, google, ownSetup, address, github }
+    enum Phase: Equatable { case loading, form, code, opening, signingIn, checking, done }
     enum WindowEnd: Equatable { case returned, closed, failed }
     struct Home: Sendable {
         var setup: @Sendable (String) async throws -> ConnectionSetup
@@ -43,6 +43,7 @@ struct GoogleSetupDraft: Codable, Equatable {
         var result: @Sendable (String) async throws -> ConnectionSignInResult
         var saveKey: @Sendable (ConnectionKeyBody) async throws -> ConnectionAccount
         var pause: @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(1)) }
+        var codePause: @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(2)) }
 
         init(_ client: APIClient) {
             setup = { try await client.connectionSetup($0) }
@@ -54,7 +55,7 @@ struct GoogleSetupDraft: Codable, Equatable {
              start: @escaping @Sendable (ConnectionSignInBody) async throws -> ConnectionSignIn,
              result: @escaping @Sendable (String) async throws -> ConnectionSignInResult,
              saveKey: @escaping @Sendable (ConnectionKeyBody) async throws -> ConnectionAccount) {
-            self.setup = setup; self.start = start; self.result = result; self.saveKey = saveKey; pause = {}
+            self.setup = setup; self.start = start; self.result = result; self.saveKey = saveKey; pause = {}; codePause = {}
         }
     }
     static let notApproved = "You did not approve. Nothing changed."
@@ -69,6 +70,10 @@ struct GoogleSetupDraft: Codable, Equatable {
     private(set) var setup: ConnectionSetup?
     private(set) var setupFailure: String?
     private(set) var step = 0
+    /// The person types this code on the page of GitHub.
+    private(set) var code: (text: String, page: URL)?
+    /// Each new code starts the wait again.
+    private(set) var codeTurn = 0
     /// Another Google account needs its own setup, although a setup is there.
     private(set) var makesNewSetup = false
     var client: [String: String] = [:] { didSet { if client != oldValue { saveDraft() } } }
@@ -82,7 +87,7 @@ struct GoogleSetupDraft: Codable, Equatable {
         self.request = request; self.home = home; self.defaults = defaults
         draftKey = GoogleSetupDraft.key(server: server, service: request.service ?? "")
         way = Self.ways(request).first ?? .key
-        if [.key, .google, .ownSetup].contains(way) { phase = .loading }
+        if [.key, .google, .ownSetup, .github].contains(way) { phase = .loading }
         if way == .google, let draft = GoogleSetupDraft.read(draftKey, in: defaults) { step = draft.step; client = draft.values }
     }
 
@@ -95,27 +100,54 @@ struct GoogleSetupDraft: Codable, Equatable {
             case "key": .key
             case "google": .google
             case "service_setup": .ownSetup
+            case "github": .github
             default: nil
             }
         }
         guard let account = request.account else { return listed }
-        let own: Way = account.authType == "oauth2" ? listed.first { $0 != .key } ?? .signIn : .key
+        let own: Way = ["oauth2", "short_code"].contains(account.authType) ? listed.first { $0 != .key } ?? .signIn : .key
         return [own] + listed.filter { $0 != own }
     }
 
     var otherWay: Way? {
         let ways = Self.ways(request)
-        guard phase == .form || phase == .loading else { return nil }
+        guard [.form, .loading, .code].contains(phase) else { return nil }
         return way == .key ? ways.first { $0 != .key } : ways.first { $0 == .key }
     }
     var otherWayTitle: String { way == .key ? "Use sign-in instead" : "Use a key instead" }
     func use(_ next: Way) {
         way = next; problem = nil
+        if next == .github { return newCode() }
         if needsSetup { Task { await loadSetup() } } else { phase = .form }
     }
 
     private var isAddress: Bool { request.service == nil || request.service?.hasPrefix("mcp:") == true }
     private var needsSetup: Bool { !isAddress && setup == nil && [.key, .google, .ownSetup].contains(way) }
+    func newCode() { phase = .loading; problem = nil; codeTurn += 1 }
+    /// GitHub sends nobody back to the app, so the home says how it ended. The wait ends with the task of the sheet.
+    func load() async {
+        guard way == .github else { return await loadSetup() }
+        code = nil
+        do {
+            let started = try await home.start(.init(service: request.service, accountId: request.account?.accountId))
+            guard isWaiting else { return }
+            guard let text = started.userCode, let page = URL(string: started.signInUrl) else { throw URLError(.badServerResponse) }
+            code = (text, page); phase = .code
+            while true {
+                await home.codePause()
+                guard isWaiting else { return }
+                let state = try? await home.result(started.attemptId).state
+                guard isWaiting else { return }
+                switch state {
+                case "connected": return done()
+                case "timed_out": return fail(Self.outOfTime)
+                case "failed", "not_approved": return fail(Self.notFinished)
+                default: break
+                }
+            }
+        } catch { if isWaiting { fail(ServerActionFailure.readMessage(error)) } }
+    }
+    private var isWaiting: Bool { !Task.isCancelled && way == .github }
     func loadSetup() async {
         guard needsSetup, let service = request.service else { if phase == .loading { phase = .form }; return }
         phase = .loading; setupFailure = nil
@@ -166,7 +198,7 @@ struct GoogleSetupDraft: Codable, Equatable {
         return switch way {
         case .key: Self.filled(key, keyFields)
         case .google, .ownSetup: !savedSetups.isEmpty || Self.filled(client, setup?.clientFields ?? [])
-        case .signIn, .address: true
+        case .signIn, .address, .github: true
         }
     }
 

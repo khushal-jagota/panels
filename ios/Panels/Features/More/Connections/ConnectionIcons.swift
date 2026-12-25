@@ -8,6 +8,8 @@ import UIKit
     private(set) var failure: String?
     /// The sidebar card opened the page, which then lights the stopped rows once.
     var showsStopped = false
+    /// GitHub did not confirm the end of a login. The row of its account is gone, so the page says it.
+    var loginNotEnded = false
     private var sheets: [ColorScheme: CGImage] = [:]
     @ObservationIgnored private var icons: [String: UIImage] = [:]
     @ObservationIgnored private var reading: Task<Void, Never>?

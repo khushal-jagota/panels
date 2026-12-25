@@ -18,7 +18,7 @@ final class ConnectionsTests: XCTestCase {
         let answers = Answers(results)
         return ConnectRun(request, server: "home", home: .init(
             setup: { _ in Self.setup(saved: saved) },
-            start: { _ in .init(attemptId: "a1", signInUrl: "https://service.example", expiresAt: 0) },
+            start: { _ in .init(attemptId: "a1", signInUrl: "https://service.example", userCode: "7K4Q-W2MX", expiresAt: 0) },
             result: { _ in .init(attemptId: "a1", state: await answers.next(), accountId: nil) },
             saveKey: { _ in throw URLError(.badServerResponse) }), defaults: defaults)
     }
@@ -44,6 +44,24 @@ final class ConnectionsTests: XCTestCase {
             XCTAssertEqual(run.phase, problem == nil ? .done : .form, "\(results)")
             XCTAssertEqual(run.problem, problem)
         }
+    }
+
+    // GitHub sends nobody back, so only the home knows. A key that the person chose must not end from an old code.
+    @MainActor func testAGitHubCodeWaitsForTheHome() async {
+        let github = ConnectRequest(service: "github", name: "GitHub", ways: ["github", "key"])
+        for (results, problem) in [(["waiting", "connected"], String?.none), (["waiting", "timed_out"], ConnectRun.outOfTime), (["failed"], ConnectRun.notFinished)] {
+            let run = run(github, results: results)
+            XCTAssertEqual(run.phase, .loading)
+            await run.load()
+            XCTAssertEqual(run.phase, problem == nil ? .done : .form); XCTAssertEqual(run.problem, problem)
+            XCTAssertEqual(run.code?.text, "7K4Q-W2MX")
+        }
+        let run = run(github, results: ["waiting"])
+        let wait = Task { await run.load() }
+        while run.phase != .code { await Task.yield() }
+        run.use(.key)
+        await wait.value
+        XCTAssertNil(run.problem); XCTAssertNotEqual(run.phase, .done)
     }
 
     @MainActor func testAGoogleSetupComesBackWithoutItsSecret() async throws {

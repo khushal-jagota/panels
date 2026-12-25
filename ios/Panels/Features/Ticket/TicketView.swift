@@ -117,6 +117,16 @@ struct TicketView: View {
             if let reason = detail.workerErrorReason {
                 WorkerErrorCard(ticket: detail, reason: reason).id(reason)
             }
+            if let wait = detail.githubWait {
+                VStack(alignment: .leading, spacing: 0) {
+                    let signIn = wait.hasSuffix("sign-in to GitHub")
+                    Text(signIn ? wait + "." : wait + ". It starts by itself after that.").textSelection(.enabled).foregroundStyle(PanelsTheme.muted)
+                    if signIn {
+                        NavigationLink("Open Connections", value: AppRoute.settingsPage(.connections)).frame(minHeight: 44)
+                            .accessibilityIdentifier("ticket.open-connections")
+                    }
+                }.font(PanelsTheme.TypeScale.small)
+            }
             if let blockers = detail.blockerSummary?.blockedBy, !blockers.isEmpty {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
                     Text("Blocked by").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)

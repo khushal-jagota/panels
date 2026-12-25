@@ -30,7 +30,7 @@ struct ConnectSheet: View {
                         .accessibilityIdentifier("connect.problem")
                 }
                 content
-                if run.phase == .form, let other = run.otherWay {
+                if [.form, .code].contains(run.phase), let other = run.otherWay {
                     Button(run.otherWayTitle) { run.use(other) }.buttonStyle(ConnectionButtonStyle(kind: .quiet))
                 }
             }
@@ -50,7 +50,7 @@ struct ConnectSheet: View {
         .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(height + PanelsTheme.Space.lg)])
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(busy)
-        .task { await run.loadSetup() }
+        .task(id: run.codeTurn) { await run.load() }
         .onChange(of: run.problem) { _, problem in
             if let problem { Haptics.play(.error); AccessibilityNotification.Announcement(problem).post() }
         }
@@ -87,6 +87,7 @@ struct ConnectSheet: View {
                 addressField
                 signInButton("Continue")
             case .key: keyForm
+            case .github: codeStep
             case .google where run.showsGoogleSteps: googleSteps
             case .google: savedSetups("Sign in with Google", another: "Use another Google account")
             case .ownSetup where run.savedSetups.isEmpty: ownSetup
@@ -119,6 +120,25 @@ struct ConnectSheet: View {
             signInButton(request.account == nil ? saved.name.map { "Sign in as \($0)" } ?? title : title, with: saved)
         }
         Button(another) { run.makeNewSetup() }.buttonStyle(ConnectionButtonStyle(kind: .quiet)).disabled(busy)
+    }
+
+    // MARK: GitHub code
+
+    @ViewBuilder private var codeStep: some View {
+        if let code = run.code, run.phase == .code {
+            Text("Type this code on GitHub").font(.subheadline).multilineTextAlignment(.center)
+            HStack(spacing: PanelsTheme.Space.sm) {
+                Text(code.text).font(.system(.title2, design: .monospaced)).tracking(2).foregroundStyle(PanelsTheme.strong)
+                    .lineLimit(1).minimumScaleFactor(0.5).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    .speechSpellsOutCharacters().accessibilityIdentifier("connect.code")
+                CopyKey(text: code.text, label: "Copy the code")
+            }.modifier(ConnectWell())
+            Button("Open GitHub") { Haptics.play(.press); Task { _ = await window(code.page) } }
+                .buttonStyle(ConnectionButtonStyle()).accessibilityIdentifier("connect.open-github")
+        } else {
+            Button("Get a new code") { Haptics.play(.press); run.newCode() }
+                .buttonStyle(ConnectionButtonStyle()).accessibilityIdentifier("connect.new-code")
+        }
     }
 
     // MARK: Key

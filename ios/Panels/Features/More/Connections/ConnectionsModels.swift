@@ -223,6 +223,8 @@ struct ConnectionSetup: Codable, Sendable, Equatable {
 struct ConnectionSignIn: Codable, Sendable, Equatable {
     let attemptId: String
     let signInUrl: String
+    /// Only GitHub sends one.
+    var userCode: String? = nil
     let expiresAt: Double
 }
 struct ConnectionSignInResult: Codable, Sendable, Equatable {
@@ -271,9 +273,11 @@ extension APIClient {
     func connectWithKey(_ body: ConnectionKeyBody) async throws -> ConnectionAccount {
         try await connectionWrite("/api/connections/keys", method: "POST", body: body)
     }
-    func disconnect(_ account: String) async throws {
-        struct Done: Decodable, Sendable { let disconnected: Bool }
-        let _: Done = try await connectionWrite("/api/connections/accounts/\(account)", method: "DELETE", body: String?.none)
+    /// False when the service did not confirm that the login ended there too.
+    func disconnect(_ account: String) async throws -> Bool {
+        struct Done: Decodable, Sendable { let ended: Bool? }
+        let done: Done = try await connectionWrite("/api/connections/accounts/\(account)", method: "DELETE", body: String?.none)
+        return done.ended != false
     }
     func setConnectionPermission(_ account: String, permission: ConnectionPermission? = nil, choices: [String: ConnectionToolChoice]? = nil) async throws {
         struct Body: Encodable { let permission: String?; let choices: [String: String]? }

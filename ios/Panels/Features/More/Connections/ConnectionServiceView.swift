@@ -48,6 +48,7 @@ struct ConnectionServiceView: View {
                     ConnectionHead(service: service, name: name, detail: account.map { $0.name } ?? "\(accounts.count) accounts")
                 }
             }
+            LoginNotEndedNote()
             if let account {
                 ConnectionAccountSections(account: account, isOnlyAccount: accounts.count == 1,
                                           signInAgain: { connecting = .again(account, in: listed) }, addAccount: addAccount) {
@@ -154,7 +155,7 @@ private struct ConnectionAccountSections: View {
                     .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             }
             ConnectionRemoveButton(title: "Disconnect", question: "Disconnect for every agent?", action: removal) {
-                do { try await store.client.disconnect(account.accountId) }
+                do { if try await !store.client.disconnect(account.accountId) { store.connectionCatalog.loginNotEnded = true } }
                 catch let error as APIError where error.status == 404 {}
             } onRemoved: {
                 onRemoved()
