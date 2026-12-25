@@ -10,6 +10,8 @@ enum ConversationItemIconName: String, CaseIterable, Sendable {
 enum ConversationItemMark: Equatable, Sendable {
     case icon(ConversationItemIconName)
     case glyph(ConversationToolKind)
+    /// The own icon of a connected service.
+    case service(String, String)
 }
 
 /// The words are the web's (web/src/components/conversation/ConversationTranscript.svelte and

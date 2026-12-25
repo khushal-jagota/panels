@@ -341,6 +341,8 @@ struct ConversationTranscriptRow: View {
                     if waiting, let words { InlineProse(words).font(ConversationTypography.body).conversationNote() }
                 }
                 .accessibilityIdentifier("conversation-ask")
+            case "connection_card":
+                ConversationConnectionRow(row: body, model: model, readOnly: readOnly, open: $open)
             case "turn_ended" where body.ending == "failed":
                 turnFailed(body)
             case "proposal_filed", "proposal_decided":

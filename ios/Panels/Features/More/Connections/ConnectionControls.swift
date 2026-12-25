@@ -169,3 +169,13 @@ struct ConnectionsDangerousModeRow: View {
         }
     }
 }
+
+extension AppStore {
+    /// The sign-in that a card asks for: the same account again, or a new one.
+    func connectRequest(_ card: ConnectionCard) -> ConnectRequest {
+        let service = connectionCatalog.index?.byID[card.service]
+        let account = resources.handle(ConnectionResources.accounts).value?.accounts.first { $0.accountId == card.accountId }
+        if let account { return .again(account, in: service) }
+        return service.map(ConnectRequest.new) ?? .init(service: card.service, name: card.serviceName)
+    }
+}

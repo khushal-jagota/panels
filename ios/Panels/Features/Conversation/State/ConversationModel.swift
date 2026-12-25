@@ -566,8 +566,8 @@ struct ConversationTailWaits {
         }
     }
 
-    var items: [ConversationItem] = [] { didSet { if oldValue != items { projectionRevision += 1; credentialDrafts.settle(items) } } }
-    var expandedBodies: [String: ConversationBody] = [:] { didSet { if oldValue != expandedBodies { projectionRevision += 1 } } }
+    var items: [ConversationItem] = [] { didSet { if oldValue != items { projectionRevision += 1; credentialDrafts.settle(items); readConnectionAsk() } } }
+    var expandedBodies: [String: ConversationBody] = [:] { didSet { if oldValue != expandedBodies { projectionRevision += 1; readConnectionAsk() } } }
     /// A part of the chat that did not load. A `lost` read never got its answer over the
     /// connection, so it runs again by itself when the live stream returns.
     struct PartFailure: Equatable { var text: String; var lost = false }
@@ -576,6 +576,17 @@ struct ConversationTailWaits {
     private(set) var pendingRequests: [ConversationStatus.RequestIdentity] = []
     private(set) var askDecision: ReviewAskDecision?
     private(set) var askReadRevision = 0
+
+    /// The oldest open ask of a connection in the loaded thread. It can outlive its turn, so the
+    /// status does not name it.
+    private(set) var connectionAsk: ConversationBody?
+    private(set) var connectionDecision: ReviewAskDecision?
+    private func readConnectionAsk() {
+        let open = items.lazy.compactMap { [expandedBodies] in expandedBodies[$0.key] ?? $0.body?.value }.first(where: \.isConnectionAsk)
+        guard open != connectionAsk else { return }
+        if open?.cardId != connectionAsk?.cardId { connectionDecision = open == nil ? nil : ReviewAskDecision() }
+        connectionAsk = open
+    }
 
     private func retainRequests(_ requests: [ConversationStatus.RequestIdentity]) {
         guard pendingRequests != requests else { return }
@@ -899,7 +910,7 @@ struct ConversationTailWaits {
         return projectedTurnDurations[turnKey]
     }
     var latestMessage: ConversationRow? {
-        rows.last(where: { $0.own || $0.senderLabel != nil || ["agent_message", "user_input", "permission_ask"].contains($0.body?.kind ?? $0.item?.body?.value?.kind ?? "") || $0.id == liveRow?.id })
+        rows.last(where: { $0.own || $0.senderLabel != nil || ["agent_message", "user_input", "permission_ask", "connection_card"].contains($0.body?.kind ?? $0.item?.body?.value?.kind ?? "") || $0.id == liveRow?.id })
     }
     /// The queue as the tray shows it: the messages that the lens shows, as on the web. A held
     /// prompt whose row has arrived is in the thread.

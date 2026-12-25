@@ -110,7 +110,7 @@ struct AgentAskForm: View {
             if decision.state?.waiting == true {
                 if review {
                     HStack(spacing: 6) {
-                        Text(decision.permission == nil ? UserAttentionLabel.answer : UserAttentionLabel.permission)
+                        Text(decision.permission?.connection?.card.map(ConnectionCardWords.ask) ?? (decision.permission == nil ? UserAttentionLabel.answer : UserAttentionLabel.permission))
                             .fontWeight(.semibold).foregroundStyle(PanelsTheme.Web.secondary)
                         Text("From \(from)").foregroundStyle(PanelsTheme.Web.tertiary)
                     }.panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .medium)
@@ -119,7 +119,7 @@ struct AgentAskForm: View {
                 if !review, decision.saved || decision.unconfirmed, let answer = decision.foldedAnswer(banner: store.serverConnection.banner) {
                     folded(answer)
                 } else if let permission = decision.permission {
-                    permissionView(permission)
+                    if let card = permission.connection?.card { connectionView(permission, card) } else { permissionView(permission) }
                 } else if let input = decision.userInput {
                     if review {
                         ForEach(input.questions, id: \.questionId) { question in questionView(question) }
@@ -288,7 +288,10 @@ struct AgentAskForm: View {
                     .buttonStyle(ReviewButtonStyle())
             }
         }
-        options {
+        options { answers(permission) }
+    }
+
+    private func answers(_ permission: ReviewAskState.Permission) -> some View {
             ForEach(permission.orderedOptions, id: \.optionId) { option in
                 Button {
                     guard current() else { return }
@@ -303,6 +306,71 @@ struct AgentAskForm: View {
                 .disabled(decision.unconfirmed)
                 .overlay(alignment: .trailing) { if decision.hasSign(option) { sign(option.optionId).padding(.trailing, 7) } }
             }
+    }
+
+    // MARK: An ask of a connection
+
+    @State private var showsData = false
+    @State private var connecting: ConnectRequest?
+
+    @ViewBuilder private func connectionView(_ permission: ReviewAskState.Permission, _ card: ConnectionCard) -> some View {
+        if card.type == "sign_in" {
+            HStack(spacing: 10) {
+                ConnectionIcon(service: card.service, name: card.serviceName)
+                Text(card.serviceName).font(ConversationTypography.body.weight(.semibold)).foregroundStyle(PanelsTheme.Web.strong)
+            }
+            if let account = card.accountName {
+                Text(account).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
+            }
+            if let reason = card.reason, !reason.isEmpty { InlineProse(reason).font(ConversationTypography.body).foregroundStyle(PanelsTheme.Web.secondary) }
+            ReviewButtonRow {
+                answers(permission)
+                Button("Connect") { Haptics.play(.tap); connecting = store.connectRequest(card) }
+                    .buttonStyle(ReviewButtonStyle(primary: true)).accessibilityIdentifier("review.ask.connect")
+            }
+            .sheet(item: $connecting) { ConnectSheet($0, store: store) }
+        } else {
+            requestText {
+                Text(permission.title).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
+                    .fixedSize(horizontal: false, vertical: true)
+                connectionData(card)
+            }
+            VStack(spacing: 6) { answers(permission) }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { optionsMeasured?($0) }
+        }
+    }
+
+    /// The mail or the data, in a row that opens. A request outside the tool list has no other
+    /// words, so it shows whole.
+    @ViewBuilder private func connectionData(_ card: ConnectionCard) -> some View {
+        let data = ConnectionRequestData(card)
+        let isWhole = card.type == "action" && card.tool == nil
+        let opens = card.type == "action" && !isWhole && !data.text.isEmpty
+        let row = HStack(spacing: 8) {
+            ConnectionIcon(service: card.service, name: card.serviceName, size: 16)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(card.type == "script" ? card.scriptName ?? "Script" : data.headline ?? card.serviceName)
+                    .fontWeight(.medium).foregroundStyle(PanelsTheme.Item.label).lineLimit(2)
+                Text((card.type == "script" ? "Uses " : "From ") + card.account).foregroundStyle(PanelsTheme.Item.system).lineLimit(2)
+            }.multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            if opens {
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(PanelsTheme.Item.system)
+                    .rotationEffect(.degrees(showsData ? 90 : 0))
+            }
+        }
+        .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, relativeTo: .footnote)
+        .frame(minHeight: 44).contentShape(Rectangle())
+        if opens {
+            Button { withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { showsData.toggle() } } label: { row }
+                .buttonStyle(.plain).accessibilityValue(showsData ? "Expanded" : "Collapsed").accessibilityIdentifier("review.ask.data")
+        } else { row }
+        if isWhole || (opens && showsData) {
+            Text(data.text).font(.system(size: codeSize, design: .monospaced)).textSelection(.enabled)
+                .foregroundStyle(PanelsTheme.Item.quiet).fixedSize(horizontal: false, vertical: true)
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                .background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityIdentifier("review.ask.detail")
         }
     }
 

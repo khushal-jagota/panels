@@ -100,6 +100,7 @@
 		419CB715256B361A2ADD1848 /* ConversationOperationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5BB8DA7E55591E718983169 /* ConversationOperationTests.swift */; };
 		4209F9578C5CCF67DD299F41 /* FormSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D90961A8FB03CFDE65907BCA /* FormSheet.swift */; };
 		42194117829BDAA7DC2B0CC8 /* ConversationControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11C17B7BB5C41D804C0A91D3 /* ConversationControls.swift */; };
+		43EF5E34171C51E9FAC09292 /* ConversationConnectionRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46D939CABF99FA719070321A /* ConversationConnectionRow.swift */; };
 		4421B3D01E0666FF976EEABD /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D4FCDBCAD742D3FCA6B73F0 /* Theme.swift */; };
 		4522386A6FFC9ECEFBC90DF3 /* SettingsPlaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = A75FE0676788069835F05F93 /* SettingsPlaces.swift */; };
 		45B55B8C8E60651660FBFAE0 /* MessageState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D20D6D8846D0B943DE7CFE7 /* MessageState.swift */; };
@@ -384,6 +385,7 @@
 		F9E07DD386F3F72DB31CF208 /* ReviewMessagesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BA1D090E38AC7958361DF0F /* ReviewMessagesTests.swift */; };
 		FA8B9255C9A250AB3535F32F /* PanelsApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C53D8C52A18D5B5D1295C5F /* PanelsApp.swift */; };
 		FC48768AA39CFA7FF42A1994 /* ResourceDemand.swift in Sources */ = {isa = PBXBuildFile; fileRef = F885AF972642AA485F0C34D1 /* ResourceDemand.swift */; };
+		FC5FD575AFCF592843D944C7 /* ConnectionCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDB83A1D54E17C48245A0831 /* ConnectionCard.swift */; };
 		FDFE6ADACE950453A345B463 /* TicketView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C99A69BEF25D336DE99BFC97 /* TicketView.swift */; };
 		FE0CA0631D9A9D4A018B80BF /* storybook in Resources */ = {isa = PBXBuildFile; fileRef = 35C92BB83D1A4CBCEF247E8B /* storybook */; };
 		FF0C822462AFBBAFDDEBF4E4 /* ConversationKeyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74867F880B2EB717DF10F4B4 /* ConversationKeyboard.swift */; };
@@ -551,6 +553,7 @@
 		44A03180A04081A3B14FEB0F /* ShareItemsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareItemsView.swift; sourceTree = "<group>"; };
 		45D1D3F55F765F418A830E69 /* ReviewProposalCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewProposalCard.swift; sourceTree = "<group>"; };
 		46B5521C2500176002A41539 /* sidebar-cards */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "sidebar-cards"; path = "../assets/sidebar-cards"; sourceTree = SOURCE_ROOT; };
+		46D939CABF99FA719070321A /* ConversationConnectionRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationConnectionRow.swift; sourceTree = "<group>"; };
 		477C73613E42AE6412DBA1BA /* ProposalCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProposalCardView.swift; sourceTree = "<group>"; };
 		47A70D70AFB6D9EF5EF29D49 /* TicketModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TicketModels.swift; sourceTree = "<group>"; };
 		48A3B4E50BDA238482EBD10E /* ReviewActivityContentState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewActivityContentState.swift; sourceTree = "<group>"; };
@@ -759,6 +762,7 @@
 		D9B358E3DE851766D7E556EF /* NavigationViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationViewTests.swift; sourceTree = "<group>"; };
 		DAE6007AAD5FA3B53AFB245D /* PageChart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageChart.swift; sourceTree = "<group>"; };
 		DCDBEEB1F264107CC2E7303C /* NotificationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationController.swift; sourceTree = "<group>"; };
+		DDB83A1D54E17C48245A0831 /* ConnectionCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionCard.swift; sourceTree = "<group>"; };
 		DF0A7B4341F6A7D860883FB5 /* SidebarCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarCards.swift; sourceTree = "<group>"; };
 		E1A9D0A1C2870A01499137AB /* UsageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageView.swift; sourceTree = "<group>"; };
 		E1C2CC993CA2159A9A499F6C /* ArchivedManagersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchivedManagersView.swift; sourceTree = "<group>"; };
@@ -1187,6 +1191,7 @@
 				2B2DFC7D17A1FDE66FBE7D43 /* AttachmentMenu.swift */,
 				4E14D772F937B8AB5E66452E /* ConversationCamera.swift */,
 				97455D4F3ED2EC37B032C64D /* ConversationComposer.swift */,
+				46D939CABF99FA719070321A /* ConversationConnectionRow.swift */,
 				11C17B7BB5C41D804C0A91D3 /* ConversationControls.swift */,
 				B28027137F862D5F32A98AF1 /* ConversationCredentialCard.swift */,
 				585539166A183A1AB6B7E4F2 /* ConversationItemIcon.swift */,
@@ -1623,6 +1628,7 @@
 		BE0DE2B5F69441A68BA0E19D /* Models */ = {
 			isa = PBXGroup;
 			children = (
+				DDB83A1D54E17C48245A0831 /* ConnectionCard.swift */,
 				C7890C0DA03B34FB40302E61 /* ConversationContracts.swift */,
 				CA16F145F22B057F92A16BB3 /* QueuedMessageEdit.swift */,
 			);
@@ -2138,6 +2144,7 @@
 				DFD04861FEC65F1051A7AAE7 /* ConnectQuestion.swift in Sources */,
 				95FD57A6D9381EBC46BBCAE5 /* ConnectRun.swift in Sources */,
 				0D6A64C3216814F1F1408AAD /* ConnectSheet.swift in Sources */,
+				FC5FD575AFCF592843D944C7 /* ConnectionCard.swift in Sources */,
 				23D8E279194B84E8BCF047DC /* ConnectionControls.swift in Sources */,
 				5E5D2E7342D9B4F42AF6F0D2 /* ConnectionIcons.swift in Sources */,
 				BF82C20B71846A66666326E8 /* ConnectionServiceView.swift in Sources */,
@@ -2146,6 +2153,7 @@
 				4F167F6EBFB6825747E88F2A /* ConversationAPI.swift in Sources */,
 				54FEA4DE85891B75A61BB8DD /* ConversationCamera.swift in Sources */,
 				3B018BE831D27833AEF08A4C /* ConversationComposer.swift in Sources */,
+				43EF5E34171C51E9FAC09292 /* ConversationConnectionRow.swift in Sources */,
 				66BD8ED02BC7D0693ABC694D /* ConversationContracts.swift in Sources */,
 				42194117829BDAA7DC2B0CC8 /* ConversationControls.swift in Sources */,
 				1E26F992ACDA5679C5E6EEC4 /* ConversationCredentialCard.swift in Sources */,

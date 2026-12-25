@@ -494,6 +494,8 @@ struct ReviewAskState: Decodable, Equatable, Sendable {
         let title: String
         let detail: String?
         let options: [PermissionOption]
+        /// The card of a connection. Its answer has its own address.
+        var connection: ConversationBody? = nil
         var orderedOptions: [PermissionOption] {
             let once = options.filter { $0.optionKind == "allow_once" }
             let other = options.filter { $0.optionKind != "allow_once" && !$0.optionKind.hasPrefix("reject") }

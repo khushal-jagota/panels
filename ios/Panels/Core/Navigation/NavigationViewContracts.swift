@@ -186,7 +186,7 @@ struct ViewPendingAsk: Codable, Equatable, Sendable {
     let permission: ReviewAskState.Permission?
     let userInput: ReviewAskState.UserInput?
     let keyRequest: ConversationBody?
-    private enum CodingKeys: String, CodingKey { case kind, request }
+    private enum CodingKeys: String, CodingKey { case kind, request, card }
     init(permission: ReviewAskState.Permission? = nil, userInput: ReviewAskState.UserInput? = nil, keyRequest: ConversationBody? = nil) {
         self.permission = permission; self.userInput = userInput; self.keyRequest = keyRequest
     }
@@ -194,13 +194,18 @@ struct ViewPendingAsk: Codable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try? decoder.container(keyedBy: CodingKeys.self)
         let kind = try? container?.decode(String.self, forKey: .kind)
-        permission = kind == "permission" ? try? ReviewAskState.Permission(from: decoder) : nil
+        permission = switch kind {
+        case "permission": try? ReviewAskState.Permission(from: decoder)
+        case "connection_card": (try? container?.decode(ConversationBody.self, forKey: .card))?.connectionPermission
+        default: nil
+        }
         userInput = kind == "user_input" ? try? ReviewAskState.UserInput(from: decoder) : nil
         keyRequest = kind == "credential_request" ? try? container?.decode(ConversationBody.self, forKey: .request) : nil
     }
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        if let permission { try container.encode("permission", forKey: .kind); try permission.encode(to: encoder) }
+        if let card = permission?.connection { try container.encode("connection_card", forKey: .kind); try container.encode(card, forKey: .card) }
+        else if let permission { try container.encode("permission", forKey: .kind); try permission.encode(to: encoder) }
         else if let userInput { try container.encode("user_input", forKey: .kind); try userInput.encode(to: encoder) }
         else if let keyRequest { try container.encode("credential_request", forKey: .kind); try container.encode(keyRequest, forKey: .request) }
     }

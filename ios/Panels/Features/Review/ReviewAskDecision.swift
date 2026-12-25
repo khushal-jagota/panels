@@ -164,6 +164,11 @@ extension APIClient {
 
     func load(item: ReviewItem, api: APIClient, viewFreshAt: Date?, now: Date = .now) async {
         guard let id = item.conversationId, !loading else { return }
+        if let ask = item.pendingAsk, ask.pendingPermissionAsk?.connection != nil, let owner = item.owner {
+            waitingSince = item.waitingSince
+            loadConnection(ask, id: id, owner: owner, api: api)
+            return
+        }
         dropStaleWindowAsk(now: now)
         owner = item.owner
         conversationID = id
@@ -191,6 +196,14 @@ extension APIClient {
             guard !Task.isCancelled else { return }
             if state == nil { showReadFailure(error) }
         }
+    }
+    /// The card has all that the ask needs, and it outlives its turn.
+    func loadConnection(_ ask: ReviewAskState, id: String, owner: ConversationOwner, api: APIClient) {
+        self.owner = owner
+        conversationID = id
+        server = LocalStore.server(api.baseURL)
+        error = nil; readLost = false
+        accept(ask, knownAt: .now, api: api)
     }
     private func showReadFailure(_ error: any Error) {
         let failure = ServerReadFailure(error)
@@ -322,7 +335,9 @@ extension APIClient {
         guard !dropStaleWindowAsk(now: now), available, let ask = permission, ask.askId == askID,
               ask.options.contains(option), let id = conversationID else { return false }
         let question = AskAnswer.Question(id: ask.askId, prompt: ask.title, answers: [option.optionId], labels: [option.label])
-        return enqueue(AskAnswer(conversationID: id, request: .permission(askID: ask.askId, optionID: option.optionId), questions: [question]), api: api)
+        let request: AskAnswer.Request = ask.connection == nil ? .permission(askID: ask.askId, optionID: option.optionId)
+            : .connection(cardID: ask.askId, answer: option.optionId)
+        return enqueue(AskAnswer(conversationID: id, request: request, questions: [question]), api: api)
     }
 
     private func enqueue(_ answer: AskAnswer, api: APIClient) -> Bool {
