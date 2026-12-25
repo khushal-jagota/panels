@@ -1,8 +1,9 @@
 # Native notifications
 
 Official iPhone builds can connect to any configured Regular Staff home.
-Native push for other homes is future work. These signing and delivery steps apply
-to the official publisher's test and live deployments.
+A home with an Apple key sends directly to Apple. Each other home sends locked alerts through
+our push service. See [Homes that use the push service](#homes-that-use-the-push-service).
+The key and signing steps below apply to the official publisher's test and live deployments.
 
 ## What Regular Staff does today
 
@@ -62,7 +63,7 @@ an alert never accepts a proposal, marks a conversation read or sends a message.
 A missing, unsafe or unknown route shows a calm error. The app refuses a payload
 for a different configured server and never changes the server automatically.
 Message alerts also offer the standard iOS text Reply action. The action requires
-device authentication. It needs no notification extension or extra entitlement.
+device authentication.
 iOS launches the app in the background for this action, including after termination.
 The delegate reads the selected server without a SwiftUI scene. It refuses a reply
 for another server or a payload without its original conversation and recipient.
@@ -108,6 +109,42 @@ and Simulator builds retain `APNS_REGISTRATION_ENABLED=NO` and report **Server
 delivery is not connected yet**. For a signed Debug build, explicitly set
 `APNS_REGISTRATION_ENABLED=YES` and match `APNS_ENVIRONMENT` to its signed entitlement.
 Permission alone does not prove delivery. Simulator injections bypass Apple and the server.
+
+## Homes that use the push service
+
+Before each registration, the app reads `iphone_push` from `/api/notifications/settings`:
+
+| Value | What the app does |
+| --- | --- |
+| `direct`, or no field | Registers the Apple token at the home, and deletes a pass that it still has. |
+| `service` | Renews its pass at the push service, then registers the address and `message_key` at the home. |
+| `off` | Deletes its pass and registers nothing. |
+
+If the home does not answer, the app sends nothing and tries again at the next return. A home
+that uses the service never gets an Apple token.
+
+`PushPassKeeper` owns the passes. A pass has an ID, a phone key, a message key and one address
+for each Apple token: alerts, card starts and the card in use. A new Apple token always gets a
+new address. The home moves to a verified new address with the same pass. Each request to the
+service has a higher revision. The service deletes each address that a request leaves out, so the
+app sends the saved card addresses until ActivityKit reports that the card is gone. The app gives
+card tokens to the service before it reports their addresses to the home.
+
+The passes are one item in the shared Keychain. It stays on this iPhone and is readable after the
+first unlock. The same item holds the delete list. Turn off, a change of home, a withdrawn
+permission and Remove each put passes on that list. The app sends the deletes at each start and
+each return, also with no home, until the service answers. An entry has only the pass ID and the
+phone key. It survives Remove and names no home. The words "A notification can still arrive" show
+only while the delete waits.
+
+A locked alert has `pass` and `sealed` beside `aps`. The extension `PanelsNotificationService`
+opens it with `LockedAlert` and shows the words. An alert that does not open keeps the fixed
+words. A tap on it opens it again in the app. The home's tests and `PushPassTests` read the same
+examples, `PanelsTests/Fixtures/locked-alerts.json`.
+
+An urgent message has the Time Sensitive level, also from a home that sends directly. The app
+has the entitlement `com.apple.developer.usernotifications.time-sensitive`, so such a message can
+pass a Focus. Each person can turn this off in iOS Settings.
 
 ## Review Live Activity
 

@@ -6,8 +6,16 @@ struct NativePushAPI: NativePushRegistering {
     func register(_ device: NativePushRegistration) async throws {
         _ = try await write(device, method: "PUT")
     }
-    func registerForLiveActivity(_ device: NativePushRegistration) async throws -> Int {
-        let data = try await write(device, method: "PUT")
+    func way() async throws -> HomePushWay {
+        struct Settings: Decodable { let iphone_push: HomePushWay? }
+        var request = try client.request(try client.url("/api/notifications/settings"))
+        request.timeoutInterval = RequestLimits.standard
+        let (data, response) = try await client.data(for: request)
+        try APIClient.validate(response, data: data)
+        return try JSONDecoder().decode(Settings.self, from: data).iphone_push ?? .direct
+    }
+    func registerForLiveActivity(_ device: NativePushRegistration, messageKey: String? = nil) async throws -> Int {
+        let data = try await write(device, messageKey: messageKey, method: "PUT")
         struct Registration: Decodable { let registration_version: Int }
         return try JSONDecoder().decode(Registration.self, from: data).registration_version
     }
@@ -50,11 +58,21 @@ struct NativePushAPI: NativePushRegistering {
         return try JSONDecoder().decode(LiveActivityReportResponse.self, from: data)
     }
 
-    private func write(_ device: NativePushRegistration, method: String) async throws -> Data {
+    private func write(_ device: NativePushRegistration, messageKey: String? = nil, method: String) async throws -> Data {
+        struct Body: Encodable {
+            let device: NativePushRegistration
+            let messageKey: String?
+            enum CodingKeys: String, CodingKey { case messageKey = "message_key" }
+            func encode(to encoder: Encoder) throws {
+                try device.encode(to: encoder)
+                var fields = encoder.container(keyedBy: CodingKeys.self)
+                try fields.encodeIfPresent(messageKey, forKey: .messageKey)
+            }
+        }
         var request = try client.request(try client.url("/api/notifications/apns/devices"))
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(device)
+        request.httpBody = try JSONEncoder().encode(Body(device: device, messageKey: messageKey))
         request.timeoutInterval = RequestLimits.standard
         let (data, response) = try await client.data(for: request)
         try APIClient.validate(response, data: data)

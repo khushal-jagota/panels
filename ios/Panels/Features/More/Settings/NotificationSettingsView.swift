@@ -7,7 +7,7 @@ struct NotificationSettingsView: View {
 
     var body: some View {
         List {
-            NotificationDeviceSettings()
+            NotificationDeviceSettings(way: resource.value?.iphonePush.flatMap(HomePushWay.init(rawValue:)))
             if let notifications = resource.value {
                 ForEach(notifications.subjects, id: \.key) { subject in
                     Section {

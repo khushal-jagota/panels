@@ -55,6 +55,8 @@ struct SettingsNotifications: Codable, Sendable {
         let types: [Preference]
     }
     let subjects: [Subject]
+    /// See `HomePushWay`.
+    var iphonePush: String?
 }
 struct SettingsDangerousMode: Codable, Sendable { let enabled: Bool }
 extension APIClient {

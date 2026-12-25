@@ -20,6 +20,7 @@ targets:
     sources:
       - Panels
       - LiveActivity
+      - LockedAlerts
       - MessageSending
       - path: ../assets/sidebar-cards
         type: folder
@@ -49,6 +50,7 @@ targets:
     dependencies:
       - target: PanelsLiveActivity
       - target: PanelsShare
+      - target: PanelsNotificationService
     attributes:
       SystemCapabilities:
         com.apple.Push:
@@ -114,6 +116,25 @@ targets:
         CURRENT_PROJECT_VERSION: 21
         CODE_SIGN_ENTITLEMENTS: PanelsShare/PanelsShare.entitlements
         INFOPLIST_FILE: PanelsShare/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: '1,2'
+        SKIP_INSTALL: YES
+      configs:
+        Release:
+          CODE_SIGNING_ALLOWED[sdk=iphoneos*]: YES
+  PanelsNotificationService:
+    type: app-extension
+    platform: iOS
+    sources: [PanelsNotificationService, LockedAlerts]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PANELS_APP_BUNDLE_IDENTIFIER).Notifications
+        DEVELOPMENT_TEAM: FB99BBDJBA
+        CODE_SIGN_STYLE: Automatic
+        MARKETING_VERSION: '0.1'
+        CURRENT_PROJECT_VERSION: 21
+        CODE_SIGN_ENTITLEMENTS: PanelsNotificationService/PanelsNotificationService.entitlements
+        INFOPLIST_FILE: PanelsNotificationService/Info.plist
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: '1,2'
         SKIP_INSTALL: YES

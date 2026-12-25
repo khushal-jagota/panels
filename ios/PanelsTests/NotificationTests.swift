@@ -724,6 +724,8 @@ private final class SerialLiveActivityURLProtocol: URLProtocol, @unchecked Senda
                 return state.registrations
             }
             complete(body: #"{"registered":true,"registration_version":\#(version)}"#)
+        } else if request.url?.path == "/api/notifications/settings" {
+            complete(body: #"{"iphone_push":"direct"}"#)
         } else {
             let report = Report(transport: self, body: body)
             Self.state.withLock { $0.reports.append(report) }

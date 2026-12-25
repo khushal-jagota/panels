@@ -24,6 +24,7 @@ import SwiftUI
                 KeepAwake.shared.foreground = phase == .active
                 // An app in use never waits, also when the store stays refused.
                 start.openIfReadable(unlocked: phase == .active || UIApplication.shared.isProtectedDataAvailable)
+                if phase == .active { start.whenOpen { app in Task { await app.notifications.sendPassDeletes() } } }
             }
         }
     }
@@ -82,7 +83,9 @@ private struct OpenedAppView: View {
             .task(id: notifications.leftHomeStillNotifies) {
                 guard let left = notifications.leftHomeStillNotifies else { return }
                 await ConnectQuestion.tell("Notifications from \(HomeCheck.name(left)) can still arrive",
-                    "\(HomeCheck.name(left)) did not answer, so this iPhone could not stop its notifications. It tries again each time you open the app. If \(HomeCheck.name(left)) is an old address of the Regular Staff that you use now, there is nothing to do.")
+                    notifications.waitsForPushService(left)
+                        ? "Our push service did not answer yet. A notification can still arrive. This iPhone tries again each time you open the app."
+                        : "\(HomeCheck.name(left)) did not answer, so this iPhone could not stop its notifications. It tries again each time you open the app. If \(HomeCheck.name(left)) is an old address of the Regular Staff that you use now, there is nothing to do.")
                 if !Task.isCancelled { notifications.toldAboutLeftHome() }
             }
             .onReceive(NotificationCenter.default.publisher(for: DeviceRemoval.notification).receive(on: RunLoop.main)) { note in

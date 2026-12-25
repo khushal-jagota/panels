@@ -35,12 +35,13 @@ import WebKit
         .init(name: "address and id") {
             // First, so that no registration makes a new ID after this step.
             NotificationController.shared.forgetHomes()
+            let passes = Result { try NotificationController.shared.forgetPasses() }
             // Every forget runs, so a refused one never keeps the others; the first failure fails the step.
             SettingsServerAddress.forget(in: defaults)
             let address = Result { try SharedServerAddress.forget() }
             let id = Result { try NativeClientIdentity.forget() }
             let managers = Result { try ShareSuggestion.forgetSaved() }
-            try address.get(); try id.get(); try managers.get()
+            try passes.get(); try address.get(); try id.get(); try managers.get()
         },
         .init(name: "saved copy and outbox") {
             // A cached read already queued lands before the erase, not after it.

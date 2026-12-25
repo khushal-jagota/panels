@@ -1,6 +1,11 @@
 import Foundation
 
+/// How a home sends to iPhones. An older home does not say, and it sends directly.
+enum HomePushWay: String, Decodable, Sendable { case direct, service, off }
+
 struct NativePushRegistration: Codable, Sendable, Equatable {
+    /// The Apple token for a home that sends directly, and the address of this iPhone at the push
+    /// service for a home that uses the service.
     let deviceToken: String
     let bundleId: String
     let environment: String
@@ -17,6 +22,8 @@ struct HomePushRegistration: Codable, Equatable {
     /// The id that the home knows, so the request does not add a second iPhone to its Devices list.
     let deviceID: String
     var told = false
+    /// Nil for a home that sends directly.
+    var passID: String?
 }
 
 protocol NativePushRegistering: Sendable {

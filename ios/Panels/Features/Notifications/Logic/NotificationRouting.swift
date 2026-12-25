@@ -37,7 +37,7 @@ enum NotificationRouting {
         return false
     }
 
-    static func reply(_ userInfo: [AnyHashable: Any]) -> NotificationReply? {
+    static func reply(_ userInfo: [AnyHashable: Any], title: String? = nil) -> NotificationReply? {
         guard let server = userInfo["server_url"] as? String, let serverURL = origin(server),
               let reply = userInfo["reply"] as? [String: Any],
               let conversation = reply["conversation_id"] as? String, identifier(conversation),
@@ -54,7 +54,7 @@ enum NotificationRouting {
         }
         let aps = userInfo["aps"] as? [String: Any]
         let alert = aps?["alert"] as? [String: Any]
-        let name = (alert?["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let name = (title ?? alert?["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return NotificationReply(serverURL: serverURL, conversationID: conversation, messageID: message, owner: owner,
                                  name: name.isEmpty ? "Regular Staff" : name)
     }

@@ -331,6 +331,8 @@ orientations for its existing iPhone and iPad device families.
 
 The share extension needs its own App ID, `com.khushaljagota.panels.Share`, in the same
 team. Its keychain sharing uses the team prefix that every profile already allows.
+The notification extension needs the App ID `com.khushaljagota.panels.Notifications`, with no
+capability selected. The app's own App ID needs Push Notifications and Time Sensitive Notifications.
 
 Debug and simulator builds remain unsigned. Generic iOS compile checks can
 continue to pass `CODE_SIGNING_ALLOWED=NO` explicitly. Generate the project after
