@@ -17,7 +17,7 @@ export const catalog: AcpCatalog = {
   sign_in_error,
   home_sign_in: {
     name: 'ChatGPT sign-in',
-    needed: 'Sign in with ChatGPT for OpenCode at the home.',
+    needed: 'OpenCode needs a new sign-in.',
     environment: [
       [
         'OPENCODE_CONFIG_CONTENT',

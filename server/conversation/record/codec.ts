@@ -562,6 +562,7 @@ export function conversation_event_payload_from_canonical_json(
             ? null
             : choice(result, E.AutomaticCompactionResult, 'AutomaticCompactionResult'),
         saved_session_missing: stored.saved_session_missing === true,
+        sign_in_needed: stored.sign_in_needed === true,
       });
     }
   }
@@ -812,6 +813,7 @@ export function conversation_event_payload_json_object(
         error_summary: payload.error_summary,
         ...minted('automatic_compaction_result', payload.automatic_compaction_result),
         ...(payload.saved_session_missing ? { saved_session_missing: true } : {}),
+        ...(payload.sign_in_needed ? { sign_in_needed: true } : {}),
       };
   }
 }

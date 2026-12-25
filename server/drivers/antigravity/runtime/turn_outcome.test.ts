@@ -88,5 +88,8 @@ test('only a new error step fails the turn, with the API message or the quota te
     17,
     'Error 400, Message: API key not valid. Please pass a valid API key., Status: INVALID_ARGUMENT, Details: [map[@type:type.googleapis.com/google.rpc.ErrorInfo domain:googleapis.com reason:API_KEY_INVALID]]',
   );
-  expect((await refused.failure())?.text).toContain('It needs a new key.');
+  expect(await refused.failure()).toMatchObject({
+    text: 'Antigravity needs a new key.',
+    sign_in_refused: true,
+  });
 });

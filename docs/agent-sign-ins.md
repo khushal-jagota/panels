@@ -10,6 +10,7 @@ For ChatGPT, the home keeps the lasting part and renews it, and a machine gets o
 
 - `use_on(tx, machine_id)` marks a machine. Each lease then tells that machine to use the sign-ins of the home.
 - `state(sql, backend_key)` answers from the database only, so it also works inside a write.
+- `signed_in_at_ms(sql, backend_key)` says when a person last signed in. A renewal does not change it.
 - `offers()` lists the agents that have a sign-in, with their models. It leaves out an agent whose service does not answer. If a company gives no list for a key, this is "Auto" and the models that the agent lists on another machine. It fails if no service answers.
 - `material(backend_key, machine_id)` gives a marked machine its token, and says in how many milliseconds it ends and when a newer one exists.
 - `list()` shows each sign-in without a secret: `signed_in`, `ended` or `none`, the account, and the number of open tasks on marked machines. It also gives what a screen needs to ask for one: the kind (`address` or `key`), the company, the page of the key, who pays, and the end. If no page of the company says who pays, that is null, and no screen guesses it. `agents` names all agents that use the same sign-in, so a screen shows one row for them. `problem` says why nobody can sign in now, for example because the home does not have the program of the agent.
@@ -78,7 +79,7 @@ An agent that takes a key only from its environment gets it from `secret()` on `
 Antigravity gets its key as a message on its own pipe (ACP `authenticate`), so the key is in no file, argument or environment variable. A version of `agy` that does not list this method does not start there. The program lists its models before Google sees the key, so the card asks the home if the key is good.
 
 - **The home is away.** A token stays good until its end. After that the command waits, and so does the turn. It goes on when the home is back. The card still shows the agent as signed in.
-- **The sign-in ended.** The command fails, and the turn says to sign in again at the home. The next turn asks again.
+- **The sign-in ended.** The command fails, and the turn says that the agent needs a new sign-in or a new key. The end of the turn then has the mark `sign_in_needed`. The driver sets it when the service refuses the sign-in, and `adapters.ts` sets it when the home said that it has none. On a machine with its own sign-ins it is never set. After the new sign-in, the agent [goes on by itself](cloud-computers.md#when-something-is-wrong).
 - **After a restart** the machine still knows that it has the mark, from the empty file `run/uses-home-sign-ins`.
 
 The Codex card does not offer a sign-in on that machine. It shows no usage, because Codex cannot read it with this sign-in. ChatGPT shows it.
@@ -106,5 +107,6 @@ The key goes into the environment of the process of the agent (`server/drivers/a
 This differs from Codex:
 
 - **The agent and its commands can read the key.** The same limits as above hold. To end the key, the person removes it on the page of the company.
-- **A running agent keeps its key.** A new key reaches it at its next start.
+- **A running agent keeps its key.** A new key reaches it at its next start. So a process whose key was refused takes no more prompts, and the next prompt starts a new one.
+- **Without a good key, the agent does not start.** The message of the person is refused, and the person sends it again after the new key.
 - **fx does not say that a turn ended because of the key.** ACP gives no reason for a refusal. So the failed turn sends the person to the last message of fx, which names the key. After the home tested the key again, the next start asks for a new key.

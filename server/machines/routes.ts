@@ -115,7 +115,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       database: services.database,
       system: services.conversationSystem,
       registry: app.executor_registry,
-      github: services.github,
       now: () => services.clock.nowUnix(),
     }));
   };

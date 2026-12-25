@@ -5,13 +5,17 @@ import type { ConnectionOperations } from '../connections/service.ts';
 import { OWNER } from '../core/contracts.ts';
 import type { Clock } from '../core/clock.ts';
 import type { Config } from '../core/config.ts';
+import { PromptDeliveryMode } from '../conversation/contracts.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
+import { RECOVERY_PROMPT } from '../conversation/deploy_interruptions/coordinator.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import { require_released_revision } from '../installation/join_command.ts';
 import { accept_machine_link } from '../machine_link/home.ts';
 import { replace_credential } from '../machines/executor_credentials.ts';
 import { MachineRemovals } from '../machines/removal.ts';
+import { supervisor_id, supervisor_with_id } from '../managers/supervisors.ts';
+import { send_message } from '../message_delivery/service.ts';
 import { conversation_link_lock } from '../runtime/conversation_start.ts';
 import { work_move_runtime } from '../work_moves/operations.ts';
 import { needs_new_cloud_computer, replace_cloud_computer } from '../work_moves/removed_machine.ts';
@@ -68,6 +72,18 @@ export function create_cloud_computers(home: CloudHome, accounts: CloudAccounts)
         if (database.read((sql) => needs_new_cloud_computer(sql, ticket_id)))
           await replace_cloud_computer(database, system, ticket_id, now());
       }),
+    continue_work: async (owner, conversation_id, sender_message_id) => {
+      await send_message(
+        system,
+        database,
+        clock,
+        { principal: OWNER, conversationId: null },
+        owner.kind === 'ticket' ? owner : supervisor_with_id(supervisor_id(owner)),
+        RECOVERY_PROMPT,
+        PromptDeliveryMode.queue,
+        { system_message: true, conversation_id, sender_message_id },
+      );
+    },
     set_up: async (box) =>
       set_up_box(box, await machine_package(box.signal), async () => {
         const { credential } = database.write((tx) => replace_credential(tx, box.machine_id));

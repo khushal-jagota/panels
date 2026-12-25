@@ -15,7 +15,8 @@
  * A compaction of the working context during the attempt's turn is `conversation_compacted`.
  *
  * A turn that failed because its tool dropped the model leaves the attempt waiting when the same
- * write holds the prompt that continues it on a newer model.
+ * write holds the prompt that continues it on a newer model. A turn that failed without a sign-in
+ * of the home also leaves it waiting, because the agent goes on after the new sign-in.
  *
  * A turn that ends `interrupted` or `unavailable` after a stop that someone asked for leaves the
  * attempt waiting, as a turn that ended without a proposal does. A turn cut off any other way,
@@ -28,6 +29,7 @@
 import type { TransactionSql } from '../core/database/contracts.ts';
 import type { LifecycleFact, LifecycleTransition } from '../conversation/record/lifecycle.ts';
 import { model_notice_is_held } from '../conversation/record/data/model_notice.ts';
+import { sign_in_failure } from '../conversation/record/data/sign_in_failure.ts';
 import { PROMPT_OUTCOMES } from '../conversation/record/data/sender.ts';
 import { has_unread_notes, is_paired_stage } from './data/step_attempts.ts';
 import { apply } from './core/apply.ts';
@@ -144,8 +146,11 @@ export function report_ticket_turns(
       return;
     case 'failed':
       if (!follows) return;
-      // The next turn does this turn's work on a newer model, so the attempt waits for it.
-      if (continues_on_newer_model(tx, transition.conversation_id))
+      // The next turn does this turn's work, on a newer model or after a new sign-in at the home.
+      if (
+        continues_on_newer_model(tx, transition.conversation_id) ||
+        sign_in_failure(tx, transition.conversation_id) !== null
+      )
         apply(tx, 'attempt_waiting', attempt_id, turn.turn_number, now);
       else
         apply(

@@ -25,7 +25,7 @@ const QUOTA_OF_SOME_MODELS = /\bquota reached\. Please switch to [^.]+ models\b/
 const SESSION_ID = /^[\w-]+$/;
 export const QUOTA_EXHAUSTED_TEXT = 'You have reached your Antigravity quota for this period.';
 const KEY_REFUSED = /\breason:API_KEY_INVALID\b/;
-const KEY_REFUSED_TEXT = 'Google refused the Gemini key of Antigravity. It needs a new key.';
+const KEY_REFUSED_TEXT = 'Antigravity needs a new key.';
 const UNEXPLAINED_ERROR_TEXT = 'Antigravity stopped this turn because of an error.';
 
 function read_steps<T>(path: string, read: (database: BetterSqlite3.Database) => T): T | undefined {
@@ -71,7 +71,8 @@ function error_step_failure(type: unknown, payload: unknown): AcpPromptFailure |
         this_model_only: QUOTA_OF_SOME_MODELS.test(text),
       },
     };
-  if (KEY_REFUSED.test(text)) return { text: KEY_REFUSED_TEXT, account_limit: null };
+  if (KEY_REFUSED.test(text))
+    return { text: KEY_REFUSED_TEXT, account_limit: null, sign_in_refused: true };
   const api_error = API_ERROR.exec(text);
   return {
     text: api_error === null ? UNEXPLAINED_ERROR_TEXT : api_error[2]!.trim(),

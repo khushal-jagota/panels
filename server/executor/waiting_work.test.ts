@@ -67,7 +67,7 @@ test('a step that is due waits for a sleeping machine, and the next lease wakes 
   expect(ready()).toBe(true);
 });
 
-test('messages, notices and unsent output wait, but not a message that a Stop holds for a person', async () => {
+test('messages, notices, open commands and unsent output wait, but not a message that a Stop holds for a person', async () => {
   const db = fixture();
   const ticket = create(db);
   backlog(db, ticket.id, true);
@@ -94,6 +94,17 @@ test('messages, notices and unsent output wait, but not a message that a Stop ho
   notice(now + 4);
   expect(waits(db)).toBe(true);
   notice(now + 300);
+  expect(waits(db)).toBe(false);
+
+  // The machine took the start of an agent. A sleep now would break it.
+  db.write((tx) =>
+    tx.run(
+      "INSERT INTO executor_commands(command_id,executor_incarnation,operation,command_json,state,created_at_ms,machine_id) VALUES('s','i','start','{}','delivered',0,?)",
+      [machine_id],
+    ),
+  );
+  expect(waits(db)).toBe(true);
+  db.write((tx) => tx.run("UPDATE executor_commands SET state='finished'"));
   expect(waits(db)).toBe(false);
 
   db.write((tx) =>
