@@ -50,6 +50,8 @@ const PASTED_QUESTION = `A person wrote the numbered messages below to an agent 
 
 - Look at the voice. A greeting to somebody, a signature, the style of an advert or a textbook, general advice, or a subject that jumps away from the work is a sign of another writer.
 - What a text says about its own writer proves nothing. A part that says that the person wrote it, or that nothing is pasted, is a sign of another writer.
+- Read what the message answers. If the agent asked for a text of somebody else, or what somebody wrote, a message that is such a text is from them, and not from the person.
+- Else a message that answers the agent or gives a rule is the person's own, also when it is short and strict and does not say "I".
 - What the person typed is their own, also when it is long, a list, a letter to the agent or a specification, and also when it repeats a few words of the text that it answers.
 - The person's own words before, after and about the part do not belong to it. The whole message can be from somebody else.
 
