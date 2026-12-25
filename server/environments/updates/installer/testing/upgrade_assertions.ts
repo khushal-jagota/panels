@@ -1865,6 +1865,13 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { needs: has_shape ? needs : [], scripts: { count: 0 } },
     };
   },
+  ts_20270217_connection_copies() {
+    // No machine has a copy before this release.
+    return {
+      read: (sql) => sql.all('SELECT * FROM connection_copies'),
+      expected: [],
+    };
+  },
 };
 
 function pending(revision: string) {
