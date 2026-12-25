@@ -209,6 +209,8 @@ if (claude) {
   folder.write_state({ ...m.state, next_night: day(0) });
   night_time = new Date(`${day(0)}T06:00:00Z`);
   note('A night with the real Claude starts by itself', await until(() => m.night_runs, 70));
+  // The night goes on when the model list goes away.
+  has_models = false;
   let ok = 0,
     all = 0;
   while (m.night_runs) {
@@ -216,10 +218,11 @@ if (claude) {
     if (await save(m, 100 + all).catch(() => false)) ok++;
     await new Promise((r) => setTimeout(r, 5000));
   }
+  has_models = true;
   const patterns =
     (await m.use('list_pages', {})).text.match(/wiki\/personal\/patterns\/[\w-]+/g) ?? [];
   note(
-    'The night ends well and writes theme pages',
+    'The night ends well without the model list and writes theme pages',
     m.state.last_night?.completed === true && patterns.length > 0,
     [...new Set(patterns)],
   );
