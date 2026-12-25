@@ -146,6 +146,16 @@ The old file stays after the move, because a backup from before the update can o
 
 `server/connections/keys/fixtures/python-cipher.json` checks that the move can open old values. An earlier server made it, and nothing makes it again. Its key and values are public invented test data.
 
+## What does not go through Connections
+
+- **Tools that an agent program brings.** If a person connected a service in their Claude or ChatGPT account, or set up an MCP server on a machine, the agents of that program have those tools too. Such a call does not come to the home, so no permission here covers it, and "Off" does not stop it. See [plugins and MCP connections](conversations.md).
+- **The sign-ins of agent programs**, with their own files, and the model keys `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`. The agent program itself uses them.
+- **The product's own services.** The updates, with an optional token for the release repository. Apple push and web push. The package list, with a key that the home makes. The desktop setup, with the SSH login of a server.
+- **What the machines of Regular Staff use between themselves**, and the login of Tailscale.
+- **Git at a host that is not GitHub.** It uses the Git login of each machine. `npm` uses the settings of each machine in the same way.
+- **A command stage, or a script that a person or an agent writes.** It runs as an ordinary program. Nothing stops it if it brings its own login. The rule is to use a connection or a saved key.
+- **A voice service on the home itself.** It is no outside service.
+
 ## Code outside `server/connections/`
 
 - `server/command_runs/home.ts`: the checks of the home when a command run reads a key. `server/command_runs/redaction.ts`: the redaction of the values that it read.
