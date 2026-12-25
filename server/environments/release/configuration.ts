@@ -7,10 +7,24 @@ const DRIVER_RELEASE_FILES = BUILT_IN_MANIFESTS.flatMap(
 export const DRIVER_SOURCE_FILES = DRIVER_RELEASE_FILES.filter(
   (path) => !path.startsWith('server/'),
 );
-/** node-gyp writes installation paths here. These build inputs are not runtime files. */
-export const PRODUCTION_PACKAGE_BUILD_SCRATCH_FILES: readonly string[] = [
+/**
+ * node-gyp writes installation paths into these build inputs. `obj.target` also holds a hard link
+ * to the built addon, so a library path written for one name replaces that of the other.
+ */
+export const PRODUCTION_PACKAGE_BUILD_SCRATCH: readonly string[] = [
   'better-sqlite3/build/Makefile',
   'better-sqlite3/build/config.gypi',
+  ...['Makefile', 'config.gypi', 'sshcrypto.target.mk', 'Release/obj.target', 'Release/.deps'].map(
+    (name) => 'ssh2/lib/protocol/crypto/build/' + name,
+  ),
+  ...[
+    'Makefile',
+    'config.gypi',
+    'cpufeatures.target.mk',
+    'deps',
+    'Release/obj.target',
+    'Release/.deps',
+  ].map((name) => 'cpu-features/build/' + name),
 ];
 export const APP_FORMAT = 'panels-app-v1' as const;
 export const APP_ARCHIVE_NAME = 'panels-app.tar.gz';

@@ -17,7 +17,7 @@ import { hash_archive, write_hardlinks_as_files } from '../../../environments/re
 import { digest_machine_build } from '../../../environments/release/machine_identity.ts';
 import {
   ARCHIVE_GZIP_LEVEL,
-  PRODUCTION_PACKAGE_BUILD_SCRATCH_FILES,
+  PRODUCTION_PACKAGE_BUILD_SCRATCH,
 } from '../../../environments/release/configuration.ts';
 import { path_is_within } from '../../../core/path_containment.ts';
 import { BUILT_IN_MANIFESTS } from '../../../drivers/built_in_manifests.ts';
@@ -145,7 +145,7 @@ export async function assemble_mac_runtime(options: MacPackageOptions) {
   await cp(modules, join(runtime, 'server/node_modules'), {
     recursive: true,
     verbatimSymlinks: true,
-    filter: (path) => !PRODUCTION_PACKAGE_BUILD_SCRATCH_FILES.includes(relative(modules, path)),
+    filter: (path) => !PRODUCTION_PACKAGE_BUILD_SCRATCH.includes(relative(modules, path)),
   });
   for (const path of BUILT_IN_MANIFESTS.flatMap(
     ({ manifest }) => manifest.install?.pruned_paths ?? [],
