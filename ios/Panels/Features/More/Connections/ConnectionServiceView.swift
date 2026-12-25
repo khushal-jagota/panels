@@ -144,6 +144,7 @@ private struct ConnectionAccountSections: View {
         Section {
             if isOnlyAccount, store.connectionCatalog.index?.byID[account.service] != nil {
                 Button("Add account", action: addAccount).frame(maxWidth: .infinity).foregroundStyle(PanelsTheme.text)
+                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             }
             ConnectionRemoveButton(title: "Disconnect", question: "Disconnect for every agent?", action: removal) {
                 do { try await store.client.disconnect(account.accountId) }

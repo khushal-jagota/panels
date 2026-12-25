@@ -20,8 +20,8 @@ struct ConversationConnectionRow: View {
     var body: some View {
         if let card = body_.card, let words = body_.words {
             let waits = body_.state == "pending"
-            let line = ConversationItemLine(mark: .service(card.service, card.serviceName), status: waits ? .waiting : .done,
-                                            label: label(card, words), preview: preview(card, words))
+            let line = ConversationItemLine(mark: body_.state == "allowed_by_dangerous_mode" ? .icon(.shield) : .service(card.service, card.serviceName), status: waits ? .waiting : .done,
+                                            label: label(card, words), preview: preview(card, words), wraps: true)
             VStack(alignment: .leading, spacing: 4) {
                 if card.type == "sign_in", waits, !readOnly {
                     ConversationItemRow(line: line, open: .constant(true), note: card.reason) {
@@ -44,8 +44,6 @@ struct ConversationConnectionRow: View {
                             }
                         }
                     }
-                } else if body_.state == "allowed_by_dangerous_mode" {
-                    twoLines(line)
                 } else {
                     let details = details(card, words)
                     if details.isEmpty { ConversationItemRow(line: line) }
@@ -94,19 +92,6 @@ struct ConversationConnectionRow: View {
             .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .leading : .trailing)
             .padding(.leading, 24).padding(.trailing, 8).padding(.bottom, 8)
     }
-    /// These words name the switch, so they never end in dots.
-    private func twoLines(_ line: ConversationItemLine) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            ConversationItemIcon(mark: .icon(.shield)).foregroundStyle(PanelsTheme.Item.quiet).padding(.top, 1)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(line.label).foregroundStyle(PanelsTheme.Item.label)
-                Text(line.preview ?? "").foregroundStyle(PanelsTheme.Item.system)
-            }.fixedSize(horizontal: false, vertical: true)
-        }
-        .panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote).padding(.vertical, 6)
-        .accessibilityElement(children: .combine)
-    }
-
     private func press(_ work: @escaping () async throws -> ConversationBody) { action.start({ answered = try await work() }, onSuccess: {}) }
 
     /// An answer that waited on this phone and reached a closed card.

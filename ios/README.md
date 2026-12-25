@@ -455,7 +455,7 @@ rate, delivery through APNs, or every navigation route.
 | `Panels/Features/Orchestrator` | Orchestrator worker (server calls it manager) |
 | `Panels/Features/Chief` | Chief of Staff worker |
 | `Panels/Features/Artifacts` | Artifact list and viewer worker |
-| `Panels/Features/More` | Settings and its pages: Appearance, Notifications, Staff, Worker types, Archived, Schedules, Usage, Devices, Machines, Backends, Diagnostics and Updates |
+| `Panels/Features/More` | Settings and its pages: Appearance, Notifications, Staff, Worker types, Archived, Schedules, Connections, Usage, Devices, Machines, Backends, Diagnostics and Updates |
 | `PanelsTests` | Focused contract verification; coordinate shared fixture changes |
 | `project.yml`, `Panels.xcodeproj` | Integration owner; regenerate once after combining added files |
 
@@ -549,7 +549,7 @@ Settings is one list. The Regular Staff server row at its top shows what the hom
 its address. A tap opens the address form, and a long press copies the address. The Updates
 row opens the software update page. It says "Up to date", or names an offer or a failure.
 Below are three groups: Appearance and Notifications, then Staff, Worker types,
-Archived and Schedules, then Usage, Devices, Machines, Backends and Diagnostics. Each row opens its page through
+Archived, Schedules and Connections, then Usage, Devices, Machines, Backends and Diagnostics. Each row opens its page through
 `AppRoute.settingsPage`, or through the route that the page already had.
 
 An update starts after the native confirmation alert.
@@ -575,6 +575,16 @@ Where a machine has no such agent, it installs the agent first. The machine owns
 so it goes on when the sheet closes, and the phone only asks again with the same number.
 When its sheet closes, it cancels the sign-in in progress, also one whose start answers late.
 A code and a return address stay in the sheet and go into no log and no error.
+
+Connections shows the accounts, the keys and the list of services of the home. [Connections](../docs/connections.md)
+has the rules. The list comes once from `/api/connections/services`, and `ConnectionIcons` cuts each icon
+out of one picture for each theme. `ConnectSheet` is the one sheet that connects a service or signs an
+account in again, from any screen, and `ConnectRun` holds its steps. The sign-in opens in the window of
+iOS (`ASWebAuthenticationSession`) and comes back on `panels://`. That address says only that the window is
+done, so the app always asks the home for the result, also after a window that the person closed. Pages
+where a person makes a key or a Google setup open in Safari, because the person can be signed in there.
+The app keeps the step and the ID of a Google setup on the phone, and never the secret or a key. If iOS
+closes the app, the person pastes the secret again.
 
 Diagnostics, the VPS page, shows six readings of the home machine with their trends, then the
 services and the processes. One control sets the period of every trend: 5 minutes, 24 hours
@@ -981,6 +991,13 @@ a visit to another app, so a key can be copied from Safari. `--review` with
 `PANELS_CONVERSATION_TEST=ConversationOperationTests/testCredentialRequestCardsSaveAndDecline`
 saves a pasted key, saves named fields with a key file, and declines a third request
 against the stub. Place a fake `AuthKey_TEST.p8` in the Simulator's On My iPhone folder first.
+
+A connection card (`connection_card`) asks for a sign-in or for an action, or tells of a permission change.
+The home chooses its words, and the app shows them as they are. An action or a script has its answers above the
+message box, with the whole request in a row that opens. "Always allow" answers show only for a listed
+tool, because the home refuses them for others. These answers take the way of every permission: the outbox
+keeps them without a connection. "Decline" of a sign-in in the thread, "Undo" and "Retry delivery" go
+straight to the home. A card over 128 KB loads its request by itself.
 
 Opening shows the latest line. The thread is a UIKit collection view with its own
 layout; each row is still SwiftUI. The layout measures each row and keeps the

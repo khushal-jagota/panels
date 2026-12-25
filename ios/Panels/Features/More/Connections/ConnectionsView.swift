@@ -101,6 +101,7 @@ struct ConnectionsView: View {
                 if found.count > shown {
                     Button("Show more") { withAnimation(PanelsTiming.move.animation) { shown += 20 } }
                         .frame(maxWidth: .infinity).foregroundStyle(PanelsTheme.text)
+                        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 }
                 Button { connecting = .address } label: {
                     SettingsRow("Something else", symbol: "plus", detail: "By its MCP address").contentShape(Rectangle())
@@ -159,7 +160,8 @@ struct ConnectionRow<Ending: View>: View {
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) { words; ending }.frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                words.frame(maxWidth: .infinity, alignment: .leading).layoutPriority(1)
+                words.layoutPriority(1)
+                Spacer(minLength: 0)
                 ending
             }
         }.padding(.vertical, PanelsTheme.Space.xs)

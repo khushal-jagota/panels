@@ -330,6 +330,10 @@ form Chat shows (see [README](README.md)) and "From" with the card's title. It d
 only Skip, because the form has Save and Decline. Both go straight to the server, so
 they need the connection. A key request larger than 4 KB is not on the record.
 
+A connection request shows here as in the thread. If a saved answer reaches a request that is closed
+already, the home does not take it. Review then shows a card with the present state of the request, and
+Dismiss removes it (`ReviewLateAnswerCard`).
+
 An ask card leaves when its own answer closes the ask, or when the queue drops it.
 If the queue cannot fit a key request and the conversation read has no open ask,
 the card opens the conversation so the owner can answer there.

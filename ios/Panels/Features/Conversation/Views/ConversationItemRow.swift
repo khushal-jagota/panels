@@ -112,9 +112,14 @@ struct ConversationItemRow<Details: View>: View {
         } else { standardSentence }
     }
 
-    private var standardSentence: some View {
-        let stacked = dynamicTypeSize.isAccessibilitySize
-        return HStack(alignment: stacked ? .top : .center, spacing: 8) {
+    @ViewBuilder private var standardSentence: some View {
+        if line.wraps, !dynamicTypeSize.isAccessibilitySize {
+            ViewThatFits(in: .horizontal) { sentence(stacked: false); sentence(stacked: true) }
+        } else { sentence(stacked: dynamicTypeSize.isAccessibilitySize) }
+    }
+
+    private func sentence(stacked: Bool) -> some View {
+        HStack(alignment: stacked ? .top : .center, spacing: 8) {
             Group {
                 switch line.status {
                 case .done: ConversationItemIcon(mark: line.mark).foregroundStyle(PanelsTheme.Item.quiet)
@@ -122,7 +127,7 @@ struct ConversationItemRow<Details: View>: View {
                 case .waiting: ConversationItemRing(turning: turning, color: PanelsTheme.Item.accent)
                 }
             }
-            .padding(.top, stacked ? 12 : 0)
+            .padding(.top, !stacked ? 0 : dynamicTypeSize.isAccessibilitySize ? 12 : 5)
             let label = Text(line.displayLabel)
                 .foregroundStyle(line.status == .waiting ? PanelsTheme.Item.accent : PanelsTheme.Item.label)
             let preview = line.displayPreview.flatMap { $0.isEmpty ? nil : $0 }.map {

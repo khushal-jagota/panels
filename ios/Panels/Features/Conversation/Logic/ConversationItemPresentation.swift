@@ -26,6 +26,8 @@ struct ConversationItemLine: Equatable {
     var displayLabel: String { InlineMarkdown.label(label) }
     var displayPreview: String? { previewLiteral ? preview : preview.map(InlineMarkdown.label) }
     var ended: String? = nil
+    /// Goes to more lines instead of losing words.
+    var wraps = false
 }
 
 struct ConversationStatusLine: Equatable {
