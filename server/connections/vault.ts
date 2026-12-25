@@ -24,6 +24,7 @@ export class Vault {
   private readonly database: Database;
   private readonly paths: ReturnType<typeof connection_paths>;
   private readonly now: () => number;
+  private opener: { of: string; key: Buffer } | null = null;
   constructor(database: Database, database_path: string, now: () => number) {
     this.database = database;
     this.paths = connection_paths(database_path);
@@ -59,6 +60,36 @@ export class Vault {
     } catch {
       return null;
     }
+  }
+  /** When each login that can be renewed ends, and how long it lives, in milliseconds. */
+  renewable_logins(): Map<string, { ends_at: number; lifetime: number }> {
+    const key = this.database.read((sql) => this.current(known_fingerprint(sql)));
+    const file = logins_file(this.paths.directory);
+    const found = new Map<string, { ends_at: number; lifetime: number }>();
+    if (key === null || !existsSync(file)) return found;
+    const logins = new BetterSqlite3(file, { readonly: true, fileMustExist: true });
+    try {
+      const opened_by = this.connector_key(key);
+      for (const { id, value } of logins
+        .prepare('SELECT id,value FROM connections')
+        .all() as Array<{ id: string; value: string }>) {
+        const text = open_connector_value(value, opened_by);
+        const login = text === null ? null : (JSON.parse(text) as SavedLogin);
+        const ends_at = Date.parse(login?.expiresAt ?? '');
+        const lifetime = Number(login?.metadata?.expires_in) * 1000;
+        if (login?.refreshToken && ends_at > 0 && lifetime > 0)
+          found.set(id, { ends_at, lifetime });
+      }
+      return found;
+    } finally {
+      logins.close();
+    }
+  }
+  /** Kept, because it takes the home 60 milliseconds to make. */
+  private connector_key(key: Buffer): Buffer {
+    const of = fingerprint(key);
+    if (this.opener?.of !== of) this.opener = { of, key: connector_key(key) };
+    return this.opener.key;
   }
   private current(known: string | undefined): Buffer | null {
     const key = read_key(this.paths.key);
@@ -101,6 +132,12 @@ export class Vault {
     return key;
   }
 }
+/** What this file reads of a login that the connector saved. */
+interface SavedLogin {
+  refreshToken?: string;
+  expiresAt?: string;
+  metadata?: { expires_in?: unknown };
+}
 const known_fingerprint = (sql: ReadSql): string | undefined =>
   sql.get<{ key_fingerprint: string }>('SELECT key_fingerprint FROM connection_store')
     ?.key_fingerprint;
@@ -125,8 +162,11 @@ export function saved_logins_open(paths: { directory: string; key: string }): bo
         .prepare('SELECT value FROM connections UNION ALL SELECT value FROM oauth_client_configs')
         .pluck()
         .all() as string[];
-      const opened_by = scryptSync(passphrase(key), CONNECTOR_SALT, KEY_BYTES);
-      return sealed.length === 0 || sealed.some((value) => connector_value_opens(value, opened_by));
+      const opened_by = connector_key(key);
+      return (
+        sealed.length === 0 ||
+        sealed.some((value) => open_connector_value(value, opened_by) !== null)
+      );
     } finally {
       logins.close();
     }
@@ -138,23 +178,23 @@ export function saved_logins_open(paths: { directory: string; key: string }): bo
 // The connector gives out no way to try a key, so this repeats its own form of a sealed value.
 const CONNECTOR_SALT = 'oomol-connect-local-secret-store-v1';
 const CONNECTOR_PREFIX = 'enc:v1:';
-function connector_value_opens(value: string, key: Buffer): boolean {
-  if (!value.startsWith(CONNECTOR_PREFIX)) return false;
+function open_connector_value(value: string, key: Buffer): string | null {
+  if (!value.startsWith(CONNECTOR_PREFIX)) return null;
   const [iv, tag, sealed] = value
     .slice(CONNECTOR_PREFIX.length)
     .split('.')
     .map((part) => Buffer.from(part, 'base64url'));
-  if (!iv || !tag || !sealed) return false;
+  if (!iv || !tag || !sealed) return null;
   try {
     const opened = createDecipheriv(SEAL, key, iv);
     opened.setAuthTag(tag);
-    opened.update(sealed);
-    opened.final();
-    return true;
+    return opened.update(sealed, undefined, 'utf8') + opened.final('utf8');
   } catch {
-    return false;
+    return null;
   }
 }
+const connector_key = (key: Buffer): Buffer =>
+  scryptSync(passphrase(key), CONNECTOR_SALT, KEY_BYTES);
 function fingerprint(key: Buffer): string {
   return createHash('sha256').update('connections:').update(key).digest('hex');
 }

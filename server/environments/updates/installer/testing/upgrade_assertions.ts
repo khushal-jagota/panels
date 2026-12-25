@@ -1657,8 +1657,14 @@ const assertions: Record<string, UpgradeAssertion> = {
       'connection_store',
     ];
     return {
+      // The GitHub step adds its own account.
       read: (sql) =>
-        tables.map((table) => sql.get<{ rows: number }>(`SELECT count(*) AS rows FROM ${table}`)),
+        tables.map((table) =>
+          sql.get<{ rows: number }>(
+            `SELECT count(*) AS rows FROM ${table}` +
+              (table === 'connection_accounts' ? " WHERE service!='github'" : ''),
+          ),
+        ),
       expected: tables.map(() => ({ rows: 0 })),
     };
   },
@@ -1723,6 +1729,71 @@ const assertions: Record<string, UpgradeAssertion> = {
         ],
         attempts: [{ attempt_id: 'told', request_id: 'asked', status: 'queued' }],
         old: [],
+      },
+    };
+  },
+  ts_20270214_github_connection(tx) {
+    // A home with code on GitHub asks once for the sign-in. The Project keeps its address.
+    const address = 'git@github.com:invented/garden.git';
+    // It is the newest Project, because the colour step numbers the Projects by age.
+    const has_address = tx.get(
+      "SELECT 1 FROM pragma_table_info('projects') WHERE name='repository_url'",
+    );
+    if (has_address)
+      tx.run(
+        "INSERT INTO projects(id,name,summary,folder_path,repository_url,default_branch,created_at,updated_at) VALUES('github_garden','GitHub garden','',NULL,?,'main',4000000000,4000000000)",
+        [address],
+      );
+    return {
+      read: (sql) => ({
+        accounts: sql.all(
+          "SELECT service,service_name,permission,state,connector_id,sealed_login,checked_at FROM connection_accounts WHERE service='github'",
+        ),
+        repositories: sql.all(
+          "SELECT repository_url,ticket_use,github_account_id FROM project_repositories WHERE project_id='github_garden'",
+        ),
+        private_repositories: sql.all('SELECT * FROM private_github_repositories'),
+      }),
+      expected: {
+        accounts: has_address
+          ? [
+              {
+                service: 'github',
+                service_name: 'GitHub',
+                permission: 'none',
+                state: 'signed_out',
+                connector_id: null,
+                sealed_login: null,
+                checked_at: null,
+              },
+            ]
+          : [],
+        repositories: has_address
+          ? [{ repository_url: address, ticket_use: 'main', github_account_id: null }]
+          : [],
+        private_repositories: [],
+      },
+    };
+  },
+  ts_20270215_cloud_computers(tx) {
+    // Older releases have this table under its earlier name, and their own checks cover the rename.
+    const has_presence = tx.get("SELECT 1 FROM sqlite_schema WHERE name='machine_presence'");
+    if (has_presence) {
+      tx.run(
+        "INSERT INTO machines(machine_id,name,icon,color,is_home) VALUES('awake','Awake','laptop','jade',0)",
+      );
+      tx.run("INSERT INTO machine_presence(machine_id,last_lease_at_ms) VALUES('awake',5)");
+    }
+    return {
+      read: (sql) => ({
+        presence: sql.all(
+          "SELECT last_lease_at_ms,asleep_since_ms FROM machine_presence WHERE machine_id='awake'",
+        ),
+        boxes: sql.all('SELECT * FROM cloud_computers'),
+      }),
+      expected: {
+        presence: has_presence ? [{ last_lease_at_ms: 5, asleep_since_ms: null }] : [],
+        boxes: [],
       },
     };
   },

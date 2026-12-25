@@ -5,6 +5,8 @@ export interface ServiceRefusal {
   /** Seconds or a date, as the service wrote it. */
   retry_after: string | null;
 }
+/** Names the login of a call. */
+export const LOGIN_HEADER = 'x-oo-connector-app-id';
 export interface ConnectorSetup {
   kind: 'setup';
   directory: string;
@@ -18,6 +20,8 @@ export interface ConnectorCall {
   path: string;
   headers: Record<string, string>;
   body: string | null;
+  /** Renews this login, which ends at this time, and sends nothing else. */
+  renews?: { login: string; expires_at: number };
   /** A file of the home that goes as a form, in place of the body. */
   file?: { path: string; name: string };
 }

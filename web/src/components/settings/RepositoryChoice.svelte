@@ -1,5 +1,5 @@
 <script lang="ts">
-  /* The repositories of the GitHub account. One that `taken` has a word for stays ticked. */
+  /* The repositories of the connected GitHub accounts. One that `taken` has a word for stays ticked. */
   import { findRepositories, type GitHubRepository } from "../../lib/github/github";
 
   let { repositories, taken, chosen = $bindable() }: {
@@ -10,6 +10,7 @@
   } = $props();
   let search = $state("");
   let atEnd = $state(false);
+  const several = $derived(new Set(repositories.map(({ account_id }) => account_id)).size > 1);
   const found = $derived(findRepositories(repositories, search));
 
   function toggle(name: string): void {
@@ -33,11 +34,11 @@
       {@const ticked = word !== null || chosen.includes(repository.full_name)}
       <button type="button" role="checkbox" aria-checked={ticked} disabled={word !== null}
         onclick={() => toggle(repository.full_name)} data-repository={repository.full_name}>
-        <b>{name}</b><span>{owner}{word === null ? "" : ` (${word})`}</span>
+        <b>{name}</b><span>{owner}{several && repository.account !== null && repository.account !== owner ? `, as ${repository.account}` : ""}{word === null ? "" : ` (${word})`}</span>
         <i>{#if ticked}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 8.4 2.7 2.7 5.3-6" /></svg>{/if}</i>
       </button>
     {:else}
-      <p>{repositories.length === 0 ? "This account has no code that it can change." : "No repository has this name."}</p>
+      <p>{repositories.length === 0 ? "The connected accounts have no code that they can change." : "No repository has this name."}</p>
     {/each}
   </div>
 </div>

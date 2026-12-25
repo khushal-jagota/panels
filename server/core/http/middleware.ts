@@ -19,6 +19,7 @@ import type { ClientIdentity } from '../../client_versions/contracts.ts';
 import type { Database } from '../database/contracts.ts';
 import type { Clock } from '../clock.ts';
 import { TRUSTED_INGRESS_CONFIGURED } from '../authority/identity.ts';
+import { NOT_TAKEN } from './not_taken.ts';
 import { http_route_label, type HttpRequestScope } from './lifetime.ts';
 import { is_executor_link_connection } from './executor_link.ts';
 import { ClientLiveStreams, count_live_stream } from './live_streams/index.ts';
@@ -135,7 +136,7 @@ export function installMiddleware(
         if (!admitted) {
           return reply
             .code(503)
-            .header('X-Panels-Write-Admitted', 'false')
+            .headers(NOT_TAKEN)
             .send({
               error: {
                 code: 'update_in_progress',
@@ -269,7 +270,7 @@ export function installMiddleware(
         if (sha !== undefined && sha !== config.app_sha) {
           return reply
             .code(409)
-            .header('X-Panels-Write-Admitted', 'false')
+            .headers(NOT_TAKEN)
             .send({
               error: {
                 code: 'screens_outdated',
@@ -291,7 +292,7 @@ export function installMiddleware(
             lease.release();
             return reply
               .code(503)
-              .header('X-Panels-Write-Admitted', 'false')
+              .headers(NOT_TAKEN)
               .send({
                 error: {
                   code: 'update_in_progress',

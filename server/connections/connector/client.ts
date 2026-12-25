@@ -4,6 +4,7 @@ import { is_record } from '../../core/records.ts';
 import type { ToolEffect } from '../../shared/connections.ts';
 import { tool_effect } from './tool_effect.ts';
 import { NO_ANSWER, NO_ANSWER_MESSAGE } from '../contracts.ts';
+import { LOGIN_HEADER } from './messages.ts';
 import type { ServiceRefusal } from './messages.ts';
 import type { Connector } from './process.ts';
 
@@ -89,16 +90,19 @@ export class ConnectorClient {
     method: string,
     path: string,
     body?: unknown,
-    options: { login?: string; public_origin?: string } = {},
+    options: { login?: string; public_origin?: string; renews_at?: number } = {},
   ): Promise<ConnectorValue> {
     const answer = await this.process.call(options.public_origin ?? null, {
       method,
       path,
       headers: {
         'content-type': 'application/json',
-        ...(options.login ? { 'x-oo-connector-app-id': options.login } : {}),
+        ...(options.login ? { [LOGIN_HEADER]: options.login } : {}),
       },
       body: body === undefined ? null : JSON.stringify(body),
+      ...(options.login && options.renews_at !== undefined
+        ? { renews: { login: options.login, expires_at: options.renews_at } }
+        : {}),
     });
     let value: unknown = null;
     try {
@@ -187,6 +191,20 @@ export class ConnectorClient {
     return !given.ok && answer.refusal === null && OTHER_WAY_IN.test(given.message)
       ? { ...given, code: DIRECT_NEEDS_OTHER_WAY }
       : given;
+  }
+  /**
+   * Renews a login that ends at this time. The connector renews only for a request, so this names
+   * one, and the connector process does not send it.
+   */
+  async renew(service: string, login: string, expires_at: number): Promise<ConnectorOutcome> {
+    return outcome(
+      await this.request(
+        'POST',
+        '/v1/proxy/' + encodeURIComponent(service),
+        { method: 'GET', endpoint: '/' },
+        { login, renews_at: expires_at },
+      ),
+    );
   }
   /** The connector takes a copy. */
   async save_file(path: string, name: string): Promise<{ fileId: string }> {
