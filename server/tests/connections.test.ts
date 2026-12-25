@@ -259,7 +259,9 @@ async function home(programs: Record<string, ServiceProgram> = {}) {
 test('an action reaches the service only as the permissions of its account say', async () => {
   const { f, ticket_id, operations, connector, sent, call, agent, connect, card } = await home();
   connector.accepts = false;
-  expect((await connect()).json().error.message).toBe('The service did not accept this key.');
+  expect((await connect()).json().error.message).toBe(
+    'The service did not answer, or it did not accept this. Check what you entered.',
+  );
   expect(connector.logins.size).toBe(0);
   connector.accepts = true;
   const connected = await connect();
@@ -556,10 +558,14 @@ test('a program signs in with a short code, and acts only through one allowed us
   expect(await sign_in('sam')).toBe(second);
   dead.add(`${KEY}-of-sam`);
   await call('PATCH', `/accounts/${second}/permissions`, { permission: 'none' });
-  expect(await push({}, refuses)).toMatchObject({
-    state: 'signed_out',
-    message: expect.stringContaining('the User has the request in the chat'),
-  });
+  // The answer of the second one comes when the first has stopped the account.
+  const one = push({}, refuses);
+  const two = push({}, async () => (await one, await refuses()));
+  for (const used of await Promise.all([one, two]))
+    expect(used).toMatchObject({
+      state: 'signed_out',
+      message: expect.stringContaining('the User has the request in the chat'),
+    });
 
   const { accounts } = operations;
   expect(await accounts.disconnect(second)).toEqual({ ended: true });

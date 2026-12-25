@@ -13,6 +13,7 @@ export function notification_payload(intent: NotificationIntent): string {
     body: intent.body,
     route: intent.route,
     tag: intent.tag,
+    ...(intent.urgent ? { urgent: true } : {}),
   });
 }
 function vapid_private_key(identity: WebPushIdentity): string {

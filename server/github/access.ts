@@ -4,7 +4,12 @@ import type { OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import { connected_accounts } from '../connections/connected.ts';
 import type { ConnectedAccount } from '../connections/connected.ts';
 import { NO_ANSWER, NO_ANSWER_MESSAGE } from '../connections/contracts.ts';
-import type { Acted, ConnectorOutcome } from '../connections/contracts.ts';
+import type {
+  Acted,
+  ConnectorOutcome,
+  ProgramAction,
+  ProgramAnswer,
+} from '../connections/contracts.ts';
 import type { ConnectionOperations } from '../connections/service.ts';
 import type { RequestContext } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -170,22 +175,30 @@ export class HomeGitHubAccess {
     this.runtime.database.write((tx) => data.repository_needs_sign_in(tx, repository));
     return github_not_connected(repository);
   }
-  /** For a read that no agent asked for. */
-  private async with_login<T>(
+  private async read<T>(
+    ctx: RequestContext | null,
     { account_id }: ConnectedAccount,
+    input: ProgramAction['input'],
     ask: (login: string) => Promise<T>,
-  ): Promise<T> {
-    const used = await this.runtime.connections.use(
-      null,
+  ): Promise<ProgramAnswer<T>> {
+    return await this.runtime.connections.use(
+      ctx,
       {
         account_id,
         tools: [PROGRAM_TOOLS.read.tool],
-        input: {},
+        input,
         after_allow: 'agent_repeats_it',
         sign_in_reason: reason_for(null),
       },
       async (login) => ({ signed_in: true, value: await ask(login) }),
     );
+  }
+  /** For a read that no agent asked for. */
+  private async with_login<T>(
+    account: ConnectedAccount,
+    ask: (login: string) => Promise<T>,
+  ): Promise<T> {
+    const used = await this.read(null, account, {}, ask);
     if (used.state !== 'done') throw new PlannerError('validation', 'GitHub is signed out.');
     return used.value;
   }
@@ -197,24 +210,37 @@ export class HomeGitHubAccess {
       .read((sql) => connected_accounts(sql, 'github'))
       .filter(({ state }) => state === 'active');
   }
-  /** The repositories of each connected account, with the account that a new Project keeps. */
-  async repositories(): Promise<AccountRepository[]> {
+  /**
+   * The repositories of each connected account, with the account that a new Project keeps. An agent
+   * needs the permission of each account, and `not_listed` says why one is not in its list.
+   */
+  async repositories(
+    ctx: RequestContext | null,
+  ): Promise<{ repositories: AccountRepository[]; not_listed: string[] }> {
     const accounts = this.active_accounts();
     if (accounts.length === 0)
       throw new PlannerError('validation', 'GitHub is not connected. Connect it in Connections.');
+    const not_listed: string[] = [];
     const lists = await Promise.all(
       accounts.map(async (account) => {
-        const found = await this.with_login(account, (login) =>
+        const { account_id, name } = account;
+        const input = { list: 'The repositories that this account can change' };
+        const used = await this.read(ctx, account, input, (login) =>
           this.runtime.client.repositories(login),
         );
-        const { account_id, name } = account;
-        return found.map((repository) => ({ ...repository, account_id, account: name }));
+        if (used.state !== 'done') {
+          not_listed.push(`${name ?? 'GitHub'}: ${not_read(used)}`);
+          return [];
+        }
+        return used.value.map((repository) => ({ ...repository, account_id, account: name }));
       }),
     );
+    if (not_listed.length === accounts.length)
+      throw new PlannerError('agent_forbidden', not_listed.join('\n'));
     const first = new Map<string, AccountRepository>();
     for (const repository of lists.flat())
       if (!first.has(repository.full_name)) first.set(repository.full_name, repository);
-    return [...first.values()];
+    return { repositories: [...first.values()], not_listed };
   }
   /** Null when no connected account can answer. No login of this computer takes its place. */
   async branch_heads(
@@ -249,6 +275,11 @@ export class HomeGitHubAccess {
   }
 }
 
+function not_read(answer: Exclude<ProgramAnswer<unknown>, { state: 'done' }>): string {
+  if (answer.state === 'blocked') return answer.reason;
+  if (answer.state === 'signed_out') return answer.message;
+  return `The User must allow this. Card ${answer.card_id} waits in the chat. After the answer you get a message. Then ask for the list again.`;
+}
 const reason_for = (repository: string | null): string =>
   repository ? `To work with ${repository}` : 'To work with GitHub';
 
