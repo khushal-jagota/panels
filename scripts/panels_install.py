@@ -221,7 +221,7 @@ def preflight(args: argparse.Namespace, target: str) -> None:
         raise ValueError("The installation root must not contain control characters.")
     if args.command == "home":
         # A server that moved away and back is in a numbered folder. The first folder can be gone.
-        # desktop/src/this_mac/setup.ts has the same rule.
+        # desktop/src/this_computer/setup.ts has the same rule.
         numbers = [
             int(match[1])
             for entry in (root.parent.iterdir() if root.parent.is_dir() else ())

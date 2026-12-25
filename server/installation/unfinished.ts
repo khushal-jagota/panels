@@ -32,10 +32,11 @@ import {
 } from '../executor/machine/platform.ts';
 import { InstallationFiles, current_directory } from './home.ts';
 import type { DirectoryProof } from './home.ts';
+import { process_runs } from './leftovers.ts';
 import { home_start_files } from './service_definition.ts';
 import type { StartedHome } from './service_definition.ts';
 
-/** `desktop/src/this_mac/setup.ts` looks for the same name. */
+/** `desktop/src/this_computer/setup.ts` looks for the same name. */
 export const UNFINISHED_FILE = 'installation-unfinished.json';
 const HALF_WRITTEN_MARK = UNFINISHED_FILE + '.new';
 /** The database gets its real name only after the mark holds its digest. */
@@ -143,12 +144,7 @@ function holds_no_installation(root: string): boolean {
 function installer_runs(root: string, mark: UnfinishedInstallation): boolean {
   const started_ms = Date.now() - uptime() * 1000;
   if (lstatSync(join(root, UNFINISHED_FILE)).mtimeMs < started_ms) return false;
-  try {
-    process.kill(mark.installer_pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
+  return process_runs(mark.installer_pid);
 }
 /**
  * What the installer itself puts where a home keeps work, beside its start files. The copied
