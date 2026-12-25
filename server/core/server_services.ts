@@ -65,6 +65,8 @@ import { AttachmentUploadService } from '../conversation/attachment_uploads/serv
 import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
 import type { MemoryRuntime } from '../memory/composition.ts';
 import { create_memory_routes } from '../memory/routes.ts';
+import { MemorySources } from '../memory_sources/index.ts';
+import { create_memory_source_routes } from '../memory_sources/routes.ts';
 import { createVoiceRoutes } from '../conversation/voice_transcription/routes.ts';
 import { remove_unused_stage_designs } from '../worker_types/stage_designs.ts';
 import { remove_unnamed_proposal_files, stored_proposal_files } from '../tickets/proposal_files.ts';
@@ -547,6 +549,16 @@ export class ServerServices {
         },
         ...(this.memory.value
           ? [{ prefix: '/api', routes: create_memory_routes(this.memory.value) }]
+          : []),
+        ...(connections
+          ? [
+              {
+                prefix: '/api',
+                routes: create_memory_source_routes(
+                  new MemorySources({ database, connections, now: () => clock.nowUnix() }),
+                ),
+              },
+            ]
           : []),
         ...(environments?.areas ?? []),
         { prefix: '/api', routes: createDriverRoutes(backendServices) },

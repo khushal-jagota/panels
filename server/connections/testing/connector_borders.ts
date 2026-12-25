@@ -30,8 +30,14 @@ export async function check_connector_borders(
   files: ServiceFiles,
   /** The tools that the program of a service matches its own actions to. */
   matched: Readonly<Record<string, readonly string[]>>,
+  /** The tools that a script of Regular Staff can read with. */
+  reads: ReadonlyArray<{ service: string; tool: string }>,
 ): Promise<void> {
   const client = new ConnectorClient(connector);
+  for (const { service, tool } of reads) {
+    const listed = (await client.tools(service, false)).find((known) => known.tool === tool);
+    expect([service, tool, listed?.effect]).toEqual([service, tool, 'read']);
+  }
   for (const [service, names] of Object.entries(matched)) {
     const listed = new Set((await client.tools(service, false)).map(({ tool }) => tool));
     expect(names.filter((name) => !listed.has(name))).toEqual([]);

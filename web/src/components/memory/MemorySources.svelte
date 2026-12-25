@@ -1,0 +1,76 @@
+<script lang="ts">
+  import { createQuery } from "@tanstack/svelte-query";
+  import type { MemoryAccount } from "../../../../server/memory_sources/contracts";
+  import { signInAgain } from "../../lib/connections/connect";
+  import { changeSources, connectSource, FIRST_OFFERED, OFFERED, signInWithoutKey } from "../../lib/memory/sources";
+  import { queries } from "../../lib/queryCatalogue";
+  import Button from "../Button.svelte";
+  import ServiceIcon from "../connections/ServiceIcon.svelte";
+  import SignInAgainKey from "../connections/SignInAgainKey.svelte";
+  import SettingsRead from "../settings/SettingsRead.svelte";
+  import SettingsRow from "../settings/SettingsRow.svelte";
+  import SettingsSection from "../settings/SettingsSection.svelte";
+  import SettingsSwitchRow from "../settings/SettingsSwitchRow.svelte";
+  import ChannelsButton from "./ChannelsButton.svelte";
+  import NowLearns from "./NowLearns.svelte";
+  import PublicLinks from "./PublicLinks.svelte";
+
+  /* What self-improving staff learns from. The setup and the page show the same rows. */
+  let { setup = false }: { /** The memory is not on yet, so a person can skip this. */ setup?: boolean } = $props();
+  const sources = createQuery(() => queries.memorySources());
+  const connections = createQuery(() => queries.connections());
+  const catalog = createQuery(() => queries.connectionCatalog());
+  const accounts = $derived(sources.data?.accounts ?? []);
+  const missing = $derived(OFFERED.filter(service => !accounts.some(account => account.service === service)));
+  let more = $state(false);
+  const all = $derived(!setup || more);
+  const WHAT = "Your staff learns your people, promises and plans. It only reads. All your agents can use what it learns.";
+  const nameOf = (service: string) => catalog.data?.byId.get(service)?.name ?? "";
+  function again(account: MemoryAccount): void {
+    const stopped = connections.data?.accounts.find(({ account_id }) => account_id === account.account_id);
+    if (stopped) signInAgain(stopped);
+  }
+</script>
+
+{#snippet nowLearns(accountId: string)}<NowLearns {accountId} {setup} slack={false} />{/snippet}
+{#snippet nowChoose(accountId: string)}<NowLearns {accountId} {setup} slack />{/snippet}
+
+<SettingsSection title="Learn from these accounts" note={setup ? `You can skip this and do it later on this page. ${WHAT}` : WHAT}>
+  {#snippet aside()}{#if setup}Optional{/if}{/snippet}
+  <SettingsRead error={sources.error ?? catalog.error} hasData={sources.data !== undefined && catalog.data !== undefined}
+    onRetry={() => Promise.all([sources.refetch(), catalog.refetch()])} loadingText="Loading your accounts…">
+    {#each accounts as account (account.account_id)}
+      {#snippet lead()}<ServiceIcon service={account.service} name={account.service_name} size={20} />{/snippet}
+      {#if account.state === "signed_out"}
+        <div class="stopped">
+          <SettingsRow label={account.service_name} description={account.name ?? ""} {lead} rowId={`memory:${account.account_id}`}>
+            {#snippet control()}<SignInAgainKey name={account.name ?? account.service_name} onclick={() => again(account)} />{/snippet}
+          </SettingsRow>
+        </div>
+      {:else if account.needs_sign_in}
+        <SettingsRow label={account.service_name} description={`${account.name ? `${account.name}. ` : ""}Connected with a key, so your staff cannot learn from it.`} {lead} rowId={`memory:${account.account_id}`}>
+          {#snippet control()}<Button variant="ghost" onclick={() => signInWithoutKey(account, account.channels === null ? nowLearns : nowChoose)}>Sign in</Button>{/snippet}
+        </SettingsRow>
+      {:else}
+        <SettingsSwitchRow label={account.service_name} switchLabel={`Learn from ${account.service_name}${account.name ? `, ${account.name}` : ""}`} {lead} rowId={`memory:${account.account_id}`}
+          checked={account.learns} save={learns => changeSources({ account_id: account.account_id, learns })}>
+          {#snippet description()}{account.name ?? ""}{#if account.channels !== null && account.learns}{account.name ? ", " : ""}<ChannelsButton {account} />{/if}{/snippet}
+        </SettingsSwitchRow>
+      {/if}
+    {/each}
+    {#each all ? missing : missing.slice(0, FIRST_OFFERED) as service (service)}
+      <SettingsRow label={nameOf(service)} rowId={`memory:connect:${service}`}>
+        {#snippet lead()}<ServiceIcon {service} name={nameOf(service)} size={20} />{/snippet}
+        {#snippet control()}<Button variant="ghost" ariaLabel={`Connect ${nameOf(service)}`} onclick={() => connectSource(service, nameOf(service), service === "slack" ? nowChoose : nowLearns)}>Connect</Button>{/snippet}
+      </SettingsRow>
+    {/each}
+    {#if all}<PublicLinks links={sources.data?.links ?? []} />
+    {:else}<button type="button" class="more" onclick={() => { more = true; }}>Show more</button>{/if}
+  </SettingsRead>
+</SettingsSection>
+
+<style>
+  .more { width:100%; min-height:46px; padding:0 var(--page-card-pad) 0 calc(var(--page-card-pad) + 24px + var(--space-4)); border:0; background:none; color:var(--tone-tertiary); font:var(--weight-small) var(--type-body) var(--font-ui); text-align:start; cursor:pointer; }
+  .more:hover { color:var(--tone-strong); }
+  .more:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:calc(-1 * var(--focus-width)); border-radius:var(--page-card-radius); }
+</style>

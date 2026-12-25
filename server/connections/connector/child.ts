@@ -8,6 +8,7 @@ import { subscribe } from 'node:diagnostics_channel';
 import { openAsBlob } from 'node:fs';
 import type { Socket } from 'node:net';
 import { createConnectorRuntime, type ConnectorRuntime } from '@oomol-lab/open-connector';
+import { google_contacts } from './google_contacts.ts';
 import { LoginTurns } from './login_turns.ts';
 import { LOGIN_HEADER } from './messages.ts';
 import type {
@@ -109,6 +110,7 @@ process.on('message', (message: ConnectorMessage) => {
       beforeAttempt: ({ context }) =>
         turns.may_send(context.operation) ? { allow: true } : { allow: false },
     },
+    customProviders: [google_contacts],
     customMcpOAuthClient: { clientName: 'Regular Staff' },
   }).then(
     (created) => {

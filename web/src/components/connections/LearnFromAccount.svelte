@@ -1,0 +1,29 @@
+<script lang="ts">
+  import { createQuery } from "@tanstack/svelte-query";
+  import type { ConnectionAccount } from "../../../../server/shared/connections";
+  import { changeSources } from "../../lib/memory/sources";
+  import { queries } from "../../lib/queryCatalogue";
+  import ChannelsButton from "../memory/ChannelsButton.svelte";
+  import SettingsSwitchRow from "../settings/SettingsSwitchRow.svelte";
+
+  /* The switch of the memory for one account. The page of self-improving staff has the same one. */
+  let { account }: { account: ConnectionAccount } = $props();
+  const memory = createQuery(() => queries.memory());
+  const sources = createQuery(() => queries.memorySources());
+  const source = $derived(memory.data?.choices ? sources.data?.accounts.find(({ account_id }) => account_id === account.account_id) : undefined);
+  const about = $derived(source?.needs_sign_in ? "It cannot, because the account is connected with a key."
+    : memory.data?.choices?.enabled ? "Self-improving staff only reads it. All your agents can use what it learns." : "Reads nothing now, because self-improving staff is off.");
+</script>
+
+{#if source}
+  <div class="learn">
+    <SettingsSwitchRow label="Learn from this account" rowId={`learn:${account.account_id}`} checked={source.learns}
+      save={learns => changeSources({ account_id: account.account_id, learns })}>
+      {#snippet description()}{about} The permissions above do not change this.{#if source.channels !== null && source.learns && source.state === "active"}{" "}<ChannelsButton account={source} />{/if}{/snippet}
+    </SettingsSwitchRow>
+  </div>
+{/if}
+
+<style>
+  .learn { margin:var(--space-2) calc(-1 * var(--page-card-pad)) 0; }
+</style>

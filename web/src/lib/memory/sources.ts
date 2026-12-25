@@ -1,0 +1,30 @@
+import type { MemoryAccount, MemoryChannel, MemoryLink, MemorySourcesChange, MemorySourcesView } from "../../../../server/memory_sources/contracts";
+import { fetchJson } from "../api";
+import { connectService, type ConnectRequest } from "../connections/connect";
+import { mutateJson } from "../mutate";
+
+const ROOT = "/api/memory/sources";
+/** Slack gives a long list of channels in many parts. */
+const SLACK_LIMIT_MS = 60_000;
+
+/** The services that a person can connect from the pages of the memory. The first ones stand in the setup. */
+export const OFFERED = ["gmail", "googlecalendar", "googlecontacts", "slack", "fireflies", "github", "twitter", "quo"] as const;
+export const FIRST_OFFERED = 4;
+/** With a pasted key, these do not say what the person reads, or refuse it. */
+const WITHOUT_KEY = new Set<string>(["slack", "twitter"]);
+
+export const changeSources = (change: MemorySourcesChange): Promise<MemorySourcesView> =>
+  mutateJson(ROOT, { method: "PATCH", body: change, limitMs: SLACK_LIMIT_MS });
+export const readChannels = async (accountId: string): Promise<MemoryChannel[]> =>
+  (await fetchJson<{ channels: MemoryChannel[] }>(`${ROOT}/${accountId}/channels`, { limitMs: SLACK_LIMIT_MS })).channels;
+export const connectSource = (service: string, name: string, connected: ConnectRequest["connected"]): void =>
+  connectService({ service, name, withoutKey: WITHOUT_KEY.has(service), connected });
+/** The account keeps its place, and gets a login that can read. */
+export const signInWithoutKey = (account: MemoryAccount, connected: ConnectRequest["connected"]): void =>
+  connectService({ service: account.service, name: account.service_name, withoutKey: true, connected,
+    account: { account_id: account.account_id, name: account.name, auth_type: "api_key" } });
+
+export const channelsText = (count: number): string => count === 0 ? "choose channels" : count === 1 ? "1 channel" : `${count} channels`;
+export const KIND_LABEL: Record<MemoryLink["kind"], string> = {
+  youtube_channel: "YouTube channel", youtube_playlist: "YouTube playlist", feed: "Podcast or blog",
+};

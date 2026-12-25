@@ -34,7 +34,7 @@ import type {
   FailedAction,
 } from '../contracts.ts';
 import * as data from './data.ts';
-import { is_raw_read } from './logic/raw_reads.ts';
+import { has_own_switch, is_listed_read } from './logic/built_in_scripts.ts';
 import {
   default_permission,
   tool_choice,
@@ -213,6 +213,22 @@ export class Permissions {
         signed_out: true,
         reason: `${row.service_name} is signed out. Ask the User with \`panels service request ${row.service}\`.`,
       };
+    const approval = script && data.script_approval(sql, account_id, script);
+    if (script && 'built_in' in script) {
+      // The choices of the account are for agents. Only the approval counts for our own script.
+      if (approval === null)
+        return {
+          state: 'blocked',
+          reason: `${script.name} is not approved for ${row.service_name}.`,
+        };
+      const named = actions === 'request' ? actions : actions.map(({ tool }) => tool);
+      return approval === 'everything' || is_listed_read(script.built_in, row.service, named, input)
+        ? { state: 'run' }
+        : {
+            state: 'blocked',
+            reason: `${script.name} cannot do this with ${row.service_name}. It is not in its list of reads.`,
+          };
+    }
     const permissions = data.read_permissions(sql, account_id);
     const choices = (actions === 'request' ? [null] : actions).map((action) => ({
       action,
@@ -227,16 +243,7 @@ export class Permissions {
         state: 'blocked',
         reason: `${off.action!.tool} is Off for ${row.service_name}. Do not look for another way.`,
       };
-    const approval = script && data.script_approval(sql, account_id, script);
-    if (script && 'built_in' in script && approval === null)
-      return {
-        state: 'blocked',
-        reason: `${script.name} is not approved for ${row.service_name}.`,
-      };
-    const only_reads =
-      actions === 'request'
-        ? is_raw_read(row.service, input)
-        : actions.every(({ effect }) => effect === 'read');
+    const only_reads = actions !== 'request' && actions.every(({ effect }) => effect === 'read');
     if (approval === 'reading' && !only_reads)
       return {
         state: 'blocked',
@@ -531,7 +538,13 @@ export class Permissions {
   /** Under "No permissions" a script that an agent runs never asks, so its approval says nothing. */
   scripts(sql: ReadSql, account_id: string): ApprovedScript[] {
     const asks = this.permission(sql, account_id) !== 'none';
-    return data.approved_scripts(sql, account_id).filter((script) => asks || script.built_in);
+    return data
+      .approved_scripts(sql, account_id)
+      .filter(({ script_id, built_in }) => (built_in ? !has_own_switch(script_id) : asks))
+      .map(({ script_id: _, ...script }) => script);
+  }
+  built_in_is_approved(sql: ReadSql, account_id: string, script: BuiltInScript): boolean {
+    return data.script_approval(sql, account_id, script) !== null;
   }
   /** The User approves a script of Regular Staff on its own screen. It never makes a card. */
   approve_built_in(
@@ -541,6 +554,9 @@ export class Permissions {
     covers: ScriptCovers,
   ): void {
     data.approve_script(tx, account_id, script, covers, this.runtime.now());
+  }
+  take_back_built_in(tx: TransactionSql, account_id: string, script: BuiltInScript): void {
+    data.forget_built_in(tx, account_id, script);
   }
   /** The script asks again. A built-in script is blocked until a person approves it again. */
   async take_back(account_id: string, approval_id: string): Promise<void> {

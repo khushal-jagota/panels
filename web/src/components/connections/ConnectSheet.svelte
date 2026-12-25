@@ -16,7 +16,7 @@
   const POLL_MS = 1500;
   const GOOGLE_SETUP_PAGE = "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true";
   const DOES: Record<string, string> = {
-    gmail: "Read, write and send email", googlecalendar: "Read and add events", googledrive: "Read and save files", notion: "Read and edit pages",
+    gmail: "Read, write and send email", googlecontacts: "Read and change contacts", googlecalendar: "Read and add events", googledrive: "Read and save files", notion: "Read and edit pages",
     slack: "Read and send messages", github: "Read and change your code", posthog: "Read product numbers", resend: "Send email", stripe: "Read payments and customers",
   };
   type Way = ConnectWay | "address";
@@ -38,6 +38,7 @@
   let newGoogle = $state(false);
   let address = $state("");
   let connectedHost = $state("");
+  let connectedAccount = $state<string | null>(null);
   let entered = $state<Record<string, string>>({});
   let pageUrl = $state("");
   /** Each opening, closing and new sign-in ends the answers of the one before. */
@@ -73,7 +74,7 @@
     turn += 1;
     clearTimeout(timer);
     request = next;
-    step = 0; newGoogle = false; address = ""; entered = {}; error = null; setup = null; ways = []; unread = false; userCode = null;
+    step = 0; newGoogle = false; address = ""; entered = {}; error = null; setup = null; ways = []; unread = false; userCode = null; connectedAccount = null;
     openDialog(dialog);
     dialog.focus({ preventScroll: true });
     void read();
@@ -93,10 +94,10 @@
     try {
       const [catalog, found] = await Promise.all([queryClient.ensureQueryData(queries.connectionCatalog()), readSetup(service)]);
       if (mine !== turn) return;
-      const listed: Way[] = [...catalog.byId.get(service)?.ways ?? []];
+      const listed: Way[] = (catalog.byId.get(service)?.ways ?? []).filter(item => item !== "key" || !request?.withoutKey);
       // An account keeps the setup that it started with. Panels also uses a saved one for the next account, except at Google.
       if (account?.auth_type === "oauth2" || (found.saved_setups.length && listed.includes("service_setup"))) listed.unshift("sign_in");
-      const byKey = account && !["oauth2", "short_code"].includes(account.auth_type);
+      const byKey = account && !request?.withoutKey && !["oauth2", "short_code"].includes(account.auth_type);
       const first = byKey ? "key" : listed[0] ?? "key";
       if (first === "github") { setup = found; ways = [...new Set(listed)]; way = first; void showCode(); return; }
       void change(() => {
@@ -115,7 +116,8 @@
     clearTimeout(timer);
     void closeDialog(dialog);
   }
-  function finish(): void {
+  function finish(accountId: string | null): void {
+    connectedAccount = accountId;
     if (request?.service === null) connectedHost = new URL(address.trim()).host;
     phase = "done"; entered = {}; pageUrl = ""; userCode = null;
   }
@@ -176,7 +178,7 @@
     if (mine !== turn) return;
     if (attempt === null || attempt.state === "waiting") { timer = setTimeout(() => void follow(attemptId, mine), POLL_MS); return; }
     void change(() => {
-      if (attempt.state === "connected") finish(); else phase = "form";
+      if (attempt.state === "connected") finish(attempt.account_id); else phase = "form";
       error = attempt.state === "not_approved" ? "You did not approve. Nothing changed." : attempt.state === "timed_out" ? "The sign-in ran out of time."
         : attempt.state === "failed" ? attempt.message ?? "The service did not finish the sign-in." : null;
     });
@@ -188,8 +190,8 @@
     phase = "busy";
     error = null;
     try {
-      await connectWithKey({ ...target(), auth_type: keyWay.auth_type, fields: filled(keyWay.fields) });
-      if (mine === turn) void change(finish);
+      const { account_id } = await connectWithKey({ ...target(), auth_type: keyWay.auth_type, fields: filled(keyWay.fields) });
+      if (mine === turn) void change(() => finish(account_id));
     } catch (problem) {
       if (mine === turn) void change(() => { phase = "form"; error = errorMessage(problem); });
     }
@@ -234,6 +236,7 @@
       </div>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       {#if phase === "done"}
+        {#if connectedAccount && request.connected}{@render request.connected(connectedAccount)}{/if}
         <Button variant="primary" class="wide" onclick={close}>Done</Button>
       {:else if phase === "reading"}
         <RowSkeletons rows={1} label="Loading…" />
@@ -261,7 +264,7 @@
             {:else}<p>Copy the ID and the secret from Google to here.</p><div class="form">{#each setup?.client_fields ?? [] as item (item.key)}{@render field(item)}{/each}</div>{/if}
           </div>
           <div class="between">
-            {#if step > 0}<Button variant="ghost" onclick={() => void change(() => { step -= 1; })}>Back</Button>{:else}<small>Once, for Gmail, Calendar and Drive</small>{/if}
+            {#if step > 0}<Button variant="ghost" onclick={() => void change(() => { step -= 1; })}>Back</Button>{:else}<small>Once, for all Google services</small>{/if}
             {#if step < 3}<Button variant="primary" onclick={() => void change(() => { step += 1; })}>Next</Button>
             {:else}<Button variant="primary" disabled={phase === "busy" || !ready(setup?.client_fields ?? [])} onclick={() => void signIn({ client: filled(setup?.client_fields ?? []) })}>{phase === "busy" ? "Opening…" : error ? "Try again" : "Sign in with Google"}</Button>{/if}
           </div>

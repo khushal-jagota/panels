@@ -10,6 +10,7 @@
   import Button from "../Button.svelte";
   import ChoiceMenu from "../ChoiceMenu.svelte";
   import SegmentedControl from "../SegmentedControl.svelte";
+  import MemorySources from "../memory/MemorySources.svelte";
   import SettingsPage from "./SettingsPage.svelte";
   import SettingsRead from "./SettingsRead.svelte";
   import SettingsRow from "./SettingsRow.svelte";
@@ -130,6 +131,7 @@
           {#snippet control()}<input class="settings-input memory-key" aria-label="Key for better search" placeholder="Voyage key" type="password" autocomplete="off" bind:value={key} />{/snippet}
         </SettingsRow>
       </SettingsSection>
+      <MemorySources setup />
     {:else}
       {#if view.problem}
         {@const problem = view.problem}
@@ -145,6 +147,7 @@
         <SettingsSwitchRow label="Learn from my work" rowId="memory:on" checked={choices.enabled} save={enabled => save({ enabled })} />
         <SettingsSwitchRow label="Only my taste" description="Learns about you, and not about how jobs are done." rowId="memory:taste" checked={choices.only_my_taste} save={only_my_taste => save({ only_my_taste })} />
       </SettingsSection>
+      <MemorySources />
       <SettingsSection>
         {@render modelRows()}
         <SettingsRow label="Key for better search" rowId="memory:key">

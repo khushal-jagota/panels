@@ -16,7 +16,7 @@ import { ConnectorProcess } from '../connections/connector/process.ts';
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
 import { check_early_renewal } from '../connections/testing/early_renewal.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
-import { is_raw_read } from '../connections/permissions/logic/raw_reads.ts';
+import { is_listed_read, named_tools } from '../connections/permissions/logic/built_in_scripts.ts';
 import { mark_restored, unsettled_restore } from '../connections/restored.ts';
 import { reads_that_nobody_looked_at } from '../connections/tools/doubtful_reads.ts';
 import { tool_effect } from '../connections/connector/tool_effect.ts';
@@ -109,8 +109,9 @@ class InventedConnector implements Connector {
       return data({});
     }
     if (path.endsWith('/connect/api-key')) {
-      const id = 'login-' + (this.logins.size + 1);
-      this.logins.set(id, { key: this.key, service: 'github', person: this.person });
+      const id = 'login-' + ++this.made;
+      const service = path.split('/')[3]!;
+      this.logins.set(id, { key: this.key, service, person: this.person });
       return data(login(id));
     }
     if (path.endsWith('/connect/custom-credential')) {
@@ -127,6 +128,7 @@ class InventedConnector implements Connector {
       return data(
         [
           ['list_notes', 'read'],
+          ['list_conversations', 'read'],
           ['add_note', 'write'],
           ['unlabelled', 'destructive'],
         ].map(([name, operationType]) => ({
@@ -316,7 +318,7 @@ test('an action reaches the service only as the permissions of its account say',
   expect((await run('unlabelled')).state).toBe('waiting');
   const listed = (await call('GET', `/accounts/${account}/tools`)).json();
   expect(listed.account.permission).toBe('custom');
-  expect(listed.tools.map((tool: any) => tool.choice)).toEqual(['allow', 'allow', 'ask']);
+  expect(listed.tools.map((tool: any) => tool.choice)).toEqual(['allow', 'allow', 'allow', 'ask']);
 
   // Off also stops an ask that waited, and Dangerous mode does not open it.
   const held = await run('unlabelled');
@@ -353,28 +355,50 @@ test('an action reaches the service only as the permissions of its account say',
   expect((await call('DELETE', taken)).json().scripts).toEqual([]);
   expect((await run(null, { script })).state).toBe('waiting');
 
-  // A script of the home never asks. Its approval for reading holds back all else, also under
-  // "No permissions", and an agent cannot use its name.
+  // A script of the home never asks. Only its approval counts, and its own list holds back all else,
+  // also a tool that says it reads. An agent cannot use its name.
+  const slack = (await connect({ mcp_address: undefined, service: 'slack' })).json<{
+    account_id: string;
+  }>().account_id;
   const memory = { built_in: 'memory', name: 'Memory' };
-  const home_run = (tool: string | null) =>
-    operations.run(memory, { account, tool, input: { method: 'GET', endpoint: '/notes' } });
-  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
-  await expect(home_run('list_notes')).rejects.toThrow('not approved');
-  f.database.write((tx) => operations.permissions.approve_built_in(tx, account, memory, 'reading'));
-  expect((await home_run('list_notes')).state).toBe('done');
-  for (const blocked of ['add_note', 'unlabelled', null])
-    await expect(home_run(blocked)).rejects.toThrow('can only read');
+  const home_run = (tool: string | null, endpoint = '/auth.test') =>
+    operations.run(memory, { account: slack, tool, input: { method: 'GET', endpoint } });
+  await call('PATCH', `/accounts/${slack}/permissions`, { permission: 'none' });
+  await expect(home_run(null)).rejects.toThrow('not approved');
+  f.database.write((tx) => operations.permissions.approve_built_in(tx, slack, memory, 'reading'));
+  await call('PATCH', `/accounts/${slack}/permissions`, { permission: 'custom' });
+  const off = { choices: { list_conversations: 'off' } };
+  // The page of the account shows the memory as a switch, and not as one more script.
+  expect((await call('PATCH', `/accounts/${slack}/permissions`, off)).json().scripts).toEqual([]);
+  expect((await home_run('list_conversations')).state).toBe('done');
+  expect((await home_run(null)).state).toBe('done');
+  for (const blocked of ['list_notes', 'add_note'])
+    await expect(home_run(blocked)).rejects.toThrow('not in its list');
+  await expect(home_run(null, '/chat.delete')).rejects.toThrow('not in its list');
   await call('PATCH', `/accounts/${account}/permissions`, { permission: 'changes' });
   const named = { script_id: 'memory', name: 'Memory', sha256: 'c'.repeat(64) };
   expect((await run(null, { script: named })).state).toBe('waiting');
-  const reads = { invented: [{ method: 'GET', endpoint: '/notes/*' }] } as const;
-  const raw = (endpoint: string, method = 'GET', headers = {}) =>
-    is_raw_read('invented', { method, endpoint, headers }, reads);
-  expect(raw('/notes/1')).toBe(true);
-  expect([raw('/notes/..'), raw('/notes/1/x'), raw('/notes/1?a'), raw('/notes/1', 'POST')]).toEqual(
-    [false, false, false, false],
-  );
-  expect(raw('/notes/1', 'GET', { 'X-HTTP-Method-Override': 'DELETE' })).toBe(false);
+  const direct = (service: string, endpoint: string, more: object = {}) =>
+    is_listed_read('memory', service, 'request', { method: 'GET', endpoint, ...more });
+  const calendar = (name: string) => direct('googlecalendar', `/calendars/${name}/events`);
+  expect(calendar('nora%40northwind.example')).toBe(true);
+  for (const name of ['..', '%2e%2e', 'a%2Fb', 'a%5cb', '%252e', 'a?b', '%', '', 'a/b'])
+    expect([name, calendar(name)]).toEqual([name, false]);
+  expect(direct('gmail', '/users/me/labels', { method: 'POST' })).toBe(false);
+  expect(
+    direct('gmail', '/users/me/labels', { headers: { 'X-HTTP-Method-Override': 'DELETE' } }),
+  ).toBe(false);
+  const fireflies = (query: unknown) =>
+    direct('fireflies', '/graphql', { method: 'POST', body: { query } });
+  expect(fireflies('query A { user { name } } # mutation')).toBe(true);
+  for (const text of [
+    'mutation { deleteTranscript(id: 1) { id } }',
+    'query A { user { name } } mutation B { x }',
+    'subscription { x }',
+    'not a query',
+    ['{ user { name } }'],
+  ])
+    expect([text, fireflies(text)]).toEqual([text, false]);
 });
 
 // Gap: only here does a program of ours, such as `git`, get a login. It signs in with a short code,
@@ -772,7 +796,7 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   cleanups.push(() => real.close({ deadline: monotonic_seconds() + 10 }));
   const { tools } = await real.tools(ada);
   expect(tools.find(({ tool }) => tool === 'send_email')!.effect).toBe('change');
-  await check_connector_borders(process, real.files, { github: MATCHED_TOOLS });
+  await check_connector_borders(process, real.files, { github: MATCHED_TOOLS }, named_tools());
   await check_early_renewal();
   expect(tool_effect('okta', 'lifecycle_user', 'read', false)).toBe('change');
   expect(statSync(connection_paths(config.db_path).key).mode & 0o777).toBe(0o600);
