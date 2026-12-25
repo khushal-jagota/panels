@@ -6,6 +6,10 @@ export const cline_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('cline'),
   client: {
     label: 'Cline',
+    installed_by_person: {
+      how: 'Install the CLI in a terminal on {machine}. Cline then needs a local model or a ChatGPT login.',
+      page: 'https://docs.cline.bot/cline-cli/overview',
+    },
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#2863b8',
   },
@@ -22,21 +26,14 @@ export const cline_driver: AgentDriver<null> = {
     status_recipe: {
       executable_name: 'cline',
       missing_binary_diagnosis:
-        'Install Cline and put `cline` on PATH or set PLAN_CLINE_EXECUTABLE.',
+        'To install Cline, run `npm install -g cline` on the machine that runs it.',
       identity_arguments: null,
-      login_command: 'cline auth',
+      login_command: 'cline local',
       registry_package_name: 'cline',
       homebrew_packages: ['cline'],
       native_path_marker: null,
       native_update_command: null,
       manual_only_detail: 'Update Cline on the machine that runs it.',
-    },
-    // Cline has no logout command and no ACP logout.
-    sign_in: {
-      kind: 'command',
-      arguments: ['auth', '-p', 'cline'],
-      link: /https:\/\/authkit\.cline\.bot\/device\S*/,
-      code: /code in your browser: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
     },
   },
   home_instructions_file: 'AGENTS.md',
