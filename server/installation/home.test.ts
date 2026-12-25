@@ -732,7 +732,7 @@ test('setup after a power loss removes only an untouched unfinished folder that 
     start_file = join(f.account, 'home.plist');
   const deps: HomeInstallDependencies = {
     ...f.deps,
-    service: async () => ({ ...f.service, files: [], async start_home() {} }),
+    service: async () => ({ ...f.service, async start_home() {} }),
     initialize_database: async (_app, path) => {
       writeFileSync(path, 'new database');
       begin_home_setup(path);
@@ -761,7 +761,10 @@ test('setup after a power loss removes only an untouched unfinished folder that 
       install_home(request, {
         ...deps,
         prepare_machine: async () => {
-          assert(!existsSync(command) && !existsSync(start_file), 'nothing outside the folder yet');
+          assert(
+            ![command, start_file, f.unit].some((path) => existsSync(path)),
+            'nothing outside the folder yet',
+          );
           cpSync(request.root, lost, { recursive: true, verbatimSymlinks: true });
           throw new Error('power lost');
         },
@@ -837,7 +840,7 @@ test('setup after a power loss removes only an untouched unfinished folder that 
       for (const name of names) writeFileSync(join(request.root, name), '');
       await assert.rejects(install_home(request, deps), /already exists/);
       await install_home(again, deps);
-      for (const path of [command, start_file]) rmSync(path);
+      for (const path of [command, start_file, f.unit]) rmSync(path);
     }
     // A link in place of the folder is not followed.
     restore();

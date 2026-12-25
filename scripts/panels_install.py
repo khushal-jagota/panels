@@ -155,8 +155,13 @@ def port_is_free(port: int) -> bool:
     return True
 
 
-def refuse_unfinished(root: Path, mark: Any, written: float, target: str) -> NoReturn:
-    """Print a delete command only when the mark proves which install broke off."""
+def refuse_unfinished(
+    root: Path, mark: Any, written: float, target: str, remove_unfinished: bool
+) -> None:
+    """Print a delete command only when the mark proves which install broke off.
+
+    With --remove-unfinished, return if the release's installer can remove the folder itself.
+    """
     if not (
         isinstance(mark, dict)
         and mark.get("root") == str(root.resolve())
@@ -183,6 +188,7 @@ def refuse_unfinished(root: Path, mark: Any, written: float, target: str) -> NoR
             raise ValueError(
                 "The last install is still running. Wait for it to finish, then run the command again."
             )
+    files: list[Path] = []
     remove = f"rm -rf {shlex.quote(str(root))}"
     if target == "linux":
         units = Path.home() / ".config/systemd/user"
@@ -198,14 +204,21 @@ def refuse_unfinished(root: Path, mark: Any, written: float, target: str) -> NoR
             remove += (
                 f" && rm -f {shlex.join(map(str, files))} && systemctl --user daemon-reload"
             )
+    if remove_unfinished and not files:
+        return
     raise ValueError(
         "The last install did not finish. Remove what it left with this command, then install "
         f"again: {remove}"
     )
 
 
-def refuse_existing(root: Path, service: str, port: int, target: str) -> NoReturn:
-    """Say what is in the folder: an install that runs, one that is off, or one that broke off."""
+def refuse_existing(
+    root: Path, service: str, port: int, target: str, remove_unfinished: bool = False
+) -> None:
+    """Say what is in the folder: an install that runs, one that is off, or one that broke off.
+
+    Return only for a folder that the release's installer can remove with --remove-unfinished.
+    """
     units = Path.home() / ".config/systemd/user"
     definition = (
         Path.home() / f"Library/LaunchAgents/{service}.plist"
@@ -221,9 +234,15 @@ def refuse_existing(root: Path, service: str, port: int, target: str) -> NoRetur
             except ValueError:
                 mark = None
     except (FileNotFoundError, NotADirectoryError):
-        pass
+        # A power loss can come before the mark is complete.
+        if (
+            remove_unfinished
+            and root.is_dir()
+            and all(entry.name == "installation-unfinished.json.new" for entry in root.iterdir())
+        ):
+            return
     else:
-        refuse_unfinished(root, mark, written, target)
+        return refuse_unfinished(root, mark, written, target, remove_unfinished)
     if not (root / "data/planner.db").is_file() or not definition.is_file():
         raise ValueError(
             f"This folder already exists: {root}. Move it away, or choose another folder with --root."
@@ -300,8 +319,9 @@ def preflight(args: argparse.Namespace, target: str) -> None:
         if args.command == "join" and target == "darwin":
             raise ValueError(f"This Mac already does work for a Regular Staff server: {root}")
         if args.command == "home":
-            refuse_existing(root, args.service, args.port, target)
-        raise ValueError(f"This folder already exists: {root}. Choose another one with --root.")
+            refuse_existing(root, args.service, args.port, target, args.remove_unfinished)
+        else:
+            raise ValueError(f"This folder already exists: {root}. Choose another one with --root.")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", args.service):
         raise ValueError("Use a service name with letters, numbers, dots, and hyphens.")
     if not 1 <= args.port <= 65535:
@@ -965,6 +985,10 @@ def parser() -> argparse.ArgumentParser:
         "--skip-command-link", action="store_true",
         help="Home only: leave ~/.local/bin/panels untouched and use ROOT/app/bin/panels.",
     )
+    result.add_argument(
+        "--remove-unfinished", action="store_true",
+        help="Home only: remove what an install that broke off left, then install.",
+    )
     result.add_argument("--home")
     result.add_argument("--machine-id")
     return result
@@ -982,6 +1006,7 @@ INSTALLER_REFUSAL = "Home setup refused: "
 # A last line for a person who has the source code, and a repeat of what this script says.
 UNUSED_LINES = ("Next steps: see ops/", "Use this home's command: ")
 STOPPED = "Stopped. Nothing was installed. Run the command again when you are ready."
+STOPPED_TOO_LATE = "The stop came too late: Regular Staff is installed."
 
 
 class HomeInstallerOutput:
@@ -1090,6 +1115,7 @@ def run_installer(
 
 def main() -> None:
     args = parser().parse_args()
+    stopped = STOPPED
     try:
         target = host_target()
         if args.command == "join" and args.skip_command_link:
@@ -1177,6 +1203,7 @@ def main() -> None:
                     **({"owner_time_zone": args.time_zone} if args.time_zone is not None else {}),
                     "isolated_providers": args.isolated_providers,
                     "skip_command_link": args.skip_command_link,
+                    **({"remove_unfinished": True} if args.remove_unfinished and os.path.lexists(args.root) else {}),
                     "archive": str(archive),
                     "archive_sha256": receipt["archive_sha256"],
                     "revision": receipt["revision"],
@@ -1218,6 +1245,7 @@ def main() -> None:
             if args.command == "join":
                 say("Installing. This takes about a minute.")
                 run_installer(command, json.dumps(value), environment)
+                stopped = STOPPED_TOO_LATE
                 return
             if target == "linux":
                 turn_on_lingering()
@@ -1225,6 +1253,7 @@ def main() -> None:
             output = HomeInstallerOutput()
             try:
                 run_installer(command, json.dumps(value), environment, read_line=output.line)
+                stopped = STOPPED_TOO_LATE
             except subprocess.CalledProcessError:
                 raise ValueError(output.reason()) from None
             except SystemExit:
@@ -1232,7 +1261,7 @@ def main() -> None:
                 if not os.path.lexists(args.root):
                     end = STOPPED
                 elif output.refusal is None:
-                    end = "The stop came too late: Regular Staff is installed."
+                    end = STOPPED_TOO_LATE
                 else:
                     end = f"Regular Staff setup refused: {output.refusal}"
                 print(f"\n{end}", file=sys.stderr)
@@ -1244,7 +1273,7 @@ def main() -> None:
         else:
             say(f"Open {address} in a browser on this computer.")
     except KeyboardInterrupt:
-        print(f"\n{STOPPED}", file=sys.stderr)
+        print(f"\n{stopped}", file=sys.stderr)
         raise SystemExit(128 + signal.SIGINT) from None
     except DownloadLimit as error:
         print(f"Regular Staff setup refused: {error}", file=sys.stderr)
