@@ -15,18 +15,19 @@ import { pipeline } from 'node:stream/promises';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createGunzip } from 'node:zlib';
 import type { ThisMacSetupView } from '../bridge';
+import { INSTALLED_NAMES } from '../installation_names';
 import { findMacRelease, installationFile, macReleaseAtFixedAddress, PACKAGE_LIMITS, REPOSITORY_API, type MacPackage, type MacRelease } from './release';
 
-const DEFAULT_ROOT = join(homedir(), 'Library/Application Support/PanelsHome');
-const DEFAULT_SERVICE = 'com.panels.home';
+const DEFAULT_ROOT = join(homedir(), INSTALLED_NAMES.mac_home_folder.newest);
+const DEFAULT_SERVICE = INSTALLED_NAMES.home_service.newest;
 /** Machine code that a join installed for another home. */
-const JOINED_MACHINE_ROOT = join(homedir(), 'Library/Application Support/Panels/executor-typescript');
+const JOINED_MACHINE_ROOT = join(homedir(), INSTALLED_NAMES.mac_joined_machine_data_folder.newest);
 /** What the release's join refuses to replace: `mac_installation_paths` in server/executor/machine/platform.ts. */
 const JOIN_PATHS = [
   JOINED_MACHINE_ROOT,
-  join(homedir(), 'Deployments/PanelsExecutorTypeScript'),
-  join(homedir(), 'Applications/Panels TypeScript.app'),
-  join(homedir(), 'Library/LaunchAgents/com.panels.executor.typescript.plist'),
+  join(homedir(), INSTALLED_NAMES.mac_joined_machine_program_folder.newest),
+  join(homedir(), 'Applications', INSTALLED_NAMES.mac_joined_machine_app.newest),
+  join(homedir(), 'Library/LaunchAgents', `${INSTALLED_NAMES.mac_joined_machine_job.newest}.plist`),
 ];
 /** The mark that `server/installation/unfinished.ts` keeps in a folder until its home can start. */
 const UNFINISHED_FILE = 'installation-unfinished.json';
@@ -233,7 +234,7 @@ export class ThisMacSetup {
     const folder = await realpath(dirname(target.root)).then((parent) => join(parent, basename(target.root)), () => target.root);
     const tooLong = installFolderPathTooLong(folder);
     if (tooLong) throw new Error(tooLong);
-    const command = join(homedir(), '.local/bin/panels');
+    const command = join(homedir(), INSTALLED_NAMES.command.newest);
     const kept = present(command);
     this.set({
       step: 'download',
@@ -294,7 +295,7 @@ export class ThisMacSetup {
       response = await this.get(release.address, 'application/octet-stream', signal);
     }
     // Node resolves its entry module. Keep the path in its resolved form, as the script does.
-    const work = await realpath(await mkdtemp(join(tmpdir(), 'panels-this-mac-')));
+    const work = await realpath(await mkdtemp(join(tmpdir(), INSTALLED_NAMES.app_temporary_folder_prefix.newest)));
     try {
       const zip = join(work, 'release.zip');
       await this.download(release, response, zip, limits.packed, signal);
