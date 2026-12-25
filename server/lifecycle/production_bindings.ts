@@ -23,7 +23,11 @@ import { KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built_in_manifests.ts';
 import type { DriverRegistry, RegistryEntry } from '../drivers/core/registry.ts';
 import { create_production_backend_http } from './production_http.ts';
 import { applicationRootFromEnvironment } from '../core/config.ts';
-import { create_production_environment_operations } from '../environments/production.ts';
+import {
+  create_production_environment_operations,
+  release_packages,
+} from '../environments/production.ts';
+import { boxes_of_accounts } from '../fly/compose.ts';
 
 export type ProductionBackendChildFactory = BackendChildFactory &
   Partial<Pick<RetainedBackendChildFactory, 'recover' | 'retained_runs'>>;
@@ -156,6 +160,11 @@ export function default_production_dependencies(): ProductionServerDependencies 
         application_root: applicationRootFromEnvironment(),
       },
     },
+    cloud: ({ config, connections, sign_ins }) => ({
+      seller: boxes_of_accounts(connections),
+      sign_ins,
+      machine_packages: () => release_packages(process.env, config.db_path),
+    }),
   };
 }
 

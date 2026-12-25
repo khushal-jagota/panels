@@ -3,6 +3,12 @@ import {
   settle_quarantined_manager_files,
 } from '../files/lifecycle.ts';
 import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
+import { tasks_on } from '../cloud/data.ts';
+import { cloud_is_on } from '../cloud/switch.ts';
+import type { CloudComputers } from '../cloud/index.ts';
+import { bind_cloud_setup } from '../cloud_setup/bound.ts';
+import { CloudSetup } from '../cloud_setup/index.ts';
+import { create_cloud_setup_routes } from '../cloud_setup/routes.ts';
 import Fastify from 'fastify';
 import { install_request_lifetime } from './http/lifetime.ts';
 import { initialize_server_location, read_persisted_server_location } from '../server_link/data.ts';
@@ -37,6 +43,9 @@ import { createConversationSearchRoutes } from '../conversation/search/routes.ts
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { create_github_routes } from '../github/routes.ts';
 import { HomeGitHub } from '../github/compose.ts';
+import { CLOUD_ACCOUNT } from '../cloud/data.ts';
+import { fly_accounts } from '../fly/accounts.ts';
+import { fly_program } from '../fly/compose.ts';
 import { CheckWaits } from '../github/check_waits/index.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
@@ -48,6 +57,9 @@ import { CredentialRequestOperations } from '../connections/keys/requests/servic
 import { ConnectionOperations } from '../connections/service.ts';
 import { SavedKeys } from '../connections/keys/index.ts';
 import { move_voice_key } from '../conversation/voice_transcription/key.ts';
+import { PrivateTexts } from '../connections/private_texts.ts';
+import { AgentSignIns } from '../agent_sign_ins/index.ts';
+import { create_agent_sign_in_routes } from '../agent_sign_ins/routes.ts';
 import { create_connections } from '../connections/compose.ts';
 import {
   createConnectionRoutes,
@@ -72,11 +84,8 @@ import { SignalPublicationCoordinator } from '../conversation/publication/coordi
 import { capture_conversation_attention } from '../notifications/attention.ts';
 import type { EnvironmentRuntime } from '../environments/contracts.ts';
 import { HttpRequestScope } from './http/lifetime.ts';
-import {
-  executor_link_socket_path,
-  open_executor_link,
-  type ExecutorLinkListener,
-} from './http/executor_link.ts';
+import { executor_link_socket_path, open_executor_link } from './http/executor_link.ts';
+import type { PrivateSocket } from './http/private_socket.ts';
 import { is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import type {
   OwnedChildProcesses,
@@ -151,11 +160,20 @@ export class ServerServices {
     (value, stop) => value.drain(stop),
     (value) => value.settled(),
   );
+  readonly cloud = this.resources.service<CloudComputers>(
+    'cloud computers',
+    (value) => value.stop(),
+    (value) => value.settled(),
+  );
+  readonly cloud_setup = this.resources.service<CloudSetup>('cloud setup', (value) => value.stop());
   readonly app = this.resources.service<FastifyInstance>('HTTP server', (value) => value.close());
   readonly credentials = this.resources.service<CredentialRequestOperations>(
     'credential requests',
     (value, stop) => value.finish_operations(stop),
     (value) => value.settled(),
+  );
+  readonly agent_sign_ins = this.resources.service<AgentSignIns>('agent sign-ins', async (value) =>
+    value.close(),
   );
   readonly connections = this.resources.service<ConnectionOperations>(
     'connections',
@@ -176,7 +194,7 @@ export class ServerServices {
   publication: SignalPublicationCoordinator | undefined;
   environmentsStarting: Promise<void> | undefined;
   attachment_cleanup_timer: ReturnType<typeof setInterval> | undefined;
-  executor_link: ExecutorLinkListener | undefined;
+  executor_link: PrivateSocket | undefined;
   attachment_cleanup_work: Promise<unknown> | undefined;
   recovery: Promise<void> | undefined;
   readonly write_admission: WriteAdmission;
@@ -299,11 +317,29 @@ export class ServerServices {
     areas.initialize(database, config, clock, open_runs);
     saved_keys.move_old_values();
     move_voice_key(saved_keys, config);
+    this.agent_sign_ins.own(
+      new AgentSignIns(
+        database,
+        new PrivateTexts(database, config.db_path, () => clock.nowUnix()),
+        {
+          folder: join(dirname(config.db_path), 'agent-sign-ins'),
+          environment: process.env,
+          child_processes,
+          one_shot_children,
+        },
+        { may_renew: () => this.runs_the_agents() },
+      ),
+    );
     const context: ConversationCompositionContext = {
       ...before_record,
       record: areas.getRuntime(),
     };
     return { context, integrity_issues };
+  }
+
+  /** A trial home, or a second home on the same data, must not touch the boxes or renew a sign-in. */
+  private runs_the_agents(): boolean {
+    return dispatcher_admitted(this.config, this.dispatcher !== null);
   }
 
   create_conversation(context: ConversationCompositionContext) {
@@ -340,7 +376,15 @@ export class ServerServices {
               writes: conversationWrites,
               now: () => clock.nowUnix(),
             },
-            { github: github.program },
+            {
+              github: github.program,
+              [CLOUD_ACCOUNT]: fly_program({
+                task_count: tasks_on,
+                // An account that is connected can still have boxes, so it can always sign in again.
+                can_sign_in: () =>
+                  database.read((sql) => cloud_is_on(sql) || fly_accounts(sql).length > 0),
+              }),
+            },
           )
         : undefined;
     this.connections.own(connections);
@@ -383,8 +427,7 @@ export class ServerServices {
     this.assert_startup_open();
     publication.initialize();
     // The alerts read what this server just published, not what the last one left.
-    if (dispatcher_admitted(config, this.dispatcher !== null))
-      reconcile_background_attention({ database });
+    if (this.runs_the_agents()) reconcile_background_attention({ database });
     areas.attachNavigation();
     const testContext: TestCompositionContext = {
       ...context,
@@ -480,6 +523,14 @@ export class ServerServices {
     } = conversation;
     const { media_lifetime, request_lifetime } = this.lifetime;
     const executor = this.executor.value ?? null;
+    const agent_sign_ins = this.agent_sign_ins.value!;
+    if (connections) {
+      const { cards } = connections;
+      const setup = new CloudSetup({ database, changes, cards });
+      bind_cloud_setup(database, setup);
+      this.cloud_setup.own(setup);
+    }
+    const cloud_setup = this.cloud_setup.value;
     this.assert_startup_open();
     const testAreas =
       typeof options.testAreas === 'function'
@@ -505,6 +556,7 @@ export class ServerServices {
       request_lifetime,
       database,
       saved_keys: context.saved_keys,
+      agent_sign_ins,
       readers: this.readers,
       changes,
       previews: areas.previews,
@@ -518,6 +570,10 @@ export class ServerServices {
         },
         { prefix: '/api', routes: refresh_route(usage) },
         { prefix: '/api', routes: createCredentialRequestRoutes(credentials ?? null) },
+        { prefix: '/api', routes: create_agent_sign_in_routes(agent_sign_ins) },
+        ...(cloud_setup
+          ? [{ prefix: '/api', routes: create_cloud_setup_routes(cloud_setup) }]
+          : []),
         { prefix: '/api', routes: createConnectionRoutes(connections ?? null) },
         { prefix: '', routes: createSignInReturnRoute(connections ?? null) },
         { prefix: '', routes: createServiceFileRoute(connections ?? null) },
@@ -579,6 +635,14 @@ export class ServerServices {
     if (executor) {
       if (!core) throw new Error('Configured executor requires the invocation conversation core.');
       executor.configure(core, app, this.write_admission);
+    }
+    if (executor && core) {
+      const { write_admission } = this;
+      const sign_ins = this.agent_sign_ins.value!;
+      const connections = this.connections.value!;
+      const home = { database, changes, config, clock, app, write_admission };
+      const parts = { sign_ins, connections, system: core, registry: executor };
+      this.cloud.own(options.createCloudComputers?.({ ...home, ...parts }) ?? undefined);
     }
     core?.start_admission.configure_destinations(
       // Scripted test hosts have no executor. Normal production always needs a present machine.
@@ -732,6 +796,11 @@ export class ServerServices {
         await background.start();
         background_ready();
         this.connections.value?.start_checks();
+        this.cloud_setup.value?.start();
+        if (this.runs_the_agents()) {
+          this.cloud.value?.start();
+          this.agent_sign_ins.value?.start_keeping();
+        }
         this.assert_startup_open();
         normal_started = true;
       });

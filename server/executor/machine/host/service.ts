@@ -63,6 +63,7 @@ import { DeletedManagerFolders } from '../runner/deleted_manager_folders.ts';
 import { work_folders_are_served } from '../server_folders.ts';
 import { production_server_move } from '../server_move/production.ts';
 import type { MachineServerMove } from '../server_move/runner.ts';
+import { MachineSignIns } from '../../../agent_sign_ins/machine/index.ts';
 import { GitHubMachine } from '../../../github/machine.ts';
 import { MachineGitHubAccess } from '../../../github/relay/machine_access.ts';
 import { GitHubAtMachine } from '../../../github/relay/at_machine.ts';
@@ -72,6 +73,7 @@ import { copy_folder, MachineDoor } from '../../../connections/replica/door.ts';
 import { home_fault } from '../transport/errors.ts';
 import type { MachineCatalog } from '../catalog/index.ts';
 import { failure_detail } from '../failure_detail.ts';
+import { StayAwake, stay_awake_command_path } from './stay_awake.ts';
 import type {
   MachineHostOptions,
   MachineHostBindings,
@@ -112,6 +114,7 @@ export class MachineHostService {
   readonly mailbox: MachineMailbox;
   readonly gateway: AgentGateway;
   readonly gateway_outbox: GatewayOutbox;
+  readonly agent_sign_ins: MachineSignIns;
   readonly github: GitHubMachine;
   readonly github_access: MachineGitHubAccess;
   readonly connections: MachineDoor;
@@ -119,6 +122,7 @@ export class MachineHostService {
   readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
   readonly lease: MachineLeaseLoop;
+  private readonly stay_awake: StayAwake;
   readonly sender: MachineOutboxSender;
   readonly ticket_file_sync: MachineArtifactSync;
   readonly manager_file_sync: MachineArtifactSync;
@@ -194,6 +198,10 @@ export class MachineHostService {
       departed_folder: configuration.paths.departed_homes,
       warn: console.warn,
     });
+    this.agent_sign_ins = new MachineSignIns({
+      folder: configuration.paths.run,
+      ask: (backend_key, signal) => this.client.agent_sign_in(backend_key, signal),
+    });
     const adapters = bindings.adapters(this);
     this.github = new GitHubMachine({
       environment: adapters.environment,
@@ -232,7 +240,10 @@ export class MachineHostService {
       incarnation: identity.executor_incarnation,
       journal,
       outbox,
-      machine_credential: () => this.client.machine_credential,
+      secrets: () => [
+        ['MACHINE_CREDENTIAL', this.client.machine_credential],
+        ...this.agent_sign_ins.secrets().map((secret) => ['AGENT_SIGN_IN', secret] as const),
+      ],
       supports_agent_turns: () => this.presence.agent_started_turns,
       supports_native_timers: () => this.presence.native_timers,
       confirm_agent_turn: async (submission_id, cancelled) => {
@@ -261,6 +272,7 @@ export class MachineHostService {
           tickets: this.ticket_file_sync,
           managers: this.manager_file_sync,
           departures: this.home_departures,
+          deleted_managers: (ids, signal) => this.client.deleted_manager_ids(ids, signal),
           git: workspace_git,
           server: () => this.server_link.current(),
         }).find(this.controller.signal),
@@ -442,7 +454,20 @@ export class MachineHostService {
       saved_folders: configuration.paths.server_folders,
       child_processes: this.child_processes,
     });
+    const is_cloud_computer = existsSync(stay_awake_command_path(configuration.paths.root));
+    this.stay_awake = new StayAwake({
+      root: configuration.paths.root,
+      child_processes: this.child_processes,
+      works: () => this.runner.works(),
+      sends: () =>
+        outbox.pending_count() > 0 ||
+        this.ticket_file_sync.sending() ||
+        this.manager_file_sync.sending(),
+      home_answers: () => this.presence.leased(),
+      can_sleep_now: () => this.lease.wake(),
+    });
     this.lease = new MachineLeaseLoop({
+      can_sleep: () => this.stay_awake.can_sleep(),
       simulators,
       client: this.client,
       workspace_root: configuration.paths.ticket_folders,
@@ -452,13 +477,14 @@ export class MachineHostService {
       runner: this.runner,
       deleted_manager_folders: new DeletedManagerFolders({
         paths: configuration.paths,
-        folders_are_served: () => this.work_folders_are_served(),
+        keeps_folders: () => is_cloud_computer || this.work_folders_are_served(),
         client: this.client,
         children: () => this.runner.native_children.retained_children(),
         warn: console.warn,
       }),
       updates: this.updates,
       server_move: this.server_move,
+      use_home_sign_ins: (in_use) => this.agent_sign_ins.use(in_use),
       after_lease: (connections_copy) => {
         this.follow_file_sync();
         this.connections.leased(connections_copy);
@@ -640,6 +666,7 @@ export class MachineHostService {
       this.controller.signal.throwIfAborted();
       await this.github_access.start();
       this.controller.signal.throwIfAborted();
+      await this.agent_sign_ins.start();
       await this.gateway.start(this.configuration.paths.ipc_socket);
       this.controller.signal.throwIfAborted();
       await this.mailbox.start(() => {
@@ -653,6 +680,7 @@ export class MachineHostService {
         this.skills.start();
         this.lease.start();
       });
+      await this.stay_awake.start();
     })();
     void this.starting.catch((error) => {
       if (!this.controller.signal.aborted) {
@@ -709,9 +737,11 @@ export class MachineHostService {
         this.gateway,
         this.connections,
         this.github_access,
+        this.agent_sign_ins,
         this.github_door,
         this.previews,
         this.mailbox,
+        this.stay_awake,
         this.lease,
         this.updates,
         this.server_move,

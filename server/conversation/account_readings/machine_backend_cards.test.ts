@@ -1,4 +1,5 @@
 import type { Database } from '../../core/database/contracts.ts';
+import { mark } from '../../agent_sign_ins/data.ts';
 import { add_account } from '../../agent_accounts/index.ts';
 import { seed_machine_lease } from '../../machines/fixture.ts';
 import { MachinePresenceService } from '../../executor/home_presence.ts';
@@ -15,6 +16,7 @@ import { createApp } from '../../app.ts';
 import { loadConfig } from '../../core/config.ts';
 import { BackendPickerResources, backend_resource_key } from '../snapshot/resource_versions.ts';
 import { createRoutes as createResourceRoutes } from '../../resource_versions/routes.ts';
+import { bind_cloud_computers } from '../../cloud/bound.ts';
 import { CARD_REREAD_AFTER_MS, HomeCatalogRelay } from '../../executor/catalog_relay.ts';
 import {
   BackendStateStore,
@@ -368,9 +370,17 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         tx.run(
           "UPDATE machine_presence SET lease_json=json_set(lease_json,'$.agent_accounts',json('true'))",
         );
+        add_first_accounts(tx, 1);
         return add_account(tx, { program: key, name: 'Work', now: 1 });
       });
       const { account_id } = work;
+      const names = async () =>
+        (await app.inject({ method: 'GET', url: path })).json().backends[0].accounts?.length;
+      expect(await names()).toBe(2);
+      // A machine that uses the sign-ins of the home shows no account of a person.
+      database.write((tx) => mark(tx, machine_id));
+      expect(await names()).toBeUndefined();
+      database.write((tx) => tx.run('DELETE FROM agent_sign_in_machines'));
       const work_path = `${signin_path}&account_id=${account_id}`;
       expect((await app.inject({ method: 'DELETE', url: work_path })).statusCode).toBe(200);
       expect([operations.at(-1), accounts.at(-1)]).toEqual(['sign_out', account_id]);
@@ -952,6 +962,20 @@ test('a fresh card admits no command, an old card is read again, and a failed re
     },
   );
   const card = () => new BackendStateStore(database).read_card(key, HOME_MACHINE_ID, key);
+  // On a machine that uses the sign-ins of the home, only an agent that works there is asked.
+  const opus = { model_id: 'opus', display_name: 'Opus' };
+  const models = [{ ...opus, reasoning_effort_options: [], default_reasoning_effort: null }];
+  const offers = async (backend_key?: string) => [{ backend_key: backend_key!, models }];
+  bind_cloud_computers(database, { offers } as never);
+  const { id } = create(database);
+  database.write((tx) => {
+    tx.run('INSERT INTO agent_sign_in_machines(machine_id) VALUES(?)', [HOME_MACHINE_ID]);
+    tx.run('UPDATE tickets SET employee_backend=? WHERE id=?', [key, id]);
+  });
+  const claude = parse_backend_instance_id('claude');
+  const other = await relay.snapshot(claude, { account_id: claude });
+  expect(other).toMatchObject({ installed: true, default_model_id: 'opus' });
+  expect(put).not.toHaveBeenCalled();
   expect(await relay.snapshot(key, { account_id: key })).toMatchObject(snapshot);
   expect(put).toHaveBeenCalledOnce();
   put.mockClear();
@@ -1017,6 +1041,7 @@ test('a fresh card admits no command, an old card is read again, and a failed re
   background.resolve({ model_list: installed });
 
   // Older machine code would answer for its own login, so it is not asked for another account.
+  database.write((tx) => tx.run('DELETE FROM agent_sign_in_machines'));
   put.mockClear();
   answer = { model_list: installed };
   expect((await relay.snapshot(key, { account_id: 'acc_work' })).identity).toBeNull();

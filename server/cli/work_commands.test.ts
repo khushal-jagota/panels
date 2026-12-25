@@ -277,6 +277,16 @@ test('machine commands print the credential once and merge ticket destination in
       stage: 'needs_brief',
       supervision_receipt: 'Owner review',
     });
+    const machine = { machine_id: remote, name: 'Mac 1', available: true };
+    const list = async (destination: object | null) => {
+      request.mockResolvedValueOnce({ machines: [machine] }).mockResolvedValueOnce({ destination });
+      return (await run(['machine', 'list'], SERVER)).stdout;
+    };
+    const cloud = { machine_id: 'cloud', name: 'Cloud', ready: false };
+    expect(await list(null)).toBe(`${remote} Mac 1 Available\n`);
+    expect(await list(cloud)).toContain('\ncloud Cloud Needs a setup by a person\n');
+    expect(await list({ ...cloud, ready: true })).toContain('\ncloud Cloud Ready\n');
+
     const args = ['ticket', 'create', '--machine-id', remote];
     const created = await run(args, SERVER, async () => Buffer.from('{"title":"Remote"}'));
     expect(created.exit_code).toBe(0);

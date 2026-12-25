@@ -8,7 +8,7 @@
 
   /* The one shape of "Needs a sign-in" and "Needs a key", in the chat and in Review. */
   let { icon, label, name, reason = null, requester = null, settled = null, delivery = null, readOnly = false, busy = false, error = null,
-    action, onDecline, onRetry, start, children }: {
+    action, onDecline, onRetry = () => {}, start, children }: {
     icon: Snippet;
     /** What it needs, such as "Needs a key". */
     label: string;
@@ -25,8 +25,9 @@
     error?: string | null;
     /** The main button. Enter in a field presses it too. Null leaves it out. */
     action: { label: string; disabled?: boolean; press: () => void } | null;
-    onDecline: () => void;
-    onRetry: () => void;
+    /** Left out where no agent waits for the answer. */
+    onDecline?: () => void;
+    onRetry?: () => void;
     /** Stands across from the buttons, such as help. */
     start?: Snippet;
     /** The fields of the card. */
@@ -51,7 +52,7 @@
         {#if error}<p class="error" role="alert">{error}</p>{/if}
         <div class="buttons">
           {#if start}<span class="start">{@render start()}</span>{/if}
-          <button type="button" class="button button--secondary" disabled={busy} data-need-decline onclick={onDecline}>Decline</button>
+          {#if onDecline}<button type="button" class="button button--secondary" disabled={busy} data-need-decline onclick={onDecline}>Decline</button>{/if}
           {#if action}<button type="submit" class="button button--primary" disabled={busy || action.disabled} data-need-action>{action.label}</button>{/if}
         </div>
       </form>

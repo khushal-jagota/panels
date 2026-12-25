@@ -1,3 +1,4 @@
+import { enter_first_start } from '../core/first_start.ts';
 import { check_session_continuity } from '../../conversation/backends/session.ts';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -60,7 +61,7 @@ import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.
 import { CANCELLED_TURN_ENDING_TIMEOUT_SECONDS } from '../../conversation/runtime/configuration.ts';
 import { observe_promise } from '../../core/promise_observer.ts';
 import { Deferred } from '../../core/deferred.ts';
-import { AcpLauncher } from './client.ts';
+import { AcpLauncher, without_texts } from './client.ts';
 import type { AcpClient, AcpInitializeResponse } from './client.ts';
 import {
   AVAILABLE_COMMANDS_WAIT_TIMEOUT_SECONDS,
@@ -108,6 +109,7 @@ export class AcpBackendChild implements BackendChild {
   private readonly events: AcpEvents;
   private client: AcpClient | null = null;
   private configuration: AcpSessionConfiguration | null = null;
+  private secrets: readonly string[] = [];
   private stopped = false;
   private ready = false;
   private unprompted_notice?: SessionNotice;
@@ -116,6 +118,11 @@ export class AcpBackendChild implements BackendChild {
   private last_prompt: PromptReceipt | null = null;
   private quarantined = false;
   private images_unsupported = false;
+  /**
+   * Set once the agent gets its secret as a message. The agent can repeat what it got, so from then
+   * on a failed start says this, without its words, its error output or a cause.
+   */
+  private start_failure_without_secret: string | null = null;
   /**
    * The session whose inbound updates and permission requests are this child's. For a resume it is
    * the requested cursor, known before the agent speaks; for a fresh session it stays null until
@@ -157,14 +164,17 @@ export class AcpBackendChild implements BackendChild {
     if (this.stopped) throw new BackendSpawnFailed('this child is being shut down');
     this.resolved_start = resolved_start;
     let launch: AcpLaunch;
+    let home_key: AcpLaunch['environment_overrides'];
     try {
       launch = await this.flavor.launch(resolved_start);
+      home_key = (await this.flavor.home_key?.environment()) ?? [];
+      this.secrets = home_key.map(([, key]) => key);
     } catch (error) {
       if (error instanceof BackendAdapterError) throw error;
       throw new BackendSpawnFailed(acp_error_text(error), { cause: error });
     }
     const environment = acp_child_environment(
-      launch.environment_overrides,
+      [...launch.environment_overrides, ...home_key],
       resolved_start,
       launch.inherited_environment,
     );
@@ -175,50 +185,56 @@ export class AcpBackendChild implements BackendChild {
       await check_session_continuity(() =>
         this.flavor.check_resume!(cursor, environment, resolved_start),
       );
+    let end_first_start: ((did_answer: boolean) => void) | undefined;
     try {
-      const client = await this.launcher.start({ argv: launch.argv, environment }, resolved_start, {
-        session_update: async (params) => {
-          if (this.quarantined || this.stopped) return;
-          // Only the bound session's news reaches the turn, catalog, timers and background tasks.
-          if (!this.is_bound_session(params.sessionId))
-            return this.hold_unbound_session_update(params);
-          // session/load replays old schedule calls. Their timers died with the old process.
-          if (this.ready && (await this.events.take_native_timer_update(params.update))) return;
-          if (await this.events.take_background_update(params.update)) return;
-          await this.admit_agent_activity(params.update);
-          await this.events.session_update(params);
+      end_first_start = await enter_first_start(launch.argv[0]!, this.shutdown.signal);
+      const client = await this.launcher.start(
+        { argv: launch.argv, environment, secrets: this.secrets },
+        resolved_start,
+        {
+          session_update: async (params) => {
+            if (this.quarantined || this.stopped) return;
+            // Only the bound session's news reaches the turn, catalog, timers and background tasks.
+            if (!this.is_bound_session(params.sessionId))
+              return this.hold_unbound_session_update(params);
+            // session/load replays old schedule calls. Their timers died with the old process.
+            if (this.ready && (await this.events.take_native_timer_update(params.update))) return;
+            if (await this.events.take_background_update(params.update)) return;
+            await this.admit_agent_activity(params.update);
+            await this.events.session_update(params);
+          },
+          request_permission: async (params, id) => {
+            // An ask for any other session, or before a fresh session binds, is unverified: answer it
+            // cancelled exactly once, so it reaches no automatic or user approval and holds nothing.
+            if (this.quarantined || this.stopped || !this.is_bound_session(params.sessionId))
+              return { answer: Promise.resolve({ outcome: { outcome: 'cancelled' as const } }) };
+            await this.admit_agent_activity('permission');
+            return this.events.request_permission(params, id);
+          },
+          request_input: async (params, id) => {
+            // A question is admitted only when it is verified, the flavor advertised forms, and a
+            // live, not-stopping turn already owns it. An unverified session, a flavor that never
+            // advertised forms, or the absence of a live turn is cancelled exactly once before any
+            // admission: such a request must never open a phantom turn or strand a question, and it
+            // is never a permission. A supported but undecodable form passes here and is reported
+            // as a failed question within its turn.
+            const session_id = (params as { sessionId?: string }).sessionId ?? null;
+            const turn = this.events.turn;
+            if (
+              this.quarantined ||
+              this.stopped ||
+              session_id === null ||
+              !this.is_bound_session(session_id) ||
+              !this.flavor.elicitation?.advertise_form ||
+              turn === null ||
+              turn.stopping
+            )
+              return { answer: Promise.resolve({ action: 'cancel' as const }) };
+            return this.events.request_input(params, id);
+          },
+          log: (error) => this.log(error),
         },
-        request_permission: async (params, id) => {
-          // An ask for any other session, or before a fresh session binds, is unverified: answer it
-          // cancelled exactly once, so it reaches no automatic or user approval and holds nothing.
-          if (this.quarantined || this.stopped || !this.is_bound_session(params.sessionId))
-            return { answer: Promise.resolve({ outcome: { outcome: 'cancelled' as const } }) };
-          await this.admit_agent_activity('permission');
-          return this.events.request_permission(params, id);
-        },
-        request_input: async (params, id) => {
-          // A question is admitted only when it is verified, the flavor advertised forms, and a
-          // live, not-stopping turn already owns it. An unverified session, a flavor that never
-          // advertised forms, or the absence of a live turn is cancelled exactly once before any
-          // admission: such a request must never open a phantom turn or strand a question, and it
-          // is never a permission. A supported but undecodable form passes here and is reported
-          // as a failed question within its turn.
-          const session_id = (params as { sessionId?: string }).sessionId ?? null;
-          const turn = this.events.turn;
-          if (
-            this.quarantined ||
-            this.stopped ||
-            session_id === null ||
-            !this.is_bound_session(session_id) ||
-            !this.flavor.elicitation?.advertise_form ||
-            turn === null ||
-            turn.stopping
-          )
-            return { answer: Promise.resolve({ action: 'cancel' as const }) };
-          return this.events.request_input(params, id);
-        },
-        log: (error) => this.log(error),
-      });
+      );
       this.client = client;
       const config = new AcpSessionConfiguration(client, this.flavor);
       this.configuration = config;
@@ -243,7 +259,24 @@ export class AcpBackendChild implements BackendChild {
       } catch (error) {
         throw new BackendSpawnFailed(this.start_failure_text(error), { cause: error });
       }
+      end_first_start(true);
       this.require_running();
+      if (this.flavor.sign_in) {
+        let sign_in;
+        try {
+          sign_in = await this.flavor.sign_in(initialized);
+        } catch (error) {
+          throw new BackendSpawnFailed(this.start_failure_text(error), { cause: error });
+        }
+        this.require_running();
+        if (sign_in !== null) {
+          const { label } = this.flavor;
+          this.start_failure_without_secret = `${label} did not take its sign-in from the home of Regular Staff.`;
+          await client.request('authenticate', sign_in);
+          this.start_failure_without_secret = `${label} took its sign-in, but its session did not start.`;
+          this.require_running();
+        }
+      }
       this.images_unsupported = initialized.declares_images_unsupported;
       const notice = options.notice;
       const session = {
@@ -281,6 +314,8 @@ export class AcpBackendChild implements BackendChild {
         binding.resolve();
       }
       this.require_running();
+      if (this.start_failure_without_secret !== null)
+        this.start_failure_without_secret = `${this.flavor.label} did not take the model ${resolved_start.model} or its reasoning effort.`;
       if (!this.flavor.use_agent_defaults) await config.start_values(resolved_start);
       if (!resolved_start.model && config.model) this.default_model_ids = [config.model];
       const agent = initialized.agentInfo;
@@ -305,12 +340,17 @@ export class AcpBackendChild implements BackendChild {
       else this.unprompted_notice = notice;
       this.ready = true;
     } catch (error) {
+      end_first_start?.(false);
       try {
         await this.stop();
       } catch {
         // The launcher reports its cleanup failure once and preserves startup's error.
       }
-      throw error;
+      const without_secret = this.start_failure_without_secret;
+      if (without_secret === null) throw error;
+      throw error instanceof SessionLoadFailed
+        ? new SessionLoadFailed(without_secret)
+        : new BackendSpawnFailed(without_secret);
     }
   }
   private start_failure_text(error: unknown): string {
@@ -793,7 +833,11 @@ export class AcpBackendChild implements BackendChild {
     await this.launcher.stop(options);
   }
   private log(error: unknown): void {
-    console.warn(`conversation ${this.resolved_start.conversation_id}: ${acp_error_text(error)}`);
+    const words =
+      this.start_failure_without_secret === null
+        ? without_texts(acp_error_text(error), this.secrets)
+        : 'an error that can hold the secret of the agent';
+    console.warn(`conversation ${this.resolved_start.conversation_id}: ${words}`);
   }
 }
 export function create_acp_child_factory(

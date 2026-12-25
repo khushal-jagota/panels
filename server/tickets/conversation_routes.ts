@@ -58,7 +58,7 @@ async function resolve_configuration(
     const saved = data.read_ticket(sql, ticket_id);
     return {
       target: saved.machine_id,
-      employee_account_id: account_choice(sql, account, employee_backend, saved),
+      employee_account_id: account_choice(sql, account, employee_backend, saved, saved.machine_id),
     };
   });
   await discover_model(services.database, target, employee_backend, model, employee_account_id);

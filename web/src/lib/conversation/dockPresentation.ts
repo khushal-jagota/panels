@@ -8,6 +8,7 @@ import remarkGfm from 'remark-gfm';
 import type { TranscriptRow } from './transcript';
 import { messageContentText } from './wire';
 import type { ConversationViewStatus } from './view/contracts';
+import type { CloudStatusLine } from '../cloud/words';
 import { shown_question, type ConversationActivity } from '../../../../server/conversation/activity.ts';
 
 export function latestUnreadReply(rows: readonly TranscriptRow[], readThrough: number): string | null {
@@ -129,20 +130,24 @@ export function paneHeadStatus(facts: ConversationStateFacts): PaneHeadStatus | 
   return HEAD_STATES.has(reading.state) ? reading : null;
 }
 
-/** The dock's status line says one of six things: the agent working, waiting on the person's
- * answer or approval, being set up, idle, the Ticket's command running, or a machine Panels cannot read, which it says with
+/** The dock's status line says one of these things: the agent working, waiting on the person's
+ * answer or approval, being set up, idle, the Ticket's command running, what its cloud computer does, or a machine Panels cannot read, which it says with
  * no motion and no clock. A failed send or turn can coexist with live background work. */
 export type DockStatus =
   | { kind: 'working'; clock: string | null; failure?: string }
   | { kind: 'waiting'; waitingFor: AskWaitingFor; clock: null }
   | { kind: 'first-copy'; clock: string | null }
+  | { kind: 'cloud'; line: CloudStatusLine; clock: string | null }
   | { kind: 'running-command' | 'setting-up' | 'idle' | 'offline'; clock: null };
 export function dockStatusFrom(facts: {
   conversation: ConversationStateFacts;
   offline: boolean;
   turnClock: string | null;
   setupClock?: string | null;
+  cloud?: { line: CloudStatusLine; clock: string | null } | null;
 }): DockStatus {
+  // A sleeping computer keeps the open question of its agent.
+  if (facts.cloud && facts.conversation.activity !== 'waiting_for_you') return { kind: 'cloud', ...facts.cloud };
   if (facts.offline) return { kind: 'offline', clock: null };
   // The turn or message shows its failure. It must not hide a live clock or setup.
   const activity = { ...facts.conversation, waitingOnPage: null };
