@@ -9,7 +9,12 @@ import { read_work } from '../work_moves/data.ts';
 import { work_on_machine } from '../work_moves/removed_machine.ts';
 import { CLOUD_DESTINATION } from './bound.ts';
 import type { CloudParts } from './contracts.ts';
-import { connected_account, insert_cloud_computer, is_cloud_computer } from './data.ts';
+import {
+  accounts_connected,
+  connected_account,
+  insert_cloud_computer,
+  is_cloud_computer,
+} from './data.ts';
 import { CloudLife } from './life/index.ts';
 import { cloud_is_on, require_cloud_on } from './switch.ts';
 import { cloud_view } from './view.ts';
@@ -50,16 +55,16 @@ export class CloudComputers {
     const { database, sign_ins } = this.parts;
     return database.read(cloud_is_on) ? sign_ins.offers() : [];
   }
-  /** True until a person connected the account for computers and signed this agent in. */
+  /** True until a person connected Fly.io and GitHub and signed this agent in. */
   needs_setup(sql: ReadSql, backend_key: string): boolean {
-    return connected_account(sql) === null || !this.parts.sign_ins.is_signed_in(sql, backend_key);
+    return !accounts_connected(sql) || !this.parts.sign_ins.is_signed_in(sql, backend_key);
   }
   /** The destination that people and agents can name, or null while cloud computers are off. */
   async destination(): Promise<CloudDestination | null> {
     const { database, sign_ins } = this.parts;
     const { on, connected } = database.read((sql) => ({
       on: cloud_is_on(sql),
-      connected: connected_account(sql) !== null,
+      connected: accounts_connected(sql),
     }));
     if (!on) return null;
     const ready = connected && (await sign_ins.offers()).length > 0;

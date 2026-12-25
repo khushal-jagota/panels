@@ -7,7 +7,7 @@ import { machine_is_removed } from '../machines/data.ts';
 import type { CloudComputerRow, CloudView } from '../shared/cloud.ts';
 import { read_work } from '../work_moves/data.ts';
 import { work_on_machine } from '../work_moves/removed_machine.ts';
-import { connected_account, list_cloud_computers, read_cloud_computer } from './data.ts';
+import { accounts_connected, list_cloud_computers, read_cloud_computer } from './data.ts';
 import type { CloudComputer } from './data.ts';
 
 /** Null for a machine that is no cloud computer. It asks only the database, so reader threads can use it. */
@@ -28,10 +28,7 @@ function view_of(sql: ReadSql, computer: CloudComputer): CloudView {
   const { presence: judged, since_ms } = judge_presence(presence, now_ms());
   if (presence?.identity == null) {
     if (!waiting_work(sql, machine_id)) return view('asleep', starting_since_ms);
-    return view(
-      connected_account(sql) === null ? 'waits_for_setup' : 'starting',
-      starting_since_ms,
-    );
+    return view(accounts_connected(sql) ? 'starting' : 'waits_for_setup', starting_since_ms);
   }
   if (judged === 'present') return view('working', since_ms!);
   if (judged === 'asleep' && waking_since_ms === null) return view('asleep', since_ms!);

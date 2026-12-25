@@ -110,12 +110,14 @@ function home(signed_in = { agent: true }) {
     set_up,
   });
   bind_cloud_computers(database, cloud);
-  database.write((tx) =>
-    tx.run(
-      "INSERT INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,state,created_at,updated_at) VALUES('account',?,'Fly.io','fly','sign_in','none','active',0,0)",
-      [CLOUD_ACCOUNT],
-    ),
-  );
+  const connect = (service: string) =>
+    database.write((tx) =>
+      tx.run(
+        "INSERT INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,state,created_at,updated_at) VALUES(?,?,?,?,'sign_in','none','active',0,0)",
+        [`account_${service}`, service, service, service],
+      ),
+    );
+  connect(CLOUD_ACCOUNT);
   const ticket = create(database);
   expect(() => database.write((tx) => cloud.reserve(tx))).toThrow('are off');
   database.write((tx) => turn_cloud(tx, true));
@@ -125,6 +127,8 @@ function home(signed_in = { agent: true }) {
     return id;
   });
   cloud.start();
+  expect(database.read((sql) => cloud.view(sql, machine_id))?.state).toBe('waits_for_setup');
+  connect('github');
   cleanups.push(() => cloud.stop());
   const edit = (sql: string) =>
     database.write((tx) => tx.run(`UPDATE tickets SET ${sql} WHERE id=?`, [ticket.id]));
