@@ -1619,7 +1619,7 @@ Say you want to tell Sam that Friday's meeting moved to 3 pm. An agent without y
 
 ## Connect an account
 
-Open **Settings**, then **Connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You do this once, and every agent on every computer can use the account. More machines keep a copy of the login, so their agents can use it for a time while your home is off.
+Open **Settings**, then **Connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You do this once, and every agent on every computer can use the account. A machine that you added keeps a copy of the login, so its agents can use it for a time while your home is off.
 
 An agent can also ask you. If it needs your mail and no account is connected, a card appears in its chat, and you sign in from there.
 
@@ -2151,7 +2151,7 @@ This page is for you after an update. It says first what you must do, and then w
 ### What you can do now
 
 - **Connect your accounts.** Your agents can use your mail, your calendar, your code on GitHub and other services, and you decide what must wait for you. See Connections.
-- **Let a script watch.** Ask an agent to watch a connected account. The script looks without tokens, and wakes the agent or starts a task when it finds something. See Schedules.
+- **Let a script watch.** Ask an agent to watch a connected account. The script looks without tokens, and wakes the agent or starts a Worker when it finds something. See Schedules.
 - **Use your accounts on other machines while the home is off.** A machine that you added keeps a copy of your connection logins for seven days at most. Remove a machine that you lose. See More machines.
 - **Speak a message.** To set up voice input in the app, add a Groq key in **Settings**, **Connections**. Connections shows how. A key that was set up before stays.
 

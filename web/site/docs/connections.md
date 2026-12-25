@@ -9,7 +9,7 @@ Say you want to tell Sam that Friday's meeting moved to 3 pm. An agent without y
 
 ## Connect an account
 
-Open **Settings**, then **Connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You do this once, and every agent on every computer can use the account. [[More machines]] keep a copy of the login, so their agents can use it for a time while your home is off.
+Open **Settings**, then **Connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You do this once, and every agent on every computer can use the account. A [[More machines|machine that you added]] keeps a copy of the login, so its agents can use it for a time while your home is off.
 
 An agent can also ask you. If it needs your mail and no account is connected, a card appears in its chat, and you sign in from there.
 
