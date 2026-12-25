@@ -74,6 +74,13 @@ test('an ended login, a box that is gone and a Fly that is away are three answer
     expect((await refused(work())).kind).toBe('gone');
   // The box exists. Only its link program does not.
   expect((await refused(seller.connect('a'))).kind).toBe('other');
+  await seller.start_link('a', { command: ['panels', 'link'], port: 7000 });
+  fly.link_cuts = true;
+  expect((await refused(seller.connect('a'))).message).toContain('link program does not answer');
+  // Fly still knows a box for some seconds after it is deleted.
+  await seller.make('c');
+  fly.boxes.get('c')!.status = 'deleting';
+  expect((await refused(seller.run('c', 'true'))).kind).toBe('gone');
   key = 'old login';
   for (const work of [
     () => seller.run('a', 'true'),

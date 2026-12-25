@@ -18,40 +18,40 @@ export function refusal(status: number, body: unknown, retry_after: string | nul
   const { code, message } = said_by_fly(body);
   const seconds = retry_after !== null && /^\d+$/.test(retry_after) ? Number(retry_after) : null;
   if (status === 401)
-    return new BoxRefusal('login_ended', 'The Fly sign-in ended. Sign in to Fly again.');
+    return new BoxRefusal('login_ended', 'The Fly.io sign-in ended. Sign in to Fly.io again.');
   // Fly answers 402 for both, and only the code tells them apart.
   if (code === 'free_plan_limit')
     return new BoxRefusal(
       'plan_full',
-      'Your Fly plan is full. Delete a cloud computer, or choose a larger plan at Fly.',
+      'Your Fly.io plan is full. Delete a cloud computer, or choose a larger plan at Fly.io.',
     );
   if (code === 'org_limit_exceeded')
     return new BoxRefusal(
       'plan_full',
-      'Your Fly plan does not let more cloud computers run at the same time. Wait until one sleeps, or choose a larger plan at Fly.',
+      'Your Fly.io plan does not let more cloud computers run at the same time. Wait until one sleeps, or choose a larger plan at Fly.io.',
       seconds,
     );
   if (code === 'sprite_spend_limit_reached')
     return new BoxRefusal(
       'payment',
-      'This cloud computer reached its spend limit at Fly. Raise the limit at Fly.',
+      'This cloud computer reached its spend limit at Fly.io.io. Raise the limit at Fly.io.io.',
     );
   if (status === 402)
     return new BoxRefusal(
       'payment',
-      `Fly needs a payment before it goes on. Look at the billing page at Fly.${message ? ` Fly says: ${message}` : ''}`,
+      `Fly.io needs a payment before it goes on. Look at the billing page at Fly.io.${message ? ` Fly.io says: ${message}` : ''}`,
     );
   if (code === 'compute_provider_not_enabled') return needs_sprites_2();
   if (status === 429 || status >= 500 || code === 'name_being_deleted')
-    return new BoxRefusal('busy', 'Fly is busy. Regular Staff can try again.', seconds);
-  return new BoxRefusal('other', `Fly refused this: ${message ?? `status ${status}`}`);
+    return new BoxRefusal('busy', 'Fly.io is busy. Regular Staff can try again.', seconds);
+  return new BoxRefusal('other', `Fly.io refused this: ${message ?? `status ${status}`}`);
 }
 export const needs_sprites_2 = (): BoxRefusal =>
   new BoxRefusal(
     'other',
-    'Your Fly organization still uses Sprites 1. Turn on Sprites 2 in its settings at Fly.',
+    'Your Fly.io organization still uses Sprites 1. Turn on Sprites 2 in its settings at Fly.io.io.',
   );
 export const box_is_gone = (): BoxRefusal =>
-  new BoxRefusal('gone', 'This cloud computer does not exist at Fly any more.');
+  new BoxRefusal('gone', 'This cloud computer does not exist at Fly.io any more.');
 export const no_answer = (cause: unknown): BoxRefusal =>
-  new BoxRefusal('busy', 'Fly did not answer. Regular Staff can try again.', null, { cause });
+  new BoxRefusal('busy', 'Fly.io did not answer. Regular Staff can try again.', null, { cause });
