@@ -88,6 +88,13 @@ export class OpenAiRequests {
       client_id,
     });
   }
+  /** True if the service itself works now. It uses no sign-in. */
+  answers(): Promise<boolean> {
+    return fetch(this.addresses.keys, { signal: AbortSignal.timeout(REQUEST_MS) }).then(
+      ({ ok }) => ok,
+      () => false,
+    );
+  }
   async models(access_token: string): Promise<readonly OfferedModel[]> {
     const { models } = await read_answer(
       await fetch(`${this.addresses.api}/models`, {

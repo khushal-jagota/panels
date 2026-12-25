@@ -319,7 +319,16 @@ export class ServerServices {
     saved_keys.move_old_values();
     move_voice_key(saved_keys, config);
     this.agent_sign_ins.own(
-      new AgentSignIns(database, new PrivateTexts(database, config.db_path, () => clock.nowUnix())),
+      new AgentSignIns(
+        database,
+        new PrivateTexts(database, config.db_path, () => clock.nowUnix()),
+        {
+          folder: join(dirname(config.db_path), 'agent-sign-ins'),
+          environment: process.env,
+          child_processes,
+          one_shot_children,
+        },
+      ),
     );
     const context: ConversationCompositionContext = {
       ...before_record,
@@ -625,10 +634,10 @@ export class ServerServices {
     if (executor && core) {
       const { write_admission } = this;
       const sign_ins = this.agent_sign_ins.value!;
-      const home = { database, changes, config, clock, app, write_admission, sign_ins };
-      this.cloud.own(
-        options.createCloudComputers?.({ ...home, system: core, registry: executor }) ?? undefined,
-      );
+      const connections = this.connections.value!;
+      const home = { database, changes, config, clock, app, write_admission };
+      const parts = { sign_ins, connections, system: core, registry: executor };
+      this.cloud.own(options.createCloudComputers?.({ ...home, ...parts }) ?? undefined);
     }
     core?.start_admission.configure_destinations(
       // Scripted test hosts have no executor. Normal production always needs a present machine.

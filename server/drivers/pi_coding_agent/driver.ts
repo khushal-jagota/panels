@@ -1,3 +1,4 @@
+import { pi_home_program } from './home_program.ts';
 import { NO_DRIVER_CONFIG, type AgentDriver } from '../core/driver.ts';
 import { parse_driver_kind } from '../core/identity.ts';
 import { turn_scoped_selection_transition } from '../core/selection.ts';
@@ -40,6 +41,7 @@ export const pi_driver: AgentDriver<null> = {
       native_update_command: ['pi', 'update'],
       manual_only_detail: 'Update Pi on the machine that runs it.',
     },
+    home_sign_in: pi_home_program,
     // pi refuses to sign in without a terminal.
     sign_in: {
       kind: 'command',

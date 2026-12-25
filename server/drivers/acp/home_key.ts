@@ -15,13 +15,13 @@ export interface AcpHomeKey {
 export const home_key_needed = ({ client: { label } }: AnyAgentDriver): string =>
   `The key for ${label} does not work any more. Put a new key in at the home.`;
 
-/** Undefined for an agent that uses its own sign-in. */
+/** Undefined for an agent that uses its own sign-in, or takes no key. */
 export function acp_home_key(
   driver: AnyAgentDriver,
   on_machine: HomeSignInOnMachine | undefined,
 ): AcpHomeKey | undefined {
   const taken = driver.manifest.home_sign_in;
-  if (on_machine === undefined || typeof taken !== 'object') return undefined;
+  if (on_machine === undefined || typeof taken !== 'object' || 'kind' in taken) return undefined;
   return {
     on_machine,
     refused: `${driver.client.label} did not accept the key of the home. If this happens again, put a new key in at the home.`,

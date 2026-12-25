@@ -130,6 +130,10 @@ function home(signed_in: { agent: HomeSignInView['state'] } = { agent: 'signed_i
   cloud.start();
   expect(database.read((sql) => cloud.view(sql, machine_id))?.state).toBe('waits_for_setup');
   connect('github');
+  const leave_account = () =>
+    database.write((tx) =>
+      tx.run('DELETE FROM connection_accounts WHERE service=?', [CLOUD_ACCOUNT]),
+    );
   cleanups.push(() => cloud.stop());
   const edit = (sql: string) =>
     database.write((tx) => tx.run(`UPDATE tickets SET ${sql} WHERE id=?`, [ticket.id]));
@@ -148,6 +152,8 @@ function home(signed_in: { agent: HomeSignInView['state'] } = { agent: 'signed_i
   return {
     cloud,
     database,
+    leave_account,
+    connect_account: () => connect(CLOUD_ACCOUNT),
     signed_in,
     ticket,
     machine_id,
@@ -287,10 +293,22 @@ async function check_cut_link() {
   await at.lease(at.machine_id, true);
   await at.until(() => expect(at.view()?.state).toBe('asleep'));
 
+  at.leave_account();
+  await at.until(() => expect(at.view()?.problem).toEqual({ kind: 'lost' }));
+  at.connect_account();
+  at.cloud.try_again(at.machine_id);
+  expect(at.view()?.state).toBe('asleep');
+
   at.refuse.connect = new BoxRefusal('gone', 'gone');
   await expect(at.cloud.awake(at.machine_id)).rejects.toThrow('cannot start now');
   expect(at.view()?.problem).toEqual({ kind: 'lost' });
   const made = at.calls.filter((call) => call === 'make').length;
   await vi.advanceTimersByTimeAsync(60 * 60_000);
   expect(at.calls.filter((call) => call === 'make').length).toBe(made);
+
+  // Without the account, nobody can delete the box, and its finished Ticket lets it go.
+  at.leave_account();
+  at.edit(DONE);
+  await at.until(() => expect(at.view()).toBeNull());
+  expect(at.calls.at(-1)).not.toBe('remove');
 }

@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { check_each_model } from '../acp/model_list.ts';
 import type { AcpCatalog } from '../acp/catalog.ts';
 import { configuration, OpencodeIsolationRefused, sign_in_error } from './configuration.ts';
@@ -14,6 +15,28 @@ export const catalog: AcpCatalog = {
   // OpenCode only returns effort choices for the selected provider/model.
   check_models: check_each_model,
   sign_in_error,
+  home_sign_in: {
+    name: 'ChatGPT sign-in',
+    needed: 'Sign in with ChatGPT for OpenCode at the home.',
+    environment: [
+      [
+        'OPENCODE_CONFIG_CONTENT',
+        JSON.stringify({
+          plugins: [fileURLToPath(new URL('./home_sign_in_addon', import.meta.url))],
+          providers: {
+            openai: {
+              settings: {
+                // OpenCode sends no request without a key. The add-on puts the token in its place.
+                apiKey: 'kept-at-the-home',
+                transport: 'http',
+                compaction: { type: 'summary' },
+              },
+            },
+          },
+        }),
+      ],
+    ],
+  },
   // Keep the probe out of the user's session list. OpenCode 1.19.6 lacks session/delete.
   async environment(env) {
     return [...configuration(env), ['OPENCODE_DB', ':memory:'] as const];

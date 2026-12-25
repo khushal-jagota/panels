@@ -23,7 +23,7 @@ export function create_agent_sign_in_routes(
       async (request) => {
         require_person(request);
         const another_account = field(request, 'another_account') === true;
-        return { address: sign_ins.start(request.params.backend_key, { another_account }) };
+        return { address: await sign_ins.start(request.params.backend_key, { another_account }) };
       },
     );
     app.post<{ Params: { backend_key: string } }>(

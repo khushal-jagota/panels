@@ -17,6 +17,7 @@ import { read_active_operations } from '../../work_moves/operations.ts';
 import { work_on_machine } from '../../work_moves/removed_machine.ts';
 import type { CloudParts, HomeLink } from '../contracts.ts';
 import {
+  account_exists,
   accounts_connected,
   CLOUD_ACCOUNT,
   connected_account,
@@ -151,6 +152,7 @@ export class CloudLife {
       if (this.steps.has(machine_id)) continue;
       if ((this.retries.get(machine_id)?.at_ms ?? 0) > now_ms()) continue;
       try {
+        if (this.lost_its_account(computer)) continue;
         this.check_sign_in(computer);
         const step = next_step(database.read((sql) => this.facts(sql, computer)));
         if (step !== null) this.begin(computer, step);
@@ -171,6 +173,19 @@ export class CloudLife {
           console.error(`Ticket ${ticket_id} did not get a new cloud computer`, error);
       })
       .finally(() => this.replacing.delete(ticket_id));
+  }
+  /** Nobody can reach a box after its account is gone. */
+  private lost_its_account({ machine_id, account_id, problem }: CloudComputer): boolean {
+    const { database } = this.parts;
+    if (account_id === null || problem?.kind === 'lost') return false;
+    if (database.read((sql) => account_exists(sql, account_id))) return false;
+    void this.close_links(machine_id);
+    database.write((tx) => {
+      if (machine_joined(tx, machine_id) && !machine_is_removed(tx, machine_id))
+        write_problem(tx, machine_id, { kind: 'lost' }, now_ms());
+      else end_cloud_computer(tx, machine_id);
+    });
+    return true;
   }
   /** The seller has no part in this problem, so the computer goes on with its other steps. */
   private check_sign_in({ machine_id, problem }: CloudComputer): void {
@@ -279,9 +294,10 @@ export class CloudLife {
   }
   private async delete_box({ machine_id, account_id }: CloudComputer): Promise<void> {
     this.close_links(machine_id);
-    if (account_id !== null)
+    const { database } = this.parts;
+    if (account_id !== null && database.read((sql) => account_exists(sql, account_id)))
       await this.within_life(this.parts.seller(account_id).remove(this.name(machine_id)));
-    this.parts.database.write((tx) => end_cloud_computer(tx, machine_id));
+    database.write((tx) => end_cloud_computer(tx, machine_id));
     this.held_awake.delete(machine_id);
     this.reserved.delete(machine_id);
   }
