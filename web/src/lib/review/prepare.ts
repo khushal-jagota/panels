@@ -1,5 +1,6 @@
 import { readConversation, readUnreadMessages } from '../conversation/wire';
-import type { ReviewAskItem, ReviewMessageItem } from '../navigation/contracts';
+import type { NavigationReviewItem, ReviewAskItem, ReviewMessageItem } from '../navigation/contracts';
+import { queries } from '../queryCatalogue';
 import { askKey } from './queue';
 
 const snapshot = {
@@ -23,5 +24,19 @@ export function reviewQuestion(item: ReviewAskItem) {
     ...snapshot,
     queryKey: ['review-question', askKey(item)],
     queryFn: () => readConversation(item.conversation_id),
+  };
+}
+
+export function messagesOf(item: NavigationReviewItem): ReviewMessageItem[] {
+  return item.review_item_type === 'message' ? [item] : item.review_item_type === 'ticket' ? item.messages : [];
+}
+
+/** Everything that a card shows, by kind of read. */
+export function cardReads(item: NavigationReviewItem) {
+  const ask = item.review_item_type === 'ticket' ? item.ask : item.review_item_type === 'ask' ? item : null;
+  return {
+    proposals: item.review_item_type === 'ticket' && item.proposal ? [queries.workspaceTicket(item.ticket_id)] : [],
+    messages: messagesOf(item).map(reviewMessages),
+    questions: ask ? [reviewQuestion(ask)] : [],
   };
 }
