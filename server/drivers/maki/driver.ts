@@ -1,6 +1,7 @@
 import { ACP_CHILD_CAPABILITIES } from '../core/capabilities.ts';
 import { NO_DRIVER_CONFIG, type AgentDriver } from '../core/driver.ts';
 import { parse_driver_kind } from '../core/identity.ts';
+import { openai_key } from '../core/openai_key.ts';
 import { acp_selection_transition } from '../core/selection.ts';
 
 export const maki_driver: AgentDriver<null> = {
@@ -35,6 +36,7 @@ export const maki_driver: AgentDriver<null> = {
       checksum: 'https://github.com/tontinton/maki/releases/download/{version}/sha256sums.txt',
       program: 'maki',
     },
+    home_sign_in: openai_key,
     status_recipe: {
       executable_name: 'maki',
       missing_binary_diagnosis: 'Install Maki and put `maki` on PATH.',

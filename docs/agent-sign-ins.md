@@ -1,6 +1,6 @@
 # Agent sign-ins of the home
 
-An agent normally uses the sign-in that a person made on its machine. A machine that the home marks has none. Its agents use one lasting sign-in or key that the home keeps. Codex, OpenCode and Pi take "Sign in with ChatGPT". Claude, Antigravity, GitHub Copilot, Factory Droid, Qoder, Kilo Code and fx each take a key.
+An agent normally uses the sign-in that a person made on its machine. A machine that the home marks has none. Its agents use one lasting sign-in or key that the home keeps. Codex, OpenCode and Pi take "Sign in with ChatGPT". Claude, Antigravity, GitHub Copilot, Factory Droid, Qoder, Kilo Code and fx each take a key. Oh My Pi, Maki and MastraCode share one key of OpenAI.
 
 For ChatGPT, the home keeps the lasting part and renews it, and a machine gets only a token that ends after about one hour. A key is the same on each machine. A machine without the mark works as before.
 
@@ -37,6 +37,7 @@ The person makes the key at the page of the company. The driver says where that 
 - The home tests the key each day, and when a machine asks and the last test is older than 10 minutes. All that ask at one time share one test.
 - Only an answer that the driver names as a refusal ends the key. Then the home does not test it again, because some companies block a person after many wrong tries. With each other fault the key stays in use.
 - A machine asks again after one minute, but only when an agent needs the key. So an idle machine asks nothing.
+- Agents whose keys have the same `shared_as` use one key (`agent_key:<name>`). The person gives it one time, and a sign-out ends it for all of them. It is refused while a task of one of them runs.
 - `sign_out` removes the key from the home only. The person deletes it at the company too.
 
 Claude does not say when a normal key ends, so `ends_at` is null.
@@ -44,6 +45,8 @@ Claude does not say when a normal key ends, so `ends_at` is null.
 **Make one key only for Regular Staff.** Give it an end date on the page of Claude. Put it in a workspace of its own and set a spending limit for that workspace in the Claude Console. Then you can end this key at any time, and nothing else stops.
 
 Antigravity takes a Gemini key. The person pays Google for each use, and the Antigravity plan does not count. [Google's terms](https://antigravity.google/terms) do not permit its Antigravity sign-in in other software, so the home does not keep that one.
+
+Oh My Pi, Maki and MastraCode take a key of OpenAI, and the person pays OpenAI for each use. They cannot use the ChatGPT plan here: OpenAI permits it only in an application that signs in under its own name, and these three have no such sign-in.
 
 ### The agent's own program
 

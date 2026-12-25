@@ -10,6 +10,8 @@ export interface HomeKey {
   readonly pays: 'plan' | 'plan_first' | 'use';
   /** The agent reads the key from this variable. Absent: its driver gives it in another way. */
   readonly environment_name?: string;
+  /** Agents with the same name here use one key, so the person gives it one time. */
+  readonly shared_as?: string;
   /** One request that costs nothing. An answer that is not named here says nothing about the key. */
   readonly test: {
     readonly address: string;

@@ -6,6 +6,7 @@ import {
   error_text,
   normalized_failure_summary,
 } from '../../conversation/backends/failure_summary.ts';
+import type { CatalogReader } from '../../conversation/snapshot/contracts.ts';
 import { answer, model } from '../../conversation/snapshot/catalogs/readers.ts';
 import {
   backend_io_is_test,
@@ -23,6 +24,8 @@ import type {
   ExecutorDriverHost,
   ExecutorCatalogCustody,
 } from '../core/executor.ts';
+import { acp_home_key, home_key_needed } from '../acp/home_key.ts';
+import { with_home_sign_in } from '../core/home_sign_in.ts';
 import type { DriverHost } from '../core/host.ts';
 import type { DriverStatus } from '../core/status.ts';
 import { mastracode_driver as driver } from './driver.ts';
@@ -33,7 +36,11 @@ type Host = Omit<ExecutorDriverHost, 'home'>;
 async function discover(host: Host, executable: string, signal: AbortSignal) {
   const cwd = await mkdtemp(join(tmpdir(), 'panels-mastracode-'));
   try {
-    const environment = mastracode_environment(host.environment, null);
+    const home_key = await acp_home_key(driver, host.home_sign_in)?.environment();
+    const environment = {
+      ...mastracode_environment(host.environment, null),
+      ...Object.fromEntries(home_key ?? []),
+    };
     const entry = await sdk_entry(executable);
     signal.throwIfAborted();
     const child = host.one_shot_children.spawn(process.execPath, [bridge, entry], {
@@ -66,8 +73,44 @@ function catalog(host: Host | null, custody?: ExecutorCatalogCustody) {
   const closing = new AbortController();
   const reads = new Set<Promise<unknown>>();
 
+  const read_catalog: CatalogReader = async ({ executable_path, signal }) => {
+    if (!host) return answer();
+    const signals = [
+      closing.signal,
+      AbortSignal.timeout(MODEL_CATALOG_PROBE_TIMEOUT_SECONDS * 1000),
+    ];
+    if (signal) signals.push(signal);
+    const run = (cancel?: AbortSignal) =>
+      discover(host, executable_path, AbortSignal.any(cancel ? [...signals, cancel] : signals));
+    const read = custody ? custody.probe(run) : run();
+    reads.add(read);
+    try {
+      return await read;
+    } catch (error) {
+      return answer({
+        diagnoses: [
+          'MastraCode could not list models. ' + normalized_failure_summary(error_text(error)),
+        ],
+      });
+    } finally {
+      reads.delete(read);
+    }
+  };
+  const card = with_home_sign_in(
+    {
+      version_detects_upgrade: false,
+      probe: (context) => probe_card({ ...driver, read_identity: null, read_catalog }, context),
+    },
+    {
+      ...driver,
+      read_catalog,
+      name: 'key',
+      needed: home_key_needed(driver),
+      home_sign_in: () => host?.home_sign_in,
+    },
+  );
   const status: DriverStatus = {
-    version_detects_upgrade: false,
+    ...card,
     async read_version(environment) {
       const executable = environment.executable_path(driver.manifest.executable.name);
       return executable
@@ -80,41 +123,7 @@ function catalog(host: Host | null, custody?: ExecutorCatalogCustody) {
         const pkg = await installation(executable).catch(() => null);
         return { exit_code: pkg ? 0 : 1, standard_output: pkg?.version ?? '', standard_error: '' };
       };
-      return probe_card(
-        {
-          ...driver,
-          read_identity: null,
-          async read_catalog({ executable_path }) {
-            if (!host) return answer();
-            const signals = [
-              closing.signal,
-              AbortSignal.timeout(MODEL_CATALOG_PROBE_TIMEOUT_SECONDS * 1000),
-            ];
-            if (context.signal) signals.push(context.signal);
-            const run = (cancel?: AbortSignal) =>
-              discover(
-                host,
-                executable_path,
-                AbortSignal.any(cancel ? [...signals, cancel] : signals),
-              );
-            const read = custody ? custody.probe(run) : run();
-            reads.add(read);
-            try {
-              return await read;
-            } catch (error) {
-              return answer({
-                diagnoses: [
-                  'MastraCode could not list models. ' +
-                    normalized_failure_summary(error_text(error)),
-                ],
-              });
-            } finally {
-              reads.delete(read);
-            }
-          },
-        },
-        { ...context, environment },
-      );
+      return card.probe({ ...context, environment });
     },
   };
   return {
