@@ -149,10 +149,19 @@ test('a staged copy shrinks to the stopped database, and logins come back withou
       await new Promise(() => undefined);
     });
   });
+  // A new computer has no folder yet.
+  const connections = join(root, 'connections');
+  renameSync(connections, connections + '.away');
   void restore_database_snapshot(real, database, by_hand);
   await stopped;
   expect([rows(), existsSync(mark)]).toEqual([in_backup, true]);
+  expect(statSync(connections).mode & 0o777).toBe(0o700);
+  rmSync(connections, { recursive: true });
+  renamed.mockRejectedValue(new Error('invented fault'));
+  await expect(restore_database_snapshot(real, database, by_hand)).rejects.toThrow('invented');
+  expect(existsSync(connections)).toBe(false);
   renamed.mockRestore();
+  renameSync(connections + '.away', connections);
   writeFileSync(join(root, 'connection-secrets/key'), Buffer.alloc(32, 8));
   await restore_database_snapshot(real, database, by_hand);
   expect(count()).toBe(0);

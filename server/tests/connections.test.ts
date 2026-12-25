@@ -933,8 +933,20 @@ test('a draft waits for the User alone, and goes out one time', async () => {
 
 // Gap: a wrong "failed" lets the User send the same email a second time.
 test('a draft without a clear result is unknown, and only a new press sends it again', async () => {
-  const { f, operations, connector, connect, account, user, went_out, draft, state, send, config } =
-    await home_for_drafts();
+  const {
+    f,
+    operations,
+    agent,
+    connector,
+    connect,
+    account,
+    user,
+    went_out,
+    draft,
+    state,
+    send,
+    config,
+  } = await home_for_drafts();
   const refused = await draft();
   connector.refuses = 'add_note';
   expect(await send(refused)).toMatchObject({
@@ -1002,8 +1014,20 @@ test('a draft without a clear result is unknown, and only a new press sends it a
   const { directory } = connection_paths(config.db_path);
   await mark_restored(directory);
   await expect(send(waits)).rejects.toThrow('backup');
-  operations.drafts.after_restore(200);
+  // The connector does not start, so the mark stays. The draft is not ready again, and nothing waits.
+  const call = connector.call.bind(connector);
+  connector.call = async (origin, request) => {
+    if (request.path === '/v1/connections') throw new Error('invented fault');
+    return await call(origin, request);
+  };
+  operations.start_checks();
+  expect((await agent('/run', { account, tool: 'list_notes', input: {} })).json()).toMatchObject({
+    state: 'done',
+  });
+  await operations.cards.settled();
+  expect(unsettled_restore(directory)).not.toBeNull();
   expect(state(waits).state).toBe('unknown');
+  await expect(repeated(waits)).rejects.toThrow('backup');
   expect(went_out).toHaveLength(1);
 });
 
