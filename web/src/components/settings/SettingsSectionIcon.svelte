@@ -18,6 +18,7 @@
     {:else if section === "schedules"}<circle cx="12" cy="12" r="7.75" /><path d="M12 7.75V12l2.75 1.75" />
     {:else if section === "devices"}<path d="M10.5 17H4.75a1.25 1.25 0 0 1-1.25-1.25v-9A1.25 1.25 0 0 1 4.75 5.5h12.5a1.25 1.25 0 0 1 1.25 1.25V8" /><rect x="14" y="10.5" width="6.5" height="9.5" rx="1.5" />
     {:else if section === "backends"}<rect x="4" y="5" width="16" height="14" rx="2.75" /><path d="M8 10l2.5 2L8 14M13 14h3" />
+    {:else if section === "connections"}<path d="M9 4v4M15 4v4M7 8h10v3a5 5 0 0 1-10 0zM12 16v4" />
     {:else if section === "github"}<circle cx="7" cy="6" r="2.25" /><circle cx="7" cy="18" r="2.25" /><circle cx="17" cy="8.5" r="2.25" /><path d="M7 8.25v7.5M17 10.75c0 3.25-4 3-7 4" />
     {:else if section === "diagnostics"}<path d="M3.5 12h4l2-5 4 10 2-5h5" />
     {:else if section === "stickers"}<path d="M20 13V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h6z" /><path d="M13 20v-4a3 3 0 0 1 3-3h4M9 9.5v.5M15 9.5v.5" />
