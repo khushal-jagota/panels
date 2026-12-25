@@ -42,7 +42,9 @@ function machine_lines({
       `      ${WINDOWS[kind] ?? kind}${model_id ? ` · ${model_id}` : ''}: ` +
         `${scalar(remaining_percent)}% left, resets ${resets_at}${age}`,
     );
-  if (!usage?.windows.length) lines.push(`      How much is left: not known${age}`);
+  // A card leaves out a limit without a reset time, such as one that nobody used yet.
+  if (!usage?.windows.length)
+    lines.push(`      ${age ? 'No limit with a reset time' : 'How much is left: not known'}${age}`);
   if (usage?.failure) lines.push(`      The last refresh failed: ${usage.failure}`);
   return lines;
 }
