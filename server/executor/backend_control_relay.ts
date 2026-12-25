@@ -112,7 +112,7 @@ export class HomeBackendControlRelay implements MachineBackendControls {
         command.command_id,
         request.operation === 'update_backend'
           ? null
-          : ['read_usage_summary', 'github_repositories'].includes(request.operation)
+          : request.operation === 'read_usage_summary'
             ? USAGE_SUMMARY_LIMIT_SECONDS
             : BACKEND_CONTROL_LIMIT_SECONDS,
         { signal },
