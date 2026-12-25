@@ -397,7 +397,7 @@ export class Learning {
     );
     this.#queue.keep_not_used(
       note,
-      stopped.map(({ title, text, words }) => ({ title, text, words, stopped_at: this.#now })),
+      stopped.map(({ title, text, said }) => ({ title, text, said, stopped_at: this.#now })),
     );
     await this.#plan_guidance(work.updated_at, ready);
     this.#queue.done(work, this.#now);

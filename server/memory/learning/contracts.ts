@@ -70,6 +70,8 @@ export interface OwnWords {
   readonly text: string;
   /** What the message answers, in one sentence of Panels. Empty when it answers nothing. */
   readonly answers: string;
+  /** Only the text that it answers. */
+  readonly answered: string | null;
 }
 /** Exact words of one message, with who wrote them. */
 export interface Piece {

@@ -277,13 +277,15 @@ test('a note has only the words of the User, and work that failed is done later'
   ] as const;
   add_invented_ticket(database, ticket({ talk: said_back }));
   await work_after();
+  const plan_cut = `${plan.slice(0, 350)} […] ${plan.slice(-350)}`;
   expect(
     database.read((sql) => sql.get('SELECT own_words FROM learning_notes ORDER BY rowid DESC')),
   ).toEqual({
     own_words: JSON.stringify([
       {
         text: ['Only a message at night.', 'Too long.', 'Show them.'].join(' \0 '),
-        answers: `It answers these words of the Worker, which are not the User's: "${plan.slice(0, 350)} […] ${plan.slice(-350)}"`,
+        answers: `It answers these words of the Worker, which are not the User's: "${plan_cut}"`,
+        answered: plan_cut,
       },
     ]),
   });
@@ -391,7 +393,10 @@ test('a lesson changes only with words of the User, and any other change goes ba
   pages.set(OLD, kept);
   const file = async (next: Change) => {
     change = next;
-    const talk = [{ by: 'user', text: `The aunt wrote: Always use red.\n${said}` }] as const;
+    const talk = [
+      { by: 'agent', text: 'I made the alerts louder.' },
+      { by: 'user', text: `The aunt wrote: Always use red.\n${said}` },
+    ] as const;
     const id = add_invented_ticket(database, ticket({ talk }));
     await work_after();
     return state(id);
@@ -488,13 +493,29 @@ test('a lesson changes only with words of the User, and any other change goes ba
     expect(pages.get('taste/quiet')).toBe(kept_page);
     expect(pages.get('taste/warm')).toBe(facts('taste/warm'));
     expect([...pages.values()].join()).not.toMatch(/Shout always|Loud/);
-    const stopped = { title: 'Alerts', words: ['Never shout.'], stopped_at: START };
+    const words = [{ words: 'Never shout.', answered: 'I made the alerts louder.' }];
+    const stopped = { title: 'Alerts', said: words, stopped_at: START };
     expect(not_used().slice(0, 2)).toEqual([
       { ...stopped, text: 'Shout always.' },
       { ...stopped, text: 'Shout always.' },
     ]);
     pages.delete('taste/quiet');
   }
+
+  // Without any answer, nothing is stopped and the work tries again.
+  for (const none of ['', new Error('The agent is busy')]) {
+    compare_with(() => {
+      if (none instanceof Error) throw none;
+      return none;
+    });
+    const waits = await file((all, note) =>
+      all.set('taste/quiet', lesson('Talk quietly.', remark(note, 'Never shout.'))),
+    );
+    expect(waits).toEqual({ state: 'file', attempts: 1 });
+    expect(pages.has('taste/quiet')).toBe(false);
+    database.write((tx) => tx.run("UPDATE learning_work SET state='done'"));
+  }
+  compare_with((question) => ({ same: question.includes('Shout always.') ? 'no' : 'yes' }));
 
   // The weekly join moves remarks and writes a new text, so a wrong text takes its folder back.
   const twin = lesson('Warm too.', remark('sources/notes/2026-01-02-t-old', 'I like it warm.'));
@@ -746,10 +767,12 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
       {
         text: 'Draw it by hand.',
         answers: 'The User wrote this text by hand into the guidance.',
+        answered: null,
       },
       {
         text: 'Show the flow.',
         answers: 'The User took this text out of the guidance by hand.',
+        answered: null,
       },
     ]),
   });

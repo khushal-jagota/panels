@@ -4,6 +4,7 @@
  */
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { atomic_write_json } from '../../environments/updates/attempts.ts';
+import type { LessonNotUsed } from '../contracts.ts';
 import type { OwnWords } from './contracts.ts';
 import { are_words_of, plain } from './exact_words.ts';
 import { one_line, TIMELINE } from './page_parts.ts';
@@ -167,7 +168,7 @@ export interface StoppedPage {
   readonly title: string;
   readonly text: string;
   /** The new words of the User in it. */
-  readonly words: readonly string[];
+  readonly said: LessonNotUsed['said'];
 }
 export interface PageCheckOptions {
   readonly pages: LearnedPages;
@@ -231,10 +232,13 @@ export class PageCheck {
       }));
       if (await means_the_same({ title, text, quoted }, ask)) continue;
       const old = remarks_of(before.get(slug));
-      const words = remarks
+      const new_words = remarks
         .filter((one) => !old.includes(one))
         .flatMap((one) => read_remark(one)?.words ?? []);
-      stopped.push({ slug, title, text, words });
+      const said = quoted
+        .filter(({ words }) => new_words.includes(words))
+        .map(({ words, message }) => ({ words, answered: message?.answered ?? null }));
+      stopped.push({ slug, title, text, said });
     }
     return stopped;
   }

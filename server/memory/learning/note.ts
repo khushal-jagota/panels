@@ -253,7 +253,11 @@ export function note_page(
     own_words: said_pieces
       .map((pieces, index) => {
         const { answers } = work.said[index]!;
-        return { text: own_words_of(pieces), answers: answers ? answered_words(answers) : '' };
+        return {
+          text: own_words_of(pieces),
+          answers: answers ? answered_words(answers) : '',
+          answered: answers?.text ? cut(answers.text, ANSWERED_TEXT) : null,
+        };
       })
       .filter(({ text }) => text),
   };
@@ -300,7 +304,10 @@ export function edit_page(edit: {
     { text: added, answers: 'The User wrote this text by hand into the guidance.' },
     { text: removed, answers: 'The User took this text out of the guidance by hand.' },
   ];
-  return { page, own_words: own_words.filter(({ text }) => text) };
+  return {
+    page,
+    own_words: own_words.filter(({ text }) => text).map((one) => ({ ...one, answered: null })),
+  };
 }
 
 /** One answer of GBrain can hold 1 MB, so a long original is in parts. */

@@ -10,7 +10,7 @@ export const lessons_not_used_step: SchemaStepBody = {
     // Nobody saved what an old message answers.
     tx.run(
       `UPDATE learning_notes SET own_words=(
-         SELECT json_group_array(json_object('text',value,'answers','')) FROM
+         SELECT json_group_array(json_object('text',value,'answers','','answered',NULL)) FROM
            (SELECT value FROM json_each(learning_notes.own_words) ORDER BY key))`,
     );
   },

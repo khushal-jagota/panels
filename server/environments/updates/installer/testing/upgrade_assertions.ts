@@ -1046,7 +1046,9 @@ const assertions: Record<string, UpgradeAssertion> = {
       read: (sql) => sql.all('SELECT * FROM learning_notes ORDER BY rowid'),
       expected: notes.map(([note, words]) => ({
         note,
-        own_words: JSON.stringify((words as string[]).map((text) => ({ text, answers: '' }))),
+        own_words: JSON.stringify(
+          (words as string[]).map((text) => ({ text, answers: '', answered: null })),
+        ),
         not_used: '[]',
       })),
     };

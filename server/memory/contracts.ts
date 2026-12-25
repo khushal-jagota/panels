@@ -188,8 +188,8 @@ export interface LearningView {
 export interface LessonNotUsed {
   readonly title: string;
   readonly text: string;
-  /** Exact words of the User. */
-  readonly words: readonly string[];
+  /** Exact words of the User, and the text that they answered. */
+  readonly said: readonly { readonly words: string; readonly answered: string | null }[];
   /** Unix seconds. */
   readonly stopped_at: number;
 }

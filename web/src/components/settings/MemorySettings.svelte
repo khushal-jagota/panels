@@ -9,6 +9,7 @@
   import { formatTokens } from "../../lib/usage/usageFormat";
   import Button from "../Button.svelte";
   import ChoiceMenu from "../ChoiceMenu.svelte";
+  import LessonsNotUsed from "../memory/LessonsNotUsed.svelte";
   import MemoryModelRow from "../memory/MemoryModelRow.svelte";
   import SearchServices from "../memory/SearchServices.svelte";
   import SegmentedControl from "../SegmentedControl.svelte";
@@ -159,6 +160,7 @@
             value={String(choices.days_between_nights)} onchange={value => void chooseInterval(value)} />{/snippet}
         </SettingsRow>
         <SettingsSwitchRow label="Suggest claims" description="After each night it lists who believes what, and how sure they are. A claim counts only after you accept it in Review. Uses more tokens." rowId="memory:claims" checked={choices.suggests_claims} save={suggests_claims => save({ suggests_claims })} />
+        <LessonsNotUsed />
       </SettingsSection>
       <SettingsSection title="Tokens">
         {#snippet action()}<SegmentedControl name="Token period" options={[...PERIODS]} bind:value={period} />{/snippet}

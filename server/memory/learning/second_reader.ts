@@ -29,7 +29,7 @@ What the message answers is not the User's view. It only shows what the User tal
 
 Answer with JSON only: {"user_means":"one line","page_says":"one line","same":"yes|no|unclear"}`;
 
-/** No clear yes is a no. */
+/** No clear yes is a no. Without any answer, the work fails and somebody asks again. */
 export async function means_the_same(
   { title, text, quoted }: PageOfTheUser,
   ask: (text: string) => Promise<string>,
@@ -53,6 +53,7 @@ export async function means_the_same(
       '{"user_means":',
     ),
   );
+  if (!answer.trim()) throw new Error('The second reader gave no answer');
   try {
     return json_answer(answer).same === 'yes';
   } catch {
