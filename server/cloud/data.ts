@@ -104,6 +104,12 @@ export function tasks_on(sql: ReadSql, account_id: string): number {
     [account_id],
   )!.count;
 }
+/** False after a person disconnected an account that they could not sign in to any more. */
+export function account_exists(sql: ReadSql, account_id: string): boolean {
+  return connected_accounts(sql, CLOUD_ACCOUNT).some(
+    (account) => account.account_id === account_id,
+  );
+}
 /** The caller names the new machine in its Ticket or Manager in the same write. */
 export function insert_cloud_computer(
   tx: TransactionSql,
