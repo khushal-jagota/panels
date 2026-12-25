@@ -228,7 +228,7 @@ test('an agent creation records the real Ticket in the chat that asked, and only
       writes: new ConversationHttpWriteScope(),
       now,
     });
-    const setup_of_cloud = new CloudSetup({ database, changes: new ChangeSignal(), cards, now });
+    const setup_of_cloud = new CloudSetup({ database, changes: new ChangeSignal(), cards });
     bind_cloud_setup(database, setup_of_cloud);
     const in_cloud = { machine_id: 'cloud', employee_backend: 'codex', employee_launch_model: 'm' };
     const by_author = { Authorization: `Bearer ${issue_launch_token(database, author)}` };

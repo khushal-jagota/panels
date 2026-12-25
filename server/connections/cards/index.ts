@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { EventMutation } from '../../conversation/record/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { RequestContext } from '../../core/contracts.ts';
-import type { TransactionSql } from '../../core/database/contracts.ts';
+import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { RequestCardOperations } from '../../request_cards/service.ts';
 import type { RequestCardRuntime } from '../../request_cards/service.ts';
 import type { ConnectionCard, ConnectionCardRowBody } from '../../shared/conversationView.ts';
@@ -18,6 +18,9 @@ import { card_words } from './logic/card_words.ts';
 
 /** The value is the prompt to send, or null if the agent hears nothing. */
 export type CardMutation = EventMutation<string | null>;
+export type WaitingCard<Type extends ConnectionCard['type']> = ConnectionCardRowBody & {
+  card: Extract<ConnectionCard, { type: Type }>;
+};
 interface NewCard {
   ctx: RequestContext;
   conversation: string;
@@ -84,6 +87,24 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
         work(tx, connection_cards.read(tx, card_id)),
       );
       return await this.dispatch(card_id, attempt);
+    });
+  }
+  /** Every card of this kind that waits for a person. */
+  waiting<Type extends ConnectionCard['type']>(sql: ReadSql, type: Type): WaitingCard<Type>[] {
+    return pending_cards(sql)
+      .map((row) => connection_cards.tables.decode(JSON.parse(row.body)))
+      .filter((body): body is WaitingCard<Type> => body.card.type === type);
+  }
+  /** Ends a card that no person answers. The agent hears nothing. */
+  async end(
+    card_id: string,
+    end_of: (sql: ReadSql) => ConnectionCardRowBody['state'] | null,
+  ): Promise<void> {
+    await this.change(card_id, (tx, body) => {
+      const state = body.state === 'pending' ? end_of(tx) : null;
+      if (state === null) return { value: null, payloads: [] };
+      body.state = state;
+      return { value: null, payloads: [connection_cards.update(tx, body, this.runtime.now())] };
     });
   }
   tell_agent(tx: TransactionSql, body: ConnectionCardRowBody, message: string): CardMutation {

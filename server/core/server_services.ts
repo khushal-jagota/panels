@@ -509,7 +509,7 @@ export class ServerServices {
     const agent_sign_ins = this.agent_sign_ins.value!;
     if (connections) {
       const { cards } = connections;
-      const setup = new CloudSetup({ database, changes, cards, now: () => clock.nowUnix() });
+      const setup = new CloudSetup({ database, changes, cards });
       bind_cloud_setup(database, setup);
       this.cloud_setup.own(setup);
     }

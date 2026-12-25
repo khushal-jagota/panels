@@ -1,6 +1,5 @@
 /** The one setup that cloud computers need, and the card that asks for it in the chat. */
-import { connection_cards, pending_cards } from '../connections/cards/data.ts';
-import type { ConnectionCards } from '../connections/cards/index.ts';
+import type { ConnectionOperations } from '../connections/service.ts';
 import { cloud_computers } from '../cloud/bound.ts';
 import { is_cloud_computer } from '../cloud/data.ts';
 import type { RequestContext } from '../core/contracts.ts';
@@ -8,16 +7,16 @@ import type { ChangeSignal } from '../core/changes/index.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { ConversationEventPayload } from '../conversation/events.ts';
 import { current_conversation } from '../request_cards/origin.ts';
-import type { ConnectionCardRowBody } from '../shared/conversationView.ts';
+import type { ConnectionCard, ConnectionCardRowBody } from '../shared/conversationView.ts';
 
 /** The home changes often, and most changes end no setup. */
 const LOOK_AGAIN_MS = 500;
 
+type SetupCard = Extract<ConnectionCard, { type: 'cloud_setup' }>;
 export interface CloudSetupRuntime {
   readonly database: Database;
   readonly changes: ChangeSignal;
-  readonly cards: Pick<ConnectionCards, 'create_once' | 'change'>;
-  now(): number;
+  readonly cards: Pick<ConnectionOperations['cards'], 'create_once' | 'waiting' | 'end'>;
 }
 /** The part of a new Ticket that its setup card needs. */
 export interface NewTicket {
@@ -60,7 +59,8 @@ export class CloudSetup {
   }
   /** The card that waits for this Ticket, so that its page can answer it too. */
   waiting_card(sql: ReadSql, ticket_id: string): ConnectionCardRowBody | null {
-    return waiting(sql).find(({ card }) => card.ticket_id === ticket_id) ?? null;
+    const waiting = this.runtime.cards.waiting(sql, 'cloud_setup');
+    return waiting.find(({ card }) => card.ticket_id === ticket_id) ?? null;
   }
   /** From now on, ends each card whose setup is finished, or whose Ticket does not wait for the cloud now. */
   start(): void {
@@ -80,25 +80,19 @@ export class CloudSetup {
     if (this.next_look) clearTimeout(this.next_look);
   }
   async settle(): Promise<void> {
-    const { database, cards, now } = this.runtime;
-    for (const { card_id } of database.read(waiting)) {
-      if (database.read((sql) => this.end_of(sql, card_id)) === null) continue;
-      await cards.change(card_id, (tx, body) => {
-        const state = this.end_of(tx, card_id);
-        if (state === null) return { value: null, payloads: [] };
-        // The Ticket starts by itself, so the agent that made it needs no message.
-        body.state = state;
-        return { value: null, payloads: [connection_cards.update(tx, body, now())] };
-      });
+    const { database, cards } = this.runtime;
+    const waiting = database.read((sql) => cards.waiting(sql, 'cloud_setup'));
+    for (const { card_id, card } of waiting) {
+      if (database.read((sql) => this.end_of(sql, card)) === null) continue;
+      // The Ticket starts by itself, so the agent that made it needs no message.
+      await cards.end(card_id, (sql) => this.end_of(sql, card));
     }
   }
   private is_missing(sql: ReadSql, backend_key: string): boolean {
     return cloud_computers(this.runtime.database).needs_setup(sql, backend_key);
   }
-  /** Null: the card still waits, or a person answered it. */
-  private end_of(sql: ReadSql, card_id: string): 'connected' | 'canceled' | null {
-    const { state, card } = connection_cards.read(sql, card_id);
-    if (state !== 'pending' || card.type !== 'cloud_setup') return null;
+  /** Null: the card still waits. */
+  private end_of(sql: ReadSql, card: SetupCard): 'connected' | 'canceled' | null {
     if (!this.is_missing(sql, card.backend_key)) return 'connected';
     const ticket = sql.get<{ machine_id: string }>('SELECT machine_id FROM tickets WHERE id=?', [
       card.ticket_id,
@@ -106,10 +100,3 @@ export class CloudSetup {
     return ticket && is_cloud_computer(sql, ticket.machine_id) ? null : 'canceled';
   }
 }
-
-type SetupCard = Extract<ConnectionCardRowBody['card'], { type: 'cloud_setup' }>;
-type SetupBody = ConnectionCardRowBody & { card: SetupCard };
-const waiting = (sql: ReadSql): SetupBody[] =>
-  pending_cards(sql)
-    .map((row) => connection_cards.tables.decode(JSON.parse(row.body)))
-    .filter((body): body is SetupBody => body.card.type === 'cloud_setup');

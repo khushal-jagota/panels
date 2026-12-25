@@ -14,6 +14,12 @@ echo '{"on":true}' | panels api PUT /api/cloud-computers/switch --input-json -
 
 People and agents name the destination `cloud`. While the switch is on, `panels machine list` shows it in one row, ready or not set up. The boxes are not in that list. A new Ticket with `cloud` waits for a missing setup and shows a card. A move with a missing setup is refused at once, because the work stays on its old machine until the end of the move.
 
+## The setup
+
+A person sets up Fly.io, GitHub and the agent one time. `server/cloud_setup/` asks for it. When an agent makes a Ticket for `cloud` and something is missing, the home puts one card in the chat of that agent, and the page of the Ticket shows the same card. One card is enough for all Tickets of the same agent, because one setup starts them all. The card ends by itself when nothing is missing, or when its Ticket leaves the cloud or is deleted. The waiting Tickets then start, and nobody gets a message.
+
+The home sends only facts. The words of the screens are in `web/src/lib/cloud/words.ts`, and the steps of the setup sheet are in `setupSteps.ts` beside it.
+
 ## Its life
 
 - **Reserved.** A new Ticket, or a move, names the destination `cloud`. The same write makes the machine, so the work has its computer from the start. No box exists yet.
