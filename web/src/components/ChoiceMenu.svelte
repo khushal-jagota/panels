@@ -80,4 +80,5 @@
   .choice-item :global(svg) { flex:none; width:16px; height:16px; }
   .choice-item .choice-tick { width:14px; height:14px; margin-left:auto; color:var(--tone-secondary); }
   @media (pointer: coarse) { .choice-item { min-height:44px; } }
+  @media (max-width:319px) { .choice-detail { white-space:normal; } }
 </style>

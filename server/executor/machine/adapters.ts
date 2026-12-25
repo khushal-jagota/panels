@@ -176,7 +176,8 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
       const { host, manifest } = account(backend, account_id);
       if (host.home === null)
         throw new BackendSpawnFailed(`This machine cannot run the ${backend} backend.`);
-      return { path: host.home, skills_directory: manifest.home!.skills_directory ?? 'skills' };
+      const { directory, form } = manifest.home!.skills;
+      return { path: host.home, skills_directory: directory, skill_form: form };
     },
   };
 }

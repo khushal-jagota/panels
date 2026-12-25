@@ -712,7 +712,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     ).toBe(true);
     expect(
       f.database.read((sql) =>
-        sql.get('SELECT status FROM credential_request_delivery_attempts WHERE request_id=?', [
+        sql.get('SELECT status FROM connection_key_request_delivery_attempts WHERE request_id=?', [
           request_id,
         ]),
       ),

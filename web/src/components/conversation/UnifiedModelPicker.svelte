@@ -299,6 +299,7 @@
 
 <style>
   :global(.picker-rail-row[data-conversation-backend]) { color: var(--text-strong); }
+  :global(.picker-rail-row[data-conversation-backend] .picker-rail-row-detail) { white-space: normal; overflow-wrap: anywhere; }
   .model-picker-trigger-face { display: inline-flex; align-items: center; gap: inherit; min-width: 0; }
   .model-picker-face { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-default); }
   .model-picker-effort { color: var(--text-faint); }

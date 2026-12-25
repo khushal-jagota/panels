@@ -125,7 +125,7 @@
   }
   type Rhythm = 'first' | 'turn' | 'break' | 'same' | 'item' | 'meta' | 'block' | 'row' | 'none';
   type Beat = 'own' | 'end' | 'work' | 'prose' | 'other';
-  const ITEM_ROWS: ReadonlySet<string> = new Set(['tool_call', 'background_task_started', 'background_task_ended', 'message_to_agent', 'safety_check_refused', 'system_notice', 'command_reply', 'ticket_created', 'package_drafted', 'proposal_filed', 'proposal_decided', 'permission_ask', 'user_input', 'credential_request', 'agent_turn_started']);
+  const ITEM_ROWS: ReadonlySet<string> = new Set(['tool_call', 'background_task_started', 'background_task_ended', 'message_to_agent', 'safety_check_refused', 'system_notice', 'command_reply', 'ticket_created', 'package_drafted', 'proposal_filed', 'proposal_decided', 'permission_ask', 'user_input', 'credential_request', 'connection_card', 'agent_turn_started']);
   /** A refused, uncertain or discarded message can carry no sender; its label decides. */
   function ownMessage(item: ConversationViewItem & { kind: 'row' }): boolean {
       const body = item.body.kind === 'inline' ? item.body.value : null;

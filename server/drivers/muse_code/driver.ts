@@ -17,7 +17,7 @@ export const muse_driver: AgentDriver<null> = {
       environment_name: 'PLAN_MUSE_CONFIG_ROOT',
       default_path: '~/.config',
       isolated_directory_name: 'muse',
-      skills_directory: 'muse/skills',
+      skills: { directory: 'muse/skills', form: 'links' },
     },
     // On a Mac, Muse keeps its login in one keychain entry.
     accounts: 'one',

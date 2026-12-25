@@ -6,6 +6,7 @@ export const codex_manifest: DriverManifest = {
     environment_name: 'CODEX_HOME',
     default_path: '~/.codex',
     isolated_directory_name: 'codex',
+    skills: { directory: 'skills', form: 'links' },
   },
   // The login is in `auth.json`. The keychain option names its entry for the folder.
   accounts: 'several',

@@ -163,7 +163,7 @@ export function read_usage_accounts(sql: ReadSql, run: UsageRefreshView | null):
   };
 }
 
-function account_of_pair(
+export function account_of_pair(
   sql: ReadSql,
   accounts: readonly UsageAccount[],
   pair: AccountKey,
@@ -176,20 +176,6 @@ function account_of_pair(
     null;
   const wanted = account_key(pair, label);
   return accounts.find((account) => account.account_key === wanted) ?? null;
-}
-
-export function read_machine_usage_account(
-  sql: ReadSql,
-  run: UsageRefreshView | null,
-  machine_id: string,
-  backend_key: BackendInstanceId,
-  account_id: string = backend_key,
-): UsageAccount | null {
-  return account_of_pair(sql, read_usage_accounts(sql, run).accounts, {
-    machine_id,
-    backend_key,
-    account_id,
-  });
 }
 
 function failure_reason({ outcome, detail }: FailedBackendUsage): string {

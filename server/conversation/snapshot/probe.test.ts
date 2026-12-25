@@ -88,7 +88,7 @@ test('a catalog login gets shared wording and failed card reads retain only comp
   const facts = { driver: null, can_sign_in: false, reports_allowance_usage: false };
   for (const fault of ['--version', 'login', 'models', 'empty', 'update', 'registry']) {
     const saved = merge_card(await read(fault), initial, new Date(1000));
-    const card = snapshot_json(saved, null, facts);
+    const card = snapshot_json(saved, null, facts, undefined, saved.backend_key);
     if (fault === 'registry') {
       expect(saved.advisory_failed).toBe(true);
       expect(card.update_advisory).toMatchObject({
@@ -112,7 +112,15 @@ test('a catalog login gets shared wording and failed card reads retain only comp
       expect(card.readiness.login.last_good_at).toBe(initial.login_good_at);
   }
   const empty = await read('empty');
-  expect(snapshot_json(merge_card(empty, null, new Date()), null, facts).readiness).toMatchObject({
+  expect(
+    snapshot_json(
+      merge_card(empty, null, new Date()),
+      null,
+      facts,
+      undefined,
+      merge_card(empty, null, new Date()).backend_key,
+    ).readiness,
+  ).toMatchObject({
     selectable: false,
     login: { state: 'signed_in' },
     models: { last_good_at: null, reason: expect.any(String) },
@@ -126,6 +134,8 @@ test('a catalog login gets shared wording and failed card reads retain only comp
       models_of_account: (card) => card.available_models,
     },
     facts,
+    undefined,
+    initial.backend_key,
   );
   expect(disabled.readiness).toMatchObject({
     selectable: false,

@@ -242,6 +242,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
             root: this.options.paths.root,
             native_home: native_home.path,
             native_skills_directory: native_home.skills_directory,
+            skill_form: native_home.skill_form,
             owner_kind: entry.owner.kind,
             ...(this.options.paths.server_folders === null
               ? {}
@@ -478,7 +479,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         }
       }
       if (this.entries.get(entry.reference.child_id) === entry)
-        this.entries.delete(entry.reference.child_id);
+        this.forget_entry(entry.reference.child_id);
       throw error;
     } finally {
       release_launch?.();
@@ -729,11 +730,15 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       reason: entry.unkilled!,
     }));
   }
+  private forget_entry(child_id: string): void {
+    this.entries.delete(child_id);
+    void this.options.github?.forget(child_id).catch(() => {});
+  }
   retire(reference: ChildReference): void {
     const entry = this.entries.get(reference.child_id);
     if (!entry || !same_reference(entry.reference, reference)) return;
     if (!entry.stopped) throw new ServerLifecycleError('Native child has not stopped.');
-    this.entries.delete(reference.child_id);
+    this.forget_entry(reference.child_id);
   }
   private record_failure(error: unknown, notify = true): void {
     const errors = new Set<unknown>();

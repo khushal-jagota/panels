@@ -1,3 +1,4 @@
+import { accounts_on_machine } from '../agent_accounts/index.ts';
 import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { workspace_from_wire, workspace_to_wire } from './workspace_wire.ts';
@@ -6,10 +7,17 @@ import {
   EXECUTOR_MESSAGE_ATTACHMENT_PATH,
 } from '../message_delivery/attachment_transport.ts';
 import { receive_message_attachment } from '../message_delivery/message_attachments.ts';
+import type { HomeGitHubAccess } from '../github/access.ts';
+import {
+  GITHUB_RELAY_PATH,
+  GITHUB_REQUEST_HEADER,
+  read_request,
+} from '../github/relay/contracts.ts';
+import { SERVICE_CALL_PATH } from './service_calls.ts';
 import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 /** Machine credentials select an executor owner before work-incarnation admission. */
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { Readable } from 'node:stream';
 import type { PreparedPreviewRoutes } from '../previews/routes.ts';
@@ -21,6 +29,7 @@ import type { Config } from '../core/config.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
+import { NOT_TAKEN, NotTaken } from '../core/http/not_taken.ts';
 import { sendFile } from '../core/http/static.ts';
 import { trusted_ingress_login } from '../core/http/middleware.ts';
 import { is_executor_link_connection } from '../core/http/executor_link.ts';
@@ -69,6 +78,7 @@ const SINGLETON = new Set([
   CREDENTIAL,
 ]);
 import { validate_identity } from '../execution_identity.ts';
+import type { SavedKeys } from '../connections/keys/index.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { MACHINE_REMOVED_CODE } from '../machines/contracts.ts';
 import { record_kept_work } from '../machines/removal.ts';
@@ -78,9 +88,11 @@ export interface ExecutorHttpServices {
   readonly trial?: HomeUpdateTrial | null;
   readonly config: Config;
   readonly database: Database;
+  readonly saved_keys: SavedKeys;
   readonly registry: HomeExecutorRegistry | null;
   readonly previews?: PreparedPreviewRoutes;
   readonly uploads?: AttachmentUploadService;
+  readonly github?: Pick<HomeGitHubAccess, 'serve'>;
 }
 function header_map(request: IncomingMessage): Map<string, string[]> {
   const headers = new Map<string, string[]>();
@@ -157,6 +169,7 @@ class BodyTooLarge extends PlannerError {
   }
 }
 function error_reply(reply: FastifyReply, error: PlannerError): FastifyReply {
+  if (error instanceof NotTaken) reply.headers(NOT_TAKEN);
   const status =
     error instanceof BodyTooLarge
       ? 413
@@ -353,6 +366,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       ) {
         return reply
           .code(503)
+          .headers(NOT_TAKEN)
           .send({ detail: 'The home update has not admitted machine work yet.' });
       }
     });
@@ -366,8 +380,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       );
     const endpoint_for = async (request: FastifyRequest) => {
       const machine_id = authenticate(request);
-      if (services.registry === null)
-        throw new PlannerError('retry_later', 'executor endpoint unavailable');
+      if (services.registry === null) throw new NotTaken('executor endpoint unavailable');
       return services.registry.ensure(machine_id);
     };
     const current_for = async (request: FastifyRequest) => {
@@ -388,8 +401,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         if (!(error instanceof PlannerError) || error.code === MACHINE_REMOVED_CODE) throw error;
         throw new HttpError(403, error.message);
       }
-      if (services.registry === null)
-        throw new PlannerError('retry_later', 'executor endpoint unavailable');
+      if (services.registry === null) throw new NotTaken('executor endpoint unavailable');
       const endpoint = await services.registry.ensure(machine_id);
       endpoint.record_contact();
       const updates = services.registry.update_service_for(machine_id);
@@ -415,9 +427,13 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
           (request.params as { backend_key: string }).backend_key,
         );
         if (!built_in_driver_of(key)) throw new HttpError(404, 'Unknown backend.');
-        void endpoint.catalog
-          .snapshot(key, { refresh: true, after_change: true })
-          .catch(() => console.warn('Could not read the changed backend', key));
+        const accounts = services.database.read((sql) =>
+          accounts_on_machine(sql, endpoint.catalog.machine_id, key),
+        );
+        for (const account_id of accounts)
+          void endpoint.catalog
+            .snapshot(key, { refresh: true, after_change: true, account_id })
+            .catch(() => console.warn('Could not read the changed backend', key));
         return reply.code(202).send({});
       }),
     );
@@ -767,11 +783,38 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
             'CommandRunCredentialRead',
             MAX_ENVELOPE_BYTES,
           ),
-          services.config.credential_key_path,
+          services.saved_keys,
         );
         return typed_reply(reply, value, 'CommandRunCredentialValue');
       }),
     );
+    if (services.github !== undefined) {
+      const github = services.github;
+      app.post(
+        GITHUB_RELAY_PATH,
+        { config: { uncompressed: true } },
+        work(async (request, reply) => {
+          const { endpoint, identity } = await current_for(request);
+          const wanted = read_request(String(request.headers[GITHUB_REQUEST_HEADER] ?? ''));
+          const caller = endpoint.github_caller(identity, wanted);
+          reply.hijack();
+          try {
+            await github.serve(
+              caller,
+              wanted,
+              source(request),
+              reply.raw,
+              reply.getHeaders() as OutgoingHttpHeaders,
+            );
+          } catch (error) {
+            // The machine has no answer yet, or only a part of one, so only a break is honest.
+            if (!reply.raw.destroyed) console.warn('A GitHub request broke off:', String(error));
+            reply.raw.destroy();
+          }
+          return reply;
+        }),
+      );
+    }
     app.post(
       '/api/executor/reads',
       work(async (request, reply) => {
@@ -779,6 +822,17 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         const value = await endpoint.read(
           identity,
           decode(await body(request, MAX_ENVELOPE_BYTES), 'LiveReadRequest', MAX_ENVELOPE_BYTES),
+        );
+        return reply.type('application/json').send(JSON.stringify(value));
+      }),
+    );
+    app.post(
+      SERVICE_CALL_PATH,
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request);
+        const value = await endpoint.service_call(
+          identity,
+          decode(await body(request, MAX_ENVELOPE_BYTES), 'ServiceCall', MAX_ENVELOPE_BYTES),
         );
         return reply.type('application/json').send(JSON.stringify(value));
       }),

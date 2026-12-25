@@ -257,6 +257,17 @@ test('a message of the person releases a task that waits for code', async () => 
   const sender = new FirstTaskSender(h.services);
   sender.begin();
   expect(sender.read()).toMatchObject({ waits_for: 'code' });
+  const github = (state: string) =>
+    h.database.write((tx) =>
+      tx.run(
+        `INSERT OR REPLACE INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,state,created_at,updated_at)
+        VALUES('one','github','GitHub','github','short_code','none',?,1,1)`,
+        [state],
+      ),
+    );
+  github('active');
+  expect(sender.read()).toMatchObject({ waits_for: null });
+  github('signed_out');
   await send_message(
     h.core,
     h.database,

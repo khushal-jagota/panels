@@ -36,13 +36,25 @@ import {
 import { createConversationSearchRoutes } from '../conversation/search/routes.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { create_github_routes } from '../github/routes.ts';
+import { HomeGitHub } from '../github/compose.ts';
+import { CheckWaits } from '../github/check_waits/index.ts';
+import { home_machine_id } from '../machines/home.ts';
 import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
 import { createDriverRoutes } from '../drivers/http/routes.ts';
 import type { BackendHttpRuntime } from '../conversation/snapshot/contracts.ts';
 import { bind_model_source } from '../conversation/backend_state.ts';
 import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
-import { CredentialRequestOperations } from '../credentials/requests/service.ts';
-import { createCredentialRequestRoutes } from '../credentials/requests/routes.ts';
+import { CredentialRequestOperations } from '../connections/keys/requests/service.ts';
+import { ConnectionOperations } from '../connections/service.ts';
+import { SavedKeys } from '../connections/keys/index.ts';
+import { move_voice_key } from '../conversation/voice_transcription/key.ts';
+import { create_connections } from '../connections/compose.ts';
+import {
+  createConnectionRoutes,
+  createServiceFileRoute,
+  createSignInReturnRoute,
+} from '../connections/routes.ts';
+import { createCredentialRequestRoutes } from '../connections/keys/requests/routes.ts';
 import type { UsageHttpRuntime } from '../conversation/usage/contracts.ts';
 import { refresh_route } from '../agent_accounts/routes.ts';
 import { createUsageRoutes } from '../conversation/usage/routes.ts';
@@ -143,6 +155,18 @@ export class ServerServices {
   readonly credentials = this.resources.service<CredentialRequestOperations>(
     'credential requests',
     (value, stop) => value.finish_operations(stop),
+    (value) => value.settled(),
+  );
+  readonly connections = this.resources.service<ConnectionOperations>(
+    'connections',
+    (value, stop) => value.close(stop),
+    (value) => value.cards.settled(),
+  );
+  /** Its look runs on the clock of the areas, which also stops it. */
+  private check_waits: CheckWaits | undefined;
+  readonly github = this.resources.service<HomeGitHub>(
+    'GitHub access',
+    (value, stop) => value.close(stop),
     (value) => value.settled(),
   );
   database: ReturnType<typeof createDatabase> | undefined;
@@ -256,8 +280,10 @@ export class ServerServices {
     database.read((sql) => executor?.load(sql));
     // The Ticket core takes every machine's command results.
     executor?.bind_command_run_receiver(command_run_receiver(() => clock.nowUnix()));
+    const saved_keys = new SavedKeys(database, config, () => clock.nowUnix());
     const before_record: Omit<ConversationCompositionContext, 'record'> = {
       database,
+      saved_keys,
       config,
       clock,
       changes,
@@ -271,6 +297,8 @@ export class ServerServices {
     };
     const open_runs = options.readOpenRuns?.(before_record) ?? new Map();
     areas.initialize(database, config, clock, open_runs);
+    saved_keys.move_old_values();
+    move_voice_key(saved_keys, config);
     const context: ConversationCompositionContext = {
       ...before_record,
       record: areas.getRuntime(),
@@ -290,11 +318,39 @@ export class ServerServices {
           database,
           core,
           writes: conversationWrites,
-          key_path: config.credential_key_path,
           now: () => clock.nowUnix(),
         })
       : undefined;
     this.credentials.own(credentials);
+    const { child_processes } = context;
+    const github = core
+      ? new HomeGitHub({
+          child_processes,
+          home_machine: () =>
+            this.executor.value?.backend_controls_for(database.read(home_machine_id)) ?? null,
+        })
+      : undefined;
+    this.github.own(github);
+    const connections =
+      core && github
+        ? create_connections(
+            {
+              ...{ database, core, config, child_processes },
+              saved_keys: context.saved_keys,
+              writes: conversationWrites,
+              now: () => clock.nowUnix(),
+            },
+            { github: github.program },
+          )
+        : undefined;
+    this.connections.own(connections);
+    const github_access = github && connections ? github.connect(database, connections) : undefined;
+    this.check_waits = github_access
+      ? new CheckWaits({
+          ...{ database, clock, github: github_access },
+          write_admission: this.write_admission,
+        })
+      : undefined;
     const uploads = new AttachmentUploadService(database, config.db_path, {
       signal: media_lifetime.signal,
     });
@@ -336,10 +392,13 @@ export class ServerServices {
       core,
       conversationSystem,
       backendServices,
+      connections,
     };
     return {
       core,
       credentials,
+      connections,
+      github_access,
       uploads,
       conversation_http,
       backendServices,
@@ -369,11 +428,14 @@ export class ServerServices {
     const { options } = this;
     const ownedContext: OwnedAreaContext = {
       database: context.database,
+      saved_keys: context.saved_keys,
       config: context.config,
       clock: context.clock,
       changes: context.changes,
       signalAuthority: context.publication,
       conversationSystem: context.conversationSystem,
+      connections: this.connections.value,
+      check_waits: this.check_waits,
       assert_database_owned: context.require_runtime_ownership,
     };
     const background = compose_background_services(ownedContext, {
@@ -405,6 +467,8 @@ export class ServerServices {
     const {
       core,
       credentials,
+      connections,
+      github_access,
       uploads,
       conversation_http,
       backendServices,
@@ -437,6 +501,7 @@ export class ServerServices {
       },
       request_lifetime,
       database,
+      saved_keys: context.saved_keys,
       readers: this.readers,
       changes,
       previews: areas.previews,
@@ -450,6 +515,9 @@ export class ServerServices {
         },
         { prefix: '/api', routes: refresh_route(usage) },
         { prefix: '/api', routes: createCredentialRequestRoutes(credentials ?? null) },
+        { prefix: '/api', routes: createConnectionRoutes(connections ?? null) },
+        { prefix: '', routes: createSignInReturnRoute(connections ?? null) },
+        { prefix: '', routes: createServiceFileRoute(connections ?? null) },
         {
           prefix: '/api/conversation/usage',
           routes: createUsageRoutes(usage),
@@ -468,6 +536,8 @@ export class ServerServices {
           prefix: '/api',
           routes: create_github_routes({
             machine_controls: (id) => backendServices.machine_backends?.(id) ?? null,
+            access: github_access ?? null,
+            check_waits: this.check_waits ?? null,
           }),
         },
         {
@@ -495,6 +565,7 @@ export class ServerServices {
       waitingScreensRoot: environments?.waiting_screens_root,
       streamCloseSink: environments?.stream_close_sink,
       executor,
+      github: github_access,
       executorRoutes: environments?.executor_routes,
       httpExposure: options.httpExposure,
     });
@@ -656,6 +727,7 @@ export class ServerServices {
         const background_ready = begin_startup_phase('background services');
         await background.start();
         background_ready();
+        this.connections.value?.start_checks();
         this.assert_startup_open();
         normal_started = true;
       });

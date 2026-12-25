@@ -93,6 +93,17 @@ export function account_for_start(
 }
 
 /**
+ * The accounts of a program that a machine can have, the first one first. A sign-in can end without
+ * word to the home, so an account that looks signed out is on the list.
+ */
+export function accounts_on_machine(sql: ReadSql, machine_id: string, program: string): string[] {
+  if (!machine_takes_accounts(sql, machine_id)) return [program];
+  return [
+    ...new Set([program, ...list_accounts(sql, program).map((account) => account.account_id)]),
+  ];
+}
+
+/**
  * The added accounts of a program that a machine is signed in to, as its last cards say. Some
  * programs never say who is signed in, so only the word "signed out" counts against an account.
  * A machine without the login gives no answer, and that failed read has no `read_at`.
@@ -151,6 +162,9 @@ function check_name(sql: ReadSql, program: string, name: string, account_id: str
   const same = (other: AgentAccount) => other.name.toLowerCase() === name.toLowerCase();
   if (list_accounts(sql, program).some((other) => other.account_id !== account_id && same(other)))
     fail('Another account has this name.');
+  const id = name.toLowerCase();
+  if (id !== account_id && (id === program || find_account(sql, id) !== undefined))
+    fail('This name is the ID of another account. Choose another name.');
 }
 export function add_account(
   tx: TransactionSql,

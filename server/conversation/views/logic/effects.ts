@@ -26,6 +26,12 @@ export function event_effect(payload: ConversationEventPayload, subagent = false
         lookup_id: payload.request.request_id,
         settlement: true,
       });
+    case 'connection_card':
+      return effect('connection_card', true, {
+        lookup_kind: 'connection_card',
+        lookup_id: payload.card.card_id,
+        settlement: true,
+      });
     case 'agent_turn_started':
       return effect('agent_turn_started', undefined, { opens_turn: opensTurn(payload.kind) });
     case 'background_task_started':

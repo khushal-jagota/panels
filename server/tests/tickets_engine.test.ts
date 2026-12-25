@@ -772,7 +772,9 @@ async function check_scheduled_model(db: ReturnType<typeof fixture>) {
   src.models = ['newer'];
   src.model = 'newer';
   const card = await src.snapshot(backend);
-  db.write((tx) => save_machine_model_list(tx, saved.ticket!.input.machine_id as string, card));
+  db.write((tx) =>
+    save_machine_model_list(tx, saved.ticket!.input.machine_id as string, card, card.backend_key),
+  );
   expect.soft(() => change('Fruit', { title: 'Count fruit' })).not.toThrow();
   // A named model that the list omits is saved. Only its tool can say that it does not exist.
   change('Fruit', { employee_launch_model: 'missing' });
@@ -825,6 +827,7 @@ test('only a switch-off refuses a model, and only a default asks the destination
         parse_backend_instance_id('codex'),
         'original-model',
         grant.machine_id,
+        null,
       ),
     ),
   ).toBeUndefined();
@@ -862,20 +865,20 @@ test('only a switch-off refuses a model, and only a default asks the destination
   source.model = 'new-choice';
   const refresh = vi.fn(async () => {
     const card = { ...(await source.snapshot(backend)), models_complete: true };
-    db.write((tx) => save_machine_model_list(tx, grant.machine_id, card));
+    db.write((tx) => save_machine_model_list(tx, grant.machine_id, card, card.backend_key));
     return card;
   });
   bind_model_source(db, (machine) =>
     machine === grant.machine_id ? { retained: () => null, snapshot: refresh } : null,
   );
   const target = grant.machine_id;
-  expect(await discover_model(db, target, backend, '')).toBe('new-choice');
+  expect(await discover_model(db, target, backend, '', null)).toBe('new-choice');
   expect(refresh).toHaveBeenLastCalledWith(backend, expect.objectContaining({ refresh: true }));
   refresh.mockClear();
-  expect(await discover_model(db, target, backend, 'future-choice')).toBe('future-choice');
+  expect(await discover_model(db, target, backend, 'future-choice', null)).toBe('future-choice');
   expect(refresh).not.toHaveBeenCalled();
   const check = (name: string) =>
-    db.read((sql) => require_usable_model(sql, backend, name, target));
+    db.read((sql) => require_usable_model(sql, backend, name, target, null));
   check('previous');
   db.write((tx) =>
     tx.run('INSERT INTO backend_model_enablement VALUES(?,?,0)', ['claude', 'previous']),
@@ -890,13 +893,18 @@ test('only a switch-off refuses a model, and only a default asks the destination
   source.models = [alias, 'other'];
   const card = await source.snapshot(backend);
   db.write((tx) =>
-    save_machine_model_list(tx, target, {
-      ...card,
-      default_model_id: exact,
-      available_models: card.available_models.map((m) =>
-        m.model_id === alias ? { ...m, resolved_model_id: exact } : m,
-      ),
-    }),
+    save_machine_model_list(
+      tx,
+      target,
+      {
+        ...card,
+        default_model_id: exact,
+        available_models: card.available_models.map((m) =>
+          m.model_id === alias ? { ...m, resolved_model_id: exact } : m,
+        ),
+      },
+      card.backend_key,
+    ),
   );
   const launch = (saved: string, pick?: string) => {
     const t = create(db, {
@@ -919,7 +927,7 @@ test('only a switch-off refuses a model, and only a default asks the destination
   const probe = new Deferred<typeof card>();
   const snapshot = vi.fn(() => probe.promise);
   bind_model_source(db, () => ({ retained: () => null, snapshot }));
-  const discovery = discover_model(db, target, backend, '');
+  const discovery = discover_model(db, target, backend, '', null);
   expect(snapshot).toHaveBeenCalledOnce();
   snapshot.mockClear();
   const check_launches = async () => {
@@ -966,7 +974,7 @@ test('only a switch-off refuses a model, and only a default asks the destination
     default_model_id: null,
     available_models: [],
   });
-  await expect(discover_model(db, target, backend, '')).resolves.toBe('');
+  await expect(discover_model(db, target, backend, '', null)).resolves.toBe('');
   snapshot.mockClear();
   await check_launches();
 
@@ -979,7 +987,9 @@ test('only a switch-off refuses a model, and only a default asks the destination
     write_model_enablement(tx, backend, alias, false);
   });
   await expect(launch(exact)).rejects.toThrow('disabled');
-  db.write((tx) => save_machine_model_list(tx, target, { ...card, default_model_id: null }));
+  db.write((tx) =>
+    save_machine_model_list(tx, target, { ...card, default_model_id: null }, card.backend_key),
+  );
   const unnamed = await launch('');
   expect(system.backend_model(unnamed.conversation_id!)).toBe('');
   expect(snapshot).not.toHaveBeenCalled();

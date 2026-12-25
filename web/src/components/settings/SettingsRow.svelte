@@ -112,6 +112,16 @@
     .settings-row--value .settings-row-value { width:100%; max-width:none; font-size:var(--type-small); line-height:1.45; text-align:left; }
     .settings-row-detail { margin:0; }
   }
+  @media (max-width: 319px) {
+    /* Larger text: the value stands under the name. */
+    .settings-row--link:has(> .settings-row-value) { flex-wrap:wrap; row-gap:0; }
+    .settings-row--link:has(> .settings-row-value) .settings-row-label { flex-basis:calc(100% - var(--settings-lead) - 32px); }
+    .settings-row--link > .settings-row-value { order:1; flex:1 0 100%; max-width:none; padding-left:var(--settings-lead); font-size:var(--type-small); text-align:left; }
+  }
+  @media (max-width: 265px) {
+    .settings-row-title { flex-wrap:wrap; column-gap:var(--space-2); row-gap:0; }
+    .settings-row--stack .settings-row-control :global(.segmented-option) { padding-inline:var(--space-1); }
+  }
   @media (prefers-reduced-motion: reduce) {
     .settings-row--link, .settings-row-open, .settings-row-chevron { transition:none; }
     .settings-row-error, .settings-after { animation:none; }

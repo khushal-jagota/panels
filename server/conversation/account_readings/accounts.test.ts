@@ -77,8 +77,8 @@ test('machines share usage by account and keep failures with the account they ch
   const read = () => database.read((sql) => read_usage_accounts(sql, state.usage_refresh.view()));
   const first_figures = figures(40, '2026-12-01T10:00:00Z');
   state.keep_vps_model_list(card(account.account_label));
-  state.keep_usage_result(first_figures, HOME_MACHINE_ID, account);
-  state.keep_usage_result(failed, HOME_MACHINE_ID, account);
+  state.keep_usage_result(first_figures, HOME_MACHINE_ID, claude, account);
+  state.keep_usage_result(failed, HOME_MACHINE_ID, claude, account);
 
   const other = { ...account, account_label: 'other@example.com' };
   state.keep_vps_model_list(card(other.account_label));
@@ -88,23 +88,35 @@ test('machines share usage by account and keep failures with the account they ch
     windows: [{ used_percent: 40 }],
     failure: { outcome: 'failed' },
   });
-  expect(state.read_account_usage(claude, HOME_MACHINE_ID)).toMatchObject({
+  expect(state.read_account_usage(claude, HOME_MACHINE_ID, claude)).toMatchObject({
     account_label: other.account_label,
     windows: [],
     failure: null,
   });
 
   state.keep_vps_model_list(card(account.account_label));
-  state.keep_usage_result(failed, HOME_MACHINE_ID, other);
-  expect(state.read_account_usage(claude, HOME_MACHINE_ID)).toMatchObject({ failure: null });
+  state.keep_usage_result(failed, HOME_MACHINE_ID, claude, other);
+  expect(state.read_account_usage(claude, HOME_MACHINE_ID, claude)).toMatchObject({
+    failure: null,
+  });
   expect(by_label(other.account_label)?.failure?.outcome).toBe('failed');
 
   database.write((tx) => {
     seed_machine_lease(tx, ORIGINAL_MAC_MACHINE_ID);
-    save_machine_model_list(tx, ORIGINAL_MAC_MACHINE_ID, card('owner@example.com'));
+    save_machine_model_list(
+      tx,
+      ORIGINAL_MAC_MACHINE_ID,
+      card('owner@example.com'),
+      card('owner@example.com').backend_key,
+    );
   });
-  state.keep_usage_result(first_figures, HOME_MACHINE_ID, account);
-  state.keep_usage_result(figures(55.5, '2026-12-01T11:00:00Z'), ORIGINAL_MAC_MACHINE_ID, account);
+  state.keep_usage_result(first_figures, HOME_MACHINE_ID, claude, account);
+  state.keep_usage_result(
+    figures(55.5, '2026-12-01T11:00:00Z'),
+    ORIGINAL_MAC_MACHINE_ID,
+    claude,
+    account,
+  );
   const [merged] = read().accounts;
   expect(read().accounts).toHaveLength(1);
   expect(merged).toMatchObject({
@@ -119,11 +131,16 @@ test('machines share usage by account and keep failures with the account they ch
     used_percent: 55.5,
     remaining_percent: 45,
   });
-  expect(state.read_account_usage(claude, HOME_MACHINE_ID)).toEqual(merged);
+  expect(state.read_account_usage(claude, HOME_MACHINE_ID, claude)).toEqual(merged);
 
-  state.keep_failed_usage(failed, ORIGINAL_MAC_MACHINE_ID, new Date('2026-12-01T12:00:00Z'));
+  state.keep_failed_usage(
+    failed,
+    ORIGINAL_MAC_MACHINE_ID,
+    claude,
+    new Date('2026-12-01T12:00:00Z'),
+  );
   expect(read().accounts[0]!.failure).toBeNull();
-  state.keep_failed_usage(failed, HOME_MACHINE_ID, new Date('2026-12-01T12:05:00Z'));
+  state.keep_failed_usage(failed, HOME_MACHINE_ID, claude, new Date('2026-12-01T12:05:00Z'));
   expect(read().accounts[0]!.failure).toMatchObject({
     outcome: 'failed',
     failed_at: new Date('2026-12-01T12:05:00Z'),
@@ -148,7 +165,7 @@ test('machines share usage by account and keep failures with the account they ch
   const joined = state.usage_refresh.start(pairs, refresh, () => announced++);
   expect(joined).toBe(first);
   expect(read().refresh).toEqual({ running: true, accounts_checking: 1, accounts_in_run: 1 });
-  state.keep_usage_result(figures(60, '2026-12-01T13:00:00Z'), HOME_MACHINE_ID, account);
+  state.keep_usage_result(figures(60, '2026-12-01T13:00:00Z'), HOME_MACHINE_ID, claude, account);
   answers.get(HOME_MACHINE_ID)!.resolve();
   await Promise.resolve();
   await Promise.resolve();
@@ -276,7 +293,7 @@ test('a backend without figures shows only when it reports usage and is signed i
   const database = fixture();
   const state = new BackendStateStore(database);
   const keep = (detail: string, outcome: 'unavailable' | 'unauthenticated' = 'unavailable') =>
-    state.keep_usage_result({ ...failed, outcome, detail }, HOME_MACHINE_ID);
+    state.keep_usage_result({ ...failed, outcome, detail }, HOME_MACHINE_ID, claude);
   const reports = (reports_allowance_usage: boolean) =>
     state.keep_machine_capabilities(HOME_MACHINE_ID, claude, {
       can_sign_in: false,
@@ -309,7 +326,7 @@ test('a backend without figures shows only when it reports usage and is signed i
   expect(accounts()).toEqual([]);
 
   // Once it had figures, a later sign-out keeps them and says so.
-  state.keep_usage_result(figures(40, '2026-12-01T10:00:00Z'), HOME_MACHINE_ID, account);
+  state.keep_usage_result(figures(40, '2026-12-01T10:00:00Z'), HOME_MACHINE_ID, claude, account);
   keep('Sign in.', 'unauthenticated');
   expect(accounts()[0]).toMatchObject({
     windows: [{ used_percent: 40 }],

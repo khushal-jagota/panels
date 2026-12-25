@@ -937,7 +937,7 @@ test('manager create and configure send complete launch choices and reject parti
 test('a named account becomes its ID, and a wrong or signed-out one is refused before any write', async () => {
   const program = (backend_key: string, ...signed_out: string[]) => ({
     backend_key,
-    accounts: ['claude', 'acc_work', 'acc_team'].map((account_id) => ({
+    accounts: ['claude', 'acc_work', 'acc_team', 'acc_old'].map((account_id) => ({
       account_id,
       readiness: { login: { state: signed_out.includes(account_id) ? 'signed_out' : 'signed_in' } },
     })),
@@ -954,6 +954,8 @@ test('a named account becomes its ID, and a wrong or signed-out one is refused b
         account('claude', 'Personal'),
         account('acc_work', 'Work'),
         account('acc_team', 'Team 2'),
+        // Older servers let an added account take the ID of the first one as its name.
+        account('acc_old', 'Claude'),
         { account_id: 'codex', program: 'codex', name: 'Personal' },
       ],
     },
@@ -988,6 +990,13 @@ test('a named account becomes its ID, and a wrong or signed-out one is refused b
     const saved = { ...choice, employee_account_id: 'acc_work' };
     const restarted = await panels(['ticket', 'restart-worker', 't_1', '--account', 'work']);
     expect(restarted.writes).toEqual([['POST', '/api/tickets/t_1/restart-worker', saved]]);
+    for (const [named, employee_account_id] of [
+      ['claude', 'acc_old'],
+      ['ACC_WORK', 'acc_work'],
+    ])
+      expect(
+        (await panels(['ticket', 'restart-worker', 't_1', '--account', named!])).writes,
+      ).toEqual([['POST', '/api/tickets/t_1/restart-worker', { ...choice, employee_account_id }]]);
     const configured = await panels(['manager', 'configure', 'm_1', '--account', 'Work']);
     expect(configured.writes).toEqual([['PUT', '/api/managers/m_1/launch-defaults', saved]]);
     expect(configured.stdout).toContain('panels manager reset m_1');
