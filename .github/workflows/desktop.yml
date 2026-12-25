@@ -2,7 +2,8 @@ name: Desktop app
 # Builds the desktop app from desktop/ with the web/ screens packed inside, and
 # drives it with Playwright under a virtual display against a test server. On a
 # push or a manual run, a Mac also signs, notarizes and staples it. A push to main
-# publishes it as a GitHub Release. A manual run makes three private proof builds.
+# publishes it as a GitHub Release. A manual run makes three private proof builds, or
+# only the signed GBrain Helper (ops/runbooks/gbrain-update.md).
 on:
   pull_request:
     branches: [staging, feature/server-and-machine-code, feature/mac-fixes]
@@ -17,6 +18,10 @@ on:
         required: true
         default: http://127.0.0.1:18769/
         type: string
+      gbrain_helper:
+        description: Build and sign only GBrain Helper, with the owner's yes. The desktop app is not built.
+        default: false
+        type: boolean
 concurrency:
   # A new push to a pull request cancels its old run. Each push or manual run has its own
   # group, so its Linux check never waits for another run. The signed Mac job queues alone.
@@ -27,6 +32,7 @@ permissions:
 jobs:
   app-checks:
     name: Desktop app checks (Linux, Node 22)
+    if: ${{ !inputs.gbrain_helper }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -95,7 +101,7 @@ jobs:
   signed-mac-app:
     name: Signed and notarized Mac app
     # Pull requests skip it: notarization takes minutes, and the Linux job checks the app.
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && !inputs.gbrain_helper
     runs-on: macos-15
     # One group for each branch and build kind, so the builds of a manual run cannot cancel
     # each other or a release. A Mac job that runs is never cancelled. Only the newest job
@@ -261,6 +267,74 @@ jobs:
           path: ${{ runner.temp }}/update-evidence
           if-no-files-found: error
           retention-days: 30
+
+  signed-gbrain-helper:
+    name: Signed and notarized GBrain Helper
+    # The file goes to our public repository by hand after this. The certificate never does.
+    if: inputs.gbrain_helper
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Read the GBrain version that this package holds
+        id: gbrain
+        run: jq -r '"commit=\(.gbrain.commit)"' server/memory/release.json >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: khushal-jagota/gbrain
+          ref: ${{ steps.gbrain.outputs.commit }}
+          path: gbrain
+          persist-credentials: false
+      - name: Build, sign, notarize and staple
+        env:
+          MAC_DEVELOPER_ID_P12_BASE64: ${{ secrets.MAC_DEVELOPER_ID_P12_BASE64 }}
+          MAC_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.MAC_DEVELOPER_ID_P12_PASSWORD }}
+          APPLE_NOTARY_API_KEY_P8: ${{ secrets.APPLE_NOTARY_API_KEY_P8 }}
+          APPLE_NOTARY_API_KEY_ID: ${{ secrets.APPLE_NOTARY_API_KEY_ID }}
+          APPLE_NOTARY_API_ISSUER_ID: ${{ secrets.APPLE_NOTARY_API_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          certificate="$RUNNER_TEMP/developer-id.p12"
+          notary_key="$RUNNER_TEMP/notary-key.p8"
+          keychain="$RUNNER_TEMP/helper-signing.keychain-db"
+          password=$(openssl rand -hex 24)
+          trap 'security delete-keychain "$keychain" 2>/dev/null || true; rm -f "$certificate" "$notary_key"' EXIT
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$MAC_DEVELOPER_ID_P12_BASE64" | base64 --decode > "$certificate"
+          security import "$certificate" -k "$keychain" -P "$MAC_DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign
+          printf '%s\n' "$APPLE_NOTARY_API_KEY_P8" > "$notary_key"
+          unset MAC_DEVELOPER_ID_P12_BASE64 MAC_DEVELOPER_ID_P12_PASSWORD APPLE_NOTARY_API_KEY_P8
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application: / { print $2; exit }')
+          test -n "$identity"
+
+          work="$RUNNER_TEMP/helper"
+          app="$work/GBrain Helper.app"
+          umask 022
+          server/memory/mac/build_helper.sh "$GITHUB_WORKSPACE/gbrain" "$work" "$identity"
+          ditto -c -k --keepParent "$app" "$work/to-apple.zip"
+          xcrun notarytool submit "$work/to-apple.zip" --key "$notary_key" --key-id "$APPLE_NOTARY_API_KEY_ID" \
+            --issuer "$APPLE_NOTARY_API_ISSUER_ID" --wait --output-format json > "$work/notarization.json"
+          jq -e '.status == "Accepted"' "$work/notarization.json"
+          xcrun stapler staple "$app"
+          spctl --assess --type execute --verbose=4 "$app" 2>&1 | tee "$work/spctl.txt"
+          grep -q 'source=Notarized Developer ID' "$work/spctl.txt"
+          mkdir "$work/signed"
+          ditto -c -k --keepParent "$app" "$work/signed/gbrain-helper-darwin-arm64.zip"
+          shasum -a 256 "$work/signed/gbrain-helper-darwin-arm64.zip"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gbrain-helper
+          path: ${{ runner.temp }}/helper/signed
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
 
   publish:
     name: Publish the Mac app as a GitHub Release

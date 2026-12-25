@@ -18,6 +18,7 @@ import { ARCHIVE_GZIP_LEVEL } from '../../../environments/release/configuration.
 import { checked_source, export_app } from '../../../environments/release/build.ts';
 import type { ReleaseExecution } from '../../../environments/release/contracts.ts';
 import { path_is_within } from '../../../core/path_containment.ts';
+import { add_mac_helper } from '../../../memory/release_programs.ts';
 import { mac_launcher_bundle, MAC_RUNTIME_LAUNCHER_APP } from '../platform.ts';
 import {
   MAC_RUNTIME_ARCHIVE_NAME,
@@ -67,6 +68,7 @@ export async function assemble_mac_runtime(
   const runtime = join(output, 'runtime');
   await export_app(checked, runtime, true, execution);
   await chmod(runtime, 0o755);
+  await add_mac_helper(runtime, execution);
   return { output, ...(await complete_mac_runtime(runtime, options)) };
 }
 /** Adds the files that only a Mac has to the files that every package has. */

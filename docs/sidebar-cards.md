@@ -37,6 +37,10 @@ A connected service that signed out shows a problem card. One account: “Gmail 
 
 “Your staff, on real stickers” opens Order stickers in Settings. It shows in the wide layout when the oldest Manager is two weeks old and the home has at least two Managers beside The Boss. It stays for one day from the moment it is on screen. Ignored, it returns after two months. A press or the × hides it on this device for good. `web/src/lib/stickers/offer.ts` holds the rule. It is the one card that is not about setup, and its picture shows real characters as stickers in place of the felt room.
 
+## Self-improving staff
+
+This card offers [the memory](memory.md) and opens its page in Settings. It shows on the web and in the Mac app after the steps for this device and the iPhone, while nobody has set the memory up. The iPhone app does not show it. [It is hidden for now](memory.md), and so is this card.
+
 ## On a phone
 
 Two setup steps show only at phone width in a browser or the installed app:

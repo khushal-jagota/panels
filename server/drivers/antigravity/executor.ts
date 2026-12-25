@@ -6,6 +6,7 @@ import type { ExecutorDriver } from '../core/executor.ts';
 import { create_acp_child_factory } from '../acp/child.ts';
 import { AntigravityModelCatalog } from './runtime/catalog.ts';
 import { create_antigravity_flavor } from './runtime/flavor.ts';
+import { answer_antigravity_question } from './runtime/question.ts';
 import { create_antigravity_status } from './runtime/status.ts';
 
 function required_home(home: string | null): string {
@@ -14,6 +15,7 @@ function required_home(home: string | null): string {
 }
 
 export const antigravity_executor: ExecutorDriver = {
+  answer_question: answer_antigravity_question,
   child_factory(host) {
     return create_acp_child_factory(
       create_antigravity_flavor(

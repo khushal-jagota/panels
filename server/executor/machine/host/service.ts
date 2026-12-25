@@ -58,6 +58,8 @@ import { HomeDepartures } from '../transport/home_departure.ts';
 import { MachineInputs } from '../inputs.ts';
 import { AgentGateway } from '../ipc/gateway.ts';
 import { GatewayOutbox, waiting_agent } from '../ipc/outbox.ts';
+import { packaged_helper_app } from '../../../memory/mac/helper_app.ts';
+import { MacHelper } from '../../../memory/mac/machine.ts';
 import { MachinePreviews } from '../../../previews/machine.ts';
 import { DeletedManagerFolders } from '../runner/deleted_manager_folders.ts';
 import { work_folders_are_served } from '../server_folders.ts';
@@ -121,6 +123,7 @@ export class MachineHostService {
   readonly github_door: GitHubAtMachine;
   readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
+  readonly mac_sources: MacHelper | null;
   readonly lease: MachineLeaseLoop;
   private readonly stay_awake: StayAwake;
   readonly sender: MachineOutboxSender;
@@ -190,6 +193,16 @@ export class MachineHostService {
       this.client.report_failures(body, this.controller.signal),
     );
     this.previews = new MachinePreviews(this.client, configuration.paths.ticket_folders);
+    const packaged_app = packaged_helper_app();
+    this.mac_sources =
+      packaged_app === null
+        ? null
+        : new MacHelper({
+            packaged_app,
+            home: homedir(),
+            children: this.one_shot_children,
+            open_channel: (id) => this.client.channel(id),
+          });
     this.transfer = new MachineFileTransport(this.client, this.files);
     this.home_departures = new HomeDepartures({
       files: this.files,
@@ -348,6 +361,7 @@ export class MachineHostService {
       journal,
       catalog: this.catalog,
       previews: this.previews,
+      mac_sources: this.mac_sources ?? undefined,
       incarnation: identity.executor_incarnation,
       on_failure,
     });
@@ -491,6 +505,7 @@ export class MachineHostService {
       },
       driver_kinds: adapters.drivers.map((driver) => driver.driver_kind),
       replaced: () => this.request_exit(1),
+      mac_sources: this.mac_sources !== null,
       holds_old_server:
         configuration.paths.server_folders !== null ||
         existsSync(
@@ -740,6 +755,7 @@ export class MachineHostService {
         this.agent_sign_ins,
         this.github_door,
         this.previews,
+        ...(this.mac_sources ? [this.mac_sources] : []),
         this.mailbox,
         this.stay_awake,
         this.lease,

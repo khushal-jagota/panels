@@ -1,0 +1,412 @@
+/** Reads finished work from the records of Panels. A model has no part in who said what. */
+import { actor_name } from '../../agent_identity/data.ts';
+import { is_record } from '../../core/records.ts';
+import type { ReadSql } from '../../core/database/contracts.ts';
+import { conversation_event_payload_from_canonical_json } from '../../conversation/record/codec.ts';
+import {
+  message_content_text,
+  MessageText,
+  type MessageContent,
+} from '../../conversation/message_content.ts';
+import type { ConversationEventKind } from '../../conversation/events.ts';
+import { CHIEF_ID } from '../../managers/supervisors.ts';
+import { reviewerLabel, type PrincipalValue } from '../../shared/identity.ts';
+import type { Ticket } from '../../tickets/contracts.ts';
+import { read_ticket } from '../../tickets/data/index.ts';
+import { brief_field } from '../../tickets/logic/rules/rounds.ts';
+import type { StageDefinition } from '../../worker_types/contracts.ts';
+import { day_bounds, local_time } from '../night.ts';
+import type { Line, Said, Speaker, Work, WorkStage } from './contracts.ts';
+
+const LONG_WAIT_SECONDS = 600;
+const TROUBLE_LIMIT = 60;
+const TROUBLE_TEXT = 400;
+const LINE_KINDS = [
+  'prompt',
+  'agent_message',
+  'message_to_owner',
+  'message_to_agent',
+  'user_input_requested',
+  'user_input_answered',
+  'model_changed',
+];
+
+const SPEAKERS: Readonly<Record<string, Speaker>> = {
+  owner: 'user',
+  chief: 'boss',
+  manager: 'manager',
+  ticket: 'worker',
+};
+const speaker = (sender: PrincipalValue | null): Speaker =>
+  SPEAKERS[sender?.kind ?? ''] ?? 'system';
+
+function content_text(content: MessageContent): string {
+  const files = content.filter((piece) => !(piece instanceof MessageText)).length;
+  return [message_content_text(content), files ? `[${files} attached]` : '']
+    .filter(Boolean)
+    .join('\n');
+}
+interface EventRow {
+  readonly kind: string;
+  readonly payload: string;
+  readonly created_at: number;
+}
+/** The words of one conversation, without its tool steps. `own` is the agent that it belongs to. */
+function conversation_lines(
+  sql: ReadSql,
+  conversation_id: string,
+  own: Speaker,
+  from = 0,
+  until = Number.MAX_SAFE_INTEGER,
+): Line[] {
+  const rows = sql.all<EventRow>(
+    `SELECT kind,payload,created_at FROM conversation_events
+     WHERE conversation_id=? AND kind IN (${LINE_KINDS.map(() => '?').join(',')})
+       AND created_at>=? AND created_at<? ORDER BY sequence`,
+    [conversation_id, ...LINE_KINDS, from, until],
+  );
+  const questions = new Map<string, string>();
+  return rows.flatMap(({ kind, payload, created_at: at }): Line[] => {
+    const event = conversation_event_payload_from_canonical_json(
+      kind as ConversationEventKind,
+      payload,
+    );
+    switch (event.kind) {
+      case 'prompt': {
+        // A step text repeats a decision, and the record of the decision has it.
+        if (event.system_generated) return [];
+        const by = speaker(event.sender);
+        return by === 'system' ? [] : [{ at, by, text: content_text(event.content) }];
+      }
+      case 'agent_message':
+      case 'message_to_owner':
+        return [{ at, by: own, text: content_text(event.content) }];
+      case 'message_to_agent':
+        return [
+          {
+            at,
+            by: own,
+            text: content_text(event.content),
+            about: `message to ${reviewerLabel(event.recipient)}`,
+          },
+        ];
+      case 'user_input_requested':
+        for (const { question_id, question } of event.questions)
+          questions.set(question_id, question);
+        return event.questions.map(({ question }) => ({
+          at,
+          by: own,
+          text: question,
+          about: 'question',
+        }));
+      case 'user_input_answered':
+        return event.answers.map(({ question_id, answers }) => ({
+          at,
+          by: event.answered_by ? speaker(event.answered_by) : 'unknown',
+          text: answers.join('\n'),
+          about: `answer to: ${questions.get(question_id) ?? 'a question'}`,
+        }));
+      case 'model_changed':
+        return [{ at, by: 'system', text: `The model changed to ${event.model}`, about: 'model' }];
+      default:
+        return [];
+    }
+  });
+}
+
+const work_stage = (stage: StageDefinition, has_type: boolean): WorkStage => ({
+  id: stage.id,
+  label: stage.label,
+  version: has_type ? (stage.version ?? 1) : null,
+  guidance: [stage.learned, stage.instructions].filter(Boolean).join('\n\n'),
+  questions: stage.review_questions ?? [],
+});
+/** A decision with the text that it read. Null when nobody can know that text any more. */
+interface Decision extends Line {
+  readonly proposal: string | null;
+}
+function decision_lines(sql: ReadSql, ticket: Ticket): Decision[] {
+  const rows = sql.all<{
+    operation_id: string;
+    actor_kind: string;
+    actor_id: string;
+    command_json: string;
+    created_at: number;
+  }>(
+    `SELECT operation_id,actor_kind,actor_id,command_json,created_at FROM api_operations
+     WHERE ticket_id=? AND json_extract(receipt_json,'$.outcome')='applied' ORDER BY created_at,rowid`,
+    [ticket.id],
+  );
+  const decisions = rows.flatMap(({ command_json, ...row }) => {
+    const command: unknown = JSON.parse(command_json);
+    return is_record(command) && typeof command.field === 'string'
+      ? [{ ...row, command, field: command.field }]
+      : [];
+  });
+  return decisions.map(({ command, field, ...row }, index) => {
+    const stage = ticket.workflow.stages.find((one) => one.gating_field === field);
+    const is_sent_back = command.decision === 'send_back';
+    const { sent_back } = ticket.field_approvals[field] ?? {};
+    // A send back keeps its proposal in a round of its own. Older work kept only the last text.
+    const has_its_text = is_sent_back
+      ? sent_back?.operation_id === row.operation_id
+      : !sent_back && !decisions.slice(index + 1).some((later) => later.field === field);
+    return {
+      at: row.created_at,
+      by: speaker({ kind: row.actor_kind, id: row.actor_id }),
+      text: typeof command.message === 'string' ? command.message : '',
+      about: `review of ${stage?.label ?? field}, ${is_sent_back ? 'sent back' : 'approved'}`,
+      ...(stage ? { stage_id: stage.id } : {}),
+      proposal: (has_its_text && ticket.field_values[field]) || null,
+    };
+  });
+}
+/** Steps that failed and steps that took long. The words of the Worker are in its lines. */
+function troubles(sql: ReadSql, conversation_id: string): string[] {
+  const steps = sql.all<{
+    title: string | null;
+    detail: string | null;
+    failed: number;
+    seconds: number;
+  }>(
+    `SELECT json_extract(s.payload,'$.title') AS title, substr(json_extract(f.payload,'$.detail'),1,?) AS detail,
+       json_extract(f.payload,'$.tool_call_status')='failed' AS failed, f.created_at-s.created_at AS seconds
+     FROM conversation_events f JOIN conversation_events s ON s.conversation_id=f.conversation_id
+       AND s.kind='tool_call_started'
+       AND json_extract(s.payload,'$.tool_call_id')=json_extract(f.payload,'$.tool_call_id')
+     WHERE f.conversation_id=? AND f.kind='tool_call_finished'
+       AND (json_extract(f.payload,'$.tool_call_status')='failed' OR f.created_at-s.created_at>?)
+     ORDER BY f.sequence LIMIT ?`,
+    [TROUBLE_TEXT, conversation_id, LONG_WAIT_SECONDS, TROUBLE_LIMIT],
+  );
+  return steps.map(({ title, detail, failed, seconds }) => {
+    const step = (title ?? 'a step').slice(0, TROUBLE_TEXT);
+    const wait = seconds > LONG_WAIT_SECONDS ? `, ${Math.round(seconds / 60)} minutes` : '';
+    return failed ? `failed (${step}${wait}): ${detail ?? ''}` : `took long (${step}${wait})`;
+  });
+}
+
+const ANSWERED_TEXT = 700;
+function shortened(text: string): string {
+  if (text.length <= ANSWERED_TEXT) return text;
+  const half = ANSWERED_TEXT / 2;
+  return `${text.slice(0, half)} […] ${text.slice(-half)}`;
+}
+function said_in(
+  lines: readonly (Line & Partial<Decision>)[],
+  first_model: string | null,
+  stage_of: (line: Line) => WorkStage | null,
+): Said[] {
+  let model = first_model;
+  let before: Line | null = null;
+  return lines.flatMap((line): Said[] => {
+    if (line.about === 'model') model = line.text.replace('The model changed to ', '');
+    if (line.by !== 'user') {
+      if (line.text && line.by !== 'system') before = line;
+      return [];
+    }
+    if (!line.text.trim()) return [];
+    const answers =
+      line.proposal !== undefined
+        ? { by: 'worker' as const, text: line.proposal && shortened(line.proposal) }
+        : before && !line.about
+          ? { by: before.by, text: shortened(before.text) }
+          : null;
+    return [
+      {
+        at: line.at,
+        text: line.text,
+        about: line.about ?? 'message',
+        answers,
+        stage: stage_of(line),
+        model,
+      },
+    ];
+  });
+}
+
+/** One finished Ticket, with each conversation that its Worker had. */
+export function read_ticket_work(sql: ReadSql, ticket_id: string, time_zone: string): Work {
+  const ticket = read_ticket(sql, ticket_id);
+  const { workflow, worker_type, field_values } = ticket;
+  const conversations = sql.all<{ conversation_id: string; model: string | null }>(
+    `SELECT c.conversation_id,c.model FROM ticket_conversations t JOIN conversations c USING(conversation_id)
+     WHERE t.ticket_id=? ORDER BY c.created_at`,
+    [ticket_id],
+  );
+  const stages = workflow.stages
+    .filter((stage) => !stage.is_terminal)
+    .map((stage) => work_stage(stage, worker_type !== null));
+  const steps = sql.all<{ stage: string; opened_at: number }>(
+    'SELECT stage,opened_at FROM ticket_step_attempts WHERE ticket_id=? ORDER BY opened_at',
+    [ticket_id],
+  );
+  const stage_of = ({ at, stage_id }: Line) => {
+    const id = stage_id ?? steps.findLast(({ opened_at }) => opened_at <= at)?.stage;
+    return stages.find((stage) => stage.id === id) ?? null;
+  };
+  const lines: (Line & Partial<Decision>)[] = [
+    ...conversations.flatMap(({ conversation_id }) =>
+      conversation_lines(sql, conversation_id, 'worker'),
+    ),
+    ...decision_lines(sql, ticket),
+  ].sort((a, b) => a.at - b.at);
+  const proposals = workflow.stages.flatMap(({ gating_field: field, label }) => {
+    const text = field === null ? undefined : field_values[field];
+    return text ? [{ field: field!, label, text }] : [];
+  });
+  const row = sql.get<{ done_at: number | null; machine: string | null }>(
+    `SELECT t.done_at,m.name AS machine FROM tickets t
+     LEFT JOIN machines m USING(machine_id) WHERE t.id=?`,
+    [ticket_id],
+  )!;
+  const model = ticket.employee_launch_model || conversations[0]?.model || null;
+  const said = said_in(lines, model, stage_of);
+  const last_said = said.at(-1)?.at ?? row.done_at ?? ticket.updated_at;
+  const brief = proposals.find(({ field }) => field === brief_field(ticket));
+  const models = [...new Set([model, ...said.map((one) => one.model)].filter(Boolean))];
+  const effort = ticket.employee_launch_reasoning_effort;
+  const blockers = sql.all<{ title: string }>(
+    `SELECT t.title FROM ticket_blocks b JOIN tickets t ON t.id=b.blocking_ticket_id
+     WHERE b.blocked_ticket_id=?`,
+    [ticket_id],
+  );
+  return {
+    subject: 'ticket',
+    id: ticket_id,
+    title: ticket.title,
+    date: local_time(new Date(last_said * 1000), time_zone).date,
+    worker_type,
+    brief: brief ? { text: brief.text, by: brief_writer(sql, ticket) } : null,
+    stages,
+    proposals,
+    said,
+    lines: lines.filter(({ text, about }) => text || about).map(({ proposal: _, ...line }) => line),
+    facts: [
+      `Workflow: ${workflow.label}${worker_type === null ? ', made for this Ticket only' : ''}.`,
+      `Model: ${models.join(', ') || 'the default of the agent'} (${ticket.employee_backend}).${effort ? ` Effort: ${effort}.` : ''}`,
+      ...(row.machine ? [`Machine: ${row.machine}.`] : []),
+      `Supervisor: ${actor_name(sql, supervisor(ticket.manager_id))}.`,
+      ...(blockers.length
+        ? [`It waited for: ${blockers.map(({ title }) => title).join(', ')}.`]
+        : ['It was not blocked by another Ticket.']),
+    ],
+    troubles: conversations.flatMap(({ conversation_id }) => troubles(sql, conversation_id)),
+  };
+}
+const supervisor = (id: string) =>
+  id === CHIEF_ID ? ({ kind: 'chief', id: 'chief' } as const) : ({ kind: 'manager', id } as const);
+/** The conversation of the supervisor shows each Ticket that it made. */
+function brief_writer(sql: ReadSql, ticket: Ticket): string {
+  const name = actor_name(sql, supervisor(ticket.manager_id));
+  const made = supervisor_conversations(sql, ticket.manager_id).some((conversation_id) =>
+    sql.get(
+      `SELECT 1 FROM conversation_events WHERE conversation_id=? AND kind='ticket_created'
+         AND json_extract(payload,'$.ticket_id')=?`,
+      [conversation_id, ticket.id],
+    ),
+  );
+  return made ? name : `the User or an agent, for ${name}`;
+}
+function supervisor_conversations(sql: ReadSql, manager_id: string): string[] {
+  return sql
+    .all<{ conversation_id: string }>(
+      `SELECT conversation_id FROM conversation_history_catalog WHERE owner_kind='manager' AND owner_id=?
+       UNION SELECT conversation_id FROM agents WHERE agent_key='manager_'||? AND conversation_id IS NOT NULL`,
+      [manager_id, manager_id],
+    )
+    .map(({ conversation_id }) => conversation_id);
+}
+
+export interface Supervisor {
+  readonly id: string;
+  readonly title: string;
+}
+/** The Boss and each Manager that the User talked to on this day, also one that is settled now. */
+export function supervisors_of_day(sql: ReadSql, date: string, time_zone: string): Supervisor[] {
+  const { from, until } = day_bounds(date, time_zone);
+  const at_work = conversations_at_work(sql, from, until);
+  return sql
+    .all<Supervisor>('SELECT id,title FROM managers')
+    .filter(({ id }) =>
+      supervisor_conversations(sql, id).some(
+        (conversation_id) =>
+          at_work.has(conversation_id) && user_spoke(sql, conversation_id, 'manager', from, until),
+      ),
+    );
+}
+/**
+ * The finished Tickets that the memory knows and that the User wrote in on this day, after the end.
+ * A word in the second of the end is the approval itself.
+ */
+export function tickets_with_later_words(sql: ReadSql, date: string, time_zone: string): string[] {
+  const { from, until } = day_bounds(date, time_zone);
+  const ids = [...conversations_at_work(sql, from, until)].flatMap((conversation_id) => {
+    const ticket = sql.get<{ id: string; done_at: number }>(
+      `SELECT t.id,t.done_at FROM tickets t JOIN ticket_conversations c ON c.ticket_id=t.id
+       WHERE c.conversation_id=? AND t.done_at<? AND EXISTS
+         (SELECT 1 FROM learning_work WHERE kind='ticket' AND subject_id=t.id)`,
+      [conversation_id, until],
+    );
+    if (!ticket) return [];
+    const after = Math.max(ticket.done_at + 1, from);
+    return user_spoke(sql, conversation_id, 'worker', after, until) ? [ticket.id] : [];
+  });
+  return [...new Set(ids)];
+}
+/** A question of an agent gets its answer in a turn, so a turn or a prompt shows each one. */
+function conversations_at_work(sql: ReadSql, from: number, until: number): ReadonlySet<string> {
+  const rows = sql.all<{ conversation_id: string }>(
+    `SELECT DISTINCT conversation_id FROM conversation_events
+     WHERE kind IN ('prompt','agent_turn_started') AND created_at>=? AND created_at<?`,
+    [from, until],
+  );
+  return new Set(rows.map(({ conversation_id }) => conversation_id));
+}
+const user_spoke = (
+  sql: ReadSql,
+  conversation_id: string,
+  own: Speaker,
+  from: number,
+  until: number,
+): boolean =>
+  conversation_lines(sql, conversation_id, own, from, until).some(
+    ({ by, text }) => by === 'user' && text.trim(),
+  );
+export function read_day_work(
+  sql: ReadSql,
+  manager_id: string,
+  date: string,
+  time_zone: string,
+): Work {
+  const { from, until } = day_bounds(date, time_zone);
+  const own: Speaker = manager_id === CHIEF_ID ? 'boss' : 'manager';
+  const conversations = supervisor_conversations(sql, manager_id);
+  const lines = conversations
+    .flatMap((conversation_id) => conversation_lines(sql, conversation_id, own, from, until))
+    .sort((a, b) => a.at - b.at);
+  const name = actor_name(sql, supervisor(manager_id));
+  const launch = sql.get<{ model: string; backend: string }>(
+    'SELECT manager_model AS model,manager_backend AS backend FROM managers WHERE id=?',
+    [manager_id],
+  );
+  return {
+    subject: 'day',
+    id: manager_id,
+    title: `${name}, ${date}`,
+    date,
+    worker_type: null,
+    brief: null,
+    stages: [],
+    proposals: [],
+    said: said_in(lines, launch?.model || null, () => null),
+    lines,
+    facts: [
+      `The User talked with ${name}. No stage and no guidance of a Worker is part of this.`,
+      ...(launch
+        ? [`Model: ${launch.model || 'the default of the agent'} (${launch.backend}).`]
+        : []),
+    ],
+    troubles: [],
+  };
+}

@@ -5,6 +5,7 @@
   import { mutateJsonAndWaitForScreen } from "../lib/mutate";
   import { machineName, type TicketLocale } from "../lib/ticketMachines";
   import { readKnownMachines } from "../lib/machines/knownMachines.svelte";
+  import { selfImprovingStaffIsShown } from "../lib/memory/shown";
   import { ticketMenuGroups } from "../lib/pageHeader/logic/ticketMenu";
   import { recheckWorkerCleanup, workerCleanupMessage } from "../lib/workerCleanup";
   import { ticketDeletion } from "./TicketDeletionDialog.svelte";
@@ -13,7 +14,7 @@
   import type { PageMenuEntry } from "../lib/pageHeader/contracts";
 
   let { ticket, terminal, machineId, locale, cleanupNote = $bindable(null), error = $bindable(null), at = undefined, onclose = undefined, menuState = $bindable(false), lead = [] }: {
-    ticket: Pick<TicketDetail, "id" | "manager_id" | "is_backlogged" | "starting_branch" | "machine_name">;
+    ticket: Pick<TicketDetail, "id" | "manager_id" | "is_backlogged" | "starting_branch" | "machine_name" | "without_memory">;
     terminal: boolean;
     machineId?: string;
     locale?: TicketLocale;
@@ -59,13 +60,16 @@
     backlogged: Boolean(ticket.is_backlogged),
     busy,
     machineName: machineName(locale, machineId, machines.list, ticket.machine_name),
-    startingBranch: ticket.starting_branch ?? null
+    startingBranch: ticket.starting_branch ?? null,
+    withoutMemory: $selfImprovingStaffIsShown ? Boolean(ticket.without_memory) : null
   }, {
     setBacklogged: backlogged => void act(() =>
       takeFromReview(`ticket:${ticket.id}`, () => mutateJsonAndWaitForScreen(`${path()}/${backlogged ? "backlog" : "resume"}`, { method: "POST", body: {} }))),
     deleteTicket: () => askDelete(ticket.id, ticket.manager_id ?? null),
     moveMachine: () => move?.openDialog(),
     saveStartingBranch: branch => void saveStartingBranch(branch),
+    setWithoutMemory: without_memory => void act(() =>
+      mutateJsonAndWaitForScreen(path(), { method: "PATCH", body: { without_memory } })),
     recheckCleanup: () => void act(async () => {
       cleanupNote = "Checking cleanup…";
       cleanupNote = workerCleanupMessage(await recheckWorkerCleanup(ticket.id));

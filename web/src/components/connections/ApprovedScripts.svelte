@@ -25,7 +25,7 @@
     <div class="script" data-approved-script={script.name}>
       <span class="script-name" title={script.name}>{script.name}</span>
       {#if script.covers === "reading"}<span class="script-covers">Only reads</span>{/if}
-      <Button variant="ghost" disabled={busy !== null} ariaLabel={`${act}: ${script.name}`} onclick={() => void takeBack(script.approval_id)}>{act}</Button>
+      <Button variant="ghost" disabled={busy !== null} aria-label={`${act}: ${script.name}`} onclick={() => void takeBack(script.approval_id)}>{act}</Button>
     </div>
   {/each}
   {#if error}<p class="scripts-error" role="alert">{error}</p>{/if}

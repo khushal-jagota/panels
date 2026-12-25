@@ -51,6 +51,7 @@ export type TranscriptRow =
        */
       sentAtUnixMilliseconds: number;
       workerStep?: ViewWorkerStepOpener | null;
+      memoryPages?: number;
     }
   | {
       key: string;
