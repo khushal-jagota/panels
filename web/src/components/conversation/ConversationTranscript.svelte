@@ -1,6 +1,7 @@
 <script lang="ts">
+  import ConnectionCard from "../connections/ConnectionCard.svelte";
   import type { Snippet } from "svelte";
-  import ConversationCredentialRequestCard from './ConversationCredentialRequestCard.svelte';
+  import KeyRequestCard from "../connections/KeyRequestCard.svelte";
   import UserMessage from "./UserMessage.svelte";
   import WorkerStepMessage from "./WorkerStepMessage.svelte";
   import LinkedText from "../LinkedText.svelte";
@@ -108,7 +109,9 @@
         <MessagePieces content={[{ piece: "text", text: item.row.text }]} {conversationId} growing />
       </article>
     {:else if item.row.kind === 'credential_request'}
-      <ConversationCredentialRequestCard request={item.row.request} />
+      <KeyRequestCard request={item.row.request} />
+    {:else if item.row.kind === "connection_card"}
+      <ConnectionCard card={item.row.card} />
     {:else if item.row.kind === "permission_ask" || item.row.kind === "user_input"}
       <AskItem row={item.row} {activityUncertain} {destinationName} {conversationId}/>
     {:else if item.row.kind === "model_changed"}

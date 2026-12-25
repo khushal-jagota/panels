@@ -4,6 +4,7 @@ import type { BackendRequest, JsonObject } from './wire.generated.ts';
 import { BackendControlSecrets } from './backend_control_secrets.ts';
 import { BACKEND_CONTROL_LIMIT_SECONDS, USAGE_SUMMARY_LIMIT_SECONDS } from './configuration.ts';
 import { GITHUB_CONTROL_KEY } from '../github/contracts.ts';
+import { MACHINE_CODE_OLD } from '../ticket_workspaces/start_failures.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../lifecycle/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
@@ -27,7 +28,7 @@ export class HomeBackendControlRelay implements MachineBackendControls {
   >;
   private readonly presence: Pick<
     MachinePresenceService,
-    'is_present' | 'supports_backend_controls'
+    'is_present' | 'supports_backend_controls' | 'takes_accounts'
   >;
   private readonly secrets = new BackendControlSecrets();
   private readonly cancellation = new AbortController();
@@ -35,7 +36,10 @@ export class HomeBackendControlRelay implements MachineBackendControls {
   private closing?: Promise<void>;
   constructor(
     mailbox: Pick<SqliteCommandMailbox, 'put_backend_request' | 'wait_result' | 'withdraw_waiting'>,
-    presence: Pick<MachinePresenceService, 'is_present' | 'supports_backend_controls'>,
+    presence: Pick<
+      MachinePresenceService,
+      'is_present' | 'supports_backend_controls' | 'takes_accounts'
+    >,
   ) {
     this.mailbox = mailbox;
     this.presence = presence;
@@ -71,6 +75,12 @@ export class HomeBackendControlRelay implements MachineBackendControls {
               : 'Update machine code before you update a provider CLI.',
         ),
       );
+    if (
+      request.account_id !== undefined &&
+      request.account_id !== request.backend_key &&
+      !this.presence.takes_accounts()
+    )
+      return Promise.reject(new HttpError(503, MACHINE_CODE_OLD));
     const signal =
       options.signal === undefined
         ? this.cancellation.signal
@@ -112,7 +122,7 @@ export class HomeBackendControlRelay implements MachineBackendControls {
         command.command_id,
         request.operation === 'update_backend'
           ? null
-          : ['read_usage_summary', 'github_repositories'].includes(request.operation)
+          : request.operation === 'read_usage_summary'
             ? USAGE_SUMMARY_LIMIT_SECONDS
             : BACKEND_CONTROL_LIMIT_SECONDS,
         { signal },

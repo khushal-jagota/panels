@@ -77,12 +77,17 @@ async function check_replaced_model(): Promise<void> {
   source.models = ['south-2-2', 'south', 'southern-3', 'south-2-9'];
   const card = await source.snapshot(parse_backend_instance_id('codex'));
   f.database.write((tx) => {
-    save_machine_model_list(tx, HOME_MACHINE_ID, {
-      ...card,
-      available_models: card.available_models.map((m) =>
-        m.model_id === 'south' ? { ...m, resolved_model_id: 'south-2-4' } : m,
-      ),
-    });
+    save_machine_model_list(
+      tx,
+      HOME_MACHINE_ID,
+      {
+        ...card,
+        available_models: card.available_models.map((m) =>
+          m.model_id === 'south' ? { ...m, resolved_model_id: 'south-2-4' } : m,
+        ),
+      },
+      card.backend_key,
+    );
     write_model_enablement(tx, parse_backend_instance_id('codex'), 'south-2-9', false);
   });
   await f.core.start_conversation(
@@ -170,7 +175,7 @@ test('launch checks switched-off models, and a model that its tool drops gets a 
     })),
   };
   f.database.write((tx) => {
-    save_machine_model_list(tx, HOME_MACHINE_ID, snapshot);
+    save_machine_model_list(tx, HOME_MACHINE_ID, snapshot, snapshot.backend_key);
     write_model_enablement(tx, backend, 'north-9', false);
   });
   await f.core.start_conversation(

@@ -6,6 +6,7 @@
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { list_machines } from '../../machines/data.ts';
+import { list_accounts } from '../../agent_accounts/index.ts';
 import { list_readings, read_account, type AccountKey } from '../account_readings/index.ts';
 import { datetime_json } from '../snapshot/presentation.ts';
 import {
@@ -21,6 +22,8 @@ export interface UsageAccount {
   readonly account_key: string;
   readonly backend_key: BackendInstanceId;
   readonly account_label: string | null;
+  /** The accounts that use this login now. Empty while the program has one account. */
+  readonly account_names: readonly string[];
   readonly plan: string | null;
   readonly observed_at: Date | null;
   readonly windows: readonly BackendUsageWindow[];
@@ -55,6 +58,7 @@ interface Building {
   account_key: string;
   backend_key: BackendInstanceId;
   account_label: string | null;
+  account_ids: Set<string>;
   detail: string | null;
   figures: CachedBackendUsage | null;
   checking: boolean;
@@ -86,6 +90,7 @@ export function read_usage_accounts(sql: ReadSql, run: UsageRefreshView | null):
         account_key: key,
         backend_key: backend_key as BackendInstanceId,
         account_label: label?.trim() || null,
+        account_ids: new Set(),
         detail: null,
         figures: null,
         checking: false,
@@ -103,6 +108,7 @@ export function read_usage_accounts(sql: ReadSql, run: UsageRefreshView | null):
       pair,
       card?.account_label ?? figures?.account_label ?? failure?.account_label ?? null,
     );
+    current.account_ids.add(pair.account_id);
     current.detail ??= card?.account_detail ?? null;
     current.checking ||= pending;
     const failed_account = failure && entry(pair, failure.account_label);
@@ -115,6 +121,12 @@ export function read_usage_accounts(sql: ReadSql, run: UsageRefreshView | null):
       if (figures.account_detail !== null) owner.detail = figures.account_detail;
     }
   }
+  const names_of = ({ backend_key, account_ids }: Building) => {
+    const accounts = list_accounts(sql, backend_key);
+    return accounts.length < 2
+      ? []
+      : accounts.filter(({ account_id }) => account_ids.has(account_id)).map(({ name }) => name);
+  };
   const accounts = [...building.values()].map((value): UsageAccount => {
     const { failures } = value;
     const failed =
@@ -127,6 +139,7 @@ export function read_usage_accounts(sql: ReadSql, run: UsageRefreshView | null):
       account_key: value.account_key,
       backend_key: value.backend_key,
       account_label: value.account_label,
+      account_names: names_of(value),
       plan: plan_of(value.detail),
       observed_at: value.figures?.observed_at ?? null,
       windows: value.figures?.windows ?? [],
@@ -150,7 +163,7 @@ export function read_usage_accounts(sql: ReadSql, run: UsageRefreshView | null):
   };
 }
 
-function account_of_pair(
+export function account_of_pair(
   sql: ReadSql,
   accounts: readonly UsageAccount[],
   pair: AccountKey,
@@ -163,19 +176,6 @@ function account_of_pair(
     null;
   const wanted = account_key(pair, label);
   return accounts.find((account) => account.account_key === wanted) ?? null;
-}
-
-export function read_machine_usage_account(
-  sql: ReadSql,
-  run: UsageRefreshView | null,
-  machine_id: string,
-  backend_key: BackendInstanceId,
-): UsageAccount | null {
-  return account_of_pair(sql, read_usage_accounts(sql, run).accounts, {
-    machine_id,
-    backend_key,
-    account_id: backend_key,
-  });
 }
 
 function failure_reason({ outcome, detail }: FailedBackendUsage): string {
@@ -219,6 +219,7 @@ export function usage_accounts_json(value: UsageAccounts, backend_ids: readonly 
       account_key: account.account_key,
       backend_key: account.backend_key,
       account_label: account.account_label,
+      account_names: account.account_names,
       plan: account.plan,
       observed_at: account.observed_at === null ? null : datetime_json(account.observed_at),
       windows: account.windows.map((window) => ({

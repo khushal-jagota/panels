@@ -35,7 +35,7 @@ let command_number = 0;
 const run = async (args: string[], environment = process.env, allow_nonzero = false) => {
   const result = await run_release_command(
     args,
-    { timeout_seconds: 300, environment, cwd: source, allow_nonzero: true },
+    { timeout_seconds: 900, environment, cwd: source, allow_nonzero: true },
     execution,
   );
   await writeFile(join(evidence, `command-${command_number++}.log`), result.stdout + result.stderr);
@@ -108,13 +108,9 @@ try {
       process.execPath,
       join(source, 'server/executor/machine/packaging/publication_main.ts'),
       '--source',
-      process.env.MAC_REHEARSAL_INPUTS!,
+      source,
       '--node-distribution',
       resolve(process.execPath, '../..'),
-      '--node-modules',
-      join(process.env.MAC_REHEARSAL_INPUTS!, 'server/node_modules'),
-      '--repeat-node-modules',
-      join(process.env.MAC_REHEARSAL_REPEAT_INPUTS!, 'server/node_modules'),
       '--output',
       join(root, 'package'),
       '--revision',

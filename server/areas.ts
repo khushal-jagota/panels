@@ -1,3 +1,4 @@
+import { routes as action_buttons } from './action_buttons/routes.ts';
 import { routes as schedules } from './schedules/routes.ts';
 import { routes as packages } from './packages/routes.ts';
 import { schedule_clock } from './schedules/clock.ts';
@@ -24,11 +25,10 @@ import { work_activity_routes } from './measure_sources/work_activity_routes.ts'
 import { routes as conversationHistory } from './conversation/history/routes.ts';
 import { configure_headline_resources } from './pages/resource_versions.ts';
 import { configure_page_documents } from './pages/manager_documents.ts';
-import { routes as credentials } from './credentials/routes.ts';
-import {
-  observe_events as observe_credential_requests,
-  reconcile_deliveries as reconcile_credential_requests,
-} from './credentials/requests/data.ts';
+import { routes as credentials } from './connections/keys/routes.ts';
+import { connection_key_requests } from './connections/keys/requests/data.ts';
+import { connection_cards } from './connections/cards/data.ts';
+import { reconcile_running_actions } from './connections/cards/data.ts';
 import { pre_dispatch_validate, is_notice_submission } from './needs/data.ts';
 import { report_ticket_turns } from './tickets/turn_reports.ts';
 import { report_review_turns } from './tickets/review_turns.ts';
@@ -59,6 +59,7 @@ import { is_memory_notice_sender_message_id } from './runtime/worker_memory.ts';
 import { routes as tickets } from './tickets/routes.ts';
 import { routes as ticketCode } from './ticket_workspaces/routes.ts';
 import { finalize as artifactLinks } from './files/catalog/links.ts';
+import type { ConversationEventPayload } from './conversation/events.ts';
 import type { Config } from './core/config.ts';
 import { add_first_accounts } from './agent_accounts/index.ts';
 import { routes as agentAccounts } from './agent_accounts/routes.ts';
@@ -87,9 +88,21 @@ export function createAreasRuntime(
       ...deployment_participants(config.db_path),
       event_participant(tx, conversation_id, payloads) {
         observe_move_delivery(tx, conversation_id, payloads, clock.now().getTime());
-        return observe_credential_requests(tx, conversation_id, payloads);
+        return [
+          ...connection_key_requests.observe_events(tx, conversation_id, payloads),
+          ...connection_cards.observe_events(tx, conversation_id, payloads),
+        ];
       },
-      startup_participant: reconcile_credential_requests,
+      startup_participant(tx) {
+        const grouped = new Map<string, ConversationEventPayload[]>();
+        for (const part of [
+          connection_key_requests.reconcile_deliveries(tx),
+          reconcile_running_actions(tx),
+          connection_cards.reconcile_deliveries(tx),
+        ])
+          for (const [id, events] of part) grouped.set(id, [...(grouped.get(id) ?? []), ...events]);
+        return grouped;
+      },
       integer_now: () => clock.nowUnix(),
       all_are_notices: (_sql, _conversation_id, sender_message_ids) =>
         sender_message_ids.every(is_notice_submission),
@@ -196,6 +209,7 @@ export function createAreasRuntime(
         { prefix: '', routes: files },
         { prefix: '/api', routes: credentials },
         { prefix: '/api', routes: managers },
+        { prefix: '/api', routes: action_buttons },
         { prefix: '/api', routes: schedules },
         { prefix: '/api', routes: packages },
         { prefix: '/api', routes: machines },
@@ -257,7 +271,11 @@ export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOpt
     sources = new SourceScheduleLoop({
       database: context.database,
       clock: context.clock,
-      participants: [...source_participants(context, new SourceRuntime()), schedule_clock],
+      participants: [
+        ...source_participants(context, new SourceRuntime()),
+        schedule_clock,
+        ...(context.check_waits ? [context.check_waits] : []),
+      ],
       assert_database_owned: context.assert_database_owned,
       write_admission: context.conversationSystem?.write_admission,
     });

@@ -24,7 +24,8 @@ import { is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import { with_admission_lease } from './admission_locks.ts';
 import { revoke_launch_tokens } from '../agent_identity/data.ts';
 import { read_machine } from '../machines/data.ts';
-import { agent_machine_id } from '../machines/conversation_machine.ts';
+import { agent_machine_id, conversation_machine_id } from '../machines/conversation_machine.ts';
+import { read_start_failure } from '../ticket_workspaces/start_failures.ts';
 import { account_for_start } from '../agent_accounts/index.ts';
 import { require_usable_model, stored_default_model } from '../conversation/backend_state.ts';
 import { assert_test_database_path } from '../core/test_paths.ts';
@@ -391,20 +392,23 @@ export interface DeliveredMessage {
   conversation_id: string | null;
   fate: PromptDeliveryFate;
 }
-/** Why the conversation did not take its last message. */
+/** Why the conversation did not take its last message. A known reason names the machine. */
 export function refusal_words(
   database: Database,
   conversation_id: string,
   { refusal_reason }: PromptDeliveryRefused,
 ): string {
-  const refused = database.read((sql) =>
-    sql.get<{ detail: string | null }>(
+  return database.read((sql) => {
+    const detail = sql.get<{ detail: string | null }>(
       "SELECT json_extract(payload,'$.refusal_detail') AS detail FROM conversation_events " +
         "WHERE conversation_id=? AND kind='prompt_delivery_refused' ORDER BY sequence DESC LIMIT 1",
       [conversation_id],
-    ),
-  );
-  return refused?.detail ?? refusal_reason;
+    )?.detail;
+    if (!detail) return refusal_reason;
+    const machine_id = conversation_machine_id(sql, conversation_id);
+    const known = machine_id && read_start_failure(detail, read_machine(sql, machine_id).name);
+    return known ? known.sentence : detail;
+  });
 }
 export function conversation_message_files(database: Database): ConversationMessageFiles {
   return new ConversationMessageFiles(context(database).db_path);

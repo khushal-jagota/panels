@@ -15,6 +15,7 @@ export const mastracode_driver: AgentDriver<null> = {
       environment_name: 'MASTRA_APP_DATA_DIR',
       default_path: '~/.local/share/mastracode',
       isolated_directory_name: 'mastracode',
+      skills: { directory: 'skills', form: 'links' },
     },
     // The login is in `auth.json`.
     accounts: 'several',

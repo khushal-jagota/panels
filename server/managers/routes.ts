@@ -56,7 +56,14 @@ import {
   links_as_html_blocks,
 } from '../ios_compatibility/page_html_blocks.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
+import { check_page_actions } from '../action_buttons/check.ts';
 import { keep_page_html } from './page_html.ts';
+import {
+  read_review_final_page,
+  review_page_readings_snapshot,
+  unsaved_chart_readings,
+  write_review_final_page,
+} from './review_final_page.ts';
 import {
   named_choice,
   parse_owner_send_body,
@@ -404,6 +411,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         backend_key: values.backend_key,
         model: values.model,
         reasoning_effort: values.reasoning_effort,
+        account_id: values.account_id,
       };
     },
   );
@@ -630,6 +638,45 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       if (!request.headers['content-type']) pageParser(request, body, done);
       else done(null, body);
     });
+    pageApp.get('/managers/chief/review-page', async () => database.read(read_review_final_page));
+    pageApp.patch('/managers/chief/review-page', async (request, reply) => {
+      if (!dictionaryBody(request.body, reply)) return;
+      const body = request.body;
+      return database.write((tx) =>
+        write_review_final_page(
+          tx,
+          () => new AttachmentUploadService(database, services.config.db_path),
+          body,
+          clock.nowUnix(),
+        ),
+      );
+    });
+    pageApp.get<{ Querystring: { part?: string; ranges?: string; chart_ranges?: string } }>(
+      '/managers/chief/review-page/readings',
+      async (request) =>
+        database.read((sql) =>
+          review_page_readings_snapshot(
+            sql,
+            calendar_now(clock),
+            clock instanceof TestClock ? clock.isoformat() : undefined,
+            request.server.server,
+            scalarQueries(request.query),
+          ).read(),
+        ),
+    );
+    // It saves nothing. The preview draws a page with it before a save.
+    pageApp.post('/managers/chief/review-page/readings', async (request, reply) => {
+      if (!dictionaryBody(request.body, reply)) return;
+      const body = request.body;
+      return database.read((sql) =>
+        unsaved_chart_readings(
+          sql,
+          body,
+          calendar_now(clock),
+          clock instanceof TestClock ? clock.isoformat() : undefined,
+        ),
+      );
+    });
     for (const path of ['/managers/:item_id/page', '/managers/chief/page']) {
       pageApp.get<{ Params: { item_id?: string } }>(path, async (request) =>
         html_blocks_as_links(
@@ -658,11 +705,21 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         return html_blocks_as_links(
           client,
           database.write((tx) => {
-            if (client?.kind === 'ios')
-              body.page = links_as_html_blocks(client, body.page, read_page(tx, manager_id).page);
-            return write_page(tx, manager_id, body, (page) =>
+            const before = read_page(tx, manager_id).page;
+            if (client?.kind === 'ios') body.page = links_as_html_blocks(client, body.page, before);
+            const saved = write_page(tx, manager_id, body, (page) =>
               keep_page_html(tx, uploads, manager_id, page, files),
             );
+            check_page_actions(
+              tx,
+              request.params.item_id === undefined
+                ? { kind: 'chief', id: CHIEF_ID }
+                : { kind: 'manager', id: manager_id },
+              before,
+              saved.page,
+              clock.nowUnix(),
+            );
+            return saved;
           }),
         );
       });

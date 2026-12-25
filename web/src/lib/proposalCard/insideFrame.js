@@ -3,6 +3,13 @@
  * only sends messages, and the page trusts none of them. A design can hold a part with a frame of
  * its own, so in a design this also speaks for the frames inside. */
 (() => {
+  // An HTML file that a message or a proposal carries, opened as a page (`sealed_page.ts`), and the
+  // address of its home. Its page works as in a browser, so this only takes the links inside the page and to Panels.
+  const home = document.documentElement.getAttribute("data-panels-file");
+  // Without the app around it, nothing can open such a link.
+  if (home !== null && parent === top) return;
+  const base = document.baseURI;
+
   // Only a design holds frames that Panels made. HTML in a part can add frames of its own, and this
   // must not speak for them.
   const isDesign = document.documentElement.hasAttribute("data-panels-design");
@@ -32,6 +39,60 @@
   const isPressed = activation
     ? Object.getOwnPropertyDescriptor(UserActivation.prototype, "isActive").get.bind(activation)
     : () => false;
+
+  // A press on a button that names an action: <button data-panels="name">. This only says what was
+  // pressed. The page finds the name in its saved actions and decides.
+  const targetOf = Event.prototype.composedPath;
+  const { closest, getAttribute, getBoundingClientRect } = Element.prototype;
+  const preventDefault = Event.prototype.preventDefault;
+  const detailOf = getter(UIEvent, "detail");
+  const wordsOf = getter(HTMLElement, "innerText");
+  const typeOf = getter(Node, "nodeType");
+  const closestTo = (target, selector) => (target && target !== window && typeOf(target) === 1 ? apply(closest, target, [selector]) : null);
+  const buttonOf = (event) => closestTo(apply(targetOf, event, [])[0], "[data-panels]");
+  const eventTarget = getter(Event, "target");
+  const linkOf = (event) => closestTo(eventTarget(event), "a[href]");
+  const wordsOn = (button) => { try { return wordsOf(button); } catch { return ""; } };
+  let downOn = null;
+  let downOnLink = null;
+  addEventListener("pointerdown", (event) => { if (event.isTrusted) { downOn = buttonOf(event); downOnLink = linkOf(event); } }, true);
+  // Enter, Space, a label and a screen reader press without a pointer on this button or link. The
+  // HTML can move the focus here by itself, so the page must know.
+  const isDirect = (event, pressed, down) => event.isTrusted && detailOf(event) > 0 && pressed === down;
+
+  // The frame cannot open a window or a page of Panels, so the page opens the link. Only a direct
+  // press opens a page of Panels. In a file, the browser follows a link to another place itself.
+  const homes = home === null ? [] : [home, base].map((address) => new URL(address));
+  const isForPage = (href) => {
+    if (home === null || href.startsWith("#")) return true;
+    try {
+      const { protocol, host, pathname, hash } = new URL(href, base);
+      return pathname === "/" && hash.startsWith("#/") && homes.some((one) => one.protocol === protocol && one.host === host);
+    } catch { return false; }
+  };
+  addEventListener("click", (event) => {
+    const link = event.defaultPrevented ? null : linkOf(event);
+    const href = link && apply(getAttribute, link, ["href"]);
+    if (!link || !isForPage(href)) return;
+    event.preventDefault();
+    if (/^#(?!\/)/.test(href)) document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
+    else if (event.isTrusted) sayPressed({ age: now() - timeOf(event), href, direct: isDirect(event, link, downOnLink) });
+  });
+  if (home !== null) return;
+
+  addEventListener("click", (event) => {
+    if (!event.isTrusted) return;
+    const button = buttonOf(event);
+    if (!button) return;
+    const direct = isDirect(event, button, downOn);
+    const { left, top, width, height } = apply(getBoundingClientRect, button, []);
+    sayPressed({
+      age: now() - timeOf(event), act: apply(getAttribute, button, ["data-panels"]), value: apply(getAttribute, button, ["value"]) ?? "",
+      words: wordsOn(button), direct, at: { left, top, width, height },
+    });
+    // A link or a form in the button does nothing more.
+    apply(preventDefault, event, []);
+  }, true);
 
   // The height, so that the card has no second scroll. HTML that measures its own window can grow
   // for ever, so the frame stops after 60 changes. A person who uses it starts the count again.
@@ -89,15 +150,6 @@
     }
   });
 
-  // The frame cannot open a window or another page, so the page opens the link.
-  addEventListener("click", (event) => {
-    const link = event.defaultPrevented ? null : event.target.closest?.("a[href]");
-    if (!link) return;
-    event.preventDefault();
-    const href = link.getAttribute("href");
-    if (href.startsWith("#")) document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
-    else if (event.isTrusted) sayPressed({ age: now() - timeOf(event), href });
-  });
   addEventListener("submit", (event) => event.preventDefault());
   addEventListener("keydown", (event) => {
     if (event.isTrusted && keyOf(event) === "Escape" && !event.defaultPrevented) sayPressed({ close: true });

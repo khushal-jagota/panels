@@ -103,9 +103,9 @@ async function with_usable_model(
   const profile = definition.worker_profile;
   try {
     const backend = require_conversation_backend_key(profile.default_backend);
-    await discover_model(database, HOME_MACHINE_ID, backend, profile.default_model);
+    await discover_model(database, HOME_MACHINE_ID, backend, profile.default_model, null);
     const usable = database.read((sql) => {
-      require_usable_model(sql, backend, profile.default_model, HOME_MACHINE_ID);
+      require_usable_model(sql, backend, profile.default_model, HOME_MACHINE_ID, null);
       return backend_is_ready(sql, HOME_MACHINE_ID, backend);
     });
     if (usable) return definition;
@@ -116,7 +116,13 @@ async function with_usable_model(
     const own = read_launch_defaults(sql);
     // The save refuses these too, but then other types can be saved already.
     require_conversation_backend_key(own.employee_backend);
-    require_usable_model(sql, own.employee_backend, own.employee_launch_model, HOME_MACHINE_ID);
+    require_usable_model(
+      sql,
+      own.employee_backend,
+      own.employee_launch_model,
+      HOME_MACHINE_ID,
+      null,
+    );
     return {
       ...definition,
       worker_profile: {

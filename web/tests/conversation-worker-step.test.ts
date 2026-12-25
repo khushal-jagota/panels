@@ -82,21 +82,16 @@ describe("a Worker step opener", () => {
       body: ["This task couldn’t start. Install Git there, then press Restart and retry."],
       warn: null,
     });
-    expect(cause("github_not_connected): GitHub is not connected on Mac no. 2. The Worker could not get acorn-books/shop.")).toMatchObject({
-      line: "GitHub is not connected on Mac no. 2.",
+    expect(cause("github_not_connected): GitHub is not connected. The Worker could not get acorn-books/shop.")).toMatchObject({
+      line: "GitHub is not connected.",
       body: ["This task could not get acorn-books/shop."],
-      action: { kind: "connect_github", words: "Connect GitHub" },
+      action: "Connect GitHub",
     });
-    expect(cause("github_other_account): Git on Studio server cannot open acorn-books/shop. Git there uses the account sam, not mira.")).toMatchObject({
-      line: "Git on Studio server cannot open acorn-books/shop.",
-      body: ["Git there uses the account sam."],
-      action: { kind: "use_for_git", words: "Use mira instead" },
-    });
-    for (const [name, line] of [
-      ["account_not_signed_in", 'The account "Work" is not signed in on Mac no. 2.'],
-      ["account_removed", 'The account "Work" was removed.'],
-      ["machine_code_old", "Update Regular Staff on Mac no. 2 first."],
-    ]) expect(cause(`${name}): ${line}`)).toMatchObject({ line, body: ["This task couldn’t start."] });
+    for (const [name, line, body] of [
+      ["account_not_signed_in", 'The account "Work" is not signed in on Mac no. 2.', "This task couldn’t start."],
+      ["account_removed", 'The account "Work" was removed.', "Choose another account, then press Restart and retry."],
+      ["machine_code_old", "Update Regular Staff on Mac no. 2 first.", "This task couldn’t start."],
+    ]) expect(cause(`${name}): ${line}`)).toMatchObject({ line, body: [body] });
     // Any other text of the machine stays in the record.
     expect(cause("backend_did_not_start): spawn claude EACCES")).toMatchObject({
       line: "This task couldn’t start.", body: ["Mac 1 did not start the task."],
@@ -106,6 +101,9 @@ describe("a Worker step opener", () => {
       limit, "Press Restart and retry after the limit resets. Another Codex model does not help, but another backend can, in a new conversation."]);
     expect(workerErrorWords("the turn failed: Claude is at its usage limit for this model.", [], "Mac 1").body).toEqual([
       "Claude is at its usage limit for this model.", "Choose another model in the conversation, or press Restart and retry after the limit resets."]);
+    // A sentence with an account name says that the program has several, so another one is a way on.
+    expect(workerErrorWords('the turn failed: Claude account "Work" is at its usage limit.', [], "Mac 1").body[1]).toBe(
+      "Press Restart and retry after the limit resets, or choose another account. Another Claude model does not help, but another backend can, in a new conversation.");
     const uncertain = workerErrorWords("delivery uncertain", [bossApproval("uncertain")], "Mac 1");
     expect(uncertain.line).toBe("The Boss’s approval of Brief may not have reached the task.");
     expect(uncertain.warn).toBe(MAY_RECEIVE_TWICE);

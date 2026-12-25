@@ -1,3 +1,4 @@
+import { add_account } from '../agent_accounts/index.ts';
 import { machine_event_routes } from '../environments/vps_metrics/routes.ts';
 import { failure_sources } from '../environments/vps_metrics/data/failure_sources.ts';
 import { routes as messages } from '../message_delivery/routes.ts';
@@ -360,7 +361,7 @@ test('a machine reports work and saves files for its own Tickets only', async ()
     ).toBe(403);
     expect((await notification(headers)).statusCode).toBe(404);
     const catalog = registry.get(ORIGINAL_MAC_MACHINE_ID)!.catalog;
-    const reread = vi.spyOn(catalog, 'snapshot').mockResolvedValueOnce({} as never);
+    const reread = vi.spyOn(catalog, 'snapshot').mockResolvedValue({} as never);
     expect(
       (
         await app.inject({
@@ -371,7 +372,28 @@ test('a machine reports work and saves files for its own Tickets only', async ()
         })
       ).statusCode,
     ).toBe(202);
-    expect(reread).toHaveBeenCalledWith('antigravity', { refresh: true, after_change: true });
+    const read_again = { refresh: true, after_change: true };
+    expect(reread).toHaveBeenCalledExactlyOnceWith('antigravity', {
+      ...read_again,
+      account_id: 'antigravity',
+    });
+    const changed = async () => {
+      reread.mockClear();
+      const url = '/api/executor/backends/codex/changed';
+      const options = { method: 'POST', url, remoteAddress: '127.0.0.1', headers } as const;
+      expect((await app.inject(options)).statusCode).toBe(202);
+      return reread.mock.calls.map(([, { account_id }]) => account_id);
+    };
+    const { account_id: work } = database.write((tx) =>
+      add_account(tx, { program: 'codex', name: 'Work', now: 1 }),
+    );
+    expect(await changed()).toEqual(['codex']);
+    database.write((tx) =>
+      tx.run(
+        "UPDATE machine_presence SET lease_json=json_set(lease_json,'$.agent_accounts',json('true'))",
+      ),
+    );
+    expect(await changed()).toEqual(['codex', work]);
     reread.mockRestore();
     // The authenticated endpoint owns this transient provider code, not its durable mailbox.
     const controls = registry.get(ORIGINAL_MAC_MACHINE_ID)!.backend_controls;

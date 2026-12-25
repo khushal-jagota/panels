@@ -39,6 +39,7 @@ export function git(
             ([key]) => !key.startsWith('GIT_'),
           ),
         ),
+        ...options.git_execution?.git_environment?.(),
         GIT_OPTIONAL_LOCKS: '0',
         GIT_TERMINAL_PROMPT: '0',
       },

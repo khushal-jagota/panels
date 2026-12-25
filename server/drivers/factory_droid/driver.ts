@@ -17,7 +17,7 @@ export const factory_droid_driver: AgentDriver<null> = {
       environment_name: 'FACTORY_HOME_OVERRIDE',
       default_path: '~',
       isolated_directory_name: 'droid',
-      skills_directory: '.factory/skills',
+      skills: { directory: '.factory/skills', form: 'links' },
     },
     // The login is in `.factory/`. One key in the keychain encrypts the logins of all folders.
     accounts: 'several',

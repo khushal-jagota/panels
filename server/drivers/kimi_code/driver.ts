@@ -17,6 +17,7 @@ export const kimi_code_driver: AgentDriver<null> = {
       environment_name: 'KIMI_CODE_HOME',
       default_path: '~/.kimi-code',
       isolated_directory_name: 'kimi-code',
+      skills: { directory: 'skills', form: 'links' },
     },
     // The login is in `credentials/`.
     accounts: 'several',

@@ -7,8 +7,8 @@ export const antigravity_manifest: DriverManifest = {
     environment_name: 'GEMINI_HOME',
     default_path: '~/.gemini',
     isolated_directory_name: 'antigravity',
+    skills: { directory: 'config/skills', form: 'links' },
     // agy reads global skills from <home>/config/skills/<name>/SKILL.md.
-    skills_directory: 'config/skills',
   },
   // Antigravity can keep its login in one keychain entry.
   accounts: 'one',

@@ -12,7 +12,7 @@ import type {
 import { PENDING_ASK_MAXIMUM_BYTES, RECAP_PREVIEW_CHARACTERS } from './derivation_configuration.ts';
 import { digest } from '../logic/json.ts';
 import { PlannerError } from '../../core/contracts.ts';
-import { decode_snapshot } from '../../credentials/requests/logic/validation.ts';
+import { waiting_card, waiting_key_request } from '../../connections/waiting.ts';
 export type Row = Record<string, any>;
 import type { ManifestStage as WorkflowStage } from '../../shared/workflow.ts';
 export type { WorkflowStage };
@@ -135,7 +135,7 @@ export function currentAttention(sql: ReadSql, id: string): CurrentAttentionKnow
   if (!is_complete_attention(current))
     throw new Error('Signal attention requires exact complete facts');
   // The clients read the flags. Only the shown question goes out, as the record's pending ask.
-  const { open_questions: _, ...flags } = current;
+  const { open_questions: _, unread_urgent_message: __, ...flags } = current;
   return {
     current: flags,
     durable: {
@@ -152,27 +152,36 @@ interface WaitingAsk {
 }
 
 export function pendingAsk(sql: ReadSql, id: string): WaitingAsk | null {
-  const ask = openTurnAsk(sql, id) ?? pendingCredentialAsk(sql, id);
+  const ask =
+    openTurnAsk(sql, id) ?? firstCard(pendingCredentialAsk(sql, id), pendingConnectionAsk(sql, id));
   if (ask && Buffer.byteLength(JSON.stringify(ask.body)) > PENDING_ASK_MAXIMUM_BYTES)
     ask.body = null;
   return ask;
 }
 
-function pendingCredentialAsk(sql: ReadSql, id: string): WaitingAsk | null {
-  if (
-    sql.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='credential_requests'") ===
-    undefined
-  )
-    return null;
-  const row = sql.get<{ body: string; created_at: number }>(
-    "SELECT body,created_at FROM credential_requests WHERE conversation_id=? AND json_extract(body,'$.state')='pending' ORDER BY created_at,request_id LIMIT 1",
-    [id],
+function firstCard(left: WaitingAsk | null, right: WaitingAsk | null): WaitingAsk | null {
+  if (!left || !right) return left ?? right;
+  return right.created_at < left.created_at ? right : left;
+}
+
+function pendingConnectionAsk(sql: ReadSql, id: string): WaitingAsk | null {
+  const waiting = waiting_card(sql, id);
+  return (
+    waiting && {
+      identity: digest([id, 'connection_card', waiting.card.card_id]),
+      created_at: waiting.created_at,
+      body: { kind: 'connection_card', card: waiting.card },
+    }
   );
-  if (!row) return null;
-  const request = decode_snapshot(JSON.parse(row.body));
+}
+
+function pendingCredentialAsk(sql: ReadSql, id: string): WaitingAsk | null {
+  const waiting = waiting_key_request(sql, id);
+  if (!waiting) return null;
+  const { request, created_at } = waiting;
   return {
     identity: digest([id, 'credential_request', request.request_id]),
-    created_at: row.created_at,
+    created_at,
     body: { kind: 'credential_request', request },
   };
 }

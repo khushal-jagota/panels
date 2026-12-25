@@ -123,7 +123,12 @@ export function createProject(tx: TransactionSql, body: CreateProjectBody, now: 
     'INSERT INTO projects (id, name, summary, folder_path, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
     [id, name, summary, folder_path, now, now],
   );
-  write_main_repository(tx, id, { repository_url, default_branch }, now);
+  write_main_repository(
+    tx,
+    id,
+    { repository_url, default_branch, github_account_id: body.github_account_id },
+    now,
+  );
   return readProject(tx, id);
 }
 export function updateProject(
@@ -146,7 +151,15 @@ export function updateProject(
   if (!Object.keys(updates).length && !changes_repository)
     throw new PlannerError('validation', 'no project fields to update');
   if (changes_repository)
-    write_main_repository(tx, id, resolveProjectRepository(current, body), now);
+    write_main_repository(
+      tx,
+      id,
+      {
+        ...resolveProjectRepository(current, body),
+        ...(body.repository_url ? { github_account_id: body.github_account_id } : {}),
+      },
+      now,
+    );
   if ('name' in updates) {
     const existing = tx.get<{ id: string }>(
       'SELECT id FROM projects WHERE name = ? COLLATE NOCASE',

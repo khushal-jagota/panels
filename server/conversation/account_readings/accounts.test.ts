@@ -11,13 +11,21 @@ import {
 import { expect, test } from 'vitest';
 import { fixture } from '../../tests/ticket_fixture.ts';
 import { seed_machine_lease } from '../../machines/fixture.ts';
-import { BackendStateStore, save_machine_model_list, models_of_account } from '../backend_state.ts';
+import {
+  BackendStateStore,
+  backend_card_state,
+  save_machine_model_list,
+  models_of_account,
+} from '../backend_state.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { usage_window } from '../backend_usage/logic/windows.ts';
 import { read_usage_accounts, usage_accounts_json } from '../backend_usage/accounts.ts';
-import type { BackendSnapshot } from '../snapshot/contracts.ts';
+import type { BackendHttpRuntime, BackendSnapshot } from '../snapshot/contracts.ts';
+import { snapshot_json, type BackendCard } from '../snapshot/presentation.ts';
+import { picker_cards } from '../snapshot/resource_versions.ts';
+import { add_account, add_first_accounts } from '../../agent_accounts/index.ts';
 
 const claude = parse_backend_instance_id('claude');
 const card = (account_label: string): BackendSnapshot => ({
@@ -69,8 +77,8 @@ test('machines share usage by account and keep failures with the account they ch
   const read = () => database.read((sql) => read_usage_accounts(sql, state.usage_refresh.view()));
   const first_figures = figures(40, '2026-12-01T10:00:00Z');
   state.keep_vps_model_list(card(account.account_label));
-  state.keep_usage_result(first_figures, HOME_MACHINE_ID, account);
-  state.keep_usage_result(failed, HOME_MACHINE_ID, account);
+  state.keep_usage_result(first_figures, HOME_MACHINE_ID, claude, account);
+  state.keep_usage_result(failed, HOME_MACHINE_ID, claude, account);
 
   const other = { ...account, account_label: 'other@example.com' };
   state.keep_vps_model_list(card(other.account_label));
@@ -80,23 +88,35 @@ test('machines share usage by account and keep failures with the account they ch
     windows: [{ used_percent: 40 }],
     failure: { outcome: 'failed' },
   });
-  expect(state.read_account_usage(claude, HOME_MACHINE_ID)).toMatchObject({
+  expect(state.read_account_usage(claude, HOME_MACHINE_ID, claude)).toMatchObject({
     account_label: other.account_label,
     windows: [],
     failure: null,
   });
 
   state.keep_vps_model_list(card(account.account_label));
-  state.keep_usage_result(failed, HOME_MACHINE_ID, other);
-  expect(state.read_account_usage(claude, HOME_MACHINE_ID)).toMatchObject({ failure: null });
+  state.keep_usage_result(failed, HOME_MACHINE_ID, claude, other);
+  expect(state.read_account_usage(claude, HOME_MACHINE_ID, claude)).toMatchObject({
+    failure: null,
+  });
   expect(by_label(other.account_label)?.failure?.outcome).toBe('failed');
 
   database.write((tx) => {
     seed_machine_lease(tx, ORIGINAL_MAC_MACHINE_ID);
-    save_machine_model_list(tx, ORIGINAL_MAC_MACHINE_ID, card('owner@example.com'));
+    save_machine_model_list(
+      tx,
+      ORIGINAL_MAC_MACHINE_ID,
+      card('owner@example.com'),
+      card('owner@example.com').backend_key,
+    );
   });
-  state.keep_usage_result(first_figures, HOME_MACHINE_ID, account);
-  state.keep_usage_result(figures(55.5, '2026-12-01T11:00:00Z'), ORIGINAL_MAC_MACHINE_ID, account);
+  state.keep_usage_result(first_figures, HOME_MACHINE_ID, claude, account);
+  state.keep_usage_result(
+    figures(55.5, '2026-12-01T11:00:00Z'),
+    ORIGINAL_MAC_MACHINE_ID,
+    claude,
+    account,
+  );
   const [merged] = read().accounts;
   expect(read().accounts).toHaveLength(1);
   expect(merged).toMatchObject({
@@ -111,11 +131,16 @@ test('machines share usage by account and keep failures with the account they ch
     used_percent: 55.5,
     remaining_percent: 45,
   });
-  expect(state.read_account_usage(claude, HOME_MACHINE_ID)).toEqual(merged);
+  expect(state.read_account_usage(claude, HOME_MACHINE_ID, claude)).toEqual(merged);
 
-  state.keep_failed_usage(failed, ORIGINAL_MAC_MACHINE_ID, new Date('2026-12-01T12:00:00Z'));
+  state.keep_failed_usage(
+    failed,
+    ORIGINAL_MAC_MACHINE_ID,
+    claude,
+    new Date('2026-12-01T12:00:00Z'),
+  );
   expect(read().accounts[0]!.failure).toBeNull();
-  state.keep_failed_usage(failed, HOME_MACHINE_ID, new Date('2026-12-01T12:05:00Z'));
+  state.keep_failed_usage(failed, HOME_MACHINE_ID, claude, new Date('2026-12-01T12:05:00Z'));
   expect(read().accounts[0]!.failure).toMatchObject({
     outcome: 'failed',
     failed_at: new Date('2026-12-01T12:05:00Z'),
@@ -140,7 +165,7 @@ test('machines share usage by account and keep failures with the account they ch
   const joined = state.usage_refresh.start(pairs, refresh, () => announced++);
   expect(joined).toBe(first);
   expect(read().refresh).toEqual({ running: true, accounts_checking: 1, accounts_in_run: 1 });
-  state.keep_usage_result(figures(60, '2026-12-01T13:00:00Z'), HOME_MACHINE_ID, account);
+  state.keep_usage_result(figures(60, '2026-12-01T13:00:00Z'), HOME_MACHINE_ID, claude, account);
   answers.get(HOME_MACHINE_ID)!.resolve();
   await Promise.resolve();
   await Promise.resolve();
@@ -207,6 +232,49 @@ test('machines share usage by account and keep failures with the account they ch
     [10, false],
     [20, true],
   ]);
+  // The apps draw one row for each account, so a card must tell apart no login and old machine code.
+  database.write((tx) => {
+    add_first_accounts(tx, 0);
+    const { account_id } = add_account(tx, { program: claude, name: 'Work', now: 1 });
+    const program = { backend_key: claude, installed: true } as BackendCard;
+    const runtime = { driver_of: () => null } as unknown as BackendHttpRuntime;
+    const work = () => picker_cards(runtime, tx, HOME_MACHINE_ID, [program])[0]!.accounts?.[1];
+    expect(work()).toMatchObject({ name: 'Work', readiness: { selectable: false } });
+    expect(work()!.readiness.reason).toMatch(/^Update Regular Staff on .+ first\.$/);
+    seed_machine_lease(tx, HOME_MACHINE_ID);
+    tx.run(
+      "UPDATE machine_presence SET lease_json=json_set(lease_json,'$.agent_accounts',json('true'))",
+    );
+    expect(work()).toMatchObject({
+      readiness: { selectable: false, login: { state: 'signed_out' } },
+    });
+    const key = { ...primary, account_id };
+    keep_card(tx, key, { snapshot: current });
+    // The account works without a reading of its limits, so a person can choose it.
+    keep_allowance(tx, key, { ...failed, account });
+    expect(work()).toMatchObject({
+      readiness: { selectable: true, login: { state: 'signed_in' } },
+    });
+    // An unused account has no reset time yet. Older apps cannot read such a limit on the card.
+    keep_allowance(tx, key, { ...figures(0, '2026-12-01T16:00:00Z'), account });
+    expect(work()?.cached_usage?.windows).toMatchObject([
+      { remaining_percent: 100, resets_at: null },
+    ]);
+    const machine_card = snapshot_json(
+      current,
+      backend_card_state(tx),
+      { driver: null, can_sign_in: true, reports_allowance_usage: true },
+      HOME_MACHINE_ID,
+      account_id,
+    );
+    expect(machine_card.cached_usage?.windows).toEqual([]);
+    keep_card(tx, primary, { snapshot: current });
+    const usage = usage_accounts_json(read_usage_accounts(tx, null), [claude]);
+    const named = usage.accounts.map((entry) => entry.account_names);
+    expect(named).toContainEqual(['Personal', 'Work']);
+    keep_card(tx, primary, { snapshot: { ...current, identity: null } });
+    forget(tx, { account_id });
+  });
   database.write((tx) => {
     forget(tx, { account_id: second.account_id });
     expect(list_readings(tx, { program: claude })).toMatchObject([
@@ -225,7 +293,7 @@ test('a backend without figures shows only when it reports usage and is signed i
   const database = fixture();
   const state = new BackendStateStore(database);
   const keep = (detail: string, outcome: 'unavailable' | 'unauthenticated' = 'unavailable') =>
-    state.keep_usage_result({ ...failed, outcome, detail }, HOME_MACHINE_ID);
+    state.keep_usage_result({ ...failed, outcome, detail }, HOME_MACHINE_ID, claude);
   const reports = (reports_allowance_usage: boolean) =>
     state.keep_machine_capabilities(HOME_MACHINE_ID, claude, {
       can_sign_in: false,
@@ -258,7 +326,7 @@ test('a backend without figures shows only when it reports usage and is signed i
   expect(accounts()).toEqual([]);
 
   // Once it had figures, a later sign-out keeps them and says so.
-  state.keep_usage_result(figures(40, '2026-12-01T10:00:00Z'), HOME_MACHINE_ID, account);
+  state.keep_usage_result(figures(40, '2026-12-01T10:00:00Z'), HOME_MACHINE_ID, claude, account);
   keep('Sign in.', 'unauthenticated');
   expect(accounts()[0]).toMatchObject({
     windows: [{ used_percent: 40 }],

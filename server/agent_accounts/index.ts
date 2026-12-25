@@ -48,6 +48,11 @@ export function list_accounts(sql: ReadSql, program: string): AgentAccount[] {
   return read_rows(sql, 'removed_at IS NULL AND backend_key=?', program);
 }
 
+/** What a conversation or a choice of today can still name. */
+export function list_removed_accounts(sql: ReadSql, program: string): AgentAccount[] {
+  return read_rows(sql, 'removed_at IS NOT NULL AND backend_key=?', program);
+}
+
 /** A person sees the name of an account only while its program has several. */
 export function account_name_to_show(
   sql: ReadSql,
@@ -87,13 +92,30 @@ export function account_for_start(
   return { account_id };
 }
 
-/** The added accounts of a program that a machine is signed in to, as its last cards say. */
+/**
+ * The accounts of a program that a machine can have, the first one first. A sign-in can end without
+ * word to the home, so an account that looks signed out is on the list.
+ */
+export function accounts_on_machine(sql: ReadSql, machine_id: string, program: string): string[] {
+  if (!machine_takes_accounts(sql, machine_id)) return [program];
+  return [
+    ...new Set([program, ...list_accounts(sql, program).map((account) => account.account_id)]),
+  ];
+}
+
+/**
+ * The added accounts of a program that a machine is signed in to, as its last cards say. Some
+ * programs never say who is signed in, so only the word "signed out" counts against an account.
+ * A machine without the login gives no answer, and that failed read has no `read_at`.
+ */
 export function signed_in_accounts(sql: ReadSql, machine_id: string, program: string): string[] {
   const signed_in = new Set(
     list_readings(sql, { program })
       .filter(
         (row) =>
-          row.machine_id === machine_id && row.snapshot?.identity?.status === 'authenticated',
+          row.machine_id === machine_id &&
+          row.card.read_at !== null &&
+          row.snapshot?.identity?.status !== 'unauthenticated',
       )
       .map((row) => row.account_id),
   );
@@ -140,6 +162,9 @@ function check_name(sql: ReadSql, program: string, name: string, account_id: str
   const same = (other: AgentAccount) => other.name.toLowerCase() === name.toLowerCase();
   if (list_accounts(sql, program).some((other) => other.account_id !== account_id && same(other)))
     fail('Another account has this name.');
+  const id = name.toLowerCase();
+  if (id !== account_id && (id === program || find_account(sql, id) !== undefined))
+    fail('This name is the ID of another account. Choose another name.');
 }
 export function add_account(
   tx: TransactionSql,
@@ -171,9 +196,11 @@ export function change_account(
     tx.run('UPDATE agent_accounts SET name=? WHERE account_id=?', [change.name, account_id]);
   } else {
     // Two statements: the index refuses two defaults, also in the middle of one update.
-    tx.run('UPDATE agent_accounts SET is_default=0 WHERE backend_key=? AND is_default=1', [
-      account.program,
-    ]);
+    tx.run(
+      `UPDATE agent_accounts SET is_default=0
+       WHERE backend_key=? AND owner_kind=? AND owner_id=? AND is_default=1`,
+      [account.program, ...OWNER],
+    );
     tx.run('UPDATE agent_accounts SET is_default=1 WHERE account_id=?', [account_id]);
   }
   return find_account(tx, account_id)!;

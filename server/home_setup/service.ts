@@ -48,7 +48,12 @@ export function choose_agent(services: AreaServices, backend_key: string, model:
   database.read(load_worker_runtime_definitions);
 }
 function ready_card(sql: ReadSql, key: string): AgentCard | null {
-  const card = stored_catalog(sql, home_machine_id(sql), require_conversation_backend_key(key));
+  const card = stored_catalog(
+    sql,
+    home_machine_id(sql),
+    require_conversation_backend_key(key),
+    null,
+  );
   return card !== null && agent_is_ready(card) ? card : null;
 }
 /**

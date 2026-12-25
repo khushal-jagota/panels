@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { closeDialog, dialogClosing, openDialog } from "../../lib/motion/presence";
+  import { closesWithBack } from "../../lib/phone/travel.svelte";
   import "./settings.css";
 
   let { title, wide = false, scrimCancels = false, onCancel, onClosed, children, ...rest }: {
@@ -33,7 +34,7 @@
 <svelte:window onkeydown={escape} />
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<dialog bind:this={dialog} class="settings-sheet" class:settings-sheet--wide={wide} aria-labelledby={heading} tabindex="-1" {...rest}
+<dialog bind:this={dialog} {@attach closesWithBack} class="settings-sheet" class:settings-sheet--wide={wide} aria-labelledby={heading} tabindex="-1" {...rest}
   oncancel={event => { event.preventDefault(); onCancel(); }}
   onclose={event => { if (!event.currentTarget.open) onClosed?.(); }}
   onclick={event => { if (scrimCancels && event.target === event.currentTarget) onCancel(); }}>

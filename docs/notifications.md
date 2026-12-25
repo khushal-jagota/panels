@@ -6,7 +6,7 @@ A notification is a phone or desktop push for a kind of attention the owner sele
 
 - **Subjects.** Tickets, the Chief, Managers, and Regular Staff itself (for the stall alarm). Preferences are per subject class: all Managers share one switch per kind,  A Chief preference never changes the matching Ticket preference.
 - **Attention flags.** Each subject can have an unread message, an open question, or a failure. Tickets also track Paired stages and approvals. An available Paired stage keeps its alert unless the Chief or a Manager holds its proposal for review. That handoff also stops queued Paired alerts. Only proposals that await the owner's decision trigger approval alerts.
-- **Edges.** A flag flipping from false to true is an edge. Apart from the Regular Staff alarms below and a [refused iPhone reply](#native-ios-push), an edge is the only thing that can notify.
+- **Edges.** A flag flipping from false to true is an edge. An [urgent message](#urgent-messages) is an edge also while an older message is unread. Apart from the Regular Staff alarms below and a [refused iPhone reply](#native-ios-push), an edge is the only thing that can notify.
 - **The policy.** One decision door that turns an edge into a push or drops it, according to the owner's preferences.
 - **Devices.** Browsers use Web Push. The service worker checks links against the same destinations that the sender uses. Backup failures, update failures and stalls without a single Ticket keep their warning text and open Regular Staff home. The iPhone app uses APNs. The [desktop app](#desktop-app) uses a live stream.
 - **Regular Staff alarms.** Regular Staff itself is a subject with two switches, Stalled work and Backup failed. The stall watchdog unit sends the first when work stops moving or the server's stall checker stops. A backup sends the second when its copy of the database fails SQLite's integrity check, in the nightly backup or the update snapshot. Both run outside the server, so they have no edge and do not pass the policy, but each reads its switch. Each also messages the Chief, when the server is up. See [Executor](executor.md) for the watchdog and [Backups](backups.md).
@@ -41,17 +41,27 @@ At startup, each conversation publishes its status first, and the flags then fol
 
 The flags are separate because the events are separate. Held as one flag, a message and an ask that arrived second would raise no edge and reach nobody. Questions and permission requests expire with their turn. A pending key request still needs an answer after the turn ends.
 
-[Review](review.md) and “Needs an answer” both check the Chief’s current conversation for pending [key requests](credentials.md). The switch controls only the alert, which contains no request details.
+[Review](review.md) and “Needs an answer” both check the Chief’s current conversation for pending [key requests](connections.md#saved-keys). The switch controls only the alert, which contains no request details.
 
 A message push names its sender and shows a short plain-text preview. An approval push names the Ticket and the stage that waits. Both native and browser push use these words. Notifications and Live Activity titles use link labels before text limits apply. Text limits preserve complete visible characters. The source write saves this context with its edge, so later messages or stage changes do not replace it. If context creation fails, the core write still commits and the alert uses generic text. A push also carries a link and one replacement tag per subject. A newer push replaces the older one on the device. The link opens the Ticket, Chief, or Manager it is about.
 
 The browser and iPhone Settings change the same preferences. A failed save keeps the confirmed value and shows an error. On the iPhone the error and Try again take the place of that switch's description, so no row moves. A preference change affects future edges and does not replay the past.
 
-Regular Staff can be installed from the browser. Pushes need HTTPS outside localhost, and on iPhone or iPad they work from the installed Home Screen app. The service worker handles pushes and tells the outbox when only one window is open. It does not cache the app, and there is no offline copy.
+Regular Staff can be installed from the browser. Pushes need HTTPS outside localhost, and on iPhone or iPad they work from the installed Home Screen app. The service worker handles pushes and tells the outbox when only one window is open. In a browser and on a computer it answers no page, and there is no offline copy. The app on a phone's Home Screen keeps one: see [Start with no connection](design.md#start-with-no-connection).
+
+## Urgent messages
+
+An agent marks a message to the User with `panels send-message --owner --urgent`. The rule is strict: use it only when something breaks or is lost while it waits for the User. The server refuses it for any other recipient, and the message event stores it.
+
+One switch, Urgent messages, covers Tickets, Managers and the Chief. It works when the Message switches are off. Each urgent message raises its own edge, also while an older message is unread. The edge is a new generation of the same message flag, so one message makes one notification when both switches are on. If the switch is off, an urgent message acts as a normal message. An urgent message that arrives then does not notify later when the switch is turned on.
+
+- **iPhone.** The push has the interruption level `time-sensitive`. To pass a Focus, the app also needs the Time Sensitive Notifications entitlement, which current builds do not have.
+- **Browser.** The service worker sets `renotify`. Without it, a notification that replaces an older one from the same sender makes no new alert.
+- **Mac app.** It shows an urgent message as it shows each other one. The Focus of the Mac decides.
 
 ## Decisions that shape it
 
-- Only edges notify, apart from the Regular Staff alarms and a refused iPhone reply. A flag that stays true does not keep pushing, and a correction never pushes.
+- Only edges notify, apart from the Regular Staff alarms and a refused iPhone reply. A flag that stays true does not keep pushing, except for a new urgent message, and a correction never pushes.
 - Every push of an edge passes the one policy door. Sources never call delivery. Delivery checks the retained attention flags.
 - Push providers and the lock screen receive the bounded message preview. The full transcript, prompt, attachment contents, and text of asks stay in Regular Staff. System notification preview controls determine what the locked device displays.
 - Preferences are by class, not by item, so a new Manager needs no setup.
@@ -63,7 +73,7 @@ Regular Staff can be installed from the browser. Pushes need HTTPS outside local
 - `server/notifications/service-worker.js`: the browser service worker.
 - `web/src/components/settings/NotificationSettings.svelte`: the settings section.
 
-_Last verified: 2026-12-06._
+_Last verified: 2026-12-25._
 
 
 ## Desktop app

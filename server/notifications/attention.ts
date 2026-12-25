@@ -2,6 +2,7 @@ import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import type { ConversationAttention } from '../conversation/contracts.ts';
 import { shown_question } from '../conversation/activity.ts';
 import { current_attention } from '../conversation/publication/attention.ts';
+import { has_connection_permission_ask, waits_for_a_person } from '../connections/waiting.ts';
 import { conversation_awaiting_answer } from '../conversation/publication/coordinator.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { notice_after_commit } from '../core/database/index.ts';
@@ -10,7 +11,7 @@ import { capture_gate } from '../attention/history.ts';
 import { optional_edge_context_json } from './context.ts';
 import { workflow_from_row } from '../worker_types/store.ts';
 import { ticket_actions, derive_ticket_status } from '../tickets/logic/status_presentation.ts';
-import type { EdgeKey } from './contracts.ts';
+import { URGENT_MESSAGE_TYPE, URGENT_SUBJECT_KEY, type EdgeKey } from './contracts.ts';
 export const TASK_ALERT_IS_CURRENT = `(d.subject_kind!='ticket'
   OR d.notification_type NOT IN ('awaiting_approval','assigned','awaiting_answer')
   OR (EXISTS (SELECT 1 FROM tickets t WHERE t.id=d.subject_id AND t.is_backlogged=0)
@@ -24,6 +25,13 @@ export function task_alert_is_current(sql: ReadSql, edge: EdgeKey): boolean {
     [edge.subject_kind, edge.subject_id, edge.notification_type, edge.generation],
   )?.current;
 }
+const URGENT_MESSAGES_ENABLED = `COALESCE((SELECT enabled FROM notification_preferences
+  WHERE subject_key='${URGENT_SUBJECT_KEY}' AND notification_type='${URGENT_MESSAGE_TYPE}'),1)`;
+export const DELIVERY_IS_URGENT = `(${URGENT_MESSAGES_ENABLED} AND EXISTS (
+  SELECT 1 FROM notification_attention_edges e
+  WHERE e.subject_kind=d.subject_kind AND e.subject_id=d.subject_id
+    AND e.notification_type=d.notification_type AND e.generation=d.generation
+    AND json_extract(e.context_json,'$.urgent_message') IS NOT NULL))`;
 export function record_attention(
   sql: TransactionSql,
   subject_kind: string,
@@ -33,13 +41,38 @@ export function record_attention(
   now: number,
   gate = true,
   conversation?: ConversationAttention,
+  connection_permission_ask = false,
 ): void {
   const prior = sql.get<{ active: number; generation: number }>(
     `SELECT active,generation FROM notification_attention_state
      WHERE subject_kind=? AND subject_id=? AND notification_type=?`,
     [subject_kind, subject_id, notification_type],
   );
-  if (prior && !!prior.active === active) return;
+  const urgent_message =
+    active && notification_type === 'awaiting_reply'
+      ? (conversation?.unread_urgent_message ?? null)
+      : null;
+  if (prior && !!prior.active === active) {
+    if (urgent_message === null) return;
+    // An urgent message makes its own edge while an older message is still unread.
+    const alerted = sql.get<{ urgent_message: string | null; enabled: number }>(
+      `SELECT json_extract(context_json,'$.urgent_message') AS urgent_message,
+         ${URGENT_MESSAGES_ENABLED} AS enabled FROM notification_attention_edges
+       WHERE subject_kind=? AND subject_id=? AND notification_type=? AND generation=?`,
+      [subject_kind, subject_id, notification_type, prior.generation],
+    );
+    if (alerted?.urgent_message === urgent_message) return;
+    if (alerted && !alerted.enabled) {
+      // Keep it as seen, so that turning the switch on later does not replay it.
+      sql.run(
+        `UPDATE notification_attention_edges
+         SET context_json=json_set(COALESCE(context_json,'{}'),'$.urgent_message',?)
+         WHERE subject_kind=? AND subject_id=? AND notification_type=? AND generation=?`,
+        [urgent_message, subject_kind, subject_id, notification_type, prior.generation],
+      );
+      return;
+    }
+  }
   notice_after_commit(sql, ATTENTION_CHANGED);
   let generation = prior?.generation ?? 0;
   if (gate && subject_kind === 'ticket' && notification_type === 'awaiting_approval')
@@ -56,10 +89,17 @@ export function record_attention(
         generation,
         now,
         notification_type === 'awaiting_answer' &&
-        conversation &&
-        shown_question(conversation.open_questions)?.kind === 'permission'
+        (conversation?.open_questions.length
+          ? shown_question(conversation.open_questions)?.kind === 'permission'
+          : connection_permission_ask)
           ? JSON.stringify({ permission: true })
-          : optional_edge_context_json(sql, subject_kind, subject_id, notification_type),
+          : optional_edge_context_json(
+              sql,
+              subject_kind,
+              subject_id,
+              notification_type,
+              urgent_message,
+            ),
       ],
     );
   }
@@ -92,8 +132,7 @@ export function forget_notification_subject(
 }
 export const TICKET_ATTENTION_ROWS = `SELECT tickets.*,
   (SELECT m.settled FROM managers m WHERE m.id=tickets.manager_id) parent_settled,
-  EXISTS(SELECT 1 FROM credential_requests r WHERE r.conversation_id=tickets.conversation_id
-    AND json_extract(r.body,'$.state')='pending') pending_key,
+  ${waits_for_a_person('tickets.conversation_id')} pending_key,
   (SELECT a.state FROM ticket_step_attempts a WHERE a.ticket_id=tickets.id AND a.state!='closed') step_attempt_state,
   EXISTS(SELECT 1 FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id
     WHERE b.blocked_ticket_id=tickets.id AND blocker.stage != 'done') has_live_blocker
@@ -164,8 +203,10 @@ export function capture_ticket_attention(
     (row.conversation_id
       ? current_attention(sql, [row.conversation_id]).get(row.conversation_id)
       : undefined);
+  const connection_ask =
+    row.conversation_id !== null && has_connection_permission_ask(sql, row.conversation_id);
   for (const [kind, active] of Object.entries(ticket_attention_flags(row, conversation)))
-    record_attention(sql, 'ticket', id, kind, active, now, true, conversation);
+    record_attention(sql, 'ticket', id, kind, active, now, true, conversation, connection_ask);
 }
 export function agent_attention_flags(
   sql: ReadSql,
@@ -173,7 +214,9 @@ export function agent_attention_flags(
   conversation_id: string | null,
   attention: ConversationAttention | undefined,
 ) {
-  const open_question = !!attention?.open_questions.length;
+  const open_question =
+    !!attention?.open_questions.length ||
+    (conversation_id !== null && has_connection_permission_ask(sql, conversation_id));
   const awaiting_answer =
     agent_key === CHIEF_AGENT_KEY && conversation_id !== null
       ? conversation_awaiting_answer(sql, conversation_id, open_question)
@@ -202,13 +245,24 @@ export function capture_conversation_attention(
      JOIN managers i ON a.agent_key='manager_' || i.id WHERE a.conversation_id=? ORDER BY i.id`,
     [conversation_id],
   )) {
+    const connection_ask = has_connection_permission_ask(sql, conversation_id);
     for (const [kind, active] of agent_attention_flags(
       sql,
       row.agent_key,
       conversation_id,
       attention,
     ))
-      record_attention(sql, 'manager', row.manager_id, kind, active, now, true, attention);
+      record_attention(
+        sql,
+        'manager',
+        row.manager_id,
+        kind,
+        active,
+        now,
+        true,
+        attention,
+        connection_ask,
+      );
   }
 }
 export function reconcile_attention(

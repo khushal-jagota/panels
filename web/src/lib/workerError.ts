@@ -7,13 +7,15 @@ import type { UnresolvedDecisionFeedback } from "./ticketWorkspace/contracts";
 import { turnFailureSentence, usageLimit } from "./conversation/transcript";
 
 /** The body of the restart request. */
-export type RestartRequest = { rerun_command?: true };
+export type RestartRequest = { rerun_command?: true } | {
+  employee_backend: string; employee_launch_model: string; employee_launch_reasoning_effort: string | null; employee_account_id: string;
+};
 
 export type WorkerErrorWords = {
   line: string;
   body: string[];
   warn: string | null;
-  action?: { kind: "connect_github" | "use_for_git"; words: string };
+  action?: string;
   /** The button that tries again: a Worker restarts, and a command reruns. The request says which
    *  one the button named, so a late press of Rerun cannot restart the Worker of the next stage. */
   retry: { label: string; busyLabel: string; request: RestartRequest };
@@ -44,19 +46,19 @@ const RERUN: WorkerErrorWords["retry"] = { label: "Rerun", busyLabel: "Rerunning
 function startCure(cause: string, detail: string): Pick<WorkerErrorWords, "line" | "body" | "action"> | null {
   if (cause === "output_line_limit" || cause === "resume_option_unsupported")
     return { line: "This task couldn’t start.", body: [detail] };
-  if (cause === "account_removed" || cause === "account_not_signed_in" || cause === "machine_code_old")
+  if (cause === "account_removed")
+    return { line: detail, body: ["Choose another account, then press Restart and retry."] };
+  if (cause === "account_not_signed_in" || cause === "machine_code_old")
     return { line: detail, body: ["This task couldn’t start."] };
   // A machine's own name can hold a full stop.
-  const [, line = detail, rest = ""] = /^(.*?\.)(?: ((?:The Worker could not get|Git there uses) .*))?$/s.exec(detail) ?? [];
+  const [, line = detail, rest = ""] = /^(.*?\.)(?: (The Worker could not get .*))?$/s.exec(detail) ?? [];
   if (cause === "git_missing")
     return { line, body: ["This task couldn’t start. Install Git there, then press Restart and retry."] };
   if (cause === "github_not_connected")
-    return { line, body: [rest.replace("The Worker", "This task")], action: { kind: "connect_github", words: "Connect GitHub" } };
+    return { line, body: [rest.replace("The Worker", "This task")], action: "Connect GitHub" };
   if (cause === "github_no_access")
     return { line, body: ["Get access to it on GitHub, then press Restart and retry."] };
-  const accounts = /^Git there uses (the account \S+), not (\S+)\.$/.exec(rest);
-  if (cause !== "github_other_account" || accounts === null) return null;
-  return { line, body: [`Git there uses ${accounts[1]}.`], action: { kind: "use_for_git", words: `Use ${accounts[2]} instead` } };
+  return null;
 }
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -104,7 +106,8 @@ export function workerErrorWords(
     : turnFailureSentence(reason);
   const limit = usageLimit(reason);
   const next = limit === null ? null
-    : limit.thisModelOnly ? "Choose another model in the conversation, or press Restart and retry after the limit resets."
-    : `Press Restart and retry after the limit resets. Another ${limit.tool} model does not help, but another backend can, in a new conversation.`;
+    : limit.thisModelOnly
+      ? `Choose another model in the conversation${limit.severalAccounts ? " or another account here" : ""}, or press Restart and retry after the limit resets.`
+    : `Press Restart and retry after the limit resets${limit.severalAccounts ? ", or choose another account" : ""}. Another ${limit.tool} model does not help, but another backend can, in a new conversation.`;
   return { line: "This task is stuck.", body: [why, ...(next ? [next] : []), ...(resumeDetail ? [resumeDetail] : []), ...(reached ? [reached] : [])], warn: null, retry: RESTART };
 }
