@@ -7,7 +7,7 @@
 
   /* The sign-in of an agent for all cloud computers. Its last page can open on another device, so the
      person brings its address. If the home gets it by itself, the sheet goes on without it. */
-  let { step, change, ondone }: { step: SetupStep; change: (next: () => void) => void; ondone: () => void } = $props();
+  let { step, change, ondone }: { step: SetupStep & { kind: "address" }; change: (next: () => void) => void; ondone: () => void } = $props();
   let page = $state<string | null>(null);
   let pasted = $state("");
   let busy = $state(false);
@@ -51,7 +51,7 @@
   }
 </script>
 
-{#if error}<p class="error" role="alert">{error}</p>{/if}
+{#if error ?? step.problem}<p class="error" role="alert">{error ?? step.problem}</p>{/if}
 {#if page === null}
   <Button variant="primary" class="wide" disabled={busy} onclick={() => void open()}>Sign in with {step.name} ↗</Button>
   <small>Once, for all your cloud computers.</small>

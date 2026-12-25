@@ -136,6 +136,12 @@ test('one sign-in gives each marked machine a token, and one renewal serves all 
   expect(sharing.map(({ models }) => models.map(({ model_id }) => model_id))).toEqual(
     Array(3).fill(['openai/gpt-6-sol', 'openai/gpt-5.6-sol']),
   );
+  const listed = sign_ins
+    .list()
+    .filter(({ company, kind }) => company === 'OpenAI' && kind === 'key');
+  expect(listed.map(({ agents }) => agents)).toEqual(
+    Array(3).fill(listed.map((one) => one.backend_key)),
+  );
   await sign_ins.sign_out('mastracode');
   await expect(sign_ins.material('oh_my_pi', machine_id)).rejects.toMatchObject({
     code: 'agent_sign_in_needed',
