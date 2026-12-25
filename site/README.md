@@ -6,6 +6,8 @@ Each illustrated room places a transparent picture over HTML and CSS. The pictur
 
 The section "Also in the office." is a bento: four tiles of felt, with one feature in each. It has no picture room and is as tall as its content. Its style, words and script stand together between the `bento` comments in `index.html`. From 701 to 1100 px the grid has two columns. At 700 px and less, the tiles are one row that scrolls sideways. A press on a service sets or removes its tick, only in the page. `pictures/services.webp` holds the ten service icons in one row, in the order of the buttons. The character of each tile must also be in `faces` in `web/site/section.ts`, or it can be missing. The tiles hold invented content only.
 
+The section "One person. A whole office." shows a chart of the tasks that one person finished with their Regular Staff in one month: 2,025, in the 30 days from 25 November to 24 December 2026 (UTC). Its style, words, chart and script stand together between the `proof section` comments in `index.html`, and `pictures/proof.webp` is its room. The line is the running total at the end of each day, and the card shows the tasks finished on one day. The numbers are fixed. If they change, change the line, `DAY` and `AT` in the script, the total, the dates and the description for screen readers together.
+
 `packages.html`, served at `/packages`, is the packages page. It is the only page with an outside request: it asks `https://packages.regularstaff.com/packages` for the list, and for one package when a person opens it. [The list](../package_list/README.md) is a separate service. If it does not answer, the page still shows our own examples.
 
 ## The parts that come from the app
