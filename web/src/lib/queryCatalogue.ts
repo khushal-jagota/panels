@@ -256,6 +256,9 @@ export const queries = {
     retry: false, meta: { followsChangeStream: false }
   }),
   connections: () => jsonQuery<{ accounts: ConnectionAccount[] }>(["connections"], "/api/connections"),
+  agentSignIns: () => jsonQuery<{ sign_ins: import("./cloud/setupSteps").AgentSignIn[] }>(["agent-sign-ins"], "/api/agent-sign-ins"),
+  /** The setup card of the chat that waits for this task. Null when no agent asked for it. */
+  cloudSetupCard: (ticketId: string) => jsonQuery<{ card: import("../../../server/shared/conversationView").ConnectionCardRowBody | null }>(["cloud-setup-card", ticketId], `/api/cloud-setup/tickets/${encodeURIComponent(ticketId)}`),
   savedKeys: () => queryOptions({ queryKey: ["saved-keys"], queryFn: readSavedKeys, retry: false }),
   connectionCatalog: () => queryOptions({
     queryKey: ["connection-catalog"], queryFn: readServiceCatalog, staleTime: Infinity, retry: false, meta: { followsChangeStream: false }

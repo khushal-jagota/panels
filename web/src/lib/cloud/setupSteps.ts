@@ -1,0 +1,53 @@
+import type { ConnectionAccount } from "../../../../server/shared/connections";
+import { cloudAccount, CLOUD_SELLER } from "./words";
+
+/** The sign-in that the home keeps for one agent (server/agent_sign_ins/contracts.ts). */
+export type AgentSignIn = { backend_key: string; state: "signed_in" | "ended" | "none"; account_label: string | null; task_count: number };
+export type SetupFacts = { accounts: readonly ConnectionAccount[]; signIns: readonly AgentSignIn[] };
+
+export type SetupStep = {
+  key: string;
+  name: string;
+  does: string;
+  icon: string;
+  done: boolean;
+  /** Who is signed in, or who was before the sign-in ended. */
+  account: string | null;
+} & (
+  /** The person types a code on the page of the service. */
+  | { kind: "code"; account_id: string | null; email: boolean }
+  /** The person signs in on the page of the agent, and brings back the address of its last page. */
+  | { kind: "address" }
+);
+
+const CODE_HOST = "github";
+/** The steps of the one setup. The code comes first for a person who has it already. */
+export function setupSteps(agent: string, facts: SetupFacts): SetupStep[] {
+  const connected = (service: string, name: string, does: string, icon: string): SetupStep => {
+    const own = facts.accounts.filter(account => account.service === service);
+    const account = own.find(({ state }) => state === "active") ?? own[0];
+    return { key: service, name, does, icon, kind: "code", email: service === CLOUD_SELLER.key, done: account?.state === "active",
+      account: account?.name ?? null, account_id: account?.account_id ?? null };
+  };
+  const computers = connected(CLOUD_SELLER.key, CLOUD_SELLER.name, "Runs the computers", CLOUD_SELLER.icon);
+  const code = connected(CODE_HOST, "GitHub", "Holds the code", CODE_HOST);
+  const signIn = facts.signIns.find(item => item.backend_key === agent);
+  const work: SetupStep = { key: agent, ...cloudAccount(agent), does: "Does the work", kind: "address", done: signIn?.state === "signed_in", account: signIn?.account_label ?? null };
+  return [...(code.done ? [code, computers] : [computers, code]), work];
+}
+
+/** An address that Panels already has. The person can change it. */
+export function knownEmail({ accounts, signIns }: SetupFacts): string {
+  return [...accounts.map(({ name }) => name), ...signIns.map(item => item.account_label)].find(name => name?.includes("@")) ?? "";
+}
+
+export type LastPage = "right" | "not_approved" | "wrong";
+/** What a person pasted, judged by the address that the sign-in page was told to end on. */
+export function lastPage(pasted: string, signInPage: string): LastPage {
+  if (!URL.canParse(pasted)) return "wrong";
+  const given = new URL(pasted);
+  const expected = new URL(signInPage).searchParams.get("redirect_uri");
+  if (expected !== null && given.origin + given.pathname !== expected.split("?")[0]) return "wrong";
+  if (given.searchParams.has("error")) return "not_approved";
+  return given.searchParams.has("code") ? "right" : "wrong";
+}

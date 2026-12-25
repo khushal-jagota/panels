@@ -342,7 +342,13 @@ export class Permissions {
     const card = body.card;
     if (answer === 'decline') {
       body.state = 'declined';
-      return cards.tell_agent(tx, body, 'The User declined this. Do not look for another way.');
+      return cards.tell_agent(
+        tx,
+        body,
+        card.type === 'cloud_setup'
+          ? 'The User declined the setup. The Ticket stays and waits. It can also run on another machine.'
+          : 'The User declined this. Do not look for another way.',
+      );
     }
     if (card.type === 'script') {
       if (answer === 'always' || answer === 'everything')

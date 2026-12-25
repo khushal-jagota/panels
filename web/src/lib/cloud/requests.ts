@@ -1,5 +1,5 @@
 import type { CloudProblem } from "../../../../server/shared/cloud";
-import { PlannerFetchError } from "../api";
+import { fetchJson, PlannerFetchError } from "../api";
 import { ownerSendPath, postOwnerSend } from "../conversation/ownerSend";
 import { mutateJson } from "../mutate";
 import type { CloudOwnerKind } from "./words";
@@ -20,3 +20,15 @@ export const askToPush = (owner: { kind: CloudOwnerKind; id: string }, conversat
     conversation_id: conversationId, sender_label: "owner", mode: "queue",
     content: [{ piece: "text", text: "Push the work that is not pushed." }],
   });
+
+const signIn = (agent: string, action: string, body: object) =>
+  ({ path: `/api/agent-sign-ins/${encodeURIComponent(agent)}/${action}`, options: { method: "POST", body } }) as const;
+/** Gives the address of the sign-in page. */
+export async function startAgentSignIn(agent: string): Promise<string> {
+  const { path, options } = signIn(agent, "start", {});
+  return (await fetchJson<{ address: string }>(path, options)).address;
+}
+export function finishAgentSignIn(agent: string, returnAddress: string): Promise<unknown> {
+  const { path, options } = signIn(agent, "finish", { return_address: returnAddress });
+  return mutateJson(path, options);
+}

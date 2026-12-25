@@ -3,6 +3,7 @@
   import { queryClient } from "../lib/queryClient";
   import { createQuery } from "@tanstack/svelte-query";
   import { mutateJson } from "../lib/mutate";
+  import CloudSetupStep from "./cloud/CloudSetupStep.svelte";
   import WorkMoveDialog from "./machines/WorkMoveDialog.svelte";
   import MachineIdentity from "./machines/MachineIdentity.svelte";
   import SkeletonRegion from "./SkeletonRegion.svelte";
@@ -85,6 +86,7 @@
   {/if}
   <WorkMoveDialog owner={{kind: "ticket", id: detail.id}} currentMachineId={detail.machine_id} />
 </div>
+<CloudSetupStep ticket={detail} />
 
 <style>
   .employee-configuration-setup { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }

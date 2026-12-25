@@ -147,7 +147,7 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
   }
   async close_for_account(account_id: string, message: string): Promise<void> {
     await this.close(
-      (card) => card.type !== 'sign_in' && card.account_id === account_id,
+      (card) => 'account_id' in card && card.type !== 'sign_in' && card.account_id === account_id,
       message,
       (body) => (body.state = 'canceled'),
     );
@@ -155,7 +155,8 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
   /** The person can have answered after the backup, so an answer now can do the same thing twice. */
   async close_after_restore(restored_at: number): Promise<void> {
     await this.close(
-      (card, created_at) => card.type !== 'sign_in' && created_at <= restored_at,
+      (card, created_at) =>
+        card.type !== 'sign_in' && card.type !== 'cloud_setup' && created_at <= restored_at,
       'Regular Staff went back to a backup, so this request ended. It can have happened after the backup. Look at the service before you ask again.',
       (body) => (body.state = 'canceled'),
     );
@@ -179,5 +180,7 @@ function card_title(card: ConnectionCard): string {
       return `${card.service_name}: script ${card.script_name}`;
     case 'permission_change':
       return `Permissions of ${card.service_name}`;
+    case 'cloud_setup':
+      return `Cloud computers for “${card.ticket_title}”`;
   }
 }

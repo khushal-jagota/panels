@@ -1,15 +1,16 @@
 import type { CloudProblem, CloudView } from "../../../../server/shared/cloud";
 import type { KeptWorkView } from "../../../../server/machines/contracts";
 
-/** The company that runs the computers. Its key is the `account` of a problem with its sign-in. */
+/** The company that runs the computers. Its key is its service in Connections, and the `account` of a problem with its sign-in. */
 export const CLOUD_SELLER = {
-  key: "fly", name: "Fly.io",
-/** Its one page for the card, the spending and the plan. */
+  key: "fly_cloud", name: "Fly.io", icon: "fly",
+  /** Its one page for the card, the spending and the plan. */
   billing_page: "https://fly.io/dashboard/personal/billing",
 } as const;
-/** What a person signs in to, where it is not the name of the agent. */
-const ACCOUNT_NAMES: Readonly<Record<string, string>> = { [CLOUD_SELLER.key]: CLOUD_SELLER.name, codex: "ChatGPT", claude: "Claude" };
-export const cloudAccountName = (key: string): string => ACCOUNT_NAMES[key] ?? key;
+/** What a person signs in to for an agent, and its mark in the list of services. */
+const AGENT_ACCOUNTS: Readonly<Record<string, { name: string; icon: string }>> = { codex: { name: "ChatGPT", icon: "openai" } };
+export const cloudAccount = (key: string): { name: string; icon: string } =>
+  key === CLOUD_SELLER.key ? CLOUD_SELLER : AGENT_ACCOUNTS[key] ?? { name: key, icon: key };
 
 export type CloudStatusLine = {
   words: string;
@@ -45,7 +46,7 @@ export function cloudProblemWords(problem: CloudProblem, owner: CloudOwnerKind):
   const noun = owner === "ticket" ? "task" : "Manager";
   const seller = CLOUD_SELLER.name;
   switch (problem.kind) {
-    case "sign_in": return { tone: "red", line: `${cloudAccountName(problem.account)} needs a new sign-in.`, body: `The ${noun} goes on by itself after that. Nothing is lost.`, work: null,
+    case "sign_in": return { tone: "red", line: `${cloudAccount(problem.account).name} needs a new sign-in.`, body: `The ${noun} goes on by itself after that. Nothing is lost.`, work: null,
       steps: [{ step: "sign_in", label: "Sign in again", variant: "primary" }] };
     case "payment": return { tone: "red", line: `${seller} stopped the computer. It needs a payment.`, body: `Nothing is lost. The ${noun} goes on after you pay.`, work: null,
       steps: [{ step: "try_again", label: "Try again", variant: "secondary" }, { step: "open_billing", label: `Open billing at ${seller} ↗`, variant: "primary" }] };
