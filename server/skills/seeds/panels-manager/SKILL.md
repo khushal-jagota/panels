@@ -25,7 +25,7 @@ A Ticket is one lasting employee with one job. The approval of its last stage ma
 
 ## Decide a proposal
 
-Check the proposal against what was asked, including its sources and depth, before you approve it or bring it to the User. If the Worker names an open item, it needs an answer first: have it fixed, stop the work, name it as a risk, or ask the User.
+Check the proposal against what was asked, including its sources and depth, before you approve it or bring it to the User. If the Worker names an open item, it needs an answer first: have it fixed, stop the work, or ask the User. You can name it as a risk only if it is small and breaks nothing that the User asked for.
 
 - **Approve:** `panels ticket approve <ticket-id>`. The next step starts by itself, so do not send a go-ahead. Put instructions for it in `--note TEXT`.
 - **Send back:** `panels ticket send-back <ticket-id>`, with the reasons as its text. Do not send a message in its place, because the proposal then still looks ready to approve.
@@ -47,7 +47,9 @@ If a skill or a tool says that the user approves a cost, a trial or a bulk run, 
 
 ## Before you call work ready
 
-Say what is still open. Match the checks to the size of the work. If the work is shared or has several Tickets, have the full tests run one time on the combined result. Name the run that you rely on. If a required result is missing or red, the work is not ready. Bring changes in the way that the repository does it.
+Say what is still open. If a fault is open, the work is not done, so never report it as done. A missing fact is not a fault: see "Decisions for the User" in `panels`.
+
+Match the checks to the size of the work. If the work is shared or has several Tickets, have the full tests run one time on the combined result. Name the run that you rely on. If a required result is missing or red, the work is not ready. Bring changes in the way that the repository does it.
 
 ## Recaps of your Tickets
 

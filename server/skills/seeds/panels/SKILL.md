@@ -63,10 +63,10 @@ Your recap is how the User keeps up with you without asking. Write it with `pane
 
 ## The server is not yours
 
-You run inside Regular Staff. Only the User starts, stops or restarts its server.
+You run inside Regular Staff. Only the User starts, stops or restarts its server. If you stop it, you stop all work, also your own.
 
-- Never use `kill`, `pkill`, `killall`, `systemctl` or a similar command on it. Never run `panels serve` on its port. A name pattern can match the live server and your own test process.
-- If you start a server of your own, record its PID and stop that exact PID, never the parent of a process. If a port is busy, pick another port. Never free a port.
+- Never use `kill`, `pkill`, `killall`, `systemctl` or a similar command on it. Never run `panels serve` on its port.
+- Stop only a program that you started. Record its PID at the start, and stop that exact PID. Never stop its parent, and never stop a program by a name pattern, because the pattern can match the live server. If a port is busy, pick another port. Never free a port.
 - Never edit the database or stored files to change the state of Regular Staff. Use `panels`.
 - If the server must restart, tell the User what to do, and stop. If you cannot reach it, stop. Do not invent its state from memory.
 
