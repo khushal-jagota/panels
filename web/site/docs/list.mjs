@@ -4,7 +4,7 @@
  * and the name of the group in the menu opens it.
  */
 export const GROUPS = [
-  { title: "Start here", pages: ["Start here", "What Regular Staff is", "Install it", "Your first piece of work", "Connections"] },
+  { title: "Start here", pages: ["Start here", "What Regular Staff is", "Less to keep in your head", "Install it", "Your first piece of work", "Connections"] },
   { title: "Who does what", pages: ["Who does what", "The Boss", "Managers", "Workers"] },
   { title: "How work moves", pages: ["How work moves", "Tickets", "Stages", "Reviewers", "Review", "Talk to an agent", "Projects and code"] },
   { title: "Guides", pages: ["Ship a change to your code", "Find and fix a bug", "Start a large piece of work"] },
