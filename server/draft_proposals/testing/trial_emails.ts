@@ -34,7 +34,6 @@ Alex`,
       cc: ['Sam Okafor <sam@okafor-advisory.example>'],
       bcc: 'archive@northlight.example',
       subject: 'November update and the pilot numbers',
-      importance: 'high',
       body: `Hi Priya and Tomás,
 
 Here is the November update that I promised. The short version: the pilot works, two of the three teams want to pay, and I need your view on the price.
