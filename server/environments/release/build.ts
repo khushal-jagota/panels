@@ -5,6 +5,7 @@ import {
   mkdtemp,
   readFile,
   rename,
+  rm,
   rmdir,
   unlink,
   writeFile,
@@ -18,7 +19,7 @@ import type {
   ReleaseExecution,
 } from './contracts.ts';
 import { AppValidationError } from './contracts.ts';
-import { APP_FORMAT, PRODUCTION_PACKAGE_BUILD_SCRATCH_FILES } from './configuration.ts';
+import { APP_FORMAT, PRODUCTION_PACKAGE_BUILD_SCRATCH } from './configuration.ts';
 import {
   digest_app_artifact,
   app_tree_paths,
@@ -99,6 +100,8 @@ async function install_app_dependencies(
     PATH: BUILD_PATH,
     NPM_CONFIG_USERCONFIG: join(home, '.npmrc'),
     NPM_CONFIG_CACHE: join(home, 'cache/npm'),
+    // An addon holds the path of the Node headers, and each build has a home of its own.
+    CXXFLAGS: `-ffile-prefix-map=${home}=/build`,
   };
   const run = async (package_name: string, argv: readonly string[]) => {
     assert_release_execution(execution);
@@ -128,10 +131,9 @@ async function install_app_dependencies(
     await run('web', ['npm', 'ci', '--prefix', join(root, 'web')]);
   if (await exists(join(root, 'web/package.json')))
     await run('web', ['npm', 'run', 'build', '--prefix', join(root, 'web')]);
-  for (const name of PRODUCTION_PACKAGE_BUILD_SCRATCH_FILES) {
-    const scratch_file = join(root, 'server/node_modules', name);
+  for (const name of PRODUCTION_PACKAGE_BUILD_SCRATCH) {
     assert_release_execution(execution);
-    if (await exists(scratch_file)) await unlink(scratch_file);
+    await rm(join(root, 'server/node_modules', name), { recursive: true, force: true });
   }
   for (const name of [
     'web/node_modules',
