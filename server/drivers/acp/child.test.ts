@@ -47,6 +47,7 @@ import type { MessagePiece } from '../../conversation/message_content.ts';
 import type { ConversationMessageFiles } from '../../conversation/message_files.ts';
 import { UserInputAnswer } from '../../conversation/events.ts';
 import { uncontained_worker_supervision } from '../testing/uncontained_supervision.ts';
+import { failure_detail } from '../../executor/machine/failure_detail.ts';
 import { AcpBackendChild } from './child.ts';
 import { AcpClient, AcpLauncher, type AcpHandlers } from './client.ts';
 import { OPEN_TOOL_CALL_SILENCE_LIMITS } from './configuration.ts';
@@ -488,6 +489,25 @@ test('a signed-out agent fails its start and its prompt with the flavor sign-in 
   await with_key.child.start(with_key.resolved, { vendor_session_cursor: null });
   expect(with_key.requests('authenticate')).toMatchObject([{ params: message }]);
   await with_key.child.stop();
+  // The agent repeats the secret, first at its sign-in and then at its session.
+  for (const refused of ['authenticate', 'session/new']) {
+    const repeats = scripted({ sign_in: async () => message }, (method) =>
+      method === refused
+        ? { error: { code: -32602, message: 'invalid params: invented' } }
+        : method === 'authenticate'
+          ? { result: {} }
+          : ordinary(method),
+    );
+    vi.spyOn(AcpLauncher.prototype, 'standard_error_tail').mockReturnValue('got invented');
+    const error = await repeats.child
+      .start(repeats.resolved, { vendor_session_cursor: null })
+      .catch((failed: unknown) => failed);
+    expect(error).toBeInstanceOf(
+      refused === 'authenticate' ? BackendSpawnFailed : SessionLoadFailed,
+    );
+    expect(failure_detail(error)).toContain('Scripted');
+    expect(failure_detail(error)).not.toContain('invented');
+  }
   const without_key = scripted(
     { sign_in: () => Promise.reject(new Error('It needs a new key.')) },
     ordinary,

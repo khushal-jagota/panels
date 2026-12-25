@@ -117,6 +117,11 @@ export class AcpBackendChild implements BackendChild {
   private quarantined = false;
   private images_unsupported = false;
   /**
+   * Set once the agent gets its secret as a message. The agent can repeat what it got, so from then
+   * on a failed start says this, without its words, its error output or a cause.
+   */
+  private start_failure_without_secret: string | null = null;
+  /**
    * The session whose inbound updates and permission requests are this child's. For a resume it is
    * the requested cursor, known before the agent speaks; for a fresh session it stays null until
    * session/new binds its returned id. An update or ask for any other session is not this child's.
@@ -245,14 +250,20 @@ export class AcpBackendChild implements BackendChild {
       }
       this.require_running();
       if (this.flavor.sign_in) {
+        let sign_in;
         try {
-          const sign_in = await this.flavor.sign_in(initialized);
-          this.require_running();
-          if (sign_in !== null) await client.request('authenticate', sign_in);
+          sign_in = await this.flavor.sign_in(initialized);
         } catch (error) {
           throw new BackendSpawnFailed(this.start_failure_text(error), { cause: error });
         }
         this.require_running();
+        if (sign_in !== null) {
+          const { label } = this.flavor;
+          this.start_failure_without_secret = `${label} did not take its sign-in from the home of Regular Staff.`;
+          await client.request('authenticate', sign_in);
+          this.start_failure_without_secret = `${label} took its sign-in, but its session did not start.`;
+          this.require_running();
+        }
       }
       this.images_unsupported = initialized.declares_images_unsupported;
       const notice = options.notice;
@@ -320,7 +331,11 @@ export class AcpBackendChild implements BackendChild {
       } catch {
         // The launcher reports its cleanup failure once and preserves startup's error.
       }
-      throw error;
+      const without_secret = this.start_failure_without_secret;
+      if (without_secret === null) throw error;
+      throw error instanceof SessionLoadFailed
+        ? new SessionLoadFailed(without_secret)
+        : new BackendSpawnFailed(without_secret);
     }
   }
   private start_failure_text(error: unknown): string {
@@ -803,7 +818,11 @@ export class AcpBackendChild implements BackendChild {
     await this.launcher.stop(options);
   }
   private log(error: unknown): void {
-    console.warn(`conversation ${this.resolved_start.conversation_id}: ${acp_error_text(error)}`);
+    const words =
+      this.start_failure_without_secret === null
+        ? acp_error_text(error)
+        : 'an error that can hold the secret of the agent';
+    console.warn(`conversation ${this.resolved_start.conversation_id}: ${words}`);
   }
 }
 export function create_acp_child_factory(

@@ -69,7 +69,7 @@ export interface AcpFlavor {
   /**
    * The sign-in to send after `initialize` and before a session opens, for an agent that takes its
    * secret as a message. Null: none now. A throw fails the start with its message, so that message
-   * must not hold the secret.
+   * must not hold the secret. Once it is sent, a failed start has fixed words of ours only.
    */
   sign_in?(initialized: InitializeResponse): Promise<AuthenticateRequest | null>;
   /**
