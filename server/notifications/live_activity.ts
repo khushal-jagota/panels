@@ -1,8 +1,7 @@
 import type { ReadSql } from '../core/database/contracts.ts';
 import { read_review_queue } from '../navigation/views/review_cards.ts';
 
-import type { LiveActivityPlan, ReviewCardSummary } from './contracts.ts';
-import { LIVE_ACTIVITY_ATTRIBUTES_TYPE } from './config.ts';
+import type { ReviewCardSummary } from './contracts.ts';
 export { plan_live_activity } from './logic/live_activity.ts';
 export { LIVE_ACTIVITY_LIFETIME_SECONDS } from './config.ts';
 export type { ActivityDeviceState } from './contracts.ts';
@@ -40,21 +39,4 @@ export function read_review_cards(sql: ReadSql): ReviewCardSummary[] | null {
     }
   }
   return cards;
-}
-
-/** Apple requires an alert for a Live Activity start; updates and ends carry none. */
-export function live_activity_payload(plan: LiveActivityPlan, now: number): Buffer {
-  const aps: Record<string, unknown> = {
-    timestamp: now,
-    event: plan.kind,
-    'content-state': plan.content,
-  };
-  if (plan.kind === 'start') {
-    aps['attributes-type'] = LIVE_ACTIVITY_ATTRIBUTES_TYPE;
-    aps.attributes = { generation: plan.generation };
-    aps.alert = { title: 'Review', body: 'Ready to review.' };
-    aps['input-push-token'] = 1;
-  }
-  if (plan.kind === 'end') aps['dismissal-date'] = now - 1;
-  return Buffer.from(JSON.stringify({ aps }));
 }

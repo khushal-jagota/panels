@@ -9,6 +9,8 @@ export const LIVE_ACTIVITY_RETRY_SECONDS = 60;
 export const APNS_MAX_ATTEMPTS = 5;
 export const APNS_RETRY_BASE_SECONDS = 30;
 export const APNS_TIMEOUT_SECONDS = 10;
+/** The daily limit of the service ends at the next day. */
+export const PUSH_SERVICE_MAX_WAIT_SECONDS = 24 * 3600;
 export const APNS_JWT_LIFETIME_SECONDS = 3000;
 export const APNS_PAYLOAD_MAX_BYTES = 4096;
 export const NOTIFICATION_LABEL_MAX_CHARS = 60;
