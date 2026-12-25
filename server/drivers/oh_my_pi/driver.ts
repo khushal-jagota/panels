@@ -16,6 +16,7 @@ export const oh_my_pi_driver: AgentDriver<null> = {
       environment_name: 'PLAN_OMP_HOME',
       default_path: '~/.omp/agent',
       isolated_directory_name: 'omp',
+      skills: { directory: 'skills', form: 'links' },
     },
     launcher_environment_names: ['PLAN_OMP_EXECUTABLE'],
     reserved_environment_prefixes: ['OMP_'],

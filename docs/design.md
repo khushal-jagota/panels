@@ -98,7 +98,11 @@ At 720px or less, the sidebar is a drawer over the page. It shows the Managers a
 
 Review, The Boss, a Manager and Settings are root pages. Their top line starts with the sidebar button, and a dot on it says that something waits in Review. Every other page, and the open conversation, starts with Back. A drag to the right does the same as this button and follows the finger. The first 24px of the screen stay with the browser, except on a root page of the installed app. A list that can still scroll sideways keeps its finger.
 
-The browser's own Back always goes one step: the open sidebar, the open conversation and an open file each have their own entry in the history. A page chosen in the sidebar takes the sidebar's entry. Our motion does not play after Safari has moved the page itself. With reduced motion the sidebar and the pages fade, and still follow the finger.
+The browser's own Back always goes one step: the open sidebar, the open conversation, an open file and a sheet that connects or signs in each have their own entry in the history. A page chosen in the sidebar takes the sidebar's entry. Our motion does not play after Safari has moved the page itself. With reduced motion the sidebar and the pages fade, and still follow the finger.
+
+In Review, a drag to the left past 30% of the width, or a flick, is Skip. The next card follows the finger in. The last 24px of the screen stay with the browser.
+
+The page follows the text size of the iPhone from 100% to 150%. `textSize.ts` gives the browser a larger scale, so the page lays out as on a narrower screen: 390px at 150% is 260px, and 320px is 213px. Check a phone screen at those widths. If the message box has no room, the model shows only its mark, then the hint gets shorter, then both go. Under 320px a stage shows only the face of its Reviewer, and the reading switch of a conversation goes. A phone shows no keyboard hints.
 
 The code is `web/src/lib/phone/`: `phoneHistory.ts` (the entries), `travel.svelte.ts` (what the app asks of them), `drag.ts` (the finger), `sidebar.ts`, `pages.ts` (a page and its copies) and `frame.ts` (the four together).
 

@@ -21,6 +21,7 @@ export const vibe_driver: AgentDriver<null> = {
       environment_name: 'VIBE_HOME',
       default_path: '~/.vibe',
       isolated_directory_name: 'vibe',
+      skills: { directory: 'skills', form: 'links' },
     },
     launcher_environment_names: ['PLAN_VIBE_EXECUTABLE'],
     reserved_environment_prefixes: ['VIBE_'],
