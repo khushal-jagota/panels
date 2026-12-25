@@ -180,6 +180,18 @@ const principal_text = (value: Body | null | undefined): string =>
           : value.kind === 'agent'
             ? `${reviewerLabel(value as Principal)} (${scalar(value.id)})`
             : scalar(value.kind);
+/** Who reviews the proposal that waits, from the answer of the write that filed it. */
+function review_notice(filed: Body): string {
+  const stage = (filed.workflow as { stages: { id: string; label: string }[] }).stages.find(
+    (s) => s.id === filed.filed_stage,
+  )!;
+  const holder = filed.ceiling_holder as Principal;
+  const reviewer =
+    holder.kind === 'manager'
+      ? scalar(filed.manager_title)
+      : `${holder.kind === 'owner' ? 'the ' : ''}${reviewerLabel(holder)}`;
+  return `Your ${stage.label} went to ${reviewer} for review. They have been notified.`;
+}
 /** The paging facts, for a page that does not hold every match. */
 function paging_lines(page: Body): string[] {
   const facts = `Returned ${scalar(page.return_count)} of ${scalar(page.match_count)} matches. Omitted ${scalar(page.omitted_before)} before and ${scalar(page.omitted_after)} after. Complete: ${scalar(page.complete ? 'yes' : 'no')}.`;
@@ -1271,11 +1283,10 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         data.stage && data.stage !== data.filed_stage
           ? `\nThe Ticket is now at ${scalar(data.stage)}.`
           : '';
-      return emit(
-        data,
-        as_json,
-        `proposed on ${scalar(data.id)} at ${scalar(data.filed_stage)}${parts.length ? '.' : ''}${parts.join('')}${left_out}${now_at}`,
-      );
+      const answer = data.pending_proposal
+        ? review_notice(data)
+        : `proposed on ${scalar(data.id)} at ${scalar(data.filed_stage)}${parts.length ? '.' : ''}`;
+      return emit(data, as_json, `${answer}${parts.join('')}${left_out}${now_at}`);
     }
     case 'ticket approve':
       return approve(inv);

@@ -4,7 +4,7 @@
 
   /* How an open stage looks: its name, its guidance and its review questions. The page of a Worker
      type puts fields in it, and the page of a package puts plain text in it. */
-  let { name = "", nameField, aside, problem, ended = false, afterEnd = false, command, guidanceTitle = "Guidance", guidance, guidanceProblem, reviewer, questions, last }: {
+  let { name = "", nameField, aside, problem, ended = false, afterEnd = false, command, afterFail, guidanceTitle = "Guidance", guidance, guidanceProblem, reviewer, questions, last }: {
     name?: string;
     nameField?: Snippet;
     aside?: Snippet;
@@ -13,6 +13,8 @@
     /** The last stage says something, and it must show. */
     afterEnd?: boolean;
     command?: CommandStageDeclaration;
+    /** What happens when the command fails. */
+    afterFail?: Snippet;
     guidanceTitle?: string | null;
     guidance: Snippet;
     guidanceProblem?: Snippet;
@@ -39,6 +41,12 @@
         <p>Panels runs this in the worktree, with a limit of {command.time_limit_seconds} seconds{command.safe_to_rerun ? ". Safe to rerun" : ""}.{#if command.secret_names.length}{" "}Keys it can read: {command.secret_names.join(", ")}.{/if}</p>
       </div>
     </section>
+    {#if afterFail}
+      <section class="part" data-stage-after-fail>
+        <h3>After a fail</h3>
+        {@render afterFail()}
+      </section>
+    {/if}
   {/if}
   <section class="part">
     {#if guidanceTitle}<h3>{guidanceTitle}</h3>{/if}

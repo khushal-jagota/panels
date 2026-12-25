@@ -1,4 +1,4 @@
-import { get } from "svelte/store";
+import { get, writable, type Readable } from "svelte/store";
 import type { ReviewMessageItem } from "../navigation/contracts";
 import { listenForUserScroll } from "../workspaceRailInteraction";
 import type { Arrivals } from "./arrivals";
@@ -25,13 +25,14 @@ export type ReviewPlace = {
  *  them read. */
 export type KeptMessages = { card: WebReviewCard; from: ReviewPlace["shownFrom"] };
 
-let left: ReviewPlace | null = null;
+const place = writable<ReviewPlace | null>(null);
+export const reviewPlaceLeft: Readable<ReviewPlace | null> = place;
 const read = new Set<string>();
 const replied = new Set<string>();
 const answered = new Set<string>();
 
-export function leaveReview(place: ReviewPlace, kept: KeptMessages | null): void {
-  left = place;
+export function leaveReview(left: ReviewPlace, kept: KeptMessages | null): void {
+  place.set(left);
   read.clear();
   replied.clear();
   answered.clear();
@@ -63,6 +64,7 @@ function partsOf(card: WebReviewCard): { finished: boolean; read: boolean }[] {
 }
 
 export function returnToReview(): { place: ReviewPlace; kept: KeptMessages | null } | null {
+  const left = get(place);
   if (!left) return null;
   const { card, shownFrom } = left;
   if (!card) return { place: left, kept: null };
@@ -78,6 +80,7 @@ export function returnToReview(): { place: ReviewPlace; kept: KeptMessages | nul
 
 /** Whether the copy of Review shows the card that Review opens on. */
 export function reviewCopyStands(): boolean {
+  const left = get(place);
   return !left?.card || !partsOf(left.card).some(({ finished }) => finished);
 }
 

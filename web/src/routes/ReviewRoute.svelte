@@ -7,7 +7,7 @@
   import { proposalAnswers } from "../lib/htmlAnswersKept.svelte";
   import { viewerFades } from "../lib/artifactViewer.svelte";
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
-  import { navigationWorkingAgentCount, reviewProposalIdentity } from "../lib/navigation/presentation";
+  import { navigationWorkingAgentCount, reviewProposalDetailMatches, reviewProposalIdentity } from "../lib/navigation/presentation";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { workspaceAddress } from "../lib/workspaceAddress";
   import type { NavigationReviewItem as ReviewItem, ReviewAskItem, ReviewMessageItem, NavigationReviewTicketItem } from "../lib/types";
@@ -28,11 +28,13 @@
   import { reviewItemHref } from "../lib/review/itemHref";
   import { NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from "../lib/review/return";
   import { askKey, heldByQueue, itemKey, projectWebReviewQueue, skipShownByQueue, skipTargetShown, type WebReviewCard } from "../lib/review/queue";
-  import { decisions, identityOf, returnedDecisions, waitingDecisions } from "../lib/review/decision";
+  import { decisions, returnedDecisions } from "../lib/review/decision";
   import { reviewSkips, skipCard } from "../lib/review/skipStore.svelte";
   import { readMark, readMarks } from "../lib/review/readMarks.svelte";
-  import { reviewMessages, reviewQuestion } from "../lib/review/prepare";
+  import { cardReads, messagesOf, reviewMessages, reviewQuestion } from "../lib/review/prepare";
+  import { reviewOutbox } from "../lib/review/outbox.svelte";
   import { queries } from "../lib/queryCatalogue";
+  import type { WorkspaceTicket } from "../lib/ticketWorkspace/contracts";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
   import { buildLifecycle, finalApprovalFor } from "../lib/lifecycle";
   import { approvalWords } from "../../../server/tickets/logic/status_presentation";
@@ -63,7 +65,10 @@
   const LATE_ANSWER_MS = 2000;
 
   // Single server-owned Review queue, kept live by the shared change signal and revision check.
-  const reviewQueueQuery = createQuery(() => queries.reviewQueue());
+  // Without this, a queue that ReviewAhead holds reports a read here that never starts.
+  const held = queryClient.getQueryCache().find({ queryKey: queries.reviewQueue().queryKey });
+  const refetchOnMount = held?.isActive() ? held.state.status === 'error' && 'always' : undefined;
+  const reviewQueueQuery = createQuery(() => ({ ...queries.reviewQueue(), ...(refetchOnMount === undefined ? {} : { refetchOnMount }) }));
 
   // Review is one page, so every way back to it opens where the owner left it.
   const back = returnToReview();
@@ -101,7 +106,6 @@
   // A card can stay on screen while the queue cannot be read, and its press must still be saved.
   let lastScope: string | null = null;
   const skipScope = $derived(reviewQueueQuery.data?.available ? (lastScope = reviewQueueQuery.data.scope) : lastScope);
-  const acceptedDecisions = decisions.accepted;
   $effect(() => {
     const queue = reviewQueueQuery.data;
     if (skipScope === null || !queue?.available) return;
@@ -113,11 +117,7 @@
     });
   });
 
-  const outbox = $derived({
-    decisions: new Set([...$acceptedDecisions, ...$waitingDecisions.map(identityOf)]),
-    reads: readMarks.unseen(skipScope),
-    skips: reviewSkips.unseen(skipScope),
-  });
+  const outbox = $derived(reviewOutbox(skipScope));
   const projected = $derived(projectWebReviewQueue(reviewQueueQuery.data, outbox));
 
   // A decision that came back is the next card. The card on screen stays.
@@ -149,16 +149,16 @@
     return card.skipped;
   }
 
-  function messagesOf(item: ReviewItem): ReviewMessageItem[] {
-    return item.review_item_type === 'message' ? [item] : item.review_item_type === 'ticket' ? item.messages : [];
+  function holdsProposal(item: ReviewItem, ticket: WorkspaceTicket | undefined): boolean {
+    return Boolean(item.review_item_type === 'ticket' && item.proposal && ticket && !isBrokenTicket(ticket) && reviewProposalDetailMatches(item.proposal, ticket));
   }
 
   function readAhead(item: ReviewItem): Promise<unknown> {
-    const ask = item.review_item_type === 'ticket' ? item.ask : item.review_item_type === 'ask' ? item : null;
+    const { proposals, messages, questions } = cardReads(item);
     return Promise.allSettled([
-      ...(item.review_item_type === 'ticket' && item.proposal ? [queryClient.fetchQuery(queries.workspaceTicket(item.ticket_id))] : []),
-      ...messagesOf(item).map((message) => queryClient.fetchQuery(reviewMessages(message))),
-      ...(ask ? [queryClient.fetchQuery(reviewQuestion(ask))] : []),
+      ...proposals.filter(({ queryKey }) => !holdsProposal(item, queryClient.getQueryData(queryKey)?.body)).map((read) => queryClient.fetchQuery(read)),
+      ...messages.map((read) => queryClient.fetchQuery(read)),
+      ...questions.map((read) => queryClient.fetchQuery(read)),
     ]);
   }
 
@@ -328,7 +328,7 @@
     if (refreshing) return;
     refreshing = true;
     try {
-      if (!showFinal) return await startPass(pass);
+      if (!showFinal) return await startPass(pass, true);
       returnError = null;
       await readQueue();
     } catch (error) {
@@ -339,13 +339,13 @@
   }
 
   /** Start a pass over the new cards or over the skipped ones. */
-  async function startPass(next: 'new' | 'skipped'): Promise<void> {
+  async function startPass(next: 'new' | 'skipped', readFirst = outOfDate || reviewQueueQuery.isFetching): Promise<void> {
     if (returning) return;
     returning = true;
     returnError = null;
     const selectedAt = selection;
     try {
-      const queue = await readQueue();
+      const queue = readFirst ? await readQueue() : reviewQueueQuery.data;
       if (selection !== selectedAt) return;
       const fresh = projectWebReviewQueue(queue, outbox);
       if (!fresh.available) throw new Error('Review queue is unavailable');

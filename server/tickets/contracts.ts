@@ -69,7 +69,8 @@ export const TICKET_NEEDS = Object.values(NEED_BY_GROUP);
 export type TicketNeed = (typeof TICKET_NEEDS)[number];
 export const TICKET_LIST_SCOPES = ['live', 'backlog', 'done', 'all'] as const;
 export type TicketListScope = (typeof TICKET_LIST_SCOPES)[number];
-export type TicketApprovalMethod = 'explicit_accept' | 'auto_accept' | 'sent_back' | 'unknown';
+export type TicketApprovalMethod =
+  'explicit_accept' | 'auto_accept' | 'sent_back' | 'failed' | 'unknown';
 /** What a sent back proposal keeps beside its text. */
 export interface SentBackProposal {
   /** The decision, with its note. */
