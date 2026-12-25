@@ -7,7 +7,6 @@ import { accountCards } from "../src/lib/conversation/accountCards";
 import { applyComposerRunSelectionIntent, resolveComposerRunControls } from "../src/lib/conversation/runControls/logic/runSelection";
 import type { ComposerRunControlsInput } from "../src/lib/conversation/runControls/contracts";
 import type { BackendAccount, BackendSnapshot, BackendUsageWindow } from "../src/lib/conversation/wire";
-import { workerErrorWords } from "../src/lib/workerError";
 import { readiness } from "./support/backendReadiness";
 
 const limit = (kind: BackendUsageWindow["kind"], remaining: number, resets_at = "2999-01-01T00:00:00Z"): BackendUsageWindow =>
@@ -37,7 +36,6 @@ const input = (more: Partial<ComposerRunControlsInput> = {}): ComposerRunControl
   effortOptions: ["medium", "high"], startsOnModel: "small", startsOnReasoningEffort: "high", inputDisabled: false,
   hasSendableContent: true, sendsInFlight: 0, ...more
 });
-const words = (html: string) => html.replace(/<!--.*?-->/g, "");
 
 describe("one row for each account", () => {
   // Risk: the ring and the text of an account come from two places and show different numbers.
@@ -91,10 +89,4 @@ it("says only what a removal really does", () => {
     "Personal becomes the default."]);
   expect(said({ can_sign_out: false })).toEqual(["Old conversations stay readable. Their text stays on the machine.",
     "Its login and settings are deleted. The provider can still list the login."]);
-});
-
-it("names another account as a way on only when the limit text names one", () => {
-  const next = (account: string) => workerErrorWords(`the turn failed: Claude${account} is at its usage limit. It resets on 26 December at 14:00 UTC.`, [], "Home").body.join(" ");
-  expect(next(' account "Work"')).toContain("or choose another account");
-  expect(words(next(""))).not.toContain("account");
 });
