@@ -24,6 +24,8 @@ const kind = text.startsWith('You read work that is finished')
         : text.startsWith('You rewrite the guidance') || text.includes('advice on the model')
           ? 'guidance'
           : 'other';
+// These questions depend only on the old work, and not on the memory.
+const is_kept = kind === 'reading' || kind === 'pasted';
 const kept = join(
   readings,
   `${createHash('sha256').update(`${model}\n${text}`).digest('hex')}.json`,
@@ -53,12 +55,12 @@ const finish = (out, code, paid) => {
     failed: code !== 0 || answer.is_error === true,
   };
   appendFileSync(log, `${JSON.stringify(row)}\n`, { mode: 0o600 });
-  if (kind === 'reading' && paid && !row.failed && typeof answer.result === 'string')
+  if (is_kept && paid && !row.failed && typeof answer.result === 'string')
     writeFileSync(kept, out, { mode: 0o600 });
   process.stdout.write(out);
   process.exitCode = code;
 };
-if (kind === 'reading' && existsSync(kept)) finish(readFileSync(kept, 'utf8'), 0, false);
+if (is_kept && existsSync(kept)) finish(readFileSync(kept, 'utf8'), 0, false);
 else {
   const child = spawn(real, args, { stdio: ['pipe', 'pipe', 'inherit'], env });
   let out = '';

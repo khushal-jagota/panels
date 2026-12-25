@@ -1,5 +1,6 @@
 // Makes the private copy that the import of past work reads. It only reads the backup.
-// Use: node make_copy.ts <database of a backup> <files folder of the home> <new private folder>
+// Use: node make_copy.ts <database of a backup> <files folder of the home> <new private folder> [left out]
+// The last file names the messages that must teach nothing: a conversation and a sequence on each line.
 import { cpSync, mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -27,11 +28,12 @@ import {
 } from './old_records.ts';
 import { without_secrets } from './secrets.ts';
 
-const [backup, files, folder] = process.argv.slice(2).map((path) => resolve(path)) as [
-  string,
-  string,
-  string,
-];
+const [backup, files, folder, left_out_file] = process.argv
+  .slice(2)
+  .map((path) => resolve(path)) as [string, string, string, string?];
+const left_out = new Set(
+  left_out_file ? readFileSync(left_out_file, 'utf8').split('\n').filter(Boolean) : [],
+);
 if (existsSync(folder)) throw new Error('The private folder must not exist.');
 mkdirSync(folder, { recursive: true, mode: 0o700 });
 // Nothing else writes in a backup, and this way SQLite makes no file beside it.
@@ -139,6 +141,10 @@ function copy_conversation(tx: TransactionSql, conversation_id: string): OldRefu
     ]);
   const refusals: OldRefusal[] = [];
   for (const event of events_of(conversation_id, ['prompt', ...LINE_KINDS])) {
+    if (left_out.has(`${conversation_id} ${event.sequence}`)) {
+      count('messages left out');
+      continue;
+    }
     if (event.kind !== 'prompt') {
       add(event, clean_json(event.payload));
       continue;

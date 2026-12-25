@@ -14,6 +14,9 @@ import type {
 import type { Config } from '../../../core/config.ts';
 import { createDatabase } from '../../../core/database/index.ts';
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
+import { ClaudeUsageAdapter } from '../../../drivers/claude/runtime/allowance_usage.ts';
+import { read_claude_usage } from '../../../drivers/claude/runtime/usage.ts';
+import { AgentAnswerRefused } from '../../../drivers/core/question.ts';
 import { BUILT_IN_DRIVERS } from '../../../drivers/built_in.ts';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
@@ -29,7 +32,10 @@ const MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-6'];
 const NEVER = Number.MAX_SAFE_INTEGER;
 const CLOSE_SECONDS = 60;
 const LOOK_MS = 500;
-const READS_AT_ONCE = 6;
+// All Workers share the plan of the machine.
+const READS_AT_ONCE = 2;
+const PLAN_CHECK_MS = 300_000;
+const MOST_OF_PLAN = { five_hour: 80, seven_day: 90 };
 
 const [command, folder, ...rest] = process.argv.slice(2) as [string, string, ...string[]];
 const home = resolve(folder);
@@ -71,6 +77,7 @@ const snapshot = {
   identity: null,
   available_models: MODELS.map((model_id) => ({ model_id })),
 } as unknown as BackendSnapshot;
+const one_shot_children = new OneShotChildren();
 const memory = create_memory({
   config: { db_path, port: 9 } as Config,
   database,
@@ -82,16 +89,40 @@ const memory = create_memory({
     driver_of: () => driver,
   } as unknown as BackendHttpRuntime,
   child_processes: new ChildProcesses(),
-  one_shot_children: new OneShotChildren(),
+  one_shot_children,
   announce: () => {},
 });
 let stopped = false;
 for (const signal of ['SIGTERM', 'SIGINT'] as const)
   process.on(signal, () => {
-    console.log('Stops after this step.');
+    console.log('Stops after this piece.');
     stopped = true;
-    void memory.learning.close();
   });
+const plan = new ClaudeUsageAdapter({
+  read_usage: ({ signal }) =>
+    read_claude_usage(process.env.IMPORT_CLAUDE!, one_shot_children, {
+      signal: signal ?? one_shot_children.signal,
+      environment: process.env,
+      stop_options: () => undefined,
+    }),
+  now: () => new Date(),
+});
+let plan_checked = 0;
+/** Leaves the last part of the plan to the other Workers. */
+async function look_at_plan(): Promise<void> {
+  if (Date.now() - plan_checked < PLAN_CHECK_MS) return;
+  plan_checked = Date.now();
+  const { outcome, detail, windows } = await plan.refresh();
+  if (outcome !== 'succeeded') console.log(`The plan is not known: ${detail}`);
+  for (const { kind, model_scope, used_percent, resets_at } of windows) {
+    console.log(
+      `plan ${kind} ${model_scope ?? ''} ${used_percent}%, new at ${resets_at?.toISOString()}`,
+    );
+    if (used_percent < MOST_OF_PLAN[kind]) continue;
+    console.log('Stops, because the limit of the plan is near.');
+    stopped = true;
+  }
+}
 
 type Name = Pick<QueuedWork, 'kind' | 'subject_id' | 'moment'>;
 const row = ({ kind, subject_id, moment }: Name) =>
@@ -131,7 +162,8 @@ async function finish(name: Name, about: object): Promise<string> {
   const began = Date.now();
   memory.learning.try_again();
   let state = row(name)?.state;
-  while (!stopped && (state === 'read' || state === 'file')) {
+  // A stop waits for the piece, because half of a piece is paid again.
+  while (state === 'read' || state === 'file') {
     await sleep(LOOK_MS);
     state = row(name)?.state;
   }
@@ -179,7 +211,9 @@ try {
   if (command === 'learn') {
     for (const { kind, subject_id, moment, title, date, words } of lines_of<PastWork>(first!)) {
       const name = { kind, subject_id, moment };
-      if (stopped || row(name)?.state === 'done') continue;
+      if (row(name)?.state === 'done') continue;
+      await look_at_plan();
+      if (stopped) break;
       if (spent() >= most) {
         console.log(`Stops, because $${spent().toFixed(2)} is spent.`);
         break;
@@ -202,6 +236,7 @@ try {
     let unread = 0;
     const read_next = async (): Promise<void> => {
       for (let one = list.shift(); one; one = list.shift()) {
+        await look_at_plan();
         if (stopped || spent() >= most) return void unread++;
         const { kind, subject_id, moment } = one;
         const work = database.read((sql) =>
@@ -222,6 +257,7 @@ try {
             mode: 0o600,
           });
         } catch (error) {
+          if (error instanceof AgentAnswerRefused && error.refusal !== 'failed') stopped = true;
           unread++;
           console.error(`Not read: ${kind} ${subject_id}`, error);
         }
@@ -238,6 +274,7 @@ try {
       )
       .filter(({ subject_id }) => !others.length || others.includes(subject_id));
     for (const name of waiting) {
+      await look_at_plan();
       if (stopped || spent() >= most) break;
       database.write((tx) =>
         tx.run(
