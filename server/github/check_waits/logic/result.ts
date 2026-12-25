@@ -2,7 +2,8 @@
 
 export interface PullRequestCheck {
   readonly name: string;
-  readonly workflow: string | null;
+  /** What started it. The same name from another source is another check. */
+  readonly source: string;
   readonly state: 'passed' | 'failed' | 'cancelled' | 'running';
   readonly required: boolean;
   /** Null while the check waits for a machine. */
@@ -16,7 +17,7 @@ export interface PullRequestChecks {
   readonly blocked: 'draft' | 'behind' | 'other' | null;
   readonly commit: string;
   readonly checks: readonly PullRequestCheck[];
-  /** False when the pull request has more checks than one answer holds. */
+  /** False when GitHub did not give all checks, for example because there are too many. */
   readonly complete: boolean;
   /** The checks that the target branch requires. */
   readonly required: readonly string[];
@@ -41,7 +42,7 @@ export const quoted = (names: readonly string[]): string =>
 function newest_runs(checks: readonly PullRequestCheck[]): PullRequestCheck[] {
   const newest = new Map<string, PullRequestCheck>();
   for (const check of checks) {
-    const key = JSON.stringify([check.workflow, check.name]);
+    const key = JSON.stringify([check.source, check.name]);
     const other = newest.get(key);
     if (
       !other ||
@@ -56,12 +57,12 @@ function newest_runs(checks: readonly PullRequestCheck[]): PullRequestCheck[] {
 export function checks_result(pull: PullRequestChecks): ChecksResult {
   const done = (words: string, sure: boolean): ChecksResult => ({ state: 'done', sure, words });
   if (pull.state !== 'open') return done(`It is ${pull.state}.`, true);
+  const at = ` on commit ${pull.commit.slice(0, 9)}.`;
   if (pull.conflicts)
-    return done('It cannot merge, because it has conflicts with its target branch.', true);
+    return done(`It cannot merge. It has conflicts with its target branch${at}`, true);
   const checks = newest_runs(pull.checks);
   const required = new Set([...pull.required, ...names_of(checks.filter((item) => item.required))]);
   const counted = required.size ? checks.filter(({ name }) => required.has(name)) : checks;
-  const at = ` on commit ${pull.commit.slice(0, 9)}.`;
   const failed = counted.filter(({ state }) => state === 'failed');
   if (failed.length) return done(`Failed: ${quoted(names_of(failed))}${at}`, true);
   const cancelled = counted.filter(({ state }) => state === 'cancelled');

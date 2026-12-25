@@ -18,7 +18,7 @@ const FIELDS = `state isDraft mergeable mergeStateStatus headRefOid baseRefName
   baseRef { refUpdateRule { requiredStatusCheckContexts } }
   commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { totalCount nodes {
     ... on CheckRun { name status conclusion startedAt isRequired(pullRequestNumber: $NUMBER)
-      checkSuite { workflowRun { workflow { name } } } }
+      checkSuite { app { slug } workflowRun { event workflow { name } } } }
     ... on StatusContext { context state createdAt isRequired(pullRequestNumber: $NUMBER) }
   } } } } } }`;
 
@@ -39,7 +39,11 @@ interface FoundCheck {
   readonly conclusion?: string | null;
   readonly startedAt?: string | null;
   readonly checkSuite?: {
-    readonly workflowRun: { readonly workflow: { readonly name: string } } | null;
+    readonly app: { readonly slug: string } | null;
+    readonly workflowRun: {
+      readonly event: string;
+      readonly workflow: { readonly name: string };
+    } | null;
   } | null;
   readonly context?: string;
   readonly state?: string;
@@ -62,7 +66,7 @@ interface FoundPullRequest {
     readonly nodes: {
       readonly commit: {
         readonly statusCheckRollup: {
-          readonly contexts: { readonly totalCount: number; readonly nodes: FoundCheck[] };
+          readonly contexts: { readonly totalCount: number; readonly nodes: (FoundCheck | null)[] };
         } | null;
       };
     }[];
@@ -89,6 +93,8 @@ export function checks_answer(count: number, text: string): (FoundChecks | null)
     const found = data[`p${index}`]?.pullRequest;
     if (!found) return null;
     const contexts = found.commits.nodes[0]?.commit.statusCheckRollup?.contexts;
+    // GitHub gives null for a check that this account cannot read.
+    const checks = (contexts?.nodes ?? []).filter((check) => check !== null);
     const { mergeStateStatus: merge } = found;
     return {
       state: found.state === 'OPEN' ? 'open' : found.state === 'MERGED' ? 'merged' : 'closed',
@@ -101,14 +107,18 @@ export function checks_answer(count: number, text: string): (FoundChecks | null)
             ? 'other'
             : null,
       commit: found.headRefOid,
-      checks: (contexts?.nodes ?? []).map((check) => ({
+      checks: checks.map((check) => ({
         name: check.name ?? check.context!,
-        workflow: check.checkSuite?.workflowRun?.workflow.name ?? null,
+        source: JSON.stringify([
+          check.checkSuite?.app?.slug,
+          check.checkSuite?.workflowRun?.workflow.name,
+          check.checkSuite?.workflowRun?.event,
+        ]),
         state: check_state(check),
         required: check.isRequired,
         started_at: check.startedAt ?? check.createdAt ?? null,
       })),
-      complete: (contexts?.totalCount ?? 0) <= (contexts?.nodes.length ?? 0),
+      complete: (contexts?.totalCount ?? 0) <= checks.length,
       required: (found.baseRef?.refUpdateRule?.requiredStatusCheckContexts ?? []).filter(
         (name) => name !== null,
       ),

@@ -15,12 +15,17 @@ import type { GitHubAnswer, GitHubCall } from '../client.ts';
 import { CheckWaits } from './index.ts';
 
 const SHOP = 'https://github.com/Acorn-Books/Shop/pull/7';
-const run = (name: string, conclusion: string | null, startedAt: string | null = '1') => ({
+const run = (
+  name: string,
+  conclusion: string | null,
+  startedAt: string | null = '1',
+  event = 'push',
+) => ({
   name,
   status: conclusion === null ? 'QUEUED' : 'COMPLETED',
   conclusion,
   startedAt,
-  checkSuite: { workflowRun: { workflow: { name: 'Tests' } } },
+  checkSuite: { app: null, workflowRun: { event, workflow: { name: 'Tests' } } },
   isRequired: false,
 });
 const pull = (checks: ReturnType<typeof run>[], other: Record<string, unknown> = {}) => ({
@@ -97,8 +102,8 @@ function start() {
   return {
     ...{ db, home },
     wait: (principal: Principal) => waits.wait(context(principal), SHOP),
-    async look() {
-      home.now += 60;
+    async look(seconds = 60) {
+      home.now += seconds;
       waits.poll();
       await waits.settled();
     },
@@ -146,8 +151,10 @@ test('one question wakes each agent once, after a restart too, and only for a su
   await look();
   expect(heard()).toEqual([]);
   expect(home.questions - before).toBe(1);
-  // Green at the start can be about the commit before a push, so it is not an answer yet.
+  // Green at the start can be about the commit before a push, also when the next look comes at once.
   expect(await wait(worker)).toBeNull();
+  await look(1);
+  expect(heard()).toEqual([]);
   home.shows = pull([run('server', 'FAILURE'), run('web', null, null)]);
   await look();
   // The Worker waits again before it hears that. The old result does not arrive any more.
@@ -165,10 +172,15 @@ test('one question wakes each agent once, after a restart too, and only for a su
   await look();
   await look();
   expect(heard()).toEqual([]);
+  // One workflow can run for a push and for the pull request. Both count.
+  home.shows = pull([run('lint', 'SUCCESS', '2'), run('lint', null, '1', 'pull_request')]);
+  await look();
+  await look();
+  expect(heard()).toEqual([]);
   home.shows = pull([run('lint', 'SUCCESS')], { mergeable: 'CONFLICTING' });
   await look();
   expect(heard()).toEqual([
-    `chief: ${URL}: It cannot merge, because it has conflicts with its target branch.`,
+    `chief: ${URL}: It cannot merge. It has conflicts with its target branch ${AT}`,
   ]);
 });
 

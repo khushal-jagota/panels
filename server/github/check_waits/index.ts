@@ -7,7 +7,11 @@ import type { WriteAdmission } from '../../environments/write_admission.ts';
 import type { SlotParticipant } from '../../measure_sources/participants.ts';
 import type { ChecksLook, HomeGitHubAccess, SeenChecks } from '../access.ts';
 import { pull_request_of, pull_request_url } from '../pull_request_checks.ts';
-import { LONGEST_WAIT_SECONDS, PULL_REQUESTS_IN_ONE_QUESTION } from './configuration.ts';
+import {
+  LONGEST_WAIT_SECONDS,
+  PULL_REQUESTS_IN_ONE_QUESTION,
+  SECONDS_BETWEEN_TWO_LOOKS,
+} from './configuration.ts';
 import {
   drop_waits_of_nobody,
   end_wait,
@@ -17,7 +21,7 @@ import {
   start_wait,
   tell_agent,
 } from './data.ts';
-import type { CheckWait, WaitingAgent } from './data.ts';
+import type { CheckWait, SeenResult, WaitingAgent } from './data.ts';
 import { checks_result, quoted } from './logic/result.ts';
 import type { ChecksResult } from './logic/result.ts';
 
@@ -33,12 +37,18 @@ const key_of = (pull: { repository: string; number: number }) =>
 
 /** Without the rules of the branch, a missing check cannot be told from no check. */
 function result_of({ checks, rules }: SeenChecks): ChecksResult {
-  const result = checks_result({ ...checks, required: [...checks.required, ...(rules ?? [])] });
+  const result = checks_result({
+    ...checks,
+    required: [...checks.required, ...(rules?.required ?? [])],
+  });
   return rules === null && result.state === 'done' && !result.sure
     ? { state: 'running', names: [] }
     : result;
 }
-const seen_of = ({ checks }: SeenChecks, words: string) => `${checks.commit} ${words}`;
+const seen_at = (at: number, { checks }: SeenChecks, words: string): SeenResult => ({
+  at,
+  result: `${checks.commit} ${words}`,
+});
 
 export class CheckWaits implements SlotParticipant {
   private readonly runtime: CheckWaitsRuntime;
@@ -64,6 +74,8 @@ export class CheckWaits implements SlotParticipant {
       );
     const agent: WaitingAgent = { kind, id };
     const { github, database, clock } = this.runtime;
+    // Else a look that runs now could still send the old result.
+    database.write((tx) => end_wait(tx, agent, pull));
     const account_id = await github.account_for_checks(ctx, pull);
     const look = await github.look_at_checks(
       ctx,
@@ -80,18 +92,16 @@ export class CheckWaits implements SlotParticipant {
         `GitHub does not show ${pull_request_url(pull)} to the connected account.`,
       );
     const result = seen && result_of(seen);
-    if (result?.state === 'done' && result.sure) {
-      database.write((tx) => end_wait(tx, agent, pull));
-      return result.words;
-    }
+    if (result?.state === 'done' && result.sure) return result.words;
+    const now = clock.nowUnix();
     database.write((tx) =>
       start_wait(tx, {
         ...pull,
         agent,
         account_id,
-        required: seen?.rules ?? null,
-        seen: seen && result?.state === 'done' ? seen_of(seen, result.words) : null,
-        started_at: clock.nowUnix(),
+        rules: seen?.rules ?? null,
+        seen: seen && result?.state === 'done' ? seen_at(now, seen, result.words) : null,
+        started_at: now,
       }),
     );
     return null;
@@ -141,7 +151,7 @@ export class CheckWaits implements SlotParticipant {
         asked.map((waits) => ({
           repository: waits[0]!.repository,
           number: waits[0]!.number,
-          rules: waits.find(({ required }) => required !== null)?.required ?? null,
+          rules: waits.find((wait) => wait.rules !== null)?.rules ?? null,
         })),
         this.stopping.signal,
       );
@@ -169,9 +179,11 @@ export class CheckWaits implements SlotParticipant {
           const seen = look?.state === 'answered' ? look.pulls[index]! : null;
           const result = seen && result_of(seen);
           if (seen && result?.state === 'done') {
-            const again = seen_of(seen, result.words);
-            if (result.sure || wait.seen === again) tell_agent(tx, wait, result.words, now);
-            else save_look(tx, wait, seen.rules, again);
+            const again = seen_at(now, seen, result.words);
+            const first = wait.seen?.result === again.result ? wait.seen : again;
+            if (result.sure || now - first.at >= SECONDS_BETWEEN_TWO_LOOKS)
+              tell_agent(tx, wait, result.words, now);
+            else save_look(tx, wait, { rules: seen.rules, seen: first });
           } else if (now - wait.started_at >= LONGEST_WAIT_SECONDS) {
             const names = result?.state === 'running' ? result.names : [];
             const why = !seen
@@ -180,7 +192,7 @@ export class CheckWaits implements SlotParticipant {
                 ? `Not finished: ${quoted(names)}.`
                 : 'GitHub shows no result.';
             tell_agent(tx, wait, `The checks have no result after 2 hours. ${why} ${AGAIN}`, now);
-          } else if (seen) save_look(tx, wait, seen.rules, null);
+          } else if (seen) save_look(tx, wait, { rules: seen.rules, seen: null });
         }
     });
   }

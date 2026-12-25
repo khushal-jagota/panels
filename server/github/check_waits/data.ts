@@ -1,8 +1,10 @@
 /** The only reader and writer of `check_waits`. */
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { Principal } from '../../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { withdraw_check_result, write_check_result } from '../../needs/data.ts';
+import type { BranchRules } from '../access.ts';
 import { pull_request_url } from '../pull_request_checks.ts';
 import type { PullRequestName } from '../pull_request_checks.ts';
 
@@ -18,19 +20,25 @@ interface Row {
   readonly seen: string | null;
   readonly started_at: number;
 }
+/** A result that a later look must confirm. */
+export interface SeenResult {
+  readonly at: number;
+  readonly result: string;
+}
 export interface CheckWait extends PullRequestName {
   readonly id: string;
   readonly agent: WaitingAgent;
   readonly account_id: string;
-  /** What the rules of the target branch require. Null until GitHub gave them. */
-  readonly required: readonly string[] | null;
-  readonly seen: string | null;
+  /** Null until GitHub gave them. */
+  readonly rules: BranchRules | null;
+  readonly seen: SeenResult | null;
   readonly started_at: number;
 }
-const wait_of = ({ actor_kind, actor_id, required_checks, ...row }: Row): CheckWait => ({
+const wait_of = ({ actor_kind, actor_id, required_checks, seen, ...row }: Row): CheckWait => ({
   ...row,
   agent: { kind: actor_kind, id: actor_id },
-  required: required_checks === null ? null : (JSON.parse(required_checks) as string[]),
+  rules: required_checks === null ? null : (JSON.parse(required_checks) as BranchRules),
+  seen: seen === null ? null : (JSON.parse(seen) as SeenResult),
 });
 const subject = (pull: PullRequestName) => `${pull.repository}#${pull.number}`;
 
@@ -59,8 +67,8 @@ export function start_wait(tx: TransactionSql, wait: Omit<CheckWait, 'id'>): voi
       wait.account_id,
       wait.repository,
       wait.number,
-      wait.required && JSON.stringify(wait.required),
-      wait.seen,
+      wait.rules && JSON.stringify(wait.rules),
+      wait.seen && JSON.stringify(wait.seen),
       wait.started_at,
     ],
   );
@@ -68,13 +76,13 @@ export function start_wait(tx: TransactionSql, wait: Omit<CheckWait, 'id'>): voi
 export function save_look(
   tx: TransactionSql,
   wait: CheckWait,
-  required: readonly string[] | null,
-  seen: string | null,
+  { rules, seen }: Pick<CheckWait, 'rules' | 'seen'>,
 ): void {
-  if (seen === wait.seen && (wait.required !== null || required === null)) return;
+  // Each write tells every open screen to look again.
+  if (isDeepStrictEqual({ rules, seen }, { rules: wait.rules, seen: wait.seen })) return;
   tx.run('UPDATE check_waits SET required_checks=?,seen=? WHERE id=?', [
-    required && JSON.stringify(required),
-    seen,
+    rules && JSON.stringify(rules),
+    seen && JSON.stringify(seen),
     wait.id,
   ]);
 }

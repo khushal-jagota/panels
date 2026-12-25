@@ -51,8 +51,13 @@ export interface GitHubCaller {
 }
 export interface SeenChecks {
   readonly checks: FoundChecks;
-  /** The checks that the rules of the target branch require. Null: GitHub did not give the rules. */
-  readonly rules: readonly string[] | null;
+  /** Null: GitHub did not give the rules. */
+  readonly rules: BranchRules | null;
+}
+/** The checks that the rules of a target branch require. */
+export interface BranchRules {
+  readonly branch: string;
+  readonly required: readonly string[];
 }
 export type ChecksLook =
   /** In the order of the question. Null: the account cannot see that pull request. */
@@ -317,7 +322,7 @@ export class HomeGitHubAccess {
   async look_at_checks(
     ctx: RequestContext | null,
     account_id: string,
-    pulls: readonly (PullRequestName & { readonly rules: readonly string[] | null })[],
+    pulls: readonly (PullRequestName & { readonly rules: BranchRules | null })[],
     signal: AbortSignal,
   ): Promise<ChecksLook> {
     const signed_out = 'GitHub is signed out. The User must sign in to it.';
@@ -337,7 +342,13 @@ export class HomeGitHubAccess {
         const body = checks_question(pulls);
         const answer = await client.call(login, { method: 'POST', path: '/graphql', body, signal });
         if (answer.status === 401)
-          return { signed_in: false, pass_on: () => ({ state: 'refused', words: signed_out }) };
+          return {
+            signed_in: false,
+            // The login still works, so this is no answer about the checks.
+            pass_on: () => {
+              throw new Error('GitHub answered 401.');
+            },
+          };
         const until = limited_until(answer);
         if (until !== null) return { signed_in: true, value: { state: 'limited', until } };
         if (answer.status !== 200) throw new Error(`GitHub answered ${answer.status}.`);
@@ -348,7 +359,11 @@ export class HomeGitHubAccess {
             return (
               checks && {
                 checks,
-                rules: rules ?? (await this.branch_rules(login, repository, checks, signal)),
+                // A pull request can get another target branch.
+                rules:
+                  rules?.branch === checks.target_branch
+                    ? rules
+                    : await this.branch_rules(login, repository, checks.target_branch, signal),
               }
             );
           }),
@@ -361,15 +376,15 @@ export class HomeGitHubAccess {
   private async branch_rules(
     login: string,
     repository: string,
-    { target_branch }: FoundChecks,
+    branch: string,
     signal: AbortSignal,
-  ): Promise<readonly string[] | null> {
-    const path = branch_rules_path(repository, target_branch);
+  ): Promise<BranchRules | null> {
+    const path = branch_rules_path(repository, branch);
     const answer = await this.runtime.client.call(login, { path, signal }).catch(() => null);
     if (answer === null || limited_until(answer) !== null) return null;
-    if (answer.status === 200) return required_by_rules(answer.text);
+    if (answer.status === 200) return { branch, required: required_by_rules(answer.text) };
     // A private repository without a paid plan has no rules, and GitHub says 403.
-    return NO_ACCESS.includes(answer.status) ? [] : null;
+    return NO_ACCESS.includes(answer.status) ? { branch, required: [] } : null;
   }
 }
 
