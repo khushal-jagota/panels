@@ -74,6 +74,8 @@
     .review-scroll { position:absolute; inset:0; pointer-events:auto; }
     .deck-content { position:relative; flex:1 0 auto; display:flex; flex-direction:column; overflow:clip; }
     .deck-content--final { flex:1; min-height:0; }
+    .review-screen--final :global(.review-place) { padding-left:var(--page-gutter); }
+    .review-screen--final :global(.phone-line) { padding-right:var(--page-gutter); }
     .deck-item { position:relative; flex:1; min-height:0; }
     .deck-actions { position:absolute; z-index:1; top:0; left:0; right:0; pointer-events:none; }
     .deck-item:global([data-deck-leaving]) + .deck-actions { visibility:hidden; }
