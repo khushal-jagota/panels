@@ -29,7 +29,9 @@ export interface ReplicaSource {
   readonly database: Database;
   readonly permissions: Pick<Permissions, 'facts' | 'dangerous_mode'>;
   readonly vault: Pick<Vault, 'saved_logins' | 'unseal'>;
-  readonly programs: Readonly<Record<string, Pick<ServiceProgram, 'facts_for_machine'>>>;
+  readonly programs: Readonly<
+    Record<string, Pick<ServiceProgram, 'facts_for_machine' | 'for_the_home_only'>>
+  >;
 }
 /**
  * Null if there are accounts but no logins at all. The old home is so after a move, and a copy of
@@ -45,7 +47,10 @@ export function make_replica(
   );
   const dangerous_mode = permissions.dangerous_mode().enabled;
   return database.read((sql) => {
-    const rows = list_accounts(sql);
+    // An account that only the home uses is no fact for another machine.
+    const rows = list_accounts(sql).filter(
+      ({ service }) => !(Object.hasOwn(programs, service) && programs[service]!.for_the_home_only),
+    );
     if (
       !logins.length &&
       rows.some(({ state, connector_id }) => state === 'active' && connector_id)

@@ -1,4 +1,6 @@
 import { expect, test, vi } from 'vitest';
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   ConversationAccess,
@@ -8,7 +10,7 @@ import {
 } from '../../conversation/contracts.ts';
 import type { AcpFlavor } from '../../drivers/acp/flavor.ts';
 import { acp_child_environment } from '../../drivers/acp/environment.ts';
-import type { ExecutorCatalogCustody } from '../../drivers/core/executor.ts';
+import type { ExecutorCatalogCustody, HomeSignInOnMachine } from '../../drivers/core/executor.ts';
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import type { ClaudeAgentSdkChildLaunch } from '../../drivers/claude/runtime/adapter.ts';
 import type { AntigravityLaunchOptions } from '../../drivers/antigravity/runtime/flavor.ts';
@@ -16,11 +18,14 @@ import { answer, model } from '../../conversation/snapshot/catalogs/readers.ts';
 import { AntigravityModelCatalog } from '../../drivers/antigravity/runtime/catalog.ts';
 import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';
-import { BackendSpawnFailed } from '../../conversation/backends/contracts.ts';
+import { BackendSpawnFailed, TurnEnded } from '../../conversation/backends/contracts.ts';
+import type { BackendEventSink } from '../../conversation/backends/contracts.ts';
 import { create_machine_adapter_host, load_executor_drivers } from './adapters.ts';
+import type { MachineAdapterOptions } from './adapters.ts';
 import { BUILT_IN_DRIVERS } from '../../drivers/built_in.ts';
 
-const { claude_launches, antigravity_flavors } = vi.hoisted(() => ({
+const { claude_launches, claude_sinks, antigravity_flavors } = vi.hoisted(() => ({
+  claude_sinks: [] as BackendEventSink[],
   claude_launches: [] as ClaudeAgentSdkChildLaunch[],
   antigravity_flavors: [] as { options: AntigravityLaunchOptions; flavor: AcpFlavor }[],
 }));
@@ -28,7 +33,8 @@ vi.mock('../../drivers/claude/runtime/adapter.ts', async (original) => ({
   ...(await original<typeof import('../../drivers/claude/runtime/adapter.ts')>()),
   create_claude_backend_child_factory: (launch: ClaudeAgentSdkChildLaunch) => {
     claude_launches.push(launch);
-    return () => {
+    return ({ event_sink }: { event_sink: BackendEventSink }) => {
+      claude_sinks.push(event_sink);
       throw new Error('This proof must not start Claude.');
     };
   },
@@ -54,8 +60,13 @@ vi.mock('../../conversation/backends/cli_compatibility.ts', async (original) => 
 
 const home = '/synthetic/owner';
 const drivers = await load_executor_drivers();
-function mac_host(environment: NodeJS.ProcessEnv, platform: NodeJS.Platform = 'darwin') {
+function mac_host(
+  environment: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = 'darwin',
+  agent_sign_ins?: MachineAdapterOptions['agent_sign_ins'],
+) {
   return create_machine_adapter_host({
+    agent_sign_ins,
     executor_root: '/synthetic/executor',
     drivers,
     panels_server_url: 'http://127.0.0.1:9',
@@ -115,7 +126,41 @@ test('Claude gets CLAUDE_CONFIG_DIR unchanged, but not for the default folder on
     expect(other.environment.get('CLAUDE_CONFIG_DIR')).toBe(folder);
     expect(other.host.native_skill_home('claude').path).toBe(folder);
   }
+  // Nobody signed in on a machine that uses the sign-ins of the home, so no folder exists yet.
+  const folder = mkdtempSync(join(tmpdir(), 'adapters-'));
+  try {
+    for (const environment of [{}, { CODEX_HOME: join(folder, 'own/codex') }])
+      for (const for_agent of [() => undefined, () => ({}) as HomeSignInOnMachine]) {
+        const host = mac_host({ HOME: folder, ...environment }, 'linux', { for_agent });
+        const { path } = host.native_skill_home('codex');
+        expect(path).toBe(environment.CODEX_HOME ?? join(folder, '.codex'));
+        const made = statSync(path, { throwIfNoEntry: false });
+        expect(made && made.mode & 0o777).toBe(for_agent() && 0o700);
+      }
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+  check_missing_sign_in();
 });
+/** A failed turn waits for a new sign-in only if the sign-in was the one of the home. */
+function check_missing_sign_in() {
+  const ended = (state: HomeSignInOnMachine['state'] | null, ending: 'failed' | 'completed') => {
+    const home_sign_in = state === null ? undefined : ({ state } as HomeSignInOnMachine);
+    const host = mac_host({}, 'linux', { for_agent: () => home_sign_in });
+    return [false, true].map((sign_in_needed) => {
+      const report = vi.fn(async (_turn: unknown, _event: unknown) => {});
+      const make = host.factory({ backend_key: 'claude' } as ResolvedConversationStart);
+      expect(() => make({ event_sink: { report } } as never)).toThrow('must not start');
+      void claude_sinks.at(-1)!.report(null, new TurnEnded({ ending, sign_in_needed }));
+      return (report.mock.calls[0]![1] as TurnEnded).sign_in_needed;
+    });
+  };
+  expect(ended(null, 'failed')).toEqual([false, false]);
+  expect(ended('unknown', 'failed')).toEqual([false, false]);
+  expect(ended('signed_in', 'failed')).toEqual([false, true]);
+  expect(ended('signed_out', 'failed')).toEqual([true, true]);
+  expect(ended('signed_out', 'completed')).toEqual([false, false]);
+}
 
 test('a backend this build has no driver for is refused, not launched as another', () => {
   const host = mac_host({});

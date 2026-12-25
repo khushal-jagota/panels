@@ -25,6 +25,8 @@
   import ChoiceMenu from "../ChoiceMenu.svelte";
   import PageActionsMenu from "../pageHeader/PageActionsMenu.svelte";
   import KeptWorkList from "./KeptWorkList.svelte";
+  import CloudComputersPage from "../cloud/CloudComputersPage.svelte";
+  import CloudMachineRow from "../cloud/CloudMachineRow.svelte";
   import MachinePage, { forgetRemovedMachine, removedMachineName } from "./MachinePage.svelte";
   import SettingsPage from "./SettingsPage.svelte";
   import SettingsRead from "./SettingsRead.svelte";
@@ -153,7 +155,8 @@
 
 {#snippet symbol(option: MachineIcon)}<MachineSymbol icon={option} />{/snippet}
 
-{#if detail !== null}
+{#if detail === "cloud"}<CloudComputersPage />
+{:else if detail !== null}
 {#key detail}<MachinePage machineId={detail} />{/key}
 {:else}
 <SettingsPage title="Machines">
@@ -223,6 +226,7 @@
           {/snippet}
         </SettingsRow>
       {/each}
+      <CloudMachineRow />
     </SettingsSection>
     {#if removedMachineName()}<p class="settings-note machine-removed" role="status">{removedMachineName()} removed</p>{/if}
     {#if machines.data?.removed_with_work.length}
