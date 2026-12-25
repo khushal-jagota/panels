@@ -8,6 +8,7 @@ import type { DriverKind } from '../../../drivers/core/identity.ts';
 import type { DriverManifest } from '../../../drivers/core/manifest.ts';
 import { home_stays_unset } from '../../../drivers/core/paths.ts';
 import { resolve_native_skill_path } from '../../../skills/native_publication.ts';
+import { ADDED_ACCOUNT_ENV } from '../../../worker_supervision/config.ts';
 import { ACCOUNT_NOT_SIGNED_IN } from '../../../ticket_workspaces/start_failures.ts';
 import { expand_executor_path } from '../platform.ts';
 
@@ -176,12 +177,13 @@ export function create_login_folders(options: LoginFolderOptions): LoginFolders 
     if (leaving.has(key({ program, account_id }))) throw new NotSignedInHere(ACCOUNT_NOT_SIGNED_IN);
     if (make) mkdirSync(folder, { recursive: true, mode: 0o700 });
     if (!is_folder(folder)) throw new NotSignedInHere(ACCOUNT_NOT_SIGNED_IN);
-    return in_folder(manifest, folder);
+    return in_folder(manifest, folder, { program, account_id });
   }
-  function in_folder(manifest: DriverManifest, folder: string) {
+  function in_folder(manifest: DriverManifest, folder: string, account: AddedAccount) {
     return {
       environment: {
         ...added_environment(manifest),
+        [ADDED_ACCOUNT_ENV]: key(account),
         [manifest.home!.environment_name]: folder,
         ...Object.fromEntries(
           Object.entries(manifest.home!.account_folders ?? {}).map(([name, inside]) => [
@@ -213,15 +215,19 @@ export function create_login_folders(options: LoginFolderOptions): LoginFolders 
       const folder = join(root, program, account_id);
       if (manifest.removal_sign_out.login_files.some((file) => is_linked(folder, file)))
         return null;
-      return in_folder(manifest, folder);
+      return in_folder(manifest, folder, { program, account_id });
     },
     usage_folders: () =>
       [root, join(options.executor_root, KEPT_FOLDERS)]
         .flatMap(account_folders)
-        .flatMap(({ program, folder, is_link }) => {
+
+        .flatMap(({ folder, is_link, ...account }) => {
+          const { program } = account;
           const manifest = programs.get(program)?.manifest;
           if (manifest?.home === undefined || is_link) return [];
-          return [{ program, folder, environment: in_folder(manifest, folder).environment }];
+          return [
+            { program, folder, environment: in_folder(manifest, folder, account).environment },
+          ];
         }),
   };
 }

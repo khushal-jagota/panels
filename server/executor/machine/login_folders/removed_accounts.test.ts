@@ -137,7 +137,7 @@ echo 'Not logged in' >&2; exit 1
       adapters,
       catalog,
       client: { removed_accounts },
-      runner: { can_still_use_account: (program, id) => running.has(`${program}/${id}`) },
+      runner: { can_still_use_account: async (program, id) => running.has(`${program}/${id}`) },
       warn: (message) => void warnings.push(message),
     });
   let cleanup = start();
@@ -407,13 +407,31 @@ test('a sign-out that fails for one hour ends with a deleted login, and home hea
   const second_name = files.login('codex', 'acc_name', false);
   linkSync(join(of_the_person, 'codex/0'), join(second_name, 'auth.json'));
   files.removed.add('codex/acc_name');
+  // Codex ends the login at the provider, so it must not sign out a copy of the login of the
+  // person, or a login that nobody can compare with it.
+  const codex_login = (token: string) =>
+    JSON.stringify({ tokens: { refresh_token: `invented-${token}` } });
+  mkdirSync(join(files.root, 'codex'));
+  writeFileSync(join(files.root, 'codex/auth.json'), codex_login('person'));
+  const with_codex_login = (account_id: string, content: string) => {
+    const at = files.login('codex', account_id, false);
+    writeFileSync(join(at, 'auth.json'), content);
+    files.removed.add(`codex/${account_id}`);
+    return at;
+  };
+  const same_login = [
+    with_codex_login('acc_copy', codex_login('person')),
+    with_codex_login('acc_unreadable', '{'),
+  ];
+  without_link.push(with_codex_login('acc_own', codex_login('own')));
   await files.minute();
   expect([...new Set(files.signed_out())].sort()).toEqual(without_link.sort());
   for (let index = 0; index < with_link.length; index += 2) {
     expect(existsSync(with_link[index]!), with_link[index]).toBe(false);
     expect(readFileSync(with_link[index + 1]!, 'utf8')).toBe('of the person');
   }
-  expect(existsSync(second_name)).toBe(false);
+  for (const at of [second_name, ...same_login]) expect(existsSync(at), at).toBe(false);
+  expect(readFileSync(join(files.root, 'codex/auth.json'), 'utf8')).toBe(codex_login('person'));
   await files.minute();
   expect(
     files.asked
@@ -421,6 +439,10 @@ test('a sign-out that fails for one hour ends with a deleted login, and home hea
       .filter(({ outcome }) => outcome === 'sign_out_failed')
       .map(({ program, account_id }) => files.folder(program, account_id)),
   ).toEqual(
-    expect.arrayContaining([...with_link.filter((_, index) => index % 2 === 0), second_name]),
+    expect.arrayContaining([
+      ...with_link.filter((_, index) => index % 2 === 0),
+      second_name,
+      ...same_login,
+    ]),
   );
 }, 120_000);

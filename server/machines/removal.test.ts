@@ -561,6 +561,20 @@ exit 1
   writeFileSync(own_login, 'of the person');
   mkdirSync(join(paths.root, 'agent-accounts/claude/acc_linked'));
   symlinkSync(own_login, join(paths.root, 'agent-accounts/claude/acc_linked/.credentials.json'));
+  // Codex ends a login at the provider, so a copy of the login of the person does not sign out.
+  const codex_login = (folder: string, token: string) => {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'auth.json'), JSON.stringify({ tokens: { refresh_token: token } }));
+  };
+  codex_login(join(home, '.codex'), 'invented-person');
+  codex_login(join(paths.root, 'agent-accounts/codex/acc_copy'), 'invented-person');
+  const own_codex = join(paths.root, 'agent-accounts/codex/acc_own');
+  codex_login(own_codex, 'invented-own');
+  writeFileSync(
+    join(programs, 'codex'),
+    `#!/bin/sh\n[ "$1" = logout ] && echo "$CODEX_HOME" >> ${home}/codex-sign-outs.log\necho 'Not logged in' >&2; exit 1\n`,
+    { mode: 0o755 },
+  );
   claude(1);
   expect(await remove()).toBe('failed');
   expect(existsSync(join(login, '.credentials.json'))).toBe(true);
@@ -571,6 +585,8 @@ exit 1
   expect(await remove()).toBe('removed');
   vi.unstubAllEnvs();
   expect(readFileSync(join(home, 'sign-outs.log'), 'utf8')).toBe(`${login}\n${login}\n`);
+  const codex_calls = readFileSync(join(home, 'codex-sign-outs.log'), 'utf8').trim().split('\n');
+  expect(new Set(codex_calls)).toEqual(new Set([own_codex]));
   expect(readFileSync(own_login, 'utf8')).toBe('of the person');
   expect(existsSync(paths.root)).toBe(false);
   expect(existsSync(join(skills, 'ours'))).toBe(false);

@@ -135,9 +135,9 @@ export class RemovedAccounts {
     const { adapters, runner } = this.options;
     // The account must leave before the look at the agents, or a start can come between.
     adapters.login_folders.leave(account);
-    if (runner.can_still_use_account(account.program, account.account_id))
-      return this.login_stays(account, 'An agent can still run with it.');
     try {
+      if (await runner.can_still_use_account(account.program, account.account_id))
+        return this.login_stays(account, 'An agent can still run with it.');
       // The removals before this one can take minutes, so the first answer can be old.
       if (!(await this.removed([account], signal))?.has(key_of(account)))
         return await this.stay(account);
