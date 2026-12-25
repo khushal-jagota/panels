@@ -135,17 +135,22 @@ export async function add_memory_programs(
     if (system === 'linux')
       await complete_node_runtime(root, execution, { ...target, role: 'executor' });
     else await collect_mac_home_inventory(root, execution);
-    await pack_programs(root, app_root);
+    await pack_programs(root, app_root, PACK_LEVEL[system]);
   } finally {
     await rm(work, { recursive: true, force: true });
   }
 }
+/**
+ * The strongest level takes about 110 seconds on three processors, and a Mac build has no more.
+ * This level takes half of that, and the file is 7 MB larger. The Linux file has no such room.
+ */
+const PACK_LEVEL = { linux: 19, darwin: 17 };
 /** The normal package is packed for speed, and there the programs take half as much again. */
-export async function pack_programs(root: string, app_root: string): Promise<void> {
+export async function pack_programs(root: string, app_root: string, level = 19): Promise<void> {
   const files = (await create({ cwd: root, portable: true }, ['.']).concat()) as Buffer;
   const packed = zstdCompressSync(files, {
     params: {
-      [constants.ZSTD_c_compressionLevel]: 19,
+      [constants.ZSTD_c_compressionLevel]: level,
       [constants.ZSTD_c_nbWorkers]: availableParallelism(),
       [constants.ZSTD_c_enableLongDistanceMatching]: 1,
       // A home can unpack this without a setting. A larger one is refused there.
