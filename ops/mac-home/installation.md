@@ -16,13 +16,14 @@ The test home does not create, replace, or remove the account command.
 
 ## Set up on a Mac with the app
 
-On an Apple Silicon Mac, the Regular Staff app can set up the home with no terminal and no Python. Choose **On this Mac**, then **No, install it**, then **Set up**. The app downloads the same trusted release as the command below, about 800 MB, and runs its installer with the default root, service name and port. Then it opens the home. The steps under [After the install](#after-the-install) still apply. See [the desktop app](../../docs/desktop.md#set-up-on-this-mac).
+On an Apple Silicon Mac, the Regular Staff app can set up the home with no terminal and no Python. Choose **On this Mac**, then **No, install it**, then **Set up**. The app downloads the same trusted release as the command below, about 90 MB, and runs its installer with the default root, service name and port. Then it opens the home. The steps under [After the install](#after-the-install) still apply. See [the desktop app](../../docs/desktop.md#set-up-on-this-mac).
 
 ## Install with one command
 
 The server release carries its own Node. The command needs only Python 3.11.8 or newer, which Ubuntu 24.04 and Debian 13 have. The Mac requires macOS 15 or newer.
-Linux requires x86_64, an active systemd user manager, and 2.5 GB of free disk.
-Setup checks the system, the processor and the disk before the download. It turns on lingering just before the installation. If the system does not allow that, setup gives the command for it.
+Linux requires x86_64, an active systemd user manager, and 5 GB of free disk.
+An install needs the 1 GiB that the installer always keeps free, and about 11 times the size of the download. Setup reads that size from the release, and checks the system, the processor and the disk before the download. If there is too little space, it names the disk and the space that it needs.
+On Linux it downloads and unpacks in `~/.cache`, or in `XDG_CACHE_HOME` or `TMPDIR` if you set one, and then removes those files. It turns on lingering just before the installation. If the system does not allow that, setup gives the command for it.
 
 Mac release jobs use bundled tools, resolved provider CLI directories, common user bins, and standard system directories.
 The bundled Node directory precedes provider directories.

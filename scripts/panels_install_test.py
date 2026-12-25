@@ -21,6 +21,7 @@ import tarfile
 import tempfile
 import time
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import panels_install
@@ -211,16 +212,42 @@ class HostChecks(unittest.TestCase):
         download.assert_not_called()
 
     def test_each_disk_has_its_own_need(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary) / "new/panels-home"
-            for free, refused in ((2_600_000_000, False), (2_400_000_000, True)):
-                usage = shutil._ntuple_diskusage(0, 0, free)
-                with patch.object(panels_install.shutil, "disk_usage", return_value=usage):
-                    if refused:
-                        with self.assertRaisesRegex(ValueError, "2.4 GB free.*needs 2.5 GB"):
-                            panels_install.check_free_space(root)
+        with tempfile.TemporaryDirectory() as sandbox:
+            person = Path(sandbox)
+            cache, chosen = person / ".cache", person / "chosen"
+            chosen.mkdir()
+            for settings, folder in (
+                ({}, cache),
+                ({"XDG_CACHE_HOME": "relative"}, cache),
+                ({"XDG_CACHE_HOME": str(person / "xdg")}, person / "xdg"),
+                ({"XDG_CACHE_HOME": str(person / "xdg"), "TMPDIR": str(chosen)}, chosen),
+            ):
+                with patch.dict(os.environ, settings, clear=True), \
+                     patch.object(Path, "home", return_value=person), \
+                     patch.object(tempfile, "tempdir", None):
+                    self.assertEqual(panels_install.temporary_folder("linux"), folder)
+                    self.assertTrue(folder.is_dir())
+
+            # A download of 100 MB needs 0.5 GB in the cache, and 0.6 GB and 1 GiB for the install.
+            root, one_disk = person / "new/panels-home", Path.stat
+            two_disks = lambda path, **options: SimpleNamespace(st_dev=path == cache)
+            for disks, free, refusal in (
+                (one_disk, {person: 2_180_000_000}, None),
+                (one_disk, {person: 2_170_000_000}, f"holds {person} has 2.1 GB free.*needs 2.2 GB"),
+                (two_disks, {person: 1_680_000_000, cache: 500_000_000}, None),
+                (two_disks, {person: 1_670_000_000, cache: 500_000_000}, f"holds {person} has 1.6 GB free.*needs 1.7 GB"),
+                (two_disks, {person: 1_680_000_000, cache: 499_000_000}, f"holds {cache} has 0.4 GB free.*needs 0.5 GB"),
+            ):
+                usage = lambda place: SimpleNamespace(free=free[place])
+                with self.subTest(free=free), \
+                     patch.object(panels_install.shutil, "disk_usage", usage), \
+                     patch.object(Path, "is_dir", lambda path: path == person), \
+                     patch.object(Path, "stat", disks):
+                    if refusal:
+                        with self.assertRaisesRegex(ValueError, refusal):
+                            panels_install.check_free_space(root, cache, 100_000_000)
                     else:
-                        panels_install.check_free_space(root)
+                        panels_install.check_free_space(root, cache, 100_000_000)
 
     def test_lingering_that_the_system_refuses_gives_one_command(self) -> None:
         answers = subprocess.CompletedProcess([], 1, "no", "Access denied")
