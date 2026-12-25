@@ -8,6 +8,8 @@ The section "Also in the office." is a bento: four tiles of felt, with one featu
 
 The section "One person. A whole office." shows a chart of the tasks that one person finished with their Regular Staff in one month: 2,025, in the 30 days from 25 November to 24 December 2026 (UTC). Its style, words, chart and script stand together between the `proof section` comments in `index.html`, and `pictures/proof.webp` is its room. The line is the running total at the end of each day, and the card shows the tasks finished on one day. The numbers are fixed. If they change, change the line, `DAY` and `AT` in the script, the total, the dates and the description for screen readers together.
 
+The buttons are felt. The six `pictures/key-*.webp` files are three colours of wool (dark, cream and green) and their seams. A button keeps the two ends of the wool and stretches only the middle, and the seam repeats whole stitches, so one picture fits each width. The rules for `.felt-key` are in `index.html`, and those for Ask AI are in `web/site/ask.css`.
+
 `packages.html`, served at `/packages`, is the packages page. It is the only page with an outside request: it asks `https://packages.regularstaff.com/packages` for the list, and for one package when a person opens it. [The list](../package_list/README.md) is a separate service. If it does not answer, the page still shows our own examples.
 
 `docs/`, served at `/docs/`, holds the docs. The build writes this whole folder, so do not edit it by hand. [How to write the docs](../web/site/docs.md) says how to add a page, link pages, hold a page and check a claim. The colours follow the light or dark setting of the reader's device.
