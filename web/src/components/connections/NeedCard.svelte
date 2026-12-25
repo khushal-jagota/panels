@@ -35,7 +35,7 @@
   let open = $state(true);
 </script>
 
-<section class="need-card" aria-label={`${label}: ${name}`}>
+<section class="need-card" aria-label={settled ?? `${label}: ${name}`}>
   {#if settled !== null}
     <CardRow {icon} label={settled} end={requester} />
     <CardDelivery {delivery} {readOnly} {busy} {onRetry} />

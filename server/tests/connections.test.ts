@@ -32,6 +32,8 @@ class InventedConnector implements Connector {
   readonly calls: string[] = [];
   readonly logins = new Map<string, { key: string; service: string; person?: string }>();
   accepts = true;
+  /** The one tool that the service refuses, while the login still works. */
+  refuses = '';
   /** The person who signs in next, and the ID that the last sign-in used. */
   person = '';
   client = '';
@@ -59,6 +61,7 @@ class InventedConnector implements Connector {
       providerAccountId: this.logins.get(id)!.person ?? 'custom_credential',
     });
     const data = (value: unknown) => ({
+      refusal: null,
       status: 200,
       body: JSON.stringify(path.startsWith('/v1/') ? { success: true, data: value } : value),
     });
@@ -107,16 +110,19 @@ class InventedConnector implements Connector {
         })),
       );
     if (method === 'POST' && this.logins.has(headers['x-oo-connector-app-id']!)) {
-      if (!this.accepts)
+      const called = path.startsWith('/v1/proxy/') ? 'direct' : path.split('.').at(-1)!;
+      if (!this.accepts || called === this.refuses)
         return {
-          status: 401,
+          status: 403,
+          refusal: { status: this.accepts ? 403 : 401, retry_after: '30' },
           body: JSON.stringify({
             success: false,
             errorCode: 'authorization_failed',
-            message: 'no',
+            message: 'You cannot read this one.',
+            data: { headers: { link: '<https://invented.example/2>; rel="next"' } },
           }),
         };
-      this.calls.push(path.startsWith('/v1/proxy/') ? 'direct' : path.split('.').at(-1)!);
+      this.calls.push(called);
       return data({ done: path, sent: sent.input });
     }
     throw new Error(`unexpected ${method} ${path}`);
@@ -242,6 +248,15 @@ test('an action reaches the service only as the permissions of its account say',
   await answer(again.card_id, 'always');
   await operations.settled();
   expect((await run('add_note')).state).toBe('done');
+  // A refusal goes back whole. The account stops only if the service refuses its own check too.
+  connector.refuses = 'add_note';
+  expect(await run('add_note')).toMatchObject({
+    state: 'failed',
+    message: 'You cannot read this one.',
+    status: 403,
+    headers: { 'retry-after': '30', link: expect.stringContaining('rel="next"') },
+  });
+  expect(operations.accounts()[0]!.state).toBe('active');
   expect((await run('unlabelled')).state).toBe('waiting');
   const listed = (await call('GET', `/accounts/${account}/tools`)).json();
   expect(listed.account.permission).toBe('custom');

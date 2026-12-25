@@ -49,6 +49,10 @@ A card stays open after the turn of the agent ends. After "Allow once", the home
 
 The connector renews a login when it uses it. The home checks each account after a start and then once each day with a small read that needs no input. If the service refuses the login, the account shows "Signed out". Some services have no such read. Their next real use shows the fault.
 
+One refusal does not stop an account. A service also refuses one calendar or one page that the person cannot open. So if the code can mean both, the home first does the small read, and stops the account only if the service refuses that too. A service without such a read stops its account only with a 401.
+
+The caller gets the refusal back: the status of the service, its message, `Retry-After`, and for a direct request also `Link`. A direct request of a service can need another way to connect than the account has. For example, Slack takes one only from a sign-in, not from a key. The answer then says so.
+
 Some services want an ID and a secret that the person makes there. Google calls this its setup for personal use. The connector keeps one such setup for each service, so the home keeps its own encrypted copy on each account. A new account can use the setup of another account. A Google setup works only for the Google account that made it, so another Google account needs its own, and Calendar and Drive of the same account do not.
 
 The connector takes the address of the home only when it starts. If a sign-in brings another address, the home waits for the calls that run and then starts the connector again.

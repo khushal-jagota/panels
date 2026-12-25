@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { PlannerError } from '../../core/contracts.ts';
 import { is_record } from '../../core/records.ts';
 import type { ToolEffect } from '../../shared/connections.ts';
+import type { ServiceRefusal } from './messages.ts';
 import type { Connector } from './process.ts';
 
 /** What the connector says about one saved login. */
@@ -25,8 +26,17 @@ export interface SignInRequest {
   connectionRequestId: string;
   expiresAt: string;
 }
-export type ConnectorOutcome =
-  { ok: true; data: unknown } | { ok: false; code: string; message: string };
+export interface ConnectorFailure {
+  ok: false;
+  code: string;
+  message: string;
+  /** What the service answered. Null if the request did not reach it. */
+  status: number | null;
+  retry_after: string | null;
+  /** The `Link` header of a direct request. */
+  link: string | null;
+}
+export type ConnectorOutcome = { ok: true; data: unknown } | ConnectorFailure;
 export interface ConnectorAuth {
   type: string;
   clientFields?: ConnectorField[];
@@ -41,17 +51,23 @@ export interface ConnectorField {
   placeholder?: string;
   description?: string;
 }
-/** The codes that mean the person must sign in again. */
-const SIGN_IN_AGAIN = new Set([
+const LOGIN_IS_DEAD = new Set([
   'oauth_reauth_required',
   'oauth_token_expired',
-  'oauth_refresh_unavailable',
-  'authorization_failed',
   'connection_not_found',
   'credential_expired',
 ]);
-export function needs_sign_in(outcome: ConnectorOutcome): boolean {
-  return !outcome.ok && SIGN_IN_AGAIN.has(outcome.code);
+/** A service also refuses one calendar or one page this way, while the login still works. */
+const LOGIN_CAN_BE_DEAD = new Set(['authorization_failed', 'oauth_refresh_unavailable']);
+/** The connector says this itself when the account has a key and a direct request needs a sign-in. */
+const OTHER_WAY_IN =
+  /^(?:Connect|Configure) \S+ (?:with OAuth|(?:API key |custom )?credentials) first\.$/;
+export const DIRECT_NEEDS_OTHER_WAY = 'direct_not_possible';
+
+export function login_state(outcome: ConnectorOutcome): 'works' | 'dead' | 'unsure' {
+  if (outcome.ok) return 'works';
+  if (LOGIN_IS_DEAD.has(outcome.code)) return 'dead';
+  return LOGIN_CAN_BE_DEAD.has(outcome.code) ? 'unsure' : 'works';
 }
 
 export class ConnectorClient {
@@ -64,7 +80,7 @@ export class ConnectorClient {
     path: string,
     body?: unknown,
     options: { login?: string; public_origin?: string } = {},
-  ): Promise<{ status: number; value: unknown }> {
+  ): Promise<{ status: number; value: unknown; refusal: ServiceRefusal | null }> {
     const answer = await this.process.call(options.public_origin ?? null, {
       method,
       path,
@@ -80,7 +96,7 @@ export class ConnectorClient {
     } catch {
       // A page or an empty answer.
     }
-    return { status: answer.status, value };
+    return { status: answer.status, value, refusal: answer.refusal };
   }
   private async read(
     method: string,
@@ -265,13 +281,30 @@ export class ConnectorClient {
     return !is_record(record) || record.syncError === undefined;
   }
 }
-function outcome({ status, value }: { status: number; value: unknown }): ConnectorOutcome {
+function outcome({
+  status,
+  value,
+  refusal,
+}: {
+  status: number;
+  value: unknown;
+  refusal: ServiceRefusal | null;
+}): ConnectorOutcome {
   const record = is_record(value) ? value : {};
   if (status < 400 && record.success === true) return { ok: true, data: record.data ?? null };
+  const message = String(record.message ?? 'The service refused this request.');
+  const details = is_record(record.data) ? record.data : {};
+  const headers = is_record(details.headers) ? details.headers : {};
   return {
     ok: false,
-    code: String(record.errorCode ?? 'unknown'),
-    message: String(record.message ?? 'The service refused this request.'),
+    code:
+      refusal === null && OTHER_WAY_IN.test(message)
+        ? DIRECT_NEEDS_OTHER_WAY
+        : String(record.errorCode ?? 'unknown'),
+    message,
+    status: refusal?.status ?? null,
+    retry_after: refusal?.retry_after ?? null,
+    link: typeof headers.link === 'string' ? headers.link : null,
   };
 }
 /**

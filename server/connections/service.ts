@@ -26,9 +26,10 @@ import {
   MAXIMUM_PROMPT_RESULT_CHARACTERS,
 } from './configuration.ts';
 import { connection_cards, insert_card, pending_cards } from './cards/data.ts';
-import { needs_sign_in } from './connector/client.ts';
+import { DIRECT_NEEDS_OTHER_WAY, login_state } from './connector/client.ts';
 import type {
   ConnectorClient,
+  ConnectorFailure,
   ConnectorLogin,
   ConnectorOutcome,
   ConnectorTool,
@@ -69,7 +70,14 @@ export interface ActionRequest {
 }
 export type ActionAnswer =
   | { state: 'done'; result: unknown }
-  | { state: 'failed'; code: string; message: string }
+  | {
+      state: 'failed';
+      code: string;
+      message: string;
+      /** The refusal of the service. Null if the service did not answer. */
+      status: number | null;
+      headers: Record<string, string>;
+    }
   | { state: 'waiting'; card_id: string };
 export type SignInAsked =
   { state: 'connected'; account_id: string } | { state: 'waiting'; card_id: string };
@@ -277,21 +285,47 @@ export class ConnectionOperations extends RequestCardOperations<
           : await client.run(row.connector_service, request.tool, row.connector_id!, request.input);
     } catch (error) {
       if (!(error instanceof ConnectorUnavailable)) throw error;
-      return { state: 'failed', code: NO_ANSWER, message: NO_ANSWER_MESSAGE };
+      return failed(NO_ANSWER, NO_ANSWER_MESSAGE);
     }
-    this.note_outcome(row, outcome);
-    return outcome.ok
-      ? { state: 'done', result: outcome.data }
-      : { state: 'failed', code: outcome.code, message: outcome.message };
+    await this.note_outcome(row, outcome);
+    if (outcome.ok) return { state: 'done', result: outcome.data };
+    const { code, message, status, retry_after, link } = outcome;
+    if (code === DIRECT_NEEDS_OTHER_WAY)
+      return failed(
+        code,
+        `${row.service_name} does not take direct requests from an account that connects this way. Use its tools: \`panels service tools ${row.service}\`.`,
+      );
+    return failed(code, message, status, {
+      ...(retry_after === null ? {} : { 'retry-after': retry_after }),
+      ...(link === null ? {} : { link }),
+    });
   }
-  /** Each answer also shows if the sign-in still works. */
-  private note_outcome(row: AccountRow, outcome: ConnectorOutcome): void {
-    if (!needs_sign_in(outcome)) return;
+  /** Stops the account only when its login is dead. One refusal can be about one calendar. */
+  private async note_outcome(row: AccountRow, outcome: ConnectorOutcome): Promise<void> {
+    const state = login_state(outcome);
+    if (state === 'works') return;
+    if (state === 'unsure' && !outcome.ok && !(await this.login_is_refused(row, outcome))) return;
     this.runtime.database.write((tx) => {
       // A new sign-in can have replaced the login during the call.
       if (data.find_account(tx, row.account_id)?.connector_id === row.connector_id)
         data.stop_account(tx, row.account_id, this.runtime.now());
     });
+  }
+
+  /** Asks the service with a small read. Without one, only its 401 says that the login is dead. */
+  private async login_is_refused(row: AccountRow, refused: ConnectorFailure): Promise<boolean> {
+    const { client } = this.runtime;
+    try {
+      const tool = check_tool(await this.connector_tools(row));
+      if (tool === null) return refused.status === 401;
+      return (
+        login_state(await client.run(row.connector_service, tool, row.connector_id!, {})) !==
+        'works'
+      );
+    } catch (error) {
+      console.warn('one connection check did not finish', row.service, String(error));
+      return false;
+    }
   }
 
   // Cards
@@ -415,7 +449,7 @@ export class ConnectionOperations extends RequestCardOperations<
       });
     } catch (error) {
       if (!(error instanceof PlannerError)) throw error;
-      answer = { state: 'failed', code: error.code, message: error.message };
+      answer = failed(error.code, error.message);
     }
     const unknown = answer.state === 'failed' && answer.code === NO_ANSWER;
     const attempt = await core.record_events_transaction(conversation_id, (tx) => {
@@ -435,7 +469,7 @@ export class ConnectionOperations extends RequestCardOperations<
         );
       }
       current.card.outcome = unknown ? 'unknown' : 'failed';
-      current.card.failure = answer.state === 'failed' ? answer.message : null;
+      current.card.failure = answer.state === 'failed' ? refusal_words(answer) : null;
       return this.tell_agent(
         tx,
         current,
@@ -998,7 +1032,7 @@ export class ConnectionOperations extends RequestCardOperations<
     if (row.mcp_address) await this.runtime.client.read_mcp_tools(row.connector_service, login.id);
     const tool = check_tool(await this.connector_tools(row));
     if (tool)
-      this.note_outcome(
+      await this.note_outcome(
         row,
         await this.runtime.client.run(row.connector_service, tool, login.id, {}),
       );
@@ -1031,6 +1065,21 @@ export class ConnectionOperations extends RequestCardOperations<
       await this.runtime.connector.stop();
     }
   }
+}
+const failed = (
+  code: string,
+  message: string,
+  status: number | null = null,
+  headers: Record<string, string> = {},
+): ActionAnswer => ({ state: 'failed', code, message, status, headers });
+function refusal_words({ status, message, headers }: Extract<ActionAnswer, { state: 'failed' }>) {
+  const later = headers['retry-after'];
+  return [
+    status === null ? message : `The service answered ${status}: ${message}`,
+    later && `Try again after: ${later}.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 const NO_ANSWER = 'no_answer';
 const NO_ANSWER_MESSAGE =
