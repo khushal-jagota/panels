@@ -19,6 +19,7 @@ import { dirname, join } from 'node:path';
 import { constants } from 'node:os';
 import { getSystemErrorName } from 'node:util';
 import { PlannerError } from '../core/contracts.ts';
+import { NotTaken } from '../core/http/not_taken.ts';
 import { flock } from '../core/locks/flock.ts';
 import { exclusive_existing_lock, missing } from './updates/attempts.ts';
 
@@ -106,11 +107,11 @@ export class WriteAdmission {
     return this.workspace_leases === 0 && this.machine_leases === 0;
   }
   refusal(): PlannerError {
-    return new PlannerError(
-      'update_in_progress',
+    return new NotTaken(
       this._reason === 'move'
         ? 'Writes are paused while Regular Staff moves to another server.'
         : 'Writes are paused for an owner update.',
+      'update_in_progress',
     );
   }
   close(
