@@ -14,6 +14,7 @@
   import { leaveDeletedManager, leaveDeletedTicket } from "../lib/settings/returnPlace";
   import { managerDeleteWarning } from "../lib/settings/statusText";
   import { openDialog, closeDialog, POP_AWAY } from "../lib/motion/presence";
+  import { closesWithBack } from "../lib/phone/travel.svelte";
   import type { ManagersResponse, ManagerSummary } from "../lib/types";
   import Button from "./Button.svelte";
 
@@ -119,7 +120,7 @@
   </span>
 {/snippet}
 
-<dialog bind:this={dialog} aria-labelledby={heading} aria-describedby={facts ? heading + "-detail" : undefined}
+<dialog bind:this={dialog} {@attach closesWithBack} aria-labelledby={heading} aria-describedby={facts ? heading + "-detail" : undefined}
   oncancel={event => { event.preventDefault(); cancel(); }} data-manager-deletion>
   {#if facts}
     <form onsubmit={event => { event.preventDefault(); void submit(); }}>

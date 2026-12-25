@@ -37,6 +37,13 @@ A connected service that signed out shows a problem card. One account: “Gmail 
 
 “Your staff, on real stickers” opens Order stickers in Settings. It shows in the wide layout when the oldest Manager is two weeks old and the home has at least two Managers beside The Boss. It stays for one day from the moment it is on screen. Ignored, it returns after two months. A press or the × hides it on this device for good. `web/src/lib/stickers/offer.ts` holds the rule. It is the one card that is not about setup, and its picture shows real characters as stickers in place of the felt room.
 
+## On a phone
+
+Two setup steps show only at phone width in a browser or the installed app:
+
+- “Keep it on your Home Screen” shows in the browser, from the second day on which that browser opens Regular Staff. On an iPhone it opens the steps. On Android it opens the browser's own install dialog, and does not show if the browser has none.
+- “Know when staff need you” shows in the installed app while its notifications are off. A press asks for permission. It does not show if the phone blocks them, because only the phone's settings can change that.
+
 ## The felt room
 
 Every card shows a felt scene, with its words on the empty wall. The images are in `assets/sidebar-cards/`, each named by its use, and every app reads the same files. The whole card activates its action. The × is a separate button.
