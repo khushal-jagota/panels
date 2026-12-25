@@ -10,17 +10,12 @@ import type { ExecutorDriverHost } from '../../core/executor.ts';
 import { remove_antigravity_session_files } from './session_files.ts';
 
 const NO_TOOLS = ['command(*)', 'read_file(*)', 'write_file(*)', 'mcp(*)', 'web(*)'];
-/** `agy` denies what is not allowed, because nobody can answer it here. */
+/**
+ * `agy` has no list of allowed tools that holds: without a denial it runs any command. So an agent
+ * that works is as free as in a conversation, only without the servers of the person.
+ */
 const tools = ({ program }: AgentQuestion) =>
-  JSON.stringify({
-    permissions:
-      program === undefined
-        ? { deny: NO_TOOLS }
-        : {
-            allow: [`command(${program}*)`, 'read_file(*)'],
-            deny: ['write_file(*)', 'mcp(*)', 'web(*)'],
-          },
-  });
+  JSON.stringify({ permissions: { deny: program === undefined ? NO_TOOLS : ['mcp(*)'] } });
 interface AgyResult {
   readonly response?: string;
   readonly conversation_id?: string;

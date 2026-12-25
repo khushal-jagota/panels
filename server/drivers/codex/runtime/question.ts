@@ -13,7 +13,6 @@ import { CodexAuthReading, read_a_failed_turn } from './auth_failure.ts';
 const OTHER_TOOLS = [
   'apps',
   'browser_use',
-  'code_mode_host',
   'computer_use',
   'goals',
   'hooks',
@@ -26,7 +25,8 @@ const OTHER_TOOLS = [
   'tool_suggest',
   'view_image',
 ];
-const SHELL_TOOLS = ['shell_tool', 'unified_exec'];
+/** Newer models start the shell through the code host. */
+const SHELL_TOOLS = ['shell_tool', 'unified_exec', 'code_mode_host'];
 interface CodexExecEvent {
   readonly type?: string;
   readonly item?: { readonly type?: string; readonly text?: string };
