@@ -265,6 +265,8 @@ private struct ReviewCardScreen<Bar: View>: View {
         case "ask":
             ReviewAskCard(item: item, isActive: isActive, decision: session.askDecisions.decision(for: item),
                           motion: motion, onSkip: skip, onResolve: { resolve($0) })
+        case ReviewItem.lateAnswerType:
+            ReviewLateAnswerCard(item: item, note: session.refusalNotes[item.id] ?? "", motion: motion, onSkip: skip, onResolve: { resolve($0) })
         case ReviewItem.returnedType:
             ReviewReturnedCard(item: item, isActive: isActive, returned: session.returnedDecision(item.id), motion: motion, onSkip: skip,
                                onResolve: { resolve($0) })

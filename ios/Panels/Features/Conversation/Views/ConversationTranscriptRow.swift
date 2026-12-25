@@ -295,7 +295,12 @@ struct ConversationTranscriptRow: View {
     // MARK: The thread's other items and lines
 
     @ViewBuilder private var system: some View {
-        if let body = row.body {
+        if let item = row.item, item.rowKind == "connection_card", row.body == nil {
+            // A large request comes on its own, so that it can be answered.
+            let failure = model.bodyErrors[item.key]
+            ConversationItemRow(line: .init(mark: .icon(.info), label: UserAttentionLabel.permission, preview: failure?.text ?? "Loading"))
+                .task(id: store.connectionSession) { await model.loadBody(item, using: store.client) }
+        } else if let body = row.body {
             switch body.kind {
             case "background_task_started", "background_task_ended":
                 let status = model.lastKnownStatus ?? model.status

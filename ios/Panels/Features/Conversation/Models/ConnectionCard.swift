@@ -37,7 +37,8 @@ extension ConversationBody {
         case "action" where card.tool != nil:
             options = [option("once", "Allow once", "allow_once"), option("always", "Always allow", "allow_always"),
                        option("everything", "Always allow everything in \(card.serviceName)", "allow_always"), option("decline", "No", "reject_once")]
-        case "action", "script": options = [option("once", "Allow once", "allow_once"), option("decline", "No", "reject_once")]
+        case "action": options = [option("once", "Allow once", "allow_once"), option("decline", "No", "reject_once")]
+        case "script": options = [option("once", "Allow this script", "allow_once"), option("decline", "No", "reject_once")]
         default: return nil
         }
         return .init(askId: cardId, title: ConnectionCardWords.title(card), detail: nil, options: options, connection: self)

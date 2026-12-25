@@ -431,7 +431,9 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
     var isProposal: Bool { reviewItemType == "proposal" }
     var isMessage: Bool { reviewItemType == "message" }
     static let returnedType = "returned"
-    var isReturned: Bool { reviewItemType == Self.returnedType }
+    /// The answer to a connection request that closed before. `field` is the ID of the saved answer.
+    static let lateAnswerType = "late_answer"
+    var isReturned: Bool { [Self.returnedType, Self.lateAnswerType].contains(reviewItemType) }
     func unreadRunIsCovered(through: Int) -> Bool {
         guard let latestOwnerMessageSequence else { return false }
         return through > ownerReadThroughSequence && through >= latestOwnerMessageSequence
@@ -444,6 +446,7 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
         switch reviewItemType {
         case "message": "message:\(conversationId ?? ""):\(waitingSince)"
         case "ask": "ask:\(conversationId ?? ""):\(waitingSince)"
+        case Self.lateAnswerType: "late_answer:\(field)"
         case Self.returnedType: "returned:\(ticketId):\(field):\(waitingSince):\(proposalID ?? 0)"
         default: "\(ticketId):\(field):\(waitingSince)" + (proposalID.map { ":proposal:\($0)" } ?? "")
         }
@@ -461,7 +464,7 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
         }
     }
     var owningTicketID: String? {
-        if isProposal || isReturned { return ticketId }
+        if isProposal || reviewItemType == Self.returnedType { return ticketId }
         return ownerKind == "ticket" ? ownerId : nil
     }
     var recapTarget: Principal? {

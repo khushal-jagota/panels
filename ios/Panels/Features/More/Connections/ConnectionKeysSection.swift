@@ -77,7 +77,7 @@ private struct OpenConnectionKey: View {
                 Text(state).font(PanelsTheme.TypeScale.small).foregroundStyle(value.needsValue ? PanelsTheme.error : PanelsTheme.faint)
                     .accessibilityLabel(value.needsValue ? state : "Saved")
             }
-            Button("Replace") { Haptics.play(.press); text = ""; saving.reset(); withAnimation(PanelsTiming.move.animation) { editing = value.name } }
+            Button("Replace") { Haptics.play(.press); text = ""; saving = SheetAction(); withAnimation(PanelsTiming.move.animation) { editing = value.name } }
                 .buttonStyle(ConnectionKeyStyle()).fixedSize().accessibilityLabel("Replace \(label)")
                 .accessibilityIdentifier("connection-key-replace.\(value.name)")
         }.frame(minHeight: 44)
