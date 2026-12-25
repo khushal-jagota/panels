@@ -1,7 +1,7 @@
 ---
 description: What an agent can reach on your computer, and how to give it less.
 ---
-An agent can reach what your account on that computer can reach: your files, your sign-ins and your tools. That is how it does real work for you. Claude Code and Codex rarely ask you before they act.
+An agent can reach what your account can reach on the computer where it runs: your files, your sign-ins and your tools. That is how it does real work for you. Claude Code and Codex rarely ask you before they act.
 
 For example, you connect GitHub and choose one [[Projects and code|project]]. The choice does not limit the agents. They use your GitHub sign-in, so they can still change your other code there, also the files that tell GitHub what to run by itself.
 
@@ -21,8 +21,8 @@ The approval rules of Regular Staff set the order of work, and they are not a lo
 Give your agents a computer of their own, and put on it only what the work needs.
 
 1. **Use a separate computer.** [[Install it|Install Regular Staff]] on a spare Mac or a Linux server that does not hold your own files. You can still [[Your other devices|use it from your own computer and phone]].
-2. **Sign in to little.** Sign in there to your [[AI accounts|AI account]] and to what the work needs, and to nothing else.
-3. **Give GitHub its own account.** Make a second GitHub account, invite it only to the code that the agents work on, and connect that one.
+2. **Sign in to only what the work needs.** That is your [[AI accounts|AI account]], and the services that the job uses.
+3. **Give GitHub its own account.** Make a second GitHub account, invite it only to the code that the agents work on, and connect that one. Do not sign in there with your own GitHub account.
 4. **Give keys that can do little.** If a job only reads from a service, give a key that can only read. Such a key cannot delete anything.
 5. **Keep release keys away.** Do not put the keys that publish your product on that computer, or where its GitHub account can use them. [[Does it release things without asking me?|Read more about releases]].
 
@@ -32,6 +32,6 @@ Some other agents ask before they act, and the request waits for you in [[Review
 
 ## Keys for other services
 
-When an agent needs a key for another service, you type it into a card, so it does not go into the chat. A script that uses the key can still read it.
+When an agent needs a key for another service, a card appears in its chat. The key that you type into the card does not become part of the chat. A script that uses the key can still read it.
 
 For where your work goes and who can see it, read [[Privacy and security]].
