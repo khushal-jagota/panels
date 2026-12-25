@@ -156,9 +156,10 @@ import UserNotifications
         }
         let changed = self.client?.baseURL != client.baseURL
         let connection = SettingsServerAddress.connection(to: client.baseURL, in: defaults)
-        // A home that moved keeps its cards, and so does the first refresh after a start.
+        // A home that moved keeps its cards, and so does the first refresh after a start. A refresh
+        // can still use the old address after the move is saved.
         let sameHome = if let connection, let lastConnection { connection == lastConnection }
-            else { self.client.map { SettingsServerAddress.latest($0.baseURL, in: defaults) == client.baseURL } ?? true }
+            else { self.client.map { SettingsServerAddress.latest($0.baseURL, in: defaults) == SettingsServerAddress.latest(client.baseURL, in: defaults) } ?? true }
         if !sameHome {
             leaveCards?()
             liveActivityTokens = LiveActivityTokens(pushToStart: liveActivityTokens.pushToStart)
@@ -433,6 +434,9 @@ import UserNotifications
                     // This must enumerate ActivityKit again, including when its last snapshot was empty.
                     refreshInventory?(observedGeneration)
                 }
+            } catch is PushPassKeeper.Refused {
+                // It would fail again, and a newer report can have a good token.
+                if scope == reportScope { reports.finish(success: true) }
             } catch {
                 guard scope == reportScope else { continue }
                 reports.finish(success: false)

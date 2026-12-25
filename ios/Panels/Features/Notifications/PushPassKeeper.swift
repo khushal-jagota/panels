@@ -13,8 +13,10 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
     private var waitUntil = Date.distantPast
     /// A wait of one delete holds back no other one, and neither does a wait of a pass.
     private var deleteAfter: [String: Date] = [:]
-    /// The service refused the form of a pass, so the same request would fail again.
-    private var refusedUntil: [UUID: Date] = [:]
+    /// The service refused the form of this request, so the same one would fail again. It is only in
+    /// memory, so an update of the app can try again.
+    private var refusedPass: (pass: PushPass, proof: String?, until: Date)?
+    private var refusedProof: (token: String, until: Date)?
     private static let afterRefusal: Double = 86_400
     private var putting: [String] = []
 
@@ -27,6 +29,10 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
     struct WaitsForProof: Error {
         /// False when no alert is on its way.
         let asked: Bool
+    }
+
+    struct Refused: LocalizedError {
+        var errorDescription: String? { "Our push service did not accept this request." }
     }
 
     // MARK: Renew
@@ -55,7 +61,7 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
     }
 
     private func send(_ connection: UUID, canAsk: Bool, _ change: (inout PushPass) throws -> Void) async throws -> PushPass {
-        guard Date.now >= max(waitUntil, refusedUntil[connection] ?? .distantPast) else { throw PushService.Unavailable() }
+        guard Date.now >= waitUntil else { throw PushService.Unavailable() }
         var pass = try storage.read().passes.first { $0.connection == connection } ?? Self.make(for: connection)
         try change(&pass)
         var known = 0
@@ -65,6 +71,9 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
             let proof = try storage.read().proof.flatMap { $0.token == token ? $0.value : nil }
             if pass.takenToken != token, proof == nil {
                 throw WaitsForProof(asked: canAsk ? try await askForProof(token) : false)
+            }
+            if let refusedPass, refusedPass.until > .now, refusedPass.proof == proof, Self.sameContent(refusedPass.pass, pass) {
+                throw Refused()
             }
             // The service refuses a pass that it does not know if the revision is above 1.
             let isNew = pass.takenToken == nil && pass.revision <= 1 && known == 0
@@ -106,11 +115,15 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
                 throw PushService.Unavailable()
             case .refused, .deleted, .asked:
                 pushLog.error("The push service refused a pass.")
-                refusedUntil[connection] = .now.addingTimeInterval(Self.afterRefusal)
-                throw PushService.Unavailable()
+                refusedPass = (sent, proof, .now.addingTimeInterval(Self.afterRefusal))
+                throw Refused()
             }
         }
         throw PushService.Unavailable()
+    }
+
+    private static func sameContent(_ pass: PushPass, _ other: PushPass) -> Bool {
+        pass.id == other.id && pass.alert == other.alert && pass.cardStart == other.cardStart && pass.cardUpdate == other.cardUpdate
     }
 
     private func save(_ pass: PushPass) throws {
@@ -145,24 +158,24 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
     /// True when Apple can bring the proof soon.
     private func askForProof(_ token: String?) async throws -> Bool {
         guard let token else { return false }
+        if let refusedProof, refusedProof.token == token, refusedProof.until > .now { return false }
         var all = try storage.read()
         if let last = all.proof, last.token == token, !last.canAskAgain { return last.asked.addingTimeInterval(60) > .now && last.wait == PushProof.usualWait }
         all.proof = PushProof(token: token)
         try storage.write(all)
-        let answer = await service.askForProof(token: token), wait: Double
-        switch answer {
+        switch await service.askForProof(token: token) {
         case .asked: return true
-        case .unavailable(let seconds): wait = seconds ?? 0
+        case .unavailable(let seconds):
+            all = try storage.read()
+            if all.proof?.token == token {
+                all.proof?.wait = seconds ?? 0
+                try storage.write(all)
+            }
+            if seconds == nil { throw PushService.Unavailable() }
         default:
             pushLog.error("The push service refused the question for a proof.")
-            wait = Self.afterRefusal
+            refusedProof = (token, .now.addingTimeInterval(Self.afterRefusal))
         }
-        all = try storage.read()
-        if all.proof?.token == token {
-            all.proof?.wait = wait
-            try storage.write(all)
-        }
-        if answer == .unavailable(retryAfter: nil) { throw PushService.Unavailable() }
         return false
     }
 

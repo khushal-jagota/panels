@@ -231,6 +231,29 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(selected, "card")
     }
 
+    /// Risk: a background reply saves the move, and a refresh that still has the old address ends the card.
+    @MainActor func testAnAnnouncedMoveKeepsTheCardsAlsoForARefreshWithTheOldAddress() async throws {
+        HomesStub.reset()
+        let session = HomesStub.session()
+        let suite = "moved-cards-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { HomesStub.reset(); UserDefaults().removePersistentDomain(forName: suite) }
+        let old = URL(string: "https://former-cards.invalid")!, new = URL(string: "https://current-cards.invalid")!
+        let saved = SavedHome(address: old, location: HomeLocation(address: old, id: "fern", number: 0))
+        try SettingsServerAddress.select(saved, in: defaults)
+        let controller = NotificationController(registrationEnabled: false, defaults: defaults, notificationAuthorization: { .authorized })
+        var left = 0
+        controller.leaveCards = { left += 1 }
+        await controller.refresh(using: APIClient(baseURL: old, session: session))
+        try SettingsServerAddress.confirm(HomeLocation(address: new, id: "fern", number: 1), replacing: saved, in: defaults)
+        for address in [old, new, old, new] {
+            await controller.refresh(using: APIClient(baseURL: address, session: session))
+        }
+        XCTAssertEqual(left, 0)
+        await controller.refresh(using: APIClient(baseURL: URL(string: "https://oak-cards.invalid")!, session: session))
+        XCTAssertEqual(left, 1)
+    }
+
     func testACardWithALargeGenerationEndsAndTheOthersStay() {
         let far = LiveActivityTokens.Activity(id: "far", generation: 1 << 60, state: "active")
         let good = LiveActivityTokens.Activity(id: "good", generation: Self.now, state: "active")

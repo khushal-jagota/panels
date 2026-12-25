@@ -565,6 +565,7 @@ private final class PushStandIn: Sendable {
                 XCTAssertTrue(controller.registrationMessage.hasPrefix("Apple did not confirm"))
             }
             XCTAssertEqual(questions.count, 1)
+            XCTAssertEqual(try storage.read().proof?.wait, limited ? 3600 : PushProof.usualWait, "Only a limit is saved")
 
             try seedProof(PushStandIn.proof(of: appleToken(0xA1)), asked: .now)
             refuse("PUT")
@@ -578,6 +579,30 @@ private final class PushStandIn: Sendable {
             XCTAssertEqual(push.calls("DELETE", PushStandIn.service).count, 1)
             XCTAssertEqual(try storage.read().deletes.count, 1)
         }
+    }
+
+    /// Risk: one refused request also holds back a new token or a new pass.
+    func testARefusedPassDoesNotHoldBackOtherRequests() async throws {
+        push.set { $0.refuses = ["PUT"] }
+        let controller = start()
+        try await open(controller, at: fern)
+        let refused = try XCTUnwrap(push.calls("PUT", PushStandIn.service).first)
+        push.set { $0.refuses = [] }
+        await controller.turnOff()
+        await controller.turnOn()
+        XCTAssertEqual(controller.registrationMessage, registered)
+        XCTAssertEqual(push.passes.count, 1)
+        XCTAssertNil(push.passes[refused.id])
+
+        push.set { $0.refuses = ["PUT"] }
+        var tokens = LiveActivityTokens(pushToStart: appleToken(0xC0))
+        controller.liveActivityTokensChanged(tokens)
+        try await waitFor("the refused card token") { push.calls("PUT", PushStandIn.service).contains { $0.address("card_start")?["token"] == appleToken(0xC0) } }
+        try await settle()
+        push.set { $0.refuses = [] }
+        tokens.pushToStart = appleToken(0xC1)
+        controller.liveActivityTokensChanged(tokens)
+        try await waitFor("the new card token") { push.passes.values.contains { $0.addresses["card_start"]?["token"] == appleToken(0xC1) } }
     }
 
     /// Risk: a home puts a proof into its own alert.
