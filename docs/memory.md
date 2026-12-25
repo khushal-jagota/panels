@@ -14,7 +14,7 @@ agent ── panels memory ──► server ──► GBrain server ──┐
 ```
 
 - The server starts three programs when the memory is on: Postgres, one GBrain server and GBrain's job worker. They listen on this machine only. A program that ends starts again. With the memory off, none of them runs.
-- An agent reaches GBrain only through `panels memory commands` and `panels memory use`. The server is therefore the one place that can refuse. A command gets GBrain's answer without a change.
+- An agent reaches GBrain only through `panels memory commands` and `panels memory use`. The server is therefore the one place that can refuse. Every Worker, every Manager and The Boss can use every command, for a read and for a write. Only the User can change the settings of the memory. A command gets GBrain's answer without a change.
 - After a sudden stop of the machine, searches and saves work again within seconds. The job worker waits up to a few minutes, because GBrain keeps the lock of the old one that long.
 
 ## The night

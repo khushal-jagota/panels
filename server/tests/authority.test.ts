@@ -15,6 +15,8 @@ import Fastify from 'fastify';
 import { createDatabase } from '../core/database/index.ts';
 import { registerArea } from '../core/authority/register.ts';
 import { decision_routes } from '../tickets/decision_routes.ts';
+import { create_memory_routes } from '../memory/routes.ts';
+import type { MemoryRuntime } from '../memory/composition.ts';
 import { installCompatibility } from '../core/http/compatibility.ts';
 import { install_request_lifetime } from '../core/http/lifetime.ts';
 import { install_server_link } from '../server_link/http.ts';
@@ -47,6 +49,23 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     PLAN_FAKE_NOW: '2026-11-11T10:00:00+00:00',
   });
   installMiddleware(app, config);
+  const memory_calls: string[] = [];
+  const memory = {
+    service: {
+      available: true,
+      choices: null,
+      state: null,
+      activity: 'off',
+      night_runs: false,
+      problem: null,
+      use: async (name: string) => (memory_calls.push(name), { is_error: false, text: name }),
+      change: () => memory_calls.push('settings'),
+      try_again: () => memory_calls.push('try again'),
+    },
+    agents: async () => [
+      { backend_key: 'claude', newest_small_model: 'small', newest_middle_model: 'middle' },
+    ],
+  } as unknown as MemoryRuntime;
   const admitted = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
   registerArea(
@@ -97,6 +116,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         scope.post('/messages/send', async (request) => services.identity(request));
         scope.get('/updates/identity-proof', async (request) => services.identity(request));
         await scope.register(decision_routes, services);
+        await scope.register(create_memory_routes(memory), services);
       },
     },
     { database: db, config, clock: buildClock(config) },
@@ -145,6 +165,38 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       expect((await app.inject({ method, url, headers })).statusCode, `${method} ${url}`).toBe(
         status,
       );
+    // Risk: the rule refuses every agent the commands of the memory, or lets one change its settings.
+    const choices = {
+      enabled: true,
+      only_my_taste: false,
+      backend_key: 'claude',
+      small_model: null,
+      middle_model: null,
+      days_between_nights: 1,
+      time_zone: 'UTC',
+    };
+    for (const [headers, agent, settings] of [
+      [workerHeaders, 200, 400],
+      [managerHeaders, 200, 400],
+      [chiefHeaders, 200, 400],
+      [{}, 200, 200],
+      [{ authorization: 'Bearer invalid' }, 400, 400],
+    ] as const) {
+      memory_calls.length = 0;
+      const statuses = [];
+      for (const [method, url, payload] of [
+        ['POST', '/api/memory/commands/get_page', { slug: 'a' }],
+        ['POST', '/api/memory/commands/put_page', { slug: 'a', content: 'b' }],
+        ['PUT', '/api/memory', choices],
+        ['POST', '/api/memory/try-again', {}],
+      ] as const)
+        statuses.push((await app.inject({ method, url, headers, payload })).statusCode);
+      expect(statuses).toEqual([agent, agent, settings, settings]);
+      expect(memory_calls).toEqual([
+        ...(agent === 200 ? ['get_page', 'put_page'] : []),
+        ...(settings === 200 ? ['settings', 'try again'] : []),
+      ]);
+    }
     const owner = await app.inject({
       method: 'PATCH',
       url: '/api/tickets/t',
