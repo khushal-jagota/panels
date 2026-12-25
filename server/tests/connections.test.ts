@@ -449,6 +449,11 @@ test('an action reaches the service only as the permissions of its account say',
   expect(
     direct('gmail', '/users/me/labels', { headers: { 'X-HTTP-Method-Override': 'DELETE' } }),
   ).toBe(false);
+  for (const name of ['$httpMethod', 'x-http-METHOD', '_Override', 'q'])
+    expect([name, direct('gmail', '/users/me/labels', { query: { [name]: 'DELETE' } })]).toEqual([
+      name,
+      name === 'q',
+    ]);
   // Both names of a repository on GitHub have the same reads, and no others.
   for (const repository of ['/repos/nora/site', '/repositories/77']) {
     expect(direct('github', `${repository}/issues`)).toBe(true);
