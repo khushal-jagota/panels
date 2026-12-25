@@ -1,5 +1,5 @@
 import type { DriverManifest } from '../core/manifest.ts';
-import { claude_offered_models } from './offered_models.ts';
+import { claude_offered_models } from './models.ts';
 
 const SDK = 'server/node_modules/@anthropic-ai/claude-agent-sdk';
 
