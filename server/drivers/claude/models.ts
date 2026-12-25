@@ -5,7 +5,12 @@ import type { BackendCapabilities } from '../core/capabilities.ts';
 import type { SelectionTransitionInput, SelectionTransitionPlan } from '../core/selection.ts';
 
 export const CLAUDE_CAPABILITIES: BackendCapabilities = {
-  sessions: { supportsModelSwitchInSession: false },
+  sessions: {
+    supportsModelSwitchInSession: false,
+    fixesAccessAtStart: true,
+    changesAccessWhileRunning: true,
+    startsWithFullAccessUnlessTold: true,
+  },
   turns: { supportsActiveSteering: true, wakesOnBackgroundCompletion: true },
 };
 

@@ -1,0 +1,99 @@
+import { access, constants } from 'node:fs/promises';
+import { delimiter, join } from 'node:path';
+import type { Options, Settings } from '@anthropic-ai/claude-agent-sdk';
+import { ALLOWED_PANELS_COMMANDS } from '../../../agent_access/allowed_commands.ts';
+import type { OwnedOneShotChildren } from '../../../lifecycle/contracts.ts';
+import type { MissingSandboxTools } from '../../../conversation/snapshot/contracts.ts';
+import { CLAUDE_PERMISSION_MODE } from './configuration.ts';
+
+const TOOLS = [
+  { program: 'bwrap', name: 'bubblewrap' },
+  { program: 'socat', name: 'socat' },
+];
+const TRIAL_MS = 5_000;
+const INSTALLERS = [
+  { program: 'apt-get', command: 'sudo apt-get install' },
+  { program: 'dnf', command: 'sudo dnf install' },
+  { program: 'pacman', command: 'sudo pacman -S' },
+  { program: 'zypper', command: 'sudo zypper install' },
+];
+type Environment = Readonly<Record<string, string | undefined>>;
+
+async function on_path(program: string, environment: Environment): Promise<boolean> {
+  for (const folder of (environment.PATH ?? '').split(delimiter).filter(Boolean))
+    if (
+      await access(join(folder, program), constants.X_OK).then(
+        () => true,
+        () => false,
+      )
+    )
+      return true;
+  return false;
+}
+/** Some systems have bubblewrap and stop it until a person changes a setting. */
+function bubblewrap_starts(
+  children: OwnedOneShotChildren,
+  environment: Environment,
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    const child = children.spawn(
+      'bwrap',
+      ['--ro-bind', '/', '/', '--unshare-net', '--unshare-pid', '--proc', '/proc', 'true'],
+      { env: { PATH: environment.PATH }, stdio: 'ignore', timeout: TRIAL_MS },
+    );
+    child.once('error', () => resolve(false));
+    child.once('close', (code) => resolve(code === 0));
+  });
+}
+/** Null: the sandbox of Claude Code can start on this computer. */
+export async function missing_sandbox_tools(
+  children: OwnedOneShotChildren,
+  environment: Environment,
+  platform: NodeJS.Platform = process.platform,
+): Promise<MissingSandboxTools | null> {
+  if (platform !== 'linux') return null;
+  const names: string[] = [];
+  for (const { program, name } of TOOLS)
+    if (!(await on_path(program, environment))) names.push(name);
+  if (names.length === 0)
+    return (await bubblewrap_starts(children, environment))
+      ? null
+      : { names: [], install_command: null };
+  for (const { program, command } of INSTALLERS)
+    if (await on_path(program, environment))
+      return { names, install_command: `${command} ${names.join(' ')}` };
+  return { names, install_command: null };
+}
+
+/** Claude Code matches each command from its start, and only if it stands alone. */
+const COMMANDS = ALLOWED_PANELS_COMMANDS.map((command) => `panels ${command}:*`);
+
+/**
+ * Without a sandbox, Claude Code asks before each command. With one, it must refuse to start if the
+ * sandbox fails, because it runs the commands inside without a question.
+ */
+export const asks_first_settings = (
+  has_sandbox: boolean,
+): Pick<Settings, 'permissions' | 'sandbox'> => ({
+  permissions: { allow: COMMANDS.map((command) => `Bash(${command})`) },
+  sandbox: has_sandbox
+    ? {
+        enabled: true,
+        failIfUnavailable: true,
+        autoAllowBashIfSandboxed: true,
+        excludedCommands: COMMANDS,
+      }
+    : { enabled: false },
+});
+export const ASKS_FIRST_MODE: Options['permissionMode'] = 'acceptEdits';
+
+export type ClaudeAccess =
+  { readonly asks_first: false } | { readonly asks_first: true; readonly has_sandbox: boolean };
+
+export const access_mode = ({ asks_first }: ClaudeAccess) =>
+  asks_first ? ASKS_FIRST_MODE : CLAUDE_PERMISSION_MODE;
+/** For a running Claude Code. Null takes our value away again. */
+export const access_settings = (access: ClaudeAccess) =>
+  access.asks_first
+    ? asks_first_settings(access.has_sandbox)
+    : { permissions: null, sandbox: { enabled: false } };

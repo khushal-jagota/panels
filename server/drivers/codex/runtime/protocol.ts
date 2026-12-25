@@ -81,11 +81,15 @@ export interface DangerFullAccessSandboxPolicy {
 }
 export interface WorkspaceWriteSandboxPolicy {
   type: 'workspaceWrite';
+  writableRoots: string[];
+  networkAccess: boolean;
+  excludeTmpdirEnvVar: boolean;
+  excludeSlashTmp: boolean;
 }
 export interface ThreadStartParams {
   cwd: string;
   model?: string | null;
-  approvalPolicy: 'never' | 'untrusted';
+  approvalPolicy: 'never' | 'on-request';
   approvalsReviewer: 'user';
   sandbox: 'danger-full-access' | 'workspace-write';
   developerInstructions?: string | null;
@@ -101,7 +105,7 @@ export interface TurnStartParams {
   clientUserMessageId?: string;
   model?: string | null;
   effort?: string | null;
-  approvalPolicy: 'never' | 'untrusted';
+  approvalPolicy: 'never' | 'on-request';
   approvalsReviewer: 'user';
   sandboxPolicy: DangerFullAccessSandboxPolicy | WorkspaceWriteSandboxPolicy;
 }
@@ -704,6 +708,9 @@ export const CommandExecutionRequestApprovalParams = {
       command: optional(item.command, string),
       cwd: optional(item.cwd, string),
       reason: optional(item.reason, string),
+      networkApprovalContext: optional(item.networkApprovalContext, (context) => ({
+        host: string(object(context).host),
+      })),
     };
   },
 };

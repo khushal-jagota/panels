@@ -53,6 +53,10 @@ import { MachinePresenceService } from './home_presence.ts';
 import { MachineRemoteChild } from './home_remote_child.ts';
 import { awaited_home_request } from '../work_moves/homes_data.ts';
 import { previous_manager_id } from '../managers/id_replacements.ts';
+
+const ACCESS_CHANGE_ANSWER_SECONDS = 10;
+export const MACHINE_CANNOT_ASK_FIRST =
+  'Update this machine, then send a message again. Its version cannot make this agent program ask first.';
 interface Drain {
   reference: ChildReference;
   replaced_by: string;
@@ -132,6 +136,8 @@ export class MachineRuns {
   create(options: Parameters<BackendChildFactory>[0]): MachineRemoteChild {
     this.admit();
     const owner = this.require_current_owner(options.resolved_start);
+    if (options.resolved_start.asks_first && !this.presence.agent_access())
+      throw new BackendSpawnFailed(MACHINE_CANNOT_ASK_FIRST);
     const previous =
       owner.kind === 'manager'
         ? this.database.read((sql) => previous_manager_id(sql, owner.id))
@@ -370,6 +376,22 @@ export class MachineRuns {
       )
         throw new ExecutorValidationError('Prompt outcome does not match its command');
       return outcome;
+    });
+  }
+  /** Without it, the machine starts these programs with full access and cannot change that. */
+  takes_agent_access(): boolean {
+    return this.presence.agent_access();
+  }
+  /** Null: no answer in time. */
+  change_access(command: WireValue<'ChildCommand'>): Promise<WireValue<'CommandOutcome'> | null> {
+    return this.own(async () => {
+      if (!(await this.put(command))) return null;
+      const result = await this.mailbox.wait_result(
+        command.command_id,
+        ACCESS_CHANGE_ANSWER_SECONDS,
+        { signal: this.cancellation.signal },
+      );
+      return result?.child_outcome ?? null;
     });
   }
   supports_steer_file_preparation(child: ChildReference): boolean {

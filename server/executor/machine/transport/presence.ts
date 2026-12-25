@@ -265,6 +265,7 @@ export class MachineLeaseLoop {
       ticket_code: true,
       command_runs: true,
       agent_accounts: true,
+      agent_access: true,
       prepare_steer_files: true,
       manager_workspace_handoff: true,
       brings_ticket_files: true,

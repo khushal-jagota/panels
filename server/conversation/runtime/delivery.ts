@@ -36,6 +36,7 @@ import {
   BackendAdapterError,
 } from '../backends/contracts.ts';
 import { has_full_access } from './answers.ts';
+import { child_full_access, take_current_access } from './access.ts';
 import type { BackendChild, TurnToken } from '../backends/contracts.ts';
 import {
   PromptDeliveryRefusalReason as R,
@@ -91,7 +92,6 @@ import { ConversationRecord } from '../record/contracts.ts';
 import { wait_for_item } from '../../executor/item_budget.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 
-export const child_full_access = new WeakMap<BackendChild, boolean>();
 function result(values: Partial<DeliveryAttempt> = {}): DeliveryAttempt {
   return {
     refusal_reason: null,
@@ -180,14 +180,16 @@ async function ensure_child(
     account_for_start(sql, { program, account_id: account_id ?? program, machine_id }),
   );
   if ('refusal' in account) throw new BackendSpawnFailed(account.refusal);
+  const instance = host.options.backend_registry.require_live(program);
+  const full_access = has_full_access(host, state);
   const resolved = new ResolvedConversationStart({
     ...previous,
     // An older machine does not know an account, so the first one is not named.
     ...(account.account_id === program ? {} : { account_id: account.account_id }),
     ...message.selection_change,
-    dangerous_mode: has_full_access(host, state),
+    dangerous_mode: full_access,
+    asks_first: !full_access && instance.capabilities.sessions.startsWithFullAccessUnlessTold,
   });
-  const instance = host.options.backend_registry.require_live(resolved.backend_key);
   const sink = host.make_sink(state);
   state.child_event_sink = sink;
   const child = instance.child_factory({
@@ -195,7 +197,7 @@ async function ensure_child(
     event_sink: sink,
     message_files: host.options.message_files,
   });
-  child_full_access.set(child, resolved.dangerous_mode);
+  child_full_access.set(child, full_access);
   const retained = host.retained_run(state);
   if (retained === null) throw new BackendSpawnFailed('Backend did not retain its run identity');
   state.retained_child_reference = retained.reference;
@@ -577,12 +579,8 @@ export async function deliver_prompt(
   };
   let rebound = false;
   try {
-    // These backends take no steer, so restarting the child for this message cuts no turn short.
-    if (
-      had_child &&
-      planner?.capabilities.sessions.fixesAccessAtStart &&
-      child_full_access.get(child) !== has_full_access(host, state)
-    )
+    // This message starts a new turn, so restarting the child for it cuts no turn short.
+    if (had_child && planner !== null && !(await take_current_access(host, state, child)))
       throw new NeedsRebind(`${planner.driver_kind} restarts so its access applies`);
     if (had_child && planner !== null) {
       const current = selection_of(child);

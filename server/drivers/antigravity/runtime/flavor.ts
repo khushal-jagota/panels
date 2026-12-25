@@ -69,7 +69,9 @@ export function create_antigravity_flavor(
         children: one_shot_children,
         environment: antigravity_probe_environment(launch),
       });
-      return start.access === ConversationAccess.full && ANTIGRAVITY_SKIP_PERMISSIONS
+      return start.access === ConversationAccess.full &&
+        !start.asks_first &&
+        ANTIGRAVITY_SKIP_PERMISSIONS
         ? { ...launch, argv: [...launch.argv, '--dangerously-skip-permissions'] }
         : launch;
     },

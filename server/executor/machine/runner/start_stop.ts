@@ -408,6 +408,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
           background_task_ids: new Set(),
           model: localized_start.model,
           reasoning_effort: localized_start.reasoning_effort,
+          asks_first: localized_start.asks_first === true,
         };
         const notices: StartNotice[] = [];
         if (fresh_copy_delivered)

@@ -168,6 +168,8 @@ export class ResolvedConversationStart {
   /** The program had full access when this process started. The name is the one of the machine
    * protocol. */
   readonly dangerous_mode: boolean;
+  /** Absent: a program that starts with full access unless it is told otherwise does so. */
+  readonly asks_first?: true;
   constructor(values: {
     conversation_id: string;
     backend_key: BackendInstanceId;
@@ -179,6 +181,7 @@ export class ResolvedConversationStart {
     access: ConversationAccess;
     workspace_path_policy?: WorkspacePathPolicy;
     dangerous_mode?: boolean;
+    asks_first?: boolean;
   }) {
     this.conversation_id = values.conversation_id;
     this.backend_key = values.backend_key;
@@ -193,6 +196,7 @@ export class ResolvedConversationStart {
         ? WorkspacePathPolicy.home_relative
         : values.workspace_path_policy;
     this.dangerous_mode = values.dangerous_mode ?? false;
+    if (values.asks_first) this.asks_first = true;
   }
 }
 export class DeploymentRecoveryReference {

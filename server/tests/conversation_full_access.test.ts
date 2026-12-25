@@ -176,6 +176,25 @@ test('full access allows an ask at once; a failed or switched-off answer and the
   await vi.waitFor(async () =>
     expect((await f.children[1]!.inspect()).delivered_text.join('')).toContain('two'),
   );
+
+  // Claude Code takes a change at once, also while it works, and keeps its process.
+  Object.assign(
+    scripted_instance_controls(
+      f.core.options.backend_registry,
+      f.core.conversations.get('core')!.record.backend_key,
+    ).capabilities.sessions,
+    { changesAccessWhileRunning: true },
+  );
+  const change_access = vi.fn(async (_asks_first: boolean) => {});
+  const running = f.core.conversations.get('core')!.child!;
+  Object.assign(running, { change_access });
+  full_access.on = true;
+  await f.core.settle_permission_asks_for_full_access();
+  await f.core.settle_permission_asks_for_full_access();
+  full_access.on = false;
+  await f.core.settle_permission_asks_for_full_access();
+  expect(change_access.mock.calls).toEqual([[false], [true]]);
+  expect(f.core.conversations.get('core')!.child).toBe(running);
   await f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
 });
 

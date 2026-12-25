@@ -5,8 +5,7 @@ import {
 } from '../../../conversation/events.ts';
 import type { UserInputAnswer } from '../../../conversation/events.ts';
 import * as P from './protocol.ts';
-import { shortened } from './events.ts';
-import { TOOL_CALL_TITLE_MAXIMUM_CHARACTERS } from './adapter_configuration.ts';
+import { RUN_A_COMMAND, USE_THE_INTERNET } from '../../core/ask_words.ts';
 export const PERMISSION_ASK_OPTIONS = [
   new PermissionAskOption({ option_id: 'accept', label: 'Approve', option_kind: 'allow_once' }),
   new PermissionAskOption({
@@ -16,16 +15,32 @@ export const PERMISSION_ASK_OPTIONS = [
   }),
   new PermissionAskOption({ option_id: 'decline', label: 'Decline', option_kind: 'reject_once' }),
 ];
+/** Codex sends the shell call. A person reads the command that the agent wrote. */
+export function plain_command(command: string): string {
+  const quoted = /^(?:\/\S*\/)?(?:ba|z|da)?sh -l?c (.+)$/s.exec(command)?.[1];
+  if (quoted === undefined) return command;
+  const word = /'([^']*)'|"((?:[^"\\]|\\[\s\S])*)"|\\([\s\S])|([^\s'"\\]+)/gy;
+  let plain = '';
+  let end = 0;
+  for (const match of quoted.matchAll(word)) {
+    const [text, single, double, escaped, bare] = match;
+    plain += single ?? double?.replace(/\\(["\\$`])/g, '$1') ?? escaped ?? bare ?? '';
+    end = match.index + text.length;
+  }
+  return end === quoted.length ? plain : command;
+}
 export function permission_ask(
   method: string,
   params: P.HandledServerRequest,
-): { turn_id: string; title: string; detail: string | null } | null {
+): { turn_id: string; title: string; detail: string | null; reason: string | null } | null {
   if (method === 'item/commandExecution/requestApproval') {
     const given = params as P.CommandExecutionRequestApprovalParams;
+    const site = given.networkApprovalContext?.host;
     return {
       turn_id: given.turnId,
-      title: `Run ${shortened(given.command || given.itemId, TOOL_CALL_TITLE_MAXIMUM_CHARACTERS)}`,
-      detail: given.reason || given.cwd,
+      title: site ? USE_THE_INTERNET : RUN_A_COMMAND,
+      detail: site || (given.command ? plain_command(given.command) : given.cwd),
+      reason: given.reason,
     };
   }
   if (method === 'item/fileChange/requestApproval') {
@@ -33,7 +48,8 @@ export function permission_ask(
     return {
       turn_id: given.turnId,
       title: 'Change files',
-      detail: given.reason || given.grantRoot,
+      detail: given.grantRoot,
+      reason: given.reason,
     };
   }
   return null;

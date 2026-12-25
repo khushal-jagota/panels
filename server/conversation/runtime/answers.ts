@@ -26,6 +26,7 @@ import {
 import type { LifecycleFact } from '../record/lifecycle.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 import type { ConversationCoreOptions, RuntimeMutation } from './contracts.ts';
+import { change_access_of_running_agents } from './access.ts';
 import { field_mutation } from './save_attempt.ts';
 import type { ConversationState } from './state.ts';
 import { same_turn } from './state.ts';
@@ -309,7 +310,7 @@ export async function settle_permission_asks_for_full_access(
   seconds = FULL_ACCESS_SETTLE_SECONDS,
 ): Promise<void> {
   await settle_within([...host.full_access_answers], seconds);
-  const work: Promise<void>[] = [];
+  const work = change_access_of_running_agents(host);
   for (const conversation_id of host.options.store.conversations_with_waiting_permission_asks()) {
     const state = host.conversation_state(conversation_id);
     const on = state !== null && has_full_access(host, state);

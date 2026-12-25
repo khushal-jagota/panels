@@ -41,7 +41,7 @@ const start = new ResolvedConversationStart({
 
 // Risk: agy runs on a state directory other than the CLI's own login, or a server Google
 // credential signs agy in as someone else.
-test('a full-access launch skips permissions, uses the CLI login, and inherits no credential', async () => {
+test('a full-access launch skips permissions, one that asks first does not, and both use the CLI login and inherit no credential', async () => {
   const launch = await flavor.launch(start);
   expect(launch.argv).toEqual([
     executable,
@@ -51,6 +51,8 @@ test('a full-access launch skips permissions, uses the CLI login, and inherits n
     '--disable-telemetry',
     '--dangerously-skip-permissions',
   ]);
+  const asks_first = new ResolvedConversationStart({ ...start, asks_first: true });
+  expect((await flavor.launch(asks_first)).argv).not.toContain('--dangerously-skip-permissions');
   const environment = acp_child_environment(launch.environment_overrides, start, {
     HOME: '/home/owner',
     PATH: '/usr/bin',

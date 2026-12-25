@@ -50,6 +50,8 @@ export interface WorkspaceOptions {
   on_fresh_copy?: (delivered: () => void) => void;
   /** The Ticket moved here. Its start must not wait for a starting branch that is gone. */
   after_move?: boolean;
+  /** The agent that starts here asks first. */
+  checkout_asks_first?: boolean;
   /** A checkout does not start from where the Worker expects it. */
   tell_worker?: (words: string) => Promise<void>;
   defer_clone?: (finish: (signal: AbortSignal) => Promise<void>) => void;

@@ -159,6 +159,13 @@ async function invoke(
         };
       return typeof result === 'string' ? { cancellation: result } : {};
     }
+    case 'change_access':
+      if (child.native.change_access === undefined)
+        throw new MachineChildAdmissionRefused('this agent takes a new access only at its start');
+      invoking();
+      await child.native.change_access(args.asks_first);
+      child.asks_first = args.asks_first;
+      return {};
     case 'answer_permission_ask':
       check_answer(dependencies, child, args.answer);
       invoking();
