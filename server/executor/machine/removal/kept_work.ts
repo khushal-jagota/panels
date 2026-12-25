@@ -12,6 +12,7 @@ import { executor_link_server_folders } from '../transport/executor_link.ts';
 import type { MachineServerRecord } from '../../../server_link/contracts.ts';
 import { OWNERSHIP_FILE } from '../../../ticket_workspaces/contracts.ts';
 import type { WorkspaceOptions } from '../../../ticket_workspaces/contracts.ts';
+import { further_checkouts } from '../../../ticket_workspaces/filesystem/further_folders.ts';
 import { checkouts, entry_stat } from '../../../ticket_workspaces/filesystem/shared.ts';
 import type { KeptWork, KeptWorkItem } from '../../wire.generated.ts';
 import type { ExecutorPaths } from '../configuration.ts';
@@ -141,10 +142,13 @@ export class KeptWorkSearch {
     const worktree = ticket_worktree(folder);
     if ((await names_in(worktree)).length && !(await entry_stat(join(worktree, '.git'))))
       this.keep(owner_id, worktree, 'files in a work folder without Git');
+    const further = new Set((await further_checkouts(folder)).map(([name]) => name));
     for (const name of names)
       if (name === EARLIER_FILES) this.keep(owner_id, join(folder, name), OLDER_FILES);
       else if (
         !TICKET_ENTRIES.has(name) &&
+        !further.has(name) &&
+        !(await entry_stat(join(folder, name)))?.isSymbolicLink() &&
         !is_rebuilt(name) &&
         !name.startsWith('.clone-') &&
         !(name.startsWith('.') && (await holds_only_locks(join(folder, name))))

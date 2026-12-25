@@ -293,6 +293,16 @@ export class SqliteCommandMailbox {
       options,
     );
   }
+  async put_ticket_code_request(
+    request: WireValue<'TicketCodeRequest'>,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<WireValue<'MailboxCommand'>> {
+    return this.put(
+      (tx, now) => data.insert_ticket_code_request(tx, request, now, this.machine_id),
+      true,
+      options,
+    );
+  }
   /**
    * The run and its mailbox command commit together, once for each attempt. `in_transaction`
    * commits with them: the core marks its attempt sent there.
