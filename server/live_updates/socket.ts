@@ -9,7 +9,7 @@ import type { Clock } from '../core/clock.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
-import { is_executor_link_connection } from '../core/http/executor_link.ts';
+import { machine_code_connection } from '../core/http/machine_code_connection.ts';
 import { raw_header_map, trusted_ingress_login } from '../core/http/middleware.ts';
 import { ClientLiveStreams } from '../core/http/live_streams/index.ts';
 import {
@@ -406,11 +406,8 @@ export function install_live_socket(app: FastifyInstance, services: LiveSocketSe
     const moved = moved_location(services.database);
     if (moved) return refuse_moved_upgrade(moved, socket);
     try {
-      if (is_executor_link_connection(request.socket))
-        throw new PlannerError(
-          'agent_forbidden',
-          'the local executor link serves executor routes only',
-        );
+      if (machine_code_connection(request.socket) !== null)
+        throw new PlannerError('agent_forbidden', 'a machine link serves executor routes only');
       const login = trusted_ingress_login(services.config, raw_header_map(request), 'websocket');
       // The login check passes a request with no login header. This gate does not.
       if (services.config.trusted_ingress_provider && login === null)
