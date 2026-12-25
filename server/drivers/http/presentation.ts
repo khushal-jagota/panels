@@ -42,6 +42,7 @@ function driver_presentation(driver: CardDriver): DriverPresentation {
     label: driver.client.label,
     ...(driver.client.machine_named ? { machine_named: true } : {}),
     ...(driver.client.account_name ? { account_name: driver.client.account_name } : {}),
+    ...(driver.client.first_in_setup ? { first_in_setup: true } : {}),
     ...(driver.client.installed_by_person
       ? { installed_by_person: driver.client.installed_by_person }
       : {}),

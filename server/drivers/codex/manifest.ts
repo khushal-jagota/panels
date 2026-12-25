@@ -12,7 +12,7 @@ export const codex_manifest: DriverManifest = {
   accounts: 'several',
   launcher_environment_names: ['OPENAI_API_KEY'],
   install: { release_check: true, darwin_path_executable: true },
-  account_install: { kind: 'npm', package: '@openai/codex' },
+  account_install: { kind: 'npm', package: '@openai/codex', tells_progress: true },
   memory: {
     small_model_family: 'luna',
     middle_model_family: 'sol',
