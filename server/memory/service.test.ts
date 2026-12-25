@@ -277,6 +277,7 @@ test('the page names the day of a copy that is old or does not load, also when t
   const folder = new MemoryFolder(join(root, 'planner.db'));
   const copied_at = '2026-03-01T12:00:00.000Z';
   let refusal = new Error('GBrain refuses the copy');
+  let model_problem: { readonly kind: 'no_model' } | null = null;
   const memory = new MemoryService({
     folder,
     brain: {
@@ -287,7 +288,7 @@ test('the page names the day of a copy that is old or does not load, also when t
     },
     agents: {
       options: async () => [{ backend_key: 'first' }],
-      models: async () => ({ models: {}, problem: null }),
+      models: async () => ({ models: {}, problem: model_problem }),
       start: async () => ({ address: '', key: '' }),
       stop: async () => {},
     },
@@ -315,6 +316,7 @@ test('the page names the day of a copy that is old or does not load, also when t
     await memory.settled();
     expect(await problem()).toEqual({ kind: 'did_not_start', copied_at });
     refusal = new DiskIsFull();
+    model_problem = { kind: 'no_model' };
     await memory.change({ ...choices, enabled: true });
     await memory.settled();
     expect(await problem()).toEqual({ kind: 'disk_is_full' });

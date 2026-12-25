@@ -390,10 +390,11 @@ export class MemoryService {
     if (choices.setup_step !== null) return this.#setup_problem;
     if (!choices.enabled) return this.#old_copy();
     if (!brain.available) return { kind: 'not_in_package' };
+    // Before the models: without a model the memory still searches, and with a full disk it does not.
+    if (this.#start_problem === 'disk_is_full') return { kind: 'disk_is_full' };
     const { problem } = await agents.models(model_choices(choices));
     if (problem !== null) return problem;
     const state = this.#state;
-    if (this.#start_problem === 'disk_is_full') return { kind: 'disk_is_full' };
     if (this.#start_problem === 'did_not_start')
       return {
         kind: 'did_not_start',
