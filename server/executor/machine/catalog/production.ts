@@ -257,7 +257,7 @@ export function create_machine_catalog(options: {
     const { program, probes: own_probes } = account;
     await release(key, () => program.source.shutdown?.());
     await program.engine?.shutdown();
-    if (own_probes !== options.environment) await own_probes.shutdown?.();
+    if (own_probes !== options.environment) await own_probes.end?.();
     await Promise.allSettled(
       [...probes].flatMap(([probe, of_key]) => (of_key === key ? [probe] : [])),
     );

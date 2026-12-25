@@ -233,6 +233,9 @@ export class SubprocessBackendProbeEnvironment implements BackendProbeEnvironmen
   async shutdown(): Promise<void> {
     await this.commands.shutdown();
   }
+  async end(): Promise<void> {
+    await this.commands.end();
+  }
   constructor(
     children: OwnedOneShotChildren,
     environment: Readonly<NodeJS.ProcessEnv> = process.env,

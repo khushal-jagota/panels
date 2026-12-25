@@ -10,7 +10,6 @@ import { identity } from '../../../conversation/snapshot/identity.ts';
 const optional_text = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() ? value.trim() : null;
 export function read_claude_identity(outcome: CommandOutcome): BackendIdentity {
-  if (outcome.exit_code !== 0) return identity('unknown');
   let reported: unknown;
   try {
     reported = JSON.parse(outcome.standard_output);
@@ -21,7 +20,9 @@ export function read_claude_identity(outcome: CommandOutcome): BackendIdentity {
     return identity('unknown');
   const value = reported as Record<string, unknown>;
   if (typeof value.loggedIn !== 'boolean') return identity('unknown');
+  // Claude ends with code 1 when nobody is signed in.
   if (!value.loggedIn) return identity('unauthenticated');
+  if (outcome.exit_code !== 0) return identity('unknown');
   const subscription = optional_text(value.subscriptionType);
   const method = optional_text(value.authMethod);
   const detail =

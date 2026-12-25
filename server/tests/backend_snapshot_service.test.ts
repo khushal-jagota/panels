@@ -1003,7 +1003,7 @@ test('Claude freshness_key invalidates on credentials metadata and oauthAccount 
     const vps_env = new RecordingBackendProbeEnvironment();
     vps_env.executables.set('claude', '/synthetic/claude');
     vps_env.outcomes.set(JSON.stringify(['/synthetic/claude', '--version']), recorded('2.1.326'));
-    let vps_identity = recorded(JSON.stringify({ loggedIn: false }));
+    let vps_identity = recorded(JSON.stringify({ loggedIn: false }), 1);
     let vps_probes = 0;
     const vps_service = new BackendSnapshotService({
       environment: vps_env,

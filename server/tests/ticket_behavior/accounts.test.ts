@@ -118,7 +118,7 @@ test('a Ticket runs on its account, and a start or turn that the account ends sa
   // A removal stops the agent that runs. The Ticket does not wait in silence.
   expect((await owner.make_default_account('codex')).status).toBe(200);
   expect(await world.ticket(ticket)).toMatchObject({ agent_state: 'working' });
-  expect(await owner.remove_account(team)).toMatchObject({ status: 200, body: {} });
+  expect(await world.remove_running_account(team)).toMatchObject({ status: 200, body: {} });
   await refused('could not start (account_removed): The account "Team 2" was removed.');
   expect((await world.ticket(ticket)).agent_state).not.toBe('working');
   expect((await owner.restart_worker(ticket)).status).toBe(200);

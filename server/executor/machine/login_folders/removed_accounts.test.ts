@@ -19,7 +19,7 @@ function machine() {
   const bin = join(root, 'bin');
   const calls = join(root, 'calls');
   mkdirSync(bin);
-  // Without a login, the status says so and a sign-out fails. `no-network` makes each one fail.
+  // Without a login, the status ends with code 1, as in the real program, and a sign-out fails. `no-network` makes each one fail.
   writeFileSync(
     join(bin, 'claude'),
     `#!/bin/sh
@@ -189,14 +189,14 @@ test('a machine signs a removed account out after its agents stopped, and its us
   m.running.add('claude/acc_work');
   await m.minute();
   expect(existsSync(join(work, '.credentials.json'))).toBe(true);
-  expect(() => m.adapters.login_folders.open('claude', 'acc_work')).toThrow('not signed in');
-  expect(() => m.adapters.login_folders.create('claude', 'acc_work')).toThrow('not signed in');
-  m.adapters.login_folders.open('claude', 'acc_team');
+  expect(() => m.adapters.account('claude', 'acc_work')).toThrow('not signed in');
+  expect(() => m.adapters.account('claude', 'acc_work', { create: true })).toThrow('not signed in');
+  m.adapters.account('claude', 'acc_team');
 
   // A copy of home from before the removal calls the account present again.
   m.removed.delete('claude/acc_work');
   await m.minute();
-  m.adapters.login_folders.open('claude', 'acc_work');
+  m.adapters.account('claude', 'acc_work');
 
   m.running.clear();
   for (const one of ['claude/acc_work', 'claude/acc_empty', 'later_program/acc_new'])

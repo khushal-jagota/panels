@@ -5,10 +5,18 @@ import { OWNER } from '../core/contracts.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import { ExecutorStore } from '../executor/data/runs.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { machine_lease_request } from '../machines/fixture.ts';
 import { create, edit, fixture, manager, now } from '../tests/ticket_fixture.ts';
-import { account_for_start, add_account, add_first_accounts, change_account } from './index.ts';
-import { list_accounts } from './index.ts';
+import {
+  account_for_start,
+  add_account,
+  add_first_accounts,
+  change_account,
+  list_accounts,
+} from './index.ts';
 import { account_use, remove_account, removed_accounts } from './removal.ts';
+
+const MACHINE = machine_lease_request().identity.executor_incarnation;
 
 // Risk: a removal takes the wrong account, leaves a program without a default, or lets an agent
 // keep its rights.
@@ -88,11 +96,12 @@ test('home removes only an added account, names a new default and tells what use
         [id, HOME_MACHINE_ID, account_id],
       );
       tx.run(
-        "INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms) VALUES('machine',?,?,?,?,1)",
-        [id, id, kind, principal],
+        'INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms) VALUES(?,?,?,?,?,1)',
+        [MACHINE, id, id, kind, principal],
       );
-      tx.run("INSERT INTO machine_runs VALUES(?,'machine',?,?,?,1,0,'open',?)", [
+      tx.run("INSERT INTO machine_runs VALUES(?,?,?,?,?,1,0,'open',?)", [
         id,
+        MACHINE,
         id,
         kind,
         principal,
@@ -168,7 +177,7 @@ test('home removes only an added account, names a new default and tells what use
   database.write((tx) => tx.run("DELETE FROM machine_runs WHERE conversation_id='on-work'"));
   const start = (id: string) =>
     new ExecutorStore(database, HOME_MACHINE_ID).register_child(
-      { executor_incarnation: 'machine', child_id: `late-${id}`, conversation_id: id },
+      { executor_incarnation: MACHINE, child_id: `late-${id}`, conversation_id: id },
       'ticket',
       running.id,
       2,

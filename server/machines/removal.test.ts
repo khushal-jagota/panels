@@ -522,6 +522,9 @@ exit 1
 `,
       { mode: 0o755 },
     );
+  // The fake program is in the temporary home, so the real process code can run it.
+  vi.stubEnv('VITEST', undefined);
+  cleanups.push(() => vi.unstubAllEnvs());
   claude(1);
   expect(await remove()).toBe('failed');
   expect(existsSync(join(login, '.credentials.json'))).toBe(true);
@@ -530,6 +533,7 @@ exit 1
   ]);
   claude(0);
   expect(await remove()).toBe('removed');
+  vi.unstubAllEnvs();
   expect(readFileSync(join(home, 'sign-outs.log'), 'utf8')).toBe(`${login}\n${login}\n`);
   expect(existsSync(paths.root)).toBe(false);
   expect(existsSync(join(skills, 'ours'))).toBe(false);

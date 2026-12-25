@@ -50,9 +50,11 @@ function check_account({ program, account_id }: AddedAccount): void {
     throw new Error('This is not an added account.');
 }
 
-/** Every folder of an added account, also of a program that this machine code does not know. */
-export function login_folders_on_disk(executor_root: string): AddedAccount[] {
-  const root = join(executor_root, LOGIN_FOLDERS);
+/** A stray file beside the folders must not stop the cleanup of every account. */
+const missing = (error: unknown) =>
+  ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
+/** The accounts that have a folder in `root`, also of a program that this machine code does not know. */
+function accounts_in(root: string): AddedAccount[] {
   return names_in(root)
     .filter((program) => ACCOUNT_ID.test(program))
     .flatMap((program) => {
@@ -60,7 +62,7 @@ export function login_folders_on_disk(executor_root: string): AddedAccount[] {
       try {
         names = names_in(join(root, program));
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOTDIR') return [];
+        if (missing(error)) return [];
         throw error;
       }
       return names
@@ -68,6 +70,8 @@ export function login_folders_on_disk(executor_root: string): AddedAccount[] {
         .map((account_id) => ({ program, account_id }));
     });
 }
+export const login_folders_on_disk = (executor_root: string) =>
+  accounts_in(join(executor_root, LOGIN_FOLDERS));
 
 const outcome_path = (executor_root: string, { program, account_id }: AddedAccount) =>
   join(executor_root, KEPT_FOLDERS, program, account_id, OUTCOME_FILE);
@@ -78,7 +82,7 @@ export async function read_outcome(
   try {
     return JSON.parse(await readFile(outcome_path(executor_root, account), 'utf8')).outcome;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    if (missing(error)) return null;
     throw error;
   }
 }
@@ -103,14 +107,11 @@ export async function clear_outcome(executor_root: string, account: AddedAccount
 export async function outcomes(
   executor_root: string,
 ): Promise<{ account: AddedAccount; outcome: RemovalOutcome }[]> {
-  const root = join(executor_root, KEPT_FOLDERS);
   const found = [];
-  for (const program of names_in(root))
-    for (const account_id of names_in(join(root, program))) {
-      const account = { program, account_id };
-      const outcome = await read_outcome(executor_root, account);
-      if (outcome !== null) found.push({ account, outcome });
-    }
+  for (const account of accounts_in(join(executor_root, KEPT_FOLDERS))) {
+    const outcome = await read_outcome(executor_root, account);
+    if (outcome !== null) found.push({ account, outcome });
+  }
   return found;
 }
 

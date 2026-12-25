@@ -244,6 +244,8 @@ export interface World {
   machine_takes_accounts(able: boolean): void;
   /** The machine has no login for this account. */
   sign_out(account_id: string): void;
+  /** The User removes it while the home has a saved run for each agent on it, as machine code has. */
+  remove_running_account(account_id: string): Promise<Response>;
   /** The account that the machine got with each start of the Ticket's agent. Null: its own login. */
   started_on(ticket: string): (string | null)[];
   /** Every new conversation fails with an unexpected error, until the answer is called. */
@@ -937,6 +939,22 @@ export async function open_world(): Promise<World> {
       );
     },
     sign_out: (account_id) => void signed_out.add(account_id),
+    async remove_running_account(account_id) {
+      const { database } = current.context;
+      database.write((tx) =>
+        tx.run(
+          `INSERT INTO machine_runs SELECT f.conversation_id,'behavior',f.conversation_id,'ticket',t.id,f.turn_number,0,'open',?
+           FROM conversation_lifecycle_facts f JOIN conversations c USING(conversation_id) JOIN tickets t USING(conversation_id)
+           WHERE f.kind='turn' AND f.status='running' AND c.account_id=?`,
+          [HOME_MACHINE_ID, account_id],
+        ),
+      );
+      const removed = await call('POST', `/agent-accounts/${account_id}/remove`, {}, null);
+      database.write((tx) =>
+        tx.run("DELETE FROM machine_runs WHERE executor_incarnation='behavior'"),
+      );
+      return removed;
+    },
     started_on(ticket) {
       const id = ticket_conversation(ticket);
       return child_starts
