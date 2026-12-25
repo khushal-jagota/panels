@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { stringify_python_json } from '../core/http/numeric_json.ts';
-import { TASK_ALERT_IS_CURRENT } from './attention.ts';
+import { DELIVERY_IS_URGENT, TASK_ALERT_IS_CURRENT } from './attention.ts';
 import { expire_stale_deliveries } from './data.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import type {
@@ -106,7 +106,7 @@ export function pending_deliveries(sql: TransactionSql, now: number): PendingAPN
         APNsDevice &
         NotificationIntent & { attempts: number; created_at: number; reply_json: string | null }
     >(
-      `SELECT d.*,s.device_token,s.bundle_id,s.environment,s.registration_version,s.updated_at
+      `SELECT d.*,${DELIVERY_IS_URGENT} AS urgent,s.device_token,s.bundle_id,s.environment,s.registration_version,s.updated_at
      FROM notification_apns_deliveries d JOIN notification_apns_devices s USING(device_id)
      WHERE d.status IN ('pending','retry') AND d.next_attempt_at<=?
        AND ((d.subject_kind='ticket' AND EXISTS (SELECT 1 FROM tickets WHERE id=d.subject_id))
@@ -136,6 +136,7 @@ export function pending_deliveries(sql: TransactionSql, now: number): PendingAPN
         route: row.route,
         tag: row.tag,
         reply: row.reply_json === null ? null : (JSON.parse(row.reply_json) as NotificationReply),
+        ...(row.urgent ? { urgent: true } : {}),
       },
       attempts: row.attempts,
       created_at: row.created_at,

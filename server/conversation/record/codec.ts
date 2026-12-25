@@ -347,6 +347,7 @@ export function conversation_event_payload_from_canonical_json(
         ...fields,
         sender: fields.sender,
         recipient: fields.recipient,
+        urgent: 'urgent' in stored && boolean(stored, 'urgent'),
         content: message_content_from_stored(stored),
         sender_label: text(stored, 'sender_label'),
       });
@@ -675,6 +676,7 @@ export function conversation_event_payload_json_object(
         sender_label: payload.sender_label,
         ...senderEntries(payload),
         ...principals(payload),
+        ...(payload.kind === 'message_to_owner' && payload.urgent ? { urgent: true } : {}),
         ...(payload.kind === 'message_to_agent' && payload.delivery_failure !== null
           ? { delivery_failure: payload.delivery_failure }
           : {}),
