@@ -26,7 +26,9 @@ export function open_connector_key(
   // A restored database can know an older key than the logins that stayed on the home.
   const matches =
     key !== null && (known === undefined || fingerprint(key) === known || saved_logins_open(paths));
-  const logins_lost = !matches && (known !== undefined || existsSync(paths.directory));
+  const logins_lost =
+    !matches &&
+    (known !== undefined || existsSync(join(paths.directory, basename(CONNECTIONS_DATABASE_FILE))));
   if (logins_lost && existsSync(paths.directory)) {
     const aside = paths.directory + '.no-key';
     rmSync(aside, { recursive: true, force: true });

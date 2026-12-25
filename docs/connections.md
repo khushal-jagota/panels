@@ -86,6 +86,10 @@ To give a file to a tool, an agent runs `panels service file <path>` and puts th
 
 `server/connections/testing/connector_borders.ts` holds what the home takes for granted about the connector: its addresses, its error codes, one English sentence, where it keeps a file, and the list of services. A test runs it against the installed version. If the list of services changed, write it again with `tools/build_catalog.ts`.
 
+## From the command of a stage
+
+The command of a [command stage](worker-steps.md#command-stages) can use `panels service` too, on each machine. It acts as its Ticket while it runs, with the permissions of the account. It has no chat, so an action that needs an approval is refused with the reason. To use such an action, put it in a script and let the Worker run the script one time with `--script`. After the User approves the script, the command can run it. A command cannot ask for a sign-in.
+
 ## Saved keys
 
 A key is a bearer token, a named header, basic authentication or a set of named values. Its name is descriptive and reusable, such as `Panels_posthog_production`. No Project owns it. Agents see names, never values. A script that asks for the name gets the value on the home, and a saved key never asks for permission. This keeps a key out of the text of a script. It is not a sandbox, because the running script receives the value.

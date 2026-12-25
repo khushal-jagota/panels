@@ -126,7 +126,11 @@ test('a saved key loses the spaces and the Bearer prefix that a paste brings', (
   const database = fixture();
   const paths = connection_paths(join(private_folder(), 'db.sqlite'));
   const { key } = paths;
+  // Risk: an agent sends a file before the first sign-in, and the home takes it for lost logins.
+  const incoming = join(paths.directory, 'incoming');
+  mkdirSync(incoming, { recursive: true });
   open_connector_key(database, paths, 100);
+  expect(existsSync(incoming)).toBe(true);
   const options = { now: 100, key_path: key };
   const stored = (name: string) =>
     database.read(
