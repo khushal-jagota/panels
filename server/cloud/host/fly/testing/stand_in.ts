@@ -23,6 +23,8 @@ export class FlyStandIn {
   /** The requests that a test wants refused, by method and path. */
   readonly refusals = new Map<string, Refusal>();
   readonly exec_bytes: number[] = [];
+  /** The link program cuts each new link. */
+  link_cuts = false;
   new_boxes_on: StandInBox['backend'] = 'sprites_2';
   private readonly link_keys = new Map<string, string>();
   private readonly sockets = new WebSocketServer({ noServer: true });
@@ -34,6 +36,7 @@ export class FlyStandIn {
 
   async start(): Promise<string> {
     this.server.on('upgrade', (request, socket, head) => {
+      if (this.link_cuts && request.url!.startsWith('/link/')) return void socket.destroy();
       const refused = this.refused_upgrade(request);
       if (refused) {
         const text = body_text(refused.body);
@@ -69,7 +72,8 @@ export class FlyStandIn {
       return this.link_keys.get(key) === box ? null : UNAUTHORIZED;
     }
     if (!this.logins.has(key)) return UNAUTHORIZED;
-    return this.boxes.has(name!) ? null : NOT_FOUND;
+    const box = this.boxes.get(name!);
+    return box ? (box.status === 'deleting' ? DELETED : null) : NOT_FOUND;
   }
   private async answer(
     request: IncomingMessage,
@@ -129,7 +133,8 @@ export class FlyStandIn {
   }
   private exec(socket: WebSocket, command: string[]): void {
     // macOS has no `timeout`, and a test does not wait for ten minutes.
-    const [program, ...rest] = command[0] === 'timeout' ? command.slice(2) : command;
+    if (command[0] !== 'timeout') throw new Error('A command without an end keeps its box awake.');
+    const [program, ...rest] = command.slice(2);
     const child = spawn(program!, rest, { stdio: 'pipe' });
     let received = 0;
     socket.send(JSON.stringify({ type: 'session_info', session_id: '1', tty: false }));
@@ -149,6 +154,7 @@ export class FlyStandIn {
   }
 }
 const UNAUTHORIZED: Refusal = { status: 401, body: { error: 'authentication failed' } };
+const DELETED: Refusal = { status: 409, body: { error: 'Sprite deleted' } };
 const NOT_FOUND: Refusal = { status: 404, body: { error: 'sprite not found', code: 'not_found' } };
 const key_of = (request: IncomingMessage): string =>
   (request.headers.authorization ?? '').replace('Bearer ', '');
