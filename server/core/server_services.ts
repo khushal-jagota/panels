@@ -737,6 +737,7 @@ export class ServerServices {
           context.clock,
           integrity_issues,
         );
+        await core.settle_permission_asks_after_restart();
         await core.tell_agents_of_background_tasks_lost_at_restart();
       });
       await run_automatic_recovery(core, context.database);

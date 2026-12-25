@@ -274,6 +274,7 @@ export function close_ask_at_its_limit(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   { ask_id, options }: PermissionAskedEventPayload,
+  seconds_waited = 0,
 ): void {
   const { conversation_id, backend_key } = state.record;
   const limit =
@@ -292,7 +293,7 @@ export function close_ask_at_its_limit(
           console.error(`conversation ${conversation_id}: an old ask did not close`, error),
         );
     },
-    (limit - BEFORE_THE_LIMIT_SECONDS) * 1000,
+    Math.max(0, limit - BEFORE_THE_LIMIT_SECONDS - seconds_waited) * 1000,
   ).unref();
 }
 export async function release_full_access_ask(
@@ -341,7 +342,32 @@ export async function settle_permission_asks_for_full_access(
   seconds = FULL_ACCESS_SETTLE_SECONDS,
 ): Promise<void> {
   await settle_within([...host.full_access_answers], seconds);
-  const work = change_access_of_running_agents(host);
+  await settle_within(
+    [...change_access_of_running_agents(host), ...settle_waiting_asks(host)],
+    seconds,
+  );
+}
+/** The choice can change, and a time limit can pass, while the home is off. */
+export async function settle_permission_asks_after_restart(
+  host: SqliteProcessConversationSystem,
+): Promise<void> {
+  await settle_within(settle_waiting_asks(host), FULL_ACCESS_SETTLE_SECONDS);
+  for (const conversation_id of host.options.store.conversations_with_waiting_permission_asks()) {
+    const state = host.conversation_state(conversation_id);
+    for (const ask_id of state?.running_turn?.pending_permission_ask_ids ?? []) {
+      const asked = host.options.store.permission_ask(conversation_id, ask_id);
+      if (asked?.payload instanceof PermissionAskedEventPayload)
+        close_ask_at_its_limit(
+          host,
+          state!,
+          asked.payload,
+          host.unix_time_now() - asked.created_at,
+        );
+    }
+  }
+}
+function settle_waiting_asks(host: SqliteProcessConversationSystem): Promise<void>[] {
+  const work: Promise<void>[] = [];
   for (const conversation_id of host.options.store.conversations_with_waiting_permission_asks()) {
     const state = host.conversation_state(conversation_id);
     const on = state !== null && has_full_access(host, state);
@@ -357,7 +383,7 @@ export async function settle_permission_asks_for_full_access(
         work.push(answer_by_full_access(host, conversation_id, ask_id, option_id));
     }
   }
-  await settle_within(work, seconds);
+  return work;
 }
 function is_withheld_option(
   host: SqliteProcessConversationSystem,

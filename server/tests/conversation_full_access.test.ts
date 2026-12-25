@@ -1,7 +1,15 @@
 import { expect, test, vi } from 'vitest';
 import { setup } from './conversation_core_fixture.ts';
-import { BackendPermissionAsk, PermissionAskRaised } from '../conversation/backends/contracts.ts';
-import { scripted_instance_controls } from '../drivers/testing/registry.ts';
+import {
+  BackendPermissionAsk,
+  PermissionAskRaised,
+  RetainedBackendRun,
+} from '../conversation/backends/contracts.ts';
+import {
+  for_every_built_in_backend,
+  registry_of_factories,
+  scripted_instance_controls,
+} from '../drivers/testing/registry.ts';
 import {
   FullAccessReleasedEventPayload,
   PermissionAnsweredEventPayload,
@@ -245,4 +253,67 @@ test('an ask of an agent with a time limit closes with a no before the agent sto
     row_body(rows(PermissionAskedEventPayload).at(-1)!, { created_at: 0, settlement: silent }),
   ).toMatchObject({ state: 'answered', answered_by_time_limit: true });
   await f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
+});
+
+// Risk: the choice changes, or the time of the agent ends, while the home is off, and the ask of
+// the agent that went on waits for ever. Gap: every other test settles asks without a restart.
+test.each([
+  { name: 'full access now', before: false, now: true, limit: null, answered: ['allow'] },
+  { name: 'ask first now', before: true, now: false, limit: null, answered: [], released: 1 },
+  { name: 'the time limit passed', before: false, now: false, limit: 60, answered: ['deny'] },
+  { name: 'nothing changed', before: false, now: false, limit: null, answered: [] },
+])('a restarted home settles a waiting ask: $name', async (c) => {
+  const first = await conversation({ on: c.before });
+  // The first home stops before its automatic answer.
+  if (c.before)
+    vi.spyOn(first.f.core, 'answer_permission_ask').mockReturnValue(new Promise(() => {}));
+  await first.raise('waits');
+  await vi.waitFor(() => expect(first.waiting()).toHaveLength(1));
+  const answered: string[] = [];
+  const child = {
+    answer_permission_ask: async (_ask: string, option_id: string) => {
+      answered.push(option_id);
+      return 'saved';
+    },
+    detach: async () => {},
+  };
+  const remote = Object.assign(
+    () => {
+      throw new Error('No child starts after a restart');
+    },
+    {
+      recover: () => child as never,
+      retained_runs: () => [
+        new RetainedBackendRun({
+          reference: { conversation_id: 'core', executor_incarnation: 'machine', child_id: 'c' },
+          turn: first.f.core.runtime_turn('core')!.token,
+          delivery_uncertain: false,
+          retirement_confirmed: false,
+          incarnation_current: true,
+        }),
+      ],
+    },
+  );
+  const restarted = setup({
+    restart_of: first.f.database,
+    core: {
+      backend_registry: registry_of_factories(for_every_built_in_backend(() => remote)),
+      program_access: () => (c.now ? 'full' : 'ask_first'),
+      unix_time_now: () => 160,
+    },
+  });
+  const { backend_key } = restarted.core.conversations.get('core')!.record;
+  if (c.limit !== null)
+    Object.assign(
+      scripted_instance_controls(restarted.core.options.backend_registry, backend_key).capabilities
+        .turns,
+      { permissionAskLimitSeconds: c.limit },
+    );
+  expect(restarted.core.runtime_turn('core')!.pending_permission_ask_ids.size).toBe(1);
+  await restarted.core.settle_permission_asks_after_restart();
+  await vi.waitFor(() => expect(answered).toEqual(c.answered));
+  expect(first.rows(FullAccessReleasedEventPayload)).toHaveLength(c.released ?? 0);
+  expect(restarted.core.runtime_turn('core')!.pending_permission_ask_ids.size).toBe(
+    c.answered.length === 0 ? 1 : 0,
+  );
 });
