@@ -24,6 +24,7 @@
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
   import { reviewSeams, type ReviewSeamView } from "../lib/stage/seams";
   import { Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut, partSlots } from "../lib/review/deckMotion";
+  import { withArrivals } from "../lib/review/arrivals";
   import { reviewItemHref } from "../lib/review/itemHref";
   import { NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from "../lib/review/return";
   import { askKey, heldByQueue, itemKey, projectWebReviewQueue, skipShownByQueue, skipTargetShown, type WebReviewCard } from "../lib/review/queue";
@@ -194,37 +195,43 @@
     if (currentCard) return lastItem = currentCard.item;
     return heldFile ? lastItem : null;
   });
-  type TicketPart = { name: string; ask?: NavigationReviewTicketItem["ask"]; proposal?: NavigationReviewTicketItem["proposal"]; message?: ReviewMessageItem };
-  const numberParts = partSlots();
-  // A part that was read stays when a newer message waits: it reads again and shows it.
-  // A kept message does not read again when the outbox changes.
-  const ticketParts = $derived.by(() => {
-    if (currentItem?.review_item_type !== "ticket") return [];
-    const { ask, proposal, messages } = currentItem;
-    const proposalPart: TicketPart[] = proposal ? [{ name: "proposal", proposal }] : [];
-    return numberParts<TicketPart>([
-      ...(ask ? [{ name: "ask", ask }] : []),
-      ...(proposalBelow ? [] : proposalPart),
-      ...messages.map((message) => ({
-        name: `message:${message.conversation_id}:${message.conversation_id in (keptHere?.from ?? {}) ? "kept" : outbox.reads[message.conversation_id]?.through ?? ""}`,
-        message,
-      })),
-      ...(proposalBelow ? proposalPart : []),
-    ]);
-  });
+  type TicketPart = { id: string; name: string; origin: string; ask?: ReviewAskItem; proposal?: NonNullable<NavigationReviewTicketItem["proposal"]>; message?: ReviewMessageItem };
   const messageBusy = $derived(conversationsOf(currentItem).some((id) => busyConversations[id]));
   const showFinal = $derived(queueLoaded && !landing && (shownNow.kind === 'end' || !queueAvailable));
-  // A part that arrives while the card is open goes under the parts already there.
-  let orderedTicket = back?.place.card?.item.review_item_type === 'ticket' ? back.place.card.item.ticket_id : null;
-  let messagesFirst = back?.place.messagesFirst ?? false;
-  const proposalBelow = $derived.by(() => {
-    if (!currentItem && !showFinal) return messagesFirst;
-    const ticket = !showFinal && currentItem?.review_item_type === 'ticket' ? currentItem : null;
-    if (ticket?.ticket_id !== orderedTicket || !ticket?.messages.length) messagesFirst = false;
-    orderedTicket = ticket?.ticket_id ?? null;
-    if (ticket?.messages.length && !ticket.proposal) messagesFirst = true;
-    return messagesFirst;
+  /** The parts of the card in the order of the queue. */
+  function partsOf({ ask, proposal, messages }: NavigationReviewTicketItem): TicketPart[] {
+    const askId = ask && `ask:${askKey(ask)}`;
+    const proposalId = proposal && `proposal:${reviewProposalIdentity(proposal)}`;
+    return [
+      ...(ask && askId ? [{ id: askId, name: askId, origin: `ask:${ask.conversation_id}`, ask }] : []),
+      ...(proposal && proposalId ? [{ id: proposalId, name: proposalId, origin: "proposal", proposal }] : []),
+      ...messages.map((message) => {
+        const id = `message:${message.conversation_id}`;
+        // A part that was read stays when a newer message waits: it reads again and shows it.
+        // A kept message does not read again when the outbox changes.
+        const read = message.conversation_id in (keptHere?.from ?? {}) ? "kept" : outbox.reads[message.conversation_id]?.through ?? "";
+        return { id, name: `${id}:${read}`, origin: id, message };
+      }),
+    ];
+  }
+  const numberParts = partSlots();
+  let lastArrivals = back?.place.arrivals ?? null;
+  const arrivals = $derived.by(() => {
+    if (currentItem?.review_item_type === 'ticket' && !showFinal)
+      lastArrivals = withArrivals(lastArrivals, currentItem.ticket_id, partsOf(currentItem).map(({ id }) => id));
+    else if (currentItem || showFinal) lastArrivals = null;
+    return lastArrivals;
   });
+  const ticketParts = $derived.by(() => {
+    // Read first: a derived value that nothing reads does not forget the card that left.
+    const order = arrivals;
+    if (currentItem?.review_item_type !== 'ticket' || !order) return [];
+    const parts = new Map(partsOf(currentItem).map((part) => [part.id, part]));
+    return numberParts(order.groups.flat().flatMap((id) => parts.get(id) ?? []));
+  });
+  const topPart = $derived(ticketParts.at(0));
+  // The key hints stand below the parts that arrived with the top part.
+  const keysBelow = $derived(arrivals?.groups[0]?.at(-1));
 
   const passActionDisabled = $derived(returning || (showFinal ? chiefMessageBusy : messageBusy));
   const reviewNew = $derived<ReviewPassAction | null>(finalSummary?.new && (showFinal || pass === 'skipped')
@@ -523,7 +530,7 @@
   });
   onDestroy(() => {
     stopReturn?.();
-    leaveReview({ shown: shownNow, card: currentCard, shownFrom, scroll: cardScroll, pass, passKeys, skippedInVisit, messagesFirst: proposalBelow }, keptHere);
+    leaveReview({ shown: shownNow, card: currentCard, shownFrom, scroll: cardScroll, pass, passKeys, skippedInVisit, arrivals }, keptHere);
   });
 
   // Character (DESIGN.md): the count of cards left, top right; the seams show what is on screen
@@ -546,35 +553,35 @@
     const isCovered = Boolean(artifact.shown);
     untrack(() => {
       if (wasCovered && !isCovered) coverEpoch += 1;
-      if (!wasCovered && isCovered) layerOpening += 1;
+      if (!wasCovered && isCovered) {
+        layerOpening += 1;
+        partsBeforeFile = new Set(ticketParts.map(({ id }) => id));
+      }
       wasCovered = isCovered;
     });
   });
 
-  const proposalTicket = createQuery(() => ({ ...queries.workspaceTicket(currentItem?.review_item_type === "ticket" ? currentItem.ticket_id : ""),
-    enabled: currentItem?.review_item_type === "ticket" && currentItem.proposal !== null }));
+  // A part that arrives behind an open file gets no controls in the bar of the file.
+  let partsBeforeFile = $state.raw<ReadonlySet<string>>(new Set());
+  const barPart = $derived.by<Pick<TicketPart, "ask" | "message" | "proposal"> | null>(() => {
+    if (!artifact.shown) return null;
+    if (currentItem?.review_item_type === 'message') return { message: currentItem };
+    const parts = ticketParts.filter(({ id }) => partsBeforeFile.has(id));
+    return (artifact.origin ? parts.find(({ origin }) => origin === artifact.origin) : parts[0]) ?? null;
+  });
   /** Where the answers in an open page go. */
   const answersTo = $derived.by(() => {
-    if (barMessage) return { kind: barMessage.owner_kind, id: barMessage.owner_kind === "chief" ? "chief" : barMessage.owner_id };
-    const proposal = proposalTicket.data && !isBrokenTicket(proposalTicket.data) ? proposalTicket.data.pending_proposal : null;
-    if (currentItem?.review_item_type !== "ticket" || !currentItem.proposal) return null;
-    return proposal ? proposalAnswers(currentItem.ticket_id, proposal) : "";
-  });
-  const barMessage = $derived.by(() => {
-    if (!artifact.shown || !currentItem) return null;
-    if (currentItem.review_item_type === 'message') return currentItem;
-    if (currentItem.review_item_type === 'ask') return null;
-    const origin = artifact.origin;
-    const named = origin?.startsWith('message:')
-      ? currentItem.messages.find((message) => `message:${message.conversation_id}` === origin)
-      : undefined;
-    if (named) return named;
-    return currentItem.proposal || currentItem.ask ? null : currentItem.messages[0] ?? null;
+    const sender = barPart?.message ?? barPart?.ask;
+    if (sender) return { kind: sender.owner_kind, id: sender.owner_kind === "chief" ? "chief" : sender.owner_id };
+    if (!barPart?.proposal) return artifact.origin === "proposal" ? "" : null;
+    const { ticket_id, proposal_id } = barPart.proposal;
+    const ticket = proposalReads[0]?.data;
+    const proposal = ticket && !isBrokenTicket(ticket) ? ticket.pending_proposal : null;
+    return proposal?.proposal_id === proposal_id ? proposalAnswers(ticket_id, proposal) : "";
   });
 
   // Keys pressed on the page act on the top part, or on the part whose controls a file's bar shows.
-  const keysDecideProposal = $derived(currentItem?.review_item_type === 'ticket' && currentItem.proposal !== null &&
-    (!proposalBelow || (Boolean(artifact.shown) && !barMessage)));
+  const keysDecideProposal = $derived(Boolean((artifact.shown ? barPart : topPart)?.proposal));
 
   function passShortcutAvailable(action: ReviewPassAction | null): boolean {
     return opened && (showFinal || currentItem !== null) && !landing && !artifact.shown && action !== null && !action.disabled && !keysHeld();
@@ -584,7 +591,7 @@
   // open or a note typed. The next key was meant for the old one, so the keys wait until the
   // User presses in the new card or moves the focus there.
   let replacedUnderUser = false;
-  const keyTarget = $derived(currentItem?.review_item_type === 'ticket' && currentItem.proposal && !proposalBelow ? reviewProposalIdentity(currentItem.proposal) : viewKey);
+  const keyTarget = $derived(topPart?.id ?? viewKey);
   /** What the keys act on now. Null after the User's own act, which takes the card away. */
   let keysOn: string | null = null;
   $effect.pre(() => {
@@ -618,7 +625,8 @@
    *  other text box (a title being renamed, an ask's own words), the key is the box's. */
   function decisionButton(kind: "approve" | "sendBack", from: Element | null): HTMLButtonElement | null {
     const item = currentItem;
-    if (showFinal || landing || !item || keysHeld()) return null;
+    // A box that has the focus was not replaced.
+    if (showFinal || landing || !item || (isPageBox(from) ? reviewerOpen() : keysHeld())) return null;
     const scope = decisionScope();
     if (!scope) return null;
     let button: HTMLButtonElement | null;
@@ -629,9 +637,8 @@
     } else if (isTextBox(from)) {
       return null;
     } else {
-      if (kind === "sendBack" && !keysDecideProposal) return null;
-      const selector = kind === "sendBack" ? "[data-review-card] [data-send-back]" : keysDecideProposal ? "[data-review-card] [data-accept]" : "[data-review-card] [data-review-send]";
-      button = scope.querySelector<HTMLButtonElement>(selector);
+      const top = artifact.shown ? scope : scope.querySelector("[data-deck-part]:not([data-deck-leaving])") ?? scope;
+      button = top.querySelector<HTMLButtonElement>(kind === "sendBack" ? "[data-send-back]" : "[data-accept], [data-review-send]");
     }
     // While the stage picker is open, the keys are its own.
     if (scope.querySelector('[data-accept][aria-expanded="true"]')) return null;
@@ -717,6 +724,10 @@
   {@render keyHints([["approve", approvalWords(approvalEnds).action.toLowerCase()], ...(is_brief_field(field) ? [] : [["sendBack", "send back"] as [ShortcutId, string]]), ["skip", "skip"], ["openTicket", "open task"]])}
 {/snippet}
 
+{#snippet partKeys(part: TicketPart)}
+  {#if part.proposal}{@render proposalKeys(part.proposal.field)}{:else if part.message}{@render messageKeys()}{:else}{@render askKeys()}{/if}
+{/snippet}
+
 {#snippet proposalCard(proposal: import("../lib/types").NavigationReviewProposalItem, composerOnly: boolean)}
   {@const identity = reviewProposalIdentity(proposal)}
   {#key identity}
@@ -727,14 +738,14 @@
 
 <!-- The card's own controls, under an artifact opened from it. -->
 {#snippet reviewBar()}
-  {#if barMessage}
-    {@const message = barMessage}
+  {#if barPart?.message}
+    {@const message = barPart.message}
     {#key message.conversation_id}
       <ReviewMessageCard item={message} embedded replyOnly shownThrough={shownThrough[message.conversation_id]} onSkip={() => { if (currentItem) skip(currentItem); }}
         onResolved={(through, marked)=>messageResolved(message.conversation_id,through,marked)} onBusy={messageBusyChanged}/>
     {/key}
-  {:else if currentItem?.review_item_type === "ticket" && currentItem.proposal}
-    {@render proposalCard(currentItem.proposal, true)}
+  {:else if barPart?.proposal}
+    {@render proposalCard(barPart.proposal, true)}
   {/if}
 {/snippet}
 
@@ -780,20 +791,18 @@
                     <div data-deck-part out:deckPartOut={{ deck }}>
                       {#if part.ask}
                         {@const ask = part.ask}
-                        {#key askKey(ask)}
-                          <ReviewAskCard item={ask} embedded onSkip={()=>skip(ticket)} onResolved={()=>askResolved(ask)} onBusy={messageBusyChanged}/>
-                        {/key}
+                        <ReviewAskCard item={ask} embedded onSkip={()=>skip(ticket)} onResolved={()=>askResolved(ask)} onBusy={messageBusyChanged}/>
                       {:else if part.proposal}
                         {@render proposalCard(part.proposal, false)}
                       {:else if part.message}
                         {@const message = part.message}
                         <ReviewMessageCard item={message} keptFrom={keptHere?.from[message.conversation_id]} embedded onSkip={()=>skip(ticket)} onShown={(through, from)=>messageShown(message.conversation_id,through,from)}
-                          onResolved={(through, marked)=>messageResolved(message.conversation_id,through,marked)} onBusy={messageBusyChanged}
-                          footer={ticket.proposal && proposalBelow && message === ticket.messages.at(-1) ? messageKeys : undefined}/>
+                          onResolved={(through, marked)=>messageResolved(message.conversation_id,through,marked)} onBusy={messageBusyChanged}/>
                       {/if}
+                      {#if topPart && part.id === keysBelow && part !== ticketParts.at(-1)}{@render partKeys(topPart)}{/if}
                     </div>
                   {/each}
-                  {#if ticket.proposal}{#if !proposalBelow}{@render proposalKeys(ticket.proposal.field)}{/if}{:else if ticket.messages.length}{@render messageKeys()}{:else}{@render askKeys()}{/if}
+                  {#if topPart && ticketParts.at(-1)?.id === keysBelow}{@render partKeys(topPart)}{/if}
                 </ReviewTicketCard>
               {/key}
             {/if}
