@@ -50,6 +50,23 @@ function tokens() {
   for (const name of ["felt-ink", "felt-ivory", "media-overlay-text", "motion-fast", "motion-slow", "motion-enter", "seam-crossfade", "motion-loop-bounce", "motion-loop-spin"]) add(`--${name}`);
   return `:root{${[...found].map(([name, value]) => `${name}:${value}`).join(";")}}\n`;
 }
+/** The gutters of the docs are the frame of the app at its default strength, Calm: the deep step of a colour over the ground. */
+function frame_colours() {
+  const source = read("../../assets/tokens.css");
+  const value = (/** @type {string} */ name, text = source) => {
+    const found = text.match(new RegExp(`(?<![\\w-])--${name}:\\s*([^;]+);`))?.[1];
+    if (!found) throw new Error(`assets/tokens.css has no --${name}`);
+    return found;
+  };
+  const calm = piece(source, /^\[data-stage-seams\][^{]*{[^}]*}/m), light = piece(source, /^:root\[data-theme="light"\] {[^}]*--paper-ground[^}]*}/m);
+  const strength = (/** @type {string} */ text) => `${Number(value("frame-strength", text)) * 100}%`;
+  const [on_dark, on_light] = [strength(source), strength(piece(source, /^:root\[data-theme="light"\] {[^}]*--frame-strength[^}]*}/m))];
+  const names = [...source.matchAll(/^\s*--light-theme-(colour-\w+)-deep:/gm)].map(([, name]) => name);
+  return `:root{${names.map((name) => {
+    const deep = calm.includes(`--${name}-deep:`) ? value(`${name}-deep`, calm) : value(`${name}-deep`);
+    return `--frame-${name}:light-dark(color-mix(in srgb,${value(`light-theme-${name}-deep`)} ${on_light},${value("paper-ground", light)}),color-mix(in srgb,${deep} ${on_dark},${value("stage-ground")}))`;
+  }).join(";")}}\n`;
+}
 /** The landing page draws the app in light mode. It names a colour of the app as `--app-<name>`, and gets its light value here. */
 function app_colours(/** @type {string} */ page) {
   const source = read("../../assets/tokens.css");
@@ -70,7 +87,7 @@ function app_colours(/** @type {string} */ page) {
 /** @param {string} text @param {RegExp} pattern */
 function piece(text, pattern) {
   const found = text.match(pattern);
-  if (!found) throw new Error(`site/index.html has no ${pattern}`);
+  if (!found) throw new Error(`The source has no ${pattern}`);
   return found[0];
 }
 
@@ -99,12 +116,12 @@ const pages = docs(!!preview), font = /url\(data:font\/woff2;base64,([^)]+)\)/, 
 const part_of = (/** @type {RegExp} */ pattern, text = landing) => Buffer.from(piece(text, pattern).replace(pattern, "$1"), "base64");
 files.set("docs/inter.woff2", part_of(font));
 files.set("docs/logo.webp", part_of(logo, parts.brand));
-files.set("docs/docs.css", piece(landing, /@font-face{[^}]*}/).replace(font, "url(./inter.woff2)") + "\n" + tokens() + read("docs.css") + read("ask.css").replaceAll("./pictures/", "../pictures/"));
+files.set("docs/docs.css", piece(landing, /@font-face{[^}]*}/).replace(font, "url(./inter.woff2)") + "\n" + tokens() + frame_colours() + read("docs.css") + read("ask.css").replaceAll("./pictures/", "../pictures/"));
 files.set("docs/docs.js", await script("docs.ts", "../"));
 files.set("docs/all.txt", docs_text(pages));
 for (const page of pages) files.set(`docs/${page.address === "./" ? "index" : page.slug}.html`, docs_page(page, pages));
 
-const inline_scripts = ["index.html", "packages.html"].flatMap((name) =>
+const inline_scripts = [...files.keys()].filter((name) => name.endsWith(".html")).flatMap((name) =>
   [.../** @type {string} */ (files.get(name)).matchAll(/<script>([^]*?)<\/script>/g)].map(([, code]) =>
     `'sha256-${createHash("sha256").update(code).digest("base64")}'`));
 const POLICY = /^  Content-Security-Policy: .*$/m, headers = readFileSync(resolve(site, "_headers"), "utf8");
