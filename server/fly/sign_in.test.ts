@@ -2,6 +2,8 @@ import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, expect, test } from 'vitest';
+import type { ConnectionOperations } from '../connections/service.ts';
+import { boxes_of_accounts } from './compose.ts';
 import { boxes_key, FlySignIn } from './sign_in.ts';
 
 /** Fly as its own page describes it, with one person and one sign-in. */
@@ -13,6 +15,7 @@ let live: Set<string>;
 let made: number;
 let away: boolean;
 let makes_keys: boolean;
+let fly_address: string;
 
 beforeEach(async () => {
   [approved, revoked_by_person, live, made, away, makes_keys] = [
@@ -71,6 +74,7 @@ beforeEach(async () => {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  fly_address = address;
   sign_in = new FlySignIn({ address, boxes_address: address });
 });
 afterEach(async () => {
@@ -111,6 +115,18 @@ test('only a clear answer of Fly ends a login', async () => {
   expect(await sign_in.login_works(first.login)).toBe(null);
   expect(await sign_in.end_login(first.login)).toBe(false);
   away = false;
+  // Connections must hear a refused login, or it never renews one.
+  const heard: boolean[] = [];
+  const use: ConnectionOperations['use'] = async (_caller, _action, act) => {
+    const acted = await act(first.login);
+    heard.push(acted.signed_in);
+    return { state: 'done', value: acted.signed_in ? acted.value : await acted.pass_on() };
+  };
+  const boxes = boxes_of_accounts({ use }, fly_address)('account');
+  expect(await boxes.list()).toEqual([]);
+  live.clear();
+  await expect(boxes.list()).rejects.toMatchObject({ kind: 'login_ended' });
+  expect(heard).toEqual([true, false]);
   revoked_by_person = true;
   expect(await sign_in.renew(first.login)).toEqual({ state: 'ended' });
 });

@@ -48,8 +48,7 @@ export function read_account(sql: ReadSql, account_id: string): AccountRow {
   return row;
 }
 /** An agent names an account by its ID, by the address, or by the service when it has only one. */
-export function resolve_account(sql: ReadSql, named: string): AccountRow {
-  const rows = list_accounts(sql);
+export function resolve_account(rows: readonly AccountRow[], named: string): AccountRow {
   const wanted = named.trim().toLowerCase();
   const exact = rows.find((row) => row.account_id === named);
   if (exact) return exact;
@@ -133,6 +132,19 @@ export function use_login(
       account_id,
     ],
   );
+}
+/** False if the account got another login or was signed out during the renewal. */
+export function save_renewed_login(
+  tx: TransactionSql,
+  row: AccountRow,
+  sealed_login: string,
+  now: number,
+): boolean {
+  const saved = tx.run(
+    "UPDATE connection_accounts SET sealed_login=?,checked_at=? WHERE account_id=? AND sealed_login=? AND state='active'",
+    [sealed_login, now, row.account_id, row.sealed_login],
+  );
+  return saved.changes === 1;
 }
 export function stop_account(tx: TransactionSql, account_id: string, now: number): void {
   tx.run(
