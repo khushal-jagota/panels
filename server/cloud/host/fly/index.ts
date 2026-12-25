@@ -19,8 +19,8 @@ const COMMAND_SECONDS = 600;
 /** A program that just started again can cut the first try. */
 const LINK_TRIES = 3;
 const LINK_TRY_MILLISECONDS = 1000;
-/** In Fly's own tests, 100 MB in one command arrived and 200 MB never did. */
-const PIECE_BYTES = 32 * 1024 * 1024;
+/** One piece must arrive before its command ends, so a slow line needs small ones: 14 KB a second. */
+const PIECE_BYTES = 8 * 1024 * 1024;
 /** The script comes as the input, because an address and an argument have a size limit. */
 const RUN = 'script=$(cat); exec </dev/null; eval "$script"';
 

@@ -107,7 +107,7 @@ test('a large file goes in pieces, and a file that breaks off is not there', asy
   await seller.write('a', path, Readable.from(blocks));
   const hash = (data: Buffer) => createHash('sha256').update(data).digest('hex');
   expect(hash(readFileSync(path))).toBe(hash(Buffer.concat(blocks)));
-  expect(Math.max(...fly.exec_bytes)).toBeLessThan(64 * 1024 * 1024);
+  expect(Math.max(...fly.exec_bytes)).toBeLessThan(10 * 1024 * 1024);
   async function* broken() {
     yield block;
     throw new Error('the source broke');
