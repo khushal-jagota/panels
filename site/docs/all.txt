@@ -148,7 +148,7 @@ On a Mac, you install Regular Staff with one download. You need no terminal.
 
 You need a Mac with Apple silicon and macOS 15 or newer, and an account with an AI company, such as Claude or ChatGPT. See AI accounts. Regular Staff is free. You pay your AI company.
 
-Open the file and start the app. It still has the older name, Panels. Press **Set up**.
+Open the file and start Regular Staff. The file name still has the older name, Panels. Press **Set up**.
 
 ## Choose where it lives
 
@@ -159,7 +159,7 @@ The app asks where Regular Staff should live. The computer that you choose runs 
 
 ## This Mac
 
-Choose **This Mac**. The app downloads about 800 MB and sets up everything itself. This can take a few minutes.
+Choose **This Mac**. The app downloads about 90 MB more and installs everything itself. This takes about a minute.
 
 ## My server and this Mac
 
@@ -1707,7 +1707,7 @@ Keep a second copy somewhere else. We have no tested steps yet to bring Regular 
 
 ## What to do
 
-1. **Include the Regular Staff folder in your usual backup**, for example Time Machine on a Mac. The folder holds your record, the nightly copies and the files of your work. On a Mac it is `~/Library/Application Support/PanelsHome`. On a Linux server it is `~/.local/share/panels-home`.
+1. **Include the Regular Staff folder in your usual backup**, for example Time Machine on a Mac. The folder holds your record, the nightly copies and the files of your work. On a Mac it is `~/Library/Application Support/PanelsHome`. On a Linux server it is `~/.local/share/panels-home`. Keep this copy as safe as the computer itself, because it can hold your keys.
 2. **Push your code** to GitHub, or to another place that is not this computer.
 3. **Save a file that you want to keep** in a place of your own. Regular Staff removes the files of a Ticket seven days after it ends.
 

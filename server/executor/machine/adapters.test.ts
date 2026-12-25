@@ -91,6 +91,7 @@ test('a Claude launch in the default folder omits CLAUDE_CONFIG_DIR but publishe
     expect(launch.host.native_skill_home('claude')).toEqual({
       path: join(home, '.claude'),
       skills_directory: 'skills',
+      skill_form: 'links',
     });
   }
 });
@@ -177,6 +178,7 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
   expect(host.native_skill_home('antigravity')).toEqual({
     path: join(home, '.gemini'),
     skills_directory: 'config/skills',
+    skill_form: 'links',
   });
   const start = new ResolvedConversationStart({
     conversation_id: 'conv-1',

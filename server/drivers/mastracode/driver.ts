@@ -15,6 +15,7 @@ export const mastracode_driver: AgentDriver<null> = {
       environment_name: 'MASTRA_APP_DATA_DIR',
       default_path: '~/.local/share/mastracode',
       isolated_directory_name: 'mastracode',
+      skills: { directory: 'skills', form: 'links' },
     },
     launcher_environment_names: ['PLAN_MASTRACODE_EXECUTABLE'],
     reserved_environment_prefixes: ['MASTRACODE_', 'MASTRA_'],

@@ -957,6 +957,38 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { pages: 0 },
     };
   },
+  ts_20270216_learning(tx) {
+    // A finished Ticket and a Worker type from before the update stay as they were.
+    tx.run(
+      `INSERT INTO worker_types VALUES('orchard',90,'{"worker_type":"orchard","stages":[]}',30)`,
+    );
+    tx.run(`INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json,worker_type)
+      VALUES ('t_orchard','Prune the pear tree','codex','done','none','{}',1,30,'{"stages":[{"id":"done"}]}','orchard')`);
+    return {
+      read: (sql) => ({
+        ticket: sql.get(
+          "SELECT title,stage,updated_at,without_memory,slowed_down FROM tickets WHERE id='t_orchard'",
+        ),
+        worker_type: sql.get(
+          "SELECT definition_json,updated_at FROM worker_types WHERE worker_type='orchard'",
+        ),
+        // Work from before the memory is another Ticket, so the update puts nothing in the queue.
+        rows: sql.get(`SELECT (SELECT count(*) FROM stage_versions)+(SELECT count(*) FROM stage_learning)
+          +(SELECT count(*) FROM worker_type_learning)+(SELECT count(*) FROM learning_work) AS n`),
+      }),
+      expected: {
+        ticket: {
+          title: 'Prune the pear tree',
+          stage: 'done',
+          updated_at: 30,
+          without_memory: 0,
+          slowed_down: null,
+        },
+        worker_type: { definition_json: '{"worker_type":"orchard","stages":[]}', updated_at: 30 },
+        rows: { n: 0 },
+      },
+    };
+  },
   ts_20270213_project_repositories(tx) {
     // The code of each project from before the update becomes its main repository.
     const has_columns = tx.get(
@@ -1826,6 +1858,34 @@ const assertions: Record<string, UpgradeAssertion> = {
           : [],
         private_repositories: [],
       },
+    };
+  },
+  ts_20270216_check_waits(tx) {
+    // A schedule wake that waits is still there, in its place, and nobody waits for checks yet.
+    const has_shape = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='manager_schedules'");
+    const wake = {
+      need_key: 'schedule_wake:moss',
+      kind: 'schedule_wake',
+      recipient_kind: 'chief',
+      recipient_id: 'chief',
+      summary: 'Water the moss.',
+      state: 'open',
+      not_before: 30,
+      created_at: 10,
+      updated_at: 20,
+    };
+    const columns = Object.keys(wake).join(',');
+    if (has_shape)
+      tx.run(
+        `INSERT INTO needs(${columns}) VALUES(${columns.replace(/\w+/g, '?')})`,
+        Object.values(wake),
+      );
+    return {
+      read: (sql) => ({
+        wakes: sql.all(`SELECT ${columns} FROM needs WHERE need_key='schedule_wake:moss'`),
+        waits: sql.all('SELECT * FROM check_waits'),
+      }),
+      expected: { wakes: has_shape ? [wake] : [], waits: [] },
     };
   },
   // The new tables start empty. No older home could choose what the memory reads.

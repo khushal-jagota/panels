@@ -166,7 +166,8 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
       if (driver.host.home === null) throw cannot_run(backend);
       return {
         path: driver.host.home,
-        skills_directory: driver.manifest.home!.skills_directory ?? 'skills',
+        skills_directory: driver.manifest.home!.skills.directory,
+        skill_form: driver.manifest.home!.skills.form,
       };
     },
   };
