@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { BUTTON_HOLDER, type ButtonHolder } from "../lib/actionButtons/holder";
   import { standsAboveTickets } from "../lib/actionButtons/place";
   import { linkLabels } from "../lib/markdownLinks";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
   import { createQuery } from "@tanstack/svelte-query";
-  import { onMount, onDestroy, untrack } from "svelte";
+  import { onMount, onDestroy, setContext, untrack } from "svelte";
   import { readPage } from "../lib/pageReads";
   import { createPageBody } from "../lib/pageBody.svelte";
   import PageBodyPlaceholder from "./PageBodyPlaceholder.svelte";
@@ -76,6 +77,11 @@
   let shared=$derived(displayedView ? navigation.presentationFor(displayedView) : undefined);
   let publicItem=$derived(shared?.managersById.get(itemId));
   let archivedAt=$derived(publicItem?.archived_at ?? null);
+  setContext<ButtonHolder>(BUTTON_HOLDER, {
+    get path() { return `/api/managers/${encodeURIComponent(itemId)}`; },
+    get pressable() { return archivedAt === null; },
+    openChat: () => { conversationState = "opened"; }
+  });
   let restoring=$state(false);
   let restoreError=$state<unknown>(null);
   async function restore(): Promise<void> {
@@ -154,7 +160,6 @@
   owner={{ kind: "manager", id: itemId }}
   class="manager-resource-workspace"
   bind:conversationState
-  pressable={archivedAt === null}
   data-manager-workspace={itemId}
   data-manager-view={itemId}
   data-page-body-waiting={body.waiting}

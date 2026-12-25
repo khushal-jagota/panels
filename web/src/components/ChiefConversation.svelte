@@ -2,13 +2,14 @@
   import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, setContext, untrack } from "svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
 
   import { createQuery } from "@tanstack/svelte-query";
   import HolderDocument from './pageKit/HolderDocument.svelte';
   import {holderPageQuery} from '../lib/pageKit/holderEditing';
   import HolderPageHeader from "./pageHeader/HolderPageHeader.svelte";
+  import { BUTTON_HOLDER, type ButtonHolder } from "../lib/actionButtons/holder";
   import ManagerFrame from "./ManagerFrame.svelte";
   import type { ConversationState } from "../lib/conversation/conversationState";
   import { returningConversationState } from "../lib/pageSwipe/pagePlace.svelte";
@@ -40,6 +41,7 @@
   $effect(()=>navigation.owner.setDemand('chief',{selected:{kind:'chief',id:'chief'},selected_conversation_id:selectedPastConversationId,windows:[]}));
   onDestroy(()=>navigation.owner.setDemand('chief',undefined));
   let conversationState = $state<ConversationState>(returningConversationState() ?? "rest");
+  setContext<ButtonHolder>(BUTTON_HOLDER, { path: "/api/managers/chief", pressable: true, openChat: () => { conversationState = "opened"; } });
   let conversationId = $state<string | null>(null);
   let selectedPastConversationId = $state<string | null>(null);
   let shownConversationId = $derived(selectedPastConversationId ?? conversationId);

@@ -1,4 +1,4 @@
-/** The agent whose page holds the buttons. ManagerFrame gives it. */
+/** The agent whose page holds the buttons. */
 export const BUTTON_HOLDER = Symbol("button-holder");
 export type ButtonHolder = {
   /** The address of the agent in the API. */
