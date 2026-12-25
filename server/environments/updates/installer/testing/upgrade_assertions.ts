@@ -923,6 +923,77 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: has_shape ? needs : [],
     };
   },
+  ts_20270212_project_repositories(tx) {
+    // The code of each project from before the update becomes its main repository.
+    const has_columns = tx.get(
+      "SELECT 1 FROM pragma_table_info('projects') WHERE name='repository_url'",
+    );
+    const projects: [string, string | null, string | null][] = [
+      ['fern_app', 'https://github.com/fern/shop-app.git', 'staging'],
+      ['fern_logs', 'git@github.com:fern/logs', null],
+      ['fern_plain', null, null],
+    ];
+    for (const [id, repository_url, default_branch] of has_columns ? projects : [])
+      tx.run(
+        'INSERT INTO projects(id,name,summary,created_at,updated_at,repository_url,default_branch) VALUES(?,?,?,7,8,?,?)',
+        [id, id, 'Ferns', repository_url, default_branch],
+      );
+    return {
+      read: (sql) => ({
+        projects: sql.all(
+          "SELECT id,name,summary,created_at,updated_at FROM projects WHERE id LIKE 'fern%' ORDER BY id",
+        ),
+        repositories: sql.all(
+          "SELECT project_id,name,repository_url,default_branch,ticket_use,created_at FROM project_repositories WHERE project_id LIKE 'fern%' ORDER BY project_id",
+        ),
+        ticket_repositories: sql.all('SELECT * FROM ticket_repositories'),
+        old_columns: sql.all(
+          "SELECT name FROM pragma_table_info('projects') WHERE name IN ('repository_url','default_branch')",
+        ),
+        triggers: sql.all(
+          "SELECT name FROM sqlite_schema WHERE name GLOB 'navigation_projects_*' ORDER BY name",
+        ),
+      }),
+      expected: {
+        projects: has_columns
+          ? projects.map(([id]) => ({
+              id,
+              name: id,
+              summary: 'Ferns',
+              created_at: 7,
+              updated_at: 8,
+            }))
+          : [],
+        repositories: has_columns
+          ? [
+              {
+                project_id: 'fern_app',
+                name: 'shop-app',
+                repository_url: 'https://github.com/fern/shop-app.git',
+                default_branch: 'staging',
+                ticket_use: 'main',
+                created_at: 7,
+              },
+              {
+                project_id: 'fern_logs',
+                name: 'logs-2',
+                repository_url: 'git@github.com:fern/logs',
+                default_branch: null,
+                ticket_use: 'main',
+                created_at: 7,
+              },
+            ]
+          : [],
+        ticket_repositories: [],
+        old_columns: [],
+        triggers: [
+          { name: 'navigation_projects_delete' },
+          { name: 'navigation_projects_insert' },
+          { name: 'navigation_projects_update' },
+        ],
+      },
+    };
+  },
   ts_20270210_review_places() {
     // Review stays oldest first after the update.
     return {

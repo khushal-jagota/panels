@@ -1,6 +1,16 @@
 # Projects
 
-A Project is a named catalog entry that classifies work. Tickets, Managers and measures use it to say what they belong to. It has a name, a summary and an optional Git repository URL and default branch. `panels project` and `/api/projects` read and write the catalog.
+A Project is a named catalog entry that classifies work. Tickets, Managers and measures use it to say what they belong to. It has a name, a summary and any number of Git repositories. `panels project` and `/api/projects` read and write the catalog.
+
+## Repositories of a Project
+
+Each repository is a row in `project_repositories` with its address, its default branch and its use:
+
+- `main`: the first repository. It is in every Ticket. A Project has one, and it can be removed only when no other repository is left.
+- `every_ticket`: each new Ticket gets it too.
+- `when_needed`: only a Ticket that asks for it gets it.
+
+`panels project repository` adds, changes and removes them. Its name is the last part of the address, and it gets a number when the Project or the Ticket folder has that name already. `repository_url` and `default_branch` in the API and in `panels project set` are the ones of the main repository.
 
 ## How work is classified
 

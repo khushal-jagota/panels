@@ -258,7 +258,7 @@ test('a message of the person releases a task that waits for code', async () => 
       clock: h.services.clock,
     });
     record_added_package(tx, id, 'coding');
-    tx.run('UPDATE projects SET repository_url=NULL');
+    tx.run('DELETE FROM project_repositories');
   });
   finish_home_setup(h.db_path, 'the task');
   const sender = new FirstTaskSender(h.services);

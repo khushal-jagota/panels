@@ -1100,7 +1100,39 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           .filter((key) => key in data)
           .map((key) => [key, data[key]]),
       );
+      header.repositories = data.repositories.map((item: Body) =>
+        Object.fromEntries(
+          ['name', 'repository_url', 'default_branch', 'ticket_use'].map((key) => [key, item[key]]),
+        ),
+      );
       return emit_record(inv, header, new Map([['summary', part(data.summary)]]), v.part_names);
+    }
+    case 'project repository add':
+    case 'project repository set':
+    case 'project repository remove': {
+      const address = `/api/projects/${v.project_id}/repositories`;
+      const json_body = drop_none({
+        repository_url: v.repository_url,
+        default_branch: v.default_branch,
+        ticket_use: v.use?.replace('-', '_'),
+      });
+      if (path === 'project repository add') data = await send(inv, 'POST', address, { json_body });
+      else {
+        const project = await send(inv, 'GET', '/api/projects', {
+          params: { detail: 'full', id: v.project_id },
+        });
+        const found = project.repositories.find((item: Body) => item.name === v.repository);
+        if (!found) fail_validation(inv, `The project has no repository ${v.repository}.`);
+        data =
+          path === 'project repository set'
+            ? await send(inv, 'PATCH', `${address}/${found.id}`, { json_body })
+            : await send(inv, 'DELETE', `${address}/${found.id}`);
+      }
+      return emit(
+        data,
+        as_json,
+        lines(data.repositories, (row) => `${scalar(row.name)} ${scalar(row.ticket_use)}`),
+      );
     }
     case 'project create':
       data = await send(inv, 'POST', '/api/projects', {

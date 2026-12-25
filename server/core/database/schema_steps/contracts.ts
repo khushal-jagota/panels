@@ -80,6 +80,7 @@ import { retire_paired_step } from './ts_20270208_retire_paired.ts';
 import { manager_black_and_white_step } from './ts_20270209_manager_black_and_white.ts';
 import { review_places_step } from './ts_20270210_review_places.ts';
 import { agent_reviewers_step } from './ts_20270211_agent_reviewers.ts';
+import { project_repositories_step } from './ts_20270212_project_repositories.ts';
 import { device_notifications_step } from './ts_20270104_device_notifications.ts';
 import { manager_archive_step } from './ts_20270105_manager_archive.ts';
 import { one_attention_step } from './ts_20270106_one_attention.ts';
@@ -231,6 +232,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   manager_black_and_white_step,
   review_places_step,
   agent_reviewers_step,
+  project_repositories_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

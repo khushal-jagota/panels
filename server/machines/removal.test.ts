@@ -182,7 +182,10 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
     .toString()
     .trim();
   database.write((tx) => {
-    tx.run("UPDATE projects SET repository_url=? WHERE id='project_vylo'", [origin]);
+    tx.run(
+      "INSERT INTO project_repositories(id,project_id,name,repository_url,ticket_use,created_at) VALUES('shop','project_vylo','shop',?,'main',0)",
+      [origin],
+    );
     tx.run("UPDATE tickets SET project_id='project_vylo' WHERE id=?", [ticket.id]);
     tx.run('INSERT INTO ticket_workspace_conversations VALUES(?,?,?,?)', [
       old,

@@ -895,6 +895,44 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
+  group(
+    'project repository',
+    "Change a project's repositories. The first one is its main one.",
+    'data',
+  );
+  const project_repository = () => [
+    argument('project_id', '<PROJECT_ID>', text, {}),
+    argument('repository', '<REPOSITORY>', text, {
+      description: 'Its name in `panels project show`.',
+    }),
+  ];
+  const repository_use = () =>
+    option('use', '--use <USE>', choice(['every-ticket', 'when-needed']), {
+      description: 'Whether each new Ticket gets it, or only a Ticket that asks for it.',
+    });
+  const repository_branch = () =>
+    option('default_branch', '--default-branch <TEXT>', text, {
+      description: 'Default Git branch for Ticket checkouts.',
+    });
+  command('project repository add', 'Add a repository to a project.', [
+    argument('project_id', '<PROJECT_ID>', text, {}),
+    argument('repository_url', '<REPOSITORY_URL>', text, {}),
+    repository_branch(),
+    repository_use(),
+    json_output(),
+  ]);
+  command('project repository set', 'Change the use or the branch of a repository.', [
+    ...project_repository(),
+    repository_branch(),
+    repository_use(),
+    json_output(),
+  ]);
+  command(
+    'project repository remove',
+    'Remove a repository from a project. Tickets that have it keep it.',
+    [...project_repository(), json_output()],
+  );
+
   group('file', 'Open files that Regular Staff serves.', 'everyone');
   command('file get', 'Copy a file that a Brief or a message names, and print its path.', [
     argument('link', '<LINK>', text),
