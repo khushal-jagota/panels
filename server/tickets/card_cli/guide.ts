@@ -90,7 +90,7 @@ DESIGN 2, draw the card yourself:
   no outer padding and no page background. Give each kind of content its own size: one thing large, the text at 14px,
   labels in small. A large number always has its label above it: <small>Visitors each day</small><h1>1,240</h1>.
   Start everything at the left edge. Set widths only for columns, not for text, controls and tables. Parts beside each
-  other have no space of their own, so give the columns a gap. Mark the chosen row of a table with aria-selected="true".
+  other have no space of their own, so give the columns a gap.
   Separate with space. A hairline is only for a list.
   Colours, which follow light and dark: var(--strong) for what matters most, var(--text), var(--quiet), var(--line) for a
   hairline, var(--fill) behind a chosen item, var(--good) and var(--bad) for a result, var(--series-1) to var(--series-4)
@@ -104,16 +104,22 @@ DESIGN 2, draw the card yourself:
 const TASTE = `WHAT MAKES A CARD GOOD
   The reader decides from this card in a few seconds, often on a phone. Help with the decision, and stop there.
   1. One thing leads: what you ask the reader to accept, in one plain sentence. Everything else is smaller.
-  2. Let the content give the form. Options that compete stand side by side with the same facts on the same lines.
+  2. Let the content give the form. Options that compete are the columns of one table, and each fact is a row with
+     its name once, also on a phone. More than three options: they are the rows, with two or three facts.
      A change shows before and after. A result shows its number, what the number means, and a chart only if the
      shape of the data matters. A sequence of steps is a list. If no form fits, use the standard look.
-  3. Leave out. No title that repeats the Ticket, no icons, no badges, no small capitals, no words about the card
+  3. Leave out. A fact that is the same for all options, or that changes nothing for the decision, goes. Say what is
+     equal in one sentence, or not at all. Write numbers short: 1,180 €, 48 m². No title that repeats the Ticket, no icons, no badges, no small capitals, no words about the card
      itself, no middle dot between two texts. Do not say a thing twice.
   4. Space groups things. Use no boxes, no lines between sections and no filled bands.
-  5. Colour has a meaning or is not there: good, bad, or a series in a chart. Never one for decoration.
+  5. Colour has a meaning or is not there: good, bad, or a series in a chart. Never one for decoration. A date or a
+     risk is not "bad": words say it. Mark your pick with var(--strong) and weight, not with a filled band.
   6. The words of the proposal are in the parts. The design adds short labels only, so that the text stays complete
      without it.
   7. Put the proof beside the claim: the picture beside the change, the source beside the number.
+  8. If the reader can choose, let them press the choice. Put <form data-answers> in the design with one button for each
+     option, for example {{#options}}<button name="Take" value="{{name}}">{{name}}</button>{{/options}}. Give the
+     buttons an edge of 1px var(--line), so that they look like buttons. Say what an approval without a press means.
   Then look at each picture and ask: what do I see first, and is it the decision? What can go? Does the phone still
   have the same order? Correct the design until the answers are good. Two rounds are normal.`;
 

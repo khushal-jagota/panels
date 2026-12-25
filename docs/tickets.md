@@ -73,6 +73,14 @@ The HTML of a proposal, and a page that it links to, can ask the User for answer
 
 The web draws one text as the text itself, and several parts as a card, in Review and on the Ticket page. Each kind of part has a standard look, and the author can arrange the parts or write a design as HTML. HTML from a Worker or an author runs in a sealed frame on the card. It is live, but it cannot read or change anything in Panels, and only a press of a person opens a link from it. HTML that does not answer goes off the card, and the rest stays usable. A person edits a finished result as its text, with the same checks. The HTML of a part stays as it was, and the card says so. The iPhone app draws the same card. The read of one Ticket sends the User's app the card of the waiting proposal, and no list does. An agent that reviews sees the same card with `panels ticket preview`, which saves a web and a phone image. Like `panels page preview`, it needs a Playwright Chromium on its machine.
 
+### A card that the Worker designs
+
+On a stage whose design is `{"by": "worker"}`, the step says that the Worker can design the card. Then `panels ticket propose --card FILE` files the text together with the parts and the design. `panels structure schema --for proposal` prints the steps, and `panels structure preview` draws the card with the real text before anything is filed. A text without a card gets the standard look.
+
+The design and the parts stay on that round of the stage in the Ticket's own workflow, so every reader finds them where a design of an author stands. Nothing changes in the Worker type. After Send back, the next round starts with the same card. New parts need the whole text again. One text without headings takes the place of the parts.
+
+The home refuses a design that does not name a filled part, because the Reviewer would not see it. It checks the names in the HTML, not the picture. HTML that does not run gives the standard look, as for any design.
+
 Each settled stage records who approved it or whether Panels accepted it automatically. An edit of settled text sends the text it replaces, and the core refuses it if the field changed since. Editing the text clears that approval.
 
 ## Change the stages ahead
