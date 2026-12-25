@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,6 +7,7 @@ import { Readable } from 'node:stream';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import type { BoxSeller } from '../contracts.ts';
 import { BoxRefusal } from '../contracts.ts';
+import { LARGEST_MESSAGE_BYTES } from '../../../machine_link/configuration.ts';
 import { fly_boxes } from './index.ts';
 import { FlyStandIn } from './testing/stand_in.ts';
 
@@ -131,6 +133,16 @@ test('a link carries its first bytes, stays beside a second one and says when it
     stream.on('data', (data) => (text += String(data)));
     stream.write('hello');
     await expect.poll(() => text).toBe('ready hello');
+    stream.write('x'.repeat(LARGEST_MESSAGE_BYTES));
+    await expect.poll(() => text.length).toBe('ready hello'.length + LARGEST_MESSAGE_BYTES);
   }
-  for (const { stream } of links) stream.destroy();
+  // The box sends each message back as one message.
+  const [too_large, other] = links.map(({ stream }) => stream);
+  const ended = once(too_large!, 'error');
+  too_large!.write('x'.repeat(3 * LARGEST_MESSAGE_BYTES));
+  expect(String((await ended)[0])).toContain('Max payload size exceeded');
+  const answer = once(other!, 'data');
+  other!.write('still here');
+  expect(String((await answer)[0])).toBe('still here');
+  other!.destroy();
 });

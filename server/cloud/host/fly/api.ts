@@ -2,6 +2,7 @@
 import type { IncomingMessage } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
+import { LARGEST_MESSAGE_BYTES } from '../../../machine_link/configuration.ts';
 import { BoxRefusal } from '../contracts.ts';
 import { box_is_gone, no_answer, refusal } from './refusals.ts';
 
@@ -10,6 +11,7 @@ const VERSION = { 'Sprites-Api-Version': '2026-12-01' };
 /** A new box, or a box that wakes, can need more than a minute. */
 const ANSWER_MILLISECONDS = 180_000;
 const PING_MILLISECONDS = 30_000;
+const MAX_MESSAGE_BYTES = 2 * LARGEST_MESSAGE_BYTES;
 
 /**
  * Lends the key for one request. If the request throws `login_ended`, the lender can renew the key
@@ -118,6 +120,7 @@ export async function open_socket(
     headers: { ...VERSION, Authorization: `Bearer ${key}` },
     handshakeTimeout: ANSWER_MILLISECONDS,
     perMessageDeflate: false,
+    maxPayload: MAX_MESSAGE_BYTES,
   });
   const opened = new Promise<void>((resolve, reject) => {
     socket.once('open', resolve);

@@ -7,7 +7,10 @@
  */
 import { Duplex } from 'node:stream';
 import {
+  HEADER_BYTES,
   LINK_VERSION,
+  MAX_CONNECTIONS,
+  MAX_WAITING_FRAMES,
   PIECE_BYTES,
   SIGN_SECONDS,
   SILENT_SECONDS,
@@ -22,7 +25,6 @@ const HELLO = 0,
   /** The reader took this many bytes, so the writer can send as many again. */
   TAKEN = 5,
   SIGN = 6;
-const HEADER_BYTES = 9;
 const EMPTY = Buffer.alloc(0);
 
 function number_body(value: number): Buffer {
@@ -140,6 +142,7 @@ export class MachineLink {
   readonly #sign: ReturnType<typeof setInterval>;
   readonly #silence: ReturnType<typeof setTimeout>;
   #next_id = 1;
+  #waiting_frames = 0;
   #ready = false;
   #ended = false;
   #finishing: string | undefined;
@@ -203,7 +206,17 @@ export class MachineLink {
     frame.writeUInt32BE(id, 1);
     frame.writeUInt32BE(body.length, 5);
     body.copy(frame, HEADER_BYTES);
-    return new Promise((resolve) => this.#stream.write(frame, () => resolve()));
+    this.#waiting_frames += 1;
+    if (this.#accept !== undefined && this.#waiting_frames > MAX_WAITING_FRAMES) {
+      this.#end('The other end did not take what this end sent.', false);
+      return Promise.resolve();
+    }
+    return new Promise((resolve) =>
+      this.#stream.write(frame, () => {
+        this.#waiting_frames -= 1;
+        resolve();
+      }),
+    );
   }
   forget(id: number): void {
     this.#connections.delete(id);
@@ -237,10 +250,13 @@ export class MachineLink {
     if (type === OPEN) {
       if (this.#accept === undefined || this.#connections.has(id))
         throw new Error('a connection cannot open');
+      if (this.#finishing !== undefined || this.#connections.size >= MAX_CONNECTIONS) {
+        void this.send(RESET, id);
+        return;
+      }
       const connection = new LinkConnection(this, id);
       this.#connections.set(id, connection);
-      if (this.#finishing === undefined) this.#accept(connection);
-      else connection.destroy();
+      this.#accept(connection);
       return;
     }
     // This end can have ended a connection before the other end knows it.
