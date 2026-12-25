@@ -19,7 +19,7 @@ The docs are at `/docs/` on the website. Each page is one Markdown file in `docs
 
 4. Run `node web/site/build.mjs` and commit the result in `site/` too.
 
-The build makes the menu, the list "On this page", the list "Pages that link here" and `/docs/all.txt`, every page in one text for the AI tools that look for one. The Ask AI button does not use that text. It asks the AI to read the page that the reader is on.
+The build also lists the page in `/sitemap.xml`, unless it is held. The build makes the menu, the list "On this page", the list "Pages that link here" and `/docs/all.txt`, every page in one text for the AI tools that look for one. The Ask AI button does not use that text. It asks the AI to read `/docs/` and open the pages that it needs.
 
 In a guide, start the heading of a step with its number: `## 1. Ask for the change`. A quotation (`>`) looks like a message that you write in the app. A link to a `.dmg` file, alone on its line, is a button.
 

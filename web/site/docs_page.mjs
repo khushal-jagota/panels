@@ -11,6 +11,16 @@ const is_overview = (/** @type {Page} */ page) => page.title === page.group;
 /** The word list and the overviews link to many pages, so they say nothing about one of them. */
 const NO_BACK_LINK = "Word list", MOST_CARDS = 6;
 const SITE = "https://regularstaff.com/docs/";
+
+/** The public pages, for search engines. */
+export const sitemap = (/** @type {Page[]} */ pages) => `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${[
+  ...["/", "/packages", "/privacy"].map((path) => new URL(path, SITE).href),
+  ...pages.map((page) => new URL(page.address, SITE).href),
+].map((address) => `<url><loc>${address}</loc></url>`).join("\n")}
+</urlset>
+`;
 /** The names are those of the app, in Settings, Appearance. */
 const LOOKS = {
   system: ["System", '<circle cx="12" cy="12" r="8.2"/><path d="M12 3.800a8.200 8.200 0 0 1 0 16.400Z" fill="currentColor"/>'],
