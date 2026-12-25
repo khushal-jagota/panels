@@ -1,0 +1,295 @@
+<script lang="ts">
+  import { onDestroy, tick } from "svelte";
+  import { useQueryClient } from "@tanstack/svelte-query";
+  import type { ConnectWay, ServiceSetup, SetupField } from "../../../../server/shared/connections";
+  import { CONNECT_EVENT, connectWithKey, readAttempt, readSetup, startSignIn, type ConnectRequest } from "../../lib/connections/connect";
+  import { move, release } from "../../lib/motion/engine";
+  import { closeDialog, dialogClosing, openDialog } from "../../lib/motion/presence";
+  import { queries } from "../../lib/queryCatalogue";
+  import { errorMessage } from "../../lib/ui";
+  import Button from "../Button.svelte";
+  import CopyLine from "./CopyLine.svelte";
+  import RowSkeletons from "./RowSkeletons.svelte";
+  import ServiceIcon from "./ServiceIcon.svelte";
+
+  /* The one sheet that connects a service, or signs one account in again. It opens on CONNECT_EVENT. */
+  const POLL_MS = 1500;
+  const GOOGLE_SETUP_PAGE = "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true";
+  const DOES: Record<string, string> = {
+    gmail: "Read, write and send email", googlecalendar: "Read and add events", googledrive: "Read and save files", notion: "Read and edit pages",
+    slack: "Read and send messages", github: "Read and change your code", posthog: "Read product numbers", resend: "Send email", stripe: "Read payments and customers",
+  };
+  type Way = ConnectWay | "address";
+  const queryClient = useQueryClient();
+  const heading = $props.id();
+  let dialog: HTMLDialogElement;
+  let body: HTMLElement;
+  let request = $state.raw<ConnectRequest | null>(null);
+  let ways = $state.raw<Way[]>([]);
+  let way = $state<Way>("sign_in");
+  let setup = $state.raw<ServiceSetup | null>(null);
+  let phase = $state<"reading" | "form" | "busy" | "waiting" | "done">("form");
+  let error = $state<string | null>(null);
+  /** The read of the service failed, so there is no form yet. */
+  let unread = $state(false);
+  let step = $state(0);
+  let newGoogle = $state(false);
+  let address = $state("");
+  let connectedHost = $state("");
+  let entered = $state<Record<string, string>>({});
+  let pageUrl = $state("");
+  /** Each opening, closing and new sign-in ends the answers of the one before. */
+  let turn = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const again = $derived(request?.account !== undefined);
+  const added = $derived(request?.service === null || request?.service.startsWith("mcp:") === true);
+  const name = $derived(phase === "done" && request?.service === null ? connectedHost : request?.name ?? "");
+  const title = $derived(phase === "done" ? (again ? `${name} works again` : `${name} is connected`)
+    : again ? `Sign in to ${name} again` : request?.service === null ? "Something else" : `Connect ${name}`);
+  const line = $derived(phase === "done" ? "All your agents can use it." : again ? request?.account?.name ?? ""
+    : request?.service === null ? "Paste its MCP address" : DOES[request?.service ?? ""] ?? "For all your agents");
+  const keyWay = $derived(added ? { auth_type: "api_key" as const, fields: [{ key: "apiKey", label: "Key", input_type: "password", required: true, secret: true, placeholder: null, description: null }] }
+    : setup?.key_ways[0]);
+  const keyPage = $derived(keyWay?.fields.map(field => field.description?.match(/https:\/\/[^\s"'<>)]+[^\s"'<>).,;:]/)?.[0]).find(Boolean));
+  const other = $derived(ways.find(item => item !== way && (item === ways[0] || item === ways[1])));
+  const ready = (fields: readonly SetupField[]) => fields.every(field => !field.required || entered[field.key]?.trim());
+
+  /** Changes what the sheet shows. Its height moves from the old size to the new one. */
+  async function change(next: () => void): Promise<void> {
+    const from = body.offsetHeight;
+    next();
+    await tick();
+    if (!dialog.open) return;
+    release(body);
+    const to = body.offsetHeight;
+    if (Math.abs(to - from) > 1) void move(body, { height: to }, "move", { from: { height: from } }).finished.then(() => release(body));
+  }
+  function open(next: ConnectRequest): void {
+    turn += 1;
+    clearTimeout(timer);
+    request = next;
+    step = 0; newGoogle = false; address = ""; entered = {}; error = null; setup = null; ways = []; unread = false;
+    openDialog(dialog);
+    dialog.focus({ preventScroll: true });
+    void read();
+  }
+  async function read(): Promise<void> {
+    const mine = turn;
+    const { service, account } = request!;
+    unread = false;
+    error = null;
+    if (service === null || service.startsWith("mcp:")) {
+      ways = [service === null ? "address" : "sign_in", "key"];
+      way = account && account.auth_type !== "oauth2" ? "key" : ways[0]!;
+      phase = "form";
+      return;
+    }
+    phase = "reading";
+    try {
+      const [catalog, found] = await Promise.all([queryClient.ensureQueryData(queries.connectionCatalog()), readSetup(service)]);
+      if (mine !== turn) return;
+      const listed: Way[] = (catalog.byId.get(service)?.ways ?? []).filter(item => item !== "github");
+      // An account keeps the setup that it started with. Panels also uses a saved one for the next account, except at Google.
+      if (account?.auth_type === "oauth2" || (found.saved_setups.length && listed.includes("service_setup"))) listed.unshift("sign_in");
+      void change(() => {
+        setup = found;
+        ways = [...new Set(listed)];
+        way = account && account.auth_type !== "oauth2" ? "key" : ways[0] ?? "key";
+        phase = "form";
+      });
+    } catch (problem) {
+      if (mine !== turn) return;
+      void change(() => { phase = "form"; unread = true; error = errorMessage(problem); });
+    }
+  }
+  function close(): void {
+    turn += 1;
+    clearTimeout(timer);
+    void closeDialog(dialog);
+  }
+  function finish(): void {
+    if (request?.service === null) connectedHost = new URL(address.trim()).host;
+    phase = "done"; entered = {}; pageUrl = "";
+  }
+
+  const target = () => ({
+    ...(request!.service === null ? { mcp_address: address.trim() } : { service: request!.service }),
+    ...(request!.account ? { account_id: request!.account.account_id } : {}),
+  });
+  const filled = (fields: readonly SetupField[]) =>
+    Object.fromEntries(fields.flatMap(({ key }) => entered[key]?.trim() ? [[key, entered[key].trim()]] : []));
+
+  async function signIn(from: { client?: Record<string, string>; setup_of?: string } = {}): Promise<void> {
+    const mine = ++turn;
+    phase = "busy";
+    error = null;
+    // A browser opens a page only on the press itself. The Mac app opens it outside, and needs its address first.
+    const inApp = location.protocol === "panels:";
+    const page = inApp ? null : window.open("", "_blank");
+    if (page) page.opener = null;
+    try {
+      const started = await startSignIn({ ...target(), ...from });
+      if (mine !== turn) { page?.close(); return; }
+      if (page) page.location.href = started.sign_in_url;
+      else if (inApp) window.open(started.sign_in_url);
+      void change(() => { pageUrl = started.sign_in_url; phase = "waiting"; });
+      timer = setTimeout(() => void follow(started.attempt_id, mine), POLL_MS);
+    } catch (problem) {
+      page?.close();
+      if (mine !== turn) return;
+      const setupWay = ways.find(item => item === "google" || item === "service_setup");
+      // A restore without its key loses the saved setup, so the person gives it again.
+      void change(() => { phase = "form"; error = errorMessage(problem); if (again && way === "sign_in" && setupWay) way = setupWay; });
+    }
+  }
+  async function follow(attemptId: string, mine: number): Promise<void> {
+    const attempt = await readAttempt(attemptId).catch(() => null);
+    if (mine !== turn) return;
+    if (attempt === null || attempt.state === "waiting") { timer = setTimeout(() => void follow(attemptId, mine), POLL_MS); return; }
+    void change(() => {
+      if (attempt.state === "connected") finish(); else phase = "form";
+      error = attempt.state === "not_approved" ? "You did not approve. Nothing changed." : attempt.state === "timed_out" ? "The sign-in ran out of time."
+        : attempt.state === "failed" ? "The service did not finish the sign-in." : null;
+    });
+  }
+  async function saveKey(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (!keyWay || !ready(keyWay.fields) || phase === "busy") return;
+    const mine = ++turn;
+    phase = "busy";
+    error = null;
+    try {
+      await connectWithKey({ ...target(), auth_type: keyWay.auth_type, fields: filled(keyWay.fields) });
+      if (mine === turn) void change(finish);
+    } catch (problem) {
+      if (mine === turn) void change(() => { phase = "form"; error = errorMessage(problem); });
+    }
+  }
+  $effect(() => {
+    const listener = (event: Event) => open((event as CustomEvent<ConnectRequest>).detail);
+    window.addEventListener(CONNECT_EVENT, listener);
+    return () => window.removeEventListener(CONNECT_EVENT, listener);
+  });
+  onDestroy(() => { turn += 1; clearTimeout(timer); });
+  function escape(event: KeyboardEvent): void {
+    if (event.key !== "Escape" || !dialog.open || event.defaultPrevented) return;
+    event.preventDefault();
+    if (!dialogClosing(dialog)) close();
+  }
+</script>
+
+<svelte:window onkeydown={escape} />
+
+{#snippet field(item: SetupField)}
+  {#if item.input_type === "textarea"}
+    <textarea class="settings-input" rows="4" aria-label={item.label} placeholder={item.placeholder ?? item.label} title={item.label} autocomplete="off" spellcheck="false" bind:value={entered[item.key]}></textarea>
+  {:else}
+    <label class="settings-field">{item.label}<input class="settings-input" type={item.secret ? "password" : "text"} placeholder={item.placeholder ?? ""} autocomplete="off" spellcheck="false" bind:value={entered[item.key]} /></label>
+  {/if}
+{/snippet}
+{#snippet signInKey(label: string, from: Parameters<typeof signIn>[0], disabled = false)}
+  <Button variant="primary" class="wide" disabled={disabled || phase === "busy"} onclick={() => void signIn(from)}>{phase === "busy" ? "Opening…" : error ? "Try again" : label}</Button>
+{/snippet}
+
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+<dialog bind:this={dialog} class="connect-sheet" aria-labelledby={heading} tabindex="-1" data-connect-sheet data-connect-phase={phase}
+  oncancel={event => { event.preventDefault(); close(); }} onclose={() => { if (!dialog.open) { entered = {}; pageUrl = ""; address = ""; } }}
+  onclick={event => { if (event.target === dialog) close(); }}>
+  <div class="body" bind:this={body}>
+    {#if request}
+      <button type="button" class="close disclosure-row" aria-label="Close" onclick={close}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+      <div class="hero">
+        <span class="plate">{#if request.service === null}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13" /></svg>{:else}<ServiceIcon service={request.service} name={request.name} size={36} />{/if}</span>
+        <h2 id={heading}>{title}</h2>
+        {#if line}<span>{line}</span>{/if}
+      </div>
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      {#if phase === "done"}
+        <Button variant="primary" class="wide" onclick={close}>Done</Button>
+      {:else if phase === "reading"}
+        <RowSkeletons rows={1} label="Loading…" />
+      {:else if unread}
+        <Button class="wide" onclick={() => void read()}>Try again</Button>
+      {:else if phase === "waiting"}
+        <p class="waiting" role="status"><span class="spin" aria-hidden="true"></span>Approve on the page of the service.</p>
+        <Button class="wide" href={pageUrl} target="_blank" rel="noopener noreferrer">Open the page again ↗</Button>
+      {:else if way === "google"}
+        {#if setup && setup.saved_setups.length > 0 && !newGoogle}
+          <div class="form">
+            {#each setup.saved_setups as saved (saved.account_id)}{@render signInKey(saved.name ? `Sign in as ${saved.name}` : "Sign in with Google", { setup_of: saved.account_id })}{/each}
+            <Button class="wide" onclick={() => void change(() => { newGoogle = true; error = null; })}>Use another Google account</Button>
+          </div>
+        {:else}
+          <div class="dots" role="img" aria-label={`Step ${step + 1} of 4`}>{#each [0, 1, 2, 3] as dot (dot)}<i class:on={dot <= step}></i>{/each}</div>
+          <div class="step">
+            {#if step === 0}<p>Make a project on Google’s page, and give it a name.</p><Button href={GOOGLE_SETUP_PAGE} target="_blank" rel="noopener noreferrer">Open Google ↗</Button>
+            {:else if step === 1}<p>Paste this return address there.</p><CopyLine text={setup?.return_address ?? ""} label="Return address" />
+            {:else if step === 2}<p>Agree to Google’s terms. Then press Continue on Google’s page.</p>
+            {:else}<p>Copy the ID and the secret from Google to here.</p><div class="form">{#each setup?.client_fields ?? [] as item (item.key)}{@render field(item)}{/each}</div>{/if}
+          </div>
+          <div class="between">
+            {#if step > 0}<Button variant="ghost" onclick={() => void change(() => { step -= 1; })}>Back</Button>{:else}<small>Once, for Gmail, Calendar and Drive</small>{/if}
+            {#if step < 3}<Button variant="primary" onclick={() => void change(() => { step += 1; })}>Next</Button>
+            {:else}<Button variant="primary" disabled={phase === "busy" || !ready(setup?.client_fields ?? [])} onclick={() => void signIn({ client: filled(setup?.client_fields ?? []) })}>{phase === "busy" ? "Opening…" : error ? "Try again" : "Sign in with Google"}</Button>{/if}
+          </div>
+        {/if}
+      {:else if way === "service_setup"}
+        <div class="form">
+          <p>Make an app on the developer page of {name}, and give it this return address. Then paste its ID and secret here.</p>
+          <CopyLine text={setup?.return_address ?? ""} label="Return address" />
+          {#each setup?.client_fields ?? [] as item (item.key)}{@render field(item)}{/each}
+          {@render signInKey(`Sign in with ${name}`, { client: filled(setup?.client_fields ?? []) }, !ready(setup?.client_fields ?? []))}
+        </div>
+      {:else if way === "key"}
+        <form class="form" onsubmit={saveKey}>
+          {#if request.service === null}<label class="settings-field">MCP address<input class="settings-input" type="url" placeholder="https://" autocomplete="off" spellcheck="false" bind:value={address} /></label>{/if}
+          {#if keyPage}<Button class="wide" href={keyPage} target="_blank" rel="noopener noreferrer">Get a key from {name} ↗</Button>{/if}
+          {#each keyWay?.fields ?? [] as item (item.key)}{@render field(item)}{/each}
+          <button type="submit" class="button button--primary wide" disabled={phase === "busy" || !ready(keyWay?.fields ?? []) || (request.service === null && !address.trim())}>{phase === "busy" ? "Checking…" : error ? "Try again" : "Connect"}</button>
+        </form>
+      {:else if way === "address"}
+        <form class="form" onsubmit={event => { event.preventDefault(); if (address.trim() && phase !== "busy") void signIn(); }}>
+          <label class="settings-field">MCP address<input class="settings-input" type="url" placeholder="https://" autocomplete="off" spellcheck="false" bind:value={address} /></label>
+          <button type="submit" class="button button--primary wide" disabled={phase === "busy" || !address.trim()}>{phase === "busy" ? "Opening…" : error ? "Try again" : "Continue"}</button>
+        </form>
+      {:else}
+        {@render signInKey(`Sign in with ${name}`, {})}
+      {/if}
+      {#if other && phase === "form" && !unread}
+        <button type="button" class="other" onclick={() => void change(() => { way = other; error = null; entered = {}; })}>{other === "key" ? "Use a key instead" : "Sign in instead"}</button>
+      {/if}
+    {/if}
+  </div>
+</dialog>
+
+<style>
+  .connect-sheet { width:420px; max-width:calc(100% - 2 * var(--space-4)); max-height:calc(100% - 2 * var(--space-4)); margin:auto; padding:0; overflow-x:clip; overflow-y:auto; border:0; border-radius:16px; background:var(--surface-rail); color:var(--tone-primary); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-float); }
+  .connect-sheet:focus { outline:0; }
+  .connect-sheet::backdrop { background:var(--scrim); }
+  .body { position:relative; box-sizing:border-box; padding:var(--space-5); overflow:clip; }
+  .close { position:absolute; z-index:1; top:12px; right:12px; display:grid; place-items:center; width:28px; height:28px; padding:0; border:0; border-radius:var(--radius-md); background:none; color:var(--tone-tertiary); cursor:pointer; }
+  svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; }
+  .hero { display:flex; flex-direction:column; align-items:center; gap:var(--space-1); margin-bottom:20px; text-align:center; font-size:var(--type-row); color:var(--tone-tertiary); overflow-wrap:anywhere; }
+  .plate { display:grid; place-items:center; width:56px; height:56px; margin-bottom:10px; border-radius:14px; background:var(--surface-input); }
+  .plate svg { width:28px; height:28px; stroke-width:1.5; }
+  h2 { margin:0; font-size:17px; line-height:24px; font-weight:600; color:var(--tone-strong); }
+  p { margin:0 0 var(--space-3); font-size:var(--type-row); line-height:1.5; color:var(--tone-secondary); }
+  .error { color:var(--accent-error); text-align:center; overflow-wrap:anywhere; }
+  .form { display:grid; grid-template-columns:minmax(0, 1fr); gap:var(--space-3); }
+  .form p { margin:0; }
+  .body :global(.wide) { width:100%; justify-content:center; min-height:36px; }
+  .body .settings-input { background:var(--surface-recessed); font-style:normal; }
+  .dots { display:flex; justify-content:center; gap:5px; margin-bottom:var(--space-4); }
+  .dots i { width:22px; height:3px; border-radius:2px; background:var(--surface-input); transition:background-color var(--motion-base) var(--motion-ease); }
+  .dots i.on { background:var(--tone-strong); }
+  .step { min-height:112px; }
+  .between { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); margin-top:var(--space-4); }
+  .between small { font-size:var(--type-small); color:var(--tone-tertiary); }
+  .waiting { display:flex; align-items:center; justify-content:center; gap:var(--space-2); }
+  .spin { flex:none; width:14px; height:14px; border:2px solid var(--border-raised); border-top-color:currentColor; border-radius:50%; animation:panels-spin var(--motion-loop-spin) linear infinite; }
+  .other { display:block; width:100%; margin-top:var(--space-3); padding:var(--space-1); border:0; background:none; color:var(--tone-tertiary); font-family:var(--font-ui); font-size:var(--type-small); text-align:center; cursor:pointer; transition:color var(--motion-base) var(--motion-ease); }
+  .other:hover { color:var(--tone-strong); }
+  @media (max-width:720px) { .connect-sheet { width:100%; max-width:100%; max-height:92%; margin:auto 0 0; border-radius:18px 18px 0 0; } .body { padding-bottom:calc(var(--space-5) + env(safe-area-inset-bottom)); } .close { width:36px; height:36px; } .body :global(.wide) { min-height:44px; } }
+  @media (prefers-reduced-motion:reduce) { .spin { animation:none; } .dots i, .other { transition:none; } }
+</style>
