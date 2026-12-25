@@ -121,7 +121,7 @@ private struct CardLine: View {
     @Environment(\.cardPlace) private var place
     init(_ source: String) { self.source = source }
     var body: some View {
-        Text(InlineMarkdown.render(source, baseURL: place?.home)).tint(PanelsTheme.accent).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        Text(TextLink.styled(InlineMarkdown.render(source, baseURL: place?.home))).tint(TextLink.ink).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
     }
 }
 

@@ -252,6 +252,8 @@ extension SealedPage.Theme {
         func series(_ name: String) -> String { css(PanelsTheme.PageKit.seriesColor(name, index: 0)) }
         self.init(isDark: scheme == .dark, colors: [
             "strong": css(web.strong), "text": css(web.text), "quiet": css(web.tertiary), "line": css(web.border), "fill": css(web.inputHover),
+            "link": css(TextLink.ink), "link-underline": css(TextLink.underline),
+            "link-hover": css(TextLink.hoverBlock), "link-hover-ink": css(TextLink.hoverInk),
             "page": css(web.cardFill), "accent": css(web.strong), "good": css(web.success), "bad": css(web.error),
             "series-1": series("sky"), "series-2": series("orange"), "series-3": series("teal"), "series-4": series("violet"),
         ])
