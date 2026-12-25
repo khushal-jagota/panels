@@ -89,27 +89,28 @@ export async function with_mirror<T>(
 ): Promise<T> {
   if (options.mirror_root === undefined) return use(null);
   let descriptor: number | null = null;
-  let mirror: string | null = null;
   try {
-    await mkdir(options.mirror_root, { recursive: true });
-    const name = mirror_name(repository_url);
-    descriptor = open_lock(join(options.mirror_root, `${name}.lock`));
-    while (flock(descriptor, 'try-exclusive')) {
+    let mirror: string | null = null;
+    try {
+      await mkdir(options.mirror_root, { recursive: true });
+      const name = mirror_name(repository_url);
+      descriptor = open_lock(join(options.mirror_root, `${name}.lock`));
+      while (flock(descriptor, 'try-exclusive')) {
+        options.signal?.throwIfAborted();
+        await sleep(500);
+      }
+      const path = join(options.mirror_root, `${name}.git`);
+      if (await refresh(path, repository_url, options)) {
+        mirror = path;
+        futimesSync(descriptor, new Date(), new Date());
+      }
+    } catch {
       options.signal?.throwIfAborted();
-      await sleep(500);
+      mirror = null;
     }
-    const path = join(options.mirror_root, `${name}.git`);
-    if (await refresh(path, repository_url, options)) {
-      mirror = path;
-      futimesSync(descriptor, new Date(), new Date());
-    }
-  } catch {
-    options.signal?.throwIfAborted();
-    mirror = null;
-  }
-  try {
     return await use(mirror);
   } finally {
+    // Also after an abort. A lock that stays open here blocks each later checkout of this repository.
     if (descriptor !== null) closeSync(descriptor);
   }
 }

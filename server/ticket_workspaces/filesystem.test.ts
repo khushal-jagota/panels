@@ -43,7 +43,7 @@ import {
   prepare_workspace,
 } from './filesystem.ts';
 import { flock } from '../core/locks/flock.ts';
-import { clean_mirrors, warm_mirror } from './filesystem/mirror.ts';
+import { clean_mirrors, fill_missing_mirror, warm_mirror } from './filesystem/mirror.ts';
 import { git, ticket_match } from './filesystem/shared.ts';
 import { github_not_connected } from './start_failures.ts';
 import { RETENTION_SECONDS } from './contracts.ts';
@@ -889,6 +889,21 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       timeout.mockRestore();
     }
     expect(readdirSync(mirror_root).filter((name) => name.endsWith('.git'))).toHaveLength(1);
+    // A start that ends during the fetch must not keep the lock from the next one.
+    const ended = new AbortController();
+    const locked = { ...options, mirror_root: join(root, 'locked') };
+    const cut = vi.spyOn(child_git, 'git').mockImplementation(async (...args) => {
+      if (args[1].includes('fetch')) ended.abort();
+      return original_git(...args);
+    });
+    try {
+      await expect(fill_missing_mirror(url, { ...locked, signal: ended.signal })).rejects.toThrow(
+        'aborted',
+      );
+    } finally {
+      cut.mockRestore();
+    }
+    await fill_missing_mirror(url, { ...locked, signal: AbortSignal.timeout(5_000) });
     await publish('second');
     await warm_mirror(url, early);
     expect(await command(cached, ['rev-parse', 'main'])).toBe(original_tip);

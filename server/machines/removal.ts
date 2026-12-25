@@ -52,8 +52,7 @@ function named_kept_work(sql: ReadSql, { items, count }: KeptWork) {
       sql.get<{ title: string }>(
         'SELECT title FROM tickets WHERE id=? UNION ALL SELECT title FROM managers WHERE id=?',
         [owner_id, owner_id],
-      )?.title ??
-      (owner_id || 'Regular Staff');
+      )?.title ?? (owner_id ? 'Deleted task' : 'Regular Staff');
     return { title, path, reason };
   });
   return { kept, count };

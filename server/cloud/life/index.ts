@@ -478,7 +478,7 @@ export class CloudLife {
   private failed(machine_id: string, step: CloudStep, error: unknown): void {
     const refusal = error instanceof BoxRefusal ? error : null;
     const reason = error instanceof Error ? error.message : String(error);
-    console.warn(`Cloud computer ${machine_id}: ${step} failed: ${reason}`);
+    console.warn(`Cloud computer ${machine_id}: ${step} failed: ${with_causes(error)}`);
     const problem = this.parts.database.write((tx) => {
       const computer = read_cloud_computer(tx, machine_id);
       if (computer === null) return null;
@@ -541,6 +541,13 @@ export class CloudLife {
       .remove(this.name(machine_id))
       .catch((error: unknown) => console.warn('Cannot delete the box of a failed setup', error));
   }
+}
+/** The words for a person hide what the seller or the network said. */
+function with_causes(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  return error.cause === undefined
+    ? error.message
+    : `${error.message} Cause: ${with_causes(error.cause)}`;
 }
 /** Work that moves here names this machine only at the end, and work that leaves needs both machines. */
 function move_uses(sql: ReadSql, machine_id: string): boolean {

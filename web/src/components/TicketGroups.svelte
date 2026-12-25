@@ -3,7 +3,7 @@
   import { onDestroy } from "svelte";
   import { slide } from "svelte/transition";
   import { timingProgress } from "../lib/motion/timings";
-  import { railFocus, focusVisibleGroups, focusSlideMs } from "../lib/railFocus.svelte";
+  import { shownRailFocus, focusVisibleGroups, focusSlideMs } from "../lib/railFocus.svelte";
   import { createRailPreviewInput, opensInPlace, spaceOpensRow } from "../lib/workspaceRailInteraction";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
   import WorkerRow from "./WorkerRow.svelte";
@@ -43,7 +43,7 @@
   onDestroy(() => { for (const controller of inputs.values()) controller.dispose(); });
 </script>
 
-{#each focusVisibleGroups(groups, railFocus.setting) as group (group.key)}
+{#each focusVisibleGroups(groups, shownRailFocus()) as group (group.key)}
   <div class="bucket" data-bucket-key={group.key}>
     {#each group.cards as ticket (ticket.id)}
       <div class="workspace-ticket-bucket" transition:rowSlide|global>

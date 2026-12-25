@@ -76,9 +76,10 @@ export function was_cloud_computer(sql: ReadSql, machine_id: string): boolean {
 }
 /** The key of the seller's account in Connections. */
 export const CLOUD_ACCOUNT = 'fly_cloud';
-/** The account that new boxes go to, or null until a person connected one. */
+/** The account that new boxes go to, or null until a person connected one. A signed-out one can make none. */
 export function connected_account(sql: ReadSql): string | null {
-  return connected_accounts(sql, CLOUD_ACCOUNT)[0]?.account_id ?? null;
+  const accounts = connected_accounts(sql, CLOUD_ACCOUNT);
+  return (accounts.find(({ state }) => state === 'active') ?? accounts[0])?.account_id ?? null;
 }
 /** The two accounts of the setup. A computer without GitHub cannot get the code of its Ticket. */
 export function accounts_connected(sql: ReadSql): boolean {

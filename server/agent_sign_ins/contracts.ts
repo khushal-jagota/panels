@@ -1,4 +1,6 @@
+import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
+import type { OfferedModel } from '../shared/cloud.ts';
 
 /** What one agent needs to work on a machine that has no sign-in of its own. */
 export interface AgentSignInMaterial {
@@ -33,17 +35,6 @@ export interface ListedSignIn extends HomeSignInView, HomeSignInFacts {
   /** The tasks on machines that use this sign-in. While there is one, a sign-out is refused. */
   readonly task_count: number;
 }
-export interface OfferedModel {
-  readonly model_id: string;
-  readonly display_name: string;
-  readonly reasoning_effort_options: readonly string[];
-  readonly default_reasoning_effort: string | null;
-}
-/** An agent that a machine can run with the sign-in of the home. The best model is first. */
-export interface OfferedAgent {
-  readonly backend_key: string;
-  readonly models: readonly OfferedModel[];
-}
 /** One way to sign in at a service. Each knows only its service, and no agent. */
 export interface HomeSignIn {
   /** Inside a read or a write, give its `sql`. */
@@ -66,7 +57,10 @@ export interface PageSignIn extends HomeSignIn {
 
 /** Where a machine asks for the material of one agent. */
 export const AGENT_SIGN_IN_PATH = '/api/executor/agent-sign-ins';
-/** The answer to a machine when only a person can help. The machine then stops asking. */
+/** The answer to a machine when a new question does not help. The machine then forgets the secret. */
 export const SIGN_IN_NEEDED_CODE = 'agent_sign_in_needed';
 /** The company does not take the key that a person gave. */
 export const KEY_REFUSED_CODE = 'agent_key_refused';
+/** Each renewal uses up the last one, so only the home that runs the agents renews. */
+export const not_renewed_here = (): PlannerError =>
+  new PlannerError('retry_later', 'This home does not renew the sign-ins.');

@@ -10,7 +10,7 @@ import { Gauge } from './components/gauge';
 import { ProgressCard, TimeBudgetCard, AllocationCard, seriesColor } from './components/indicators';
 import { SeriesLegend } from './components/series-legend';
 import { Bars } from './components/bar-chart';
-import { chartData, chartWeeks, chartHeadline, chartTone, comparisonText, readingSuffix, formatReading, formatTrimmedReading, formatWrittenReading, writtenFormat, writtenNumber, formatAxisTick, hasWholeAxis, chartReadings, measureHeadlineLabel, frameDays, missingReadingText, readChartPreference, rangeChoices, chosenRange, selectedSeries, selectedTarget, selectedDomain, allocationSummary, categoryRange, hasDateAxis, seriesKey, allocationData } from './presentation';
+import { chartData, chartWeeks, chartHeadline, chartTone, comparisonText, readingSuffix, formatReading, formatTrimmedReading, formatWrittenReading, writtenFormat, writtenNumber, formatAxisTick, hasWholeAxis, chartReadings, measureHeadlineLabel, frameDays, missingReadingText, figureNote, readChartPreference, rangeChoices, chosenRange, selectedSeries, selectedTarget, selectedDomain, allocationSummary, categoryRange, hasDateAxis, seriesKey, allocationData } from './presentation';
 import { usePhoneLayout } from './phoneLayout';
 import './theme.css';
 
@@ -18,6 +18,8 @@ const colors = { good: 'var(--accent-done)', bad: 'var(--accent-error)', attenti
 const lineColors = { good: 'var(--chart-line-good)', bad: 'var(--chart-line-bad)', attention: 'var(--chart-line-attention)', neutral: colors.neutral };
 const C = { green: colors.good, blue: 'var(--chart-primary)', reference: 'var(--chart-reference)' };
 export type ChartViewProps = { block: ChartBlock; values: MeasureValue[]; projection?: ChartProjection; narrow: boolean; preferenceKey: string; completed?: boolean; status?: HeadlineStatus; compact?: boolean; integrated?: boolean; wide?: boolean; chatSnapshot?: boolean;
+  /** Only the figure, for a sentence or a row of a page. It takes the font and the color around it. */
+  figure?: boolean;
   today?: string;
   loading?: boolean };
 
@@ -41,7 +43,7 @@ function Comparison({ block, data, headline, supporting = false, note }: { note?
 }
 
 
-export function ChartView({ block, values, projection, narrow, preferenceKey, completed = false, status = 'neutral', compact: small = false, integrated = false, wide = false, chatSnapshot = false, today, loading = false }: ChartViewProps) {
+export function ChartView({ block, values, projection, narrow, preferenceKey, completed = false, status = 'neutral', compact: small = false, integrated = false, wide = false, chatSnapshot = false, figure = false, today, loading = false }: ChartViewProps) {
   const [preferences, setPreferences] = useState(() => {
     const saved = chatSnapshot ? { range: 'all', expanded: false, hidden: [] } : readChartPreference(preferenceKey);
     return block.ranges?.length && !block.ranges.some(r => r.id === saved.range) ? { ...saved, range: block.ranges[0].id } : saved;
@@ -148,6 +150,10 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
   const plot = <>{chatSnapshot && block.kind === 'line' && <SeriesLegend series={series} />}{chart}
     {toggles && <SeriesLegend series={legendSeries} hidden={preferences.hidden} onToggle={toggleLine} />}</>;
 
+  if (figure) {
+    const note = figureNote(block, data, summary, today);
+    return <span className="figure-reading" data-current={value ?? 'missing'}>{counter(value)}{note && <span className="figure-note">({note})</span>}</span>;
+  }
   if (block.kind === 'binary') return <article className={`metric-card indicator-card completion-card ${compact ? 'compact ' : ''}${foldable ? 'completion-summary ' : ''}${integrated ? 'integrated-card' : ''}`}>{block.title && <div className="metric-top"><h2>{title}</h2></div>}<CompletionReading done={completed} tone={colors[status]} context={completed ? null : status === 'bad' ? 'Overdue' : status === 'attention' ? 'Due today' : null} /></article>;
   if (foldable) {
     const visible = preferences.expanded ? headline : summary;

@@ -1,4 +1,4 @@
-import type { OfferedModel } from '../../agent_sign_ins/contracts.ts';
+import type { OfferedModel } from '../../shared/cloud.ts';
 
 /** The key that a person makes one time for an agent. The home keeps it for all marked machines. */
 export interface HomeKey {
