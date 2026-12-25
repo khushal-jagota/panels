@@ -1,15 +1,18 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
-  import { NIGHT_INTERVALS, type MemoryChoices, type NightInterval } from "../../../../server/memory/contracts";
+  import { NIGHT_INTERVALS, type NightInterval } from "../../../../server/memory/contracts";
   import { queries } from "../../lib/queryCatalogue";
   import { settingsHref } from "../../lib/settings/address";
   import { saveFailureText } from "../../lib/settings/saveFailure";
-  import { firstModels, MEMORY_NAME, modelOf, saveMemory, tryMemoryAgain, withModel, type ChosenModels, type MemorySize } from "../../lib/memory/memory";
+  import { MEMORY_NAME, saveMemory, searchKeyFailure, searchService, SETUP_HREF, setupFailure, setupState, tryMemoryAgain,
+    type ModelChoice, type MemoryChoices, type ModelUse, type SearchKey, type SearchServiceId } from "../../lib/memory/memory";
   import { formatTokens } from "../../lib/usage/usageFormat";
-  import AgentMark from "../AgentMark.svelte";
   import Button from "../Button.svelte";
   import ChoiceMenu from "../ChoiceMenu.svelte";
+  import MemoryModelRow from "../memory/MemoryModelRow.svelte";
+  import SearchServices from "../memory/SearchServices.svelte";
   import SegmentedControl from "../SegmentedControl.svelte";
+  import StageMark from "../StageMark.svelte";
   import SettingsPage from "./SettingsPage.svelte";
   import SettingsRead from "./SettingsRead.svelte";
   import SettingsRow from "./SettingsRow.svelte";
@@ -20,54 +23,31 @@
   const INTERVALS: Record<NightInterval, string> = { 1: "Every night", 2: "Every second night", 7: "Once a week" };
   const PERIODS = [{ value: "day", label: "24h" }, { value: "week", label: "7d" }, { value: "month", label: "30d" }, { value: "quarter", label: "90d" }] as const;
   const NOT_SAVED = "Could not save. Regular Staff did not change this setting.";
-  const KEY_USE = "Finds pages by meaning, not only by words. It sends the text of the memory to Voyage, which charges for it.";
 
   const memory = createQuery(() => queries.memory());
   const tokens = createQuery(() => ({ ...queries.memoryTokens(), enabled: memory.data?.activity === "on" }));
   const view = $derived(memory.data);
-  const agents = $derived(view?.agents ?? []);
   const choices = $derived(view?.choices ?? null);
-  /** A choice that is not saved yet: the setup, or an agent that still needs its second model. */
-  let draft = $state<ChosenModels | null>(null);
-  const models = $derived<ChosenModels | null>(draft
-    ?? (choices?.backend_key ? { backend_key: choices.backend_key, small_model: choices.small_model, middle_model: choices.middle_model } : firstModels(agents)));
-  const complete = (chosen: ChosenModels | null) => chosen !== null && modelOf(agents, chosen, "small") !== null && modelOf(agents, chosen, "middle") !== null;
+  const setup = $derived(view ? setupState(view) : null);
 
-  let key = $state("");
-  let saving = $state(false);
-  let error = $state<string | null>(null);
-  let modelError = $state<string | null>(null);
-  let period = $state<string | null>("week");
-
-  async function save(change: Partial<MemoryChoices>, searchKey?: string | null): Promise<void> {
-    const next = { enabled: true, only_my_taste: false, days_between_nights: 1, ...choices, ...models, ...change,
-      time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone } as MemoryChoices;
-    await saveMemory(next, searchKey);
+  async function save(change: Partial<MemoryChoices>, searchKey?: SearchKey | null): Promise<void> {
+    await saveMemory(view, change, searchKey);
     await memory.refetch();
   }
-  async function turnOn(): Promise<void> {
-    saving = true;
-    error = null;
-    try { await save({}, key.trim() || undefined); draft = null; key = ""; }
-    catch (failure) { error = saveFailureText(failure, "Could not turn it on."); }
-    finally { saving = false; }
-  }
-  async function chooseModel(size: MemorySize, value: string): Promise<void> {
-    const at = value.indexOf("|");
-    const next = withModel(agents, models!, size, value.slice(0, at), value.slice(at + 1));
-    draft = next;
+  let modelError = $state<{ use: ModelUse; text: string } | null>(null);
+  async function chooseModel(use: ModelUse, chosen: ModelChoice): Promise<void> {
     modelError = null;
-    if (choices === null || !complete(next)) return;
-    try { await save({}); }
-    catch (failure) { modelError = saveFailureText(failure, "Could not save. Regular Staff did not change the model."); }
-    draft = null;
+    try { await save({ [`${use}_model`]: chosen }); }
+    catch (failure) { modelError = { use, text: saveFailureText(failure, "Could not save. Regular Staff did not change the model.") }; }
   }
   let intervalError = $state<string | null>(null);
   async function chooseInterval(value: string): Promise<void> {
     intervalError = null;
     try { await save({ days_between_nights: Number(value) as NightInterval }); } catch (failure) { intervalError = saveFailureText(failure, NOT_SAVED); }
   }
+  let period = $state<string | null>("week");
   let trying = $state(false);
+  let error = $state<string | null>(null);
   async function tryAgain(): Promise<void> {
     trying = true;
     error = null;
@@ -77,22 +57,20 @@
   }
 
   let keySheet: SettingsSheet;
+  let service = $state<SearchServiceId>("voyage");
+  let key = $state("");
+  let saving = $state(false);
   let keyError = $state<string | null>(null);
-  function openKey(): void { key = ""; keyError = null; keySheet.open(); }
-  async function saveKey(value: string | null): Promise<void> {
+  const savedService = $derived(view?.search_service ? searchService(view.search_service) : null);
+  const serviceName = $derived(searchService(service).name);
+  function openKey(): void { service = savedService?.id ?? "voyage"; key = ""; keyError = null; keySheet.open(); }
+  async function saveKey(value: SearchKey | null): Promise<void> {
     saving = true;
     keyError = null;
     try { await save({}, value); await keySheet.close(); }
-    catch (failure) { keyError = saveFailureText(failure, "Could not save the key."); }
+    catch (failure) { keyError = searchKeyFailure(failure); }
     finally { saving = false; }
   }
-
-  const options = $derived(agents.flatMap(agent => agent.models.map(model => ({ value: `${agent.backend_key}|${model.model_id}`, label: model.display_name }))));
-  const shownModel = (size: MemorySize) => {
-    const model = models && modelOf(agents, models, size);
-    return model ? `${models!.backend_key}|${model}` : "";
-  };
-  const withNone = (size: MemorySize) => shownModel(size) ? options : [{ value: "", label: "Choose a model" }, ...options];
   const PROBLEMS = {
     not_in_package: ["this installation does not have its programs.", ""],
     no_model: ["its agent has no model for this.", "Choose two models here. Regular Staff still searches and saves what it knows."],
@@ -101,37 +79,24 @@
   } as const;
 </script>
 
-{#snippet agentIcon(value: string)}{#if value}<AgentMark backend={value.slice(0, value.indexOf("|"))} />{/if}{/snippet}
-{#snippet modelRow(size: MemorySize, label: string, description: string)}
-  <SettingsRow {label} {description} rowId={`memory:${size}`} error={size === "middle" ? modelError : null}>
-    {#snippet control()}<ChoiceMenu {label} variant="ghost" icon={agentIcon} options={withNone(size)} value={shownModel(size)} onchange={value => void chooseModel(size, value)} />{/snippet}
-  </SettingsRow>
-{/snippet}
-{#snippet modelRows()}
-  {@render modelRow("small", "Small model", "Takes the notes.")}
-  {@render modelRow("middle", "Middle model", "Writes the pages.")}
-{/snippet}
-
 <SettingsPage title={MEMORY_NAME}>
-  {#snippet actions()}
-    {#if view?.available && choices === null && agents.length}<Button variant="primary" disabled={saving || !complete(models)} onclick={() => void turnOn()}>Turn on</Button>{/if}
-  {/snippet}
   <SettingsRead error={memory.error} hasData={view !== undefined} onRetry={() => memory.refetch()} loadingText="Loading…">
     {#if !view?.available}
       <SettingsSection first><p class="settings-none">This installation does not have the programs for this.</p></SettingsSection>
-    {:else if agents.length === 0 && choices === null}
+    {:else if view.agents.length === 0 && choices === null}
       <SettingsSection first><p class="settings-none">The machine that runs Regular Staff has no agent for this. Add one there under <a href={settingsHref("backends")}>Backends</a>.</p></SettingsSection>
-    {:else if choices === null}
-      <p class="memory-intro">Your staff remembers what you like and what you do not like.</p>
-      {#if error}<p class="memory-error" role="alert">{error}</p>{/if}
-      <SettingsSection title="Models" first>{@render modelRows()}</SettingsSection>
-      <SettingsSection>
-        <SettingsRow label="Key for better search" tag="Optional" description={KEY_USE} stack>
-          {#snippet control()}<input class="settings-input memory-key" aria-label="Key for better search" placeholder="Voyage key" type="password" autocomplete="off" bind:value={key} />{/snippet}
-        </SettingsRow>
+    {:else if choices === null || setup === "unfinished" || setup === "failed"}
+      <SettingsSection first>
+        {#if setup === "failed"}
+          <SettingsRow label="It did not turn on" description={setupFailure(view.problem)}>{#snippet control()}<Button variant="primary" href={SETUP_HREF}>Open</Button>{/snippet}</SettingsRow>
+        {:else if setup === "unfinished"}
+          <SettingsRow label="Setup is not finished" description="Nothing is read yet.">{#snippet control()}<Button variant="primary" href={SETUP_HREF}>Continue</Button>{/snippet}</SettingsRow>
+        {:else}
+          <SettingsRow label="Give your staff a memory" description="It remembers what you like, so you do not have to say it twice.">{#snippet control()}<Button variant="primary" href={SETUP_HREF}>Set up</Button>{/snippet}</SettingsRow>
+        {/if}
       </SettingsSection>
     {:else}
-      {#if view.problem}
+      {#if view.problem && view.problem.kind !== "did_not_answer"}
         {@const problem = view.problem}
         <SettingsSection first>
           <SettingsRow danger role="alert" {error}
@@ -142,13 +107,16 @@
         </SettingsSection>
       {/if}
       <SettingsSection first={!view.problem}>
+        {#if setup === "starting"}<SettingsRow label="Turning on">{#snippet control()}<StageMark state="current-running" aria-hidden="true" />{/snippet}</SettingsRow>{/if}
         <SettingsSwitchRow label="Learn from my work" rowId="memory:on" checked={choices.enabled} save={enabled => save({ enabled })} />
         <SettingsSwitchRow label="Only my taste" description="Learns about you, and not about how jobs are done." rowId="memory:taste" checked={choices.only_my_taste} save={only_my_taste => save({ only_my_taste })} />
       </SettingsSection>
       <SettingsSection>
-        {@render modelRows()}
-        <SettingsRow label="Key for better search" rowId="memory:key">
-          {#snippet control()}<Button variant="ghost" onclick={openKey}>{view.search_key_saved ? "Change key" : "Add key"}</Button>{/snippet}
+        {#each ["notes", "memory"] as const as use (use)}
+          <MemoryModelRow {use} {view} error={modelError?.use === use ? modelError.text : null} onchoose={chosen => void chooseModel(use, chosen)} />
+        {/each}
+        <SettingsRow label="Key for better search" rowId="memory:key" error={view.search_key_refused && savedService ? `${savedService.name} does not accept this key now. Your staff searches by exact words until you change it.` : null}>
+          {#snippet control()}<Button variant="ghost" onclick={openKey}>{savedService ? "Change key" : "Add key"}</Button>{/snippet}
         </SettingsRow>
         <SettingsRow label="How often it runs" description="Regular Staff picks a quiet time." rowId="memory:interval" error={intervalError}>
           {#snippet control()}<ChoiceMenu label="How often it runs" variant="ghost" options={NIGHT_INTERVALS.map(days => ({ value: String(days), label: INTERVALS[days] }))}
@@ -167,12 +135,14 @@
 </SettingsPage>
 
 <SettingsSheet title="Key for better search" bind:this={keySheet} onCancel={() => { if (!saving) void keySheet.close(); }}>
-  <p>{KEY_USE}</p>
-  <form class="settings-form" onsubmit={event => { event.preventDefault(); void saveKey(key.trim()); }}>
-    <input class="settings-input" aria-label="Voyage key" placeholder="Voyage key" type="password" autocomplete="off" bind:value={key} />
+  <SearchServices {service} onchange={next => { service = next; key = ""; keyError = null; }} />
+  <p>Finds pages by meaning, not only by words. It sends the text of the memory to {serviceName}, which can charge for it.</p>
+  {#if savedService && savedService.id !== service}<p>When you change the service, all pages are sent to {serviceName} once. It can charge for that.</p>{/if}
+  <form class="settings-form" onsubmit={event => { event.preventDefault(); void saveKey({ service, key: key.trim() }); }}>
+    <input class="settings-input" aria-label={`${serviceName} key`} placeholder={`${serviceName} key`} type="password" autocomplete="off" bind:value={key} />
     {#if keyError}<p class="memory-error" role="alert">{keyError}</p>{/if}
     <div class="settings-actions">
-      {#if view?.search_key_saved}<Button variant="ghost" type="button" disabled={saving} onclick={() => void saveKey(null)}>Remove key</Button>{/if}
+      {#if savedService}<Button variant="ghost" type="button" disabled={saving} onclick={() => void saveKey(null)}>Remove key</Button>{/if}
       <Button variant="ghost" type="button" disabled={saving} onclick={() => void keySheet.close()}>Cancel</Button>
       <Button variant="primary" type="submit" disabled={saving || !key.trim()}>Save</Button>
     </div>
@@ -180,11 +150,8 @@
 </SettingsSheet>
 
 <style>
-  .memory-intro { margin:calc(-1 * var(--space-2)) 0 var(--space-5); color:var(--tone-secondary); }
-  .memory-key { width:200px; }
   .memory-error { margin:0 0 var(--space-3); color:var(--accent-error); font-size:var(--type-small); }
   .memory-tokens { display:grid; gap:2px; padding:var(--page-card-pad); }
   .memory-tokens strong { color:var(--tone-strong); font-size:var(--page-reading); font-weight:var(--weight-page-title); line-height:1.2; font-variant-numeric:tabular-nums; }
   .memory-tokens span { color:var(--tone-tertiary); font-size:var(--type-small); }
-  @media (max-width:720px) { .memory-key { width:100%; } }
 </style>

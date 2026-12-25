@@ -27,6 +27,9 @@ case "$name $1" in
   "gbrain auth") echo gbrain_token ;;
   "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"}}' ;;
   "gbrain jobs") exec sleep 600 ;;
+  "gbrain migrate")
+    [ -e "$(dirname "$0")/service-is-away" ] && exit 1
+    echo '{"db_plane":{"model":null},"column_dims":1024,"plan":{"worst_case_authorization":{"usd":1,"prior_debited_usd":0}}}' ;;
   "gbrain serve") exec node -e '
     require("http").createServer(async (request, response) => {
       let body = "";
@@ -67,6 +70,7 @@ function home() {
   stops.push(async () => rmSync(root, { recursive: true, force: true }));
   return {
     folder,
+    service_is_away: join(programs, 'service-is-away'),
     calls: () => readFileSync(join(programs, 'calls'), 'utf8').split('\n'),
     brain(gbrain_version: string) {
       const brain = new Brain({
@@ -143,4 +147,32 @@ test('a new version copies the database first, and the older version gets that c
   expect(calls().filter((call) => call.startsWith('pg_restore'))).toEqual([
     expect.stringContaining(join(folder.copy_before_update, 'database.dump')),
   ]);
+});
+
+// Risk: a search service that is away keeps the memory off, or its pages are never sent later.
+// Risk: GBrain opens the database while it still holds the search data of another service.
+test('another search service gets all pages once, and one that is away stops nothing', async () => {
+  const { brain: make, folder, calls, service_is_away } = home();
+  const brain = make('1');
+  const moves = () => calls().filter((call) => /migrate.*--yes|^gbrain serve/.test(call));
+  const search = (service: 'voyage' | 'openai', key: string) =>
+    brain.run({ ...SETTINGS, search: { service, key, address: 'http://127.0.0.1:1/v1' } });
+  await search('voyage', 'pass');
+  const sent = (key: string) =>
+    vi.waitFor(() => expect(folder.read_state()?.applied_search_key).toBe(key));
+  await sent('pass');
+  await search('voyage', 'pass');
+  expect(moves()).toEqual([
+    expect.stringMatching(/voyage:voyage-4.*--no-embed/),
+    expect.stringContaining('serve'),
+    expect.not.stringContaining('--no-embed'),
+  ]);
+  writeFileSync(service_is_away, '');
+  await search('openai', 'other');
+  expect(brain.activity).toBe('on');
+  expect(folder.read_state()?.applied_search_service).toBe('voyage');
+  rmSync(service_is_away);
+  await search('openai', 'other');
+  await sent('other');
+  expect(folder.read_state()?.applied_search_service).toBe('openai');
 });
