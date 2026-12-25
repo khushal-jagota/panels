@@ -87,6 +87,7 @@ export class NotificationLoop {
       if (apns_adapter && origin) {
         for (const delivery of native) {
           if (this.stop_requested) return sent;
+          if (!apns_adapter.reaches(delivery.device)) continue;
           const send_now = clock.nowUnix();
           if (!database.read((sql) => data.delivery_is_current(sql, delivery.edge, send_now))) {
             database.write((sql) => data.expire_stale_deliveries(sql, send_now, true));
@@ -103,6 +104,7 @@ export class NotificationLoop {
           const push = database.read((sql) => next_refused_reply_push(sql, after, send_now));
           if (push === null) break;
           after = push.message_order;
+          if (!apns_adapter.reaches(push.delivery.device)) continue;
           sent++;
           const result = await apns_adapter.send(push.delivery, {
             server_url: origin,

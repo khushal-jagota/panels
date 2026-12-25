@@ -1098,10 +1098,11 @@ test('the sender of a home and this service understand each other', async () => 
         { now: seconds },
       ),
     ).toMatchObject({ delivered: true });
-    expect(apple.pushes.at(-1)!.body.aps).toMatchObject({
-      event: kind,
-      'content-state': plan.content,
-    });
+    // The service refuses a field that it does not know, so the title stayed at home.
+    const { aps } = apple.pushes.at(-1)!.body;
+    expect(aps).toMatchObject({ timestamp: seconds, event: kind });
+    expect(aps['content-state']).toEqual(plan.content);
+    if (kind === 'start') expect(aps.attributes).toMatchObject({ generation: now });
   }
   const dead_at = now + 1000;
   apple.answer = { status: 410, reason: 'Unregistered', timestamp: dead_at };

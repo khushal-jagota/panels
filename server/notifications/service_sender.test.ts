@@ -172,31 +172,6 @@ test('the stall, backup and update alarms reach the service, also with a very lo
   expect(opened('update failed', 'Quince').bytes).toBe(2800);
 });
 
-test('a card sends only its numbers for a start, an update and an end', async () => {
-  const { sender } = start();
-  const content = { count: 3, skipped: 1, arrivedTitle: 'Lavender plan' };
-  for (const kind of ['start', 'update', 'end'] as const)
-    await sender.send_live_activity(
-      {
-        token: ADDRESS,
-        bundle_id: phone.bundle_id,
-        environment: phone.environment,
-        message_key: KEY,
-        plan: { kind, token: ADDRESS, content, generation: 7 },
-      },
-      { now },
-    );
-  expect(sent.map(({ body }) => body)).toEqual(
-    ['start', 'update', 'end'].map((kind) => ({
-      kind,
-      count: 3,
-      skipped: 1,
-      generation: 7,
-      at: now,
-    })),
-  );
-});
-
 test('each answer of the service keeps, retries or removes the phone', async () => {
   const { database, sender, loop } = start();
   const push = (): Promise<APNsResult> =>
@@ -316,6 +291,10 @@ test('a home sends only through a way that it has', async () => {
   propose(database, create(database), 'A proposal');
   await loop.poll_once();
   expect(sent).toEqual([]);
+  // The alert waits as in a home without a sender, so nothing says that it failed.
+  expect(
+    database.read((sql) => sql.all('SELECT status,attempts FROM notification_apns_deliveries')),
+  ).toEqual([{ status: 'pending', attempts: 0 }]);
 
   const app = Fastify();
   const config: Record<string, unknown> = {

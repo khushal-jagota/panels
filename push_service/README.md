@@ -26,6 +26,53 @@ One network address can make about 20 requests for proofs and passes a minute, a
 
 If Apple refuses a token, the service pauses the address for one day, and then tries again. It never deletes an address for this, because our own wrong setting gives the same answer. It deletes an address only when Apple says that the token is dead.
 
+## Two ways to an iPhone
+
+Apple accepts a push for our app only with our Apple key, and that key must not go to other homes. A home without the
+key sends through our notification service at `push.regularstaff.com`, and the service gives the push to Apple.
+
+`iphone_push` in `GET /api/notifications/settings` tells the app which way this home has:
+
+| Value | When | What the app registers |
+| --- | --- | --- |
+| `direct` | The home has an Apple key. | Its Apple token, as before. |
+| `service` | The home has no key, and `push_service_url` is set. | An address at the service in `device_token`, and a `message_key`. |
+| `off` | Neither, or the home has no canonical HTTPS address. | Nothing. |
+
+`server/notifications/phone_sender.ts` is the one place that chooses the way. A phone with a message key goes through
+the service, and each other phone goes directly to Apple. The server, the stall alarm, the backup alarm and the update
+alarm all ask it. `read_phones` and `PHONE_COLUMNS` in `server/notifications/apns_data.ts` are the one way to read a phone.
+
+**What the service sees.** The home locks the complete alert with the message key: title, text, home address, target
+and reply. The service has no message key. It sees which phone, when, one of three sizes, and if the alert is urgent.
+For a refused reply it also sees the random ID of the message. A Lock Screen card cannot be locked, so the service sees
+its two numbers. The title of the newest item is not sent, and the Dynamic Island shows the numbers.
+`server/notifications/logic/locked_alert.ts` holds the form, and `ios/PanelsTests/Fixtures/locked-alerts.json` holds examples that the home
+and the app both test. A text that is too long is cut at a complete character.
+
+**The answers of the service.**
+
+| Code | An alert | A card |
+| --- | --- | --- |
+| `sent` | Done. | Done. |
+| `gone` | The home removes the phone, unless it registered after the time that Apple names. | The home removes the token. |
+| `limit` | Dropped. | Waits for `retry_after`. An end does not wait. |
+| `unavailable`, or no answer | Tried again for five minutes. | Waits for `retry_after`, or one minute. |
+| `bad_request` | Dropped, with a line in the log. | An update waits for the next change of Review. An end is not sent again. |
+
+**The number of a card.** Each start has a number, `generation`, which is its time in milliseconds. The app shows only
+the card with the highest one. The home, the service and the app refuse a number that is more than 24 hours ahead of
+their own clock. After a report with such a number, the home starts no card until a report without it. Else the app
+would end each new card at once.
+
+**Turn it off.** Set `push_service_url: ''` in `data/config.yaml` of the home, or leave its value empty, and restart the server. Use this file and
+not only the variable `PLAN_PUSH_SERVICE_URL` of the server. The stall watchdog and the backup run as jobs of their own,
+and a variable of the server does not reach them. They all read the file. From then on the home sends nothing to the
+service. It keeps the rows of its phones and makes no card attempts for them. If the setting comes back, their cards
+continue. Browsers, the web app on the Home Screen and the Mac app do not use the service.
+
+The setting moves with the home. Test mode has no service unless an address is set.
+
 ## First setup
 
 Do this only when the User approved it. Use an approved revision. Run the commands in `push_service/` on VPS 1. They use Wrangler 4.176.2.

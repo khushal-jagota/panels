@@ -118,6 +118,7 @@ export async function send_push(
   }
   if (options.apns && options.origin) {
     for (const device of targets.apns_devices) {
+      if (!options.apns.reaches(device)) continue;
       const delivery: PendingAPNsDelivery = {
         edge: {
           subject_kind: 'panels',
