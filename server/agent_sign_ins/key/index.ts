@@ -65,7 +65,10 @@ export class KeySignIn implements HomeSignIn {
     const tested = await this.test(key);
     if (tested === 'refused') throw this.not_accepted();
     if (tested === 'no_answer')
-      throw new PlannerError('retry_later', `${this.recipe.company} does not answer now.`);
+      throw new PlannerError(
+        'retry_later',
+        `${this.recipe.company} did not confirm this key. Check that it is complete, or try again later.`,
+      );
     this.save({ key, refused: false, ...tested });
     this.tested_at_ms = this.now_ms();
     return this.view();
