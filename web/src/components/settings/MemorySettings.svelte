@@ -80,6 +80,7 @@
   }
   const PROBLEMS = {
     not_in_package: ["this installation does not have its programs.", ""],
+    disk_is_full: ["the disk of the home machine is almost full.", "The memory needs 1 GB of free space. Regular Staff tries again each minute."],
     no_model: ["its agent has no model for this.", "Choose two models here. Regular Staff still searches and saves what it knows."],
       } as const;
   const day = (time: string) => new Date(time).toLocaleDateString("en-GB", { day: "numeric", month: "long" });

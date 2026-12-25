@@ -9,7 +9,7 @@ const ROOT = "/api/memory/sources";
 /** Slack gives a long list of channels in many parts. */
 const SLACK_LIMIT_MS = 60_000;
 
-/** The services that a person can connect from the pages of the memory. The first ones stand in the setup. */
+/** The services that a person can connect from the pages of the memory, if Connections shows them. The first ones stand in the setup. */
 export const OFFERED = ["gmail", "googlecalendar", "googlecontacts", "slack", "fireflies", "github", "circleback", "twitter", "quo"] as const;
 export const FIRST_OFFERED = 4;
 export const WHAT_IT_LEARNS = "Your staff learns your people, promises and plans. It only reads. All your agents can use what it learns.";

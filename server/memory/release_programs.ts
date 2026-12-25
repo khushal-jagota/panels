@@ -1,11 +1,14 @@
 /** Puts GBrain and its parts in the packages. Only the release builds call it. */
+import { createHash } from 'node:crypto';
 import { chmod, cp, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { constants, zstdCompressSync } from 'node:zlib';
+import { create } from 'tar';
 import type { ReleaseExecution, RuntimeTarget } from '../environments/release/contracts.ts';
 import { MAC_HOME_MINIMUM_OS } from '../environments/release/mac_home_configuration.ts';
 import { run_release_command } from '../environments/release/process.ts';
-import { MEMORY_PROGRAMS_DIRECTORY } from './brain/programs.ts';
+import { PACKED_PROGRAMS, PACKED_PROGRAMS_CHECKSUM } from './brain/programs.ts';
 import { PACKAGED_HELPER_APP } from './mac/helper_app.ts';
 import {
   PINNED,
@@ -15,7 +18,7 @@ import {
   type PinnedFile,
 } from './release_files.ts';
 
-const POSTGRES_PROGRAMS = [
+export const POSTGRES_PROGRAMS = [
   'createdb',
   'dropdb',
   'initdb',
@@ -36,8 +39,8 @@ export async function add_memory_programs(
 ): Promise<void> {
   const system = target.system === 'linux' ? 'linux' : 'darwin';
   const library_end = system === 'linux' ? '.so' : '.dylib';
-  const root = join(app_root, MEMORY_PROGRAMS_DIRECTORY);
   const work = await mkdtemp(join(dirname(app_root), '.memory-programs-'));
+  const root = join(work, 'packed');
   const run = async (argv: readonly string[], cwd?: string, environment = {}) =>
     (
       await run_release_command(
@@ -126,9 +129,27 @@ export async function add_memory_programs(
     for (const name of ['COPYRIGHT', 'LICENSE', 'dependency-notices'])
       await cp(join(postgres, name), join(kept, name), { recursive: true });
     await cp(join(pgvector, 'LICENSE'), join(root, 'pgvector-LICENSE'));
+    await pack_programs(root, app_root);
   } finally {
     await rm(work, { recursive: true, force: true });
   }
+}
+/** The normal package is packed for speed, and there the programs take half as much again. */
+export async function pack_programs(root: string, app_root: string): Promise<void> {
+  const files = (await create({ cwd: root, portable: true }, ['.']).concat()) as Buffer;
+  const packed = zstdCompressSync(files, {
+    params: {
+      [constants.ZSTD_c_compressionLevel]: 19,
+      [constants.ZSTD_c_nbWorkers]: availableParallelism(),
+      [constants.ZSTD_c_enableLongDistanceMatching]: 1,
+      // A home can unpack this without a setting. A larger one is refused there.
+      [constants.ZSTD_c_windowLog]: 27,
+    },
+  });
+  await mkdir(dirname(join(app_root, PACKED_PROGRAMS)));
+  await writeFile(join(app_root, PACKED_PROGRAMS), packed);
+  const sha256 = createHash('sha256').update(packed).digest('hex');
+  await writeFile(join(app_root, PACKED_PROGRAMS_CHECKSUM), `${sha256}\n`);
 }
 /** The home offers a Mac for iMessage and Apple Contacts only if its package has this app. */
 export async function add_mac_helper(app_root: string, execution: ReleaseExecution): Promise<void> {

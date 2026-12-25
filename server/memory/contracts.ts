@@ -122,6 +122,7 @@ export type MemoryProblem =
   | { readonly kind: 'did_not_start'; readonly copied_at: string | null }
   /** Null when there is no copy at all. */
   | { readonly kind: 'old_copy'; readonly copied_at: string | null }
+  | { readonly kind: 'disk_is_full' }
   | { readonly kind: 'night_failed' };
 
 export interface MemoryModelOption {

@@ -10,6 +10,7 @@ import type {
   MemoryProblem,
   Talk,
 } from './contracts.ts';
+import { DiskIsFull } from './brain/programs.ts';
 import { MemoryFolder } from './folder.ts';
 import { MemoryService, type MemoryServiceOptions, type WantedChoices } from './service.ts';
 
@@ -275,12 +276,13 @@ test('the page names the day of a copy that is old or does not load, also when t
   const root = mkdtempSync(join(tmpdir(), 'memory-front-'));
   const folder = new MemoryFolder(join(root, 'planner.db'));
   const copied_at = '2026-03-01T12:00:00.000Z';
+  let refusal = new Error('GBrain refuses the copy');
   const memory = new MemoryService({
     folder,
     brain: {
       available: true,
       activity: 'off',
-      run: () => Promise.reject(new Error('GBrain refuses the copy')),
+      run: () => Promise.reject(refusal),
       stop: async () => {},
     },
     agents: {
@@ -312,6 +314,10 @@ test('the page names the day of a copy that is old or does not load, also when t
     await memory.change({ ...choices, enabled: true });
     await memory.settled();
     expect(await problem()).toEqual({ kind: 'did_not_start', copied_at });
+    refusal = new DiskIsFull();
+    await memory.change({ ...choices, enabled: true });
+    await memory.settled();
+    expect(await problem()).toEqual({ kind: 'disk_is_full' });
   } finally {
     await memory.close({ deadline: 0 });
     rmSync(root, { recursive: true, force: true });
