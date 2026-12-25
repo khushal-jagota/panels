@@ -215,13 +215,14 @@ const said = [
   'Too many colors. Keep it calm.',
   'The result is first. I like it.',
 ];
-const page = (n: number) => ({
-  slug: `sources/notes/note-${n}`,
+/** An agent saves in `notes`. Only the learning can save in `sources/notes`, where GBrain looks for themes. */
+const page = (n: number, folder = 'notes') => ({
+  slug: `${folder}/note-${n}`,
   content: `---\ntype: source\ntitle: Invented note ${n}\ndate: ${day(n % 8)}\n---\n\nThe invented reviewer Mara Vell said: "${said[n % 8]}"\n`,
   request_id: crypto.randomUUID(),
 });
 const can_read = async (h: Home, n: number) =>
-  (await use(h, 'get_page', { slug: `sources/notes/note-${n}` })).text.includes('Mara Vell');
+  (await use(h, 'get_page', { slug: `notes/note-${n}` })).text.includes('Mara Vell');
 const save = async (h: Home, n: number) =>
   !(await use(h, 'put_page', page(n))).is_error && (await can_read(h, n));
 const left = () =>
@@ -271,7 +272,7 @@ const night_with = async (program: string) => {
   });
   const database = createDatabase(database_of(m));
   const one_shot_children = new OneShotChildren();
-  const memory = create_memory({
+  const context = {
     config: { db_path: database_of(m), port: 0 },
     database,
     core: undefined,
@@ -293,7 +294,19 @@ const night_with = async (program: string) => {
     child_processes: new ChildProcesses(),
     one_shot_children,
     announce: () => {},
-  });
+  };
+  const learned = create_memory(context);
+  learned.start();
+  await until(async () => (await learned.front.view()).activity === 'on', 90);
+  const saved = await Promise.all(
+    said.map((_, n) => learned.front.use_for_learning('put_page', page(n, 'sources/notes'))),
+  );
+  note(
+    'The learning saves eight notes',
+    saved.every((one: any) => !one.is_error),
+  );
+  await learned.close({ deadline: performance.now() / 1000 + 40 });
+  const memory = create_memory(context);
   const direct = (name: string, input: unknown) => memory.front.use(OWNER, name, input);
   const state = join(m.memory, 'state.json');
   writeFileSync(
