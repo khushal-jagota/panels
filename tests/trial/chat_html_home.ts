@@ -1,14 +1,30 @@
 /** A private test home with the invented chats. It answers each message, and stops with its process.
  *  node tests/trial/chat_html_home.ts */
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { REPO_ROOT, startServer, stopServer } from '../e2e/support/server.ts';
+import { privateEnvironment, REPO_ROOT, restartServer, startServer, stopServer, type ServerHandle } from '../e2e/support/server.ts';
 import { chats } from './chat_html_samples.ts';
 
-const server = await startServer({ host: 'test_host', databaseName: 'chat-html-trial.db', fakeNow: new Date().toISOString().slice(0, 19),
-  // The name of the address in front of this home, such as the one of Tailscale.
-  ...(process.env.CHAT_HTML_HOME_NAME && { environment: { PLAN_HOME_NAME: process.env.CHAT_HTML_HOME_NAME } }) });
+const now = new Date().toISOString().slice(0, 19);
+/** The name of the address in front of this home, such as the one of Tailscale. */
+const name = process.env.CHAT_HTML_HOME_NAME && { PLAN_HOME_NAME: process.env.CHAT_HTML_HOME_NAME };
+/** The folder of a home that stopped. It starts again with its chats, at its old port. */
+const stopped = process.env.CHAT_HTML_STOPPED_HOME;
+const saved = stopped ? JSON.parse(readFileSync(process.env.CHAT_HTML_HOME_FILE!, 'utf8')) : null;
+async function startAgain(root: string, base: string): Promise<ServerHandle> {
+  const port = Number(new URL(base).port);
+  const dbPath = join(root, 'chat-html-trial.db');
+  const environment = { ...privateEnvironment(root), PLAN_DB_PATH: dbPath, PLAN_PORT: String(port), PLAN_SERVER_URL: base,
+    PLAN_SERVER_CONTROL_SOCKET: join(mkdtempSync(join(tmpdir(), 'ps-')), 'control.sock'), PLAN_FAKE_NOW: now, ...name };
+  const process_that_ended = { exitCode: 0, signalCode: null, spawnargs: ['', join(REPO_ROOT, 'server/test_host.ts')] };
+  const handle = { base, port, root, dbPath, logPath: join(root, 'server.log'), environment, process: process_that_ended } as unknown as ServerHandle;
+  await restartServer(handle);
+  return handle;
+}
+const server = stopped ? await startAgain(stopped, saved.base)
+  : await startServer({ host: 'test_host', databaseName: 'chat-html-trial.db', fakeNow: now, ...(name && { environment: name }) });
 const stop = () => void stopServer(server).then(() => process.exit(0));
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
@@ -30,7 +46,8 @@ function cli(args: string[], stdin?: string): any {
 const open: { id: string; ticket: string; title: string; heard: number }[] = [];
 try {
   // The newest Worker stands first, so the first chat comes last.
-  for (const [at, chat] of [...chats.entries()].reverse()) {
+  if (saved) open.push(...saved.chats.map((chat: (typeof open)[number]) => ({ ...chat, heard: 0 })).reverse());
+  else for (const [at, chat] of [...chats.entries()].reverse()) {
     const id = `trial-${at + 1}`;
     const ticket: string = cli(['ticket', 'create', '--input-json', '-'], JSON.stringify({ worker_type: 'coding', title: chat.title, brief: 'An invented chat.', manager: { kind: 'chief', id: 'chief' } })).id;
     cli(['ticket', 'approve', ticket, '--ceiling', 'none']);
