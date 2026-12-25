@@ -3,8 +3,9 @@ import { cloudAccount, CLOUD_SELLER, type Drivers } from "./words";
 
 /** The sign-in or the key that the home keeps for one agent (server/agent_sign_ins/contracts.ts). */
 export type AgentSignIn = {
-  backend_key: string; kind: "address" | "key"; state: "signed_in" | "ended" | "none"; account_label: string | null; task_count: number;
+  backend_key: string; /** All agents that use this one key. */ agents: readonly string[]; kind: "address" | "key"; state: "signed_in" | "ended" | "none"; account_label: string | null; task_count: number;
   company: string; page: string | null; pays: "plan" | "plan_first" | "use" | null; /** In seconds. */ ends_at: number | null;
+  /** Why nobody can sign in now, in words for a person. */ problem?: string | null;
 };
 export type SetupFacts = { accounts: readonly ConnectionAccount[]; cloudAccounts: readonly CloudAccount[]; signIns: readonly AgentSignIn[]; drivers: Drivers };
 
@@ -20,7 +21,7 @@ export type SetupStep = {
   /** The person types a code on the page of the service. */
   | { kind: "code"; account_id: string | null; email: boolean }
   /** The person signs in on the page of the agent, and brings back the address of its last page. */
-  | { kind: "address" }
+  | { kind: "address"; problem: string | null }
   /** The person makes a key at `page` and pastes it. */
   | ({ kind: "key" } & Pick<AgentSignIn, "company" | "page" | "pays">)
 );
@@ -37,8 +38,8 @@ export function setupSteps(agent: string, facts: SetupFacts): SetupStep[] {
   const computers = connected(facts.cloudAccounts, CLOUD_SELLER.key, CLOUD_SELLER.name, "Runs the computers", CLOUD_SELLER.icon);
   const code = connected(facts.accounts, CODE_HOST, "GitHub", "Holds the code", CODE_HOST);
   const signIn = facts.signIns.find(item => item.backend_key === agent);
-  const work: SetupStep = { key: agent, ...cloudAccount(agent, facts.drivers), does: "Does the work", done: signIn?.state === "signed_in", account: signIn?.account_label ?? null,
-    ...(signIn?.kind === "key" ? { kind: "key", company: signIn.company, page: signIn.page, pays: signIn.pays } : { kind: "address" }) };
+  const work: SetupStep = { key: agent, ...cloudAccount(agent, facts.drivers, signIn), does: "Does the work", done: signIn?.state === "signed_in", account: signIn?.account_label ?? null,
+    ...(signIn?.kind === "key" ? { kind: "key", company: signIn.company, page: signIn.page, pays: signIn.pays } : { kind: "address", problem: signIn?.problem ?? null }) };
   return [...(code.done ? [code, computers] : [computers, code]), work];
 }
 

@@ -9,10 +9,15 @@ export type Drivers = readonly DriverPresentation[] | undefined;
 /** The company that runs the computers. Its key is the service of its account, and the `account` of a problem with its sign-in. */
 export const CLOUD_SELLER = { key: "fly_cloud", name: "Fly.io", icon: "fly" } as const;
 /** The mark of an account in the list of services, where the agent has another mark. */
-const ACCOUNT_ICONS: Readonly<Record<string, string>> = { ChatGPT: "openai" };
-/** What a person signs in to: the company of the computers, or the account that the agent itself names. */
-export function cloudAccount(key: string, drivers: Drivers): { name: string; icon: string } {
+const ACCOUNT_ICONS: Readonly<Record<string, string>> = { ChatGPT: "openai", OpenAI: "openai" };
+const isShared = (signIn: AgentSignIn | undefined): signIn is AgentSignIn => signIn !== undefined && signIn.agents.length > 1;
+/** One row for each sign-in or key that the home has, also when several agents use it. */
+export const ownSignIns = (signIns: readonly AgentSignIn[]): AgentSignIn[] =>
+  signIns.filter(({ state, backend_key, agents }) => state !== "none" && agents[0] === backend_key);
+/** What a person signs in to: the company of the computers, or the account that the agent itself names. A key of several agents has the name of its company. */
+export function cloudAccount(key: string, drivers: Drivers, signIn?: AgentSignIn): { name: string; icon: string } {
   if (key === CLOUD_SELLER.key) return CLOUD_SELLER;
+  if (isShared(signIn)) return { name: `${signIn.company} key`, icon: ACCOUNT_ICONS[signIn.company] ?? key };
   const name = driverFor(key, drivers)?.account_name ?? backendLabel(key, drivers);
   return { name, icon: ACCOUNT_ICONS[name] ?? key };
 }
@@ -47,11 +52,12 @@ export type CloudProblemWords = {
   work: { kept: readonly KeptWorkView[]; count: number } | null;
   steps: readonly { step: CloudStep; label: string; variant: "primary" | "secondary" | "ghost" }[];
 };
-export function cloudProblemWords(problem: CloudProblem, owner: CloudOwnerKind, drivers: Drivers, isKey = false): CloudProblemWords {
+export function cloudProblemWords(problem: CloudProblem, owner: CloudOwnerKind, drivers: Drivers, signIn?: AgentSignIn): CloudProblemWords {
+  const isKey = signIn?.kind === "key";
   const noun = owner === "ticket" ? "task" : "Manager";
   const seller = CLOUD_SELLER.name;
   switch (problem.kind) {
-    case "sign_in": return { tone: "red", line: `${cloudAccount(problem.account, drivers).name} needs a new ${isKey ? "key" : "sign-in"}.`, body: `The ${noun} goes on by itself after that. Nothing is lost.`, work: null,
+    case "sign_in": return { tone: "red", line: isKey ? needsKeyLine(cloudAccount(problem.account, drivers).name, signIn) : `${cloudAccount(problem.account, drivers).name} needs a new sign-in.`, body: `The ${noun} goes on by itself after that. Nothing is lost.`, work: null,
       steps: [{ step: "sign_in", label: isKey ? "Use a new key" : "Sign in again", variant: "primary" }] };
     case "payment": return { tone: "red", line: `${seller} stopped the computer. It needs a payment.`, body: `Nothing is lost. The ${noun} goes on after you pay.`, work: null,
       steps: [{ step: "try_again", label: "Try again", variant: "secondary" }, { step: "open_billing", label: `Open billing at ${seller} ↗`, variant: "primary" }] };
@@ -95,8 +101,12 @@ export function whoPays({ company, pays }: Pick<AgentSignIn, "company" | "pays">
     case "plan_first": return `This uses your ${company} plan first. After that, you pay for what you use.`;
   }
 }
-/** Who is signed in. A key names nobody, but can have an end. */
-export function signInLabel({ account_label, ends_at }: Pick<AgentSignIn, "account_label" | "ends_at">): string | null {
+/** A key that ended. `name` is the name of its agent. */
+export const needsKeyLine = (name: string, signIn: AgentSignIn): string => `${isShared(signIn) ? signIn.company : name} needs a new key.`;
+/** Who is signed in. A key names nobody, but it can serve several agents or have an end. */
+export function signInLabel(signIn: AgentSignIn, drivers: Drivers): string | null {
+  const { account_label, ends_at } = signIn;
+  if (isShared(signIn)) return new Intl.ListFormat("en-GB").format(signIn.agents.map(agent => backendLabel(agent, drivers)));
   return account_label ?? (ends_at === null ? null : `Until ${new Date(ends_at * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`);
 }
 /** What the sign-in or the key of an agent does, in the list of connections. */

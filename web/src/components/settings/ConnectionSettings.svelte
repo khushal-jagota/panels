@@ -9,7 +9,7 @@
   import { queries } from "../../lib/queryCatalogue";
   import AgentSignInRow from "../cloud/AgentSignInRow.svelte";
   import CloudSellerRow from "../cloud/CloudSellerRow.svelte";
-  import { cloudAccount } from "../../lib/cloud/words";
+  import { cloudAccount, ownSignIns, signInLabel } from "../../lib/cloud/words";
   import Button from "../Button.svelte";
   import ConnectionDangerousMode from "../connections/ConnectionDangerousMode.svelte";
   import Fold from "../connections/Fold.svelte";
@@ -38,7 +38,7 @@
   const rowsConnected = $derived([
     ...(connections.data?.cloud_accounts ?? []).map(account => ({ key: account.account_id, name: account.service_name, cloudAccount: account })),
     ...services.map(accounts => ({ key: accounts[0]!.service, name: accounts[0]!.service_name, accounts })),
-    ...(signIns.data?.sign_ins ?? []).filter(({ state }) => state !== "none").map(signIn => ({ key: `agent:${signIn.backend_key}`, ...cloudAccount(signIn.backend_key, drivers.data?.drivers), signIn })),
+    ...ownSignIns(signIns.data?.sign_ins ?? []).map(signIn => ({ key: `agent:${signIn.backend_key}`, ...cloudAccount(signIn.backend_key, drivers.data?.drivers, signIn), account: signInLabel(signIn, drivers.data?.drivers), signIn })),
   ].sort((a, b) => a.name.localeCompare(b.name)));
   const connected = $derived(new Set(services.map(accounts => accounts[0]!.service)));
   const found = $derived(catalog.data ? findServices(catalog.data, { search, category, connected }) : []);
@@ -74,7 +74,7 @@
         <p class="empty">Nothing is connected yet.</p>
       {:else}
         {#each rowsConnected as row (row.key)}
-          {#if "signIn" in row}<AgentSignInRow signIn={row.signIn} name={row.name} icon={row.icon} />
+          {#if "signIn" in row}<AgentSignInRow signIn={row.signIn} name={row.name} icon={row.icon} account={row.account} />
           {:else if "cloudAccount" in row}<CloudSellerRow account={row.cloudAccount} />
           {:else}
             {@const stopped = row.accounts.some(account => account.state === "signed_out")}

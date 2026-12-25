@@ -13,7 +13,7 @@
     if (!cloud) return;
     seed("cloud-computers", cloud);
     seed("connections", { accounts: [], cloud_accounts: [] });
-    seed("agent-sign-ins", { sign_ins: [{ backend_key: "one", kind: "address", state: "none" }] });
+    seed("agent-sign-ins", { sign_ins: [{ backend_key: "one", agents: ["one"], kind: "address", state: "none" }] });
     client.setQueryData(["drivers"], { drivers: [] });
   });
 </script>
