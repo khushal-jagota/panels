@@ -9,7 +9,7 @@
   const FIELDS = { token: { label: "Key of the bot", placeholder: "123456:ABC…" } };
   const query = createQuery(() => queries.bossInTelegram());
   const telegram = $derived(query.data);
-  const again = $derived(telegram?.state === "connect_again" && telegram.reason === "key_refused" ? "Telegram does not accept the key any more." : "The key needs its value again.");
+  const again = $derived(telegram?.state === "connect_again" && telegram.reason === "key_refused" ? "Telegram does not accept the key any more." : "The saved key is missing or is for another bot.");
 </script>
 
 {#snippet steps(key: Snippet<["token"]>)}

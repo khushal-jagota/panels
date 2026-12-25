@@ -20,6 +20,8 @@ export async function start_telegram_stand_in() {
     address: '',
     token: STAND_IN_TOKEN,
     calls: [] as string[],
+    /** Another program used this bot before. */
+    webhook: true,
     /** What the home did not confirm. */
     waiting: [] as TelegramUpdate[],
     /** The texts that the bot posted, with the chat of each. */
@@ -62,6 +64,10 @@ export async function start_telegram_stand_in() {
   };
   const methods: Record<string, (input: any) => unknown> = {
     getMe: () => ({ id: Number(telegram.token.split(':')[0]), username: 'example_boss_bot' }),
+    deleteWebhook() {
+      telegram.webhook = false;
+      return true;
+    },
     async getUpdates({ offset, timeout }) {
       telegram.waiting = telegram.waiting.filter(({ update_id }) => update_id >= offset);
       for (const end = Date.now() + timeout * 1000; Date.now() < end; await wait(5))
@@ -90,6 +96,7 @@ export async function start_telegram_stand_in() {
         ? refuse(fault.status)
         : refuse(429, { parameters: { retry_after: fault.too_many_for_seconds } });
     if (!methods[method]) return refuse(404);
+    if (method === 'getUpdates' && telegram.webhook) return refuse(409);
     const result = await methods[method](JSON.parse(body));
     if (fault === 'cut_after') return request.socket.destroy();
     response.end(JSON.stringify({ ok: true, result }));

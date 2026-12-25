@@ -45,9 +45,7 @@ export function telegram_call(telegram_address: string): TelegramCall {
         continue;
       }
       if (is_record(answer) && answer.ok === true) return answer.result as Result;
-      // 409: another program asks for the messages of this bot at the same time.
-      if (is_record(answer) && status >= 400 && status < 500 && status !== 409)
-        throw new TelegramRefusal(status);
+      if (is_record(answer) && status >= 400 && status < 500) throw new TelegramRefusal(status);
       throw new Error(`Telegram gave no clear answer to ${method} (${status})`);
     }
   };

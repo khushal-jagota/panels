@@ -125,7 +125,10 @@ export class TelegramPlace implements Place {
       throw refuse('This is not the key of a bot. Copy the whole key from BotFather.');
     let bot: { id: number; username: string };
     try {
-      bot = await this.call('getMe', token, {}, AbortSignal.timeout(ANSWER_MS));
+      const signal = AbortSignal.timeout(ANSWER_MS);
+      bot = await this.call('getMe', token, {}, signal);
+      // A bot that another program used can have one, and then it gives the home no messages.
+      await this.call('deleteWebhook', token, {}, signal);
     } catch (error) {
       throw refuse(
         error instanceof TelegramRefusal
@@ -172,20 +175,26 @@ export class TelegramPlace implements Place {
     return token === this.refused_token ? null : token;
   }
 
+  private present_token(): string | null {
+    const link = this.link();
+    return this.waiting()?.token ?? (link && this.usable_token(link));
+  }
+
   private async keep_asking(session: Session): Promise<void> {
     let pause = FIRST_WAIT_MS;
     let logged = false;
-    let asked_with: string | null = null;
+    let asked_bot: string | undefined;
     let offset = 0;
     while (!session.stop.signal.aborted) {
       const signal = AbortSignal.any([session.stop.signal, this.again.signal]);
       let token: string | null = null;
       try {
-        const link = this.link();
-        token = this.waiting()?.token ?? (link && this.usable_token(link));
+        token = this.present_token();
         if (token) {
-          if (token !== asked_with) offset = 0;
-          asked_with = token;
+          // The numbers of the updates belong to the bot, and a renewed key keeps them.
+          const [bot] = token.split(':');
+          if (bot !== asked_bot) offset = 0;
+          asked_bot = bot;
           // The first answer comes at once, so that Settings soon knows that the line works.
           const timeout = this.down_since === null ? POLL_SECONDS : 0;
           const updates = await this.call<TelegramUpdate[]>(
@@ -196,6 +205,8 @@ export class TelegramPlace implements Place {
             timeout * 1000,
           );
           this.down_since = null;
+          // The User can change the key while Telegram holds the request open.
+          if (this.present_token() !== token) continue;
           for (const { update_id, message } of updates) {
             if (message) await this.settle(message, token, session, signal);
             // The next request confirms this message. If it failed, Telegram gives it again.
@@ -208,13 +219,17 @@ export class TelegramPlace implements Place {
       } catch (error) {
         if (signal.aborted) continue;
         if (error instanceof TelegramRefusal && error.about_the_key) this.refused_token = token;
-        else if (!logged) {
-          logged = true;
-          const { message, cause } = error instanceof Error ? error : new Error(String(error));
-          const code = (cause as { code?: unknown } | undefined)?.code;
-          console.error(`The connection to Telegram failed: ${message}${code ? ` (${code})` : ''}`);
+        else {
+          this.down_since ??= this.setup.now();
+          if (!logged) {
+            logged = true;
+            const { message, cause } = error instanceof Error ? error : new Error(String(error));
+            const code = (cause as { code?: unknown } | undefined)?.code;
+            console.error(
+              `The connection to Telegram failed: ${message}${code ? ` (${code})` : ''}`,
+            );
+          }
         }
-        this.down_since ??= this.setup.now();
       }
       await wait(pause, undefined, { signal }).catch(() => {});
       pause = Math.min(pause * 2, LONGEST_WAIT_MS);

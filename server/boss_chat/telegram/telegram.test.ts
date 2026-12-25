@@ -135,6 +135,9 @@ test('only the newest Start link in a private chat links an account, and only th
   expect(place.state().state).toBe('waiting_for_code');
   kept.now += 15 * 60;
   telegram.press_start(late_link);
+  // The open request brings it, and `state` would end the code itself.
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(telegram.posted()).toEqual([]);
   expect(place.state()).toEqual({ state: 'not_connected' });
   expect(saved_keys.get(TELEGRAM_KEY)).toBeNull();
 
@@ -160,6 +163,12 @@ test('an answer arrives whole after each fault, and a close or a disconnect ends
   });
   await world.place.post('m1', 'one');
   expect(telegram.posted()).toEqual(['one']);
+
+  // A text can be there two times after an unknown result, but it is never missing.
+  telegram.fail_next('sendRichMessage', 'cut_after');
+  await world.place.post('m1b', 'again');
+  expect(telegram.posted()).toEqual(['one', 'again', 'again']);
+  telegram.posts.length = 1;
 
   const long = 'x'.repeat(5000);
   telegram.fail_next('sendRichMessage', { status: 400 });
@@ -210,8 +219,8 @@ test('a message that was not saved comes again, a refusal is said, and a restore
 });
 
 // Risk: The Boss reads the code and links another person, or an error or a log shows the key.
-test('only the User can use the Settings requests, and no error shows the key', async () => {
-  const { place, connected, database, telegram, saved_keys, kept } = await home();
+test('only the User can use the Settings requests, a removed key is respected, and no error shows the key', async () => {
+  const { place, connected, database, telegram, saved_keys, kept, take } = await home();
   await connected();
   const app = Fastify();
   installCompatibility(app);
@@ -266,6 +275,17 @@ test('only the User can use the Settings requests, and no error shows the key', 
   saved_keys.set(TELEGRAM_KEY, { kind: 'bearer', token: telegram.token });
   await place.post('m1', 'goes out with the renewed key');
   expect((await ask('GET', user)).json().state).toBe('connected');
+
+  // Another screen removes the key while a request with it is open.
+  await until(() => expect(telegram.calls.at(-1)).toBe('getUpdates'));
+  const renewed = { kind: 'bearer', token: telegram.token } as const;
+  saved_keys.set(TELEGRAM_KEY, null);
+  telegram.write('while the key is gone');
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(take).toHaveBeenCalledTimes(1);
+  expect(place.state()).toMatchObject({ state: 'connect_again', reason: 'key_needs_value' });
+  saved_keys.set(TELEGRAM_KEY, renewed);
+  await until(() => expect(take).toHaveBeenCalledTimes(2));
   expect((await ask('DELETE', user)).json()).toEqual({ state: 'not_connected' });
   expect(kept.text).toBeNull();
 });
