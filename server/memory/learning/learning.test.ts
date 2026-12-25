@@ -378,8 +378,8 @@ test('a lesson changes only with words of the User, and any other change goes ba
   const OLD = 'lessons/coding/what-changes/alerts';
   const old_remark = remark('sources/notes/2026-01-01-t-old', 'Say what to do.');
   const kept = lesson('Say what to do.', old_remark);
-  const said = 'Talk like a neighbor: "Frost tonight." I like it warm. Never shout.';
-  const words = 'Talk like a neighbor: “Frost tonight.” Never shout.';
+  const said = 'Talk like a next-door neighbor: "Frost tonight." I like it warm. Never shout.';
+  const words = 'Talk like a next-door neighbor: “Frost tonight.” Never shout.';
   type Change = (pages: Map<string, string>, note: string) => void;
   let change: Change = () => {};
   const made = learning_with(
@@ -474,7 +474,7 @@ test('a lesson changes only with words of the User, and any other change goes ba
   // A right quotation can stand below a text that says the opposite. Only a clear yes keeps a page.
   const { compared, compare_with, not_used } = made;
   expect(compared).toHaveLength(1);
-  expect(compared[0]).toContain('Talk like a neighbor: \\"Frost tonight.\\" I like it warm.');
+  expect(compared[0]).toContain('Talk like a next-door neighbor: \\"Frost tonight.\\" I like it warm.');
   expect(compared[0]).not.toMatch(/aunt|liked, disliked/);
   const opposite = 'lessons/coding/what-changes/loud';
   for (const answer of [{ same: 'no' }, { same: 'unclear' }, {}, 'I cannot say.']) {
