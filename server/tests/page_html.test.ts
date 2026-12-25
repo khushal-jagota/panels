@@ -7,11 +7,27 @@ import { AttachmentUploadService } from '../conversation/attachment_uploads/serv
 import { routes as file_routes } from '../files/routes.ts';
 import { FILE_PART_QUERY } from '../files/contracts.ts';
 import { routes as manager_routes } from '../managers/routes.ts';
+import { JsonNumber } from '../core/http/numeric_json.ts';
+import { document_edit } from '../pages/logic/revisions.ts';
 import { fixture, fixture_path } from './ticket_fixture.ts';
+
+// A stale save is refused, whatever number names its revision.
+function page_revisions_are_exact_integers() {
+  for (const expected_revision of [null, true, '1', -1, new JsonNumber('1.0')])
+    expect(() => document_edit({ expected_revision }, 1)).toThrow('nonnegative integer');
+  const revision = new JsonNumber('900719925474099312345');
+  expect(() => document_edit({ expected_revision: revision }, 1)).toThrowError(
+    expect.objectContaining({
+      statusCode: 409,
+      detail: { expected_revision: revision, current_revision: 1 },
+    }),
+  );
+}
 
 // Risk: one tick in an older iPhone app replaces the HTML on a page for everybody, because the app
 // sends the whole page back. The page can also lose its copy, or keep one that nothing shows.
-test('a page keeps its own sealed HTML, also after a tick in an older iPhone app', async () => {
+test('a page save checks its revision and keeps its sealed HTML, also after a tick in an older iPhone app', async () => {
+  page_revisions_are_exact_integers();
   const database = fixture();
   const db_path = fixture_path(database);
   const uploads = new AttachmentUploadService(database, db_path);
