@@ -13,6 +13,7 @@ import {
   type AgentAccount,
 } from './index.ts';
 import { account_use, remove_account } from './removal.ts';
+import { close_removal_notice, list_removal_notices } from './removal_notices.ts';
 
 const account_json = ({ account_id, program, name, is_default }: AgentAccount) => ({
   account_id,
@@ -50,6 +51,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           name,
         })),
       ),
+      removal_notices: list_removal_notices(sql),
     })),
   );
   app.post('/agent-accounts', (request, reply) => {
@@ -93,6 +95,14 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     );
     return {};
   });
+  app.post<{ Params: { notice_id: string } }>(
+    '/agent-accounts/removal-notices/:notice_id/close',
+    (request) => {
+      require_user(request);
+      database.write((tx) => close_removal_notice(tx, request.params.notice_id, clock.nowUnix()));
+      return {};
+    },
+  );
 };
 
 /** The one refresh that an agent can start. It answers with the accounts and their figures. */

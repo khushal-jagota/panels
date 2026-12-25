@@ -170,7 +170,7 @@ For each removed account, the machine does this:
 3. It runs the sign-out of the agent, if the manifest has `removal_sign_out`. `every_login` means that the sign-out ends each login in the folder. The machine tries it for one hour. Only the time in which the machine runs and home answers counts. `some_logins` gets one try. Without the word, only the folder goes, for example because the sign-out could reach a key that several folders share.
 4. It moves the recorded usage to `<executor root>/removed-agent-accounts/<program>/<account_id>`, where the totals still count it.
 5. It deletes the folder (`login_folders/delete.ts`). A link at any step below the executor root stops the delete. A link inside the folder goes without its target.
-6. It tells home the outcome, but only after the folder is gone. The outcome is on disk until home has it. If a folder cannot go for one hour, home hears why.
+6. It tells home the outcome, but only after the folder is gone. The outcome is on disk until home has it. If a folder cannot go for one hour, home hears why. Home saves both as [notices](conversations.md#removal-of-an-account).
 
 When the whole machine leaves, each added account signs out before the folders go (`removal/sign_out.ts`). A failed sign-out holds the deletion back for up to one hour.
 

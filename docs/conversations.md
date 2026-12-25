@@ -136,6 +136,8 @@ Only the User can remove an account, and only an added one. The first account be
 4. The saved card and allowance go, and a late reading does not bring them back. Conversations and usage totals stay.
 5. Each machine [signs the account out and deletes its folder](executor.md#removed-accounts).
 
+If a sign-out failed for one hour, or a folder cannot go, `GET /api/agent-accounts` has a notice in `removal_notices` (`server/agent_accounts/removal_notices.ts`). The server writes its text, and the Backends page shows it at the machine. Home says that a login is deleted only after the machine confirmed it. `POST /api/agent-accounts/removal-notices/<id>/close` closes a notice for good.
+
 A Ticket, Manager or schedule that names the account keeps it. Its next start fails and says that the account was removed.
 
 A start is refused if the account was removed, if it is not signed in on the machine, or if the machine code is too old to keep accounts apart. The Ticket page shows the reason, and the Ticket's supervisor gets the usual alert. A move of work checks the same before it stops the agent. It reads the login from the last card of that account from that machine. No card, or a card that says "signed out", refuses the move. Some agents never say who is signed in, so a card without a word about the login lets the work move.

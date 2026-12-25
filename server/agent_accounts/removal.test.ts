@@ -4,7 +4,9 @@ import { seed_card } from '../conversation/account_readings/fixture.ts';
 import { OWNER } from '../core/contracts.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import { ExecutorStore } from '../executor/data/runs.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import type { AgentAccountFolder } from '../executor/wire.generated.ts';
+import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
+import { read_machine } from '../machines/data.ts';
 import { machine_lease_request } from '../machines/fixture.ts';
 import { create, edit, fixture, manager, now } from '../tests/ticket_fixture.ts';
 import {
@@ -15,12 +17,17 @@ import {
   list_accounts,
 } from './index.ts';
 import { account_use, remove_account, removed_accounts } from './removal.ts';
+import {
+  close_removal_notice,
+  keep_removal_reports,
+  list_removal_notices,
+} from './removal_notices.ts';
 
 const MACHINE = machine_lease_request().identity.executor_incarnation;
 
 // Risk: a removal takes the wrong account, leaves a program without a default, or lets an agent
 // keep its rights.
-test('home removes only an added account, names a new default and tells what used the account', () => {
+test('home removes only an added account, names a new default and tells how it ended', () => {
   const database = fixture();
   const agent_stops = vi.fn(async () => {});
   const conversations = { force_stop: agent_stops } as unknown as ConversationSystem;
@@ -222,6 +229,45 @@ test('home removes only an added account, names a new default and tells what use
       ]),
     ),
   ).toEqual([named('claude', work)]);
+
+  // A machine says how it ended. It says it again when the answer of home was lost.
+  const report = (outcome: Partial<AgentAccountFolder>, account_id = work) => {
+    for (let time = 0; time < 2; time++)
+      database.write((tx) =>
+        keep_removal_reports(
+          tx,
+          ORIGINAL_MAC_MACHINE_ID,
+          [{ program: 'claude', account_id, ...outcome }],
+          now,
+        ),
+      );
+  };
+  const notices = () => database.read(list_removal_notices);
+  const { name: mac } = database.read((sql) => read_machine(sql, ORIGINAL_MAC_MACHINE_ID));
+  report({});
+  report({ outcome: 'sign_out_failed' }, team);
+  report({ outcome: 'sign_out_failed' }, 'acc_unknown');
+  report({ outcome: 'deleted' });
+  expect(notices()).toEqual([]);
+  report({ stays_because: 'It has no right to do it.' });
+  expect(notices()).toMatchObject([
+    { text: expect.stringMatching(/is still on .+ It has no right to do it\.$/) },
+  ]);
+  report({ outcome: 'sign_out_failed' });
+  expect(notices()).toEqual([
+    {
+      notice_id: expect.any(String),
+      program: 'claude',
+      account_name: 'Work',
+      machine_name: mac,
+      text: `The login of "Work" is deleted on ${mac}, but the sign-out failed. End the session on the provider's website. An entry can stay in the Keychain of the Mac.`,
+    },
+  ]);
+  const { notice_id } = notices()[0]!;
+  for (let time = 0; time < 2; time++)
+    database.write((tx) => close_removal_notice(tx, notice_id, now));
+  report({ outcome: 'sign_out_failed' });
+  expect(notices()).toEqual([]);
 
   // With one account left, there is nothing to choose.
   remove(team);
