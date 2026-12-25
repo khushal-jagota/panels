@@ -12,7 +12,7 @@
   const sources = createQuery(() => queries.memorySources());
   const source = $derived(memory.data?.choices ? sources.data?.accounts.find(({ account_id }) => account_id === account.account_id) : undefined);
   const about = $derived(source?.needs_sign_in ? "It cannot, because the account is connected with a key."
-    : memory.data?.choices?.enabled ? "Self-improving staff only reads it. All your agents can use what it learns." : "Reads nothing now, because self-improving staff is off.");
+    : `${memory.data?.choices?.enabled ? "Self-improving staff only reads it." : "Reads nothing now, because self-improving staff is off."} All your agents can use what it learns.`);
 </script>
 
 {#if source}

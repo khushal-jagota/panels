@@ -33,6 +33,10 @@ export interface MemoryChoices {
   readonly memory_model: ModelChoice | null;
   readonly days_between_nights: NightInterval;
   readonly time_zone: string;
+  /** Panels brings pages at the start of a conversation and after it is compacted. */
+  readonly brings_at_start: boolean;
+  /** Panels brings pages with each message. */
+  readonly brings_with_messages: boolean;
   /** Where the person is in the setup. Null after the first good start. */
   readonly setup_step: SetupStep | null;
 }
@@ -147,6 +151,21 @@ export interface MemoryReading {
   readonly time_zone: string;
   /** Ends when GBrain has all that is new. */
   read(source: OutsideSource): Promise<void>;
+}
+
+/** What is said in a conversation when a message goes to its agent. */
+export interface Talk {
+  readonly conversation_id: string;
+  readonly moment: 'start' | 'after_compaction' | 'message';
+  /** The last turns, with the message that goes now at the end. */
+  readonly turns: readonly { readonly by: 'user' | 'assistant'; readonly text: string }[];
+  /** What the memory already brought and the agent still has. */
+  readonly brought: readonly string[];
+}
+/** The text that the agent gets beside a message. */
+export interface BroughtPages {
+  readonly pages: number;
+  readonly text: string;
 }
 
 // Between the front, the brain and the agents.
