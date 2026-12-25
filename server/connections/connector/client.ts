@@ -39,6 +39,8 @@ export interface ConnectorFailure {
   retry_after: string | null;
   /** The `Link` header of a direct request. */
   link: string | null;
+  /** The request left, and nobody can say what the service did with it. */
+  unclear: boolean;
 }
 export type ConnectorOutcome = { ok: true; data: unknown } | ConnectorFailure;
 export interface ConnectorAuth {
@@ -70,6 +72,10 @@ export const LOGIN_CAN_BE_DEAD = new Set(['authorization_failed', 'oauth_refresh
 export const OTHER_WAY_IN = /^(?:Connect|Configure) .+ first\.$/;
 export const DIRECT_NEEDS_OTHER_WAY = 'direct_not_possible';
 
+/** The connector writes the network code. With these, no request reached the service. */
+export const NOT_SENT = /\((?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH)\)$/;
+/** The tool of an MCP address names its own fault, and the connector gives it as an unclear one. */
+export const NAMED_BY_TOOL = / MCP tool \S+ returned an error: /;
 /** The words of the connector name its own parts, and can repeat a key. */
 const PLAIN_WORDS: Readonly<Record<string, string>> = {
   credential_verification_failed: 'The service did not accept this key.',
@@ -353,6 +359,8 @@ export class ConnectorClient {
     return !is_record(record) || record.syncError === undefined;
   }
 }
+const is_refusal = (status: unknown): boolean =>
+  typeof status === 'number' && status >= 400 && status < 500;
 function outcome({ status, value, refusal, unanswered }: ConnectorValue): ConnectorOutcome {
   const record = is_record(value) ? value : {};
   if (status < 400 && record.success === true) return { ok: true, data: record.data ?? null };
@@ -366,15 +374,24 @@ function outcome({ status, value, refusal, unanswered }: ConnectorValue): Connec
       status: null,
       retry_after: null,
       link: null,
+      unclear: true,
     };
+  const code = String(record.errorCode ?? 'unknown');
   const details = is_record(record.data) ? record.data : {};
   const headers = is_record(details.headers) ? details.headers : {};
   return {
     ok: false,
-    code: String(record.errorCode ?? 'unknown'),
+    code,
     message,
     status: refusal?.status ?? null,
     retry_after: refusal?.retry_after ?? null,
     link: typeof headers.link === 'string' ? headers.link : null,
+    unclear:
+      // An answer that the connector cannot read has no refusal, and a status of the connector.
+      ((refusal?.status ?? 0) >= 500 || (status >= 500 && !is_refusal(details.status))) &&
+      code !== 'executor_unavailable' &&
+      !code.startsWith('oauth_') &&
+      !NOT_SENT.test(message) &&
+      !NAMED_BY_TOOL.test(message),
   };
 }
