@@ -1,3 +1,4 @@
+import { require_home_sign_in } from '../agent_sign_ins/agents.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { check_edited_fields } from '../core/stale_save.ts';
@@ -76,6 +77,7 @@ export function resolve_destination(
   const machine = read_present_machine(sql, selected);
   if (is_cloud_computer(sql, selected)) {
     refuse_used_cloud_computer(sql, selected);
+    require_home_sign_in(backend);
     return { machine_id: selected, locale: ticket_locale(sql, selected) };
   }
   if (!machine_can_run(machine_driver_kinds(sql, selected), backend))

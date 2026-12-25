@@ -1,3 +1,4 @@
+import { require_home_sign_in } from '../agent_sign_ins/agents.ts';
 import { defaultSupervisor } from '../core/authority/logic.ts';
 import { supervisor } from '../core/authority/service.ts';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
@@ -313,6 +314,7 @@ async function offered_model(
   model: string,
 ): Promise<string> {
   database.read(require_cloud_on);
+  require_home_sign_in(backend);
   if (model) return model;
   const agent = (await cloud_computers(database).offers()).find(
     ({ backend_key }) => backend_key === backend,
