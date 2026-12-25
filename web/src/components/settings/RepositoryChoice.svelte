@@ -34,7 +34,7 @@
       {@const ticked = word !== null || chosen.includes(repository.full_name)}
       <button type="button" role="checkbox" aria-checked={ticked} disabled={word !== null}
         onclick={() => toggle(repository.full_name)} data-repository={repository.full_name}>
-        <b>{name}</b><span>{owner}{several && repository.account !== null ? `, as ${repository.account}` : ""}{word === null ? "" : ` (${word})`}</span>
+        <b>{name}</b><span>{owner}{several && repository.account !== null && repository.account !== owner ? `, as ${repository.account}` : ""}{word === null ? "" : ` (${word})`}</span>
         <i>{#if ticked}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 8.4 2.7 2.7 5.3-6" /></svg>{/if}</i>
       </button>
     {:else}
