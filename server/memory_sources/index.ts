@@ -8,7 +8,7 @@ import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import type { ActionAnswer, BuiltInScript } from '../connections/contracts.ts';
 import type { ConnectionOperations } from '../connections/service.ts';
-import type { MemoryReading, OutsideSource } from '../memory/contracts.ts';
+import type { MemoryReading } from '../memory/contracts.ts';
 import type { ConnectionAccount } from '../shared/connections.ts';
 import { has_channels, MEMORY_SERVICES } from './contracts.ts';
 import type {
@@ -30,7 +30,7 @@ import {
 import { kind_of, public_link } from './logic/links.ts';
 import { is_due } from './logic/times.ts';
 import { read_service } from './readers/index.ts';
-import type { AskService } from './readers/index.ts';
+import type { AskService, ReadPart } from './readers/index.ts';
 import { list_of, text_of } from './readers/records.ts';
 
 /** The name that Connections approves. */
@@ -69,7 +69,10 @@ export class MemorySources {
   /** When each place was read. A new start of the home reads each one again, and finds little. */
   private readonly read_at = new Map<string, number>();
   private readonly running = new Map<string, Promise<void>>();
-  private readonly unreadable = new Set<string>();
+  /** How often each place failed since its last good reading. */
+  private readonly failures = new Map<string, number>();
+  /** What was read and not saved yet, so that a service does not get, or charge, the same again. */
+  private readonly unsaved = new Map<string, ReadPart>();
   /** A service said "slow down" for this account until then. */
   private readonly quiet_until = new Map<string, number>();
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -81,7 +84,7 @@ export class MemorySources {
   start(reading: () => MemoryReading | null): void {
     this.timer = setInterval(() => {
       const open = reading();
-      if (open) this.read_what_is_due(open);
+      if (open) this.read_what_is_due(open, () => reading() === null);
     }, CHECK_SECONDS * 1000);
     this.timer.unref();
   }
@@ -106,7 +109,7 @@ export class MemorySources {
       ),
       links: data.list_links(sql).map((link) => ({
         ...{ ...link, kind: kind_of(link.url) },
-        unreadable: this.unreadable.has(source_id('link', link.url)),
+        unreadable: this.failures.has(source_id('link', link.url)),
       })),
     }));
   }
@@ -156,14 +159,14 @@ export class MemorySources {
       throw new PlannerError('validation', `${account.service_name} has no channels.`);
     database.write((tx) => this.choose(tx, account.account_id, change.channels));
   }
-  private read_what_is_due(reading: MemoryReading): void {
+  private read_what_is_due(reading: MemoryReading, stopped: () => boolean): void {
     const { now } = this.runtime;
     const due = this.places(reading.time_zone)
       .filter(
         ({ id, kind, account_id }) =>
           !this.running.has(id) &&
           (this.quiet_until.get(account_id ?? '') ?? 0) <= now() &&
-          is_due(kind, this.read_at.get(id), now(), reading.time_zone),
+          is_due(kind, this.read_at.get(id), now(), reading.time_zone, this.failures.get(id) ?? 0),
       )
       // Who waits longest comes first, so a mailbox that is always due does not hold up the others.
       .sort((a, b) => (this.read_at.get(a.id) ?? 0) - (this.read_at.get(b.id) ?? 0));
@@ -172,9 +175,11 @@ export class MemorySources {
       const work = place
         .read(reading)
         .then(
-          () => void this.unreadable.delete(id),
+          () => void this.failures.delete(id),
           (error: unknown) => {
-            this.unreadable.add(id);
+            // A memory that is turned off ends its readings, and the place has no fault.
+            if (stopped()) return;
+            this.failures.set(id, (this.failures.get(id) ?? 0) + 1);
             console.warn(`The memory could not read ${id}`, String(error));
           },
         )
@@ -202,8 +207,8 @@ export class MemorySources {
     ];
   }
   private places_of({ account_id, service }: MemoryAccount, time_zone: string): Place[] {
-    const { connections, database } = this.runtime;
-    const person = connections.accounts.person(account_id) ?? account_id;
+    const { database } = this.runtime;
+    const person = this.person(account_id);
     const place = (id: string, read: Place['read']): Place => ({
       ...{ id, kind: service, account_id },
       read,
@@ -227,28 +232,30 @@ export class MemorySources {
         : place(id, (reading) => this.read_ourselves(account_id, id, reading)),
     ];
   }
-  /** If GBrain does not take the pages, the next reading gives the same again. */
   private async read_ourselves(
     account_id: string,
     id: string,
-    reading: Pick<MemoryReading, 'read'>,
+    reading: MemoryReading,
   ): Promise<void> {
     const { database, now } = this.runtime;
-    const account = this.account(account_id);
-    const before = database.read((sql) => data.read_source(sql, account_id));
-    const { pages, last_read } = await read_service(
-      account.service,
-      this.ask(account_id),
-      before.last_read,
-      now(),
-    );
-    const source: OutsideSource = { id, from: { pages } };
-    if (pages.length) await reading.read(source);
-    database.write((tx) => {
-      // The person can turn it off, or another person can sign in, during a long read.
-      if (!this.learns(tx, account_id)) return;
-      data.save_source(tx, account_id, { ...data.read_source(tx, account_id), last_read });
-    });
+    const { service } = this.account(account_id);
+    /** False when the person turned it off, or another person signed in, during a long read. */
+    const save = async (part: ReadPart): Promise<boolean> => {
+      const { pages, last_read } = part;
+      this.unsaved.set(id, part);
+      if (pages.length) await reading.read({ id, from: { pages } });
+      this.unsaved.delete(id);
+      return database.write((tx) => {
+        if (!this.learns(tx, account_id)) return false;
+        data.save_source(tx, account_id, { ...data.read_source(tx, account_id), last_read });
+        return true;
+      });
+    };
+    const unsaved = this.unsaved.get(id);
+    if (unsaved && !(await save(unsaved))) return;
+    const { last_read } = database.read((sql) => data.read_source(sql, account_id));
+    const parts = read_service(service, this.ask(account_id), last_read, now(), reading.time_zone);
+    for await (const part of parts) if (!(await save(part))) return;
   }
   /** A request of GBrain. Connections decides, and this only gives the answer back. */
   private async pass_on(
@@ -300,16 +307,25 @@ export class MemorySources {
       throw new PlannerError('validation', `The memory cannot read ${account.service_name}.`);
     return account;
   }
+  private person(account_id: string): string {
+    return this.runtime.connections.accounts.person(account_id) ?? account_id;
+  }
   private learns(sql: ReadSql, account_id: string): boolean {
     return this.runtime.connections.permissions.built_in_is_approved(sql, account_id, MEMORY);
   }
   private shown(sql: ReadSql, account: ConnectionAccount, service: MemoryService): MemoryAccount {
     const { account_id, service_name, name, state } = account;
     const learns = this.learns(sql, account_id);
+    const { channels } = data.read_source(sql, account_id);
+    const person = this.person(account_id);
+    const places = has_channels(service)
+      ? channels.map((channel) => source_id(service, person, channel))
+      : [source_id(service, person)];
     return {
       ...{ account_id, service, service_name, name, state, learns },
       needs_sign_in: needs_sign_in(account),
-      channels: has_channels(service) ? data.read_source(sql, account_id).channels.length : null,
+      unreadable: learns && places.some((id) => this.failures.has(id)),
+      channels: has_channels(service) ? channels.length : null,
     };
   }
   private async learn(account: ConnectionAccount, learns: boolean): Promise<void> {

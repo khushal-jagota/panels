@@ -6,6 +6,8 @@ import { PlannerError } from '../core/contracts.ts';
 import { setup } from '../tests/conversation_core_fixture.ts';
 import type { MemorySourcesRuntime } from './index.ts';
 import { MemorySources } from './index.ts';
+import { read_service } from './readers/index.ts';
+import type { AskService } from './readers/index.ts';
 
 afterEach(() => void vi.useRealTimers());
 // The accounts and the services here are invented. Connections has its own tests for the approval.
@@ -171,11 +173,19 @@ test('X and Quo are read on their times, and again when a page was not saved', a
   expect(asked).toEqual([]);
   memory = 'full';
   await wait(1);
-  expect(asked).toHaveLength(2);
+  // X charges for each post, so it is not asked again for a page that was not saved.
+  const unreadable = () => sources.view().accounts.map((account) => account.unreadable);
+  expect(asked).toHaveLength(1);
+  expect(unreadable()).toEqual([true, false]);
+  await wait(59);
+  await wait(1);
+  expect(asked).toHaveLength(1);
+  // The wait gets longer after each failure.
   memory = 'on';
-  await wait(29);
+  await wait(119);
   expect(pages).toEqual([]);
   await wait(1);
+  expect(unreadable()).toEqual([false, false]);
   expect(pages.splice(0)).toEqual([
     {
       ...{ slug: 'x/7', type: 'tweet', title: 'Post by @mira on X, 2026-12-24' },
@@ -191,8 +201,8 @@ test('X and Quo are read on their times, and again when a page was not saved', a
   expect(asked).toEqual([]);
   await wait(60);
   expect(asked).not.toEqual([]);
-  // X charges for this answer. The second one is from the page that was not saved.
-  expect(asked_who).toBe(2);
+  // X charges for this answer.
+  expect(asked_who).toBe(1);
 
   await sources.change({ account_id: 'x', learns: false });
   await sources.change({ account_id: 'quo', learns: true });
@@ -204,12 +214,115 @@ test('X and Quo are read on their times, and again when a page was not saved', a
       text: '10:00 Tomas: Is the height final?\n10:05 Office: Yes, 2,440.\n11:00 Call from them, 3 min, ended',
     },
   ]);
-  // The page holds the whole day, so the next read starts at the beginning of that day.
+  // The page holds the whole day, so the next read goes 25 hours back.
   asked.length = 0;
   await wait(300);
   expect(asked).toContainEqual(
-    expect.objectContaining({ createdAfter: '2026-12-24T00:00:00.000Z' }),
+    expect.objectContaining({ createdAfter: '2026-12-23T16:33:00.000Z' }),
   );
   expect(asked).not.toContainEqual(expect.objectContaining({ max_results: '100' }));
   await sources.close();
+});
+
+// Risk: posts are lost when more come than one reading takes, or the first reading costs years of posts.
+// Risk: one refusal starts a long reading again, or an evening stands under the next day.
+test('a reading that is cut goes on from there, with the days of the person', async () => {
+  const ask = (answers: (tool: string, input: Record<string, unknown>) => unknown): AskService => ({
+    tool: async (name, input) => answers(name, input),
+    direct: async (endpoint, query) => answers(endpoint, query),
+  });
+  const read = async (service: string, from: AskService, last_read: unknown, now = START) => {
+    const pages: OutsidePage[] = [];
+    let last = last_read;
+    let error: unknown = null;
+    try {
+      for await (const part of read_service(service, from, last, now, 'America/Los_Angeles')) {
+        pages.push(...part.pages);
+        // As the database keeps it.
+        last = JSON.parse(JSON.stringify(part.last_read));
+      }
+    } catch (caught) {
+      error = caught;
+    }
+    return { pages, last, error };
+  };
+
+  // The posts have the numbers 1 to `newest`, and X gives 100 of them for each question.
+  let newest = 2000;
+  let refuses_after = Infinity;
+  const x = ask((endpoint, { since_id = 0, until_id, pagination_token }) => {
+    if (endpoint === 'user_lookup_me') return { user: { id: '1', name: 'Mira', username: 'mira' } };
+    if (endpoint.endsWith('mentions')) return {};
+    if (refuses_after-- <= 0) throw new Error('refused');
+    const top = Math.min(newest, Number(pagination_token ?? until_id ?? Infinity) - 1);
+    const count = Math.max(0, Math.min(100, top - Number(since_id)));
+    const data = Array.from({ length: count }, (_, index) => ({
+      ...{
+        id: String(top - index),
+        author_id: '1',
+        text: 'Hi',
+        created_at: '2026-12-25T01:30:00Z',
+      },
+    }));
+    const more = top - count > Number(since_id);
+    const meta = { newest_id: data[0]?.id, ...(more && { next_token: data.at(-1)!.id }) };
+    return { data, meta };
+  });
+  const numbers = (pages: readonly OutsidePage[]) => pages.map(({ slug }) => Number(slug.slice(2)));
+  refuses_after = 2;
+  const cut = await read('twitter', x, null);
+  expect(cut.error).not.toBeNull();
+  refuses_after = Infinity;
+  const first = await read('twitter', x, cut.last);
+  const both = numbers([...cut.pages, ...first.pages]);
+  expect(both).toEqual(Array.from({ length: 500 }, (_, index) => 2000 - index));
+  expect(first.pages[0]!.date).toBe('2026-12-24');
+  newest = 3000;
+  const one = await read('twitter', x, first.last);
+  newest = 3010;
+  const two = await read('twitter', x, one.last);
+  const three = await read('twitter', x, two.last);
+  expect([one, two, three].map(({ pages }) => pages.length)).toEqual([500, 500, 10]);
+  const all = new Set(numbers([one, two, three].flatMap(({ pages }) => pages)));
+  expect([all.size, Math.min(...all), Math.max(...all)]).toEqual([1010, 2001, 3010]);
+
+  const asked: unknown[] = [];
+  let refused = 'M3';
+  const circleback = ask((tool, { meetingId }) => {
+    if (tool === 'list_meetings')
+      return {
+        meetings: ['M1', 'M2', 'M3', 'M4'].map((id) => ({
+          ...{ id, status: 'READY', name: id, createdAt: '2026-12-24T01:30:00Z' },
+        })),
+      };
+    asked.push(meetingId);
+    if (meetingId === refused) throw new Error('refused');
+    return {};
+  });
+  const half = await read('circleback', circleback, null);
+  expect(half.error).not.toBeNull();
+  refused = '';
+  const rest = await read('circleback', circleback, half.last, START + 7200);
+  expect(asked).toEqual(['M1', 'M2', 'M3', 'M3', 'M4']);
+  expect([...half.pages, ...rest.pages].map(({ slug, date }) => [slug, date])).toEqual(
+    ['M1', 'M2', 'M3', 'M4'].map((id) => [`circleback/2026-12-24-${id}`, '2026-12-23']),
+  );
+  // What changed while it was cut comes at the next reading.
+  expect(rest.last).toEqual({ until: '2026-12-24T12:00:00.000Z' });
+
+  const said = ['2026-12-23T07:59:00Z', '2026-12-23T08:01:00Z', '2026-12-24T01:30:00Z'];
+  const quo = ask((tool) => {
+    if (tool === 'list_conversations')
+      return {
+        data: [{ id: 'T1', phoneNumberId: 'P1', participants: ['+15550100', '+15550101'] }],
+      };
+    return tool === 'list_messages'
+      ? { data: said.map((createdAt) => ({ createdAt, text: 'Hi', from: '+15550100' })) }
+      : { data: [{ id: 'P1', name: 'Office' }] };
+  });
+  // It starts in the middle of the 23rd, and leaves the page of the day before as it is.
+  const evening = await read('quo', quo, { until: '2026-12-24T01:00:00.000Z' });
+  expect(evening.pages.map(({ slug, text }) => [slug, text])).toEqual([
+    ['quo/T1/2026-12-23', '00:01 Office: Hi\n17:30 Office: Hi'],
+  ]);
 });

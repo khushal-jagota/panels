@@ -1,29 +1,31 @@
 /** Text messages and calls of Quo, with one page for each conversation and day. */
 import type { OutsidePage } from '../../memory/contracts.ts';
+import { local_minute } from '../logic/times.ts';
 import type { AskService, Reader } from './contracts.ts';
+import { read_items } from './parts.ts';
 import { list_of, page_part, record_of, text_of } from './records.ts';
 
 const DAY = 24 * 60 * 60;
 /** The first read goes back this far. */
 const FIRST_DAYS = 90;
 
-export const read_quo: Reader = async (ask, saved, now) => {
+export const read_quo: Reader = async function* (ask, saved, now, time_zone) {
   const from = text_of(saved, 'until') || iso(now - FIRST_DAYS * DAY);
-  // A page holds a whole day, so its first messages must come again.
-  const day = `${from.slice(0, 10)}T00:00:00.000Z`;
+  // A page holds a whole day, so its first messages must come again. A day has up to 25 hours.
+  const first_day = local_minute(from, time_zone).date;
+  const day = iso(Date.parse(from) / 1000 - DAY - DAY / 24);
   const lines = await all(ask, 'list_phone_numbers', {});
   const own = new Map(
     lines.map((line) => [text_of(line, 'id'), text_of(line, 'name') || text_of(line, 'number')]),
   );
   const talks = await all(ask, 'list_conversations', { updatedAfter: day, maxResults: 100 });
   const names = talks.length ? await contact_names(ask) : new Map<string, string>();
-  const pages: OutsidePage[] = [];
-  for (const talk of talks) {
+  yield* read_items(talks, saved, now, async (talk) => {
     const phoneNumberId = text_of(talk, 'phoneNumberId');
     const participants = list_of(talk, 'participants').filter(
       (number): number is string => typeof number === 'string',
     );
-    if (!phoneNumberId || !participants.length) continue;
+    if (!phoneNumberId || !participants.length) return [];
     const wanted = { phoneNumberId, participants, createdAfter: day, maxResults: 100 };
     const items = [
       ...(await all(ask, 'list_messages', wanted)),
@@ -32,22 +34,27 @@ export const read_quo: Reader = async (ask, saved, now) => {
     ].sort((a, b) => (text_of(a, 'createdAt') < text_of(b, 'createdAt') ? -1 : 1));
     const people = participants.map((number) => names.get(number) ?? number).join(', ');
     const line = own.get(phoneNumberId) || 'Quo';
-    const by_day = Map.groupBy(items, (item) => text_of(item, 'createdAt').slice(0, 10));
-    for (const [date, found] of by_day)
-      pages.push({
+    const moment = (item: unknown) => local_minute(text_of(item, 'createdAt'), time_zone);
+    const by_day = Map.groupBy(items, (item) => moment(item).date);
+    return [...by_day]
+      .filter(([date]) => date >= first_day)
+      .map(([date, found]): OutsidePage => ({
         slug: `quo/${page_part(text_of(talk, 'id'))}/${date}`,
         type: 'note',
         title: `Quo with ${people}, ${date}`,
         date,
-        text: found.map((item) => said(item, line, names)).join('\n'),
-      });
-  }
-  return { pages, last_read: { until: iso(now) } };
+        text: found.map((item) => said(item, moment(item).time, line, names)).join('\n'),
+      }));
+  });
 };
-function said(item: unknown, line: string, names: ReadonlyMap<string, string>): string {
+function said(
+  item: unknown,
+  time: string,
+  line: string,
+  names: ReadonlyMap<string, string>,
+): string {
   const from = text_of(item, 'from');
   const incoming = text_of(item, 'direction') === 'incoming';
-  const time = text_of(item, 'createdAt').slice(11, 16);
   const text = text_of(item, 'text');
   if (text) return `${time} ${incoming ? (names.get(from) ?? from) : line}: ${text}`;
   const seconds = Number((item as { duration?: unknown }).duration) || 0;

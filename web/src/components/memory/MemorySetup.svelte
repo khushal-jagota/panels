@@ -37,10 +37,12 @@
   let saves: Promise<unknown> = Promise.resolve();
   function save(change: Partial<MemoryChoices>, key?: SearchKey): Promise<void> {
     const saved = saves.then(async () => {
-      const next = await saveMemory(memory.data, { ...edits, ...change }, key);
+      const sent = edits;
+      const next = await saveMemory(memory.data, { ...sent, ...change }, key);
       // A read that started before the save must not bring the old step back.
       await client.cancelQueries({ queryKey: queries.memory().queryKey });
       client.setQueryData(queries.memory().queryKey, { body: next, epoch: null, revision: null, decodedBytes: 0 });
+      if (edits === sent) edits = {};
     });
     saves = saved.catch(() => {});
     return saved;
