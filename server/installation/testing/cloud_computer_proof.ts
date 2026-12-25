@@ -93,6 +93,7 @@ const receipt = async (name: string) =>
   ) as LinuxExecutorPublication;
 
 const results: Record<string, unknown> = {};
+let failure: unknown;
 async function step(name: string, action: () => Promise<Record<string, unknown> | void>) {
   const started = performance.now();
   try {
@@ -102,6 +103,16 @@ async function step(name: string, action: () => Promise<Record<string, unknown> 
   } catch (error) {
     results[name] = { passed: false, error: String(error) };
     throw error;
+  }
+}
+/** A failure here does not hide what the later steps find. */
+async function separate_step(name: string, action: Parameters<typeof step>[1]) {
+  try {
+    if (await Promise.race([current!.link.closed, pause(0, null)])) await open_link();
+    await step(name, action);
+  } catch (error) {
+    failure ??= error;
+    console.error('FAILED', name, error);
   }
 }
 
@@ -194,7 +205,6 @@ async function finished_turn(conversation_id: string, text: string, count = 1) {
 const ticket_turn = (scenario: string) =>
   home.create_turn('codex', text_message_content(`[CASE:${scenario}]`), own.machine_id);
 
-let failure: unknown;
 try {
   await step('box', async () => {
     const image = spawn('docker', ['build', '--tag', 'ubuntu-server', '-'], {
@@ -324,59 +334,7 @@ WantedBy=default.target
     return { other_machine: whole.body, wrong_credential: mixed.body, ordinary: ordinary.body };
   });
 
-  await step('100 MB go both ways, and a new link takes over during the first', async () => {
-    const turn = await ticket_turn('plain');
-    await finished_turn(turn.conversation_id, 'plain ☃ output');
-    const bytes = randomBytes(FILE_BYTES);
-    const kept = await home.registry
-      .get(own.machine_id)!
-      .message_files.keep(turn.conversation_id, bytes, { media_type: 'application/octet-stream' });
-    const old = current!;
-    const down_started = performance.now();
-    const fate = home.core.send(
-      turn.conversation_id,
-      [
-        new MessageText({ text: '[CASE:plain]' }),
-        new MessageFile({
-          stored_file_id: kept.stored_file_id,
-          media_type: kept.media_type,
-          file_name: 'large.bin',
-          byte_count: FILE_BYTES,
-        }),
-      ],
-      { sender_label: 'owner' },
-    );
-    await pause(100);
-    await open_link();
-    await fate;
-    await finished_turn(turn.conversation_id, 'plain ☃ output', 2);
-    const down_seconds = (performance.now() - down_started) / 1000;
-    const path = await in_box(
-      `grep -o 'large.bin[^"]*"[^"]*is available at [^"]*' ~/agent.jsonl | tail -1 | sed 's/.* at //; s/\\.\\(\\\\n.*\\)\\?$//'`,
-    );
-    assert.equal((await in_box(`sha256sum '${path}'`)).split(' ')[0], digest(bytes));
-    const end = await Promise.race([old.link.closed, pause(90_000, null)]);
-    assert.ok(end, 'The old link did not end after its last request');
-
-    const folder = await in_box(
-      `find ~/.local/share/panels/executor-typescript/data -type d -path '*/${turn.ticket_id}' | head -1`,
-    );
-    const up_started = performance.now();
-    const sent = await in_box(
-      `mkdir -p '${folder}/artifacts'; head -c ${FILE_BYTES} /dev/urandom > '${folder}/large.part'
-       mv '${folder}/large.part' '${folder}/artifacts/large.bin'; sha256sum '${folder}/artifacts/large.bin'`,
-    );
-    const target = join(data, 'files/tickets', turn.ticket_id, 'artifacts/large.bin');
-    await until('the file is at the home', () => stat(target).catch(() => null), 120);
-    assert.equal(digest(await readFile(target)), sent.split(' ')[0]);
-    return {
-      to_the_box_seconds: down_seconds,
-      to_the_home_seconds: (performance.now() - up_started) / 1000,
-      old_link: end,
-    };
-  });
-
-  await step('a cut in the middle of a turn', async () => {
+  await separate_step('a cut in the middle of a turn', async () => {
     const before = await machine_process();
     const turn = await ticket_turn('late');
     const cut_at = Date.now();
@@ -393,22 +351,64 @@ WantedBy=default.target
     return { end };
   });
 
-  await step('a frozen box', async () => {
-    const frozen_at = Date.now();
-    await docker('pause', BOX);
-    const end = await Promise.race([current!.link.closed, pause(40_000, null)]);
-    const seconds = (Date.now() - frozen_at) / 1000;
-    await docker('unpause', BOX);
-    assert.ok(end, 'The home did not see the silence');
-    assert.equal(end.on_purpose, false);
-    await open_link();
-    await machine_returns(Date.now());
-    const turn = await ticket_turn('plain');
-    await finished_turn(turn.conversation_id, 'plain ☃ output');
-    return { end, noticed_after_seconds: seconds };
-  });
+  await separate_step(
+    '100 MB go both ways, and a new link takes over during the first',
+    async () => {
+      const turn = await ticket_turn('plain');
+      await finished_turn(turn.conversation_id, 'plain ☃ output');
+      const bytes = randomBytes(FILE_BYTES);
+      const kept = await home.registry
+        .get(own.machine_id)!
+        .message_files.keep(turn.conversation_id, bytes, {
+          media_type: 'application/octet-stream',
+        });
+      const old = current!;
+      const down_started = performance.now();
+      const fate = home.core.send(
+        turn.conversation_id,
+        [
+          new MessageText({ text: '[CASE:plain]' }),
+          new MessageFile({
+            stored_file_id: kept.stored_file_id,
+            media_type: kept.media_type,
+            file_name: 'large.bin',
+            byte_count: FILE_BYTES,
+          }),
+        ],
+        { sender_label: 'owner' },
+      );
+      await pause(100);
+      await open_link();
+      await fate;
+      await finished_turn(turn.conversation_id, 'plain ☃ output', 2);
+      const down_seconds = (performance.now() - down_started) / 1000;
+      const path = await in_box(
+        `grep -o 'large.bin[^"]*"[^"]*is available at [^"]*' ~/agent.jsonl | tail -1 | sed 's/.* at //; s/\\.\\(\\\\n.*\\)\\?$//'`,
+      );
+      assert.equal((await in_box(`sha256sum '${path}'`)).split(' ')[0], digest(bytes));
+      const end = await Promise.race([old.link.closed, pause(90_000, null)]);
+      assert.ok(end, 'The old link did not end after its last request');
 
-  await step('the home stops and starts with an open link', async () => {
+      const folder = await in_box(
+        `find ~/.local/share/panels/executor-typescript/data -type d -path '*/${turn.ticket_id}' | head -1`,
+      );
+      const up_started = performance.now();
+      const sent = await in_box(
+        `mkdir -p '${folder}/artifacts'; head -c ${FILE_BYTES} /dev/urandom > '${folder}/large.part'
+       mv '${folder}/large.part' '${folder}/artifacts/large.bin'; sha256sum '${folder}/artifacts/large.bin'`,
+      );
+      const target = join(data, 'files/tickets', turn.ticket_id, 'artifacts/large.bin');
+      await until('the file is at the home', () => stat(target).catch(() => null), 120);
+      assert.equal(digest(await readFile(target)), sent.split(' ')[0]);
+      return {
+        to_the_box_seconds: down_seconds,
+        to_the_home_seconds: (performance.now() - up_started) / 1000,
+        old_link: end,
+      };
+    },
+  );
+
+  await separate_step('the home stops and starts with an open link', async () => {
     const before = await machine_process();
     const stopped_at = performance.now();
     await home.stop();
@@ -426,7 +426,22 @@ WantedBy=default.target
     return { stop_seconds: seconds };
   });
 
-  await step('the machine updates itself', async () => {
+  await separate_step('a frozen box', async () => {
+    const frozen_at = Date.now();
+    await docker('pause', BOX);
+    const end = await Promise.race([current!.link.closed, pause(40_000, null)]);
+    const seconds = (Date.now() - frozen_at) / 1000;
+    await docker('unpause', BOX);
+    assert.ok(end, 'The home did not see the silence');
+    assert.equal(end.on_purpose, false);
+    await open_link();
+    await machine_returns(Date.now());
+    const turn = await ticket_turn('plain');
+    await finished_turn(turn.conversation_id, 'plain ☃ output');
+    return { end, noticed_after_seconds: seconds };
+  });
+
+  await separate_step('the machine updates itself', async () => {
     const updates = join(data, 'updates');
     const archives = join(updates, 'linux/archives');
     await mkdir(archives, { recursive: true });
