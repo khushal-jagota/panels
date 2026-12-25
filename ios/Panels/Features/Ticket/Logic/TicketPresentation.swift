@@ -122,7 +122,7 @@ struct WorkerErrorPresentation {
         if reason.hasPrefix("could not start (") {
             if let removed = reason.wholeMatch(of: /could not start \(account_removed\): (The account ".+" was removed\.)/) {
                 line = String(removed.1)
-                explanation = "Choose another account, then press Restart and retry."
+                explanation = "Choose another account, then press Restart and retry." + (subject.map { " \($0) did not reach it." } ?? "")
                 return
             }
             line = "The Worker could not start."
@@ -139,9 +139,9 @@ struct WorkerErrorPresentation {
             } else {
                 let why = ConversationItemPresentation.turnFailure(reason, focus: true).reason
                 let next = ConversationItemPresentation.UsageLimit(reason).map { (limit) -> String in
-                    if limit.namesAccount { return " Choose another account, or restart the Worker after the limit resets." }
-                    return limit.thisModelOnly ? " Choose another model in the conversation, or restart the Worker after the limit resets."
-                        : " Restart the Worker after the limit resets. Another \(limit.tool) model does not help, but another backend can, in a new conversation."
+                    limit.thisModelOnly
+                        ? " Choose another model in the conversation\(limit.namesAccount ? " or another account here" : ""), or restart the Worker after the limit resets."
+                        : " Restart the Worker after the limit resets\(limit.namesAccount ? ", or choose another account" : ""). Another \(limit.tool) model does not help, but another backend can, in a new conversation."
                 } ?? ""
                 cause = why == "An error" ? "The turn stopped because of an error." : why + "." + next
             }

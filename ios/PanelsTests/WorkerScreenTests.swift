@@ -25,7 +25,15 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertEqual(ConversationItemPresentation.turnFailure(named).next,
                        "Send a message after the limit resets. Another Codex model does not help, but another account or another backend can, in a new conversation.")
         XCTAssertEqual(WorkerErrorPresentation(reason: "the turn failed: " + named, feedback: [], machine: "Home").explanation,
-                       named + " Choose another account, or restart the Worker after the limit resets.")
+                       named + " Restart the Worker after the limit resets, or choose another account. Another Codex model does not help, but another backend can, in a new conversation.")
+        let namedForModel = "Claude account \"Work\" is at its usage limit for this model. It resets on 26 December at 14:00 UTC."
+        let modelTurn = ConversationItemPresentation.turnFailure(namedForModel)
+        XCTAssertEqual(modelTurn.reason + ".", namedForModel)
+        XCTAssertTrue(modelTurn.offersAnotherModel)
+        XCTAssertEqual(modelTurn.next, "Choose another model, use another account in a new conversation, or send a message after the limit resets.")
+        XCTAssertEqual(WorkerErrorPresentation(reason: "the turn failed: " + namedForModel, feedback: [], machine: "Home").explanation,
+                       namedForModel + " Choose another model in the conversation or another account here, or restart the Worker after the limit resets.")
+        XCTAssertEqual(ConversationItemPresentation.turnFailure("Claude account \"Work\" is at its usage limit.").reason, "Claude account \"Work\" is at its usage limit")
         let removed = WorkerErrorPresentation(reason: "could not start (account_removed): The account \"Work\" was removed.", feedback: [], machine: "Home")
         XCTAssertEqual(removed.line, "The account \"Work\" was removed.")
         XCTAssertEqual(removed.explanation, "Choose another account, then press Restart and retry.")

@@ -268,7 +268,8 @@ enum ConversationItemPresentation {
         }
         if let limit = UsageLimit(said) {
             return TurnFailure(reason: String(limit.sentence.dropLast()), detail: nil, offersAnotherModel: limit.thisModelOnly,
-                               next: limit.thisModelOnly ? nil : "Send a message after the limit resets. Another \(limit.tool) model does not help, but \(limit.namesAccount ? "another account or another backend" : "another backend") can, in a new conversation.")
+                               next: limit.thisModelOnly ? (limit.namesAccount ? "Choose another model, use another account in a new conversation, or send a message after the limit resets." : nil)
+                                   : "Send a message after the limit resets. Another \(limit.tool) model does not help, but \(limit.namesAccount ? "another account or another backend" : "another backend") can, in a new conversation.")
         }
         let causes: [(String, String, Bool)] = [
             (#"(?i)rate[ _-]?limit|usage limit|quota|too many requests|\b429\b"#, "The model's rate limit was reached", true),
