@@ -18,9 +18,10 @@ import { card_words } from './logic/card_words.ts';
 
 /** The value is the prompt to send, or null if the agent hears nothing. */
 export type CardMutation = EventMutation<string | null>;
-export type WaitingCard<Type extends ConnectionCard['type']> = ConnectionCardRowBody & {
-  card: Extract<ConnectionCard, { type: Type }>;
-};
+export interface WaitingCard<Type extends ConnectionCard['type']> {
+  readonly conversation_id: string;
+  readonly body: ConnectionCardRowBody & { card: Extract<ConnectionCard, { type: Type }> };
+}
 interface NewCard {
   ctx: RequestContext;
   conversation: string;
@@ -92,18 +93,21 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
   /** Every card of this kind that waits for a person. */
   waiting<Type extends ConnectionCard['type']>(sql: ReadSql, type: Type): WaitingCard<Type>[] {
     return pending_cards(sql)
-      .map((row) => connection_cards.tables.decode(JSON.parse(row.body)))
-      .filter((body): body is WaitingCard<Type> => body.card.type === type);
+      .map(({ conversation_id, body }) => ({
+        conversation_id,
+        body: connection_cards.tables.decode(JSON.parse(body)),
+      }))
+      .filter((waiting): waiting is WaitingCard<Type> => waiting.body.card.type === type);
   }
-  /** Ends a card that no person answers. The agent hears nothing. */
-  async end(
+  /** Changes or ends a card that no person answered. The agent hears nothing. */
+  async correct(
     card_id: string,
-    end_of: (sql: ReadSql) => ConnectionCardRowBody['state'] | null,
+    correction: (sql: ReadSql) => Partial<Pick<ConnectionCardRowBody, 'card' | 'state'>> | null,
   ): Promise<void> {
     await this.change(card_id, (tx, body) => {
-      const state = body.state === 'pending' ? end_of(tx) : null;
-      if (state === null) return { value: null, payloads: [] };
-      body.state = state;
+      const corrected = body.state === 'pending' ? correction(tx) : null;
+      if (corrected === null) return { value: null, payloads: [] };
+      Object.assign(body, corrected);
       return { value: null, payloads: [connection_cards.update(tx, body, this.runtime.now())] };
     });
   }

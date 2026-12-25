@@ -16,7 +16,7 @@ People and agents name the destination `cloud`. While the switch is on, `panels 
 
 ## The setup
 
-A person sets up Fly.io, GitHub and the agent one time. `server/cloud_setup/` asks for it. When an agent makes a Ticket for `cloud` and something is missing, the home puts one card in the chat of that agent, and the page of the Ticket shows the same card. One card is enough for all Tickets of the same agent, because one setup starts them all. The card ends by itself when nothing is missing, or when its Ticket leaves the cloud or is deleted. The waiting Tickets then start, and nobody gets a message.
+A person sets up Fly.io, GitHub and the agent one time. `server/cloud_setup/` asks for it. When an agent makes a Ticket for `cloud` and something is missing, the home puts one card in the chat of that agent, and the page of the Ticket shows the same card. One card is enough for all Tickets of the same agent, because one setup starts them all. When the Ticket that the card names leaves the cloud or is deleted, the card goes to the next Ticket of that chat that waits. The card ends by itself when nothing is missing, or when no such Ticket waits. The waiting Tickets then start, and nobody gets a message.
 
 The home sends only facts. The words of the screens are in `web/src/lib/cloud/words.ts`, and the steps of the setup sheet are in `setupSteps.ts` beside it.
 
