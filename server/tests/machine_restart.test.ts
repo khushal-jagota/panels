@@ -291,10 +291,7 @@ test.each(['socket', 'https'] as const)(
           },
         });
       expect((await service_call()).error).toMatchObject({
-        message:
-          transport === 'socket'
-            ? 'The home is not available. Nothing was sent.'
-            : expect.stringContaining('It can have happened.'),
+        message: 'The home is not available. Nothing was sent.',
       });
       const offline_seconds = (performance.now() - stopped_at) / 1000;
       expect(read_finished).toBe(false);
@@ -322,6 +319,13 @@ test.each(['socket', 'https'] as const)(
       expect((await service_call()).result).toMatchObject({
         error: { message: expect.stringContaining('Nothing is connected as nobody') },
       });
+      // Risk: a paused home reads as an action that can have happened.
+      const pause_admission = server.context.write_admission;
+      const generation = pause_admission.close('update', 'writes_closed');
+      expect((await service_call()).error).toMatchObject({
+        message: expect.stringContaining('Nothing was done.'),
+      });
+      pause_admission.reopen_if_current(generation);
       const revision = () =>
         server!.context.database.read(
           (sql) =>

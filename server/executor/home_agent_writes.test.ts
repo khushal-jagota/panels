@@ -471,6 +471,7 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
     }
   }
   const gateway = new AgentGateway({
+    home: { near: async () => true },
     runner: {
       admission_stopped: false,
       authenticate: () =>
