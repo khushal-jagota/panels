@@ -54,7 +54,7 @@ test('only words with a known writer count, each refusal has its own text, and n
 });
 test('an old day does not name the model that the Manager has today', () => {
   const work = copy.read((sql) => read_day_work(sql, INVENTED_MANAGER.id, '2026-08-21', 'UTC'));
-  expect(work.said.map(({ model }) => model)).toEqual([null]);
+  expect(work.said.map(({ model }) => model)).toEqual(['unknown']);
 });
 test('the list has the oldest words first, and nothing of a deleted Manager', () => {
   const list = copy.read((sql) => past_work(sql, 'UTC'));
