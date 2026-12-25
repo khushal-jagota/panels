@@ -111,7 +111,7 @@ export class GuidanceWriter {
       await pages.list('lesson', `lessons/${type_folder(worker_type)}/${stage_folder(stage_id)}/`),
     );
     if (!lessons.length) return true;
-    const taste = await pages.read((await pages.list('taste')).slice(0, MAX_TASTE_PAGES));
+    const taste = await pages.read((await pages.list('taste', 'taste/')).slice(0, MAX_TASTE_PAGES));
     const edits = edits_of_the_user(versions);
     const present = [...sentences(stage.learned ?? ''), ...(stage.review_questions ?? [])];
     const kept = edits.wrote.filter((line) => present.includes(line));

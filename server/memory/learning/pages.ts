@@ -14,6 +14,8 @@ export interface LearnedPage {
 }
 export type PageType = 'lesson' | 'taste';
 
+/** The notes and all that comes from them. A page of the same name can be in a source outside. */
+const SOURCE = 'default';
 /** The pages that Panels itself reads and writes in GBrain, through its normal commands. */
 export class LearnedPages {
   readonly #memory: MemoryService;
@@ -29,6 +31,7 @@ export class LearnedPages {
   async #read(slug: string): Promise<{ content: string; revision: string } | null> {
     const { is_error, text } = await this.#memory.use_for_learning('get_page', {
       slug,
+      source_id: SOURCE,
       include_content: true,
     });
     if (is_error) {
@@ -38,14 +41,15 @@ export class LearnedPages {
     return JSON.parse(text) as { content: string; revision: string };
   }
   /** The newest first. */
-  async list(type: PageType, folder = '', changed_after?: number): Promise<string[]> {
+  async list(type: PageType, folder: string, changed_after?: number): Promise<string[]> {
     const slugs: string[] = [];
     for (let offset = 0; ; offset += LIST_SIZE) {
       const answer = await this.#ask('list_pages', {
         type,
+        source_id: SOURCE,
+        slug_prefix: folder,
         limit: LIST_SIZE,
         offset,
-        ...(folder ? { slug_prefix: folder } : {}),
         ...(changed_after === undefined
           ? {}
           : { updated_after: new Date(changed_after * 1000).toISOString() }),

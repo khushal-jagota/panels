@@ -61,6 +61,7 @@ interface RunningBrain {
   models: ChosenModels | null;
   gbrain: GBrain;
   client: GBrainClient;
+  agents_client: GBrainClient;
   /** What a stop ends and waits for: the night and the readings. */
   readonly work: Set<Promise<unknown>>;
   /** The sources outside that GBrain knows, asked one time. */
@@ -132,11 +133,18 @@ export class Brain {
     await this.#stop_programs(PROGRAMS_STOP_SECONDS);
     this.#set_activity('off');
   }
+  /** The commands for all who are not the memory itself. */
   async commands(): Promise<readonly MemoryCommandDescription[]> {
-    const { client, stopping } = this.#ready();
-    return client.commands(stopping.signal);
+    const { agents_client, stopping } = this.#ready();
+    return agents_client.commands(stopping.signal);
   }
+  /** GBrain itself refuses a save outside of `AGENT_FOLDERS`, also when the page has another name. */
   async use(name: string, input: unknown): Promise<MemoryCommandAnswer> {
+    const { agents_client, stopping } = this.#ready();
+    return agents_client.use(name, input, stopping.signal);
+  }
+  /** On every page. */
+  async use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     const { client, stopping } = this.#ready();
     return client.use(name, input, stopping.signal);
   }
@@ -247,6 +255,7 @@ export class Brain {
       models: null,
       gbrain: undefined as unknown as GBrain,
       client: undefined as unknown as GBrainClient,
+      agents_client: undefined as unknown as GBrainClient,
       work: new Set(),
       sources: null,
       search_key: null,
@@ -304,6 +313,7 @@ export class Brain {
       this.#update_state({
         applied_settings: {},
         gbrain_token: null,
+        agents_login: null,
         applied_search_service: null,
         applied_search_key: null,
       });
@@ -411,6 +421,8 @@ export class Brain {
       if (token === undefined) throw new Error('GBrain gave no token');
       state = this.#update_state({ gbrain_token: token });
     }
+    if (!state.agents_login)
+      state = this.#update_state({ agents_login: await gbrain.new_agents_login() });
     if (
       changed.length === 0 &&
       !new_service &&
@@ -430,6 +442,7 @@ export class Brain {
     const port = await free_port();
     const owner_token = randomBytes(32).toString('hex');
     running.client = new GBrainClient(port, state.gbrain_token!);
+    running.agents_client = new GBrainClient(port, state.agents_login!);
     const start_server = async () => gbrain.start_server(port, owner_token, this.#recorded);
     const start_job_worker = async () => gbrain.start_job_worker(this.#recorded);
     running.programs.set('server', await start_server());

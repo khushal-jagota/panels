@@ -6,8 +6,8 @@ import {
   type AgentAnswerRefusal,
   type AgentQuestion,
 } from '../../drivers/core/question.ts';
-import type { MemoryCommandAnswer, MemoryCommandDescription } from '../contracts.ts';
 import { answer_message, question_text, type ChatRequest } from './chat.ts';
+import { answer_tools, type MemoryTools, type ToolRequest } from './tools.ts';
 
 /** GBrain gives its own Claude call this long too. */
 const ANSWER_LIMIT_SECONDS = 600;
@@ -20,12 +20,7 @@ const STATUS: Readonly<Record<AgentAnswerRefusal, { status: number; code: string
 };
 
 /** The commands of GBrain, for an agent that works for the memory. */
-export interface MemoryTools {
-  commands(): Promise<readonly MemoryCommandDescription[]>;
-  use(name: string, input: unknown): Promise<MemoryCommandAnswer>;
-}
-/** The command of `panels memory` asks here too. */
-const COMMANDS = '/api/memory/commands';
+const TOOLS = '/tools';
 
 /**
  * The private address on this machine where GBrain asks the agent of the person, and where an
@@ -48,11 +43,11 @@ export class MemoryAnswers {
       void this.#answer(request, response);
     });
   }
-  get origin(): string {
-    return `http://127.0.0.1:${this.#port}`;
-  }
   get address(): string {
-    return `${this.origin}/v1`;
+    return `http://127.0.0.1:${this.#port}/v1`;
+  }
+  get tools_address(): string {
+    return `http://127.0.0.1:${this.#port}${TOOLS}`;
   }
   async start(): Promise<void> {
     await new Promise<void>((resolve, reject) => {
@@ -75,7 +70,11 @@ export class MemoryAnswers {
     const refuse = (status: number, code: string, message: string) =>
       send(status, { error: { message, type: code, code } });
     if (!this.#has_key(request)) return refuse(403, 'forbidden', 'This address is private');
-    if (request.url?.startsWith(COMMANDS)) return this.#use(request, send);
+    if (request.url === TOOLS) {
+      const answer = request.method === 'POST' ? await this.#use(request) : null;
+      if (answer !== null) return send(200, answer);
+      return void response.writeHead(request.method === 'POST' ? 202 : 405).end();
+    }
     if (request.method !== 'POST' || request.url !== '/v1/chat/completions')
       return refuse(404, 'not_found', 'This address answers chat completions only');
     const gone = new AbortController();
@@ -111,22 +110,8 @@ export class MemoryAnswers {
       refuse(status, code, error instanceof Error ? error.message : String(error));
     }
   }
-  async #use(
-    request: IncomingMessage,
-    send: (status: number, body: unknown) => void,
-  ): Promise<void> {
-    try {
-      const name = decodeURIComponent(request.url!.slice(COMMANDS.length + 1));
-      send(
-        200,
-        name
-          ? await this.#tools.use(name, await read_json(request))
-          : { commands: await this.#tools.commands() },
-      );
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      send(502, { error: { code: 'memory_failed', message, detail: {} } });
-    }
+  async #use(request: IncomingMessage): Promise<unknown> {
+    return answer_tools(this.#tools, (await read_json(request)) as ToolRequest);
   }
   #has_key(request: IncomingMessage): boolean {
     const given = Buffer.from(request.headers.authorization ?? '');

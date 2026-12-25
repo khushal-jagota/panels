@@ -27,6 +27,21 @@ enrichable_types: []
 filing_rules: []
 `;
 
+/**
+ * Where GBrain lets an agent save: the folders of its own page types and filing rules, without the
+ * ones above and without the notes in `sources/`. The guidance comes from those, so only the memory
+ * itself writes there. The first folder gets a text that names no place.
+ */
+export const AGENT_FOLDERS = [
+  'inbox/',
+  'memory/',
+  'agents/',
+  ...['people/', 'companies/', 'orgs/', 'accounts/', 'deals/', 'projects/', 'products/'],
+  ...['concepts/', 'ideas/', 'originals/', 'questions/', 'analysis/', 'actions/', 'notes/'],
+  ...['meetings/', 'conversations/', 'daily/', 'personal/', 'life/', 'places/', 'trips/'],
+  ...['media/', 'articles/', 'books/', 'videos/', 'podcasts/', 'writing/', 'civic/', 'wiki/'],
+];
+
 /** A restored home has none of these settings, so each start writes them again. */
 export function write_page_types_and_file_store(folder: MemoryFolder): void {
   const settings = join(folder.brain, '.gbrain');

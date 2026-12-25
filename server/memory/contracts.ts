@@ -45,10 +45,16 @@ export interface MemoryNight {
   readonly ended_at: string;
   readonly completed: boolean;
 }
+export interface AgentsLogin {
+  readonly client_id: string;
+  readonly client_secret: string;
+}
 /** What the brain keeps for itself, with the secrets of this one database. */
 export interface BrainState {
   readonly database_password: string;
   readonly gbrain_token: string | null;
+  /** The login for all who are not the memory itself. GBrain saves for it only below some folders. */
+  readonly agents_login?: AgentsLogin | null;
   /** The GBrain that last changed the database. */
   readonly gbrain_version: string | null;
   /** From the first change to the last one. Until then only `copy-before-update` is whole. */
@@ -99,8 +105,6 @@ export interface MemoryAgentOption {
   readonly models: readonly MemoryModelOption[];
   readonly newest_small_model: string | null;
   readonly newest_middle_model: string | null;
-  /** Only such an agent can be the middle model, because that one works in the memory. */
-  readonly keeps_the_memory: boolean;
 }
 export interface MemoryTokens {
   readonly day: number;

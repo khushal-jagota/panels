@@ -2,7 +2,7 @@
   /** One of the two models of the memory, with the usual picker. Only an agent of the home machine can answer. */
   import { createQuery } from "@tanstack/svelte-query";
   import { resolveModelPicker } from "../../lib/conversation/modelPicker";
-  import { agentsFor, chosenModel, modelIdOf, pickModel, type ModelChoice, type MemoryView, type ModelUse } from "../../lib/memory/memory";
+  import { chosenModel, modelIdOf, pickModel, type ModelChoice, type MemoryView, type ModelUse } from "../../lib/memory/memory";
   import { queries } from "../../lib/queryCatalogue";
   import UnifiedModelPicker from "../conversation/UnifiedModelPicker.svelte";
   import SettingsRow from "../settings/SettingsRow.svelte";
@@ -11,7 +11,7 @@
   const label = $derived(use === "notes" ? "Notes" : "Memory");
   const backends = createQuery(() => queries.backends());
   const drivers = createQuery(() => queries.drivers());
-  const cards = $derived((backends.data ?? []).filter(card => agentsFor(view.agents, use).some(agent => agent.backend_key === card.backend_key)));
+  const cards = $derived((backends.data ?? []).filter(card => view.agents.some(agent => agent.backend_key === card.backend_key)));
   const chosen = $derived(chosenModel(view, use));
   const model = $derived(modelIdOf(view.agents, chosen, use));
   let browsing = $state<string | null>(null);

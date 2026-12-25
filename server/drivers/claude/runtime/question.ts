@@ -3,6 +3,7 @@ import {
   ask_program,
   json_lines,
   refusal_from_words,
+  TOOLS_PASS,
   type AgentAnswer,
   type AgentQuestion,
 } from '../../core/question.ts';
@@ -17,7 +18,7 @@ export async function answer_claude_question(
   host: ExecutorDriverHost,
   question: AgentQuestion,
 ): Promise<AgentAnswer> {
-  const { program } = question;
+  const { tools } = question;
   const { out, err } = await ask_program(
     host,
     [
@@ -32,11 +33,23 @@ export async function answer_claude_question(
       '--output-format',
       'json',
       '--tools',
-      program === undefined ? '' : 'Bash,Read,Write',
-      // Nobody can answer here, so Claude refuses what this does not allow.
-      ...(program === undefined
-        ? []
-        : ['--allowedTools', `Bash(${program}:*),Read(./**),Edit(./**)`]),
+      '',
+      ...(tools
+        ? [
+            '--mcp-config',
+            JSON.stringify({
+              mcpServers: {
+                memory: {
+                  type: 'http',
+                  url: tools.address,
+                  headers: { Authorization: `Bearer \${${TOOLS_PASS}}` },
+                },
+              },
+            }),
+            '--allowedTools',
+            'mcp__memory',
+          ]
+        : []),
     ],
     question.text,
     question,

@@ -1,19 +1,17 @@
 import type { ExecutorDriverHost } from './executor.ts';
 import { child_lifetime, signal_child } from '../../lifecycle/owned_processes.ts';
 
-/** One question to a model, with no conversation, no tools of the agent and no record of it. */
+/**
+ * One question to a model, with no conversation and no record of it. The text can come from anybody,
+ * so the agent gets no tool of its own, no setting of the person and no network.
+ */
 export interface AgentQuestion {
   readonly model: string;
   readonly text: string;
-  /** An empty folder, or the folder of the work. */
+  /** An empty folder. */
   readonly folder: string;
-  /**
-   * Present when the answer needs work with this program of the folder, for example `./memory`. The
-   * tools and settings of the person stay out. Claude can run nothing else and reads only the folder.
-   * Codex can run any program and read each file of the machine. It writes only in the folder and in
-   * the temporary folders, and reaches only programs of this machine.
-   */
-  readonly program?: string;
+  /** The only tools that the agent has, at an MCP address with a pass. Without them it has none. */
+  readonly tools?: { readonly address: string; readonly pass: string };
   readonly signal: AbortSignal;
 }
 export interface AgentAnswer {
@@ -37,16 +35,18 @@ export function refusal_from_words(words: string): AgentAnswerRefusal {
   return 'failed';
 }
 
+/** The name under which the program of the agent finds the pass, so no list of processes shows it. */
+export const TOOLS_PASS = 'PANELS_MEMORY_PASS';
 export async function ask_program(
   host: Pick<ExecutorDriverHost, 'one_shot_children' | 'environment' | 'executable'>,
   args: readonly string[],
   input: string,
-  { folder, signal }: Pick<AgentQuestion, 'folder' | 'signal'>,
+  { folder, signal, tools }: Pick<AgentQuestion, 'folder' | 'signal' | 'tools'>,
 ): Promise<{ readonly code: number | null; readonly out: string; readonly err: string }> {
   signal.throwIfAborted();
   const child = host.one_shot_children.spawn(host.executable, args, {
     cwd: folder,
-    env: { ...host.environment },
+    env: { ...host.environment, ...(tools ? { [TOOLS_PASS]: tools.pass } : {}) },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   let out = '';

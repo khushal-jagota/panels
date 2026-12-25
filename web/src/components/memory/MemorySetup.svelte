@@ -4,7 +4,7 @@
   import { untrack } from "svelte";
   import { askForSignIn } from "../../lib/conversation/signInRequest";
   import { modelDisplayName } from "../../lib/conversation/composer";
-  import { agentsFor, chosenModel, modelIdOf, saveMemory, searchKeyFailure, searchService, setupFailure, setupState, SETUP_STEPS, signedOutAgents,
+  import { chosenModel, modelIdOf, saveMemory, searchKeyFailure, searchService, setupFailure, setupState, SETUP_STEPS, signedOutAgents,
     type MemoryChoices, type MemoryView, type ModelUse, type SearchKey, type SearchServiceId, type SetupStep } from "../../lib/memory/memory";
   import { learnsFrom, WHAT_IT_LEARNS } from "../../lib/memory/sources";
   import { queries } from "../../lib/queryCatalogue";
@@ -29,7 +29,7 @@
   const view = $derived<MemoryView | undefined>(memory.data?.choices ? { ...memory.data, choices: { ...memory.data.choices, ...edits } } : memory.data);
   const setup = $derived(view ? setupState(view) : null);
   const step = $derived<SetupStep>(view?.choices?.setup_step ?? (setup === "done" ? "on" : "memory"));
-  const usable = $derived(!!view?.available && (agentsFor(view.agents, "memory").length > 0 || view.choices !== null));
+  const usable = $derived(!!view?.available && (view.agents.length > 0 || view.choices !== null));
 
   let problem = $state<string | null>(null);
   let saving = $state(false);

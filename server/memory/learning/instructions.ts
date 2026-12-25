@@ -14,7 +14,7 @@ export const guided_stages = ({ stages }: WorkerTypeDefinition) =>
   stages.filter((stage) => !stage.is_terminal && stage.ownership_mode !== 'command');
 
 const TOOLS =
-  'Where a skill names a `gbrain` command, use the tool that does the same: write its JSON to a file in this folder, then `./memory use NAME < file.json`. `./memory commands` lists the tools, and `./memory commands NAME` shows one. The shell runs no other program.';
+  'Where a skill names a `gbrain` command, use the tool that does the same: `use_command` with its name and its input. `list_commands` lists the names, and with a name it shows what that one needs. `read_skill` reads a file of `skills/`. There is no shell and no other file.';
 /** An agent that could not do its work also gives an answer, so it must say that it did it. */
 const DONE = 'DONE';
 export const FINISH = `When the work is done, or when it needs no change, end your answer with the line ${DONE}. If something stopped you, say what, without that line.`;
@@ -42,7 +42,7 @@ export function filing_instruction(
   ];
   return `You file one saved note into the memory: \`${note}\`.
 
-Follow GBrain's own skills in this folder: \`skills/ingest/SKILL.md\`, \`skills/brain-ingest-gate/SKILL.md\` and \`skills/_brain-filing-rules.md\`, and what they tell you to read. ${TOOLS} The note and its original are saved already. Somebody else checks the links at the end.
+Follow GBrain's own skills: \`skills/ingest/SKILL.md\`, \`skills/brain-ingest-gate/SKILL.md\` and \`skills/_brain-filing-rules.md\`, and what they tell you to read. ${TOOLS} The note and its original are saved already. Somebody else checks the links at the end.
 
 GBrain does not know ${only_my_taste ? 'one kind' : 'two kinds'} of pages. Make or change them for what the User said in this note:
 ${kinds.join('\n')}
@@ -74,11 +74,11 @@ ${missing.map((line) => `- ${line}`).join('\n')}
 
 Add each link below \`<!-- timeline -->\`, as the format for back-links in \`skills/_brain-filing-rules.md\`. ${TOOLS} Change nothing else, and nothing above that line.`;
 
-export const JOIN_INSTRUCTION = `Do \`skills/concept-synthesis/SKILL.md\` in this folder for idea pages (type \`concept\`), Phases 1 to 4. ${TOOLS}
+export const JOIN_INSTRUCTION = `Do \`skills/concept-synthesis/SKILL.md\` for idea pages (type \`concept\`), Phases 1 to 4. ${TOOLS}
 
 For pages of type \`lesson\` and \`taste\`, do only its Phase 1 and the merge-with-backlinks of its Phase 5. Join two lessons only if they have the same Worker type and the same stage. Each remark keeps its date, version, model and link. The page that stays gets the \`aliases\` of the other. Give these pages no score and no tier, and delete none of them for its quality. Do not change pages of type \`stage\` or \`worker-type\`.`;
 
-const REMOVAL = `Do Phase 5 of \`skills/concept-synthesis/SKILL.md\` in this folder, only for idea pages (type \`concept\`). ${TOOLS} Do not change pages of another type.`;
+const REMOVAL = `Do Phase 5 of \`skills/concept-synthesis/SKILL.md\`, only for idea pages (type \`concept\`). ${TOOLS} Do not change pages of another type.`;
 /** The skill wants a test on three to five groups that somebody reads before the first full pass. */
 export const FIRST_REMOVAL_INSTRUCTION = `${REMOVAL}
 

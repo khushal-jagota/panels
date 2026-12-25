@@ -3,6 +3,7 @@ import {
   ask_program,
   json_lines,
   refusal_from_words,
+  TOOLS_PASS,
   type AgentAnswer,
   type AgentQuestion,
 } from '../../core/question.ts';
@@ -25,18 +26,9 @@ const OTHER_TOOLS = [
   'tool_suggest',
   'view_image',
 ];
-/** Newer models start the shell through the code host. */
-const SHELL_TOOLS = ['shell_tool', 'unified_exec', 'code_mode_host'];
-/**
- * The program asks our server on this machine, through a proxy of Codex that sends every other
- * address away. Node before 22.21 cannot use a proxy, so there the network stays open.
- */
-const ONLY_THIS_MACHINE = [
-  'sandbox_workspace_write.network_access=true',
-  ...(process.allowedNodeEnvironmentFlags.has('--use-env-proxy')
-    ? ['features.network_proxy={enabled=true,domains={"127.0.0.1"="allow"}}']
-    : []),
-];
+const SHELL_TOOLS = ['shell_tool', 'unified_exec'];
+/** Newer models use every tool through this. It runs their code without files and network. */
+const TOOL_HOST = 'code_mode_host';
 interface CodexExecEvent {
   readonly type?: string;
   readonly item?: { readonly type?: string; readonly text?: string };
@@ -48,6 +40,7 @@ export async function answer_codex_question(
   host: ExecutorDriverHost,
   question: AgentQuestion,
 ): Promise<AgentAnswer> {
+  const { tools } = question;
   const { code, out, err } = await ask_program(
     host,
     [
@@ -56,15 +49,20 @@ export async function answer_codex_question(
       '--ignore-user-config',
       '--ignore-rules',
       '--skip-git-repo-check',
-      ...(question.program === undefined
-        ? ['-s', 'read-only']
-        : ['-s', 'workspace-write', ...ONLY_THIS_MACHINE.flatMap((value) => ['-c', value])]),
+      ...['-s', 'read-only'],
       '--json',
       '-m',
       question.model,
-      ...[...OTHER_TOOLS, ...(question.program === undefined ? SHELL_TOOLS : [])].flatMap(
-        (name) => ['--disable', name],
-      ),
+      ...[...OTHER_TOOLS, ...SHELL_TOOLS, ...(tools ? [] : [TOOL_HOST])].flatMap((name) => [
+        '--disable',
+        name,
+      ]),
+      ...(tools
+        ? [
+            '-c',
+            `mcp_servers.memory={url="${tools.address}",bearer_token_env_var="${TOOLS_PASS}",required=true,default_tools_approval_mode="approve"}`,
+          ]
+        : []),
       '-c',
       'web_search="disabled"',
       '-',

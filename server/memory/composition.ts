@@ -85,9 +85,12 @@ export function create_memory(context: MemoryContext): Memory {
       snapshot,
       machine,
       question_folder: join(folder.root, 'empty'),
-      work_folder: join(folder.root, 'work'),
-      skills_folder: programs?.skills ?? null,
-      tools: brain,
+      // The commands that every agent has. The learning can use them on its own pages too.
+      tools: {
+        commands: () => brain.commands(),
+        use: (name, input) => brain.use_for_learning(name, input),
+        skills_folder: programs?.skills ?? null,
+      },
     }),
     agent_tokens: new AgentTokens(database),
     search: new MemorySearch({ refused_changed: context.announce }),

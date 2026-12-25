@@ -26,13 +26,11 @@ export const MEMORY_NAME = "Self-improving staff";
 export const SETUP_HREF = settingsHref("self-improving", "setup");
 
 const newest = (agent: MemoryAgentOption, use: ModelUse) => use === "notes" ? agent.newest_small_model : agent.newest_middle_model;
-/** Not every agent can work in the memory. Each one can take notes. */
-export const agentsFor = (agents: readonly MemoryAgentOption[], use: ModelUse) => agents.filter(agent => use === "notes" || agent.keeps_the_memory);
 const agentOf = (agents: readonly MemoryAgentOption[], key: string | undefined) => agents.find(({ backend_key }) => backend_key === key);
 
 /** The saved model, or else the first agent that is signed in and has this model filled in. */
 export function chosenModel(view: MemoryView, use: ModelUse): ModelChoice | null {
-  const agents = agentsFor(view.agents, use);
+  const { agents } = view;
   const saved = view.choices?.[`${use}_model`];
   if (saved) return saved;
   const agent = agents.find(one => !one.signed_out && newest(one, use)) ?? agents.find(one => !one.signed_out) ?? agents[0];
@@ -88,7 +86,7 @@ export const allowRemoval = () => mutateJson<MemoryView>("/api/memory/allow-remo
 /** The card stays until the memory is on or the person closes it. */
 export function offerMemory(view: MemoryView | undefined, setupIsOpen: boolean): void {
   const id = "self-improving-staff";
-  const state = view?.available && agentsFor(view.agents, "memory").length && !setupIsOpen ? setupState(view) : null;
+  const state = view?.available && view.agents.length && !setupIsOpen ? setupState(view) : null;
   const card: SidebarCard | null = state === "new" || state === "unfinished" ? {
     id, kind: "step", size: "medium", picture: "self-improving", title: "Give your staff a memory",
     line: state === "new" ? "Say things once." : "Not on yet.", action: state === "new" ? "Set up" : "Continue",

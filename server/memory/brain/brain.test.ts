@@ -29,7 +29,7 @@ case "$name $1" in
   "pg_restore --data-only") printf 'COPY t (intent, state, recovery) FROM stdin;\na\\342\\200\\250page\tcommitted\t\\\\N\n\\\\.\n' ;;
   "gbrain apply-migrations") [ ! -e "$(dirname "$0")/cut-off" ] || exit 1 ;;
   "gbrain init") mkdir -p "$GBRAIN_HOME/.gbrain"; echo "{}" > "$GBRAIN_HOME/.gbrain/config.json" ;;
-  "gbrain auth") echo gbrain_token ;;
+  "gbrain auth") echo gbrain_token; echo "Client ID: gbrain_agents"; echo "Client Secret: gbrain_secret" ;;
   "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"},"sources":[{"id":"default","local_path":"/old/pages"},{"id":"quo-1","local_path":"/old/outside-pages/quo-1"},{"id":"gmail-1","local_path":"/old/brain/.gbrain/clones/gmail-1"},{"id":"slack-1","local_path":null}]}' ;;
   "gbrain sync") if [ -e "$(dirname "$0")/reads-for-hours" ]; then exec sleep 600; fi ;;
   "gbrain jobs") exec sleep 600 ;;
@@ -40,7 +40,8 @@ case "$name $1" in
     require("http").createServer(async (request, response) => {
       let body = "";
       for await (const part of request) body += part;
-      const text = body && JSON.parse(body).params.name;
+      if (request.url === "/token") return response.end(JSON.stringify({ access_token: body, expires_in: 60 }));
+      const text = body && JSON.parse(body).params.name + " " + request.headers.authorization;
       response.end(JSON.stringify({ result: { content: [{ type: "text", text }] } }));
     }).listen(Number(process.argv[1]), "127.0.0.1");
   ' "$4" ;;
@@ -95,13 +96,16 @@ function home() {
   };
 }
 
-// Risk: one GBrain or Postgres that ends leaves the memory off, or a missing model stops searches.
+// Risk: one GBrain or Postgres that ends leaves the memory off, a missing model stops searches, or
+// everybody saves with the pass of the memory itself, which GBrain lets write the lessons.
 test('a program that ends starts again, and the memory works without a model', async () => {
   const { brain: make, folder } = home();
   const brain = make('1');
   await brain.run(SETTINGS);
   const answers = async () => {
-    expect((await brain.use('search', {})).text).toBe('search');
+    expect((await brain.use('search', {})).text).toMatch(/^search .*client_id=gbrain_agents/);
+    const { text } = await brain.use_for_learning('search', {});
+    expect(text).toBe('search Bearer gbrain_token');
   };
   await answers();
   const { processes } = JSON.parse(readFileSync(join(folder.root, 'processes.json'), 'utf8')) as {
@@ -120,7 +124,11 @@ test('a program that ends starts again, and the memory works without a model', a
 // GBrain does not start because a source outside still has its folder in the old home.
 test('a restored copy loads once, with its notes and a new token', async () => {
   const { brain: make, folder, calls } = home();
-  folder.change_state({ gbrain_version: '1', gbrain_token: 'gbrain_old' });
+  folder.change_state({
+    gbrain_version: '1',
+    gbrain_token: 'gbrain_old',
+    agents_login: { client_id: 'gbrain_old', client_secret: '' },
+  });
   mkdirSync(join(folder.copy, 'pages'), { recursive: true });
   writeFileSync(join(folder.copy, 'pages/note.md'), 'restored');
   mkdirSync(join(folder.copy, 'files'));
@@ -134,7 +142,10 @@ test('a restored copy loads once, with its notes and a new token', async () => {
   expect(calls().filter((call) => /^pg_restore .*--dbname/.test(call))).toEqual([
     expect.stringContaining(join(folder.copy, 'database.dump')),
   ]);
-  expect(folder.read_state()?.gbrain_token).toBe('gbrain_token');
+  expect(folder.read_state()).toMatchObject({
+    gbrain_token: 'gbrain_token',
+    agents_login: { client_id: 'gbrain_agents' },
+  });
   expect(existsSync(folder.load_copy_mark)).toBe(false);
   expect(calls().filter((call) => call.includes('set-path'))).toEqual([
     `gbrain sources set-path default ${folder.pages}`,
