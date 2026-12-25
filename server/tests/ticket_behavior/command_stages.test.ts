@@ -277,135 +277,92 @@ test('a fail stops the stage and tells the supervisor once, and a rerun that exi
   world.end_command(ticket, { output: '=== verdict\nAll fast.\n' });
   await world.settle();
   expect((await world.ticket(ticket)).pending_proposal.body).toBe('### Verdict\n\nAll fast.');
-});
 
-// Risk: a fail that adds stages loses the failed run, wakes the wrong agent, or never ends.
-test('a fail adds the repair and runs the command again, and the third fail tells the supervisor', async () => {
-  const world = await open_world();
-  const { ticket, manager } = await at_checks(world, { after_fail: 'repair' });
-  const labels = async () =>
-    (await world.ticket(ticket)).workflow.stages.map(({ label }: { label: string }) => label);
-  world.end_command(ticket, { exit_status: 1, log_tail: '```\n- 2 checks fail' });
-  await world.settle();
-  expect(await labels()).toEqual([
-    'Brief',
-    'Work',
-    'Checks',
-    'Repair',
-    'Checks 2',
-    'Review',
-    'Done',
-  ]);
-  const first = world.command_runs[0]!.attempt_id;
-  expect(await world.ticket(ticket)).toMatchObject({
-    stage: 'needs_repair',
-    ticket_status: 'agent_owned',
-    field_approvals: { checks: { method: 'failed', principal: null, display_label: 'Failed' } },
-    // The Reviewer of the command waits at its new round, and nobody reviews the repair.
-    stage_reviewers: { needs_repair: null, needs_checks_2: { id: manager } },
-    field_values: {
-      checks:
-        'The command exited with status 1.\n\nIts log ends:\n\n' +
-        '````\n```\n- 2 checks fail\n````\n\n' +
-        `[Log](/files/tickets/${ticket}/artifacts/command-runs/${first}/log.txt)`,
-    },
-  });
-  // Only the Worker hears of it.
-  const [opener, ...others] = world.take();
-  expect(others).toEqual([]);
-  expect(opener).toMatchObject({ to: `ticket:${ticket}`, kind: 'step_opener' });
-  expect(opener!.text).toContain("'Checks', failed. How it ended is below.");
-  expect(opener!.text).toContain('- 2 checks fail');
-  expect(opener!.text).toContain('Do not weaken the check');
+  // Risk: a fail that adds stages loses the failed run, wakes the wrong agent, or never ends.
+  {
+    const { ticket, manager } = await at_checks(world, { after_fail: 'repair' });
+    const runs = () => world.command_runs.filter((run) => run.ticket_id === ticket);
+    const labels = async () =>
+      (await world.ticket(ticket)).workflow.stages.map(({ label }: { label: string }) => label);
+    world.end_command(ticket, { exit_status: 1, log_tail: '```\n- 2 checks fail' });
+    await world.settle();
+    expect(await labels()).toEqual([
+      'Brief',
+      'Work',
+      'Checks',
+      'Repair',
+      'Checks 2',
+      'Review',
+      'Done',
+    ]);
+    const first = runs()[0]!.attempt_id;
+    expect(await world.ticket(ticket)).toMatchObject({
+      stage: 'needs_repair',
+      ticket_status: 'agent_owned',
+      field_approvals: { checks: { method: 'failed', principal: null, display_label: 'Failed' } },
+      // The Reviewer of the command waits at its new round, and nobody reviews the repair.
+      stage_reviewers: { needs_repair: null, needs_checks_2: { id: manager } },
+      field_values: {
+        checks:
+          'The command exited with status 1.\n\nIts log ends:\n\n' +
+          '````\n```\n- 2 checks fail\n````\n\n' +
+          `[Log](/files/tickets/${ticket}/artifacts/command-runs/${first}/log.txt)`,
+      },
+    });
+    // Only the Worker hears of it.
+    const [opener, ...others] = world.take();
+    expect(others).toEqual([]);
+    expect(opener).toMatchObject({ to: `ticket:${ticket}`, kind: 'step_opener' });
+    expect(opener!.text).toContain("'Checks', failed. How it ended is below.");
+    expect(opener!.text).toContain('- 2 checks fail');
+    expect(opener!.text).toContain('Do not weaken the check');
 
-  await world.work(ticket, 'The disk was full.');
-  await world.settle();
-  expect(world.command_runs).toHaveLength(2);
-  // A script reads the names of the first round, and a failed run is not a result.
-  expect(world.command_runs[1]!.context).toMatchObject({
-    stage: { id: 'needs_checks', field: 'checks' },
-    accepted_fields: { work: 'The work.', repair: 'The disk was full.' },
-  });
-  expect(world.command_runs[1]!.context.accepted_fields).not.toHaveProperty('checks');
+    await world.work(ticket, 'The disk was full.');
+    await world.settle();
+    expect(runs()).toHaveLength(2);
+    // A script reads the names of the first round, and a failed run is not a result.
+    expect(runs()[1]!.context).toMatchObject({
+      stage: { id: 'needs_checks', field: 'checks' },
+      accepted_fields: { work: 'The work.', repair: 'The disk was full.' },
+    });
+    expect(runs()[1]!.context.accepted_fields).not.toHaveProperty('checks');
 
-  world.end_command(ticket, { ending: 'timed_out', exit_status: null });
-  await world.settle();
-  world.take();
-  await world.work(ticket, 'A test hung.');
-  await world.settle();
-  world.take();
-  world.end_command(ticket, { exit_status: 1 });
-  await world.settle();
-  expect(await labels()).toEqual([
-    'Brief',
-    'Work',
-    'Checks',
-    'Repair',
-    'Checks 2',
-    'Repair 2',
-    'Checks 3',
-    'Review',
-    'Done',
-  ]);
-  expect(await world.ticket(ticket)).toMatchObject({
-    stage: 'needs_checks_3',
-    ticket_status: 'errored',
-  });
-  const notices = world.take();
-  expect(notices).toMatchObject([{ to: `manager:${manager}`, kind: 'notice' }]);
-  expect(notices[0]!.text).toContain('exited with status 1, after 2 repairs.');
+    world.end_command(ticket, { ending: 'timed_out', exit_status: null });
+    await world.settle();
+    world.take();
+    await world.work(ticket, 'A test hung.');
+    await world.settle();
+    world.take();
+    world.end_command(ticket, { exit_status: 1 });
+    await world.settle();
+    expect(await labels()).toEqual([
+      'Brief',
+      'Work',
+      'Checks',
+      'Repair',
+      'Checks 2',
+      'Repair 2',
+      'Checks 3',
+      'Review',
+      'Done',
+    ]);
+    expect(await world.ticket(ticket)).toMatchObject({
+      stage: 'needs_checks_3',
+      ticket_status: 'errored',
+    });
+    const notices = world.take();
+    expect(notices).toMatchObject([{ to: `manager:${manager}`, kind: 'notice' }]);
+    expect(notices[0]!.text).toContain('exited with status 1, after 2 repairs.');
 
-  // The supervisor's rerun can still pass, and the next stage follows.
-  expect((await world.manager(manager).rerun(ticket)).status).toBe(200);
-  await world.settle();
-  world.end_command(ticket, { output: 'All checks pass.\n' });
-  await world.settle();
-  expect((await world.manager(manager).approve(ticket)).status).toBe(200);
-  await world.settle();
-  expect(await world.ticket(ticket)).toMatchObject({ stage: 'needs_review' });
-});
-
-test('a fail adds the stages that the author wrote, and a run that broke adds none', async () => {
-  const world = await open_world();
-  const { ticket, manager } = await at_checks(world, {
-    after_fail: [
-      { label: 'Find the cause', instructions: 'Name the cause.', reviewer: 'supervisor' },
-      { label: 'Repair', instructions: 'Repair it.' },
-    ],
-  });
-  world.end_command(ticket, { ending: 'failed', exit_status: null, detail: 'no folder' });
-  await world.settle();
-  expect(await world.ticket(ticket)).toMatchObject({
-    stage: 'needs_checks',
-    ticket_status: 'errored',
-  });
-  expect((await world.manager(manager).rerun(ticket)).status).toBe(200);
-  await world.settle();
-  world.take();
-  world.end_command(ticket, { exit_status: 1 });
-  await world.settle();
-  expect(await world.ticket(ticket)).toMatchObject({
-    stage: 'needs_find_the_cause',
-    stage_reviewers: {
-      needs_find_the_cause: { kind: 'manager', id: manager },
-      needs_repair: null,
-      needs_checks_2: { kind: 'manager', id: manager },
-    },
-  });
-  // The supervisor can correct the command that runs again, and it stays a round of the first.
-  const command = { ...CHECKS, text: 'npm run checks' };
-  const corrected = await world.manager(manager).edit(ticket, {
-    remove_stages: ['needs_checks_2'],
-    add_stages: [{ before: 'needs_review', id: 'needs_checks_2', command }],
-  });
-  expect(corrected.status).toBe(200);
-  const { workflow: changed } = await world.ticket(ticket);
-  expect(changed.stages).toContainEqual(
-    expect.objectContaining({ id: 'needs_checks_2', repeats: 'needs_checks', command }),
-  );
-  expect((await world.worker(ticket).propose(ticket, 'The disk.')).status).toBe(200);
-  await world.settle();
-  expect(await world.ticket(ticket)).toMatchObject({ ticket_status: 'awaiting_approval' });
+    // The supervisor's rerun can still pass, and the next stage follows.
+    expect((await world.manager(manager).rerun(ticket)).status).toBe(200);
+    await world.settle();
+    world.end_command(ticket, { output: 'All checks pass.\n' });
+    await world.settle();
+    expect((await world.manager(manager).approve(ticket)).status).toBe(200);
+    await world.settle();
+    expect(await world.ticket(ticket)).toMatchObject({ stage: 'needs_review' });
+  }
 });
 
 // Risk: the run's late result replaces the proposal, or lands on the next stage, or the next
@@ -525,6 +482,49 @@ test('a command reads only its declared keys while it runs, runs again if it nev
   expect(() => world.read_command_credential(ticket, 'reviewer_api')).toThrow(
     `Command run for attempt ${world.command_runs[1]!.attempt_id} has ended, so it cannot read credentials.`,
   );
+
+  // Risk: the stages that an author wrote are lost, or a run that broke asks for a repair.
+  {
+    const { ticket, manager } = await at_checks(world, {
+      after_fail: [
+        { label: 'Find the cause', instructions: 'Name the cause.', reviewer: 'supervisor' },
+        { label: 'Repair', instructions: 'Repair it.' },
+      ],
+    });
+    world.end_command(ticket, { ending: 'failed', exit_status: null, detail: 'no folder' });
+    await world.settle();
+    expect(await world.ticket(ticket)).toMatchObject({
+      stage: 'needs_checks',
+      ticket_status: 'errored',
+    });
+    expect((await world.manager(manager).rerun(ticket)).status).toBe(200);
+    await world.settle();
+    world.take();
+    world.end_command(ticket, { exit_status: 1 });
+    await world.settle();
+    expect(await world.ticket(ticket)).toMatchObject({
+      stage: 'needs_find_the_cause',
+      stage_reviewers: {
+        needs_find_the_cause: { kind: 'manager', id: manager },
+        needs_repair: null,
+        needs_checks_2: { kind: 'manager', id: manager },
+      },
+    });
+    // The supervisor can correct the command that runs again, and it stays a round of the first.
+    const command = { ...CHECKS, text: 'npm run checks' };
+    const corrected = await world.manager(manager).edit(ticket, {
+      remove_stages: ['needs_checks_2'],
+      add_stages: [{ before: 'needs_review', id: 'needs_checks_2', command }],
+    });
+    expect(corrected.status).toBe(200);
+    const { workflow: changed } = await world.ticket(ticket);
+    expect(changed.stages).toContainEqual(
+      expect.objectContaining({ id: 'needs_checks_2', repeats: 'needs_checks', command }),
+    );
+    expect((await world.worker(ticket).propose(ticket, 'The disk.')).status).toBe(200);
+    await world.settle();
+    expect(await world.ticket(ticket)).toMatchObject({ ticket_status: 'awaiting_approval' });
+  }
 });
 
 test('an interruption resumes a command that is safe to rerun, with its notes, up to the core cap', async () => {

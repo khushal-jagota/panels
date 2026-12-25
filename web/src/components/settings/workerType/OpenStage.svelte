@@ -183,6 +183,5 @@
   .stage-reviewer :global(.reviewer-key) { min-height:52px; width:100%; padding:0 var(--page-card-pad); border:0; border-radius:var(--page-card-radius); background:var(--stage-ground); color:var(--tone-primary); font:inherit; font-size:var(--type-body); }
   .stage-reviewer :global(.reviewer-key:is(:hover, .is-open)) { background:var(--state-step); }
   .stage-after-fail :global(.choice) { min-height:52px; width:100%; padding:0 var(--page-card-pad); border:0; border-radius:var(--page-card-radius); background:var(--stage-ground); color:var(--tone-primary); font-size:var(--type-body); }
-  .stage-after-fail :global(.choice:is(:hover, [aria-expanded="true"])) { background:var(--state-step); }
   .stage-command-owner { flex:none; padding:0 var(--button-pad-x); color:var(--tone-tertiary); font-size:var(--type-button); }
 </style>
