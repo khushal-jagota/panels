@@ -5,6 +5,7 @@ import {
   constants,
   createReadStream,
   fchmodSync,
+  fstatSync,
   futimesSync,
   openSync,
 } from 'node:fs';
@@ -188,9 +189,12 @@ async function extract_members(
     }
   }
   /** Give a file or folder its final time and mode. Its bytes are written already. */
-  const finish = (path: string, mtime: Date | undefined, mode: number): void => {
+  const finish = (path: string, mtime: Date | undefined, mode: number, size?: number): void => {
     const file = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
     try {
+      // The tar library ignores a write that a full disk took only in part.
+      if (size !== undefined && fstatSync(file).size !== size)
+        throw new AppValidationError('app archive file was not written whole');
       if (mtime) futimesSync(file, mtime, mtime);
       fchmodSync(file, mode);
       written(file);
@@ -209,7 +213,7 @@ async function extract_members(
     const path = join(destination, member.path);
     // A preceding hard-link member can already have removed read access on this inode.
     chmodSync(path, mode | 0o400);
-    finish(path, member.mtime, mode);
+    finish(path, member.mtime, mode, member.type === 'Link' ? undefined : member.size);
   }
   const declared = new Map(
     reader.members
@@ -233,6 +237,7 @@ export async function unpack_archive_child(
   input: Readable,
   output: Writable,
   inherited_umask: number,
+  archive = 3,
 ): Promise<void> {
   const controller = new AbortController();
   const lost = (): void =>
@@ -278,7 +283,7 @@ export async function unpack_archive_child(
       const receipt = createHash('sha256');
       let bytes = 0;
       for await (const chunk of createReadStream('', {
-        fd: 3,
+        fd: archive,
         start: 0,
         autoClose: false,
         highWaterMark: ARCHIVE_STREAM_CHUNK_BYTES,
@@ -342,7 +347,7 @@ export async function unpack_archive_child(
         })
       : createGunzip({ chunkSize: ARCHIVE_STREAM_CHUNK_BYTES });
     const input_file = createReadStream('', {
-      fd: 3,
+      fd: archive,
       start: 0,
       autoClose: false,
       highWaterMark: ARCHIVE_STREAM_CHUNK_BYTES,

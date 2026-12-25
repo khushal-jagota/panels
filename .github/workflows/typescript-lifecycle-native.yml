@@ -138,6 +138,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
+      - name: Install ffmpeg, which the Mac runner does not have
+        run: |
+          brew install ffmpeg
+          ffprobe -version
       - name: Prove lifecycle and archive sequences on the Darwin ABI
         shell: bash
         run: |
