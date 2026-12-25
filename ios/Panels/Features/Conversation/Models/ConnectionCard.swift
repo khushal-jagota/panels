@@ -58,8 +58,8 @@ struct ConnectionRequestData: Equatable {
     let text: String
 
     init(_ card: ConnectionCard) {
-        guard let input = card.input, let object = (try? JSONSerialization.jsonObject(with: Data(input.utf8))) as? [String: Any] else {
-            text = card.input ?? ""; return
+        guard let input = card.input, let object = (try? JSONSerialization.jsonObject(with: Data(input.utf8))) as? NSDictionary else {
+            text = Self.visible(card.input ?? ""); return
         }
         func rank(_ key: String) -> Int {
             let name = key.lowercased()
@@ -68,15 +68,27 @@ struct ConnectionRequestData: Equatable {
             if Self.headlines.contains(name) { return 2 }
             return Self.bodies.contains(name) ? 4 : 3
         }
-        let keys = object.keys.sorted { (rank($0), $0) < (rank($1), $1) }
-        text = keys.map { key in
-            let value = Self.words(object[key]!)
-            let gap = rank(key) == 4 && key != keys.first ? "\n" : ""
-            return gap + ConnectionWords.field(key) + (value.contains("\n") ? ":\n" : ": ") + value
+        // A Swift dictionary takes two spellings of the same letter as one key, and then one field is lost.
+        let fields = object.map { (key: "\($0.key)", value: $0.value) }.sorted { (rank($0.key), $0.key) < (rank($1.key), $1.key) }
+        text = fields.enumerated().map { place, field in
+            let value = Self.visible(Self.words(field.value))
+            let gap = rank(field.key) == 4 && place > 0 ? "\n" : ""
+            return gap + Self.visible(ConnectionWords.field(field.key)) + (value.contains(where: \.isNewline) ? ":\n" : ": ") + value
         }.joined(separator: "\n")
     }
     private static let headlines: Set<String> = ["subject", "title", "summary", "name"]
     private static let bodies: Set<String> = ["body", "text", "message", "content", "html", "description"]
+    /// The rule of `requestLines` on the web. Emoji use two of these characters, and there they hide nothing.
+    private static let hidden = try! NSRegularExpression(pattern: #"(?<!\p{Extended_Pictographic})\x{FE0F}|(?<!\p{Extended_Pictographic}[\x{FE0F}\x{1F3FB}-\x{1F3FF}]?)\x{200D}|(?![\n\t\x{FE0F}\x{200D}]|\r\n)[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]"#)
+    /// A character that the screen does not show gets its code in its place, such as "[U+202E]".
+    private static func visible(_ text: String) -> String {
+        let source = text as NSString, shown = NSMutableString(string: text)
+        for match in hidden.matches(in: text, range: NSRange(location: 0, length: source.length)).reversed() {
+            guard let found = source.substring(with: match.range).unicodeScalars.first else { continue }
+            shown.replaceCharacters(in: match.range, with: String(format: "[U+%04X]", found.value))
+        }
+        return shown as String
+    }
     private static func words(_ value: Any) -> String {
         if let text = value as? String { return text }
         if let list = value as? [String] { return list.joined(separator: ", ") }
