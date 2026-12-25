@@ -21,7 +21,6 @@ import type { StopOptions } from '../../lifecycle/contracts.ts';
 import { authentication_state } from './authentication.ts';
 import { AcpClient } from './client.ts';
 import { acp_home_key, home_key_needed, type AcpHomeKey } from './home_key.ts';
-import { with_home_sign_in } from '../core/home_sign_in.ts';
 import { answer_names_first, read_model_list, type ModelListRecipe } from './model_list.ts';
 import { acp_child_environment } from './environment.ts';
 import { CHILD_OUTPUT_LINE_LIMIT_BYTES } from './configuration.ts';
