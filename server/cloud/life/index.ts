@@ -46,7 +46,9 @@ import { cloud_is_on } from '../switch.ts';
 import { next_step } from './step.ts';
 import type { CloudFacts, CloudStep } from './step.ts';
 
-const SETUP_TRIES = 3;
+const START_TRIES = 3;
+/** A box that starts answers in seconds. An update of its machine code needs longer. */
+const SILENT_MS = 5 * 60_000;
 const LOOK_MS = 5_000;
 /** A burst of saves asks once. */
 const QUIET_MS = 200;
@@ -61,6 +63,7 @@ const LEASE_MARGIN_MS = 2_000;
 
 interface OpenLink {
   readonly link: HomeLink;
+  readonly opened_at_ms: number;
   readonly renew_at_ms: number;
 }
 export function box_name(sql: ReadSql, machine_id: string): string {
@@ -166,7 +169,10 @@ export class CloudLife {
         if (this.lost_its_account(computer)) continue;
         this.check_sign_in(computer);
         this.continue_after_sign_in(machine_id);
-        const step = next_step(database.read((sql) => this.facts(sql, computer)));
+        const facts = database.read((sql) => this.facts(sql, computer));
+        if (facts.present && computer.failed_tries > 0)
+          database.write((tx) => write_failed_tries(tx, machine_id, 0));
+        const step = next_step(facts);
         if (step !== null) this.begin(computer, step);
       } catch (error) {
         // One bad record must not stop the other computers.
@@ -287,6 +293,9 @@ export class CloudLife {
       problem: check_again ? null : (problem?.kind ?? null),
       link: link === undefined ? 'closed' : link.renew_at_ms <= now ? 'ends_soon' : 'open',
       present: judge_presence(presence, now).presence === 'present',
+      silent:
+        link !== undefined &&
+        Math.max(link.opened_at_ms, presence?.last_contact_at_ms ?? 0) + SILENT_MS < now,
       asleep: presence?.asleep_since_ms != null,
       can_sleep:
         presence?.lease?.can_sleep === true &&
@@ -326,6 +335,8 @@ export class CloudLife {
         return this.set_up(computer);
       case 'open_link':
         return this.open_link(computer.machine_id, computer.account_id!);
+      case 'end_silent_link':
+        return this.end_silent_link(computer.machine_id);
       case 'let_sleep':
         return this.let_sleep(computer.machine_id);
     }
@@ -419,7 +430,11 @@ export class CloudLife {
     );
     const { stream, ends_at } = await this.within_life(opening);
     const link = accept_link(stream, machine_id);
-    const open: OpenLink = { link, renew_at_ms: now + (ends_at * 1000 - now) * 0.8 };
+    const open: OpenLink = {
+      link,
+      opened_at_ms: now,
+      renew_at_ms: now + (ends_at * 1000 - now) * 0.8,
+    };
     this.links.set(machine_id, [...(this.links.get(machine_id) ?? []), open]);
     void link.closed.then(() => {
       const left = (this.links.get(machine_id) ?? []).filter((other) => other !== open);
@@ -441,6 +456,10 @@ export class CloudLife {
     for (const { link } of links) link.close();
     return Promise.all(links.map(({ link }) => link.closed));
   }
+  private async end_silent_link(machine_id: string): Promise<void> {
+    await this.close_links(machine_id);
+    throw new Error('The cloud computer started, but it did not answer.');
+  }
   private async let_sleep(machine_id: string): Promise<void> {
     await this.close_links(machine_id);
     (await this.parts.presence(machine_id)).fell_asleep();
@@ -454,7 +473,7 @@ export class CloudLife {
       const computer = read_cloud_computer(tx, machine_id);
       if (computer === null) return null;
       const problem = this.problem_after(computer, step, refusal, reason);
-      if (step === 'set_up' && refusal_is_final(refusal))
+      if (is_failed_try(step, refusal))
         write_failed_tries(tx, machine_id, computer.failed_tries + 1);
       if (problem !== null) write_problem(tx, machine_id, problem, now_ms());
       return problem;
@@ -468,7 +487,7 @@ export class CloudLife {
       wait_ms,
       at_ms: now_ms() + (asked == null ? wait_ms : asked * 1000),
     });
-    if (problem?.kind === 'setup_failed') this.drop_failed_box(machine_id);
+    if (problem?.kind === 'setup_failed' && step === 'set_up') this.drop_failed_box(machine_id);
     // A person sees a problem at the Ticket. Nobody sees tries that fail again and again.
     if (problem !== null) this.no_alarm(machine_id);
     else if (this.failing.has(machine_id)) this.failing.get(machine_id)!.set_detail(reason);
@@ -498,9 +517,7 @@ export class CloudLife {
         // The seller also says so for a moment after we removed a box ourselves.
         if (step === 'open_link') return { kind: 'lost' };
     }
-    return step === 'set_up' &&
-      refusal_is_final(refusal) &&
-      computer.failed_tries + 1 >= SETUP_TRIES
+    return is_failed_try(step, refusal) && computer.failed_tries + 1 >= START_TRIES
       ? { kind: 'setup_failed', reason }
       : null;
   }
@@ -538,6 +555,9 @@ function stops_the_computer(problem: StoredProblem | null): boolean {
   return problem.kind !== 'sign_in' || problem.account === CLOUD_ACCOUNT;
 }
 /** The other refusals end by themselves or after an act of the person, so they are no failed try. */
-function refusal_is_final(refusal: BoxRefusal | null): boolean {
-  return refusal === null || refusal.kind === 'other' || refusal.kind === 'gone';
+function is_failed_try(step: CloudStep, refusal: BoxRefusal | null): boolean {
+  if (step === 'end_silent_link') return true;
+  return (
+    step === 'set_up' && (refusal === null || refusal.kind === 'other' || refusal.kind === 'gone')
+  );
 }
