@@ -505,6 +505,31 @@ async function a_worker_designs_the_card_of_one_proposal(
     design: { html: '<h1>{{pick}}</h1>{{#flats}}<p>A flat</p>{{/flats}}' },
   };
   expect(() => file(unreviewed, body, hides)).toThrow('does not show flats.rent');
+  const costs = {
+    id: 'costs',
+    kind: 'table',
+    label: 'Costs',
+    guidance: 'All.',
+    columns: ['Euros'],
+  };
+  const with_costs = `${body}\n=== costs\n| Euros |\n|---|\n| 5 |`;
+  for (const [marks, missing] of [
+    ['{{costs}}', 'costs (write {{#costs}} {{Euros}} {{/costs}} or <part name="costs"></part>)'],
+    ['{{#costs}}<h2>Costs</h2>{{costs}}{{/costs}}', 'costs'],
+    ['<!-- {{#costs}}{{Euros}}{{/costs}} <part name="costs"></part> -->', 'costs'],
+    ['{{^costs}}<part name="costs"></part>{{/costs}}', 'costs'],
+  ]) {
+    const card = { structure: [...structure, costs], design: { html: html + marks } };
+    expect(() => file(unreviewed, with_costs, card)).toThrow(`does not show ${missing}`);
+  }
+  file(ticket({ by: 'worker' }), with_costs, {
+    structure: [...structure, costs],
+    design: { html: `${html}{{#costs}}{{Euros}}{{/costs}}` },
+  });
+  const plain_items = { structure, design: { html: '<h1>{{pick}}</h1>{{flats}}' } };
+  expect(() => file(unreviewed, body, plain_items)).toThrow(
+    'does not show flats.rent (write {{#flats}} {{rent}} {{/flats}})',
+  );
   expect(() => file(unreviewed, body, { design: { html } })).toThrow('bring them');
   expect(stage_of(unreviewed).design).toEqual({ by: 'worker' });
 

@@ -79,7 +79,7 @@ On a stage whose design is `{"by": "worker"}`, the step says that the Worker can
 
 The design and the parts stay on that round of the stage in the Ticket's own workflow, so every reader finds them where a design of an author stands. Nothing changes in the Worker type. After Send back, the next round starts with the same card. New parts need the whole text again. One text without headings takes the place of the parts.
 
-The home refuses a design that does not name a filled part, because the Reviewer would not see it. It checks the names in the HTML, not the picture. HTML that does not run gives the standard look, as for any design.
+The home refuses a design that does not show a filled part, because the Reviewer would not see it. The refusal says what to write. A table, pictures and items need their section or `<part>`, and a mark in a comment or in a section that stays closed does not count. The home checks the HTML, not the picture, so it does not see a part that CSS hides. HTML that does not run gives the standard look, as for any design.
 
 Each settled stage records who approved it or whether Panels accepted it automatically. An edit of settled text sends the text it replaces, and the core refuses it if the field changed since. Editing the text clears that approval.
 

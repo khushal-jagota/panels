@@ -166,38 +166,101 @@ function read_template(html: string, structure: ProposalStructure, report: Repor
   for (const { id } of scopes.slice(1)) report(where, `{{#${id}}} is not closed. Add {{/${id}}}.`);
 }
 
+interface Mark {
+  readonly sign: string;
+  readonly id: string;
+  readonly is_part: boolean;
+  readonly in_comment: boolean;
+}
+function read_marks(html: string): Mark[] {
+  const comments = [...html.matchAll(/<!--[^]*?(?:-->|$)/g)].map(
+    ({ index, 0: text }) => [index, index + text.length] as const,
+  );
+  return [...html.matchAll(TEMPLATE_MARK), ...html.matchAll(TEMPLATE_PART)]
+    .sort((a, b) => a.index - b.index)
+    .map((mark) => {
+      const is_part = mark[0].startsWith('<');
+      return {
+        sign: is_part ? '' : mark[1]!,
+        id: is_part ? mark[1]! : mark[2]!,
+        is_part,
+        in_comment: comments.some(([from, to]) => from < mark.index && mark.index < to),
+      };
+    });
+}
+
+/** The kinds that `{{id}}` alone can show. The card leaves it empty for the others. */
+const SHOWN_BY_A_NAME: readonly ProposalPart['kind'][] = ['text', 'number', 'choice', 'file'];
+
+/** What to write in the HTML, so that the card shows a part. */
+function how_to_show(part: ProposalPart): string {
+  const standard = `<part name="${part.id}"></part>`;
+  if (SHOWN_BY_A_NAME.includes(part.kind)) return `{{${part.id}}}`;
+  if (part.kind === 'images')
+    return `{{#${part.id}}}<img src="{{file}}">{{/${part.id}}} or ${standard}`;
+  if (part.kind === 'table')
+    return `{{#${part.id}}} ${part.columns.map((name) => `{{${name}}}`).join(' ')} {{/${part.id}}} or ${standard}`;
+  return standard;
+}
+
 /**
- * The filled parts that the HTML of a design does not name. `flats.rent` is a part of an item.
- * A section alone shows a table or images, but not a text, because it can hold other words.
+ * The filled parts that the HTML of a design does not show, each with what to write.
+ * `flats.rent` is a part of an item. It follows the same rules as `fillDesign` in the web app.
  */
 export function parts_not_drawn(
   html: string,
   structure: ProposalStructure,
   values: PartValues,
 ): string[] {
+  return missing_parts(read_marks(html), structure, values).map(
+    ([id, write]) => `${id} (write ${write})`,
+  );
+}
+
+function missing_parts(
+  marks: readonly Mark[],
+  parts: ProposalStructure,
+  values: PartValues,
+): [id: string, write: string][] {
   const drawn = new Set<string>();
-  const items = new Map(structure.filter((part) => part.kind === 'items').map((p) => [p.id, p]));
-  let inside: string | null = null;
-  const marks = [...html.matchAll(TEMPLATE_MARK), ...html.matchAll(TEMPLATE_PART)];
-  for (const mark of marks.sort((a, b) => a.index - b.index)) {
-    const [sign, id] = mark[0].startsWith('<') ? ['', mark[1]!] : [mark[1]!, mark[2]!];
-    if (items.has(id) && !inside && sign === '#') inside = id;
-    else if (sign === '/' && id === inside) inside = null;
-    else if (!sign || sign === '#') drawn.add(`${inside ? `${inside}.` : ''}${sign}${id}`);
-  }
-  const is_drawn = (part: ProposalPart, before: string) =>
-    drawn.has(before + part.id) ||
-    (['table', 'images'].includes(part.kind) && drawn.has(`${before}#${part.id}`));
-  return structure.flatMap((part) => {
+  const in_items = new Map<string, Mark[]>();
+  /** `names` are the columns, or the picture, of the sections around the marks. */
+  const read = (some: readonly Mark[], names: ReadonlyMap<string, string>) => {
+    for (let at = 0; at < some.length; at++) {
+      const { sign, id, is_part, in_comment } = some[at]!;
+      const part = parts.find((one) => one.id === id);
+      if (!sign) {
+        if (in_comment) continue;
+        if (!is_part && names.has(id)) drawn.add(names.get(id)!);
+        else if (part && (is_part || SHOWN_BY_A_NAME.includes(part.kind))) drawn.add(id);
+        continue;
+      }
+      const from = at + 1;
+      for (let depth = 1; depth && ++at < some.length;)
+        if (some[at]!.sign) depth += some[at]!.sign === '/' ? -1 : 1;
+      const inside = some.slice(from, at);
+      const is_filled = values[id] !== undefined || names.has(id);
+      if (is_filled !== (sign === '#')) continue;
+      if (sign === '#' && part?.kind === 'items')
+        in_items.set(id, [...(in_items.get(id) ?? []), ...inside]);
+      else if (sign === '#' && (part?.kind === 'table' || part?.kind === 'images')) {
+        const shown = part.kind === 'table' ? part.columns : ['file'];
+        read(inside, new Map([...names, ...shown.map((name) => [name, id] as const)]));
+      } else read(inside, names);
+    }
+  };
+  read(marks, new Map());
+  return parts.flatMap((part): [string, string][] => {
     const value = values[part.id];
-    if (value === undefined || is_drawn(part, '')) return [];
-    if (part.kind !== 'items') return [part.id];
-    const filled = part.parts.filter((inner) =>
-      (value as readonly PartValues[]).some((item) => item[inner.id] !== undefined),
+    if (value === undefined || drawn.has(part.id)) return [];
+    if (part.kind !== 'items') return [[part.id, how_to_show(part)]];
+    const missing = (value as readonly PartValues[]).flatMap((item) =>
+      missing_parts(in_items.get(part.id) ?? [], part.parts, item),
     );
-    return filled
-      .filter((inner) => !is_drawn(inner, `${part.id}.`))
-      .map((inner) => `${part.id}.${inner.id}`);
+    return [...new Map(missing)].map(([id, write]) => [
+      `${part.id}.${id}`,
+      `{{#${part.id}}} ${write} {{/${part.id}}}`,
+    ]);
   });
 }
 

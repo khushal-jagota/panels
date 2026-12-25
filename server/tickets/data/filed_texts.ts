@@ -325,7 +325,7 @@ export function keep_filed_text(
   if (not_drawn.length)
     throw new PlannerError(
       'validation',
-      `Not filed. Your design does not show ${not_drawn.join(', ')}, so the Reviewer would not see it. Name each part in the HTML, or leave the part out of the text.`,
+      `Not filed. Your design does not show ${not_drawn.join(', ')}, so the Reviewer would not see it. A mark in a comment, or in a section that this proposal does not show, does not count. Correct the HTML, or leave the part out of the text.`,
     );
   const key = [o.ticket_id, field];
   if (is_one_text(structure) && !design_of(o.stage) && !named.size) {
