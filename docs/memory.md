@@ -92,7 +92,7 @@ A claim says who believes what, and how sure they are. The switch "Suggest claim
 Each of them gets one question in an empty folder. It has no shell, no file, no network, and none of the owner's settings and connections.
 
 - The small model, the question about pasted parts and the agent that writes the guidance have no tool at all. The same is true for a question of GBrain.
-- The agent that files notes, joins pages and removes ideas has three tools: it lists the commands of the memory, uses one, and reads a skill of GBrain. `server/memory/agents/tools.ts` answers them over MCP at a private address, with a pass that the agent program holds and the model does not see. It has the same list of commands as every agent, but it can also write the lessons and the taste.
+- The agent that files notes, joins pages and removes ideas has three tools: it lists the commands of the memory, uses one, and reads a skill of GBrain. `server/memory/agents/tools.ts` answers them over MCP at a private address, with a pass that the agent program holds and the model does not see. It can use only the commands in `AGENT_COMMANDS`, the ones that the skills of its work name, so a new GBrain gives it no new command. It can also write the lessons and the taste.
 
 So both rows offer only an agent that somebody tried without its own tools: `works_without_other_tools` in its manifest. Claude and Codex have it.
 

@@ -93,7 +93,7 @@ export function create_memory(context: MemoryContext): Memory {
       snapshot,
       machine,
       question_folder: join(folder.root, 'empty'),
-      // The commands that every agent has. The learning can use them on its own pages too.
+      // The learning can also change its own pages.
       tools: {
         commands: () => brain.commands(),
         use: (name, input) => brain.use_for_learning(name, input),

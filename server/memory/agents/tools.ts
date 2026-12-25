@@ -18,6 +18,18 @@ export interface ToolRequest {
     readonly arguments?: Readonly<Record<string, unknown>>;
   };
 }
+/**
+ * All commands of GBrain that an agent can use here: those that the skills of its work name. Read
+ * the code of a command in GBrain before you add it.
+ */
+export const AGENT_COMMANDS = [
+  ...['search', 'query', 'search_exact', 'find_pages', 'list_pages', 'resolve_slugs', 'whois'],
+  ...['get_page', 'get_raw_data', 'get_tags', 'get_timeline', 'get_versions'],
+  ...['get_links', 'get_backlinks', 'entity', 'entity_timeline', 'find_conflicts', 'recall'],
+  ...['put_page', 'edit_page', 'append_page', 'put_raw_data', 'get_write_request'],
+  ...['add_link', 'add_tag', 'add_timeline_entry', 'remember', 'takes_add', 'takes_update'],
+  ...['delete_page', 'restore_page', 'revert_version'],
+];
 const text = { type: 'string' } as const;
 const TOOLS = [
   {
@@ -55,10 +67,13 @@ async function use_tool(
       throw new Error('There is no such skill');
     return answer(await readFile(path, 'utf8'));
   }
-  const commands = await tools.commands();
+  const commands = (await tools.commands()).filter((one) => AGENT_COMMANDS.includes(one.name));
   const wanted = given.name === undefined ? null : String(given.name);
   const found = commands.find((command) => command.name === wanted);
-  if (wanted !== null && !found) throw new Error(`The memory has no command ${wanted}`);
+  if (wanted !== null && !found)
+    throw new Error(
+      `You cannot use the command ${wanted} here. \`list_commands\` shows all that you can use.`,
+    );
   if (name === 'use_command' && found) return tools.use(found.name, given.input ?? {});
   if (name !== 'list_commands') throw new Error(`There is no tool ${name}`);
   return answer(
