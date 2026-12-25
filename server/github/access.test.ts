@@ -262,9 +262,12 @@ test('a Ticket waits for the GitHub sign-in or a machine update, and goes on aft
     'GitHub is not connected.',
   );
   expect(blocker()).toContain('Waiting for a sign-in to GitHub');
+
+  await two_accounts_in_one_ticket();
 });
 
-test('each checkout of a Ticket uses the account of its own repository, and the wait names the one that is missing', async () => {
+/** Each checkout uses the account of its own repository, and the wait names the one it misses. */
+async function two_accounts_in_one_ticket(): Promise<void> {
   const { db, decide, login } = start();
   account(db, 'one', 'mira', 'active', 1);
   account(db, 'two', 'sam', 'active', 2);
@@ -286,4 +289,4 @@ test('each checkout of a Ticket uses the account of its own repository, and the 
   expect(await login(itself, clone('acorn-books/shop'))).toBe(basic('one'));
   db.write((tx) => tx.run("UPDATE connection_accounts SET state='active'"));
   expect(blocker()).toBeNull();
-});
+}
