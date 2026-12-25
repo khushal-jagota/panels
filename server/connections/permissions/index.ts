@@ -83,6 +83,8 @@ export interface Question {
    * does is looked up here, and the strictest one counts.
    */
   actions: Actions;
+  /** As in `ProgramAction`. */
+  unclear?: boolean;
   /** The card shows all of it. */
   input: Input;
   script?: ConnectionScript | null;
@@ -129,6 +131,7 @@ export class Permissions {
     const decision = database.read((sql) =>
       decide(data.read_facts(sql, account_id), {
         actions,
+        unclear: question.unclear,
         input,
         script: 'built_in' in ctx ? ctx : (question.script ?? null),
         only_reads: question.only_reads,
@@ -379,12 +382,14 @@ export class Permissions {
     try {
       // The account can be gone, signed out, or a tool Off since the question.
       const input = JSON.parse(card.input) as Record<string, unknown>;
+      const actions = card.tools.length ? card.tools : 'request';
       const decision = this.runtime.database.read((sql) =>
         decide(data.read_facts(sql, card.account_id), {
           actions:
-            card.tool === null
-              ? 'request'
-              : card.tools.map((tool) => ({ ...tool, description: null })),
+            actions === 'request'
+              ? actions
+              : actions.map((tool) => ({ ...tool, description: null })),
+          unclear: card.tool === null,
           input,
           script: null,
         }),
@@ -396,7 +401,7 @@ export class Permissions {
       permit = this.valid(
         this.permit(
           card.account_id,
-          card.tool === null ? 'request' : card.tools.map(({ tool }) => tool),
+          actions === 'request' ? actions : actions.map(({ tool }) => tool),
           input,
         ),
       );

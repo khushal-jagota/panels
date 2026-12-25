@@ -35,6 +35,7 @@ export interface ConnectorAnswer {
   body: string;
   refusal: ServiceRefusal | null;
   unanswered: boolean;
+  address_refused?: { after_change: boolean };
 }
 export type ConnectorRequest = Omit<ConnectorCall, 'kind' | 'id'>;
 interface Waiting {

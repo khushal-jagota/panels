@@ -71,6 +71,11 @@ export interface ProgramAction {
   readonly account_id: string;
   /** All tools that this request uses. The strictest one counts. */
   readonly tools: readonly string[];
+  /**
+   * Nobody can say what this does. It asks like a request outside the list of tools, and an Off of
+   * one of the tools still stops it.
+   */
+  readonly unclear?: boolean;
   /** The card shows all of it. */
   readonly input: Readonly<Record<string, unknown>>;
   readonly after_allow: AfterAllow;

@@ -87,10 +87,15 @@ function start(answer: (request: Asked) => ProgramAnswer<never> | null = () => n
         handle: RelayHandler,
       ) => {
         let authorization: string | null | undefined;
-        const refusal = await handle(judge(request, current_body), current_body, async (login) => {
-          authorization = login;
-          return { status, pass_on: async () => {} };
-        });
+        const refusal = await handle(
+          request,
+          judge(request, current_body),
+          current_body,
+          async (login) => {
+            authorization = login;
+            return { status, pass_on: async () => {} };
+          },
+        );
         heard = { refusal, authorization };
       },
     },

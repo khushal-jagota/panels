@@ -108,6 +108,7 @@ interface ConnectorValue {
   value: unknown;
   refusal: ServiceRefusal | null;
   unanswered: boolean;
+  address_refused?: { after_change: boolean };
 }
 export class ConnectorClient {
   private readonly process: Connector;
@@ -138,8 +139,8 @@ export class ConnectorClient {
     } catch {
       // A page or an empty answer.
     }
-    const { status, refusal, unanswered } = answer;
-    return { status, value, refusal, unanswered };
+    const { status, refusal, unanswered, address_refused } = answer;
+    return { status, value, refusal, unanswered, address_refused };
   }
   private async read(
     method: string,
@@ -380,8 +381,26 @@ export class ConnectorClient {
 }
 const is_refusal = (status: unknown): boolean =>
   typeof status === 'number' && status >= 400 && status < 500;
-function outcome({ status, value, refusal, unanswered }: ConnectorValue): ConnectorOutcome {
+function outcome({
+  status,
+  value,
+  refusal,
+  unanswered,
+  address_refused,
+}: ConnectorValue): ConnectorOutcome {
   const record = is_record(value) ? value : {};
+  if (address_refused)
+    return {
+      ok: false,
+      code: 'address_refused',
+      message: address_refused.after_change
+        ? 'A name or an ID in the input changes the address of a request, so that request was not sent, but an earlier part of this tool was'
+        : 'A name or an ID in the input changes the address of the request, so nothing was changed. Use the plain name or ID.',
+      status: null,
+      retry_after: null,
+      link: null,
+      unclear: address_refused.after_change,
+    };
   if (status < 400 && record.success === true) return { ok: true, data: record.data ?? null };
   const message = String(record.message ?? 'The service refused this request.');
   // The connector says 504 when it stopped waiting. The service can have done the work.

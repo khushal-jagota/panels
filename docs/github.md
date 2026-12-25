@@ -31,7 +31,9 @@ The permission of the chosen account counts. `panels service` shows the accounts
 
 ## What the permissions cover
 
-Four lines in the tool list belong to `git` and `gh` only: read, push, delete a branch or tag, and other changes. A change with `gh` that is also a tool in the list follows that tool. So "Merge a pull request" on Off also stops `gh pr merge`. All reads with `git` and `gh` follow the one line "Read with git and gh", and not a line such as "Get issue". `logic/request.ts` decides what a request does. It reads GraphQL with a parser, and a request that it cannot read counts as a change.
+Four lines in the tool list belong to `git` and `gh` only: read, push, delete a branch or tag, and other changes. A change with `gh` that is also a tool in the list follows that tool. So "Merge a pull request" on Off also stops `gh pr merge`. All reads with `git` and `gh` follow the one line "Read with git and gh", and not a line such as "Get issue". `logic/request.ts` decides what a request does. It reads GraphQL with a parser, and a request that it cannot read counts as a change. Such a request always asks, except under "No permissions", and an Allow on "other changes" does not cover it. Each change of GitHub's GraphQL API that does the work of a tool has the name of that tool in `logic/tools.ts`. One that can do the work of two tools needs both.
+
+`logic/address.ts` makes the plain address of a request one time. The account, the name of the action, the card and the request to GitHub all use that address. An address with `.` or `..` as a part, an empty part or a `#` is not taken, and the agent hears it. The body goes out as it was judged: a JSON text is written again after the check, and a compressed text is not taken.
 
 After "Allow once", the home does a `gh` action itself and tells the agent. A push needs the files, so the agent pushes again. The approval then fits only the same commits and the same branch, one time.
 

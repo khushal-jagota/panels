@@ -17,12 +17,14 @@ import type { Connector, ConnectorSettings } from '../connections/connector/proc
 import { check_early_renewal } from '../connections/testing/early_renewal.ts';
 import { check_machine_without_home, check_what_travels } from '../connections/testing/replica.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
+import { check_tool_addresses } from '../connections/testing/plain_addresses.ts';
 import { check_request_words } from '../connections/testing/request_words.ts';
 import { is_raw_read } from '../connections/permissions/logic/raw_reads.ts';
 import { mark_restored, unsettled_restore } from '../connections/restored.ts';
 import { reads_that_nobody_looked_at } from '../connections/tools/doubtful_reads.ts';
 import { tool_effect } from '../connections/connector/tool_effect.ts';
-import { MATCHED_TOOLS } from '../github/logic/tools.ts';
+import { GIT_TOOLS, MATCHED_TOOLS } from '../github/logic/tools.ts';
+import { check_named_is_sent } from '../github/testing/plain_requests.ts';
 import { createConnectionRoutes } from '../connections/routes.ts';
 import type { Acted, Caller, ServiceProgram } from '../connections/contracts.ts';
 import {
@@ -440,7 +442,12 @@ test('a program signs in with a short code, and acts only through one allowed us
   });
   const { ticket_id, f, operations, connector, sent, call, agent, card } = await home({
     github: {
-      tools: [tool('read', 'read'), tool('push', 'change')],
+      tools: [
+        tool('read', 'read'),
+        tool('push', 'change'),
+        tool('merge_branch', 'change'),
+        ...GIT_TOOLS,
+      ],
       use_instead: '',
       send: async (login, input) => {
         const value = { ok: true, data: null } as const;
@@ -525,6 +532,14 @@ test('a program signs in with a short code, and acts only through one allowed us
   };
   expect(await push({ commit: 1 })).toEqual({ state: 'done', value: 'sent' });
   expect(logins.splice(0)).toEqual([`${KEY}-of-sam`]);
+  await check_named_is_sent({
+    ...{ database: f.database, operations, account_id: second, ctx: worker },
+    permit: async (change) => {
+      const changed = await call('PATCH', `/accounts/${second}/permissions`, change);
+      expect(changed.statusCode, changed.body).toBe(200);
+    },
+    read_card: card,
+  });
   // Regular Staff itself only reads. Its named scripts need an approval.
   await expect(push({}, works, { caller: null })).rejects.toThrow('only reads');
   expect(await push({}, works, { caller: null, tools: ['read'] })).toMatchObject({ value: 'sent' });
@@ -847,6 +862,7 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   const { tools } = await real.tools(ada);
   expect(tools.find(({ tool }) => tool === 'send_email')!.effect).toBe('change');
   await check_connector_borders(process, real.files, { github: MATCHED_TOOLS });
+  await check_tool_addresses(runtime.child_processes);
   await check_early_renewal();
   check_what_travels();
   await check_machine_without_home();
