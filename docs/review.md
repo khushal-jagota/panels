@@ -58,7 +58,7 @@ An ask shows in the same card style as a proposal. A permission ask answers with
 
 If the index is unreliable, Review says “Unavailable.” If a queue refresh fails, the browser keeps the open card and file in place. The final page shows “Unavailable” until a successful read restores the counts and return buttons.
 
-On iPhone, Review and its badge share a snapshot of saved outgoing work. A card that ends elsewhere stays open and in place with its decision off, until the owner leaves it or opens the new version ([iPhone Review](../ios/Review.md#the-queue)).
+On iPhone, Review and its badge share a snapshot of saved outgoing work. A card that ends elsewhere stays open and in place with its decision off, until the owner leaves it or opens the new version ([iPhone Review](../ios/Review.md#the-queue)). A message that comes in while its card is open shows below in a card of its own, as in the browser, but one reply box serves both.
 
 ## The outbox
 
