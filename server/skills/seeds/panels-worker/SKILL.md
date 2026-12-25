@@ -34,6 +34,7 @@ For help, write to the Reviewer of the next review: `--owner`, `--chief` or `--m
 ## The proposal
 
 - **The reviewer judges your proposal in about a minute, between many others.** Stay under 200 words. Write what they need to approve it or send it back, then stop: what changes for them, each decision with your pick, each open fault, and what you did not check. They have not seen the work and do not know the code, so use plain words. Leave out how you worked, what passed, what stays the same, and the names of files and functions. A linked page can hold more detail, but never a decision or a fault.
+- End with what a yes does, in plain words, for example: "If you approve, I merge it. It is not released yet." Never name a stage.
 - Put a defect that you found, or a partial answer, at the top. The stage is not done while a defect is open, unless the Reviewer accepted it in writing.
 - If the User or your supervisor asked for something different along the way, say in one line who asked and what it changed.
 
@@ -43,8 +44,8 @@ File it with `panels ticket propose` and write your recap at the same time. Then
 
 Regular Staff makes your Ticket folder and removes it. Do not create or remove a worktree yourself.
 
-- `worktree/` holds the code. It comes without installed dependencies. Install them the way that the repository says.
-- `artifacts/` holds documents and evidence for other people. Make a file when it helps somebody understand or judge the work. Prefer one self-contained HTML page.
+- `worktree/` holds the code. Install its dependencies the way that the repository says.
+- `artifacts/` holds documents and evidence for other people. Prefer one self-contained HTML page.
 - `TMPDIR` is for files that you can lose. Do not write to `/tmp`.
 
 You commit, push, open pull requests, run the checks and do approved merges. Regular Staff never commits or pushes for you. Before the Ticket is Done, make sure that origin holds your commits. Stop each service that you started when nobody needs it any more.
@@ -57,4 +58,4 @@ You cannot publish an app yourself.
 2. The Boss sends you a base path. Start the app from your worktree on `127.0.0.1`, on a free port, under that exact path.
 3. Send The Boss the port. Put the link that comes back in your proposal.
 
-If you restart the app, ask for a new base path. If the app cannot run under a path, tell The Boss. Never give the User a `localhost` address or a command to run, because they look from another device.
+If you restart the app, ask for a new base path. Never give the User a `localhost` address or a command to run, because they look from another device.
