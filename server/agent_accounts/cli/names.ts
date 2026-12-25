@@ -2,7 +2,7 @@
 import type { Invocation } from '../../cli/contracts.ts';
 import { fail_validation, send } from '../../cli/http.ts';
 import { scalar_text as scalar } from '../../cli/text.ts';
-import { read_accounts, sign_in_on, type NamedAccount } from './read.ts';
+import { machine_name, read_accounts, signed_out_on, type NamedAccount } from './read.ts';
 
 type Body = Record<string, any>;
 /** The machine where the account must be signed in. Null when it is not known yet. */
@@ -28,15 +28,12 @@ export async function account_id_for(
       `${program} has no account "${name}". ${known_names(program, accounts)}`,
       LIST,
     );
-  if (machine_id !== null) {
-    const place = await sign_in_on(inv, account, machine_id);
-    if (place.signed_in === false)
-      fail_validation(
-        inv,
-        `The ${program} account "${account.name}" is not signed in on ${place.machine_name}.`,
-        LIST,
-      );
-  }
+  if (machine_id !== null && (await signed_out_on(inv, account, machine_id)))
+    fail_validation(
+      inv,
+      `The ${program} account "${account.name}" is not signed in on ${await machine_name(inv, machine_id)}.`,
+      LIST,
+    );
   return account.account_id;
 }
 function known_names(program: string, accounts: readonly NamedAccount[]): string {

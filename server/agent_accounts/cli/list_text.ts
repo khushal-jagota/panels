@@ -1,7 +1,11 @@
 /** The text of `panels account list`. */
+import { scalar_text as scalar } from '../../cli/text.ts';
 import type { AccountList, AccountOnMachine } from '../contracts.ts';
 
-export function age_text(seconds: number): string {
+/** The transport keeps numbers as exact markers. */
+const number = (value: unknown): number => Number(scalar(value));
+
+function age_text(seconds: number): string {
   if (seconds < 60) return 'under 1 minute old';
   const [count, unit] =
     seconds < 3600
@@ -11,22 +15,33 @@ export function age_text(seconds: number): string {
         : [Math.floor(seconds / 86400), 'day'];
   return `${count} ${unit}${count === 1 ? '' : 's'} old`;
 }
-function sign_in_text({ signed_in, login, plan }: AccountOnMachine): string {
-  if (signed_in === null) return 'sign-in not known';
-  if (!signed_in) return 'not signed in';
-  return ['signed in' + (login ? ` as ${login}` : ''), ...(plan ? [plan] : [])].join(', ');
-}
-function machine_lines(machine: AccountOnMachine): string[] {
-  const lines = [`    ${machine.machine_name}: ${sign_in_text(machine)}`];
-  if (!machine.answered) lines.push('      This machine did not answer. Its figures can be old.');
-  const age = machine.age_seconds === null ? '' : ` (${age_text(machine.age_seconds)})`;
-  for (const { label, remaining_percent, resets_at } of machine.windows)
+const SIGN_IN: Record<AccountOnMachine['sign_in'], string> = {
+  signed_in: 'signed in',
+  signed_out: 'not signed in',
+  unknown: 'sign-in not known',
+  unconfirmed: 'sign-in not confirmed',
+};
+const WINDOWS: Record<string, string> = { five_hour: '5 hours', seven_day: '7 days' };
+
+function machine_lines({
+  machine_name,
+  sign_in,
+  login,
+  usage,
+  answered,
+}: AccountOnMachine): string[] {
+  const who = sign_in !== 'signed_out' && login ? ` as ${login}` : '';
+  const lines = [`    ${machine_name}: ${SIGN_IN[sign_in]}${who}`];
+  if (!answered) lines.push('      This machine did not answer.');
+  if (sign_in === 'signed_out' && !usage?.windows.length) return lines;
+  const age = usage?.age_seconds == null ? '' : ` (${age_text(number(usage.age_seconds))})`;
+  for (const { kind, model_id, remaining_percent, resets_at } of usage?.windows ?? [])
     lines.push(
-      `      ${label}: ${remaining_percent}% left${resets_at ? `, resets ${resets_at}` : ''}${age}`,
+      `      ${WINDOWS[kind] ?? kind}${model_id ? ` · ${model_id}` : ''}: ` +
+        `${scalar(remaining_percent)}% left, resets ${resets_at}${age}`,
     );
-  if (machine.failure) lines.push(`      Last refresh failed: ${machine.failure}`);
-  else if (machine.signed_in && !machine.windows.length)
-    lines.push('      No figures of how much is left');
+  if (!usage?.windows.length) lines.push(`      How much is left: not known${age}`);
+  if (usage?.failure) lines.push(`      The last refresh failed: ${usage.failure}`);
   return lines;
 }
 export function account_list_text({ accounts }: AccountList): string {

@@ -2,20 +2,23 @@
 export interface AccountOnMachine {
   readonly machine_id: string;
   readonly machine_name: string;
-  /** Null: the machine never said. */
-  readonly signed_in: boolean | null;
+  /** The words of the cards: `unknown` means that the machine never said. */
+  readonly sign_in: 'signed_in' | 'signed_out' | 'unknown' | 'unconfirmed';
   readonly login: string | null;
-  readonly plan: string | null;
-  readonly windows: readonly {
-    readonly label: string;
-    readonly remaining_percent: number;
-    readonly resets_at: string | null;
-  }[];
-  readonly observed_at: string | null;
-  readonly age_seconds: number | null;
-  /** False: the figures come from before this refresh, because the machine gave no answer. */
+  /** Null: this program reports no figures here. */
+  readonly usage: {
+    readonly observed_at: string | null;
+    readonly age_seconds: number | null;
+    readonly failure: string | null;
+    readonly windows: readonly {
+      readonly kind: string;
+      readonly model_id: string | null;
+      readonly remaining_percent: number;
+      readonly resets_at: string;
+    }[];
+  } | null;
+  /** False: the machine is away, or it gave no answer in time. */
   readonly answered: boolean;
-  readonly failure: string | null;
 }
 export interface AccountList {
   readonly accounts: readonly {

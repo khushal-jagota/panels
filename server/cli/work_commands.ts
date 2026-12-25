@@ -38,6 +38,7 @@ import { require_current_server } from './current_server.ts';
 import type { HistoryMessageRows } from '../conversation/views/contracts.ts';
 import type { MessageStatusOutcome } from '../message_delivery/status.ts';
 import { follow_move } from './work_moves.ts';
+import { account_name, with_account_names } from '../agent_accounts/cli/read.ts';
 import {
   account_id_for,
   home_machine_id,
@@ -452,6 +453,14 @@ async function show_ticket(inv: Invocation): Promise<CommandResult> {
     if (one !== null) return raw(one.endsWith('\n') ? one : one + '\n');
   }
   const [header, human] = ticket_headers(data);
+  if (!inv.values.as_json) {
+    const account = await account_name(inv, data.employee_account_id);
+    if (account !== null) human.employee_account = account;
+    for (const holder of [human, human.stage_reviewers ?? {}])
+      for (const [key, value] of Object.entries(holder))
+        if ((holder !== human || key === 'ceiling_holder') && typeof value === 'string')
+          holder[key] = await with_account_names(inv, value);
+  }
   if (has(data, 'decision'))
     human.decision = decision_line(
       data.decision,
@@ -602,7 +611,8 @@ async function move_review(inv: Invocation): Promise<CommandResult> {
       ...(note === null ? {} : { review_note: note }),
     },
   });
-  return emit(ticket, v.as_json, `${scalar(tid)} review moved to ${principal_text(reviewer)}`);
+  const moved_to = await with_account_names(inv, principal_text(reviewer));
+  return emit(ticket, v.as_json, `${scalar(tid)} review moved to ${moved_to}`);
 }
 const SCOPE_NOUNS: Record<string, [string, string]> = {
   live: ['live Ticket', 'live Tickets'],
@@ -752,6 +762,11 @@ async function manager_show(inv: Invocation): Promise<CommandResult> {
       employee_launch_reasoning_effort:
         data.manager.launch_configuration.employee_launch_reasoning_effort,
     });
+  const account_id = data.manager?.launch_configuration.employee_account_id;
+  if (account_id != null)
+    header[inv.values.as_json ? 'employee_account_id' : 'employee_account'] = inv.values.as_json
+      ? account_id
+      : await account_name(inv, account_id);
   Object.assign(header, {
     page_read: `panels page show --manager ${id}`,
     page_edit: `panels page edit --manager ${id}`,
@@ -1367,7 +1382,9 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         fail_validation(inv, 'Ticket edit input must contain at least one field');
       await read_design_files(inv, body.add_stages);
       await use_reviewer_account_ids(inv, body, async () => {
-        const detail = await send(inv, 'GET', '/api/tickets', { params: { detail: 'full', id: tid } });
+        const detail = await send(inv, 'GET', '/api/tickets', {
+          params: { detail: 'full', id: tid },
+        });
         return detail.machine_id ?? null;
       });
       data = await send(inv, 'PATCH', `/api/tickets/${tid}`, { json_body: body });
@@ -1497,7 +1514,10 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       });
       if (data.reruns_command) return emit(data, as_json, rerun_text(data));
       const configuration = data.employee_configuration;
-      const launch = `${scalar(configuration.employee_backend)} ${model_name(configuration.employee_launch_model ?? '')}`;
+      const account = await account_name(inv, configuration.employee_account_id);
+      const launch =
+        `${scalar(configuration.employee_backend)} ${model_name(configuration.employee_launch_model ?? '')}` +
+        (account === null ? '' : `, account "${account}"`);
       let human = data.step_queued
         ? data.step_waits_for === null
           ? `${scalar(v.ticket_id)} restarted on ${scalar(launch)}. Its fresh step starts automatically.`
@@ -1586,7 +1606,10 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       if (v.backend == null && v.account == null)
         fail_validation(inv, 'manager configure needs --backend and --model, or --account');
       if (v.backend == null && v.reasoning_effort != null)
-        fail_validation(inv, 'manager configure needs --backend and --model with --reasoning-effort');
+        fail_validation(
+          inv,
+          'manager configure needs --backend and --model with --reasoning-effort',
+        );
       const settings = `/api/managers/${v.manager_id}/launch-defaults`;
       // The account can stand alone. The server takes the whole choice, so the rest stays as saved.
       const body: Body =

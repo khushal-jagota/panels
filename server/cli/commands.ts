@@ -517,7 +517,8 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       description: 'Reasoning effort, for a model that takes one.',
     }),
     option('account', '--account <NAME>', text, {
-      description: 'Account of that backend, by name (panels account list). Default: the default account.',
+      description:
+        'Account of that backend, by name (panels account list). Default: the default account.',
     }),
     option('goal_file', '--goal-file <FILE>', readable_file, {
       description: 'Read the Manager purpose from this file, or - for stdin.',
@@ -1285,18 +1286,23 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     TICKET_ID(),
     json_output(),
   ]);
-  command('ticket restart-worker', 'Restart the Worker of a Ticket, optionally on another model or account.', [
-    TICKET_ID(),
-    option('backend', '--backend <BACKEND>', text, { description: 'Backend to restart on.' }),
-    option('model', '--model <MODEL>', text, { description: 'Model on that backend.' }),
-    option('reasoning_effort', '--reasoning-effort <TEXT>', text, {
-      description: 'Reasoning effort, for a model that takes one.',
-    }),
-    option('account', '--account <NAME>', text, {
-      description: 'Account of the backend, by name (panels account list). Default: the saved one.',
-    }),
-    json_output(),
-  ]);
+  command(
+    'ticket restart-worker',
+    'Restart the Worker of a Ticket, optionally on another model or account.',
+    [
+      TICKET_ID(),
+      option('backend', '--backend <BACKEND>', text, { description: 'Backend to restart on.' }),
+      option('model', '--model <MODEL>', text, { description: 'Model on that backend.' }),
+      option('reasoning_effort', '--reasoning-effort <TEXT>', text, {
+        description: 'Reasoning effort, for a model that takes one.',
+      }),
+      option('account', '--account <NAME>', text, {
+        description:
+          'Account of the backend, by name (panels account list). Default: the saved one.',
+      }),
+      json_output(),
+    ],
+  );
   command('ticket rerun', 'Rerun the command of a Ticket at a command stage.', [
     argument('ticket_id', '[TICKET_ID]', text, {
       envNames: ['PLAN_TICKET_ID'],
