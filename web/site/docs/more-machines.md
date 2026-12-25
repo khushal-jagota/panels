@@ -35,11 +35,12 @@ If your home is a Mac that other devices cannot reach yet, start on the home: op
 
 **A Linux server,** or a Mac where the app did not ask:
 
-1. Install what it needs. Both need Python 3.11.8 or newer and `curl`. The Python that comes with macOS is too old. A Linux server also needs Node 22.
-2. On the home, open Settings, Machines, choose **Add a machine**, and give it a name.
-3. On the new machine, run the command that you get, and paste the credential when it asks. The credential is shown only once.
-
-On a Linux server, also run `sudo loginctl enable-linger` followed by your account name. Regular Staff can then start after a restart, before you sign in.
+1. Install what it needs. Both need Python 3.11.8 or newer and `curl`. The Python that comes with macOS is too old. A Linux server also needs Node 22, version 22.18.0 or newer. A later major version, such as Node 24, does not work.
+2. On the new machine, sign in to Tailscale with the same account as the home.
+3. On the home, open Settings, Machines, choose **Add a machine**, and give it a name.
+4. On the new machine, run the command that you get, in the account that will run the agents. Do not use `sudo`. Paste the credential when it asks. The credential is shown only once.
+5. Settings also shows one last command, which removes a temporary script. When the join is done, copy it from Settings and run it in the same terminal window.
+6. On a Linux server, run `sudo loginctl enable-linger` followed by the name of that account. Without this, the machine can stop when you log out, and it does not start by itself after a restart.
 
 ## Set it up
 
