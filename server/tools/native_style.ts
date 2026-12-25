@@ -27,7 +27,8 @@ const permission_table_owners =
   /^server\/(?:connections\/permissions\/|core\/database\/schema_steps\/|environments\/updates\/installer\/testing\/|tools\/)|\.test\.ts$/;
 function passes_permissions(path: string, text: string, imported: boolean): boolean {
   if (permission_tables.test(text) && !permission_table_owners.test(path)) return true;
-  if (!imported || path.endsWith('.test.ts')) return false;
+  // A type cannot act.
+  if (!imported || /^\s*import type\b/.test(text) || path.endsWith('.test.ts')) return false;
   return path.startsWith('server/connections/')
     ? connector_import.test(text) && !connector_owners.test(path)
     : connections_inside.test(text);
