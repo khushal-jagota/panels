@@ -278,7 +278,7 @@ export class Brain {
     this.#keep_on(running, 'postgres', () => postgres.start(this.#recorded));
     if (copy !== null) {
       await postgres.replace_database(join(copy, 'database.dump'));
-      await this.#load_pages(join(copy, 'pages'));
+      await this.#load_pages(copy);
       this.#update_state({
         applied_settings: {},
         gbrain_token: null,

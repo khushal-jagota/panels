@@ -63,27 +63,30 @@ test.each(['manager', 'worker'] as const)(
 
 // Risk: an old home goes on asking for lists of problems, or loses what the agent wrote around
 // that request.
-test.each([
-  ['worker', '\nPanels keeps `logs/` when it cleans up the rest of this home.\n'],
-  ['manager', ''],
-] as const)('an old %s home stops asking for lists of problems', async (role, end) => {
-  const old = `## logs/
+test('an old home stops asking for lists of problems', async () => {
+  const starts = {
+    worker: 'Write down problems in `logs/`, so that they',
+    manager: 'Write each problem in `logs/` the moment that it happens, so that it',
+  };
+  for (const role of ['worker', 'manager'] as const) {
+    const old = `## logs/
 
-${role === 'worker' ? 'Write down problems in \`logs/\`, so that they' : 'Write each problem in \`logs/\` the moment that it happens, so that it'} can be found and fixed later. A problem is anything that went badly: a tool that failed, an instruction that was wrong or not clear, work that you had to do again, or time that you lost.
+${starts[role]} can be found and fixed later. A problem is anything that went badly: a tool that failed, an instruction that was wrong or not clear, work that you had to do again, or time that you lost.
 
 - Keep one Markdown file for each kind of problem. Give the file a name that tells what it holds, for example \`tools.md\`. Make the file when you first need it.
 - Add one bullet for each problem. Start the bullet with the date. Tell what went badly, with enough detail for a reader who was not there.
 - Add a fix only when the fix is very clear. Record the problem. Do not try to find a solution.
 - Add new bullets at the end of the file. Do not change or delete bullets.
-${end}`;
-  writeFileSync(
-    join(home, 'CLAUDE.md'),
-    `# My router\n\n${old}\n## My notes\n\nA line of my own.\n`,
-  );
-  await prepare_agent_home(home, role);
-  expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe(
-    '# My router\n\n## My notes\n\nA line of my own.\n',
-  );
+${role === 'worker' ? '\nPanels keeps `logs/` when it cleans up the rest of this home.\n' : ''}`;
+    writeFileSync(
+      join(home, 'CLAUDE.md'),
+      `# My router\n\n${old}\n## My notes\n\nA line of my own.\n`,
+    );
+    await prepare_agent_home(home, role);
+    expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe(
+      '# My router\n\n## My notes\n\nA line of my own.\n',
+    );
+  }
 });
 
 // A router copied from one install's home names that install's owner, machines or projects, and

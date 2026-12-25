@@ -194,11 +194,13 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     'lessons/coding/what-changes/flow',
     '---\ntype: lesson\nlast_said:\n  date: 2026-03-01\n  version: 1\n---\n\nShow the flow.\n',
   );
+  pages.set('taste/_merged/old', '---\ntype: taste\n---\n\nA copy from a join.\n');
   add_invented_ticket(database, ticket({ talk: [{ by: 'user', text: 'Show me the flow.' }] }));
   await work_after();
   await work_after(DAY);
   expect(stage()).toEqual(before);
   expect(learned().waiting).toMatchObject({ learned: 'Show the flow.' });
+  expect(asked.at(-1)!.text).not.toContain('A copy from a join.');
 
   use_learned_guidance(database, 'coding', options());
   expect(stage()).toMatchObject({

@@ -1,8 +1,13 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { is_record } from '../../core/records.ts';
 import type { MemoryService } from '../service.ts';
 
 const LIST_SIZE = 100;
+/** The weekly join keeps a copy of each page that went into another one here, with its old type. */
+const JOINED = '/_merged/';
+const PENDING_ASKS = 10;
+const PENDING_WAIT_MS = 2000;
 export interface LearnedPage {
   readonly slug: string;
   readonly content: string;
@@ -48,7 +53,9 @@ export class LearnedPages {
       const rows = Array.isArray(answer) ? (answer as unknown[]) : [];
       slugs.push(
         ...rows.flatMap((row) =>
-          is_record(row) && typeof row.slug === 'string' ? [row.slug] : [],
+          is_record(row) && typeof row.slug === 'string' && !row.slug.includes(JOINED)
+            ? [row.slug]
+            : [],
         ),
       );
       if (rows.length < LIST_SIZE) return slugs;
@@ -65,12 +72,20 @@ export class LearnedPages {
   async write(slug: string, content: string): Promise<void> {
     const present = await this.#read(slug);
     if (present?.content === content) return;
-    await this.#ask('put_page', {
+    const page = {
       slug,
       content,
       request_id: randomUUID(),
       ...(present ? { expected_revision: present.revision } : {}),
-    });
+    };
+    // GBrain is slow at times. The same request again gives the answer of the first one.
+    for (let ask = 1; ask < PENDING_ASKS; ask++) {
+      const { is_error, text } = await this.#memory.use_for_learning('put_page', page);
+      if (!is_error) return;
+      if (!text.includes('write_pending')) break;
+      await sleep(PENDING_WAIT_MS);
+    }
+    await this.#ask('put_page', page);
   }
   /** Raw data stays out of the search. */
   async keep_original(slug: string, source: string, data: Record<string, unknown>): Promise<void> {
