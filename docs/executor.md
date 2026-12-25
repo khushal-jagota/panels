@@ -159,6 +159,21 @@ A machine that supports preparation for attachment steers advertises it in its l
 
 A driver manifest must say `accounts: 'several'` or `accounts: 'one'`. `several` needs proof that the whole login stays in the folder on Linux and on a Mac. `every_program.test.ts` then runs each such driver with two accounts and a fake program. Panels does not open the login files. A lease with `agent_accounts: true` says that the machine supports added accounts. Older machine code ignores the field and starts the first account.
 
+### Removed accounts
+
+About once a minute, each machine sends home the names of its folders of added accounts (`login_folders/removed_accounts.ts`). Home names the ones that must go. It compares the program and the account together, so an account that home does not know stays. An old home does not answer the question, and then nothing goes.
+
+For each removed account, the machine does this:
+
+1. It refuses each new start, sign-in and read with the account. If an agent still runs with it, the machine waits for the next question.
+2. It asks home again, because the work before can take minutes.
+3. It runs the sign-out of the agent, if the manifest has `removal_sign_out`. `every_login` means that the sign-out ends each login in the folder. The machine tries it for one hour. Only the time in which the machine runs and home answers counts. `some_logins` gets one try. Without the word, only the folder goes, for example because the sign-out could reach a key that several folders share.
+4. It moves the recorded usage to `<executor root>/removed-agent-accounts/<program>/<account_id>`, where the totals still count it.
+5. It deletes the folder (`login_folders/delete.ts`). A link at any step below the executor root stops the delete. A link inside the folder goes without its target.
+6. It tells home the outcome, but only after the folder is gone. The outcome is on disk until home has it. If a folder cannot go for one hour, home hears why.
+
+When the whole machine leaves, each added account signs out before the folders go (`removal/sign_out.ts`). A failed sign-out holds the deletion back for up to one hour.
+
 ## Command runs
 
 A command stage runs one shell command for a Ticket on the Ticket's machine. The home puts the run in that machine's mailbox with the command text, a time limit and a context. A machine that is away gets it when it returns. The home refuses a run for a machine whose code does not say that it supports runs, and that machine keeps all its agent work. The home Ticket uses the same path through the home's own machine code.

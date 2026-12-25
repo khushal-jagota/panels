@@ -508,7 +508,29 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
     },
   ]);
   git(checkout, 'push', 'origin', 'HEAD');
+  // An added account signs out before its folder goes. The first account stays signed in.
+  const login = join(paths.root, 'agent-accounts/claude/acc_work');
+  mkdirSync(login, { recursive: true });
+  writeFileSync(join(login, '.credentials.json'), 'invented');
+  const claude = (exit: number) =>
+    writeFileSync(
+      join(programs, 'claude'),
+      `#!/bin/sh
+[ "$1" = --version ] && echo "99.0.0 (Claude Code)" && exit 0
+[ "$2" = logout ] && [ -f "$CLAUDE_CONFIG_DIR/.credentials.json" ] && echo "$CLAUDE_CONFIG_DIR" >> ${home}/sign-outs.log && exit ${exit}
+exit 1
+`,
+      { mode: 0o755 },
+    );
+  claude(1);
+  expect(await remove()).toBe('failed');
+  expect(existsSync(join(login, '.credentials.json'))).toBe(true);
+  expect(database.read(removed_machines_with_work)).toMatchObject([
+    { erase_error: expect.stringContaining('The sign-out failed for an account of Claude.') },
+  ]);
+  claude(0);
   expect(await remove()).toBe('removed');
+  expect(readFileSync(join(home, 'sign-outs.log'), 'utf8')).toBe(`${login}\n${login}\n`);
   expect(existsSync(paths.root)).toBe(false);
   expect(existsSync(join(skills, 'ours'))).toBe(false);
   expect(existsSync(join(skills, 'mine'))).toBe(true);

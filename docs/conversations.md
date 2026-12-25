@@ -116,6 +116,18 @@ A person can use several of their own accounts of one agent. `server/agent_accou
 - **On the web**, `web/src/lib/conversation/accountCards.ts` makes one row for each account, and the model menu, the agent that reviews and the stuck task use it. An account that is not signed in on the machine is dim and says why. Another account of the same agent keeps the model and the reasoning. A Manager and The Boss save it for the next conversation, and a line above the message box says so.
 - **In Settings → Backends**, each account has its own row and menu: Rename, Make default, and Remove account for an added one. "Add account" is hidden for now. `web/src/lib/settings/addAccountIsShown.ts` is the one switch.
 
+#### Removal of an account
+
+Only the User can remove an account, and only an added one. The first account belongs to the machine, so the server refuses its removal.
+
+1. `GET /api/agent-accounts/<id>/use` tells what uses the account: running agents, Managers, open Tickets, schedules and agents that review. It also gives the accounts that can become the default, and `can_sign_out`. That is true only for Claude and Codex, where the sign-out ends every login in the folder.
+2. `POST /api/agent-accounts/<id>/remove` writes the removal date and the new default in one write (`server/agent_accounts/removal.ts`). A removal of the default must name a new default if more than one account is left. The same call can come twice.
+3. From that write on, no conversation starts with the account. The write that saves a start checks it again, because a start can pass the first check before the removal. The agents that run lose their rights and must stop. If a machine is away, the stop repeats when it returns.
+4. The saved card and allowance go, and a late reading does not bring them back. Conversations and usage totals stay.
+5. Each machine [signs the account out and deletes its folder](executor.md#removed-accounts).
+
+A Ticket, Manager or schedule that names the account keeps it. Its next start fails and says that the account was removed.
+
 A start is refused if the account was removed, if it is not signed in on the machine, or if the machine code is too old to keep accounts apart. The Ticket page shows the reason, and the Ticket's supervisor gets the usual alert. A move of work checks the same before it stops the agent. It reads the login from the last card of that account from that machine. No card, or a card that says "signed out", refuses the move. Some agents never say who is signed in, so a card without a word about the login lets the work move.
 
 ### Agents from an older release

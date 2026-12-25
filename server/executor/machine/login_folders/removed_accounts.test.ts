@@ -1,0 +1,270 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { text } from 'node:stream/consumers';
+import { expect, onTestFinished, test, vi } from 'vitest';
+import { uncontained_worker_supervision } from '../../../drivers/testing/uncontained_supervision.ts';
+import { ChildProcesses, OneShotChildren } from '../../../lifecycle/owned_processes.ts';
+import type { AgentAccountFolder } from '../../wire.generated.ts';
+import { load_executor_drivers } from '../adapters.ts';
+import { ExecutorPaths } from '../configuration.ts';
+import { production_bindings } from '../host/entry.ts';
+import { RemovedAccounts, SIGN_OUT_TRIES } from './removed_accounts.ts';
+
+const drivers = await load_executor_drivers();
+
+/** A machine with fake programs, and a home that answers from `removed`. */
+function machine() {
+  const root = mkdtempSync(join(tmpdir(), 'removed-accounts-'));
+  const bin = join(root, 'bin');
+  const calls = join(root, 'calls');
+  mkdirSync(bin);
+  // Without a login, the status says so and a sign-out fails. `no-network` makes each one fail.
+  writeFileSync(
+    join(bin, 'claude'),
+    `#!/bin/sh
+login="$CLAUDE_CONFIG_DIR/.credentials.json"
+[ "$1" = --version ] && echo "99.0.0 (Claude Code)" && exit 0
+if [ "$2" = status ]; then
+  [ -f "$login" ] && echo '{"loggedIn": true, "email": "fern@example.test"}' && exit 0
+  echo '{"loggedIn": false}'; exit 1
+fi
+if [ "$2" = logout ]; then
+  echo "$CLAUDE_CONFIG_DIR" >> "${calls}"
+  [ -f "${root}/no-network" ] && exit 1
+  [ -f "$login" ] || exit 1
+  rm "$login"; exit 0
+fi
+exit 1
+`,
+    { mode: 0o700 },
+  );
+  const environment = {
+    PATH: `${bin}:${process.env.PATH}`,
+    HOME: root,
+    CLAUDE_CONFIG_DIR: join(root, 'claude'),
+    CODEX_HOME: join(root, 'codex'),
+  };
+  const paths = new ExecutorPaths(join(root, 'executor'));
+  const child_processes = new ChildProcesses();
+  const one_shot_children = new OneShotChildren(child_processes);
+  const owners = { child_processes, one_shot_children };
+  const bindings = production_bindings(
+    {
+      paths,
+      revision: 'synthetic',
+      executor_id: 'synthetic',
+      panels_server_url: 'http://127.0.0.1:9',
+      runtime: { child: true, ready_path: null, handoff_path: null },
+    },
+    environment,
+    drivers.filter(({ driver_kind }) => ['claude', 'codex'].includes(driver_kind)),
+  );
+  const adapters = bindings.adapters({
+    ...owners,
+    worker_supervision: uncontained_worker_supervision(one_shot_children),
+  } as never);
+  const catalog = bindings.catalog(adapters, owners as never, () => {}, {} as never);
+  onTestFinished(async () => {
+    await catalog.stop({ deadline: performance.now() / 1000 + 10 });
+    rmSync(root, { recursive: true, force: true });
+  });
+  const removed = new Set<string>();
+  const running = new Set<string>();
+  const asked: AgentAccountFolder[][] = [];
+  const home = { answers: true };
+  const key = ({ program, account_id }: AgentAccountFolder) => `${program}/${account_id}`;
+  const removed_accounts = async (folders: readonly AgentAccountFolder[]) => {
+    asked.push([...folders]);
+    if (!home.answers) throw new Error('Home is away.');
+    // Home answers with more than the machine asked. The machine takes only its own folders.
+    return [
+      ...folders.filter((folder) => removed.has(key(folder))),
+      { program: 'claude', account_id: 'claude' },
+      { program: '..', account_id: '..' },
+    ];
+  };
+  const warnings: string[] = [];
+  const start = () =>
+    new RemovedAccounts({
+      executor_root: paths.root,
+      adapters,
+      catalog,
+      client: { removed_accounts },
+      children: { uses_account: (program, id) => running.has(`${program}/${id}`) },
+      warn: (message) => void warnings.push(message),
+    });
+  let cleanup = start();
+  // Only the wait between two questions reads a clock that the test moves.
+  let minutes = 0;
+  const real_now = performance.now.bind(performance);
+  vi.spyOn(performance, 'now').mockImplementation(() => real_now() + minutes * 61_000);
+  onTestFinished(() => void vi.restoreAllMocks());
+  const folder = (program: string, account_id: string) =>
+    join(paths.root, 'agent-accounts', program, account_id);
+  return {
+    root,
+    paths,
+    adapters,
+    catalog,
+    removed,
+    running,
+    asked,
+    home,
+    warnings,
+    folder,
+    kept: join(paths.root, 'removed-agent-accounts'),
+    signed_out: () => (existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : []),
+    restart: () => void (cleanup = start()),
+    /** One question to home, a minute later. */
+    minute: () => {
+      minutes += 1;
+      return cleanup.cleanup(new AbortController().signal);
+    },
+    login(program: string, account_id: string, login = true) {
+      const path = folder(program, account_id);
+      mkdirSync(path, { recursive: true });
+      if (login) writeFileSync(join(path, '.credentials.json'), 'invented');
+      return path;
+    },
+  };
+}
+function real_programs() {
+  // The programs here are fakes in a temporary folder, so the real process code can run them.
+  vi.stubEnv('VITEST', undefined);
+  onTestFinished(() => void vi.unstubAllEnvs());
+}
+
+// Risk: a login stays after its removal, goes under an agent that still runs, or takes the
+// recorded usage with it.
+test('a machine signs a removed account out after its agents stopped, and its usage still counts', async () => {
+  real_programs();
+  const m = machine();
+  const usage = async () => {
+    // The usage worker keeps the test switch, so it asks nobody for prices.
+    vi.stubEnv('VITEST', 'true');
+    const result = await m.catalog.backend_result('usage', {
+      backend_key: '',
+      operation: 'read_usage_summary',
+      usage_summary_input: { sinceDay: '2026-08-01', untilDay: '2026-08-02', timeZone: 'UTC' },
+    });
+    try {
+      return JSON.parse(await text(await result.open())).backend_result.buckets;
+    } finally {
+      await result.close();
+      vi.stubEnv('VITEST', undefined);
+    }
+  };
+  const person = join(m.root, 'claude');
+  mkdirSync(person);
+  writeFileSync(join(person, '.credentials.json'), 'invented');
+  const work = m.login('claude', 'acc_work');
+  const team = m.login('claude', 'acc_team');
+  const stopped_sign_in = m.login('claude', 'acc_empty', false);
+  const unknown_program = m.login('later_program', 'acc_new');
+  mkdirSync(join(work, 'projects/p'), { recursive: true });
+  writeFileSync(
+    join(work, 'projects/p/session.jsonl'),
+    JSON.stringify({
+      type: 'assistant',
+      timestamp: '2026-08-01T10:00:00Z',
+      sessionId: 'session',
+      requestId: 'request',
+      message: { id: 'message', model: 'test', usage: { input_tokens: 10, output_tokens: 5 } },
+    }) + '\n',
+  );
+  const counted = await usage();
+  expect(counted).toHaveLength(1);
+
+  // Nobody is removed, or home does not answer: nothing goes.
+  await m.minute();
+  m.home.answers = false;
+  m.removed.add('claude/acc_work');
+  await expect(m.minute()).rejects.toThrow('Home is away.');
+  m.home.answers = true;
+  expect(existsSync(join(work, '.credentials.json'))).toBe(true);
+  expect(m.signed_out()).toEqual([]);
+
+  // An agent still runs. The login waits for it, but nothing new starts with it.
+  m.running.add('claude/acc_work');
+  await m.minute();
+  expect(existsSync(join(work, '.credentials.json'))).toBe(true);
+  expect(() => m.adapters.login_folders.open('claude', 'acc_work')).toThrow('not signed in');
+  expect(() => m.adapters.login_folders.create('claude', 'acc_work')).toThrow('not signed in');
+  m.adapters.login_folders.open('claude', 'acc_team');
+
+  // A copy of home from before the removal calls the account present again.
+  m.removed.delete('claude/acc_work');
+  await m.minute();
+  m.adapters.login_folders.open('claude', 'acc_work');
+
+  m.running.clear();
+  for (const one of ['claude/acc_work', 'claude/acc_empty', 'later_program/acc_new'])
+    m.removed.add(one);
+  await m.minute();
+  for (const folder of [work, stopped_sign_in, unknown_program])
+    expect(existsSync(folder), folder).toBe(false);
+  expect(m.signed_out().sort()).toEqual([stopped_sign_in, work].sort());
+  expect(existsSync(join(team, '.credentials.json'))).toBe(true);
+  expect(existsSync(join(person, '.credentials.json'))).toBe(true);
+  expect(m.warnings).toEqual([]);
+  expect(await usage()).toEqual(counted);
+
+  // Home hears of it one time, and only now that the folders are gone.
+  expect(m.asked.flat().filter(({ outcome }) => outcome !== undefined)).toEqual([]);
+  await m.minute();
+  const told = m.asked.at(-1)!;
+  expect(
+    told
+      .filter(({ outcome }) => outcome === 'deleted')
+      .map((one) => one.account_id)
+      .sort(),
+  ).toEqual(['acc_empty', 'acc_new', 'acc_work']);
+  await m.minute();
+  expect(m.asked.at(-1)).toEqual([{ program: 'claude', account_id: 'acc_team' }]);
+  expect(await usage()).toEqual(counted);
+}, 60_000);
+
+// Risk: a login stays for ever with no word because its sign-out fails, or home hears of a delete
+// that did not happen.
+test('a sign-out that fails for one hour ends with a deleted login, and home hears both', async () => {
+  real_programs();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const m = machine();
+  const work = m.login('claude', 'acc_work');
+  writeFileSync(join(m.root, 'no-network'), '');
+  m.removed.add('claude/acc_work');
+  const outcomes = () => m.asked.flat().filter(({ outcome }) => outcome !== undefined);
+  for (let tries = 1; tries < SIGN_OUT_TRIES; tries++) await m.minute();
+  // Time without an answer of home does not count.
+  m.home.answers = false;
+  for (let away = 0; away < 5; away++) await expect(m.minute()).rejects.toThrow('Home is away.');
+  m.home.answers = true;
+  expect(m.signed_out()).toHaveLength(SIGN_OUT_TRIES - 1);
+  expect(existsSync(join(work, '.credentials.json'))).toBe(true);
+  await m.minute();
+  expect(existsSync(work)).toBe(false);
+  expect(outcomes()).toEqual([]);
+
+  // Home can be away, or the machine can start again, before home has the answer.
+  const failed = { program: 'claude', account_id: 'acc_work', outcome: 'sign_out_failed' };
+  m.home.answers = false;
+  await expect(m.minute()).rejects.toThrow('Home is away.');
+  m.home.answers = true;
+  m.restart();
+  await m.minute();
+  await m.minute();
+  expect(outcomes()).toEqual([failed, failed]);
+
+  // A folder that cannot go is no deleted login. After an hour, home hears why it stays.
+  rmSync(join(m.root, 'no-network'));
+  m.login('claude', 'acc_team');
+  m.removed.add('claude/acc_team');
+  writeFileSync(join(m.kept, 'claude/acc_team'), 'in the way');
+  for (let tries = 0; tries <= SIGN_OUT_TRIES; tries++) await m.minute();
+  expect(m.asked.flat().filter(({ outcome }) => outcome === 'deleted')).toEqual([]);
+  expect(m.warnings).toHaveLength(1);
+  expect(m.asked.findLast((folders) => folders.some(({ stays_because }) => stays_because))).toEqual(
+    [{ program: 'claude', account_id: 'acc_team', stays_because: expect.any(String) }],
+  );
+}, 120_000);

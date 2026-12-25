@@ -163,6 +163,7 @@ export interface Actor {
   restart_worker(ticket: string, run_on?: Body): Promise<Response>;
   add_account(program: string, name: string): Promise<Response>;
   make_default_account(account_id: string): Promise<Response>;
+  remove_account(account_id: string): Promise<Response>;
   /** `panels ticket rerun`. */
   rerun(ticket: string): Promise<Response>;
   /** Clear the Ticket's conversation, as the workspace's reset does. */
@@ -243,8 +244,6 @@ export interface World {
   machine_takes_accounts(able: boolean): void;
   /** The machine has no login for this account. */
   sign_out(account_id: string): void;
-  /** No route removes an account yet, so this writes the stored fact. */
-  remove_account(account_id: string): void;
   /** The account that the machine got with each start of the Ticket's agent. Null: its own login. */
   started_on(ticket: string): (string | null)[];
   /** Every new conversation fails with an unexpected error, until the answer is called. */
@@ -708,6 +707,7 @@ export async function open_world(): Promise<World> {
         as('POST', `/tickets/${ticket}/restart-worker`, run_on),
       add_account: (program, name) => as('POST', '/agent-accounts', { program, name }),
       make_default_account: (id) => as('PATCH', `/agent-accounts/${id}`, { is_default: true }),
+      remove_account: (id) => as('POST', `/agent-accounts/${id}/remove`, {}),
       rerun: (ticket) => as('POST', `/tickets/${ticket}/restart-worker`, { rerun_command: true }),
       reset_conversation: (ticket) => as('POST', `/tickets/${ticket}/conversation/reset`, {}),
       message(to, text) {
@@ -937,11 +937,6 @@ export async function open_world(): Promise<World> {
       );
     },
     sign_out: (account_id) => void signed_out.add(account_id),
-    remove_account(account_id) {
-      current.context.database.write((tx) =>
-        tx.run('UPDATE agent_accounts SET removed_at=1 WHERE account_id=?', [account_id]),
-      );
-    },
     started_on(ticket) {
       const id = ticket_conversation(ticket);
       return child_starts
