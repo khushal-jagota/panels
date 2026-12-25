@@ -4,7 +4,7 @@
   import type { CloudView, KeptCloudWork } from "../../../../server/shared/cloud";
   import { askToPush, changedWork, deleteWithWork, startNew, tryAgain } from "../../lib/cloud/requests";
   import { setUpCloud } from "../../lib/cloud/setup";
-  import { cloudProblemWords, type CloudOwnerKind, type CloudStep } from "../../lib/cloud/words";
+  import { cloudProblemWords, type CloudAct, type CloudLink, type CloudOwnerKind, type CloudStep } from "../../lib/cloud/words";
   import { queries } from "../../lib/queryCatalogue";
   import { settingsHref } from "../../lib/settings/address";
   import { errorMessage } from "../../lib/ui";
@@ -39,20 +39,29 @@
 
   const needsBilling = $derived(problem?.kind === "payment" || problem?.kind === "plan_full");
   const accounts = createQuery(() => ({ ...queries.connections(), enabled: needsBilling }));
-  const billing = $derived(accounts.data?.cloud_accounts[0]?.billing_address);
-  const hrefs = $derived<Partial<Record<CloudStep, string>>>({ see_computers: settingsHref("machines", "cloud"), open_billing: billing, change_plan: billing });
-  async function take(step: CloudStep): Promise<void> {
+  /** Until the home names the page of the seller, the account in Connections leads there. */
+  const billing = $derived(accounts.data?.cloud_accounts[0]?.billing_address ?? settingsHref("connections"));
+  const hrefs = $derived<Record<CloudLink, string>>({ see_computers: settingsHref("machines", "cloud"), open_billing: billing, change_plan: billing });
+  const isLink = (step: CloudStep): step is CloudLink => step in hrefs;
+  function act(step: CloudAct): unknown {
+    switch (step) {
+      case "sign_in": return problem?.kind === "sign_in" ? setUpCloud({ agent, again: problem.account }) : undefined;
+      case "try_again": return tryAgain(machineId);
+      case "start_new": return startNew(machineId);
+      case "ask_to_push": return askToPush(owner, conversationId);
+      case "delete_with_work": return deleteWithWork(machineId, work ?? { kept: [], count: 0 });
+      // The type check refuses a step without a case.
+      default: return step satisfies never;
+    }
+  }
+  async function take(step: CloudAct): Promise<void> {
     if (busy || problem === null) return;
-    if (step === "sign_in" && problem.kind === "sign_in") return setUpCloud({ agent, again: problem.account });
     if (step === "delete_with_work" && !sure) { sure = true; return; }
     busy = true;
     error = null;
     const pressed = what;
     try {
-      if (step === "try_again") await tryAgain(machineId);
-      else if (step === "start_new") await startNew(machineId);
-      else if (step === "ask_to_push") await askToPush(owner, conversationId);
-      else await deleteWithWork(machineId, work ?? { kept: [], count: 0 });
+      await act(step);
     } catch (cause) {
       if (pressed !== what) return;
       const changed = changedWork(cause);
@@ -71,8 +80,9 @@
     {#snippet actions()}
       {#each words.steps as { step, label, variant } (step)}
         {@const armed = step === "delete_with_work" && sure}
-        {#if hrefs[step]?.startsWith("#")}<Button {variant} href={hrefs[step]}>{label}</Button>
-        {:else if hrefs[step]}<Button {variant} href={hrefs[step]} target="_blank" rel="noopener noreferrer">{label}</Button>
+        {#if isLink(step)}
+          {@const outside = !hrefs[step].startsWith("#")}
+          <Button {variant} href={hrefs[step]} target={outside ? "_blank" : undefined} rel={outside ? "noopener noreferrer" : undefined}>{label}</Button>
         {:else}<Button {variant} class={armed ? "cloud-delete" : ""} disabled={busy} onclick={() => void take(step)}>{armed ? "Delete the work" : label}</Button>{/if}
       {/each}
     {/snippet}
