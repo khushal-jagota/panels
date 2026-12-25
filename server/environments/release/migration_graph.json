@@ -417,6 +417,9 @@
     "ts_20270218_waiting_claims": [
       "ts_20270217_learning_notes"
     ],
+    "ts_20270219_message_pages": [
+      "ts_20270218_waiting_claims"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

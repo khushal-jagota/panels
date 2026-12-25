@@ -1,0 +1,59 @@
+import { readFile } from 'node:fs/promises';
+import { admitCommand } from '../core/authority/intake.ts';
+import type { Principal } from '../core/contracts.ts';
+import type { Database } from '../core/database/contracts.ts';
+import { page_html } from '../managers/page_html.ts';
+import { filed_reference } from '../tickets/logic/proposal_parts/addresses.ts';
+import { read_filed_file } from '../tickets/proposal_files.ts';
+import { address_names } from './cli/links.ts';
+import { ARTIFACTS_DIRECTORY } from './logic/ticket_folder.ts';
+import { resolveChiefFile, resolveFile } from './logic/paths.ts';
+
+/** A file below `/files/` that this agent can read, or null. */
+export async function read_file_for_agent(
+  database: Database,
+  db_path: string,
+  agent: Principal,
+  address: string,
+): Promise<Buffer | null> {
+  const [family, ...names] = address_names(address);
+  try {
+    if (family === 'chief') return await readFile(resolveChiefFile(db_path, names.join('/')));
+    const [owner, ...rest] = names;
+    const path = rest.join('/');
+    const kind = family === 'tickets' ? 'ticket' : 'manager';
+    const stored_id = filed_reference(path);
+    const kept = database.read((sql) => {
+      admitCommand(
+        sql,
+        agent,
+        'GET',
+        `/files/${family}/:${kind}_id/*`,
+        {
+          [`${kind}_id`]: owner!,
+          '*': path,
+        },
+        {},
+      );
+      if (kind === 'manager') {
+        const html = page_html(sql, owner!, path);
+        return html === null ? null : { html };
+      }
+      return stored_id && read_filed_file(sql, db_path, owner!, stored_id);
+    });
+    if (kept && 'html' in kept) return Buffer.from(kept.html);
+    return await readFile(
+      kept
+        ? kept.file
+        : resolveFile(
+            db_path,
+            kind,
+            owner!,
+            path,
+            kind === 'manager' && agent.kind === 'ticket' ? ARTIFACTS_DIRECTORY : '',
+          ),
+    );
+  } catch {
+    return null;
+  }
+}
