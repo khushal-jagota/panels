@@ -42,11 +42,9 @@
     {#each accounts as account (account.account_id)}
       {#snippet lead()}<ServiceIcon service={account.service} name={account.service_name} size={20} />{/snippet}
       {#if account.state === "signed_out"}
-        <div class="stopped">
-          <SettingsRow label={account.service_name} description={account.name ?? ""} {lead} rowId={`memory:${account.account_id}`}>
-            {#snippet control()}<SignInAgainKey name={account.name ?? account.service_name} onclick={() => again(account)} />{/snippet}
-          </SettingsRow>
-        </div>
+        <SettingsRow label={account.service_name} description={account.name ?? ""} {lead} rowId={`memory:${account.account_id}`}>
+          {#snippet actions()}<span class="again"><SignInAgainKey name={account.name ?? account.service_name} onclick={() => again(account)} /></span>{/snippet}
+        </SettingsRow>
       {:else if account.needs_sign_in}
         <SettingsRow label={account.service_name} description={`${account.name ? `${account.name}. ` : ""}Connected with a key, so your staff cannot learn from it.`} {lead} rowId={`memory:${account.account_id}`}>
           {#snippet control()}<Button variant="ghost" onclick={() => signInWithoutKey(account, account.channels === null ? nowLearns : nowChoose)}>Sign in</Button>{/snippet}
@@ -70,7 +68,9 @@
 </SettingsSection>
 
 <style>
+  .again { display:flex; margin:-10px calc(-1 * var(--space-4)) -10px 0; }
   .more { width:100%; min-height:46px; padding:0 var(--page-card-pad) 0 calc(var(--page-card-pad) + 24px + var(--space-4)); border:0; background:none; color:var(--tone-tertiary); font:var(--weight-small) var(--type-body) var(--font-ui); text-align:start; cursor:pointer; }
   .more:hover { color:var(--tone-strong); }
   .more:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:calc(-1 * var(--focus-width)); border-radius:var(--page-card-radius); }
+  @media (max-width:720px) { .again { margin:0 0 -10px calc(-1 * var(--space-2)); } }
 </style>

@@ -1806,6 +1806,15 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  // The new tables start empty. No older home could choose what the memory reads.
+  ts_20270215_memory_sources() {
+    const count = (sql: ReadSql, table: string) =>
+      sql.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)!.n;
+    return {
+      read: (sql) => [count(sql, 'memory_source_accounts'), count(sql, 'memory_source_links')],
+      expected: [0, 0],
+    };
+  },
 };
 
 function pending(revision: string) {

@@ -37,6 +37,19 @@ By day, GBrain asks the small model one question for each saved page, to read it
 
 The token count comes from GBrain's record. It is not in the normal usage. It leaves out failed questions and search.
 
+## The accounts that it learns from
+
+The owner chooses them on the page of self-improving staff, or with "Learn from this account" on the page of the account in [Connections](connections.md). It is one switch in two places. The switch is the approval of the memory in Connections, and nothing else keeps a copy of it. An account that the owner connects from the page of self-improving staff is on at once. An account from the Connections page starts off. Only the User can change a switch. Off stops new reading, and the pages stay.
+
+- The memory only reads. Its list of allowed tools and requests is in `server/connections/permissions/logic/built_in_scripts.ts`.
+- The person chooses each Slack channel. A Slack Bot starts with every channel that it is in. Direct messages are not read.
+- If another person signs in to the account, its switch goes off and its channels are forgotten.
+- A pasted key of Slack or X cannot read, so the page asks for a sign-in.
+- Public links to videos, podcasts and blogs need no account.
+- GBrain has no reader for X and Quo. `server/memory_sources/readers` gives their new posts, messages and calls as pages. If a page was not saved, the next read gives it again.
+
+**Nothing starts these reads yet.** The door that lets GBrain ask Connections, and the times of the reads, come next.
+
 ## Files, backup and restore
 
 Everything is in `data/memory`. The pages are in `pages`, the database is in `database`, and `logs` holds the last night.
@@ -63,3 +76,5 @@ It shows no card and no page for this yet.
 ## Code
 
 `server/memory/`: `service.ts` (start, night, stop), `gbrain.ts` and `postgres.ts` (the programs), `answers.ts` and `agents.ts` (questions), `copy.ts` (backup), `release_programs.ts` (package). `web/src/components/settings/MemorySettings.svelte` is the page.
+
+`server/memory_sources/` holds the accounts, the Slack channels and the public links. It has four ways in: `view`, `channels`, `change` and `read`. `web/src/components/memory/MemorySources.svelte` is its list, for the setup and the page.
