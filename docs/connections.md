@@ -77,7 +77,7 @@ A service brings its program as a `ServiceProgram` (`contracts.ts`): its tools, 
 A program with `for_the_home_only` keeps its login at the home. Fly is the first one (`server/fly/compose.ts`). The rest of Connections asks for this one property, and never for the name of the service.
 
 - The connector gets no copy. The sign-in says whose login it is.
-- `panels service` does not show the account, and a tool there has no choice of a person. The screens read it in `cloud_accounts` of `GET /api/connections`, which is empty for an agent. Only the User can connect or disconnect it.
+- `panels service` does not show the account, and a tool there has no choice of a person. The screens read it in `cloud_accounts` of `GET /api/connections`, which is empty for an agent. Only the User can connect or disconnect it, and `use` refuses an agent.
 - The sign-in saves the approval for the one script of Regular Staff that can use it. That script calls `use` with its name.
 - The home renews the login itself: after `renew_after_seconds`, and when the service refuses the login during `use`. The same request then goes one more time, because the service did nothing with the first one. The earlier login must go on working after a renewal, so running calls need no lock.
 - `task_count` holds a disconnect back while Tickets need the account. The home asks for it before anything changes.

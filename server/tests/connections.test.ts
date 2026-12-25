@@ -593,9 +593,12 @@ test('a program signs in with a short code, and acts only through one allowed us
   const run = { account: rented, tool: 'rent', input: {} };
   expect((await agent('/run', run)).statusCode).toBe(404);
   const seen: string[] = [];
-  const use = (during: () => Promise<unknown> = async () => undefined) =>
+  const use = (
+    during: () => Promise<unknown> = async () => undefined,
+    caller: Caller = { built_in: 'rent', name: 'Rent' },
+  ) =>
     operations.use(
-      { built_in: 'rent', name: 'Rent' },
+      caller,
       {
         ...{ account_id: rented, tools: ['rent'], input: {} },
         ...{ after_allow: 'agent_repeats_it' as const, sign_in_reason: '' },
@@ -608,6 +611,8 @@ test('a program signs in with a short code, and acts only through one allowed us
           : { signed_in: true, value: 'done' };
       },
     );
+  await expect(use(undefined, worker)).rejects.toThrow('Only Regular Staff itself');
+  expect(seen).toEqual([]);
   // The approval came with the sign-in. A refused login is renewed, and the request goes again.
   dead.add(`${KEY}-rented-1`);
   expect(await use()).toEqual({ state: 'done', value: 'done' });
