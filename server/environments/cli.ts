@@ -169,6 +169,7 @@ export async function environment_restore(
       : args.destination_db;
     await restore_database_snapshot(snapshot, destination, {
       live_stopped: args.live_stopped,
+      keep_live_logins: true,
       async prepare_copy(copy, database) {
         if (!existsSync(database)) return;
         try {

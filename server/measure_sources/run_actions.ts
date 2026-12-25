@@ -106,6 +106,14 @@ export function request_run(
     now,
   });
 }
+/** Null for a scheduled run. */
+export function run_requester(sql: ReadSql, run_id: string): Principal | null {
+  const { requested_by } = sql.get<{ requested_by: string | null }>(
+    'SELECT requested_by FROM measure_source_runs WHERE id=?',
+    [run_id],
+  )!;
+  return requested_by && JSON.parse(requested_by);
+}
 export function admit_scheduled_run(
   sql: TransactionSql,
   id: string,
@@ -171,17 +179,10 @@ export function claim_run(
       return null;
     }
   } else {
-    const { requested_by } = sql.get<{ requested_by: string | null }>(
-      'SELECT requested_by FROM measure_source_runs WHERE id=?',
-      [id],
-    )!;
+    const requester = run_requester(sql, id);
     if (
-      !requested_by ||
-      !isAbove(
-        sql,
-        JSON.parse(requested_by),
-        owned(data.read_source(sql, run.source_id).responsible),
-      )
+      !requester ||
+      !isAbove(sql, requester, owned(data.read_source(sql, run.source_id).responsible))
     ) {
       fail(sql, run, failure('interrupted'), { now, status: 'interrupted', notify: false });
       return null;

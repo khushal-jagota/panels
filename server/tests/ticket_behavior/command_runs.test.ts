@@ -19,6 +19,7 @@ import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { configure_conversation_start, worker_resolve } from '../../runtime/conversation_start.ts';
 import { link_ticket_conversation } from '../../tickets/testing/conversation_link.ts';
 import { create, fixture, fixture_path, now } from '../ticket_fixture.ts';
+import { saved_keys_at } from '../../testing/saved_keys.ts';
 
 const identity = {
   protocol_version: PROTOCOL_VERSION,
@@ -144,7 +145,7 @@ test('a run reaches its machine once, cannot read a key there, and its result re
       ])!.name,
   );
   await expect(
-    machine.command_run_credential(identity, read, `${fixture_path(database)}.key`),
+    machine.command_run_credential(identity, read, saved_keys_at(database, fixture_path(database))),
   ).rejects.toMatchObject({
     code: 'agent_forbidden',
     message: `Credentials stay on the home. This Ticket runs on "${name}", so its commands cannot read "reviewer_api".`,
@@ -153,8 +154,17 @@ test('a run reaches its machine once, cannot read a key there, and its result re
     machine.command_run_credential(
       identity,
       { ...read, attempt_id: 'a_stranger' },
-      `${fixture_path(database)}.key`,
+      saved_keys_at(database, fixture_path(database)),
     ),
+  ).rejects.toMatchObject({ message: 'This machine did not receive that command run.' });
+  const stranger_run = { attempt_id: 'a_stranger', ticket_id: ticket.id };
+  await expect(
+    machine.service_call(identity, {
+      child: null,
+      command_run: stranger_run,
+      path: '/api/connections',
+      body: null,
+    }),
   ).rejects.toMatchObject({ message: 'This machine did not receive that command run.' });
 
   const commands = await take(machine);

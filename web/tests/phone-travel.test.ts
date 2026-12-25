@@ -83,6 +83,18 @@ describe("a phone's way through the pages", () => {
       expect(app.where()).toBe(`${MANAGER} ${layer}`);
       expect(app.moves.at(-1)).toMatchObject({ kind: "in", returns: true });
     }
+    // A sheet covers what is open. Back closes only the sheet, and no step brings it back.
+    const covered = phone(MANAGER);
+    for (const layer of ["file", "conversation", "sheet"] as const) covered.travel.open(layer);
+    expect(covered.moves.at(-1)?.covers).toBe(true);
+    for (const [step, place] of [[-1, "conversation"], [1, "conversation"], [-1, "file"], [-1, "page"]] as const) {
+      covered.step(step);
+      covered.settled();
+      expect(covered.where()).toBe(`${MANAGER} ${place}`);
+    }
+    covered.travel.open("sheet");
+    covered.reload();
+    expect(covered.where()).toBe(`${MANAGER} page`);
     // The file stays under a conversation that opens over it. After a reload it is gone.
     const app = phone(MANAGER);
     app.travel.open("file");
