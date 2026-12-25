@@ -240,7 +240,7 @@
               {/if}
               {#if machine.logins.length}
                 <p class="settings-note">{machine.name} still has a copy of these logins: {loginNames(machine.logins)}. It deletes them if it runs again. If somebody else can have {machine.name}, end them at each service.</p>
-                <div class="settings-actions"><Button variant="ghost" disabled={endingLogins} onclick={() => void loginsEnded(machine.machine_id)}>I ended them</Button></div>
+                <div class="settings-actions"><Button variant="secondary" disabled={endingLogins} onclick={() => void loginsEnded(machine.machine_id)}>I ended them</Button></div>
                 {#if loginsError}<p class="machine-error" role="alert">{loginsError}</p>{/if}
               {/if}
             {/snippet}
