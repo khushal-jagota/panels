@@ -1,7 +1,7 @@
 /** The sign-ins that the home keeps for agents on machines that have none of their own. */
 import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
 import { default_instance_id_for_driver } from '../drivers/core/identity.ts';
-import type { HomeSignInKind } from '../drivers/core/manifest.ts';
+import type { DriverManifest, HomeSignInKind } from '../drivers/core/manifest.ts';
 import type { PrivateTexts } from '../connections/private_texts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { models_seen } from '../conversation/backend_state.ts';
@@ -9,6 +9,9 @@ import type { Database, ReadSql, TransactionSql } from '../core/database/contrac
 import { OPENAI } from './chatgpt/configuration.ts';
 import type { OpenAiAddresses } from './chatgpt/configuration.ts';
 import { ChatGptSignIn } from './chatgpt/index.ts';
+import { OpenAiRequests } from './chatgpt/requests.ts';
+import type { ProgramHost } from './own_program/contracts.ts';
+import { OwnProgramAtHome } from './own_program/index.ts';
 import { KeySignIn } from './key/index.ts';
 import { SIGN_IN_NEEDED_CODE } from './contracts.ts';
 import type {
@@ -18,6 +21,7 @@ import type {
   ListedSignIn,
   OfferedAgent,
   OfferedModel,
+  PageSignIn,
 } from './contracts.ts';
 import * as data from './data.ts';
 
@@ -31,11 +35,21 @@ export type {
 /** An unused sign-in ends after 30 days, so the home renews it although no machine asks. */
 const KEEP_INTERVAL_MS = 24 * 60 * 60_000;
 
-const KINDS = new Map<string, HomeSignInKind>(
-  BUILT_IN_MANIFESTS.flatMap(({ driver_kind, manifest }) =>
+interface Agent {
+  readonly label: string;
+  readonly manifest: DriverManifest;
+  readonly kind: HomeSignInKind;
+}
+const AGENTS = new Map<string, Agent>(
+  BUILT_IN_MANIFESTS.flatMap(({ driver_kind, client, manifest }) =>
     manifest.home_sign_in === undefined
       ? []
-      : [[default_instance_id_for_driver(driver_kind), manifest.home_sign_in] as const],
+      : [
+          [
+            default_instance_id_for_driver(driver_kind),
+            { label: client.label, manifest, kind: manifest.home_sign_in },
+          ] as const,
+        ],
   ),
 );
 /** True for a machine whose agents use the sign-ins of the home. */
@@ -49,6 +63,7 @@ export class AgentSignIns {
   constructor(
     database: Database,
     private_texts: PrivateTexts,
+    programs: ProgramHost,
     options: {
       now_ms?: () => number;
       openai?: OpenAiAddresses;
@@ -58,20 +73,24 @@ export class AgentSignIns {
   ) {
     this.database = database;
     const now_ms = options.now_ms ?? Date.now;
+    const addresses = options.openai ?? OPENAI;
     // One account of ChatGPT serves each agent that takes it. A key belongs to one agent.
-    const chatgpt = new ChatGptSignIn(private_texts, now_ms, options.openai ?? OPENAI);
+    const chatgpt = new ChatGptSignIn(private_texts, now_ms, addresses);
+    const openai = new OpenAiRequests(addresses, now_ms);
     this.sign_ins = new Map(
-      [...KINDS].map(([backend_key, kind]) => [
+      [...AGENTS].map(([backend_key, { kind, ...agent }]) => [
         backend_key,
         kind === 'chatgpt'
           ? chatgpt
-          : new KeySignIn(
-              `agent_key:${backend_key}`,
-              kind,
-              private_texts,
-              now_ms,
-              options.send ?? fetch,
-            ),
+          : 'kind' in kind
+            ? new OwnProgramAtHome(backend_key, agent, kind, programs, now_ms, openai)
+            : new KeySignIn(
+                `agent_key:${backend_key}`,
+                kind,
+                private_texts,
+                now_ms,
+                options.send ?? fetch,
+              ),
       ]),
     );
   }
@@ -114,7 +133,7 @@ export class AgentSignIns {
       task_count: this.task_count(backend_key),
     }));
   }
-  start(backend_key: string, options: { another_account: boolean }): string {
+  async start(backend_key: string, options: { another_account: boolean }): Promise<string> {
     return this.at_page(backend_key).start(options);
   }
   finish(backend_key: string, return_address: string): Promise<HomeSignInView> {
@@ -159,8 +178,9 @@ export class AgentSignIns {
   }
   /** A company without a list of its own: the agent can have shown its models on another machine. */
   private with_seen(backend_key: string, models: readonly OfferedModel[]): readonly OfferedModel[] {
-    const kind = KINDS.get(backend_key);
-    if (typeof kind !== 'object' || typeof kind.models === 'function') return models;
+    const kind = AGENTS.get(backend_key)?.kind;
+    if (typeof kind !== 'object' || 'kind' in kind || typeof kind.models === 'function')
+      return models;
     const known = new Set(models.map(({ model_id }) => model_id));
     const seen = this.database.read((sql) => models_seen(sql, backend_key));
     return [
@@ -184,10 +204,10 @@ export class AgentSignIns {
       throw new PlannerError('not_found', 'The home cannot keep a sign-in for this agent.');
     return sign_in;
   }
-  private at_page(backend_key: string): ChatGptSignIn {
+  private at_page(backend_key: string): PageSignIn {
     const sign_in = this.of(backend_key);
-    if (!(sign_in instanceof ChatGptSignIn))
+    if (!('start' in sign_in))
       throw new PlannerError('validation', 'This agent takes a key, not a sign-in.');
-    return sign_in;
+    return sign_in as PageSignIn;
   }
 }

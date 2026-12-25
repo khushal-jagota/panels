@@ -23,6 +23,8 @@ export interface HomeSignInFacts {
   readonly pays: 'plan' | 'plan_first' | 'use' | null;
   /** In seconds. Null: it has no end, or the company does not tell it. */
   readonly ends_at: number | null;
+  /** Present: why nobody can sign in now, in words for a person. */
+  readonly problem?: string | null;
 }
 export interface ListedSignIn extends HomeSignInView, HomeSignInFacts {
   readonly backend_key: string;
@@ -49,6 +51,13 @@ export interface HomeSignIn {
   material(): Promise<AgentSignInMaterial>;
   models(): Promise<readonly OfferedModel[]>;
   close(): void;
+}
+/** A sign-in at a page of the company. */
+export interface PageSignIn extends HomeSignIn {
+  /** Gives the address that the person opens. */
+  start(options: { another_account: boolean }): string | Promise<string>;
+  /** Takes the address where the browser of the person ended. */
+  finish(return_address: string): Promise<HomeSignInView>;
 }
 
 /** Where a machine asks for the material of one agent. */

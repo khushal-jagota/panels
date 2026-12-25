@@ -1,4 +1,5 @@
 import { stat } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { isAbsolute, resolve } from 'node:path';
 import {
   AgentMessageCompleted,
@@ -50,19 +51,30 @@ import { RECORD_ROOT_ENV } from '../../worker_supervision/config.ts';
 import { acp_child_environment } from '../acp/environment.ts';
 import { AcpMessages } from '../acp/messages.ts';
 import type { ExecutorDriverHost } from '../core/executor.ts';
+import { home_sign_in_environment } from '../core/home_sign_in.ts';
 import { pi_driver } from './driver.ts';
 import { PiRpc, PiRefusal, type PiEvent } from './rpc.ts';
 
 type Options = Parameters<BackendChildFactory>[0];
 type Host = Omit<ExecutorDriverHost, 'home'>;
+const HOME_SIGN_IN_ADDON = fileURLToPath(new URL('./home_sign_in_addon.ts', import.meta.url));
+
+export const pi_command = ({ executable, home_sign_in }: Host): string[] => [
+  ...[executable, '--mode', 'rpc'],
+  ...(home_sign_in ? ['-e', HOME_SIGN_IN_ADDON] : []),
+];
 export function pi_environment(
-  env: Host['environment'],
+  { environment, home_sign_in }: Host,
   role_materials: ResolvedConversationStart['role_materials'],
 ) {
+  const { PI_CODING_AGENT_DIR } = environment;
   return acp_child_environment(
-    env.PI_CODING_AGENT_DIR ? [['PI_CODING_AGENT_DIR', env.PI_CODING_AGENT_DIR]] : [],
+    [
+      ...(PI_CODING_AGENT_DIR ? [['PI_CODING_AGENT_DIR', PI_CODING_AGENT_DIR] as const] : []),
+      ...(home_sign_in ? [home_sign_in_environment(home_sign_in)] : []),
+    ],
     { role_materials },
-    env,
+    environment,
   );
 }
 
@@ -89,7 +101,7 @@ export class PiChild implements BackendChild {
   constructor(host: Host, options: Options, root?: string) {
     this.host = host;
     this.options = options;
-    this.environment = pi_environment(host.environment, options.resolved_start.role_materials);
+    this.environment = pi_environment(host, options.resolved_start.role_materials);
     this.environment.PLAN_SERVER_URL = host.panels_server_url;
     const records = root ?? host.environment[RECORD_ROOT_ENV];
     if (records) this.environment[RECORD_ROOT_ENV] = records;
@@ -104,7 +116,7 @@ export class PiChild implements BackendChild {
     const { workspace_folder: cwd, conversation_id } = start;
     const { executable, child_processes, worker_supervision, one_shot_children } = this.host;
     const sink = this.options.event_sink;
-    const args = [executable, '--mode', 'rpc'];
+    const args = pi_command(this.host);
     if (cursor !== null) {
       try {
         const { file } = JSON.parse(cursor);

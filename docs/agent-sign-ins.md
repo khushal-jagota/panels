@@ -1,6 +1,6 @@
 # Agent sign-ins of the home
 
-An agent normally uses the sign-in that a person made on its machine. A machine that the home marks has none. Its agents use one lasting sign-in or key that the home keeps. Codex takes "Sign in with ChatGPT". Claude, Antigravity, GitHub Copilot, Factory Droid, Qoder, Kilo Code and fx each take a key.
+An agent normally uses the sign-in that a person made on its machine. A machine that the home marks has none. Its agents use one lasting sign-in or key that the home keeps. Codex, OpenCode and Pi take "Sign in with ChatGPT". Claude, Antigravity, GitHub Copilot, Factory Droid, Qoder, Kilo Code and fx each take a key.
 
 For ChatGPT, the home keeps the lasting part and renews it, and a machine gets only a token that ends after about one hour. A key is the same on each machine. A machine without the mark works as before.
 
@@ -9,16 +9,16 @@ For ChatGPT, the home keeps the lasting part and renews it, and a machine gets o
 `AgentSignIns` in `server/agent_sign_ins/index.ts` is the one entry point.
 
 - `use_on(tx, machine_id)` marks a machine. Each lease then tells that machine to use the sign-ins of the home.
-- `is_signed_in(sql, backend_key)` answers from the database only, so it also works inside a write.
+- `state(sql, backend_key)` answers from the database only, so it also works inside a write.
 - `offers()` lists the agents that have a sign-in, with their models. It leaves out an agent whose service does not answer. If a company gives no list for a key, this is "Auto" and the models that the agent lists on another machine. It fails if no service answers.
 - `material(backend_key, machine_id)` gives a marked machine its token, and says in how many milliseconds it ends and when a newer one exists.
-- `list()` shows each sign-in without a secret: `signed_in`, `ended` or `none`, the account, and the number of open tasks on marked machines. It also gives what a screen needs to ask for one: the kind (`address` or `key`), the company, the page of the key, who pays, and the end. If no page of the company says who pays, that is null, and no screen guesses it.
+- `list()` shows each sign-in without a secret: `signed_in`, `ended` or `none`, the account, and the number of open tasks on marked machines. It also gives what a screen needs to ask for one: the kind (`address` or `key`), the company, the page of the key, who pays, and the end. If no page of the company says who pays, that is null, and no screen guesses it. `problem` says why nobody can sign in now, for example because the home does not have the program of the agent.
 - `start` gives the page to open. `finish` takes the address where the browser ended. It accepts only an answer to the newest `start`. `sign_out` is refused while tasks use the sign-in.
 - `save_key(backend_key, key)` tests a key and keeps it. If the company refuses the key or does not answer, the home saves nothing.
 
 A person uses `panels agent-sign-in start codex`, and then `panels agent-sign-in finish codex`. For a key, the command is `panels agent-sign-in key claude`, with the key on stdin. Only the User and The Boss can do this. If the browser runs on the home, the answer comes by itself: the home listens on `127.0.0.1:1455` while a sign-in is open, for 10 minutes at most. On another device the browser ends on a page that does not open. Then the person copies the address of that page. The routes are in `server/agent_sign_ins/routes.ts`.
 
-The driver manifest names the kind of sign-in that an agent takes (`home_sign_in`). This is `'chatgpt'` or a `HomeKey` (`server/drivers/core/home_key.ts`), which describes the key of that agent. A kind is one class that keeps to `HomeSignIn` in `contracts.ts`: `server/agent_sign_ins/chatgpt/` or `server/agent_sign_ins/key/`. It knows no agent.
+The driver manifest names the kind of sign-in that an agent takes (`home_sign_in`). This is `'chatgpt'`, a `HomeKey` (`server/drivers/core/home_key.ts`), which describes the key of that agent, or an `OwnProgramSignIn` (`server/drivers/core/own_program.ts`), which gives the commands of the agent's own program. A kind is one class that keeps to `HomeSignIn` in `contracts.ts`: `server/agent_sign_ins/chatgpt/`, `server/agent_sign_ins/key/` or `server/agent_sign_ins/own_program/`. It knows no agent.
 
 ### ChatGPT
 
@@ -45,6 +45,19 @@ Claude does not say when a normal key ends, so `ends_at` is null.
 
 Antigravity takes a Gemini key. The person pays Google for each use, and the Antigravity plan does not count. [Google's terms](https://antigravity.google/terms) do not permit its Antigravity sign-in in other software, so the home does not keep that one.
 
+### The agent's own program
+
+OpenAI lets a person use the ChatGPT plan only in the application that the person connected. So OpenCode and Pi sign in with their own program and under their own name. Each has its own sign-in. The home needs the program: OpenCode 2.6.7 or newer, or Pi 1.11.0 or newer. It does not install or update one.
+
+- The program keeps the lasting sign-in in its own files, in `agent-sign-ins/<agent>` beside the database. Only the account of the home can read this folder. It is apart from the OpenCode or Pi that the person uses.
+- No backup and no move of the home takes this folder. After a move, the person signs in again.
+- The program renews the token. One program at a time works in the folder, so all that ask share one renewal. A renewal uses no model.
+- If the program fails, the home gives the present token until its end, and tries again after 30 seconds. No program says if OpenAI refused the sign-in. So the state is `ended` when a program did not renew for 15 minutes and OpenAI answers.
+- A new sign-in works in `<agent>.next` and replaces the old one only when it is complete.
+- `finish` opens the address where the browser ended, because the program waits there for it.
+- `sign_out` runs the sign-out of the program and then removes the folder. A machine can hold the present token in memory until that token ends, one hour at most. Panels does not tell OpenAI. A person ends the access at OpenAI in ChatGPT, in Settings > Security and login > Sign in with ChatGPT ([OpenAI's page](https://learn.chatgpt.com/docs/sign-in-with-chatgpt), read on 25 December 2026).
+- The output of the program can hold the lasting sign-in, so no log and no error has it.
+
 ## On the machine
 
 `MachineSignIns` in `server/agent_sign_ins/machine/index.ts` asks the home for a token when an agent needs one. It keeps the token in memory only. No file, database, log or argument of a process holds it. Only an agent that reads its key from the environment has it there.
@@ -54,6 +67,8 @@ Codex gets a model provider whose sign-in is a command (`server/drivers/codex/ru
 Claude gets the same command as its `apiKeyHelper` setting (`server/drivers/claude/runtime/home_sign_in.ts`), as an argument at its start and in no settings file. So its tools do not inherit the key. Claude runs the command again after five minutes, and also when Claude's service refuses the key. The card shows no plan usage for a key. The Claude Console shows its use.
 
 Claude ends the command after 10 minutes and tries it two more times. So if a machine has no key yet and the home stays away for longer, the turn fails and says that the home did not answer.
+
+OpenCode and Pi load an add-on of ours (`home_sign_in_addon` in the folder of each driver). It runs the same command before each request, so a new token also reaches a turn that already runs. It also hides the models that the ChatGPT plan does not have. OpenCode gets the add-on through `OPENCODE_CONFIG_CONTENT`, and Pi through `-e`. Neither writes the token to a file.
 
 An agent that takes a key only from its environment gets it from `secret()` on `HomeSignInOnMachine`, at its launch. It gets a replaced key at its next launch. Never put the key in `role_materials`, because that goes into the database.
 

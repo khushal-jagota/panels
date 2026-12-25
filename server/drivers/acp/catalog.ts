@@ -21,13 +21,13 @@ import type { StopOptions } from '../../lifecycle/contracts.ts';
 import { authentication_state } from './authentication.ts';
 import { AcpClient } from './client.ts';
 import { acp_home_key, home_key_needed, type AcpHomeKey } from './home_key.ts';
-import { with_home_sign_in } from '../core/home_sign_in.ts';
 import { answer_names_first, read_model_list, type ModelListRecipe } from './model_list.ts';
 import { acp_child_environment } from './environment.ts';
 import { CHILD_OUTPUT_LINE_LIMIT_BYTES } from './configuration.ts';
 import type { ExecutorCatalogCustody, ExecutorDriverHost } from '../core/executor.ts';
 import type { DriverStatus } from '../core/status.ts';
 import type { AnyAgentDriver } from '../core/driver.ts';
+import { home_sign_in_environment, with_home_sign_in } from '../core/home_sign_in.ts';
 
 type Host = Pick<ExecutorDriverHost, 'environment' | 'child_processes' | 'home_sign_in'>;
 export interface AcpCatalog extends Partial<ModelListRecipe> {
@@ -41,6 +41,14 @@ export interface AcpCatalog extends Partial<ModelListRecipe> {
   /** For an agent that does not give its models as session options. */
   read_models?(session: NewSessionResponse): Promise<CatalogAnswer>;
   sign_in_error?(error: unknown): string | null;
+  /** On a machine that uses the sign-ins of the home. */
+  readonly home_sign_in?: {
+    /** Such as `ChatGPT sign-in`. */
+    readonly name: string;
+    /** The words when only a person at the home can help. */
+    readonly needed: string;
+    readonly environment: readonly (readonly [string, string])[];
+  };
   /**
    * A driver's own recognition of a setup error raised while it computes the child environment,
    * before any process starts. It returns fixed, trusted guidance for an error it recognizes by
@@ -49,6 +57,12 @@ export interface AcpCatalog extends Partial<ModelListRecipe> {
    */
   environment_error?(error: unknown): string | null;
 }
+
+/** More variables for an agent that uses the sign-in of the home. */
+export const home_environment = (catalog: AcpCatalog, host: Pick<Host, 'home_sign_in'>) =>
+  catalog.home_sign_in && host.home_sign_in
+    ? [...catalog.home_sign_in.environment, home_sign_in_environment(host.home_sign_in)]
+    : [];
 
 export function acp_command(catalog: AcpCatalog, executable: string) {
   return [executable, ...catalog.launch_args];
@@ -68,7 +82,8 @@ interface CatalogFailureContext {
   readonly phase: CatalogProbePhase;
   /** What stopped the probe. Its reason is that of the stop that came first. */
   readonly stopped: AbortSignal;
-  readonly home_key: AcpHomeKey | undefined;
+  /** The words when the agent refuses what the home gave it. Undefined: it uses its own sign-in. */
+  readonly home_refused: string | undefined;
 }
 
 /**
@@ -97,15 +112,15 @@ function classify_catalog_failure(
   if (catalog.sign_in_error?.(error))
     return answer({
       identity: identity('unauthenticated'),
-      diagnoses: context.home_key ? [context.home_key.refused] : [],
+      diagnoses: context.home_refused ? [context.home_refused] : [],
     });
   if (context.phase === 'environment') {
     const guidance = catalog.environment_error?.(error);
     return answer({ diagnoses: [guidance ?? `${label} could not list models.`] });
   }
   if (context.phase === 'starting') {
-    // Nobody signs in on a machine that uses the key of the home.
-    const setup = context.home_key ? null : catalog.driver.manifest.status_recipe.login_command;
+    // Nobody signs in on a machine that uses the sign-ins of the home.
+    const setup = context.home_refused ? null : catalog.driver.manifest.status_recipe.login_command;
     const check = setup ? ` To check its setup, run \`${setup}\`.` : '';
     return answer({
       diagnoses: [`${label} could not list models. ${label} did not finish starting up.${check}`],
@@ -138,6 +153,7 @@ async function probe(
     const environment = acp_child_environment(
       [
         ...(await catalog.environment(host.environment, cwd, signal)),
+        ...home_environment(catalog, host),
         ...(home_key ? await home_key_now(home_key, signal) : []),
       ],
       { role_materials: null },
@@ -264,7 +280,9 @@ export function create_catalog(
       const failure = classify_catalog_failure(catalog, error, {
         phase: progress.phase,
         stopped,
-        home_key: acp_home_key(catalog.driver, host.home_sign_in),
+        home_refused:
+          acp_home_key(catalog.driver, host.home_sign_in)?.refused ??
+          (host.home_sign_in && catalog.home_sign_in?.needed),
       });
       return failure.cancelled
         ? failure
@@ -284,9 +302,13 @@ export function create_catalog(
     driver_kind,
     manifest,
     read_catalog,
-    name: 'key',
-    needed: home_key_needed(catalog.driver),
-    home_sign_in: () => home_key()?.on_machine,
+    ...(catalog.home_sign_in
+      ? { ...catalog.home_sign_in, home_sign_in: () => host?.home_sign_in }
+      : {
+          name: 'key',
+          needed: home_key_needed(catalog.driver),
+          home_sign_in: () => home_key()?.on_machine,
+        }),
   });
   return {
     status,
