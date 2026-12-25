@@ -133,6 +133,14 @@ service has a higher revision. The service deletes each address that a request l
 app sends the saved card addresses until ActivityKit reports that the card is gone. The app gives
 card tokens to the service before it reports their addresses to the home.
 
+A new pass, or a new alert token, needs the proof of this iPhone. The app asks the push service for it,
+and Apple brings it as a silent alert. The app takes it while it is open, or finds it in Notification
+Center at the next return. It asks again at the earliest after ten minutes. The proof names no home and
+survives Remove. No home gets it.
+
+A card that comes through the service names its pass. The app ends a card of a pass that it does not
+have.
+
 The passes are one item in the shared Keychain. It stays on this iPhone and is readable after the
 first unlock. The same item holds the delete list. Turn off, a change of home, a withdrawn
 permission and Remove each put passes on that list. The app sends the deletes at each start and

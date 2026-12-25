@@ -19,11 +19,15 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
         service = PushService(session: session)
     }
 
+    /// Apple must first bring the proof of this iPhone.
+    struct WaitsForProof: Error {}
+
     // MARK: Renew
 
-    /// The service has these addresses when this returns. The home can then get them.
-    func renew(for connection: UUID, appleToken: String) async throws -> PushPass {
-        try await send(connection) { $0.alert = try Self.address($0.alert, for: appleToken) }
+    /// The service has these addresses when this returns. The home can then get them. A start without
+    /// a screen must not ask for a proof.
+    func renew(for connection: UUID, appleToken: String, canAsk: Bool) async throws -> PushPass {
+        try await send(connection, canAsk: canAsk) { $0.alert = try Self.address($0.alert, for: appleToken) }
     }
 
     /// ActivityKit gives its tokens some time after a start. A missing token keeps the address, and
@@ -40,28 +44,37 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
             try change(&next)
             if next == pass { return pass }
         }
-        return try await send(pass.connection, change)
+        return try await send(pass.connection, canAsk: false, change)
     }
 
-    private func send(_ connection: UUID, _ change: (inout PushPass) throws -> Void) async throws -> PushPass {
+    private func send(_ connection: UUID, canAsk: Bool, _ change: (inout PushPass) throws -> Void) async throws -> PushPass {
         guard Date.now >= waitUntil else { throw PushService.Unavailable() }
         var pass = try storage.read().passes.first { $0.connection == connection } ?? Self.make(for: connection)
         try change(&pass)
         var known = 0
         // An address that the service refuses as old or closed gets a new number or a new pass.
         for _ in 0..<3 {
-            pass.revision = max(pass.revision, known) + 1
+            let token = pass.alert?.token
+            let proof = try storage.read().proof.flatMap { $0.token == token ? $0.value : nil }
+            if pass.takenToken != token, proof == nil {
+                if canAsk, let token { try await askForProof(token) }
+                throw WaitsForProof()
+            }
+            // The service refuses a pass that it does not know if the revision is above 1.
+            let isNew = pass.takenToken == nil && pass.revision <= 1 && known == 0
+            pass.revision = isNew ? 1 : max(pass.revision, known) + 1
             pass.saved = false
             try save(pass)
-            let answer = await service.put(pass)
+            let answer = await service.put(pass, proof: proof)
             // The person can turn notifications off, or change something else, during the request.
             guard let current = try storage.read().passes.first(where: { $0.id == pass.id }) else { throw CancellationError() }
             let sent = pass
             pass = current
             switch answer {
             case .saved:
-                guard current.revision == sent.revision else { return sent }
+                guard current == sent else { return sent }
                 pass.saved = true
+                pass.takenToken = token
                 try save(pass)
                 return pass
             case .oldRevision(let revision):
@@ -73,10 +86,14 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
                                 cardStart: try current.cardStart.map { try Self.address(nil, for: $0.token) },
                                 cardUpdate: try current.cardUpdate.map { try Self.address(nil, for: $0.token) })
                 known = 0
+            case .proofNeeded:
+                try dropProof(proof)
+                if canAsk, let token { try await askForProof(token) }
+                throw WaitsForProof()
             case .unavailable(let seconds):
                 wait(seconds)
                 throw PushService.Unavailable()
-            case .refused, .deleted:
+            case .refused, .deleted, .asked:
                 pushLog.error("The push service refused a pass.")
                 throw PushService.Unavailable()
             }
@@ -93,6 +110,41 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
 
     private func wait(_ seconds: Double?) {
         if let seconds { waitUntil = max(waitUntil, .now.addingTimeInterval(seconds)) }
+    }
+
+    // MARK: Proof
+
+    var waitsForProof: Bool { (try? storage.read().proof).map { $0.value == nil } ?? false }
+
+    /// It takes only an answer to a question. The first value stays until the service refuses it.
+    func take(proof value: String) {
+        guard waitsForProof, var all = try? storage.read() else { return }
+        all.proof?.value = value
+        try? storage.write(all)
+    }
+
+    private func dropProof(_ value: String?) throws {
+        var all = try storage.read()
+        guard all.proof?.value == value else { return }
+        all.proof?.value = nil
+        try storage.write(all)
+    }
+
+    private func askForProof(_ token: String) async throws {
+        var all = try storage.read()
+        if let last = all.proof, last.token == token, !last.canAskAgain { return }
+        all.proof = PushProof(token: token)
+        try storage.write(all)
+        switch await service.askForProof(token: token) {
+        case .asked: return
+        case .unavailable(let seconds):
+            all = try storage.read()
+            guard all.proof?.token == token else { return }
+            all.proof?.wait = seconds ?? 0
+            try storage.write(all)
+            if seconds == nil { throw PushService.Unavailable() }
+        default: pushLog.error("The push service refused the question for a proof.")
+        }
     }
 
     // MARK: Delete

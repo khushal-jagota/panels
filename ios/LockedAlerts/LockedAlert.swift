@@ -13,7 +13,9 @@ enum LockedAlert {
         let lock = HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: key), salt: Data(),
                                           info: Data("rs-alert-lock-1".utf8), outputByteCount: 32)
         guard let opened = try? AES.GCM.open(box, using: lock, authenticating: Data("rs-alert-1".utf8)) else { return nil }
-        return try? JSONSerialization.jsonObject(with: opened) as? [String: Any]
+        guard var fields = try? JSONSerialization.jsonObject(with: opened) as? [String: Any] else { return nil }
+        fields["proof"] = nil
+        return fields
     }
 
     static func open(_ userInfo: [AnyHashable: Any], storage: PushPassStorage = .shared) -> [String: Any]? {

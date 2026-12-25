@@ -5,8 +5,8 @@ struct PushService: Sendable {
     static let address = URL(string: "https://push.regularstaff.com")!
 
     enum Answer: Equatable {
-        case saved, deleted
-        case closed, wrongKey, oldRevision(Int)
+        case saved, deleted, asked
+        case closed, wrongKey, proofNeeded, oldRevision(Int)
         case unavailable(retryAfter: Double?)
         case refused(Int)
     }
@@ -18,26 +18,33 @@ struct PushService: Sendable {
 
     init(session: URLSession) { self.session = HomeLocation.probeSession(session) }
 
-    func put(_ pass: PushPass) async -> Answer {
+    /// The service sends the proof to this token through Apple.
+    func askForProof(token: String) async -> Answer {
+        guard let body = try? JSONEncoder().encode(["token": token]) else { return .refused(0) }
+        return await send("POST", path: "v1/proofs", phoneKey: nil, body: body)
+    }
+
+    func put(_ pass: PushPass, proof: String?) async -> Answer {
         struct Body: Encodable {
             struct Addresses: Encodable { let alert, card_start, card_update: PushAddress? }
             let revision: Int
+            let proof: String?
             let addresses: Addresses
         }
-        let body = Body(revision: pass.revision, addresses: .init(alert: pass.alert, card_start: pass.cardStart, card_update: pass.cardUpdate))
+        let body = Body(revision: pass.revision, proof: proof, addresses: .init(alert: pass.alert, card_start: pass.cardStart, card_update: pass.cardUpdate))
         guard let data = try? JSONEncoder().encode(body) else { return .refused(0) }
-        return await send("PUT", id: pass.id, phoneKey: pass.phoneKey, body: data)
+        return await send("PUT", path: "v1/passes/\(pass.id)", phoneKey: pass.phoneKey, body: data)
     }
 
     func delete(_ entry: PushPassDelete) async -> Answer {
-        await send("DELETE", id: entry.id, phoneKey: entry.phoneKey, body: nil)
+        await send("DELETE", path: "v1/passes/\(entry.id)", phoneKey: entry.phoneKey, body: nil)
     }
 
-    private func send(_ method: String, id: String, phoneKey: String, body: Data?) async -> Answer {
+    private func send(_ method: String, path: String, phoneKey: String?, body: Data?) async -> Answer {
         struct Reply: Decodable { let code: String; let revision: Int?; let retry_after: Double? }
-        var request = URLRequest(url: Self.address.appending(path: "v1/passes/\(id)"), timeoutInterval: RequestLimits.short)
+        var request = URLRequest(url: Self.address.appending(path: path), timeoutInterval: RequestLimits.short)
         request.httpMethod = method
-        request.setValue("Bearer " + phoneKey, forHTTPHeaderField: "Authorization")
+        if let phoneKey { request.setValue("Bearer " + phoneKey, forHTTPHeaderField: "Authorization") }
         if let body {
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -48,6 +55,8 @@ struct PushService: Sendable {
         switch (status, reply?.code) {
         case (200, "saved"): return .saved
         case (200, "deleted"): return .deleted
+        case (200, "asked"): return .asked
+        case (403, "proof_needed"): return .proofNeeded
         case (410, "deleted"): return .closed
         case (403, "wrong_key"): return .wrongKey
         case (409, "old_revision"): return .oldRevision(reply?.revision ?? 0)

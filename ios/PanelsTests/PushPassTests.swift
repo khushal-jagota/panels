@@ -1,18 +1,20 @@
+import CryptoKit
 import XCTest
 import UserNotifications
 import os
 @testable import Panels
 
 /// The push service and the homes behind one stand-in. It refuses what the real service refuses: a
-/// wrong form, a lower revision, another phone key, and a pass that was deleted.
+/// wrong form, a lower revision, another phone key, a missing proof, and a pass that was deleted.
 private final class PushStandIn: Sendable {
     struct Call: @unchecked Sendable {
         let method: String, host: String, path: String, body: String
         let authorization: String?
         var fields: [String: Any] { (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any] ?? [:] }
-        func address(_ kind: String) -> [String: String]? { (fields["addresses"] as? [String: Any])?[kind] as? [String: String] }
+        var addresses: [String: [String: String]] { fields["addresses"] as? [String: [String: String]] ?? [:] }
+        func address(_ kind: String) -> [String: String]? { addresses[kind] }
     }
-    struct Pass { var key: String, revision: Int, body: String, deleted: Bool }
+    struct Pass { var key: String, revision: Int, body: String, addresses: [String: [String: String]], deleted: Bool }
     struct State {
         var calls: [Call] = []
         var passes: [String: Pass] = [:]
@@ -33,6 +35,9 @@ private final class PushStandIn: Sendable {
     func start() {
         HomesStub.reset()
         HomesStub.answer { [self] in answer($0) }
+    }
+    static func proof(of token: String) -> String {
+        SHA256.hash(data: Data(token.utf8)).map { String(format: "%02x", $0) }.joined()
     }
     func set(_ change: (inout State) -> Void) { state.withLockUnchecked { change(&$0) } }
     var passes: [String: Pass] { state.withLockUnchecked { $0.passes } }
@@ -55,6 +60,11 @@ private final class PushStandIn: Sendable {
                 let answer = #"{"registered":true,"removed":true,"applied":true,"generation":0,"registration_version":1}"#
                 return method == "PUT" && url.path == Self.devices && state.held == host ? .held(answer) : .json(answer)
             }
+            if url.path == "/v1/proofs" {
+                let token = call.fields["token"] as? String
+                return method == "POST" && call.authorization == nil && call.fields.count == 1 && token?.wholeMatch(of: /([0-9a-f]{2}){32,256}/) != nil
+                    ? .json(#"{"code":"asked"}"#) : .location(400, #"{"code":"bad_request"}"#, nil)
+            }
             let id = url.lastPathComponent, key = String((call.authorization ?? "").dropFirst("Bearer ".count))
             guard id.wholeMatch(of: /[0-9a-f]{32}/) != nil, key.wholeMatch(of: /[0-9a-f]{64}/) != nil,
                   method == "DELETE" ? call.body.isEmpty : Self.isPass(call) else { return .location(400, #"{"code":"bad_request"}"#, nil) }
@@ -62,23 +72,27 @@ private final class PushStandIn: Sendable {
             let pass = state.passes[id]
             if let pass, pass.key != key { return .location(403, #"{"code":"wrong_key"}"#, nil) }
             if method == "DELETE" {
-                state.passes[id] = Pass(key: key, revision: pass?.revision ?? 0, body: "", deleted: true)
+                state.passes[id]?.deleted = true
                 return .json(#"{"code":"deleted"}"#)
             }
-            if pass?.deleted == true { return .location(410, #"{"code":"deleted"}"#, nil) }
             let revision = call.fields["revision"] as? Int ?? 0
-            if let pass, revision < pass.revision || (revision == pass.revision && call.body != pass.body) {
+            if pass?.deleted == true || (pass == nil && revision > 1) { return .location(410, #"{"code":"deleted"}"#, nil) }
+            if let pass, revision < pass.revision || (revision == pass.revision && call.addresses != pass.addresses) {
                 return .location(409, #"{"code":"old_revision","revision":\#(pass.revision)}"#, nil)
             }
-            state.passes[id] = Pass(key: key, revision: revision, body: call.body, deleted: false)
+            let token = call.address("alert")?["token"] ?? ""
+            if pass?.addresses["alert"]?["token"] != token, call.fields["proof"] as? String != Self.proof(of: token) {
+                return .location(403, #"{"code":"proof_needed"}"#, nil)
+            }
+            state.passes[id] = Pass(key: key, revision: revision, body: call.body, addresses: call.addresses, deleted: false)
             if state.losesAnswers { return .fails(.networkConnectionLost) }
             return state.held == host ? .held(#"{"code":"saved"}"#) : .json(#"{"code":"saved"}"#)
         }
     }
 
     private static func isPass(_ call: Call) -> Bool {
-        guard call.body.utf8.count <= 8192, Set(call.fields.keys) == ["revision", "addresses"], let revision = call.fields["revision"] as? Int, revision >= 1,
-              let addresses = call.fields["addresses"] as? [String: [String: String]], !addresses.isEmpty,
+        guard call.body.utf8.count <= 8192, Set(call.fields.keys).subtracting(["proof"]) == ["revision", "addresses"], let revision = call.fields["revision"] as? Int, revision >= 1,
+              let addresses = call.fields["addresses"] as? [String: [String: String]], addresses["alert"] != nil,
               Set(addresses.keys).isSubset(of: ["alert", "card_start", "card_update"]) else { return false }
         return Set(addresses.values.map { $0["address"] }).count == addresses.count && Set(addresses.values.map { $0["token"] }).count == addresses.count
             && addresses.values.allSatisfy {
@@ -112,6 +126,8 @@ private final class PushStandIn: Sendable {
         suite = "push-pass-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suite)
         storage = .memory()
+        // This iPhone has its proof.
+        try storage.write(PushPasses(proof: PushProof(token: appleToken(0xA1), value: PushStandIn.proof(of: appleToken(0xA1)))))
         session = HomesStub.session()
         permission = OSAllocatedUnfairLock(initialState: .authorized)
         push = PushStandIn()
@@ -123,10 +139,11 @@ private final class PushStandIn: Sendable {
         UserDefaults().removePersistentDomain(forName: suite)
     }
 
-    private func start(token: UInt8? = 0xA1) -> NotificationController {
+    private func start(token: UInt8? = 0xA1, deliveredProof: String? = nil) -> NotificationController {
         let permission = permission
         let controller = NotificationController(registrationEnabled: true, defaults: defaults, passStorage: storage, pushServiceSession: session,
-            notificationAuthorization: { permission.withLock { $0 } }, bundleIdentifier: { "app.panels.test" }, selectedServer: { nil })
+            notificationAuthorization: { permission.withLock { $0 } }, bundleIdentifier: { "app.panels.test" }, selectedServer: { nil },
+            takeDeliveredProof: { deliveredProof })
         if let token { controller.receivedDeviceToken(Data(repeating: token, count: 32)) }
         return controller
     }
@@ -204,6 +221,9 @@ private final class PushStandIn: Sendable {
 
         // A new Apple token gets a new address in the same pass.
         next.receivedDeviceToken(Data(repeating: 0xB2, count: 32))
+        try await waitFor("the question for a proof") { next.registrationMessage.hasPrefix("Waiting for Apple") }
+        XCTAssertEqual(push.calls("PUT", "fern-pass.invalid", PushStandIn.devices).count, 2, "The home keeps the old registration meanwhile")
+        await next.receivedProof(PushStandIn.proof(of: appleToken(0xB2)))
         try await waitFor("the new Apple token") { push.calls("PUT", "fern-pass.invalid", PushStandIn.devices).count == 3 }
         let device2 = try XCTUnwrap(push.calls("PUT", "fern-pass.invalid", PushStandIn.devices).last)
         XCTAssertNotEqual(device2.fields["device_token"] as? String, address)
@@ -432,6 +452,85 @@ private final class PushStandIn: Sendable {
         XCTAssertTrue(try XCTUnwrap(push.passes.values.first).body.contains(address))
     }
 
+    // MARK: Proof of this iPhone
+
+    private func seedProof(_ value: String?, asked: Date) throws {
+        try storage.write(PushPasses(proof: PushProof(token: appleToken(0xA1), value: value, asked: asked)))
+    }
+    private var questions: [PushStandIn.Call] { push.calls("POST", PushStandIn.service, "/v1/proofs") }
+
+    /// Risk: a new iPhone never registers, asks Apple at each return, or gives its proof to a home.
+    func testANewIPhoneWaitsForItsProofBeforeItRegisters() async throws {
+        try storage.write(PushPasses())
+        let proof = PushStandIn.proof(of: appleToken(0xA1))
+        let controller = start()
+        try await open(controller, at: fern)
+        try await open(controller, at: fern)
+        XCTAssertEqual(questions.map(\.body), [#"{"token":"\#(appleToken(0xA1))"}"#])
+        XCTAssertTrue(push.calls("PUT").isEmpty)
+        XCTAssertTrue(controller.registrationMessage.hasPrefix("Waiting for Apple"))
+
+        // The app was closed when the alert arrived.
+        let next = start(deliveredProof: proof)
+        try await open(next, at: fern)
+        XCTAssertEqual(next.registrationMessage, registered)
+        XCTAssertEqual(questions.count, 1)
+        XCTAssertEqual(push.calls("PUT", PushStandIn.service).first?.fields["revision"] as? Int, 1)
+        XCTAssertFalse(push.calls(nil, "fern-pass.invalid").contains { $0.body.contains(proof) })
+    }
+
+    /// Risk: a wrong proof stays, or a failed first try leaves a number that the service refuses.
+    func testAWrongProofIsReplacedAndTheNewPassKeepsItsFirstRevision() async throws {
+        try seedProof(String(repeating: "0d", count: 32), asked: .now.addingTimeInterval(-700))
+        let controller = start()
+        try await open(controller, at: fern)
+        XCTAssertEqual(questions.count, 1)
+        XCTAssertTrue(push.passes.isEmpty)
+        await controller.receivedProof(PushStandIn.proof(of: appleToken(0xA1)))
+        XCTAssertEqual(controller.registrationMessage, registered)
+        XCTAssertEqual(push.calls("PUT", PushStandIn.service).prefix(2).map { $0.fields["revision"] as? Int }, [1, 1])
+    }
+
+    func testAStartWithoutAScreenNeverAsksAndAFutureQuestionCountsAsNone() async throws {
+        try seedProof(nil, asked: .now.addingTimeInterval(86_400))
+        let keeper = PushPassKeeper(storage: storage, session: session)
+        for canAsk in [false, true] {
+            do {
+                _ = try await keeper.renew(for: UUID(), appleToken: appleToken(0xA1), canAsk: canAsk)
+                XCTFail("There is no proof yet")
+            } catch is PushPassKeeper.WaitsForProof {}
+            XCTAssertEqual(questions.count, canAsk ? 1 : 0)
+        }
+    }
+
+    /// Risk: a home puts a proof into its own alert.
+    func testOnlyAnAlertThatIsNotLockedBringsAProof() throws {
+        let proof = PushStandIn.proof(of: appleToken(0xA1)), pass = String(repeating: "0a", count: 16), key = String(repeating: "0b", count: 32)
+        XCTAssertEqual(PushProof.value(in: ["proof": proof]), proof)
+        XCTAssertNil(PushProof.value(in: ["proof": proof, "pass": pass]))
+        XCTAssertNil(PushProof.value(in: ["proof": proof, "sealed": "AQ=="]))
+        XCTAssertNil(PushProof.value(in: ["proof": "short"]))
+        let lock = HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: Data(repeating: 0x0B, count: 32)), salt: Data(),
+                                          info: Data("rs-alert-lock-1".utf8), outputByteCount: 32)
+        let text = Data(#"{"aps":{},"route":"/#/review","proof":"\#(proof)"}"#.utf8)
+        let box = try AES.GCM.seal(text, using: lock, authenticating: Data("rs-alert-1".utf8))
+        let sealed = (Data([1]) + (try XCTUnwrap(box.combined))).base64EncodedString()
+        let fields = try XCTUnwrap(LockedAlert.open(["pass": pass, "sealed": sealed]) { $0 == pass ? key : nil })
+        XCTAssertEqual(fields["route"] as? String, "/#/review")
+        XCTAssertNil(PushProof.value(in: fields))
+    }
+
+    /// Risk: a home that the person left keeps its card, or its number ends the card of the next home.
+    func testACardOfAPassThatThisIPhoneDoesNotHaveEnds() {
+        let left = LiveActivityTokens.Activity(id: "left", generation: 9, state: "active", pass: "old")
+        let own = LiveActivityTokens.Activity(id: "own", generation: 5, state: "active", pass: "new")
+        let direct = LiveActivityTokens.Activity(id: "direct", generation: 4, state: "active")
+        let snapshot = ReviewActivityInventory.snapshot(activities: [left, own, direct], tokens: [:], pushToStart: nil, hasPass: { $0 == "new" })
+        XCTAssertEqual(snapshot.selectedActivityID, "own")
+        XCTAssertEqual(snapshot.activities, [direct, own])
+        XCTAssertEqual(snapshot.observedGeneration, 5)
+    }
+
     /// Risk: one delete that must wait holds back the others, also at a start without a screen.
     func testAStartWithoutAScreenSendsEachDeleteThatCanGo() async throws {
         let ids = ["0a", "0b"].map { String(repeating: $0, count: 16) }
@@ -439,7 +538,7 @@ private final class PushStandIn: Sendable {
         push.set { $0.busy = [ids[0]] }
         let controller = start(token: nil)
         await controller.resumeWithoutScene()
-        try await waitFor("the second delete") { push.passes[ids[1]]?.deleted == true }
+        try await waitFor("the second delete") { (try? storage.read())?.deletes.count == 1 }
         await controller.sendPassDeletes()
         XCTAssertEqual(try storage.read().deletes.map(\.id), [ids[0]])
         XCTAssertEqual(push.calls("DELETE", PushStandIn.service, "/v1/passes/" + ids[0]).count, 1, "It waits as long as the service asked")

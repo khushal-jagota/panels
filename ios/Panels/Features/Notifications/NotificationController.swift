@@ -28,6 +28,9 @@ import UserNotifications
     /// either order, so one more registration follows.
     private var registerAgain = false
     private var registeringConnection: UUID?
+    /// Only a person who opened the app can wait for the proof.
+    private var opened = false
+    private static let waitsForApple = "Waiting for Apple to confirm this iPhone. Keep the app open for a moment."
     private(set) var homeStillNotifies = false
     private(set) var leftHomeStillNotifies: URL?
     private var stopping = Set<URL>()
@@ -51,6 +54,7 @@ import UserNotifications
     private let replyOutbox: Outbox
     private let passes: PushPassKeeper
     private let selectedServer: () -> URL?
+    private let takeDeliveredProof: () async -> String?
     private let postLocalNotification: (UNNotificationRequest) async throws -> Void
     private let removeLocalNotifications: ([String]) -> Void
     private static let replyAlertsKey = "panels.push.replyAlerts"
@@ -68,6 +72,7 @@ import UserNotifications
          },
          bundleIdentifier: @escaping () -> String? = { Bundle.main.bundleIdentifier },
          selectedServer: @escaping () -> URL? = { AppStore.configuredBaseURL },
+         takeDeliveredProof: @escaping () async -> String? = { await NotificationController.deliveredProof() },
          removeLocalNotifications: @escaping ([String]) -> Void = { ids in
              let center = UNUserNotificationCenter.current()
              center.removePendingNotificationRequests(withIdentifiers: ids)
@@ -85,6 +90,7 @@ import UserNotifications
         passes = PushPassKeeper(storage: passStorage, session: pushServiceSession)
         turnedOff = defaults.bool(forKey: Self.turnedOffKey)
         self.selectedServer = selectedServer
+        self.takeDeliveredProof = takeDeliveredProof
         self.removeLocalNotifications = removeLocalNotifications
         self.postLocalNotification = postLocalNotification
     }
@@ -166,6 +172,8 @@ import UserNotifications
 #if canImport(UIKit)
             UIApplication.shared.registerForRemoteNotifications()
 #endif
+            opened = true
+            if passes.waitsForProof, let proof = await takeDeliveredProof() { passes.take(proof: proof) }
             // The service or the home can have lost the pass meanwhile.
             await registerTokenIfPossible(renewing: registeredPassID != nil)
             await reportLiveActivityIfPossible()
@@ -183,6 +191,45 @@ import UserNotifications
                 dropRegistration()
                 registrationMessage = "This device is disconnected from notifications."
             } catch { registrationMessage = "Could not disconnect this device: \(error.localizedDescription)" }
+        }
+    }
+
+    // MARK: Proof of this iPhone
+
+    func receivedProof(_ proof: String) async {
+        guard passes.waitsForProof else { return }
+        passes.take(proof: proof)
+        registerAgain = registerAgain || registering
+        await registerTokenIfPossible(renewing: registeredPassID != nil)
+    }
+
+    /// Apple brings the proof as a silent alert, which a closed app finds here.
+    nonisolated static func deliveredProof() async -> String? {
+        await withCheckedContinuation { continuation in
+            UNUserNotificationCenter.current().getDeliveredNotifications { notifications in
+                let found = notifications.compactMap { notification in
+                    PushProof.value(in: notification.request.content.userInfo).map { (id: notification.request.identifier, proof: $0) }
+                }
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: found.map(\.id))
+                continuation.resume(returning: found.first?.proof)
+            }
+        }
+    }
+
+    private var canAskForProof: Bool {
+#if canImport(UIKit)
+        opened && UIApplication.shared.applicationState != .background
+#else
+        opened
+#endif
+    }
+
+    private func showWaitForProof() {
+        registrationMessage = Self.waitsForApple
+        Task {
+            try? await Task.sleep(for: .seconds(20))
+            guard registrationMessage == Self.waitsForApple else { return }
+            registrationMessage = "Apple did not confirm this iPhone yet. Open the app again later."
         }
     }
 
@@ -616,7 +663,7 @@ import UserNotifications
         var registration: HomePushRegistration?
         func startAgain() async {
             registering = false
-            await registerTokenIfPossible()
+            await registerTokenIfPossible(renewing: registeredPassID != nil)
             // A registration of an earlier start can still need its stop.
             if let registration { await stopIfLeft(registration) } else { await stopLeftHomes() }
         }
@@ -634,7 +681,7 @@ import UserNotifications
             var pass: PushPass?
             if way == .service, let connection {
                 registeringConnection = connection
-                pass = try await passes.renew(for: connection, appleToken: deviceToken)
+                pass = try await passes.renew(for: connection, appleToken: deviceToken, canAsk: canAskForProof)
                 guard current() else { return await startAgain() }
             }
             guard way != .off else {
@@ -661,6 +708,9 @@ import UserNotifications
             registrationMessage = "This device is registered for notifications."
             registering = false
             await reportLiveActivityIfPossible()
+        } catch is PushPassKeeper.WaitsForProof {
+            registering = false
+            showWaitForProof()
         } catch {
             registering = false
             let words = ServerActionFailure.message(error)
@@ -716,7 +766,11 @@ final class PanelsNotificationDelegate: NSObject, UIApplicationDelegate, UNUserN
     }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                            withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void) {
-        Task { @MainActor in completionHandler([.banner, .list, .sound]) }
+        let proof = PushProof.value(in: notification.request.content.userInfo)
+        Task { @MainActor in
+            completionHandler(proof == nil ? [.banner, .list, .sound] : [])
+            if let proof { await NotificationController.shared.receivedProof(proof) }
+        }
     }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                            withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
@@ -727,13 +781,15 @@ final class PanelsNotificationDelegate: NSObject, UIApplicationDelegate, UNUserN
         // The extension could not open an alert that arrived before the first unlock.
         let userInfo = LockedAlert.open(content.userInfo) ?? content.userInfo
         let open = isDefaultTap ? NotificationRouting.parse(userInfo) : nil
+        let proof = PushProof.value(in: content.userInfo)
         let text = response.actionIdentifier == NotificationActions.reply ? (response as? UNTextInputNotificationResponse)?.userText : nil
         let reply = text == nil ? nil : NotificationRouting.reply(userInfo, title: content.title)
         let notificationID = response.notification.request.identifier
         Task { @MainActor in
             let start = OpenedApp.start
             start.openIfReadable(unlocked: UIApplication.shared.isProtectedDataAvailable)
-            if isDefaultTap { start.whenOpen { _ in NotificationController.shared.receivedTap(open, notificationID: notificationID) } }
+            if let proof { start.whenOpen { _ in Task { await NotificationController.shared.receivedProof(proof) } } }
+            else if isDefaultTap { start.whenOpen { _ in NotificationController.shared.receivedTap(open, notificationID: notificationID) } }
             if let text {
                 if start.opened != nil {
                     await NotificationController.shared.receivedReply(reply, text: text, notificationID: notificationID)

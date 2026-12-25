@@ -37,11 +37,8 @@ import Foundation
         highestGeneration = max(highestGeneration, minimumGeneration)
         let activities = Activity<ReviewActivityAttributes>.activities
         for activity in activities { follow(activity) }
-        let inventory = activities.map {
-            LiveActivityTokens.Activity(id: $0.id, generation: $0.attributes.generation.map(Int.init), state: Self.state($0.activityState))
-        }
-        let snapshot = ReviewActivityInventory.snapshot(activities: inventory, tokens: tokens, pushToStart: pushToStart,
-                                                      minimumGeneration: highestGeneration)
+        let snapshot = ReviewActivityInventory.snapshot(activities: activities.map { Self.card($0) }, tokens: tokens, pushToStart: pushToStart,
+                                                      minimumGeneration: highestGeneration, hasPass: Self.hasPass)
         changed(snapshot)
         for activity in activities where activity.id != snapshot.selectedActivityID && !ending.contains(activity.id) {
             let activityID = activity.id
@@ -65,7 +62,8 @@ import Foundation
 
     private func follow(_ activity: Activity<ReviewActivityAttributes>) {
         // Keep the generation after ActivityKit removes an activity from its inventory.
-        highestGeneration = max(highestGeneration, ReviewActivityInventory.accepted(activity.attributes.generation.map(Int.init)) ?? 0)
+        let card = Self.card(activity)
+        if ReviewActivityInventory.counts(card, hasPass: Self.hasPass) { highestGeneration = max(highestGeneration, card.generation ?? 0) }
         guard followed.insert(activity.id).inserted else { return }
         if let token = activity.pushToken { tokens[activity.id] = Self.hex(token) }
         Task { [weak self] in
@@ -77,6 +75,16 @@ import Foundation
         Task { [weak self] in
             for await _ in activity.activityStateUpdates { self?.refreshInventory() }
         }
+    }
+
+    private static func card(_ activity: Activity<ReviewActivityAttributes>) -> LiveActivityTokens.Activity {
+        .init(id: activity.id, generation: activity.attributes.generation.map(Int.init), state: state(activity.activityState),
+              pass: activity.attributes.pass)
+    }
+
+    /// Before the first unlock the passes cannot be read, and the card stays.
+    nonisolated private static func hasPass(_ id: String) -> Bool {
+        (try? PushPassStorage.shared.read())?.passes.contains { $0.id == id } ?? true
     }
 
     /// Reacquire the non-Sendable Activity outside the main actor. Only its ID crosses actors.

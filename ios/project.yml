@@ -132,7 +132,6 @@ targets:
         DEVELOPMENT_TEAM: FB99BBDJBA
         CODE_SIGN_STYLE: Automatic
         MARKETING_VERSION: '0.1'
-        CURRENT_PROJECT_VERSION: 21
         CODE_SIGN_ENTITLEMENTS: PanelsNotificationService/PanelsNotificationService.entitlements
         INFOPLIST_FILE: PanelsNotificationService/Info.plist
         GENERATE_INFOPLIST_FILE: YES

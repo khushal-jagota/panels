@@ -9,6 +9,11 @@ enum ReviewActivityInventory {
         generation.flatMap { (0...Int((now.timeIntervalSince1970 + clockTolerance) * 1000)).contains($0) ? $0 : nil }
     }
 
+    /// A card of a pass that this iPhone does not have is from a home that the person left.
+    static func counts(_ activity: LiveActivityTokens.Activity, hasPass: (String) -> Bool) -> Bool {
+        (activity.generation == nil || accepted(activity.generation) != nil) && activity.pass.map(hasPass) ?? true
+    }
+
     static func selectedID(_ activities: [LiveActivityTokens.Activity], minimumGeneration: Int = 0) -> String? {
         let newest = activities.max {
             let left = $0.generation ?? 0
@@ -19,8 +24,9 @@ enum ReviewActivityInventory {
         return newest.state == "active" || newest.state == "stale" || newest.state == "pending" ? newest.id : nil
     }
 
-    static func snapshot(activities: [LiveActivityTokens.Activity], tokens: [String: String], pushToStart: String?, minimumGeneration: Int = 0) -> LiveActivityTokens {
-        let activities = activities.filter { $0.generation == nil || accepted($0.generation) != nil }
+    static func snapshot(activities: [LiveActivityTokens.Activity], tokens: [String: String], pushToStart: String?, minimumGeneration: Int = 0,
+                         hasPass: (String) -> Bool = { _ in true }) -> LiveActivityTokens {
+        let activities = activities.filter { counts($0, hasPass: hasPass) }
         let selected = selectedID(activities, minimumGeneration: minimumGeneration)
         return LiveActivityTokens(pushToStart: pushToStart, activities: activities.sorted { $0.id < $1.id },
                                   selectedActivityID: selected, updateToken: selected.flatMap { tokens[$0] },

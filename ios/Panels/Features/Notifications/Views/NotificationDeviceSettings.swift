@@ -15,7 +15,7 @@ struct NotificationDeviceSettings: View {
         Section {
             row("Push notifications", detail: state) { pushButton }
             if (on && way != .off) || turningOff || notifications.homeStillNotifies {
-                row("Connection", detail: connection, lines: notifications.waitsForPushService(store.baseURL) ? nil : 1) {
+                row("Connection", detail: connection, lines: way == .service ? nil : 1) {
                     Button("Check") { Task { await notifications.refresh(using: store.client) } }
                         .disabled(turningOff).accessibilityLabel("Check connection")
                 }

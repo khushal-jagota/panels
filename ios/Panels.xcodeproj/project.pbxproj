@@ -2630,7 +2630,6 @@
 				"CODE_SIGNING_ALLOWED[sdk=iphoneos*]" = YES;
 				CODE_SIGN_ENTITLEMENTS = PanelsNotificationService/PanelsNotificationService.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 21;
 				DEVELOPMENT_TEAM = FB99BBDJBA;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PanelsNotificationService/Info.plist;
@@ -2786,7 +2785,6 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = PanelsNotificationService/PanelsNotificationService.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 21;
 				DEVELOPMENT_TEAM = FB99BBDJBA;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PanelsNotificationService/Info.plist;

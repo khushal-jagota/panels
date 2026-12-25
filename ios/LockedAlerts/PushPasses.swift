@@ -16,6 +16,8 @@ struct PushPass: Codable, Equatable, Sendable {
     var revision = 0
     /// False from a change until the service takes it.
     var saved = false
+    /// The alert token that the service last took. A new one needs the proof.
+    var takenToken: String?
     var alert: PushAddress?
     var cardStart: PushAddress?
     var cardUpdate: PushAddress?
@@ -27,11 +29,31 @@ struct PushPassDelete: Codable, Equatable, Sendable {
     let phoneKey: String
 }
 
+/// The push service sends this secret to an Apple token, so only the iPhone with that token has it.
+/// It names no home, so it can survive Remove. A home never gets it.
+struct PushProof: Codable, Equatable, Sendable {
+    let token: String
+    var value: String?
+    var asked = Date.now
+    /// Seconds from one question to the next.
+    var wait: Double = 600
+
+    var canAskAgain: Bool { asked > .now || asked.addingTimeInterval(wait) <= .now }
+
+    /// A home can lock any field into an alert, so only an alert that is not locked can bring a proof.
+    static func value(in userInfo: [AnyHashable: Any]) -> String? {
+        guard userInfo["pass"] == nil, userInfo["sealed"] == nil, let value = userInfo["proof"] as? String,
+              value.wholeMatch(of: #/[0-9a-f]{64}/#) != nil else { return nil }
+        return value
+    }
+}
+
 /// One Keychain item holds both lists, so a pass can never leave the first one without a place
 /// in the second.
 struct PushPasses: Codable, Equatable, Sendable {
     var passes: [PushPass] = []
     var deletes: [PushPassDelete] = []
+    var proof: PushProof?
 }
 
 struct PushPassStorage: Sendable {

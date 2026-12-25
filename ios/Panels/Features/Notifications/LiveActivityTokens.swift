@@ -5,6 +5,8 @@ struct LiveActivityTokens: Equatable, Sendable, Encodable {
         let id: String
         let generation: Int?
         let state: String
+        /// It stays on the phone.
+        var pass: String?
 
         func encode(to encoder: Encoder) throws {
             var fields = encoder.container(keyedBy: CodingKeys.self)
