@@ -64,6 +64,8 @@ function start(answer: (request: Question) => PermissionAnswer | null = () => nu
     client: {
       access: async (login: string, repository: string) =>
         opens.get(`${login} ${repository.toLowerCase()}`) ?? null,
+      repository_of_id: async (_login: string, id: string) =>
+        id === '12' ? 'acorn-books/shop' : null,
       repository_of_nodes: async () => 'acorn-books/shop',
       login_works: async () => false,
     },
@@ -112,7 +114,7 @@ function start(answer: (request: Question) => PermissionAnswer | null = () => nu
 }
 
 test('the account follows the repository, then access, then the Project, and a named account wins', async () => {
-  const { db, login, opens } = start();
+  const { db, asked, login, opens } = start();
   account(db, 'one', 'mira', 'active', 1);
   account(db, 'two', 'sam', 'active', 2);
   expect(await login(agent, api('GET', '/user'))).toBe('one');
@@ -123,6 +125,11 @@ test('the account follows the repository, then access, then the Project, and a n
   expect(await login(agent, api('POST', '/repos/acorn-books/shop/issues', { title: 'x' }))).toBe(
     'two',
   );
+  expect(await login(agent, api('PUT', '/repositories/12/pulls/7/merge'))).toBe('two');
+  expect(asked.at(-1)).toMatchObject({
+    actions: ['merge_pull_request'],
+    input: { repository: 'acorn-books/shop' },
+  });
   const comment = {
     query: 'mutation{addComment(input:$i){id}}',
     variables: { i: { subjectId: 'I_kwDOabc123' } },

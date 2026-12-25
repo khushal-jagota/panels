@@ -86,6 +86,13 @@ export class GitHubClient {
     const permissions = is_record(found) && is_record(found.permissions) ? found.permissions : {};
     return { push: permissions.push === true };
   }
+  /** The name of the repository with this ID, if this account can see it. */
+  async repository_of_id(token: string, id: string): Promise<string | null> {
+    const answer = await this.call(token, { path: `/repositories/${id}` });
+    if (answer.status !== 200) return null;
+    const { full_name } = JSON.parse(answer.text) as { full_name?: string };
+    return full_name ?? null;
+  }
   /** The repository that holds one of these GraphQL IDs, if this account can see it. */
   async repository_of_nodes(token: string, ids: readonly string[]): Promise<string | null> {
     const inner = 'repository{nameWithOwner}';

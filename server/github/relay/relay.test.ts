@@ -6,11 +6,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { graphql_facts, judge, mutations } from '../logic/request.ts';
+import { tools_of } from '../logic/tools.ts';
 import { git_environment, git_settings } from './agent_settings.ts';
 import {
   from_header,
   GITHUB_ANSWER_HEADER,
   GITHUB_REQUEST_HEADER,
+  read_request,
   to_header,
 } from './contracts.ts';
 import type { RelayAnswer, RelayRequest } from './contracts.ts';
@@ -197,4 +199,20 @@ it('reads what an API request changes, and calls each unclear one a change', () 
   expect(api('POST', '/graphql').kind).toBe('api');
   expect(api('DELETE', '/repos/a/b')).toMatchObject({ kind: 'api', repository: 'a/b' });
   expect(api('GET', '/repos/a/b/issues?state=open').kind).toBe('read');
+  expect(api('GET', '/repos/%61/b').repository).toBe('a/b');
+  const by_id = api('PUT', '/repositories/12x/pulls/1/merge');
+  expect(by_id).toMatchObject({ repository: null, repository_id: '12x' });
+  expect(tools_of(by_id)).toEqual(['merge_pull_request']);
+  const push = { host: 'github.com', method: 'POST', path: '/a/b.git/git-receive-pack' };
+  expect(tools_of(judge(push, Buffer.from('0009what')))).toEqual([
+    'push_with_git',
+    'delete_branch_or_tag_with_git',
+  ]);
+  const sent = { child: null, command_run: null, account: null, host: 'api.github.com' };
+  const path = '/repos/a/b?a=1&%5Fmethod=DELETE&_method=PUT';
+  const headers = ['X-HTTP-Method-Override', 'DELETE', 'Accept', 'x', 'x-method', 'PUT'];
+  expect(read_request(to_header({ ...sent, method: 'POST', path, headers }))).toMatchObject({
+    path: '/repos/a/b?a=1',
+    headers: ['Accept', 'x'],
+  });
 });

@@ -2,7 +2,7 @@ import type { CommandRunIdentity } from '../../command_runs/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { is_record } from '../../core/records.ts';
 import { decode_value } from '../../executor/protocol.ts';
-import { LOGIN_HOSTS } from '../logic/request.ts';
+import { decoded, LOGIN_HOSTS } from '../logic/request.ts';
 import type { ChildReference } from '../../executor/wire.generated.ts';
 
 export const GITHUB_RELAY_PATH = '/api/executor/github';
@@ -97,9 +97,23 @@ export function read_request(header: string): RelayRequest {
     account,
     host,
     method,
-    path,
-    headers,
+    path: without_method_query(path),
+    headers: without_method_headers(headers),
   };
+}
+/** Some servers take another method from these, and the check judges only the real one. */
+const without_method_headers = (headers: readonly string[]): string[] =>
+  headers.filter(
+    (_item, index) =>
+      !/^x-(?:http-)?method|override/i.test(headers[index % 2 === 0 ? index : index - 1]!),
+  );
+function without_method_query(path: string): string {
+  const at = path.indexOf('?');
+  if (at < 0) return path;
+  const parts = path.slice(at + 1).split(/[&;]/);
+  const kept = parts.filter((part) => !decoded(part).startsWith('_method'));
+  if (kept.length === parts.length) return path;
+  return path.slice(0, at) + (kept.length ? '?' + kept.join('&') : '');
 }
 
 /** These belong to one connection, and a login never travels from a machine. */

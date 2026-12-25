@@ -19,6 +19,7 @@ import { is_raw_read } from '../connections/permissions/logic/raw_reads.ts';
 import { mark_restored } from '../connections/restored.ts';
 import { reads_that_nobody_looked_at } from '../connections/tools/doubtful_reads.ts';
 import { tool_effect } from '../connections/connector/tool_effect.ts';
+import { MATCHED_TOOLS } from '../github/logic/tools.ts';
 import { createConnectionRoutes } from '../connections/routes.ts';
 import type { ServiceProgram } from '../connections/service.ts';
 import {
@@ -632,7 +633,7 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   cleanups.push(() => real.close({ deadline: monotonic_seconds() + 10 }));
   const { tools } = await real.tools(ada);
   expect(tools.find(({ tool }) => tool === 'send_email')!.effect).toBe('change');
-  await check_connector_borders(process, real.files);
+  await check_connector_borders(process, real.files, { github: MATCHED_TOOLS });
   expect(tool_effect('okta', 'lifecycle_user', 'read', false)).toBe('change');
   expect(statSync(connection_paths(config.db_path).key).mode & 0o777).toBe(0o600);
 }, 30_000);

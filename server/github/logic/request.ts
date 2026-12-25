@@ -27,6 +27,8 @@ export interface JudgedRequest {
   readonly kind: 'read' | 'push' | 'delete_ref' | 'api';
   /** `owner/name`, when the request names one. */
   readonly repository: string | null;
+  /** `/repositories/ID/...` is a second address of `/repos/OWNER/NAME/...`. This is the ID as it came. */
+  readonly repository_id: string | null;
   /** What GitHub calls the actions: `createIssue`, or `POST /repos/{owner}/{repo}/issues`. */
   readonly actions: readonly string[];
   readonly updates: readonly RefUpdate[];
@@ -43,7 +45,8 @@ export function needed_body({ host, method, path }: GitHubRequest): NeededBody {
 }
 
 export function repository_of({ host, path }: GitHubRequest): string | null {
-  const name = path.split('?')[0]!;
+  // GitHub also takes the two names with encoded letters.
+  const name = decoded(path.split('?')[0]!);
   const match =
     host === 'github.com'
       ? /^\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/|$)/.exec(name)
@@ -51,13 +54,29 @@ export function repository_of({ host, path }: GitHubRequest): string | null {
   return match && `${match[1]}/${match[2]}`;
 }
 
+/** The text itself when it is not a valid encoding. */
+export function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+/** GitHub reads `12x` as 12, so only GitHub can say which repository this is. */
+function repository_id_of({ host, path }: GitHubRequest): string | null {
+  if (GIT_HOSTS.has(host)) return null;
+  return /^\/repositories\/([^/?]+)/.exec(path)?.[1] ?? null;
+}
+
 /** `body` is the part that `needed_body` names. Null means that it was too large to read. */
 export function judge(request: GitHubRequest, body: Buffer | null): JudgedRequest {
   const { host, method, path } = request;
   const name = path.split('?')[0]!;
+  const repository_id = repository_id_of(request);
   const read = (repository = repository_of(request)): JudgedRequest => ({
     kind: 'read',
     repository,
+    repository_id,
     actions: [],
     updates: [],
   });
@@ -72,6 +91,7 @@ export function judge(request: GitHubRequest, body: Buffer | null): JudgedReques
       return {
         kind: deletes ? 'delete_ref' : 'push',
         repository: repository_of(request),
+        repository_id,
         actions: [],
         updates: updates ?? [],
       };
@@ -85,6 +105,7 @@ export function judge(request: GitHubRequest, body: Buffer | null): JudgedReques
     return {
       kind: 'api',
       repository: null,
+      repository_id,
       actions: actions ?? [],
       updates: [],
     };
@@ -93,6 +114,7 @@ export function judge(request: GitHubRequest, body: Buffer | null): JudgedReques
   return {
     kind: 'api',
     repository: repository_of(request),
+    repository_id,
     actions: [`${method} ${name}`],
     updates: [],
   };

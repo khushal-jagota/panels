@@ -46,6 +46,7 @@ export interface GitHubAccessRuntime {
 export class HomeGitHubAccess {
   private readonly runtime: GitHubAccessRuntime;
   private readonly known_access = new Map<string, { account_id: string; until: number }>();
+  private readonly known_names = new Map<string, { name: string; until: number }>();
   constructor(runtime: GitHubAccessRuntime) {
     this.runtime = runtime;
   }
@@ -87,17 +88,17 @@ export class HomeGitHubAccess {
       return this.run(
         request,
         account,
-        await this.own_read(account, shown(request, judged)),
+        await this.own_read(account, shown(request, judged, repository)),
         caller,
         repository,
       );
     }
-    const sent = home_can_send(request, judged, body);
+    const sent = home_can_send(request, judged, repository, body);
     const answer = await permissions.ask({
       ctx: caller.ctx,
       account_id: account.account_id,
       actions: tools_of(judged),
-      input: sent ?? shown(request, judged),
+      input: sent ?? shown(request, judged, repository),
       after_allow: sent ? 'home_does_it' : 'agent_repeats_it',
     });
     if (answer.state === 'run')
@@ -187,7 +188,10 @@ export class HomeGitHubAccess {
     const accounts = database.read(data.github_accounts);
     const by_id = (id: string | null) => accounts.find(({ account_id }) => account_id === id);
     const facts = request.path.startsWith('/graphql') ? graphql_facts(body) : null;
+    const active = accounts.filter(({ state }) => state === 'active');
     let repository = judged.repository ?? facts?.repository ?? null;
+    if (judged.repository_id !== null)
+      repository = await this.repository_with_id(judged.repository_id, active);
     if (request.account !== null) {
       const wanted = request.account.toLowerCase();
       const named =
@@ -199,7 +203,6 @@ export class HomeGitHubAccess {
         );
       return { account: named, repository };
     }
-    const active = accounts.filter(({ state }) => state === 'active');
     if (accounts.length <= 1 && active.length === 1) return { account: active[0]!, repository };
     const project_account = database.read((sql) => {
       const own = caller.ticket_id && data.repository_of_ticket(sql, caller.ticket_id);
@@ -223,6 +226,22 @@ export class HomeGitHubAccess {
       if (able) return { account: able, repository };
     }
     return { account: project_account ?? usual ?? accounts[0] ?? null, repository };
+  }
+  private async repository_with_id(
+    id: string,
+    accounts: readonly GitHubAccount[],
+  ): Promise<string | null> {
+    const known = this.known_names.get(id);
+    if (known && known.until > Date.now()) return known.name;
+    for (const account of accounts) {
+      const name = await this.with_login(account, (login) =>
+        this.runtime.client.repository_of_id(login, id),
+      );
+      if (name === null) continue;
+      this.known_names.set(id, { name, until: Date.now() + KNOWN_ACCESS_MS });
+      return name;
+    }
+    return null;
   }
   /** One that can push goes before one that can only read, because both can open public code. */
   private async account_that_opens(
@@ -330,24 +349,40 @@ export class HomeGitHubAccess {
 function home_can_send(
   { host, method, path }: RelayRequest,
   judged: JudgedRequest,
+  repository: string | null,
   body: Buffer | null,
 ): Record<string, unknown> | null {
   if (judged.kind !== 'api' || host !== 'api.github.com' || body === null) return null;
   const text = body.toString('utf8');
+  const named = name_for_card(judged, repository);
   try {
-    return { host, method, path, body: text === '' ? null : (JSON.parse(text) as unknown) };
+    return {
+      ...named,
+      host,
+      method,
+      path,
+      body: text === '' ? null : (JSON.parse(text) as unknown),
+    };
   } catch {
-    return { host, method, path, text };
+    return { ...named, host, method, path, text };
   }
 }
+/** An ID in the address says nothing to a person. */
+const name_for_card = (judged: JudgedRequest, repository: string | null) =>
+  judged.repository_id === null ? {} : { repository };
 /** What the person reads on the card, and what must be equal when the agent does it again. */
-function shown(request: RelayRequest, judged: JudgedRequest): Record<string, unknown> {
+function shown(
+  request: RelayRequest,
+  judged: JudgedRequest,
+  repository: string | null,
+): Record<string, unknown> {
   if (judged.kind === 'api') {
     const { host, method, path, headers } = request;
     const at = headers.findIndex(
       (name, index) => index % 2 === 0 && name.toLowerCase() === 'content-length',
     );
-    return { host, method, path, bytes: at < 0 ? null : Number(headers[at + 1]) };
+    const bytes = at < 0 ? null : Number(headers[at + 1]);
+    return { ...name_for_card(judged, repository), host, method, path, bytes };
   }
   return {
     repository: judged.repository,

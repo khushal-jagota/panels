@@ -146,10 +146,15 @@ const GRAPHQL: Readonly<Record<string, string>> = {
   cloneTemplateRepository: 'create_repository',
   updateRepository: 'update_repository',
 };
+/** Each of these must be in the list of the connector. Without its line there, an Off stops nothing. */
+export const MATCHED_TOOLS: readonly string[] = [
+  ...new Set([...RULES.map(({ tool }) => tool), ...Object.values(GRAPHQL)]),
+];
 function matching_tool(action: string): string {
+  const by_name = action.replace(/^([A-Z]+) \/repositories\/[^/]+/, '$1 /repos/-/-');
   return (
     GRAPHQL[action] ??
-    RULES.find(({ request }) => request.test(action))?.tool ??
+    RULES.find(({ request }) => request.test(by_name))?.tool ??
     PROGRAM_TOOLS.other.tool
   );
 }
@@ -157,12 +162,12 @@ function matching_tool(action: string): string {
 export function tools_of(judged: JudgedRequest): string[] {
   if (judged.kind === 'read') return [PROGRAM_TOOLS.read.tool];
   if (judged.kind !== 'api') {
+    // A push that nobody can read can also delete.
+    if (!judged.updates.length) return [PROGRAM_TOOLS.push.tool, PROGRAM_TOOLS.delete.tool];
     const deletes = judged.updates.filter(({ after }) => /^0+$/.test(after)).length;
     return [
       ...(deletes > 0 ? [PROGRAM_TOOLS.delete.tool] : []),
-      ...(deletes < judged.updates.length || !judged.updates.length
-        ? [PROGRAM_TOOLS.push.tool]
-        : []),
+      ...(deletes < judged.updates.length ? [PROGRAM_TOOLS.push.tool] : []),
     ];
   }
   // An unclear request has no name, and only the last line fits it.
