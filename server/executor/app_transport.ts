@@ -31,7 +31,7 @@ import { HttpError } from '../core/http/errors.ts';
 import { NOT_TAKEN, NotTaken } from '../core/http/not_taken.ts';
 import { sendFile } from '../core/http/static.ts';
 import { trusted_ingress_login } from '../core/http/middleware.ts';
-import { is_executor_link_connection } from '../core/http/executor_link.ts';
+import { machine_code_connection } from '../core/http/machine_code_connection.ts';
 import { is_os_error } from '../core/system_errors.ts';
 import { integer_text, decimal_digit } from '../core/python_integer.ts';
 import { strip_unicode_space } from '../core/whitespace.ts';
@@ -103,15 +103,15 @@ function header_map(request: IncomingMessage): Map<string, string[]> {
 }
 /**
  * Credentials bind this claim to a destination after trusted ingress admission. Trusted
- * ingress is the Tailscale login, or the local executor link in its place.
+ * ingress is the Tailscale login, or a machine link in its place. The link of another computer
+ * accepts only the machine of that computer.
  */
 export function executor_ingress_claim(raw: IncomingMessage, trusted_login: string | null): string {
   const headers = header_map(raw);
-  if (is_executor_link_connection(raw.socket)) {
+  const link = machine_code_connection(raw.socket);
+  if (link !== null) {
     if (headers.has('tailscale-user-login'))
-      throw new ExecutorValidationError(
-        'the local executor link does not accept a Tailscale login',
-      );
+      throw new ExecutorValidationError('a machine link does not accept a Tailscale login');
   } else if (!trusted_login)
     throw new ExecutorValidationError('trusted executor ingress is required');
   for (const [name, values] of headers)
@@ -122,6 +122,8 @@ export function executor_ingress_claim(raw: IncomingMessage, trusted_login: stri
   const claimed_id = headers.get(EXECUTOR_ID)?.[0];
   if (!claimed_id || claimed_id.length > 128)
     throw new ExecutorValidationError('executor identity is required');
+  if (link !== null && link !== 'home computer' && link.machine_id !== claimed_id)
+    throw new ExecutorValidationError('this link belongs to another machine');
   return claimed_id;
 }
 function authenticated_machine(
@@ -361,7 +363,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       if (
         services.trial?.active &&
         (request.routeOptions.url !== '/api/executor/lease' ||
-          !is_executor_link_connection(request.raw.socket))
+          machine_code_connection(request.raw.socket) !== 'home computer')
       ) {
         return reply
           .code(503)
@@ -474,7 +476,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
           );
           validate_identity(lease.identity);
           const incarnation = lease.identity.executor_incarnation;
-          if (machine === home && is_executor_link_connection(request.raw.socket)) {
+          if (machine === home && machine_code_connection(request.raw.socket) === 'home computer') {
             trial.observed(incarnation);
             reply.raw.once('finish', () => trial.replied(incarnation));
           }
@@ -514,7 +516,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
             reply,
             await endpoint.poll(identity, after, wait, {
               signal: cancellation.signal,
-              local: is_executor_link_connection(request.raw.socket),
+              local: machine_code_connection(request.raw.socket) === 'home computer',
             }),
             'MailboxPollReply',
             MAX_MAILBOX_POLL_BYTES,
@@ -906,9 +908,10 @@ function install_preview_websocket(app: FastifyInstance, services: ExecutorHttpS
     if (!match) return;
     const operation = async () => {
       const headers = header_map(request);
-      const trusted = is_executor_link_connection(request.socket)
-        ? null
-        : trusted_ingress_login(services.config, headers, 'websocket');
+      const trusted =
+        machine_code_connection(request.socket) === null
+          ? trusted_ingress_login(services.config, headers, 'websocket')
+          : null;
       const machine_id = authenticated_machine(request, trusted, services);
       const location = services.database.read((sql) => read_server_location(sql)!);
       if (
