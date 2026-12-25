@@ -1,7 +1,10 @@
+import { WORKER_SETUP_RESTART_REFUSAL_SECONDS } from '../ticket_workspaces/worker_setup.ts';
 import type { TrackedWaitKind } from './contracts.ts';
 export const STALL_CHECK_INTERVAL_SECONDS = 15;
 export const MACHINE_ITEM_NO_PROGRESS_LIMIT_SECONDS = 180;
 export const COMMAND_UNFETCHED_LIMIT_SECONDS = 120;
+// A first copy of a large project can need many minutes, so this kind breaks the rule of five minutes.
+export const START_UNANSWERED_LIMIT_SECONDS = WORKER_SETUP_RESTART_REFUSAL_SECONDS;
 export const VPS_SAVE_RETRY_LIMIT_SECONDS = 120;
 // A save that gave up does not recover by waiting, so it alarms at the next check.
 export const VPS_SAVE_FAILED_LIMIT_SECONDS = 0;
@@ -22,6 +25,7 @@ export function stall_limit_seconds(kind: TrackedWaitKind): number {
   return {
     machine_items_not_moving: MACHINE_ITEM_NO_PROGRESS_LIMIT_SECONDS,
     machine_command_unfetched: COMMAND_UNFETCHED_LIMIT_SECONDS,
+    machine_start_unanswered: START_UNANSWERED_LIMIT_SECONDS,
     machine_stop_unproven: MACHINE_STOP_PROOF_LIMIT_SECONDS,
     machine_replacement_pending: MACHINE_REPLACEMENT_PENDING_LIMIT_SECONDS,
     machine_turn_silent: MACHINE_TURN_SILENT_LIMIT_SECONDS,

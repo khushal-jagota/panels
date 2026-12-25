@@ -196,6 +196,17 @@ test('a box is made for work, sleeps after it, wakes for the next work, and goes
   at.edit('is_backlogged=1');
   await vi.advanceTimersByTimeAsync(20_000);
   expect(at.open.links).toBe(1);
+  // The process of the agent holds its timer, so the timer cannot fire while the box sleeps.
+  at.database.write((tx) => {
+    tx.run(
+      "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES('timer','claude','/synthetic','full',0)",
+    );
+    tx.run("INSERT INTO conversation_native_timer_slots VALUES('timer',?,0)", [at.machine_id]);
+  });
+  await at.lease(at.machine_id, true);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(at.open.links).toBe(1);
+  at.database.write((tx) => tx.run('DELETE FROM conversation_native_timer_slots'));
   await at.lease(at.machine_id, true);
   await at.until(() => expect(at.view()?.state).toBe('asleep'));
   expect(at.open.links).toBe(0);

@@ -33,6 +33,14 @@ function machine_of(sql: ReadSql, { kind, id }: NoticeRecipient): string | undef
   return sql.get<{ machine_id: string }>('SELECT machine_id FROM tickets WHERE id=?', [ticket_id])
     ?.machine_id;
 }
+/** The process of the agent holds its timer, so a machine that sleeps cannot let it fire. */
+export function timer_can_fire(sql: ReadSql, machine_id: string): boolean {
+  return (
+    sql.get('SELECT 1 FROM conversation_native_timer_slots WHERE machine_id=? LIMIT 1', [
+      machine_id,
+    ]) !== undefined
+  );
+}
 export function waiting_work(sql: ReadSql, machine_id: string): boolean {
   const now = now_ms();
   const lease = read_presence(sql, machine_id)?.lease;

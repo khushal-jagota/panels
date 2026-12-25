@@ -1,3 +1,4 @@
+import { enter_first_start } from '../core/first_start.ts';
 import { check_session_continuity } from '../../conversation/backends/session.ts';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -184,7 +185,9 @@ export class AcpBackendChild implements BackendChild {
       await check_session_continuity(() =>
         this.flavor.check_resume!(cursor, environment, resolved_start),
       );
+    let end_first_start: ((did_answer: boolean) => void) | undefined;
     try {
+      end_first_start = await enter_first_start(launch.argv[0]!, this.shutdown.signal);
       const client = await this.launcher.start(
         { argv: launch.argv, environment, secrets: this.secrets },
         resolved_start,
@@ -256,6 +259,7 @@ export class AcpBackendChild implements BackendChild {
       } catch (error) {
         throw new BackendSpawnFailed(this.start_failure_text(error), { cause: error });
       }
+      end_first_start(true);
       this.require_running();
       if (this.flavor.sign_in) {
         let sign_in;
@@ -336,6 +340,7 @@ export class AcpBackendChild implements BackendChild {
       else this.unprompted_notice = notice;
       this.ready = true;
     } catch (error) {
+      end_first_start?.(false);
       try {
         await this.stop();
       } catch {
