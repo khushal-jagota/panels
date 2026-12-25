@@ -946,6 +946,13 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: has_shape ? needs : [],
     };
   },
+  ts_20270212_page_html() {
+    // No page from before the update shows HTML.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS html FROM manager_page_html'),
+      expected: { html: 0 },
+    };
+  },
   ts_20270210_review_places() {
     // Review stays oldest first after the update.
     return {

@@ -81,6 +81,8 @@ The User asks a Manager or The Boss for a new stage, or to drop one. They add an
 
 The direct supervisor reviews a new stage, unless the edit names someone else. The review of a removed stage moves to the next stage. It goes to the current stage if no other is left. A review by the User replaces another Reviewer there.
 
+Regular Staff adds stages itself [after a command fails](worker-steps.md#after-a-fail), if the stage says so.
+
 The Worker cannot change its own stages. Its guide sends such a request to its supervisor. It hears of a change [with the next message](worker-steps.md#when-the-stages-change).
 
 ## The core door

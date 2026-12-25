@@ -10,7 +10,7 @@ const CREATE: Record<TicketCreateKey, string> = {
   worker_type: 'Worker type id from panels worker-type list. Required unless workflow is given.',
   stage_review_questions:
     'Map stage IDs to lists of extra review questions for this Ticket. Each stage must exist and accept proposals. Questions follow those of the Worker type. The Ticket keeps its skill and launch defaults.',
-  workflow: `For presets and custom workflows, needs_brief must come first and gate the first field, brief. Supply label, guidance, stages and fields for custom workflows. Copied derived values must match. A stage owner is worker, user or command. A command stage adds command: {text, time_limit_seconds (1 to ${MAX_COMMAND_TIME_LIMIT_SECONDS}), secret_names, safe_to_rerun}; Regular Staff runs the text in the worktree, and its output is the proposal. A stage can also set structure, the parts of its proposal, and design, how its card looks. A design can name an HTML file beside this JSON file: {"html": "@card.html"}.`,
+  workflow: `For presets and custom workflows, needs_brief must come first and gate the first field, brief. Supply label, guidance, stages and fields for custom workflows. Copied derived values must match. A stage owner is worker, user or command. A command stage adds command: {text, time_limit_seconds (1 to ${MAX_COMMAND_TIME_LIMIT_SECONDS}), secret_names, safe_to_rerun}; Regular Staff runs the text in the worktree, and its output is the proposal. A command stage can also set after_fail, what happens when the command fails: "repair" (the Worker repairs, then the command runs again) or your own list of stages that come before it runs again, such as [{"label","instructions"}]. Such a stage takes the keys of a stage except structure, design and after_fail, and reviewer (none, owner, supervisor or BACKEND/MODEL/REASONING. Default: none). After two repairs, or without after_fail, the supervisor is told. A stage can also set structure, the parts of its proposal, and design, how its card looks. A design can name an HTML file beside this JSON file: {"html": "@card.html"}.`,
   employee_backend: 'Backend that runs the Worker. Default: the Worker type setting.',
   employee_launch_model:
     'Model on that backend, for example the one that you run on. A workflow without a Worker type needs a backend and a model.',
@@ -51,7 +51,7 @@ const EDIT: Record<TicketEditKey, string> = {
   replaced_filed_texts:
     'Required with filed_texts: the editable_text each field held when you read it, {"FIELD_ID": "text"}.',
   add_stages:
-    'Stages to add ahead of the current one, on this Ticket only: [{"before","label","instructions"}]. before is the id of the stage that follows, or done. instructions tell the Worker what to do and what its result holds. Optional: reviewer (a principal, or null for None. Default: the supervisor of the Ticket) and any key that a stage of a workflow takes at creation (panels ticket schema create), such as ownership_mode, command, review_questions, and structure and design (panels structure schema). To change or move a stage ahead, remove it and add it with the same id in one edit. It keeps its Reviewer and every key that you do not give. null drops a key.',
+    'Stages to add ahead of the current one, on this Ticket only: [{"before","label","instructions"}]. before is the id of the stage that follows, or done. instructions tell the Worker what to do and what its result holds. Optional: reviewer (a principal, or null for None. Default: the supervisor of the Ticket) and any key that a stage of a workflow takes at creation (panels ticket schema create), such as ownership_mode, command, after_fail, review_questions, and structure and design (panels structure schema). To change or move a stage ahead, remove it and add it with the same id in one edit. It keeps its Reviewer and every key that you do not give. null drops a key.',
   remove_stages:
     'Ids of stages to remove, ahead of the current one. If a removed stage has a review, it moves to the next stage, or to a new stage in its place.',
   stage_reviewers:
@@ -113,6 +113,7 @@ const EXAMPLES: Record<'create' | 'edit', Record<string, unknown>> = {
             secret_names: [],
             safe_to_rerun: true,
           },
+          after_fail: 'repair',
         },
         {
           id: 'done',

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { frontmatter_bounds } from '../skills/logic.ts';
 import { is_one_text, shape_of } from '../tickets/logic/proposal_parts/contracts.ts';
+import { after_fail_words, MAX_REPAIRS } from './contracts.ts';
 import type {
   StageDefinition,
   StageOwnershipMode,
@@ -21,6 +22,7 @@ export function worker_stage({
   ownership_mode,
   instructions,
   command,
+  after_fail,
   structure,
   repeats,
 }: StageDefinition): Pick<
@@ -32,6 +34,7 @@ export function worker_stage({
   | 'ownership_mode'
   | 'instructions'
   | 'command'
+  | 'after_fail'
   | 'structure'
   | 'repeats'
 > {
@@ -43,6 +46,7 @@ export function worker_stage({
     ownership_mode,
     instructions,
     ...(command === undefined ? {} : { command }),
+    ...(after_fail === undefined ? {} : { after_fail }),
     ...(structure ? { structure } : {}),
     ...(repeats ? { repeats } : {}),
   };
@@ -54,13 +58,17 @@ export function render_stage(stage: ReturnType<typeof worker_stage>): string[] {
   ];
   if (stage.repeats) {
     sections.push(
-      `A new round of \`${stage.repeats}\` after a send back. The same instructions apply.`,
+      `A new round of \`${stage.repeats}\` after a send back or a fail. The same instructions apply.`,
     );
     return sections;
   }
   if (stage.command)
     sections.push(
       `Regular Staff runs this command in the worktree, and its output is the proposal. Do not change the checkout while it runs.\n\n\`\`\`sh\n${stage.command.text}\n\`\`\``,
+    );
+  if (stage.after_fail)
+    sections.push(
+      `After a fail: ${after_fail_words(stage.after_fail)}. Regular Staff adds these stages itself, ${MAX_REPAIRS} times at most. Then it tells the supervisor.`,
     );
   if (stage.instructions) sections.push(stage.instructions);
   const shape = shape_of(stage);

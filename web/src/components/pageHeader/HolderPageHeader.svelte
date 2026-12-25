@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import type { WorkMoveOwner } from "../../../../server/work_moves/contracts";
   import ErrorLine from "../ErrorLine.svelte";
+  import { archiveFailures } from "../../lib/managers/archive.svelte";
   import ManagerHeader from "../ManagerHeader.svelte";
   import HolderActions from "./HolderActions.svelte";
   import PageLine from "./PageLine.svelte";
@@ -23,6 +24,7 @@
   } = $props();
 
   let error = $state<unknown>(null);
+  const shownError = $derived(error ?? (owner.kind === "manager" ? archiveFailures.get(owner.id) : null));
 </script>
 
 <ManagerHeader {title}>
@@ -37,8 +39,8 @@
   {#if recap}
     <div class:page-arrives={recapArrives}>
     <PageRecap kind={owner.kind} id={owner.kind === "chief" ? "chief" : owner.id} recap={recap.text} times={recap} canAsk={!archived}>
-      {#snippet outcomes()}{#if error}<ErrorLine {error} />{/if}{/snippet}
+      {#snippet outcomes()}{#if shownError}<ErrorLine error={shownError} />{/if}{/snippet}
     </PageRecap>
     </div>
-  {:else if error}<ErrorLine {error} />{/if}
+  {:else if shownError}<ErrorLine error={shownError} />{/if}
 </ManagerHeader>
