@@ -1806,6 +1806,43 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270216_watch_scripts(tx) {
+    // A notice that waits, and one that is on its way, go on after the update as they were.
+    const columns =
+      'need_key,kind,ticket_id,recipient_kind,recipient_id,summary,state,submission_id,not_before,created_at,updated_at,turn_stop_origin';
+    const has_shape = !!tx.get(
+      "SELECT 1 FROM pragma_table_info('needs') WHERE name='turn_stop_origin'",
+    );
+    const needs = [
+      ['error_alert:t_moss:1:worker', 'open', null, 40],
+      ['error_alert:t_moss:2:worker', 'in_flight', 'notice_moss', null],
+    ].map(([key, state, submission, wait]) => ({
+      need_key: key,
+      kind: 'error_alert',
+      ticket_id: 't_moss',
+      recipient_kind: 'ticket',
+      recipient_id: 't_moss',
+      summary: 'Moss waits.',
+      state,
+      submission_id: submission,
+      not_before: wait,
+      created_at: 10,
+      updated_at: 20,
+      turn_stop_origin: null,
+    }));
+    for (const need of has_shape ? needs : [])
+      tx.run(
+        `INSERT INTO needs(${columns}) VALUES(${columns.replace(/\w+/g, '?')})`,
+        Object.values(need) as (string | number | null)[],
+      );
+    return {
+      read: (sql) => ({
+        needs: sql.all(`SELECT ${columns} FROM needs WHERE ticket_id='t_moss' ORDER BY rowid`),
+        scripts: sql.get('SELECT count(*) AS count FROM watch_scripts'),
+      }),
+      expected: { needs: has_shape ? needs : [], scripts: { count: 0 } },
+    };
+  },
 };
 
 function pending(revision: string) {

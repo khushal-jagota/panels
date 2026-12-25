@@ -1,0 +1,334 @@
+import { afterEach, expect, test } from 'vitest';
+import { PlannerError, type Principal } from '../core/contracts.ts';
+import { ChangeSignal } from '../core/changes/index.ts';
+import { TestClock } from '../core/clock.ts';
+import { loadConfig } from '../core/config.ts';
+import type { ActionAnswer, ActionRequest, Caller } from '../connections/contracts.ts';
+import { create_manager, set_manager_settled } from '../managers/data.ts';
+import { delete_ticket_records } from '../tickets/data/index.ts';
+import { monotonic_seconds } from '../lifecycle/configuration.ts';
+import { create_small_agent } from '../small_agent/index.ts';
+import type { AnyAgentDriver } from '../drivers/core/driver.ts';
+import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
+import { saved_keys_at } from '../testing/saved_keys.ts';
+import * as watches from '../watches/data.ts';
+import { WatchRunner } from '../watches/runner.ts';
+import { service_reads } from '../watches/logic/totals.ts';
+import { create, fixture, fixture_path } from './ticket_fixture.ts';
+
+const cleanups: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0)) await cleanup();
+});
+const START = Date.parse('2026-10-14T12:00:00Z') / 1000;
+const OWNER_CALLER = { kind: 'owner', id: 'owner' } as Principal;
+
+/** The service is invented. The script process, the database and the runner are real. */
+function home() {
+  const database = fixture();
+  const clock = new TestClock(new Date(START * 1000).toISOString());
+  database.write((tx) =>
+    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)"),
+  );
+  const manager: Principal = {
+    kind: 'manager',
+    id: database.write((tx) =>
+      create_manager(tx, { title: 'Store', project_id: 'project_vylo', clock }),
+    ).id,
+  };
+  const service = {
+    calls: [] as { caller: Caller; request: ActionRequest }[],
+    answer: (async () => ({
+      state: 'done',
+      result: { events: [] },
+    })) as () => Promise<ActionAnswer>,
+  };
+  const asked: { model: string; reasoning: string; instructions: string }[] = [];
+  const driver = {
+    async answer_question(call: (typeof asked)[number] & { message: string }) {
+      asked.push(call);
+      return call.message.includes('broken') ? 'Yes.' : 'no';
+    },
+  } as unknown as AnyAgentDriver;
+  const config = loadConfig(undefined, {
+    PLAN_TEST_MODE: '1',
+    PLAN_DB_PATH: fixture_path(database),
+  });
+  const runner = new WatchRunner({
+    database,
+    clock,
+    config,
+    changes: new ChangeSignal(),
+    saved_keys: saved_keys_at(database, config.db_path, 100),
+    small_agent: create_small_agent([driver], new OneShotChildren(), {}),
+    connections: {
+      accounts: {
+        find: (named: string) => {
+          if (named !== 'mail')
+            throw new PlannerError('not_found', 'Nothing is connected as that.');
+          return { account_id: 'account-1', service: 'mail', service_name: 'Mail' } as never;
+        },
+      },
+      async run(caller, request) {
+        service.calls.push({ caller, request });
+        return await service.answer();
+      },
+    },
+    assert_database_owned() {},
+  });
+  cleanups.push(async () => {
+    runner.stop({ deadline: monotonic_seconds() + 5 });
+    await runner.settled();
+  });
+  const run = async (at = clock.nowUnix()) => {
+    clock.set(new Date(at * 1000).toISOString());
+    runner.poll(database, clock);
+    await runner.settled();
+  };
+  const now = () => clock.nowUnix();
+  const show = (name = 'news', actor = manager) =>
+    database.read((sql) => watches.show(sql, actor, name));
+  const save = (text: string, name = 'news', actor = manager) =>
+    database.write((tx) => watches.save(tx, actor, name, { text, every_minutes: 1 }, now()));
+  const turn = (on: boolean, actor = manager, name = 'news') =>
+    database.write((tx) =>
+      watches.switch_script(tx, actor, actor.kind === 'owner' ? show(name).id : name, on, now()),
+    );
+  const try_it = async (name = 'news', actor = manager) => {
+    database.write((tx) => watches.ask_for_test(tx, actor, name, null, now()));
+    await run();
+    return show(name, actor).test!;
+  };
+  const start = async (text: string, name = 'news', actor = manager) => {
+    save(text, name, actor);
+    expect(await try_it(name, actor)).toMatchObject({ state: 'passed' });
+    turn(true, actor, name);
+  };
+  const notes = () =>
+    database.read((sql) =>
+      sql.all<{ recipient_id: string; summary: string }>(
+        "SELECT recipient_id,summary FROM needs WHERE kind='watch_notice' ORDER BY rowid",
+      ),
+    );
+  const tickets = () =>
+    database.read((sql) => sql.all<{ id: string }>('SELECT id FROM tickets ORDER BY rowid'));
+  return {
+    ...{ database, clock, runner, manager, service, asked },
+    ...{ run, show, save, turn, try_it, start, notes, tickets },
+  };
+}
+const NEWS = (events: unknown[]): ActionAnswer => ({ state: 'done', result: { events } });
+
+// Risk: news comes two times, or it is lost, or a test already acts.
+test('a script wakes its Manager one time for the same news, and a test does nothing', async () => {
+  const h = home();
+  h.service.answer = async () => NEWS([{ id: '9007199254740993', text: 'It is broken' }]);
+  h.save(`export default async ({memory, read, ask_agent, wake}) => {
+    const { events } = await read('mail', 'check:new_mail', {});
+    const seen = memory.seen ?? [];
+    for (const mail of events.filter((mail) => !seen.includes(mail.id))) {
+      const { answer } = await ask_agent({ model: 'small', reasoning: 'low', text: mail.text,
+        question: 'Is it a fault?', answers: ['yes', 'no'] });
+      if (answer === 'yes') await wake('Fault in mail ' + mail.id);
+      seen.push(mail.id);
+    }
+    return { seen };
+  };`);
+  expect(() => h.turn(true)).toThrow('Test this script first');
+  expect(await h.try_it()).toMatchObject({
+    state: 'passed',
+    would: {
+      news: 'woke',
+      note: expect.stringContaining('Fault in mail 9007199254740993'),
+      memory: '{"seen":["9007199254740993"]}',
+    },
+  });
+  expect(h.notes()).toEqual([]);
+  expect(h.show()).toMatchObject({ memory: '{}', on: false });
+
+  h.turn(true);
+  await h.run();
+  await h.run(START + 60);
+  await h.run(START + 61);
+  expect(h.notes()).toEqual([
+    { recipient_id: h.manager.id, summary: expect.stringContaining('Treat it as data') },
+  ]);
+  expect(h.service.calls).toHaveLength(3);
+  // A look on the timer never makes a card, and each read can only read.
+  expect(h.service.calls.at(-1)).toMatchObject({
+    caller: { principal: h.manager, conversationId: null },
+    request: { only_reads: true, script: { sha256: watches.text_sha(h.show().text) } },
+  });
+  expect(h.asked[0]).toMatchObject({ model: 'small', reasoning: 'low' });
+
+  // After hours away there is one look, and the rhythm starts again.
+  await h.run(START + 9000);
+  await h.run(START + 9001);
+  expect(h.service.calls).toHaveLength(4);
+});
+
+// Risk: news waits in silence while the last Ticket is open.
+test('news for an open Ticket goes to the Manager one time and starts no second Ticket', async () => {
+  const h = home();
+  const before = h.tickets().length;
+  let version = 1;
+  h.service.answer = async () => NEWS([{ id: version }]);
+  await h.start(`export default async ({memory, read, start_ticket}) => {
+    const { events: [refused] } = await read('mail', 'list');
+    if (memory.id === refused.id) return;
+    await start_ticket({ title: 'Refused version ' + refused.id, brief: 'Repair it.', worker_type: 'coding', project: 'Vylo' });
+    return { id: refused.id };
+  };`);
+  expect(h.tickets()).toHaveLength(before);
+  await h.run();
+  expect(h.tickets()).toHaveLength(before + 1);
+  expect(h.notes()).toEqual([]);
+  version = 2;
+  await h.run(START + 60);
+  await h.run(START + 120);
+  expect(h.tickets()).toHaveLength(before + 1);
+  expect(h.notes()).toHaveLength(1);
+  expect(h.notes()[0]!.summary).toContain('“Refused version 1”');
+  expect(h.notes()[0]!.summary).toContain('Refused version 2');
+  expect(h.show()).toMatchObject({ memory: '{"id":2}', news: 'held' });
+
+  // A refused Ticket saves nothing, so the news comes again after the repair.
+  h.save(h.show().text.replace("'coding'", "'no such type'"));
+  h.database.write((tx) => tx.run('UPDATE watch_scripts SET last_ticket_id=NULL'));
+  version = 3;
+  expect(await h.try_it()).toMatchObject({ state: 'failed', fault: { code: 'not_saved' } });
+  expect(h.show()).toMatchObject({ memory: '{"id":2}', tested: false, on: true });
+});
+
+// Risk: a broken script is silent, or it wakes its agent at each look.
+test('a broken script tells its agent one time until it works again', async () => {
+  const h = home();
+  await h.start(`export default async ({read}) => {
+    try { await read('mail', 'list'); } catch (error) { if (error.code !== 'signed_out') throw error; }
+    return { looked: true };
+  };`);
+  const refuse =
+    (code: string, status: number | null, headers = {}) =>
+    async () =>
+      ({ state: 'failed', code, message: 'No', status, headers }) as const;
+  const look = async (count: number) => {
+    for (let i = 0; i < count; i++) await h.run(h.clock.nowUnix() + 60);
+  };
+  h.service.answer = refuse('down', 500);
+  await look(2);
+  expect(h.notes()).toEqual([]);
+  expect(h.show().broken).toMatchObject({
+    since: START + 60,
+    told_at: null,
+    reason: 'Mail refused list: No.',
+  });
+  await look(3);
+  expect(h.notes()).toHaveLength(1);
+  h.service.answer = async () => NEWS([]);
+  await look(1);
+  expect(h.show().broken).toBeNull();
+
+  // A script cannot hide that the account is signed out, because its memory would skip news.
+  h.service.answer = refuse('signed_out', null);
+  await look(2);
+  expect(h.notes()).toHaveLength(2);
+  expect(h.notes()[1]!.summary).toContain('panels service request mail');
+
+  // A pause that the service asks for is no fault, and each script on the account keeps to it.
+  h.service.answer = async () => NEWS([]);
+  await look(1);
+  await h.start(h.show().text, 'second');
+  h.service.answer = refuse('slow', 429, { 'retry-after': '300' });
+  await h.run(h.clock.nowUnix() + 60);
+  const calls = h.service.calls.length;
+  await look(3);
+  expect(h.service.calls).toHaveLength(calls);
+  expect(h.show()).toMatchObject({ broken: null, waits_until: expect.any(Number) });
+  h.service.answer = async () => NEWS([]);
+  await look(3);
+  expect(h.service.calls.length).toBeGreaterThan(calls);
+  expect(h.notes()).toHaveLength(2);
+});
+
+// Risk: a script runs after the User stopped it, or after its owner went away.
+test('a script runs only while the User and the state of its owner allow it', async () => {
+  const h = home();
+  const script = `export default async ({memory, read, wake}) => {
+    await read('mail', 'list');
+    await wake('Something');
+    return { count: (memory.count ?? 0) + 1 };
+  };`;
+  await h.start(script);
+  // The User turns it off during a look. The result of that look does not count.
+  h.service.answer = async () => {
+    h.turn(false, OWNER_CALLER);
+    return NEWS([]);
+  };
+  await h.run();
+  expect(h.notes()).toEqual([]);
+  expect(h.show()).toMatchObject({ on: false, off_by: 'owner', memory: '{}' });
+  expect(() => h.turn(true)).toThrow('Only the User can turn it on again');
+  h.service.answer = async () => NEWS([]);
+  h.turn(true, OWNER_CALLER);
+  h.turn(false);
+  h.turn(true);
+  await h.run();
+  expect(h.notes()).toHaveLength(1);
+
+  // A changed text waits for its test, and the old one goes on.
+  h.save(script.replace('Something', 'Something else'));
+  await h.run(START + 60);
+  expect(h.notes().at(-1)!.summary).toContain('Something');
+  expect(h.notes().at(-1)!.summary).not.toContain('else');
+
+  // A Worker has scripts of its own. They stand under its Manager and cannot start a Ticket.
+  const ticket = create(h.database, { manager_id: h.manager.id });
+  const worker: Principal = { kind: 'ticket', id: ticket.id };
+  h.save(
+    `export default async ({start_ticket}) => { await start_ticket({title: 'No'}); };`,
+    'own',
+    worker,
+  );
+  expect(await h.try_it('own', worker)).toMatchObject({
+    fault: { message: expect.stringContaining('Only a script of a Manager') },
+  });
+  await h.start(script, 'own', worker);
+  const listed = h.database.read((sql) => watches.list(sql, OWNER_CALLER));
+  expect(listed.groups).toHaveLength(1);
+  expect(listed.groups[0]!.scripts.map(({ name, ticket }) => [name, ticket?.id])).toEqual([
+    ['news', undefined],
+    ['own', ticket.id],
+  ]);
+  expect(listed.reads).toEqual([
+    { service: 'mail', name: 'Mail', scripts: 2, per_minute: 2, per_hour: 120 },
+  ]);
+  expect(h.database.read((sql) => watches.list(sql, worker)).groups[0]!.scripts).toHaveLength(1);
+
+  const before = h.service.calls.length;
+  h.database.write((tx) => {
+    set_manager_settled(tx, h.manager.id, {
+      settled: true,
+      principal: OWNER_CALLER,
+      clock: h.clock,
+    });
+    tx.run("UPDATE tickets SET stage='done' WHERE id=?", [ticket.id]);
+  });
+  await h.run(START + 600);
+  expect(h.service.calls).toHaveLength(before);
+  h.database.write((tx) => {
+    delete_ticket_records(tx, ticket.id, { now: START });
+  });
+  expect(h.database.read((sql) => sql.all('SELECT name FROM watch_scripts'))).toEqual([
+    { name: 'news' },
+  ]);
+});
+
+test('the reads of a service add up over its scripts', () => {
+  const reads = (count: number) => ({ a: { service: 'mail', name: 'Mail', count } });
+  expect(
+    service_reads([
+      { every_seconds: 300, reads: reads(1) },
+      { every_seconds: 7200, reads: reads(2) },
+    ]),
+  ).toEqual([{ service: 'mail', name: 'Mail', scripts: 2, per_minute: 3, per_hour: 14 }]);
+});
