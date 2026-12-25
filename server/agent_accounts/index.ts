@@ -92,13 +92,19 @@ export function account_for_start(
   return { account_id };
 }
 
-/** The added accounts of a program that a machine is signed in to, as its last cards say. */
+/**
+ * The added accounts of a program that a machine is signed in to, as its last cards say. Some
+ * programs never say who is signed in, so only the word "signed out" counts against an account.
+ * A machine without the login gives no answer, and that failed read has no `read_at`.
+ */
 export function signed_in_accounts(sql: ReadSql, machine_id: string, program: string): string[] {
   const signed_in = new Set(
     list_readings(sql, { program })
       .filter(
         (row) =>
-          row.machine_id === machine_id && row.snapshot?.identity?.status === 'authenticated',
+          row.machine_id === machine_id &&
+          row.card.read_at !== null &&
+          row.snapshot?.identity?.status !== 'unauthenticated',
       )
       .map((row) => row.account_id),
   );
@@ -176,9 +182,11 @@ export function change_account(
     tx.run('UPDATE agent_accounts SET name=? WHERE account_id=?', [change.name, account_id]);
   } else {
     // Two statements: the index refuses two defaults, also in the middle of one update.
-    tx.run('UPDATE agent_accounts SET is_default=0 WHERE backend_key=? AND is_default=1', [
-      account.program,
-    ]);
+    tx.run(
+      `UPDATE agent_accounts SET is_default=0
+       WHERE backend_key=? AND owner_kind=? AND owner_id=? AND is_default=1`,
+      [account.program, ...OWNER],
+    );
     tx.run('UPDATE agent_accounts SET is_default=1 WHERE account_id=?', [account_id]);
   }
   return find_account(tx, account_id)!;
