@@ -207,7 +207,7 @@ test('a Chief key request keeps attention and one alert active until it is settl
     JSON.stringify({ kind: 'credential_request', request_id: 'r-1', state });
   f.saved((tx) => {
     tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','c')");
-    tx.run("INSERT INTO credential_requests VALUES('r-1','c','chief','chief','{}',?,0,0)", [
+    tx.run("INSERT INTO connection_key_requests VALUES('r-1','c','chief','chief','{}',?,0,0)", [
       card('pending'),
     ]);
     tx.run("INSERT INTO conversation_events VALUES('c',1,'credential_request',?,0)", [
@@ -248,7 +248,7 @@ test('a Chief key request keeps attention and one alert active until it is settl
   });
   expect(current()).toBe(true);
   f.saved((tx) => {
-    tx.run("UPDATE credential_requests SET body=? WHERE request_id='r-1'", [card('saved')]);
+    tx.run("UPDATE connection_key_requests SET body=? WHERE request_id='r-1'", [card('saved')]);
     tx.run("INSERT INTO conversation_events VALUES('c',2,'credential_request',?,0)", [
       JSON.stringify({ request: JSON.parse(card('saved')) }),
     ]);
@@ -258,7 +258,7 @@ test('a Chief key request keeps attention and one alert active until it is settl
   expect(current()).toBe(false);
   // Server start works out every status in one batch. A waiting key must count there too.
   f.saved((tx) =>
-    tx.run("UPDATE credential_requests SET body=? WHERE request_id='r-1'", [card('pending')]),
+    tx.run("UPDATE connection_key_requests SET body=? WHERE request_id='r-1'", [card('pending')]),
   );
   const restarted = new SignalPublicationCoordinator({
     database: f.database,

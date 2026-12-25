@@ -13,8 +13,15 @@ import { validate_coverage } from '../../measures/logic/coverage.ts';
 import { float_number } from '../../measures/logic/formulas.ts';
 import { parse_result, validate_result } from '../../datasets/logic/validation.ts';
 import type { CandidateDatasetResult } from '../../datasets/contracts.ts';
-import type { CredentialResolver } from '../../credentials/contracts.ts';
-import type { CandidateObservation, RunAdmission, RunResult, RunFailure } from '../contracts.ts';
+import type { CredentialResolver } from '../../connections/keys/contracts.ts';
+import { PlannerError } from '../../core/contracts.ts';
+import type {
+  CandidateObservation,
+  RunAdmission,
+  RunFailure,
+  RunResult,
+  ScriptService,
+} from '../contracts.ts';
 import { failure } from '../contracts.ts';
 import { FAILED_REPLY_EXCERPT_CHARACTERS } from '../configuration.ts';
 function plain(value: unknown): Record<string, unknown> {
@@ -74,6 +81,7 @@ export class Runtime {
     admission: RunAdmission,
     credentials: CredentialResolver,
     agent_activity?: (query: unknown) => unknown,
+    service?: ScriptService,
   ): Promise<RunResult> {
     const started = performance.now() / 1000;
     const metrics = {
@@ -167,6 +175,42 @@ export class Runtime {
         let pending = Buffer.alloc(0);
         const reply = (id: unknown, value: unknown, problem: RunFailure | null = null) =>
           channel.write(stringify_runtime_json({ id, value, failure: problem }) + '\n');
+        const run_service = async (raw: Record<string, unknown>): Promise<string> => {
+          let value: unknown = null;
+          let refused: string | null = null;
+          try {
+            if (!service) throw new Error('connected services are unavailable');
+            if (
+              typeof raw.account !== 'string' ||
+              !(raw.tool === null || typeof raw.tool === 'string')
+            )
+              throw new PlannerError(
+                'validation',
+                'service takes an account, a tool or null, and an input.',
+              );
+            const answer = await service({
+              account: raw.account,
+              tool: raw.tool,
+              input: plain(raw.input),
+            });
+            if (answer.state === 'done') value = answer.result;
+            else if (answer.state === 'failed') refused = answer.message;
+            else
+              refused =
+                'The User must allow this script first. The request is in the chat of the agent that ran it. Run it again after the answer.';
+          } catch (error) {
+            console.warn('measure source service refused', admission.run.id, error);
+            refused = error instanceof PlannerError ? error.message : 'It could not run.';
+          }
+          return (
+            stringify_runtime_json({
+              id: raw.id,
+              value,
+              failure:
+                refused === null ? null : failure('service_failed', { response_body: refused }),
+            }) + '\n'
+          );
+        };
         channel.on('data', (chunk: Buffer) => {
           count(chunk.length, false);
           if (settled) return;
@@ -200,6 +244,7 @@ export class Runtime {
                     'runtime_failure',
                     'malformed_protocol',
                     'credential_unavailable',
+                    'service_failed',
                     'transport_failure',
                     'http_error',
                     'invalid_json',
@@ -270,6 +315,14 @@ export class Runtime {
                   console.warn('measure source agent activity refused', admission.run.id, error);
                   reply(id, null, failure('invalid_output'));
                 }
+              } else if (raw.op === 'service') {
+                void run_service(raw).then((frame) => {
+                  if (settled) return;
+                  activityBytes += Buffer.byteLength(frame);
+                  if (activityBytes > admission.limits.response_bytes)
+                    finish(failure('budget_exhausted', { budget: 'response_bytes' }));
+                  else channel.write(frame);
+                });
               } else if (raw.op === 'latest') {
                 if (!admission.run.required_outputs.some((o) => o.measure_id === raw.measure_id)) {
                   reply(id, null, failure('invalid_output'));

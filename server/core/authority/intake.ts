@@ -74,7 +74,7 @@ function facts(sql: AuthoritySql, deps: AdmissionDependencies): TargetFacts {
     credentialRequest(id) {
       return workTarget(
         sql.get(
-          'SELECT requester_kind AS kind, requester_id AS id FROM credential_requests WHERE request_id=?',
+          'SELECT requester_kind AS kind, requester_id AS id FROM connection_key_requests WHERE request_id=?',
           [id],
         ),
       );

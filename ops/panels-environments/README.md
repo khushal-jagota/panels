@@ -114,9 +114,8 @@ For a new installation, keep durable server state inside one private folder, nor
 ```text
 data/
   planning.db                 database (installed homes use planner.db)
-  credential-secrets/key      encryption key for stored credentials
-  connections/                encrypted logins of connected services
-  connection-secrets/key      encryption key for those logins
+  connection-secrets/key      encryption key for logins and saved keys
+  connections/                logins of connected services, encrypted
   files/                      served files, excluding private Ticket worktrees
   skills/                     skill files and disk-only supporting files
   secrets/
@@ -140,6 +139,6 @@ For a settings file above `data/`, set `server_root: data`. The database must si
 
 Settings → Machines → "Move the server here" does a move as one action: it copies this inventory, writes the settings again on the new machine, and checks it ([Moving the server](../../docs/executor.md#moving-the-server)). To give a move a package for a revision that has no release, put the sealed server archive as `panels-app.tar.gz` with its `receipt.json` (`manifest`, `archive_sha256`, `archive_size`) in `data/server-move/packages/<linux|darwin>-<revision>/`. If that package is damaged and the revision has no release, the move fails and names the damage. The rest of this section is for a check or a copy by hand.
 
-Stop the server and checkpoint its database before a full-state checksum. Use the inventory and verifier in `server/environments/server_state/` with the configured database, credential key, and push/update paths. Retain the resulting relative path-to-SHA256 map with the move evidence. The verifier compares every included path and digest, so missing, changed, and extra state files fail the check. It refuses links, special files, uncheckpointed database changes, and configured secrets outside the state inventory.
+Stop the server and checkpoint its database before a full-state checksum. Use the inventory and verifier in `server/environments/server_state/` with the configured database, connections key, and push/update paths. Retain the resulting relative path-to-SHA256 map with the move evidence. The verifier compares every included path and digest, so missing, changed, and extra state files fail the check. It refuses links, special files, uncheckpointed database changes, and configured secrets outside the state inventory.
 
 Copy only the inventory. Do not copy settings, locks, sockets, process records, update attempts, metrics, caches, abandoned uploads, or backup history.

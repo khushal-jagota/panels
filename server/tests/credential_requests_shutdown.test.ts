@@ -1,3 +1,4 @@
+import { rmSync } from 'node:fs';
 import { expect, test, vi } from 'vitest';
 import { issue_launch_token } from '../agent_identity/data.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
@@ -10,12 +11,17 @@ import {
   PromptDeliveryStarted,
 } from '../conversation/contracts.ts';
 import { Deferred } from '../core/deferred.ts';
-import { CredentialRequestOperations } from '../credentials/requests/service.ts';
-import { createCredentialRequestRoutes } from '../credentials/requests/routes.ts';
-import { decode_snapshot, validate_request } from '../credentials/requests/logic/validation.ts';
+import { CredentialRequestOperations } from '../connections/keys/requests/service.ts';
+import { routes as credentials } from '../connections/keys/routes.ts';
+import { createCredentialRequestRoutes } from '../connections/keys/requests/routes.ts';
+import {
+  decode_snapshot,
+  validate_request,
+} from '../connections/keys/requests/logic/validation.ts';
 import { setup } from './conversation_core_fixture.ts';
 import { create } from './ticket_fixture.ts';
-import { DatabaseCredentialResolver, FileCredentialCipher } from '../credentials/store.ts';
+import { connection_paths } from '../connections/configuration.ts';
+import { saved_key_resolver } from '../connections/keys/resolver.ts';
 
 const metadata = (request_id: string) => ({
   request_id,
@@ -76,18 +82,20 @@ async function credential_routes(conversation_id: string) {
     database: f.database,
     core: f.core,
     writes,
-    key_path: f.database_path + '.credential-key',
     now: () => 100,
   });
-  const app = await createApp(
-    loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: f.database_path }),
-    {
-      database: f.database,
-      areas: [{ prefix: '/api', routes: createCredentialRequestRoutes(operations) }],
-    },
-  );
+  const config = loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: f.database_path });
+  // Each test database is a file in one shared folder, so its connections get their own.
+  config.db_path = `${f.database_path}.home/db.sqlite`;
+  const app = await createApp(config, {
+    database: f.database,
+    areas: [
+      { prefix: '/api', routes: credentials },
+      { prefix: '/api', routes: createCredentialRequestRoutes(operations) },
+    ],
+  });
   const headers = { Authorization: `Bearer ${issue_launch_token(f.database, conversation_id)}` };
-  return { f, writes, operations, app, headers };
+  return { f, writes, operations, app, headers, paths: connection_paths(config.db_path) };
 }
 
 test('a sealed shared write scope refuses late requests and drains an admitted save through dispatch', async () => {
@@ -127,14 +135,14 @@ test('a sealed shared write scope refuses late requests and drains an admitted s
     await entered.promise;
     const intent = f.database.read((sql) =>
       sql.get<{ attempt_id: string; status: string }>(
-        'SELECT attempt_id,status FROM credential_request_delivery_attempts WHERE request_id=?',
+        'SELECT attempt_id,status FROM connection_key_request_delivery_attempts WHERE request_id=?',
         [request_id],
       ),
     )!;
     expect(intent.status).toBe('intent');
     expect(
       f.database.read((sql) =>
-        sql.get<{ count: number }>('SELECT count(*) AS count FROM credentials'),
+        sql.get<{ count: number }>('SELECT count(*) AS count FROM connection_keys'),
       )?.count,
     ).toBe(1);
     writes.seal();
@@ -152,7 +160,7 @@ test('a sealed shared write scope refuses late requests and drains an admitted s
     expect(late.json()).toEqual({ detail: 'the conversation system is unavailable' });
     expect(
       f.database.read((sql) =>
-        sql.get<{ count: number }>('SELECT count(*) AS count FROM credential_requests'),
+        sql.get<{ count: number }>('SELECT count(*) AS count FROM connection_key_requests'),
       )?.count,
     ).toBe(1);
     expect(blocked).toHaveBeenCalledTimes(1);
@@ -171,7 +179,7 @@ test('a sealed shared write scope refuses late requests and drains an admitted s
     expect(
       f.database.read((sql) =>
         sql.get<{ status: string }>(
-          'SELECT status FROM credential_request_delivery_attempts WHERE attempt_id=?',
+          'SELECT status FROM connection_key_request_delivery_attempts WHERE attempt_id=?',
           [intent.attempt_id],
         ),
       )?.status,
@@ -187,7 +195,7 @@ test('a sealed shared write scope refuses late requests and drains an admitted s
 
 // Risk: A fields save stores a partial or different set of values, or a refused save echoes one.
 test('a fields request saves exactly its named values and refuses a partial set without echo', async () => {
-  const { f, operations, app, headers } = await credential_routes('credential-fields');
+  const { f, operations, app, headers, paths } = await credential_routes('credential-fields');
   vi.spyOn(f.core, 'send').mockResolvedValue(new PromptDeliveryStarted());
   const request_id = '19000000-0000-4000-8000-000000000012';
   const fields = [
@@ -217,7 +225,7 @@ test('a fields request saves exactly its named values and refuses a partial set 
     expect(extra.statusCode).toBe(400);
     expect(
       f.database.read((sql) =>
-        sql.get<{ count: number }>('SELECT count(*) AS count FROM credentials'),
+        sql.get<{ count: number }>('SELECT count(*) AS count FROM connection_keys'),
       )?.count,
     ).toBe(0);
     const saved = await save({ key_id: 'synthetic-key-id', private_key });
@@ -226,15 +234,52 @@ test('a fields request saves exactly its named values and refuses a partial set 
     expect(saved.body).not.toContain('synthetic-key-id');
     expect(saved.body).not.toContain('synthetic-only');
     const stored = f.database.read((sql) =>
-      new DatabaseCredentialResolver(
-        sql,
-        new FileCredentialCipher(f.database_path + '.credential-key', true),
-      ).resolve({ scheme: 'local', name: 'Synthetic fields key' }),
+      saved_key_resolver(sql, paths.key).resolve({ scheme: 'local', name: 'Synthetic fields key' }),
     );
     expect(stored.secret).toEqual({
       kind: 'fields',
       fields: { key_id: 'synthetic-key-id', private_key },
     });
+
+    // The key file is gone, as after a restore. The key keeps its name, and a person fills it again.
+    rmSync(paths.key);
+    const listed = async () =>
+      (await app.inject({ url: '/api/credentials' })).json().credentials[0];
+    const lost = await listed();
+    expect(lost).toMatchObject({
+      reference: { name: 'Synthetic fields key' },
+      values: [
+        { name: 'key_id', needs_value: true },
+        { name: 'private_key', needs_value: true },
+      ],
+    });
+    const again = '19000000-0000-4000-8000-000000000013';
+    const asked = await app.inject({
+      method: 'POST',
+      url: '/api/credentials/requests',
+      headers,
+      payload: {
+        ...metadata(again),
+        name: 'Synthetic fields key',
+        auth_kind: 'fields',
+        fields,
+      },
+    });
+    expect(asked.json()).toMatchObject({
+      state: 'pending',
+      replacement: { credential_id: lost.id, revision: 1 },
+    });
+    const value = await app.inject({
+      method: 'PUT',
+      url: `/api/credentials/${lost.id}/values/key_id`,
+      payload: { expected_revision: 1, value: 'second-key-id' },
+    });
+    expect(value.json()).toMatchObject({ id: lost.id, revision: 2 });
+    expect(value.body).not.toContain('second-key-id');
+    expect((await listed()).values).toEqual([
+      { name: 'key_id', needs_value: false },
+      { name: 'private_key', needs_value: true },
+    ]);
   } finally {
     await operations.settled();
     await app.close();

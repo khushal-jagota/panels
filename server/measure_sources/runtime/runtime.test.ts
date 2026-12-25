@@ -13,17 +13,19 @@ import { parse_runtime_json, stringify_runtime_json } from './json.ts';
 import { DEFAULT_LIMITS } from '../configuration.ts';
 import { failure_message } from '../notices.ts';
 import type { RunAdmission } from '../contracts.ts';
-import type { CredentialResolver } from '../../credentials/contracts.ts';
+import type { CredentialResolver } from '../../connections/keys/contracts.ts';
 import { numeric_value } from '../../core/http/numeric_json.ts';
 import { fixture } from '../../tests/ticket_fixture.ts';
-import { create_credential_in_transaction } from '../../credentials/actions.ts';
+import { create_credential_in_transaction } from '../../connections/keys/actions.ts';
 import { OWNER } from '../../core/contracts.ts';
 import { create_source, submit_script } from '../actions.ts';
 import { read_source, read_failure_episode } from '../data.ts';
 import { request_run, claim_run, complete_run } from '../run_actions.ts';
 import { prepare_admission } from '../admission.ts';
 import { create_measure } from '../../measures/actions.ts';
-import { DatabaseCredentialResolver, FileCredentialCipher } from '../../credentials/store.ts';
+import { connection_paths } from '../../connections/configuration.ts';
+import { open_connector_key } from '../../connections/connector/key.ts';
+import { saved_key_resolver } from '../../connections/keys/resolver.ts';
 import { SIGNED_TOKEN_EXAMPLE } from '../guidance.ts';
 
 const cleanup: Array<() => void | Promise<void>> = [];
@@ -211,8 +213,10 @@ test('server interruption cancels an active child and prevents candidate retenti
 test('credential use crosses private IPC from an encrypted temporary store to a local provider', async () => {
   const root = mkdtempSync(join(tmpdir(), 'panels-source-credential-'));
   cleanup.push(() => rmSync(root, { recursive: true, force: true }));
-  const key = join(root, 'key');
   const db = fixture();
+  const db_path = join(root, 'db.sqlite');
+  const { key } = connection_paths(db_path);
+  open_connector_key(db, connection_paths(db_path), 1);
   const settings = { principal: OWNER, now: 1800000000, key_path: key };
   db.write((sql) =>
     create_credential_in_transaction(
@@ -349,8 +353,9 @@ test('credential use crosses private IPC from an encrypted temporary store to a 
 test('a fields credential reaches the script, which signs its own App Store Connect token', async () => {
   const root = mkdtempSync(join(tmpdir(), 'panels-source-fields-'));
   cleanup.push(() => rmSync(root, { recursive: true, force: true }));
-  const key_path = join(root, 'key');
   const db = fixture();
+  const key_path = connection_paths(join(root, 'db.sqlite')).key;
+  open_connector_key(db, connection_paths(join(root, 'db.sqlite')), 1);
   cleanup.push(() => db.close());
   const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const private_key = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
@@ -369,12 +374,7 @@ test('a fields credential reaches the script, which signs its own App Store Conn
     ),
   );
   const credentials: CredentialResolver = {
-    resolve: (reference) =>
-      db.read((sql) =>
-        new DatabaseCredentialResolver(sql, new FileCredentialCipher(key_path, true)).resolve(
-          reference,
-        ),
-      ),
+    resolve: (reference) => db.read((sql) => saved_key_resolver(sql, key_path).resolve(reference)),
   };
   let token = '';
   const url = await provider((request, response) => {

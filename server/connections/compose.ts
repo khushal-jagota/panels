@@ -7,6 +7,7 @@ import { ConnectorClient } from './connector/client.ts';
 import { open_connector_key, seal, unseal } from './connector/key.ts';
 import { ConnectorProcess } from './connector/process.ts';
 import type { Connector, ConnectorSettings } from './connector/process.ts';
+import { remove_old_key_file } from './keys/old_store.ts';
 import { take_restored_mark } from './restored.ts';
 import { ConnectionOperations } from './service.ts';
 import type { ConnectionRuntime } from './service.ts';
@@ -19,21 +20,10 @@ export function create_connections(
 ): ConnectionOperations {
   const { config, database } = runtime;
   const paths = connection_paths(config.db_path);
-  const connector = start(() => {
-    const key = open_connector_key(database, paths);
-    if (key.logins_lost)
-      database.write((tx) =>
-        tx.run(
-          `UPDATE connection_accounts SET state='signed_out',connector_id=NULL,
-            stopped_at=coalesce(stopped_at,?),updated_at=?`,
-          [runtime.now(), runtime.now()],
-        ),
-      );
-    return {
-      directory: paths.directory,
-      encryption_key: key.value,
-    };
-  });
+  const connector = start(() => ({
+    directory: paths.directory,
+    encryption_key: open_connector_key(database, paths, runtime.now()),
+  }));
   return new ConnectionOperations({
     ...runtime,
     connector,
@@ -41,6 +31,7 @@ export function create_connections(
     client: new ConnectorClient(connector),
     directory: paths.directory,
     service: describe_service,
+    remove_old_key_file: () => remove_old_key_file(database, config),
     was_restored: () => take_restored_mark(paths.directory),
     seal: (text) => seal(paths.key, text),
     unseal: (sealed) => unseal(paths.key, sealed),

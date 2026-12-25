@@ -9,7 +9,7 @@
   import { rowForBody } from '../../../lib/conversation/view/presentation';
   import ConversationTranscript from '../ConversationTranscript.svelte';
   import ConnectionCard from '../../connections/ConnectionCard.svelte';
-  import ConversationCredentialRequestCard from '../ConversationCredentialRequestCard.svelte';
+  import KeyRequestCard from "../../connections/KeyRequestCard.svelte";
   import ToolCallRow from '../ToolCallRow.svelte';
   import TranscriptStatusRow from '../TranscriptStatusRow.svelte';
   import SystemLine from '../SystemLine.svelte';
@@ -108,7 +108,7 @@
 {:else if row !== null && endingStatus !== null}
   <TranscriptStatusRow focus={reader.lens === "focus"} status={endingStatus} role={endingStatus.tone === 'error' ? 'alert' : 'status'} data-conversation-row={row.kind} data-conversation-turn-ending={row.kind === 'turn_ended' ? row.ending : undefined}/>
 {:else if row?.kind==='credential_request'}
-  <ConversationCredentialRequestCard request={row.request}/>
+  <KeyRequestCard request={row.request}/>
 {:else if row?.kind==='connection_card'}
   <ConnectionCard card={row.card}/>
 {:else if row!==null}
