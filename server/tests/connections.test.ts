@@ -1,3 +1,11 @@
+import { SourceDispatcher } from '../measure_sources/dispatcher.ts';
+import { create_source, submit_script } from '../measure_sources/actions.ts';
+import { read_run_detail, read_source } from '../measure_sources/data.ts';
+import { admit_scheduled_run, request_run } from '../measure_sources/run_actions.ts';
+import { source_slot } from '../measure_sources/logic/local_time.ts';
+import { Runtime } from '../measure_sources/runtime/supervisor.ts';
+import { ChangeSignal } from '../core/changes/index.ts';
+import { TestClock } from '../core/clock.ts';
 import { rmSync, statSync } from 'node:fs';
 import { afterEach, expect, test, vi } from 'vitest';
 import { issue_launch_token } from '../agent_identity/data.ts';
@@ -361,6 +369,110 @@ test('an action reaches the service only as the permissions of its account say',
     [false, false, false, false],
   );
   expect(raw('/notes/1', 'GET', { 'X-HTTP-Method-Override': 'DELETE' })).toBe(false);
+});
+
+// Risk: a chart script could pass the permissions, or a night run could wait for an answer that
+// nobody sees. The other tests call the service directly, not from the process of a script.
+test('a chart script uses a service through the same permissions as its agent', async () => {
+  const { f, operations, connector, config, call, connect } = await home();
+  const account: string = (await connect()).json().account_id;
+  const { id } = f.database.read((sql) => sql.get<{ id: string }>('SELECT id FROM tickets')!);
+  const principal = { kind: 'ticket', id } as const;
+  const clock = new TestClock('2026-10-14T12:00:00Z');
+  const now = clock.nowUnix();
+  const source = f.database.write((tx) =>
+    create_source(
+      tx,
+      {
+        name: 'Invented notes',
+        scope: { project_id: 'project_vylo', account: 'invented' },
+        responsible: principal,
+      },
+      { principal, now },
+    ),
+  );
+  const submit = (body: string) =>
+    f.database.write((tx) =>
+      submit_script(
+        tx,
+        source.id,
+        {
+          expected_revision: read_source(tx, source.id).source_revision,
+          text: `export default async ({service}) => {
+            const account = ${JSON.stringify(account)};
+            ${body}
+          };`,
+        },
+        { principal, now },
+      ),
+    );
+  const dispatcher = new SourceDispatcher({
+    context: {
+      database: f.database,
+      changes: new ChangeSignal(),
+      clock,
+      config,
+      connections: operations,
+      assert_database_owned() {},
+    },
+    runtime: new Runtime(),
+  });
+  cleanups.push(() => dispatcher.stop({ deadline: monotonic_seconds() + 5 }));
+  const finish = async (run_id: string) => {
+    expect(dispatcher.poll_once()).toEqual([run_id]);
+    await dispatcher.settled();
+    return f.database.read((sql) => read_run_detail(sql, run_id)).run.failure;
+  };
+  const run = async () =>
+    await finish(
+      f.database.write((tx) =>
+        request_run(tx, source.id, {
+          mode: 'test',
+          history: null,
+          expected_script_revision: read_source(tx, source.id).active_script!.revision,
+          principal,
+          now,
+        }),
+      ).id,
+    );
+  const cards = () =>
+    f.database.read((sql) =>
+      sql.all<{ card_id: string }>('SELECT card_id FROM connection_cards').map((c) => c.card_id),
+    );
+
+  submit(`const {done} = await service(account, 'list_notes');
+    if (!done.endsWith('list_notes')) throw new Error('wrong result');`);
+  expect((await run())?.code).not.toBe('service_failed');
+  expect(connector.calls).toEqual(['list_notes']);
+  expect(cards()).toEqual([]);
+
+  const direct = "await service(account, null, {method: 'GET', endpoint: '/notes'});";
+  submit(direct);
+  expect(await run()).toMatchObject({
+    code: 'service_failed',
+    response_body: expect.stringContaining('The User must allow this script first.'),
+  });
+  await run();
+  expect(cards()).toHaveLength(1);
+  expect(connector.calls).toEqual(['list_notes']);
+  await call('POST', `/cards/${cards()[0]}/answer`, { answer: 'once' });
+  await operations.cards.settled();
+  expect((await run())?.code).not.toBe('service_failed');
+  expect(connector.calls).toEqual(['list_notes', 'direct']);
+
+  // A changed script has no approval, and its night run has no chat to ask in.
+  submit(`${direct} // changed`);
+  const slot = source_slot(new Date(now * 1000));
+  const scheduled = f.database.write((tx) => {
+    tx.run('UPDATE measure_sources SET enabled=1,local_time=? WHERE id=?', [slot[1], source.id]);
+    return admit_scheduled_run(tx, source.id, { local_now: new Date(now * 1000), now, slot });
+  });
+  expect(await finish(scheduled.id)).toMatchObject({
+    code: 'service_failed',
+    response_body: expect.stringContaining('An agent must run it'),
+  });
+  expect(cards()).toHaveLength(1);
+  expect(connector.calls).toEqual(['list_notes', 'direct']);
 });
 
 test('a refused login and a lost key show signed out, and a new sign-in continues the agent', async () => {

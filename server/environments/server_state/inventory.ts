@@ -36,7 +36,7 @@ export async function server_state_manifest(
 ): Promise<ChecksumManifest> {
   const root = resolve(paths.server_root);
   const database = resolve(paths.database_path);
-  const key = resolve(paths.credential_key_path);
+  const key = resolve(paths.connections_key_path);
   const secrets = join(root, 'secrets');
   for (const configured of [paths.apns_key_path, paths.update_token_path]) {
     if (configured == null) continue;
@@ -47,7 +47,7 @@ export async function server_state_manifest(
   if (dirname(database) !== root)
     throw new Error('The database must be directly within the server folder');
   if (!path_is_within(root, key) || key === root)
-    throw new Error('The credential key must be within the server folder');
+    throw new Error('The connections key must be within the server folder');
   if (!(await info(root))?.isDirectory())
     throw new Error('The server folder must be a real directory');
   const running = options.database_copy !== undefined;

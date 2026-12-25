@@ -2,13 +2,13 @@
  * Credential commands work with names. The one exception is `read`, which prints a value only to
  * a running command, through its machine's gateway.
  */
-import type { CommandResult, Invocation } from '../../cli/contracts.ts';
-import { send, emit as emit_text, executor_request, fail_validation } from '../../cli/http.ts';
-import { executor_client_settings } from '../../core/config.ts';
-import { COMMAND_RUN_CREDENTIAL_READ_PATH } from '../../command_runs/contracts.ts';
-import { emit } from '../../cli/measure_io.ts';
-import { scalar_text } from '../../cli/text.ts';
-import { response_field } from '../../cli/response_field.ts';
+import type { CommandResult, Invocation } from '../../../cli/contracts.ts';
+import { send, emit as emit_text, executor_request, fail_validation } from '../../../cli/http.ts';
+import { executor_client_settings } from '../../../core/config.ts';
+import { COMMAND_RUN_CREDENTIAL_READ_PATH } from '../../../command_runs/contracts.ts';
+import { emit } from '../../../cli/measure_io.ts';
+import { scalar_text } from '../../../cli/text.ts';
+import { response_field } from '../../../cli/response_field.ts';
 const quote = (value: string) =>
   encodeURIComponent(value).replace(
     /[!'()*]/g,

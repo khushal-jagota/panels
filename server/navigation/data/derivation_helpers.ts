@@ -13,7 +13,7 @@ import { PENDING_ASK_MAXIMUM_BYTES, RECAP_PREVIEW_CHARACTERS } from './derivatio
 import { digest } from '../logic/json.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { pending_connection_card } from '../../connections/cards/data.ts';
-import { decode_snapshot } from '../../credentials/requests/logic/validation.ts';
+import { decode_snapshot } from '../../connections/keys/requests/logic/validation.ts';
 export type Row = Record<string, any>;
 import type { ManifestStage as WorkflowStage } from '../../shared/workflow.ts';
 export type { WorkflowStage };
@@ -178,12 +178,12 @@ function pendingConnectionAsk(sql: ReadSql, id: string): WaitingAsk | null {
 
 function pendingCredentialAsk(sql: ReadSql, id: string): WaitingAsk | null {
   if (
-    sql.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='credential_requests'") ===
+    sql.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='connection_key_requests'") ===
     undefined
   )
     return null;
   const row = sql.get<{ body: string; created_at: number }>(
-    "SELECT body,created_at FROM credential_requests WHERE conversation_id=? AND json_extract(body,'$.state')='pending' ORDER BY created_at,request_id LIMIT 1",
+    "SELECT body,created_at FROM connection_key_requests WHERE conversation_id=? AND json_extract(body,'$.state')='pending' ORDER BY created_at,request_id LIMIT 1",
     [id],
   );
   if (!row) return null;

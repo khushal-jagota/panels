@@ -95,7 +95,7 @@ export function forget_notification_subject(
 }
 export const TICKET_ATTENTION_ROWS = `SELECT tickets.*,
   (SELECT m.settled FROM managers m WHERE m.id=tickets.manager_id) parent_settled,
-  EXISTS(SELECT 1 FROM credential_requests r WHERE r.conversation_id=tickets.conversation_id
+  EXISTS(SELECT 1 FROM connection_key_requests r WHERE r.conversation_id=tickets.conversation_id
     AND json_extract(r.body,'$.state')='pending')
   OR EXISTS(SELECT 1 FROM connection_cards c WHERE c.conversation_id=tickets.conversation_id
     AND json_extract(c.body,'$.state')='pending') pending_key,

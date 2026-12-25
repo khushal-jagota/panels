@@ -69,6 +69,7 @@ const SINGLETON = new Set([
   CREDENTIAL,
 ]);
 import { validate_identity } from '../execution_identity.ts';
+import { connection_paths } from '../connections/configuration.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { MACHINE_REMOVED_CODE } from '../machines/contracts.ts';
 import { record_kept_work } from '../machines/removal.ts';
@@ -767,7 +768,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
             'CommandRunCredentialRead',
             MAX_ENVELOPE_BYTES,
           ),
-          services.config.credential_key_path,
+          connection_paths(services.config.db_path).key,
         );
         return typed_reply(reply, value, 'CommandRunCredentialValue');
       }),

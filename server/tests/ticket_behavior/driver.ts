@@ -74,9 +74,11 @@ import {
 import { OWNER } from '../../core/contracts.ts';
 import * as ticket_data from '../../tickets/data/index.ts';
 import type { ProposalStructure } from '../../tickets/logic/proposal_parts/contracts.ts';
-import type { CredentialSecret } from '../../credentials/contracts.ts';
-import { create_credential_in_transaction } from '../../credentials/actions.ts';
-import { DatabaseCredentialResolver, FileCredentialCipher } from '../../credentials/store.ts';
+import type { CredentialSecret } from '../../connections/keys/contracts.ts';
+import { create_credential_in_transaction } from '../../connections/keys/actions.ts';
+import { connection_paths } from '../../connections/configuration.ts';
+import { open_connector_key } from '../../connections/connector/key.ts';
+import { saved_key_resolver } from '../../connections/keys/resolver.ts';
 import {
   command_run_receiver,
   type CommandRunTransport,
@@ -312,7 +314,6 @@ function environment(path: string): Record<string, string> {
     PLAN_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
     PLAN_LOGS_DIR: join(root, 'logs'),
     PLAN_BACKUP_DIR: join(root, 'backups'),
-    PLAN_CREDENTIAL_KEY_PATH: path + '.credential-key',
     PLAN_SERVER_CONTROL_SOCKET: join(root, 'control.sock'),
     PLAN_APP_ROOT: resolve(import.meta.dirname, '../../..'),
   };
@@ -481,7 +482,8 @@ export async function open_world(): Promise<World> {
   // The home's own command run records and receiver, with the Ticket's machine played by the
   // case: `end_command` reports a run's ending as machine code's outbox would.
   const command_runs: CommandRunRequest[] = [];
-  const credential_key = environment(path).PLAN_CREDENTIAL_KEY_PATH!;
+  // Each world's database is a file in one shared folder, so its saved keys get their own.
+  const key_paths = connection_paths(path + '.home/db.sqlite');
   const command_stops: CommandRunStopRequest[] = [];
   const transport: CommandRunTransport = {
     async send_command_run(machine_id, request, options = {}) {
@@ -814,11 +816,12 @@ export async function open_world(): Promise<World> {
       });
     },
     save_credential(name, secret) {
+      open_connector_key(current.context.database, key_paths, 1);
       current.context.database.write((tx) =>
         create_credential_in_transaction(
           tx,
           { reference: { scheme: 'local', name }, auth_kind: secret.kind, secret },
-          { now: current.context.clock.nowUnix(), key_path: credential_key },
+          { now: current.context.clock.nowUnix(), key_path: key_paths.key },
         ),
       );
     },
@@ -835,8 +838,7 @@ export async function open_world(): Promise<World> {
             name,
             field: options.field ?? null,
           },
-          (scope) =>
-            new DatabaseCredentialResolver(scope, new FileCredentialCipher(credential_key, true)),
+          saved_key_resolver(sql, key_paths.key),
         ),
       );
     },

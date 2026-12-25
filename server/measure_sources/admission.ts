@@ -1,7 +1,7 @@
 import type { Database } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { FileCredentialCipher, DatabaseCredentialResolver } from '../credentials/store.ts';
-import type { CredentialResolver } from '../credentials/contracts.ts';
+import { saved_key_resolver } from '../connections/keys/resolver.ts';
+import type { CredentialResolver } from '../connections/keys/contracts.ts';
 import { latest_observations } from '../measures/data.ts';
 import type { RunAdmission, RuntimeLimits, SourceRun } from './contracts.ts';
 import { DEFAULT_LIMITS } from './configuration.ts';
@@ -29,11 +29,7 @@ export function prepare_admission(
   });
   const credentials: CredentialResolver = {
     resolve(reference) {
-      return database.read((sql) =>
-        new DatabaseCredentialResolver(sql, new FileCredentialCipher(key_path, true)).resolve(
-          reference,
-        ),
-      );
+      return database.read((sql) => saved_key_resolver(sql, key_path).resolve(reference));
     },
   };
   return [admission, credentials];

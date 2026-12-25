@@ -30,6 +30,8 @@ export interface ConnectionRuntime
     RequestCardRuntime,
     Pick<AccountsRuntime, 'client' | 'service' | 'seal' | 'unseal' | 'now'> {
   readonly connector: Connector;
+  /** Removes the key file of the old key store when no backup needs it. */
+  remove_old_key_file(): void;
   readonly programs: Readonly<Record<string, ServiceProgram>>;
   /** True once after a restore. */
   was_restored(): boolean;
@@ -155,6 +157,11 @@ export class ConnectionOperations {
   start_checks(): void {
     const { cards } = this;
     const run = (): void => {
+      try {
+        this.runtime.remove_old_key_file();
+      } catch (error) {
+        console.warn('the old key file could not be removed', error);
+      }
       this.checking ??= cards
         .shield_operation(async () => {
           const restored = this.runtime.was_restored();

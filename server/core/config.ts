@@ -92,7 +92,8 @@ export interface Config {
   test_mode: boolean;
   fake_now: string | null;
   app_sha: string | null;
-  credential_key_path: string;
+  /** Only the move to Connections reads this file. It goes when no backup needs it. */
+  old_credential_key_path: string;
   measure_source_timeout_seconds: number;
   workspace_root: string | null;
   ticket_scratch_root: string | null;
@@ -429,7 +430,7 @@ export function loadConfig(
     test_mode,
     fake_now: test_mode ? env.PLAN_FAKE_NOW || null : null,
     app_sha,
-    credential_key_path: server_path(
+    old_credential_key_path: server_path(
       'credential_key_path',
       'PLAN_CREDENTIAL_KEY_PATH',
       server_root ? 'credential-secrets/key' : join(dirname(db_path), 'credential-secrets', 'key'),

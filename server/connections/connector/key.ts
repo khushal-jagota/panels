@@ -6,19 +6,16 @@ import type { Database } from '../../core/database/contracts.ts';
 import { CONNECTIONS_DATABASE_FILE } from '../configuration.ts';
 
 const KEY_BYTES = 32;
-export interface ConnectorKey {
-  value: string;
-  /** The saved logins cannot be read, because their key is gone. */
-  logins_lost: boolean;
-}
 /**
- * Read the key of the saved logins. If it is missing or does not open them, keep the logins and the
- * key aside and start empty, so that the home still works.
+ * Read the key of the saved logins and keys. If it is missing or does not open the logins, keep the
+ * logins and the key aside and show each account as signed out, so that the home still works. Call
+ * it before the first `seal`.
  */
 export function open_connector_key(
   database: Database,
   paths: { directory: string; key: string },
-): ConnectorKey {
+  now: number,
+): string {
   const known = database.read(
     (sql) =>
       sql.get<{ key_fingerprint: string }>('SELECT key_fingerprint FROM connection_store')
@@ -45,13 +42,19 @@ export function open_connector_key(
   mkdirSync(paths.directory, { recursive: true, mode: 0o700 });
   const current = fingerprint(key!);
   if (current !== known)
-    database.write((tx) =>
+    database.write((tx) => {
       tx.run(
         'INSERT INTO connection_store(singleton,key_fingerprint) VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET key_fingerprint=excluded.key_fingerprint',
         [current],
-      ),
-    );
-  return { value: passphrase(key!), logins_lost };
+      );
+      if (logins_lost)
+        tx.run(
+          `UPDATE connection_accounts SET state='signed_out',connector_id=NULL,
+            stopped_at=coalesce(stopped_at,?),updated_at=?`,
+          [now, now],
+        );
+    });
+  return passphrase(key!);
 }
 const passphrase = (key: Buffer): string => key.toString('base64');
 
