@@ -23,7 +23,10 @@ async function ends(serve: RequestListener) {
   const socket_path = join(folder, 'home', 'link.sock');
   const box = await open_box_link({ host: '127.0.0.1', port: 0 }, socket_path);
   const sockets: WebSocket[] = [];
+  // The machine code keeps its connections for the next request.
+  const agent = new http.Agent({ keepAlive: true });
   cleanups.push(
+    () => agent.destroy(),
     () => rmSync(folder, { recursive: true }),
     () => box.close(),
     () => home.close(),
@@ -44,7 +47,7 @@ async function ends(serve: RequestListener) {
   const ask = (path: string, body?: Readable) =>
     new Promise<IncomingMessage>((resolve, reject) => {
       const method = body === undefined ? 'GET' : 'POST';
-      const request = http.request({ socketPath: socket_path, path, method, agent: false });
+      const request = http.request({ socketPath: socket_path, path, method, agent });
       request.once('response', resolve).on('error', reject);
       if (body === undefined) request.end();
       else body.pipe(request);
