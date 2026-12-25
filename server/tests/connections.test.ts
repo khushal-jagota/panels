@@ -30,8 +30,11 @@ const ADDRESS = 'https://invented.example/mcp';
 /** Answers as the connector does. Its logins are gone when the home opens it with another key. */
 class InventedConnector implements Connector {
   readonly calls: string[] = [];
-  readonly logins = new Map<string, { key: string; service: string }>();
+  readonly logins = new Map<string, { key: string; service: string; person?: string }>();
   accepts = true;
+  /** The person who signs in next, and the ID that the last sign-in used. */
+  person = '';
+  client = '';
   private key: string | null = null;
   readonly settings: () => ConnectorSettings;
   constructor(settings: () => ConnectorSettings) {
@@ -52,13 +55,28 @@ class InventedConnector implements Connector {
       status: 'active',
       alias: id,
       authType: 'custom_credential',
-      displayName: 'invented',
-      providerAccountId: 'custom_credential',
+      displayName: this.logins.get(id)!.person ?? 'invented',
+      providerAccountId: this.logins.get(id)!.person ?? 'custom_credential',
     });
     const data = (value: unknown) => ({
       status: 200,
       body: JSON.stringify(path.startsWith('/v1/') ? { success: true, data: value } : value),
     });
+    if (path.startsWith('/api/oauth/configs/')) {
+      this.client = sent.clientId;
+      return data({});
+    }
+    if (path.endsWith('/connect'))
+      return data({
+        connectionRequestId: path.split('/').at(-2),
+        authorizationUrl: 'https://invented.example/?state=x',
+      });
+    if (path.startsWith('/v1/connection-requests/')) {
+      const id = 'login-' + (this.logins.size + 1);
+      const service = path.split('/').at(-1)!;
+      this.logins.set(id, { key: this.key, service, person: this.person });
+      return data({ status: 'connected', appId: id });
+    }
     if (path === '/api/custom-mcp') return data(method === 'GET' ? [] : { service: 'invented' });
     if (path.endsWith('/sync')) return data({});
     if (path.endsWith('/connect/custom-credential')) {
@@ -264,6 +282,26 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   f.database.write((tx) => tx.run('UPDATE connection_accounts SET checked_at=NULL'));
   await operations.check_accounts();
   expect(operations.accounts()[0]!.state).toBe('signed_out');
+
+  // A Google setup works for one Google account, so each account signs in with its own.
+  const sign_in = async (service: string, person: string, extra: object = {}) => {
+    connector.person = person;
+    const started = (await call('POST', '/sign-ins', { service, ...extra })).json();
+    return (await call('GET', '/sign-ins/' + started.attempt_id)).json().account_id;
+  };
+  const client = (clientId: string) => ({ client: { clientId, clientSecret: KEY } });
+  const ada = await sign_in('gmail', 'ada@invented.example', client('of-ada'));
+  await sign_in('gmail', 'ben@invented.example', client('of-ben'));
+  expect(await sign_in('gmail', 'ada@invented.example', { account_id: ada })).toBe(ada);
+  expect(connector.client).toBe('of-ada');
+  expect(
+    operations
+      .saved_setups('googlecalendar')
+      .map((saved) => saved.name)
+      .sort(),
+  ).toEqual(['ada@invented.example', 'ben@invented.example']);
+  const saved = f.database.read((sql) => sql.all('SELECT * FROM connection_accounts'));
+  expect(JSON.stringify(saved)).not.toContain(KEY);
 
   // The real process starts with its own key, opens no port, and lists the tools of a service.
   const real = create_connections(runtime);

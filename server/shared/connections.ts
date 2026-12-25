@@ -4,7 +4,7 @@ export type ToolChoice = 'allow' | 'ask' | 'off';
 export type ToolEffect = 'read' | 'change' | 'delete' | 'unknown';
 export type AccountState = 'active' | 'signed_out';
 /** How a person connects a service. `service_setup` needs an ID and a secret that the person makes. */
-export type ConnectWay = 'sign_in' | 'key' | 'google' | 'github' | 'service_setup' | 'open';
+export type ConnectWay = 'sign_in' | 'key' | 'google' | 'github' | 'service_setup';
 
 export interface CatalogService {
   service: string;

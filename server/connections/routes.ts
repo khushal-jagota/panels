@@ -113,9 +113,9 @@ export function createConnectionRoutes(
       async (request): Promise<ServiceSetup> => {
         const service = find_service(request.params.service);
         const ways = await active().runtime.client.setup(service);
-        const client_fields = (
-          ways.find((way) => way.type === 'oauth2')?.clientFields ?? []
-        ).map(setup_field);
+        const client_fields = (ways.find((way) => way.type === 'oauth2')?.clientFields ?? []).map(
+          setup_field,
+        );
         return {
           service,
           key_ways: ways.flatMap((way) =>

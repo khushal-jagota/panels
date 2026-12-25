@@ -34,6 +34,7 @@ const services: CatalogService[] = [];
 for (const file of readdirSync(folder).sort()) {
   const provider = JSON.parse(readFileSync(join(folder, file), 'utf8')) as Provider;
   const ways = connect_ways(provider);
+  // A few public services need no account, so there is nothing to connect.
   if (ways.length === 0) continue;
   const app = listed.get(provider.service);
   const position = app?.iconSpritePosition;
@@ -72,6 +73,5 @@ function connect_ways({ service, auth }: Provider): ConnectWay[] {
   if (service in SIGN_IN_ADDRESSES) ways.push('sign_in');
   if (has('api_key') || has('custom_credential')) ways.push('key');
   if (own_app && !ways.includes('google') && !ways.includes('github')) ways.push('service_setup');
-  if (ways.length === 0 && has('no_auth')) ways.push('open');
   return ways;
 }

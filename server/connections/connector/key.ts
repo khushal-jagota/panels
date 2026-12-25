@@ -67,7 +67,11 @@ export function unseal(key_path: string, sealed: string): string | null {
   const bytes = Buffer.from(sealed, 'base64');
   const text = SEAL_IV_BYTES + SEAL_TAG_BYTES;
   try {
-    const decipher = createDecipheriv(SEAL, readFileSync(key_path), bytes.subarray(0, SEAL_IV_BYTES));
+    const decipher = createDecipheriv(
+      SEAL,
+      readFileSync(key_path),
+      bytes.subarray(0, SEAL_IV_BYTES),
+    );
     decipher.setAuthTag(bytes.subarray(SEAL_IV_BYTES, text));
     return decipher.update(bytes.subarray(text), undefined, 'utf8') + decipher.final('utf8');
   } catch {
