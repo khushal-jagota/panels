@@ -171,9 +171,11 @@ export function change_account(
     tx.run('UPDATE agent_accounts SET name=? WHERE account_id=?', [change.name, account_id]);
   } else {
     // Two statements: the index refuses two defaults, also in the middle of one update.
-    tx.run('UPDATE agent_accounts SET is_default=0 WHERE backend_key=? AND is_default=1', [
-      account.program,
-    ]);
+    tx.run(
+      `UPDATE agent_accounts SET is_default=0
+       WHERE backend_key=? AND owner_kind=? AND owner_id=? AND is_default=1`,
+      [account.program, ...OWNER],
+    );
     tx.run('UPDATE agent_accounts SET is_default=1 WHERE account_id=?', [account_id]);
   }
   return find_account(tx, account_id)!;
