@@ -22,6 +22,8 @@ export interface NpmAccountInstall extends AccountInstallBase {
   readonly ended_packages?: readonly string[];
   /** The package does not run until its own install script ran. No other package's script runs. */
   readonly runs_own_script?: boolean;
+  /** It is only this package and its one program for the machine, so its whole size is known. */
+  readonly tells_progress?: boolean;
 }
 export type AccountInstallPlatform = 'linux-x64' | 'darwin-arm64';
 /**

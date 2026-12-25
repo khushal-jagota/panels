@@ -6,6 +6,7 @@ import type { ConversationSystem } from '../../conversation/contracts.ts';
 import type { Database } from '../../core/database/contracts.ts';
 import { HOME_MACHINE_ID } from '../../execution_identity.ts';
 import { FileUpdateAttemptStore } from './attempts.ts';
+import { UpdateProviderUnavailable } from './contracts.ts';
 import type { MachineUpdateState, PublishedUpdate } from './contracts.ts';
 import { GitHubUpdateProvider } from './provider.ts';
 import { UpdateService } from './service.ts';
@@ -52,7 +53,7 @@ test('a newer offer retains machine failure and recomputes interruption at the p
   const provider = new GitHubUpdateProvider('owner/repo', null);
   const available = vi
     .spyOn(provider, 'available')
-    .mockRejectedValueOnce(new Error('catalog unavailable'))
+    .mockRejectedValueOnce(new UpdateProviderUnavailable('catalog unavailable'))
     .mockRejectedValueOnce(new UntrustedRelease('The release failed its trust check.'))
     .mockResolvedValue(null);
   const admission = new WriteAdmission(join(root, 'barrier'));
@@ -118,7 +119,8 @@ test('a newer offer retains machine failure and recomputes interruption at the p
       allowed_actions: [],
     });
     await expect(service.prefetch()).rejects.toThrow('catalog unavailable');
-    expect(service.status()).toMatchObject({ state: 'check_unavailable', detail: null });
+    // Risk: one missed answer of GitHub shows as a problem, or a lasting one never shows.
+    expect(service.status()).toMatchObject({ state: 'not_checked', detail: null });
     now += 899;
     service.status();
     await Promise.resolve();
@@ -146,6 +148,18 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     read.mockRestore();
     await service.prefetch();
     expect(service.status().state).toBe('up_to_date');
+    available.mockRejectedValue(new UpdateProviderUnavailable('GitHub refused'));
+    for (const [seconds, state] of [
+      [0, 'up_to_date'],
+      [3 * 60 * 60 - 1, 'up_to_date'],
+      [1, 'check_unavailable'],
+    ] as const) {
+      now += seconds;
+      await expect(service.prefetch()).rejects.toThrow('GitHub refused');
+      expect(service.status().state).toBe(state);
+    }
+    available.mockResolvedValue(null);
+    await service.prefetch();
     vi.spyOn(service, 'ready_release').mockReturnValue(release);
     const offered = service.status();
     expect(offered).toMatchObject({
