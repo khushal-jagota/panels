@@ -41,11 +41,11 @@ export function draftSending(ticketId: string, proposal: Pick<PendingTicketPropo
     async press(answer: DraftAnswer, note: string): Promise<boolean> {
       if (!view || pressed) return false;
       pressed = answer; error = null; notReached = false;
-      const { card_id } = view;
+      const { card_id, state } = view;
       try {
         await mutateJson(`/api/tickets/${encodeURIComponent(ticketId)}/drafts/${answer === "send" ? "send" : "result"}`, {
           method: "POST",
-          body: { card_id, proposal_id: proposal.proposal_id, message: note.trim() || null, ...(answer === "send" ? {} : { went_out: answer === "went_out" }) }
+          body: { card_id, proposal_id: proposal.proposal_id, message: note.trim() || null, ...(answer === "send" ? { state } : { went_out: answer === "went_out" }) }
         });
         return true;
       } catch (problem) {

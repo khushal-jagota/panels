@@ -28,6 +28,8 @@ export interface Press {
   readonly proposal_id: number;
   readonly message: string | null;
 }
+/** An old screen can show the same draft in an earlier state, so a press on Send names that too. */
+export type SendPress = Press & { readonly state: 'waits' | 'failed' };
 type Doors = Pick<ConnectionOperations, 'drafts' | 'read_for_draft'>;
 
 const changed = () =>
@@ -67,14 +69,15 @@ export class DraftProposals {
   }
 
   /** Returns when "sending" is saved. The approval follows when the service answered. */
-  async send(ctx: RequestContext, ticket_id: string, press: Press): Promise<void> {
+  async send(ctx: RequestContext, ticket_id: string, press: SendPress): Promise<void> {
     const { drafts } = this.doors;
     this.require_user(ctx);
     // The approval comes after the sending, so a bad note must stop here.
     validate_request(press.message, press.proposal_id);
     const { state } = this.database.read((sql) => this.pressed(sql, ticket_id, press));
+    if (state !== press.state) throw changed();
     let { card_id } = press;
-    if (state === 'failed' || state === 'unknown') {
+    if (state === 'failed') {
       // While it cannot go out, the card keeps saying what happened to the last one.
       const block = drafts.block(card_id);
       if (block) throw new PlannerError('validation', block.reason);

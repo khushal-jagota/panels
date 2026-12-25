@@ -5,7 +5,7 @@ import { HttpError } from '../core/http/errors.ts';
 import { sendFile } from '../core/http/static.ts';
 import type { ConnectionOperations } from '../connections/service.ts';
 import { draft_for_ticket } from './filing.ts';
-import type { DraftProposals, Press } from './index.ts';
+import type { DraftProposals, Press, SendPress } from './index.ts';
 
 interface Named {
   Params: { ticket_id: string; card_id: string };
@@ -20,9 +20,9 @@ const PRESS = {
     message: { type: ['string', 'null'] },
   },
 } as const;
-const press_of = ({ message, ...body }: Press): Press => ({
-  ...body,
-  message: message?.trim() || null,
+const press_of = <P extends Press>(press: P): P => ({
+  ...press,
+  message: press.message?.trim() || null,
 });
 
 export function draft_proposal_routes(
@@ -61,9 +61,17 @@ export function draft_proposal_routes(
         return reply;
       },
     );
-    app.post<{ Params: { ticket_id: string }; Body: Press }>(
+    app.post<{ Params: { ticket_id: string }; Body: SendPress }>(
       `${base}/send`,
-      { schema: { body: PRESS } },
+      {
+        schema: {
+          body: {
+            ...PRESS,
+            required: [...PRESS.required, 'state'],
+            properties: { ...PRESS.properties, state: { enum: ['waits', 'failed'] } },
+          },
+        },
+      },
       async (request) => {
         const ctx = services.identity(request);
         await active().proposals.send(ctx, request.params.ticket_id, press_of(request.body));

@@ -150,6 +150,7 @@
   /** Send and its result, for a message that the User sends from here. */
   const sending = $derived(proposal.draft ? draftSending(ticketId, proposal, proposal.draft) : null);
   const goesOut = $derived(sending?.goesOut ?? false);
+  const docked = $derived(!!sending && !composerOnly);
   const locked = $derived(disabled || busy || resolved || !!waitingDecision || goesOut);
   let visibleError = $derived(error ?? decisionFailures.get(decisionKey));
   async function decide(decision: ReviewDecision, submitted: string, moveOn: (waits: boolean) => Promise<unknown>): Promise<void> {
@@ -260,7 +261,7 @@
   {#if visibleError && !ended}<ErrorLine error={visibleError} />{/if}
 {/snippet}
 
-{#snippet content()}
+{#snippet text()}
   {#if !composerOnly && !step}
   <div class="proposal-prose">{#if proposal.draft}<DraftMessage {ticketId} draftId={proposal.draft} />{:else}<ProposalCard card={proposal.card ?? card_of_text(proposal.body)} />{/if}</div>
   {/if}
@@ -272,6 +273,9 @@
     </p>
   {/if}
   {#if !composerOnly && is_brief_field(proposal.field) && briefDetail?.employee_configuration_editable}<div class="context" inert={!!ended}><BriefConfiguration detail={briefDetail} /></div>{/if}
+{/snippet}
+
+{#snippet deciding()}
   {#if made?.command.message?.trim()}<p class="decision-kept">{made.command.message}</p>{/if}
   {#if answers.count && !made}<p class="answers-go" role="status" data-answers-go>{answers.count === 1 ? "1 answer goes" : `${answers.count} answers go`} with your decision</p>{/if}
   {#if sending && !made}<DraftSending {sending} />{/if}
@@ -299,7 +303,7 @@
       {#if sending}
         <!-- No key sends: only a press on this button does. -->
         {#each sending.choices as choice (choice.answer)}
-          <Button variant={choice.answer === "not_sent" ? "secondary" : "primary"} data-draft={choice.answer} disabled={locked || choice.disabled || holdDecisions || attachmentReadBusy} onclick={() => void press(choice.answer)}>{#if choice.answer === "send"}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M14 2 7.2 8.8M14 2 9.7 14l-2.5-5.2L2 6.3z" /></svg>{/if}{choice.label}</Button>
+          <Button variant={choice.answer === "send" ? "primary" : "secondary"} data-draft={choice.answer} disabled={locked || choice.disabled || holdDecisions || attachmentReadBusy} onclick={() => void press(choice.answer)}>{#if choice.answer === "send"}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M14 2 7.2 8.8M14 2 9.7 14l-2.5-5.2L2 6.3z" /></svg>{/if}{choice.label}</Button>
         {/each}
       {:else}
       <!-- Approve wears Send back's fill (owner): its place, furthest right, marks it. -->
@@ -329,13 +333,12 @@
   </div>
   {/if}
   {#if step}
-    <div class="step-content">{@render content()}{@render notices()}</div>
+    <div class="step-content" class:send-bar={docked}>{@render text()}{@render deciding()}{@render notices()}</div>
   {:else}
-    {@render content()}
-  {/if}
-  {#if !step}
+    {@render text()}
+    {#if docked}<div class="send-bar">{@render deciding()}{@render notices()}</div>{:else}{@render deciding()}{/if}
     {@render picker()}
-    {@render notices()}
+    {#if !docked}{@render notices()}{/if}
   {/if}
 </section>
 <style>
@@ -389,20 +392,23 @@
   /* On both proposal screens the card ends in one
      row: the note, then Send back and Approve; Skip and Open ticket stand in the page's top
      band, as staging (owner's choice). On a phone the decisions go under the note. */
-  :is(.worker-proposal, .step-content):has(> .revision) { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:var(--space-2); align-items:end; }
-  :is(.worker-proposal, .step-content):has(> .revision) > * { grid-column:1 / -1; }
-  :is(.worker-proposal, .step-content):has(> .revision) > .revision { grid-column:1; }
-  :is(.worker-proposal, .step-content):has(> .revision) > .actions { grid-column:2; margin-top:0; }
-  :is(.worker-proposal, .step-content):has(> .revision) > .actions[data-made] { grid-column:1 / -1; margin-top:var(--space-3); }
+  :is(.worker-proposal, .step-content, .send-bar):has(> .revision) { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:var(--space-2); align-items:end; }
+  :is(.worker-proposal, .step-content, .send-bar):has(> .revision) > * { grid-column:1 / -1; }
+  :is(.worker-proposal, .step-content, .send-bar):has(> .revision) > .revision { grid-column:1; }
+  :is(.worker-proposal, .step-content, .send-bar):has(> .revision) > .actions { grid-column:2; margin-top:0; }
+  :is(.worker-proposal, .step-content, .send-bar):has(> .revision) > .actions[data-made] { grid-column:1 / -1; margin-top:var(--space-3); }
   .step-content:has(> .revision) > .actions[data-made] { padding-left:calc(var(--list-inset) - var(--page-card-pad) - var(--border-hairline)); }
   .revision[hidden], .actions[hidden] { display:none; }
-  :is(.worker-proposal, .step-content):has(> .revision) > .actions .decision :global(.button) { height:var(--cv-composer-rest-height); border-radius:var(--cv-surface-radius); }
+  :is(.worker-proposal, .step-content, .send-bar):has(> .revision) > .actions .decision :global(.button) { height:var(--cv-composer-rest-height); border-radius:var(--cv-surface-radius); }
   @media (max-width:720px) {
     .decision { flex-wrap:wrap; justify-content:flex-end; }
-    :is(.worker-proposal, .step-content):has(> .revision) > .actions { grid-column:1 / -1; margin-top:var(--space-3); }
+    :is(.worker-proposal, .step-content, .send-bar):has(> .revision) > .actions { grid-column:1 / -1; margin-top:var(--space-3); }
   }
   /* The picker's own trigger is hidden here, so its empty line must not add height. */
   .worker-proposal > :global(div:has(> [data-ceiling-picker])) { display:flex; }
   .worker-proposal.in-step { background:none; box-shadow:none; padding:0; border:0; }
+  /* Send stays on screen below a long message. */
+  .send-bar { position:sticky; z-index:1; bottom:0; background:linear-gradient(var(--page-card-fill), var(--page-card-fill)), var(--surface-1); }
+  .worker-proposal > .send-bar { margin:var(--space-3) calc(-1 * var(--page-card-pad)) calc(-1 * var(--page-card-pad)); padding:0 var(--page-card-pad) var(--page-card-pad); border-radius:0 0 var(--page-card-radius) var(--page-card-radius); }
   .step-content { --control-pad:calc(var(--page-card-pad) + var(--border-hairline)); padding:0 var(--control-pad) var(--cv-s4); }
 </style>

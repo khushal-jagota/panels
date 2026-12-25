@@ -137,7 +137,11 @@ async function home() {
   const press = async (path: 'send' | 'result', card_id: string, extra: object = {}, as = {}) =>
     await app.inject({
       ...{ method: 'POST', url: `${base}/${path}`, headers: as },
-      payload: { card_id, proposal_id: read(database, ticket.id).proposal_id, ...extra },
+      payload: {
+        ...{ card_id, proposal_id: read(database, ticket.id).proposal_id },
+        ...(path === 'send' ? { state: 'waits' } : {}),
+        ...extra,
+      },
     });
   const decide = (decision: 'approve' | 'send_back', extra: object = {}) => {
     const { proposal_id, pending_proposal } = read(database, ticket.id);
@@ -228,7 +232,10 @@ test('only the User sends the email of a proposal, one time, and that approves i
   expect((await press('send', card_id)).statusCode).toBe(200);
   await settled('failed');
   expect(now().stage).toBe(h.stage);
-  const presses = await Promise.all([press('send', card_id), press('send', card_id)]);
+  // A screen that still shows "ready" does not know that it failed.
+  expect((await press('send', card_id)).statusCode).toBe(409);
+  const again = () => press('send', card_id, { state: 'failed' });
+  const presses = await Promise.all([again(), again()]);
   expect(presses.map(({ statusCode }) => statusCode).sort()).toEqual([200, 409]);
   await settled('sent');
   await vi.waitFor(() => expect(now().stage).not.toBe(h.stage));
@@ -255,12 +262,18 @@ test('an email that possibly went out stays unknown until the User says what hap
   file(first);
   await press('send', first);
   await settled('unknown');
+  // Another screen slept, and still shows an earlier state. Only the User's answer opens Send again.
+  for (const state of ['waits', 'failed'])
+    expect((await press('send', first, { state })).statusCode).toBe(409);
+  expect((await h.view()).state).toBe('unknown');
+  expect(gmail.outbox).toHaveLength(1);
   const next = await save(silent);
   expect(() => file(next)).toThrow('Nobody knows');
   // "It did not go out" sends nothing. It gives the same email back, ready for a press.
   expect((await press('result', first, { went_out: false })).statusCode).toBe(200);
   const { card_id, state } = await h.view();
   expect(state).toBe('waits');
+  expect((await press('send', first)).statusCode).toBe(409);
   expect(gmail.outbox).toHaveLength(1);
   gmail.goes_silent.add('silent@fernhill.example');
   await press('send', card_id);
