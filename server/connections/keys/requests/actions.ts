@@ -8,7 +8,7 @@ import type { CredentialMetadata, CredentialSecret } from '../contracts.ts';
 import * as credential_actions from '../actions.ts';
 import * as credential_data from '../data.ts';
 import { invalid, text } from '../logic/validation.ts';
-import { read_secret } from '../resolver.ts';
+import type { Vault } from '../../vault.ts';
 import * as data from './data.ts';
 import { connection_key_requests } from './data.ts';
 import { origin_conversation } from '../../../request_cards/origin.ts';
@@ -62,7 +62,7 @@ export function create(
   options: {
     ctx: RequestContext;
     now: number;
-    key_path: string;
+    vault: Vault;
   },
 ): Result {
   const origin = origin_conversation(tx, options.ctx);
@@ -96,7 +96,7 @@ export function create(
     if (existing !== null) {
       if (existing.auth_kind !== requested.auth_kind)
         throw invalid('credential authentication type differs');
-      const saved = read_secret(tx, existing, options.key_path);
+      const saved = credential_data.read_secret(tx, existing, options.vault);
       if (saved === null)
         // The value is lost, so the person gives it again for the same key.
         replacement = {
@@ -180,7 +180,7 @@ export function save(
     name: unknown;
     value: unknown;
     expected_revision: unknown;
-    key_path: string;
+    vault: Vault;
   },
 ): Result {
   const body = connection_key_requests.read(tx, request_id);
@@ -203,7 +203,7 @@ export function save(
     throw invalid('new credentials do not have a replacement revision');
   let metadata: CredentialMetadata;
   if (replacement === null) {
-    metadata = credential_actions.create_credential_in_transaction(
+    metadata = credential_actions.create_credential(
       tx,
       {
         reference: { scheme: 'local', name },
@@ -214,7 +214,7 @@ export function save(
     );
     body.state = 'saved';
   } else {
-    metadata = credential_actions.replace_credential_in_transaction(
+    metadata = credential_actions.replace_credential(
       tx,
       replacement.credential_id,
       secret,

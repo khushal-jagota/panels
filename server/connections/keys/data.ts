@@ -1,7 +1,7 @@
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { pageFacts } from '../../list_reads/logic/index.ts';
-import { seal, unseal } from '../connector/key.ts';
+import type { Vault } from '../vault.ts';
 import { MAX_LIST_LIMIT } from './configuration.ts';
 import type {
   CredentialAuthKind,
@@ -11,7 +11,7 @@ import type {
   CredentialValue,
 } from './contracts.ts';
 import { invalid } from './logic/validation.ts';
-import { secret_values, VALUE_NAMES } from './logic/values.ts';
+import { secret_of, secret_values, VALUE_NAMES } from './logic/values.ts';
 
 interface KeyRow {
   key_id: string;
@@ -51,8 +51,8 @@ export function find_metadata(
     });
   return rows.length ? metadata(rows[0]!) : null;
 }
-/** `key_path` is the file of the connections key. It shows which values can still be read. */
-export function list_metadata(sql: ReadSql, limit: number, offset: number, key_path: string) {
+/** The vault shows which values can still be read. */
+export function list_metadata(sql: ReadSql, limit: number, offset: number, vault: Vault) {
   if (
     !Number.isInteger(limit) ||
     limit < 1 ||
@@ -67,7 +67,7 @@ export function list_metadata(sql: ReadSql, limit: number, offset: number, key_p
       limit,
       offset,
     ])
-    .map((row) => ({ ...metadata(row), values: read_values(sql, row, key_path) }));
+    .map((row) => ({ ...metadata(row), values: read_values(sql, row, vault) }));
   return { credentials, page: pageFacts(count, credentials.length, { limit, offset }) };
 }
 export function read_sealed_values(
@@ -86,15 +86,11 @@ export function read_value_names(
   const saved = read_sealed_values(sql, key_id).map(({ name }) => name);
   return saved.length ? saved : (VALUE_NAMES[auth_kind] ?? []);
 }
-function read_values(
-  sql: ReadSql,
-  { key_id, auth_kind }: KeyRow,
-  key_path: string,
-): CredentialValue[] {
+function read_values(sql: ReadSql, { key_id, auth_kind }: KeyRow, vault: Vault): CredentialValue[] {
   const sealed = new Map(read_sealed_values(sql, key_id).map((row) => [row.name, row.sealed]));
   return read_value_names(sql, key_id, auth_kind).map((name) => {
     const value = sealed.get(name);
-    return { name, needs_value: value === undefined || unseal(key_path, value) === null };
+    return { name, needs_value: value === undefined || vault.unseal(value) === null };
   });
 }
 export function read_header_name(sql: ReadSql, key_id: string): string | null {
@@ -107,7 +103,7 @@ export function write_values(
   tx: TransactionSql,
   key_id: string,
   secret: CredentialSecret,
-  key_path: string,
+  vault: Vault,
 ): void {
   tx.run('UPDATE connection_keys SET header_name=? WHERE key_id=?', [
     secret.kind === 'header' ? secret.header_name : null,
@@ -115,19 +111,41 @@ export function write_values(
   ]);
   tx.run('DELETE FROM connection_key_values WHERE key_id=?', [key_id]);
   for (const [name, value] of Object.entries(secret_values(secret)))
-    write_value(tx, key_id, name, value, key_path);
+    write_value(tx, key_id, name, value, vault);
 }
 export function write_value(
   tx: TransactionSql,
   key_id: string,
   name: string,
   value: string,
-  key_path: string,
+  vault: Vault,
 ): void {
   tx.run(
     `INSERT INTO connection_key_values(key_id,name,sealed) VALUES(?,?,?)
     ON CONFLICT(key_id,name) DO UPDATE SET sealed=excluded.sealed`,
-    [key_id, name, seal(key_path, value)],
+    [key_id, name, vault.seal(tx, value)],
   );
   tx.run('DELETE FROM connection_keys_to_move WHERE key_id=?', [key_id]);
+}
+/** Null when a value is missing, or when it was sealed with a connections key that is gone. */
+export function read_secret(
+  sql: ReadSql,
+  { id, auth_kind }: CredentialMetadata,
+  vault: Vault,
+): CredentialSecret | null {
+  const values: Record<string, string> = {};
+  const sealed = read_sealed_values(sql, id);
+  if (!sealed.length) return null;
+  for (const row of sealed) {
+    const value = vault.unseal(row.sealed);
+    if (value === null) return null;
+    values[row.name] = value;
+  }
+  return secret_of(auth_kind, read_header_name(sql, id), values);
+}
+export function has_moved_in(sql: ReadSql, name: string): boolean {
+  return sql.get('SELECT 1 FROM connection_keys_moved_in WHERE name=?', [name]) !== undefined;
+}
+export function mark_moved_in(tx: TransactionSql, name: string): void {
+  tx.run('INSERT INTO connection_keys_moved_in(name) VALUES(?)', [name]);
 }

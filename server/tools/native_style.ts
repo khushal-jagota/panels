@@ -18,6 +18,13 @@ const fake_python_error_name =
 /** Nothing reaches a connected service past its permissions. */
 const connections_inside =
   /['"][^'"]*\bconnections\/(?:connector\/(?:client|process|child)|accounts\/|permissions\/(?:data|logic))/;
+/** Nothing outside knows how a key is saved, or where the key file is. Also a type tells that. */
+const saved_keys_inside =
+  /['"][^'"]*\bconnections\/(?:vault|keys\/(?!(?:index|routes)\.ts|cli\/|requests\/(?:service|routes|data)\.ts))/;
+const connection_sql =
+  /\b(?:FROM|JOIN|INTO|UPDATE|TABLE)\s+"?connection_[a-z_]+|\bname='connection_[a-z_]+/;
+const connection_sql_owners =
+  /^server\/(?:connections\/|core\/database\/schema_steps\/|environments\/updates\/installer\/testing\/|tools\/)|\.test\.ts$/;
 const connector_import = /['"][^'"]*\bconnector\/(?:client|process|child)\.ts['"]/;
 const connector_owners =
   /^server\/connections\/(?:connector\/|accounts\/|service\.ts$|compose\.ts$|testing\/connector_borders\.ts$)/;
@@ -25,6 +32,18 @@ const permission_tables =
   /\bconnection_(?:tool_choices|script_approvals|permission_changes|dangerous_mode)\b/;
 const permission_table_owners =
   /^server\/(?:connections\/permissions\/|core\/database\/schema_steps\/|environments\/updates\/installer\/testing\/|tools\/)|\.test\.ts$/;
+/** For one line, or for one whole import that has more lines. */
+export function goes_around_connections(path: string, text: string, imported: boolean): boolean {
+  if (connection_sql.test(text) && !connection_sql_owners.test(path)) return true;
+  if (
+    imported &&
+    saved_keys_inside.test(text) &&
+    !path.startsWith('server/connections/') &&
+    !path.endsWith('.test.ts')
+  )
+    return true;
+  return passes_permissions(path, text, imported);
+}
 function passes_permissions(path: string, text: string, imported: boolean): boolean {
   if (permission_tables.test(text) && !permission_table_owners.test(path)) return true;
   // A type cannot act.
@@ -73,9 +92,9 @@ export function native_style_findings(diff: string): Finding[] {
           /['"][^'"]*\/(?:python_integer|whitespace)\.ts['"]/.test(text)))
     )
       add('Keep Python path, integer and whitespace compatibility at the executor wire boundary.');
-    if (passes_permissions(path, text, imported))
+    if (goes_around_connections(path, text, imported))
       add(
-        'Ask server/connections/permissions/index.ts, or call run in server/connections/service.ts.',
+        'Go through Connections: run in service.ts, ask in permissions/index.ts, SavedKeys in keys/index.ts, waiting.ts or home_files.ts.',
       );
     if (fake_python_error_name.test(text))
       add('Use native error classes instead of Python error-name assignments or branches.');

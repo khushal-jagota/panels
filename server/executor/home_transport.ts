@@ -35,8 +35,11 @@ import { MachineInbox } from './home_inbox.ts';
 import { is_service_call } from './service_calls.ts';
 import { NotTaken, says_not_taken } from '../core/http/not_taken.ts';
 import { COMMAND_RUN_STREAM_PREFIX } from '../command_runs/contracts.ts';
-import { read_command_run_credential } from '../command_runs/home.ts';
-import { saved_key_resolver } from '../connections/keys/resolver.ts';
+import {
+  admit_command_run_credential,
+  command_run_credential_value,
+} from '../command_runs/home.ts';
+import type { SavedKeys } from '../connections/keys/index.ts';
 import {
   agent_request_context,
   agent_response_json,
@@ -349,25 +352,19 @@ export class HomeExecutor {
   command_run_credential(
     identity: ExecutorIdentity,
     read: WireValue<'CommandRunCredentialRead'>,
-    key_path: string,
+    saved_keys: SavedKeys,
   ): Promise<WireValue<'CommandRunCredentialValue'>> {
-    return this.owned_work(
-      async () =>
-        this.database.read((sql) => {
-          require_current_incarnation_in_transaction(
-            sql,
-            identity.executor_incarnation,
-            this.machine_id,
-          );
-          return read_command_run_credential(
-            sql,
-            this.machine_id,
-            read,
-            saved_key_resolver(sql, key_path),
-          );
-        }),
-      LIVE_READ_SERVER_LIMIT_SECONDS,
-    );
+    return this.owned_work(async () => {
+      this.database.read((sql) => {
+        require_current_incarnation_in_transaction(
+          sql,
+          identity.executor_incarnation,
+          this.machine_id,
+        );
+        admit_command_run_credential(sql, this.machine_id, read);
+      });
+      return command_run_credential_value(read, saved_keys);
+    }, LIVE_READ_SERVER_LIMIT_SECONDS);
   }
   register_workspace(
     identity: ExecutorIdentity,

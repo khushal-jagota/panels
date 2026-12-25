@@ -20,8 +20,8 @@ import {
 } from '../connections/keys/requests/logic/validation.ts';
 import { setup } from './conversation_core_fixture.ts';
 import { create } from './ticket_fixture.ts';
-import { connection_paths } from '../connections/configuration.ts';
-import { saved_key_resolver } from '../connections/keys/resolver.ts';
+import { connection_paths } from '../connections/vault.ts';
+import { saved_keys_at } from '../testing/saved_keys.ts';
 
 const metadata = (request_id: string) => ({
   request_id,
@@ -95,7 +95,15 @@ async function credential_routes(conversation_id: string) {
     ],
   });
   const headers = { Authorization: `Bearer ${issue_launch_token(f.database, conversation_id)}` };
-  return { f, writes, operations, app, headers, paths: connection_paths(config.db_path) };
+  return {
+    f,
+    writes,
+    operations,
+    app,
+    headers,
+    paths: connection_paths(config.db_path),
+    saved_keys: saved_keys_at(f.database, config.db_path),
+  };
 }
 
 test('a sealed shared write scope refuses late requests and drains an admitted save through dispatch', async () => {
@@ -195,7 +203,8 @@ test('a sealed shared write scope refuses late requests and drains an admitted s
 
 // Risk: A fields save stores a partial or different set of values, or a refused save echoes one.
 test('a fields request saves exactly its named values and refuses a partial set without echo', async () => {
-  const { f, operations, app, headers, paths } = await credential_routes('credential-fields');
+  const { f, operations, app, headers, paths, saved_keys } =
+    await credential_routes('credential-fields');
   vi.spyOn(f.core, 'send').mockResolvedValue(new PromptDeliveryStarted());
   const request_id = '19000000-0000-4000-8000-000000000012';
   const fields = [
@@ -233,10 +242,8 @@ test('a fields request saves exactly its named values and refuses a partial set 
     expect(saved.json()).toMatchObject({ state: 'saved', credential: { auth_kind: 'fields' } });
     expect(saved.body).not.toContain('synthetic-key-id');
     expect(saved.body).not.toContain('synthetic-only');
-    const stored = f.database.read((sql) =>
-      saved_key_resolver(sql, paths.key).resolve({ scheme: 'local', name: 'Synthetic fields key' }),
-    );
-    expect(stored.secret).toEqual({
+    const stored = saved_keys.get('Synthetic fields key');
+    expect(stored).toEqual({
       kind: 'fields',
       fields: { key_id: 'synthetic-key-id', private_key },
     });

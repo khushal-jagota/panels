@@ -16,7 +16,7 @@ import {
   symlinkSync,
 } from 'node:fs';
 import type { SpawnOptions } from 'node:child_process';
-import { connection_paths } from '../connections/configuration.ts';
+import { connection_paths } from '../connections/vault.ts';
 import { request as http_request } from 'node:http';
 import type { IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -152,7 +152,6 @@ function coordinator(
     state_paths: () => ({
       server_root: folder.root,
       database_path: folder.database_path,
-      connections_key_path: connection_paths(folder.database_path).key,
     }),
     revision,
     trusted_ingress: null,

@@ -13,7 +13,7 @@ import { validate_coverage } from '../../measures/logic/coverage.ts';
 import { float_number } from '../../measures/logic/formulas.ts';
 import { parse_result, validate_result } from '../../datasets/logic/validation.ts';
 import type { CandidateDatasetResult } from '../../datasets/contracts.ts';
-import type { CredentialResolver } from '../../connections/keys/contracts.ts';
+import type { CredentialResolver } from '../../connections/keys/index.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type {
   CandidateObservation,

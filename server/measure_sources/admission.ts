@@ -1,7 +1,5 @@
 import type { Database } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { saved_key_resolver } from '../connections/keys/resolver.ts';
-import type { CredentialResolver } from '../connections/keys/contracts.ts';
 import { latest_observations } from '../measures/data.ts';
 import type { RunAdmission, RuntimeLimits, SourceRun } from './contracts.ts';
 import { DEFAULT_LIMITS } from './configuration.ts';
@@ -10,9 +8,9 @@ import { read_source } from './data.ts';
 export function prepare_admission(
   database: Database,
   run: SourceRun,
-  { key_path, limits = DEFAULT_LIMITS }: { key_path: string; limits?: RuntimeLimits },
-): [RunAdmission, CredentialResolver] {
-  const admission = database.read((sql) => {
+  limits: RuntimeLimits = DEFAULT_LIMITS,
+): RunAdmission {
+  return database.read((sql) => {
     if (!current_definition(sql, run))
       throw new PlannerError('stale_claim', 'source admission changed');
     const script = read_source(sql, run.source_id).active_script!;
@@ -27,10 +25,4 @@ export function prepare_admission(
       deadline_monotonic: performance.now() / 1000 + limits.wall_seconds,
     };
   });
-  const credentials: CredentialResolver = {
-    resolve(reference) {
-      return database.read((sql) => saved_key_resolver(sql, key_path).resolve(reference));
-    },
-  };
-  return [admission, credentials];
 }

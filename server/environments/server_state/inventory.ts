@@ -1,9 +1,7 @@
 import { lstat } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
-import {
-  CONNECTIONS_DATABASE_FILE,
-  CONNECTIONS_KEY_FILE,
-} from '../../connections/configuration.ts';
+import { CONNECTIONS_DATABASE_FILE } from '../../connections/configuration.ts';
+import { private_connection_files } from '../../connections/home_files.ts';
 import { path_is_within } from '../../core/path_containment.ts';
 import { is_private_ticket_name } from '../../files/logic/paths.ts';
 import { relative_manifest, sha256_file } from './checksums.ts';
@@ -36,7 +34,6 @@ export async function server_state_manifest(
 ): Promise<ChecksumManifest> {
   const root = resolve(paths.server_root);
   const database = resolve(paths.database_path);
-  const key = resolve(paths.connections_key_path);
   const secrets = join(root, 'secrets');
   for (const configured of [paths.apns_key_path, paths.update_token_path]) {
     if (configured == null) continue;
@@ -46,8 +43,6 @@ export async function server_state_manifest(
   }
   if (dirname(database) !== root)
     throw new Error('The database must be directly within the server folder');
-  if (!path_is_within(root, key) || key === root)
-    throw new Error('The connections key must be within the server folder');
   if (!(await info(root))?.isDirectory())
     throw new Error('The server folder must be a real directory');
   const running = options.database_copy !== undefined;
@@ -72,15 +67,13 @@ export async function server_state_manifest(
     await file(copy, true, database);
     await file(join(dirname(copy), CONNECTIONS_DATABASE_FILE), false, logins);
   }
-  let ancestor = dirname(key);
-  while (ancestor !== root) {
-    const present = await info(ancestor);
+  for (const path of private_connection_files(root)) {
+    const directory = dirname(path);
+    const present = await info(directory);
     if (present && !present.isDirectory())
-      throw new Error(`Server state is not a real directory: ${ancestor}`);
-    ancestor = dirname(ancestor);
+      throw new Error(`Server state is not a real directory: ${directory}`);
+    await file(path);
   }
-  await file(key);
-  await file(join(root, CONNECTIONS_KEY_FILE));
   for (const name of ['files', 'skills', 'secrets'] as const) {
     const directory = join(root, name);
     if (!(await info(directory))) continue;

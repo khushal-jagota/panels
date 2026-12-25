@@ -1,4 +1,4 @@
-import { CONNECTIONS_KEY_FILE, connection_paths } from '../connections/configuration.ts';
+import { secrets_for_a_new_home } from '../connections/home_files.ts';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import type { FastifyPluginAsync } from 'fastify';
@@ -56,9 +56,7 @@ export async function secrets_to_move(
   >,
   update_token: string | null,
 ): Promise<Record<string, Buffer>> {
-  const secrets: Record<string, Buffer> = {};
-  const connections_key = connection_paths(config.db_path).key;
-  if (existsSync(connections_key)) secrets[CONNECTIONS_KEY_FILE] = await readFile(connections_key);
+  const secrets = await secrets_for_a_new_home(config.db_path);
   if (config.apns) secrets[APNS_KEY_FILE] = await readFile(config.apns.key_path);
   if (update_token && existsSync(update_token))
     secrets[UPDATE_TOKEN_FILE] = await readFile(update_token);
@@ -91,7 +89,6 @@ export function create_server_move(input: {
     state_paths: () => ({
       server_root: data_directory,
       database_path: input.database_path,
-      connections_key_path: connection_paths(config.db_path).key,
     }),
     settings: config.moved_settings,
     secrets: () => secrets_to_move(config, update_token ?? null),
