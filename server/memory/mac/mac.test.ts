@@ -19,6 +19,7 @@ import { OneShotChildren } from '../../lifecycle/one_shot_children.ts';
 import { MemoryFolder } from '../folder.ts';
 import { MacSources } from './home.ts';
 import { MacHelper } from './machine.ts';
+import { runs } from '../brain/processes.ts';
 
 // Only a Mac has codesign. The app of a second channel is the one that the first channel installed.
 vi.mock(import('../command.ts'), async (original) => {
@@ -106,7 +107,10 @@ async function connect_mac(state: string) {
     await helper.stop();
     server.close();
     const pid = join(helper_folder, 'pid');
-    if (existsSync(pid)) process.kill(Number(readFileSync(pid, 'utf8')));
+    if (!existsSync(pid)) return;
+    // The number can belong to another program by now.
+    const number = Number(readFileSync(pid, 'utf8'));
+    if (await runs(number, root)) process.kill(number);
   });
   return {
     home,

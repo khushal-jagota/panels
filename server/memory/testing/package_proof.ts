@@ -234,6 +234,16 @@ const left = () =>
     .filter((l) => l.includes(work) || l.includes(join(app, 'memory_programs')))
     .filter((l) => !/package[-_]proof\.ts/.test(l));
 
+/** A number in a file can belong to another program by now, so its group must still have a program of this test. */
+const is_mine = (pid: unknown): pid is number =>
+  Number.isSafeInteger(pid) &&
+  (pid as number) > 1 &&
+  execFileSync('ps', ['-ww', '-axo', 'pgid,args'])
+    .toString()
+    .split('\n')
+    .some(
+      (l) => parseInt(l) === pid && (l.includes(work) || l.includes(join(app, 'memory_programs'))),
+    );
 /** Only the programs that this test wrote down in its own folder. It also runs when the test fails. */
 const stop_programs = () => {
   for (const { memory } of homes)
@@ -241,7 +251,7 @@ const stop_programs = () => {
       for (const [pid] of JSON.parse(readFileSync(join(memory, 'processes.json'), 'utf8'))
         .processes)
         try {
-          process.kill(-pid, 'SIGKILL');
+          if (is_mine(pid)) process.kill(-pid, 'SIGKILL');
         } catch {}
     } catch {}
 };
