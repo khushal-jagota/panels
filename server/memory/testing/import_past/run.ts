@@ -34,7 +34,7 @@ const NEVER = Number.MAX_SAFE_INTEGER;
 const CLOSE_SECONDS = 60;
 const LOOK_MS = 500;
 // All Workers share the plan of the machine.
-const READS_AT_ONCE = 2;
+const READS_AT_ONCE = 1;
 const PLAN_CHECK_MS = 300_000;
 const MOST_OF_PLAN = { five_hour: 80, seven_day: 90 };
 
@@ -209,7 +209,8 @@ try {
   await memory.front.settled();
   if (memory.front.ready === null) throw new Error('The memory did not start.');
   // Only the learning, for its own next tries. The night and the sources stay off.
-  memory.learning.start();
+  // It files each piece that waits, so a reading must not start it.
+  if (command === 'learn' || command === 'guidance') memory.learning.start();
   const [first, ...others] = rest;
   const most = Number(command !== 'guidance' ? others[0] : first);
   if (command !== 'pages' && !(most > 0))
