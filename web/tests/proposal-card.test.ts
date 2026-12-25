@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cardRows, type CardValues, type ProposalPart } from "../src/lib/proposalCard/layout";
 import { fillDesign } from "../src/lib/proposalCard/design";
-import { frameLink } from "../src/lib/proposalCard/frame";
+import { frameLink, pressedAction } from "../src/lib/proposalCard/frame";
 import { drop } from "../src/lib/settings/proposalEdits";
 import { addShape } from "../src/lib/settings/proposalShapes";
 
@@ -44,6 +44,12 @@ describe("a card", () => {
     expect([site, file].map(open(new Set()))).toEqual(["outside", null]);
     expect([site, file].map(open(named))).toEqual(["outside", "file"]);
     for (const files of [new Set<string>(), named]) expect(refused.map(open(files))).toEqual(refused.map(() => null));
+
+    // A press on a button of an agent counts only with the saved name, and if the button shows the saved words.
+    const saved = [{ name: "reddit", label: "Reddit replies…" }];
+    const press = (act: string, words: string) => pressedAction(saved, { act, words, value: "", direct: true, at: { left: 0, top: 0, width: 1, height: 1 } });
+    expect(press("reddit", "9:00\n Reddit  REPLIES")).toBe(saved[0]);
+    expect([press("reddit", "Show more"), press("reddit", ""), press("delete", "Reddit replies")]).toEqual([null, null, null]);
 
     // Text on a stage that takes anything stands alone, so the Worker writes no headings.
     const kinds = (kind: "text" | "number") => addShape({}, kind, new Set()).proposal.structure!.map((one) => one.kind);
