@@ -355,6 +355,12 @@ export class UpdateService {
     }
     validate_release(release);
     if (JSON.stringify(release) === JSON.stringify(this.ready)) return;
+    // Staging deletes the files of the release that waits, also when the new download then fails.
+    if (this.ready !== null) {
+      this.ready = null;
+      this.prepare_snapshot(null);
+      this.options.changes.emit();
+    }
     const staged = await this.options.staging.stage(provider, release, this.options.current_root);
     if (!this.active(incarnation)) return;
     const steps = await this.options.installer.node_schema_steps_pending(

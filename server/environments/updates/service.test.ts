@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -57,6 +57,13 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     .mockRejectedValueOnce(new UntrustedRelease('The release failed its trust check.'))
     .mockResolvedValue(null);
   const admission = new WriteAdmission(join(root, 'barrier'));
+  const emit = vi.fn();
+  const stage = vi.fn().mockResolvedValue(root);
+  const first_snapshot = join(root, '.backup-staged-first');
+  const stage_snapshot = vi.fn(async () => {
+    mkdirSync(first_snapshot);
+    return first_snapshot;
+  });
   const service = new UpdateService({
     write_admission: admission,
     provider,
@@ -78,17 +85,17 @@ test('a newer offer retains machine failure and recomputes interruption at the p
         }) as unknown as ConversationSystem,
       assert_database_owned: () => {},
     },
-    changes: { emit: () => {} },
+    changes: { emit },
     current_root: root,
     database: join(root, 'db'),
     backup_directory: root,
     current_app_sha: 'a'.repeat(40),
     health_url: '',
     service_unit: '',
-    staging: { stage: async () => root },
+    staging: { stage },
     installer: {
       node_schema_steps_pending: () => false,
-      stage_snapshot: async () => join(root, '.backup-staged-unused'),
+      stage_snapshot,
       prepare: () => [],
       launch: async () => {},
     },
@@ -164,6 +171,32 @@ test('a newer offer retains machine failure and recomputes interruption at the p
       await expect(service.prefetch()).rejects.toThrow('GitHub refused');
       expect(service.status().state).toBe(state);
     }
+    // Risk: the offer stays after staging deleted its files for a newer release that fails.
+    const waiting = {
+      ...release,
+      manifest: {
+        ...release.manifest,
+        runtime_contract: {} as PublishedUpdate['manifest']['runtime_contract'],
+      },
+    };
+    writeFileSync(join(root, 'db'), '');
+    available.mockResolvedValue(waiting);
+    await service.prefetch();
+    expect(service.status().available?.manifest.app_sha).toBe('b'.repeat(40));
+    await vi.waitFor(() => expect(existsSync(first_snapshot)).toBe(true));
+    available.mockResolvedValue({
+      ...waiting,
+      manifest: { ...waiting.manifest, app_sha: 'f'.repeat(40) },
+    });
+    emit.mockClear();
+    stage.mockImplementationOnce(async () => {
+      expect(service.status().available).toBeNull();
+      expect(emit).toHaveBeenCalledOnce();
+      throw new UpdateProviderUnavailable('download failed');
+    });
+    await expect(service.prefetch()).rejects.toThrow('download failed');
+    expect(service.status()).toMatchObject({ state: 'up_to_date', available: null });
+    await vi.waitFor(() => expect(existsSync(first_snapshot)).toBe(false));
     available.mockResolvedValue(null);
     await service.prefetch();
     vi.spyOn(service, 'ready_release').mockReturnValue(release);

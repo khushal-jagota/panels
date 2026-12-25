@@ -47,6 +47,7 @@ import signal
 import socket
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -109,12 +110,19 @@ FULL_DISK = "The disk is full. Make space, then run the command again."
 
 
 def temporary_folder(target: str) -> Path:
-    """Where the command downloads and unpacks. Many Linux systems keep /tmp in memory."""
+    """Where the command downloads and unpacks. Many Linux systems keep /tmp in memory.
+
+    After a sudo command, the cache folder can belong to root. Then the normal folder must do.
+    """
     if target == "linux" and not os.environ.get("TMPDIR"):
         cache = Path(os.environ.get("XDG_CACHE_HOME", ""))
         folder = cache if cache.is_absolute() else Path.home() / ".cache"
-        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        return folder
+        try:
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if os.access(folder, os.W_OK | os.X_OK):
+                return folder
+        except OSError:
+            pass
     try:
         return Path(tempfile.gettempdir())
     except FileNotFoundError:
@@ -147,6 +155,55 @@ def port_is_free(port: int) -> bool:
     return True
 
 
+def refuse_unfinished(root: Path, mark: Any, written: float, target: str) -> NoReturn:
+    """Print a delete command only when the mark proves which install broke off."""
+    if not (
+        isinstance(mark, dict)
+        and mark.get("root") == str(root.resolve())
+        and isinstance(service := mark.get("service"), str)
+        and isinstance(installer := mark.get("installer_pid"), int)
+        and installer > 0
+    ):
+        raise ValueError(
+            f"The last install did not finish, and its record in {root} is not readable. If no "
+            "other install is running, move this folder away, then install again."
+        )
+    # The same rule as installer_runs in server/installation/unfinished.ts: a mark from before this
+    # start of the computer has no installer. On macOS, CLOCK_MONOTONIC counts from that start.
+    clock = time.CLOCK_BOOTTIME if sys.platform == "linux" else time.CLOCK_MONOTONIC
+    if written >= time.time() - time.clock_gettime(clock):
+        try:
+            os.kill(installer, 0)
+            runs = True
+        except PermissionError:
+            runs = True
+        except (ProcessLookupError, OverflowError):
+            runs = False
+        if runs:
+            raise ValueError(
+                "The last install is still running. Wait for it to finish, then run the command again."
+            )
+    remove = f"rm -rf {shlex.quote(str(root))}"
+    if target == "linux":
+        units = Path.home() / ".config/systemd/user"
+        files = [
+            path for suffix in HOME_UNITS if os.path.lexists(path := units / (service + suffix))
+        ]
+        # An install that broke off early wrote no start files. Another home can have the name now.
+        definition = units / f"{service}.service"
+        folder = "WorkingDirectory=" + str(root.resolve()).replace("%", "%%")
+        if definition in files and folder not in definition.read_text(errors="replace").split("\n"):
+            files = []
+        if files:
+            remove += (
+                f" && rm -f {shlex.join(map(str, files))} && systemctl --user daemon-reload"
+            )
+    raise ValueError(
+        "The last install did not finish. Remove what it left with this command, then install "
+        f"again: {remove}"
+    )
+
+
 def refuse_existing(root: Path, service: str, port: int, target: str) -> NoReturn:
     """Say what is in the folder: an install that runs, one that is off, or one that broke off."""
     units = Path.home() / ".config/systemd/user"
@@ -156,17 +213,17 @@ def refuse_existing(root: Path, service: str, port: int, target: str) -> NoRetur
         else units / f"{service}.service"
     )
     # server/installation/unfinished.ts keeps this file until the first start.
-    if (root / "installation-unfinished.json").exists():
-        remove = f"rm -rf {shlex.quote(str(root))}"
-        if target == "linux":
-            remove += (
-                f" && rm -f {shlex.quote(str(units / service))}.*"
-                " && systemctl --user daemon-reload"
-            )
-        raise ValueError(
-            "The last install did not finish. If no other install is running, remove what it left "
-            f"with this command, then install again: {remove}"
-        )
+    try:
+        with (root / "installation-unfinished.json").open(encoding="utf-8") as file:
+            written = os.fstat(file.fileno()).st_mtime
+            try:
+                mark = json.load(file)
+            except ValueError:
+                mark = None
+    except (FileNotFoundError, NotADirectoryError):
+        pass
+    else:
+        refuse_unfinished(root, mark, written, target)
     if not (root / "data/planner.db").is_file() or not definition.is_file():
         raise ValueError(
             f"This folder already exists: {root}. Move it away, or choose another folder with --root."
@@ -181,11 +238,17 @@ def refuse_existing(root: Path, service: str, port: int, target: str) -> NoRetur
     except urllib.error.HTTPError:
         pass
     except (OSError, HTTPException):
+        # A power loss in the first start can leave them off, and one missing name fails the command.
+        started = [
+            service + suffix
+            for suffix in HOME_UNITS
+            if (suffix in (".service", ".machine.service") or suffix.endswith(".timer"))
+            and (units / (service + suffix)).is_file()
+        ]
         start = (
             "Log out of this Mac and log in again to start it."
             if target == "darwin"
-            else f"Start it with this command: systemctl --user start {service}.service "
-            f"{service}.machine.service"
+            else f"Start it with this command: systemctl --user enable --now {shlex.join(started)}"
         )
         raise ValueError(
             f"Regular Staff is already on this computer, but it does not run. {start}"

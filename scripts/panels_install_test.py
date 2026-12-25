@@ -181,9 +181,64 @@ class ExistingInstall(unittest.TestCase):
             with patch("urllib.request.OpenerDirector.open", return_value=io.BytesIO()):
                 self.assertIn("it runs. Open http://127.0.0.1:18999", said())
             with patch("urllib.request.OpenerDirector.open", side_effect=ConnectionRefusedError):
-                self.assertIn("systemctl --user start proof.service proof.machine.service", said())
-            (root / "installation-unfinished.json").touch()
-            self.assertIn("did not finish", said())
+                self.assertTrue(said().endswith("systemctl --user enable --now proof.service"))
+                for suffix in panels_install.HOME_UNITS[1:]:
+                    (unit.parent / f"proof{suffix}").touch()
+                self.assertTrue(said().endswith(
+                    "systemctl --user enable --now proof.service proof.machine.service "
+                    "proof.backup.timer proof.maintenance.timer proof.stall-watchdog.timer"
+                ))
+
+    def test_a_second_run_never_names_what_another_install_uses(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(Path, "home", return_value=Path(temporary)):
+            root = Path(temporary).resolve() / "panels-home"
+            root.mkdir()
+            units = Path(temporary) / ".config/systemd/user"
+            units.mkdir(parents=True)
+            path = root / "installation-unfinished.json"
+
+            def said(**changes: object) -> str:
+                path.write_text(json.dumps({
+                    "version": 1, "root": str(root), "service": "proof",
+                    "installer_pid": os.getpid(), "database_sha256": None, **changes,
+                }))
+                return refusal()
+
+            def refusal() -> str:
+                with self.assertRaises(ValueError) as refused:
+                    panels_install.refuse_existing(root, "normal", 8767, "linux")
+                return str(refused.exception)
+
+            # The first install still works.
+            running = said()
+            self.assertIn("still running", running)
+            self.assertNotIn("rm ", running)
+
+            # The same mark from before the last start of the computer, whose number is used again.
+            os.utime(path, (1, 1))
+            self.assertTrue(refusal().endswith(f"install again: rm -rf {root}"))
+
+            with subprocess.Popen([sys.executable, "-c", ""]) as ended:
+                pass
+            files = [units / f"proof{suffix}" for suffix in panels_install.HOME_UNITS]
+            for file in files:
+                file.write_text(f"[Service]\nWorkingDirectory={root}\n")
+            for name in ("normal.service", "proof.test.service"):
+                (units / name).touch()
+            self.assertTrue(said(installer_pid=ended.pid).endswith(
+                f"rm -rf {root} && rm -f {' '.join(map(str, files))} "
+                "&& systemctl --user daemon-reload"
+            ))
+            # Another home took the name of an install that broke off before its start files.
+            files[0].write_text(f"[Service]\nWorkingDirectory={root}-other\n")
+            self.assertTrue(said(installer_pid=ended.pid).endswith(f"rm -rf {root}"))
+
+            unproven = [said(installer_pid=ended.pid, service=None), said(root="/elsewhere")]
+            path.write_text("{")
+            for text in (*unproven, refusal()):
+                self.assertIn("did not finish", text)
+                self.assertNotIn("rm ", text)
 
 
 class HostChecks(unittest.TestCase):
@@ -227,6 +282,15 @@ class HostChecks(unittest.TestCase):
                      patch.object(tempfile, "tempdir", None):
                     self.assertEqual(panels_install.temporary_folder("linux"), folder)
                     self.assertTrue(folder.is_dir())
+            # A folder of root after a sudo command, and a parent in which nothing can be made.
+            blocked = person / "file"
+            blocked.touch()
+            for settings, writable in (({}, False), ({"XDG_CACHE_HOME": str(blocked / "x")}, True)):
+                with patch.dict(os.environ, settings, clear=True), \
+                     patch.object(Path, "home", return_value=person), \
+                     patch.object(os, "access", return_value=writable), \
+                     patch.object(tempfile, "tempdir", str(chosen)):
+                    self.assertEqual(panels_install.temporary_folder("linux"), chosen)
 
             # A download of 100 MB needs 0.5 GB in the cache, and 0.6 GB and 1 GiB for the install.
             root, one_disk = person / "new/panels-home", Path.stat
