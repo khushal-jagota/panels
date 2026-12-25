@@ -449,6 +449,14 @@ test('an action reaches the service only as the permissions of its account say',
   expect(
     direct('gmail', '/users/me/labels', { headers: { 'X-HTTP-Method-Override': 'DELETE' } }),
   ).toBe(false);
+  // Both names of a repository on GitHub have the same reads, and no others.
+  for (const repository of ['/repos/nora/site', '/repositories/77']) {
+    expect(direct('github', `${repository}/issues`)).toBe(true);
+    expect(direct('github', `${repository}/contents/x`)).toBe(false);
+    expect(direct('github', `${repository}/issues`, { method: 'POST' })).toBe(false);
+  }
+  for (const name of ['nora', '77a', '%37', '', '7/7'])
+    expect([name, direct('github', `/repositories/${name}/issues`)]).toEqual([name, false]);
   const fireflies = (query: unknown) =>
     direct('fireflies', '/graphql', { method: 'POST', body: { query } });
   expect(fireflies('query A { user { name } } # mutation')).toBe(true);
