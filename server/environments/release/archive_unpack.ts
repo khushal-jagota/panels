@@ -1,15 +1,24 @@
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { constants } from 'node:fs';
-import { chmod, lchmod, link, mkdir, open, symlink } from 'node:fs/promises';
+import {
+  chmodSync,
+  closeSync,
+  constants,
+  createReadStream,
+  fchmodSync,
+  futimesSync,
+  openSync,
+} from 'node:fs';
+import { lchmod, link, mkdir, open, symlink } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { setImmediate } from 'node:timers/promises';
 import { createGunzip } from 'node:zlib';
-import { Unpack } from 'tar';
+import { UnpackSync } from 'tar';
 import type { ReadEntry } from 'tar';
+import { confirm_disk, written } from '../../core/disk_confirm.ts';
 import { is_record } from '../../core/records.ts';
 import {
   AppValidationError,
@@ -117,6 +126,7 @@ async function extract_members(
 ): Promise<void> {
   const directories = new Set<string>([destination]);
   const directory = async (path: string): Promise<void> => {
+    if (directories.has(path)) return;
     fence();
     await mkdir(path, { recursive: true, mode: 0o700 });
     for (let current = path; current !== destination; current = dirname(current))
@@ -129,7 +139,7 @@ async function extract_members(
     if (!(mode & 0o100)) mode &= ~0o111;
     return mode | 0o600;
   };
-  const unpack = new Unpack({
+  const unpack = new UnpackSync({
     cwd: destination,
     strict: true,
     preserveOwner: false,
@@ -149,7 +159,7 @@ async function extract_members(
       return true;
     },
   });
-  await pipeline(createReadStream('', { fd: spool.fd, start: 0, autoClose: false }), unpack, {
+  await pipeline(spool.createReadStream({ start: 0, autoClose: false }), unpack, {
     signal,
   });
   for (const member of reader.members) {
@@ -177,23 +187,29 @@ async function extract_members(
       }
     }
   }
-  const ordinary = reader.members.filter((member) => member.path && member.type !== 'SymbolicLink');
-  for (const member of ordinary.filter((member) => member.type !== 'Directory')) {
+  /** Give a file or folder its final time and mode. Its bytes are written already. */
+  const finish = (path: string, mtime: Date | undefined, mode: number): void => {
+    const file = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      if (mtime) futimesSync(file, mtime, mtime);
+      fchmodSync(file, mode);
+      written(file);
+    } finally {
+      closeSync(file);
+    }
+  };
+  const ordinary = reader.members.filter(
+    (member) => member.path && !['SymbolicLink', 'Directory'].includes(member.type),
+  );
+  for (const [index, member] of ordinary.entries()) {
+    // These calls hold the thread, and a parent that went away shows only between them.
+    if (index % 100 === 0) await setImmediate();
     fence();
     const mode = file_mode(member.mode);
+    const path = join(destination, member.path);
     // A preceding hard-link member can already have removed read access on this inode.
-    await chmod(join(destination, member.path), mode | 0o400);
-    const file = await open(
-      join(destination, member.path),
-      constants.O_RDONLY | constants.O_NOFOLLOW,
-    );
-    try {
-      if (member.mtime) await file.utimes(member.mtime, member.mtime);
-      await file.chmod(mode);
-      await file.sync();
-    } finally {
-      await file.close();
-    }
+    chmodSync(path, mode | 0o400);
+    finish(path, member.mtime, mode);
   }
   const declared = new Map(
     reader.members
@@ -202,21 +218,14 @@ async function extract_members(
   );
   for (const path of [...directories].sort((a, b) => b.split('/').length - a.split('/').length)) {
     fence();
-    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-    try {
-      const member = declared.get(path);
-      if (member?.mtime) await file.utimes(member.mtime, member.mtime);
-      await file.chmod(
-        path === destination
-          ? 0o700
-          : source_umask === null
-            ? (member?.mode ?? 0o700)
-            : 0o777 & ~source_umask,
-      );
-      await file.sync();
-    } finally {
-      await file.close();
-    }
+    const member = declared.get(path);
+    const mode =
+      path === destination
+        ? 0o700
+        : source_umask === null
+          ? (member?.mode ?? 0o700)
+          : 0o777 & ~source_umask;
+    finish(path, member?.mtime, mode);
   }
 }
 export async function unpack_archive_child(
@@ -419,14 +428,21 @@ export async function unpack_archive_child(
     }
     await spool!.sync();
     await acknowledge({ type: 'validated', expanded_bytes: expanded });
-    await extract_members(
-      spool!,
-      request.destination,
-      reader,
-      fence,
-      source_export ? inherited_umask : null,
-      controller.signal,
-    );
+    // When the unpacker reports success, the whole release is on the disk. Every caller needs that.
+    const root = openSync(request.destination, constants.O_RDONLY | constants.O_DIRECTORY);
+    try {
+      await extract_members(
+        spool!,
+        request.destination,
+        reader,
+        fence,
+        source_export ? inherited_umask : null,
+        controller.signal,
+      );
+      confirm_disk(root);
+    } finally {
+      closeSync(root);
+    }
     fence();
     let result: ArchiveUnpackResult;
     if (request.purpose === 'application') {
