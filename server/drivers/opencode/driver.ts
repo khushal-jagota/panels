@@ -16,6 +16,7 @@ export const opencode_driver: AgentDriver<null> = {
       environment_name: 'OPENCODE_CONFIG_DIR',
       default_path: '~/.config/opencode',
       isolated_directory_name: 'opencode',
+      skills: { directory: 'skills', form: 'links' },
     },
     launcher_environment_names: ['PLAN_OPENCODE_EXECUTABLE', 'OPENCODE_CONFIG'],
     reserved_environment_prefixes: ['OPENCODE_'],

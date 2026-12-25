@@ -5,14 +5,20 @@ import {
   fstatSync,
   lstatSync,
   readFileSync,
+  rmSync,
   realpathSync,
   writeFileSync,
 } from 'node:fs';
-import { isAbsolute, join, resolve } from 'node:path';
+import { basename, isAbsolute, join, resolve } from 'node:path';
 import { isMainThread } from 'node:worker_threads';
 import { setTimeout as pause } from 'node:timers/promises';
 import { BackendSpawnFailed } from '../../../conversation/backends/contracts.ts';
-import { prepare_native_skill_publication } from '../../../skills/native_publication.ts';
+import {
+  COPY_MARKER,
+  copied_skill_source,
+  prepare_native_skill_publication,
+  temporary_skill_name,
+} from '../../../skills/native_publication.ts';
 import {
   close_native_descriptor,
   flock_descriptor,
@@ -109,6 +115,9 @@ function require_same_directory(path: string, descriptor: number): void {
   )
     invalid(`directory changed during canonical skill publication: ${path}`);
 }
+function has_text(path: string, text: string): boolean {
+  return stat(path)?.isFile() === true && readFileSync(path, 'utf8') === text;
+}
 function generation_digest(snapshot: CanonicalSkillSnapshot): string {
   const digest = createHash('sha256');
   for (const source of [...snapshot.sources].sort((a, b) =>
@@ -165,6 +174,22 @@ function check_generation(parent: number, name: string, snapshot: CanonicalSkill
     close_handle(generation);
   }
 }
+function create_file(folder: number, name: string, text: string): void {
+  const file = retain(
+    open_relative(
+      folder,
+      name,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+      0o666,
+    ),
+  );
+  try {
+    writeFileSync(file, text, { encoding: 'utf8' });
+    sync_file_descriptor(file);
+  } finally {
+    close_handle(file);
+  }
+}
 function create_generation(
   parent: number,
   name: string,
@@ -185,20 +210,7 @@ function create_generation(
       folders.push(value.skill_name);
       const folder = open_directory_at(source, value.skill_name);
       try {
-        const file = retain(
-          open_relative(
-            folder,
-            'SKILL.md',
-            constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-            0o666,
-          ),
-        );
-        try {
-          writeFileSync(file, value.source_text, { encoding: 'utf8' });
-          sync_file_descriptor(file);
-        } finally {
-          close_handle(file);
-        }
+        create_file(folder, 'SKILL.md', value.source_text);
         sync_directory_descriptor(folder);
       } finally {
         close_handle(folder);
@@ -288,6 +300,27 @@ export async function install_native_skill_snapshot(
     const digest = generation_digest(snapshot),
       skills = join(root, 'skills'),
       generation = join(skills, digest);
+    const folder = join(home, native_skills_directory);
+    const read = (name: string) =>
+      readlink_relative(held_target, name) ?? copied_skill_source(folder, name);
+    const remove = (name: string) => {
+      if (typeof readlink_relative(held_target, name) === 'string')
+        unlink_relative(held_target, name);
+      else rmSync(join(folder, name), { recursive: true });
+    };
+    const texts = new Map(snapshot.sources.map((value) => [value.skill_name, value.source_text]));
+    const create_copy = (name: string, source: string) => {
+      mkdir_relative(held_target, name, 0o777);
+      const copy = open_directory_at(held_target, name);
+      try {
+        // First, so a copy that a crash cuts short is still ours to remove.
+        create_file(copy, COPY_MARKER, source);
+        create_file(copy, 'SKILL.md', texts.get(basename(source))!);
+        sync_directory_descriptor(copy);
+      } finally {
+        close_handle(copy);
+      }
+    };
     // Plan and inspect every account entry before even a derived state directory is created.
     const publication = prepare_native_skill_publication(home, join(generation, 'skills'), {
       required_skill_names: snapshot.required_skill_names,
@@ -300,16 +333,33 @@ export async function install_native_skill_snapshot(
           assert_current,
           list: () =>
             read_directory_names(held_target).map((name) => {
-              const target = readlink_relative(held_target, name);
+              const target = read(name);
               if (target === undefined) invalid(`native skills entry changed: ${name}`);
               return { name, target };
             }),
-          read: (name) => readlink_relative(held_target, name),
-          unlink: (name) => unlink_relative(held_target, name),
-          symlink: (name, target) => symlink_relative(held_target, name, target),
+          read,
+          is_current: (name) =>
+            input.skill_form === 'links'
+              ? typeof readlink_relative(held_target, name) === 'string'
+              : readlink_relative(held_target, name) === null &&
+                has_text(join(folder, name, 'SKILL.md'), texts.get(name)!),
+          remove,
+          create: (name, target) =>
+            input.skill_form === 'links'
+              ? symlink_relative(held_target, name, target)
+              : create_copy(name, target),
           // These rechecks do not coordinate same-user programs writing this folder, because
           // rename is not an atomic ownership comparison.
-          rename: (source, target) => rename_relative(held_target, source, held_target, target),
+          replace: (source, target) => {
+            const current = readlink_relative(held_target, target);
+            if (current === undefined || (current !== null && input.skill_form === 'links'))
+              return rename_relative(held_target, source, held_target, target);
+            // A folder cannot replace a link or a full folder in one rename.
+            const previous = temporary_skill_name();
+            rename_relative(held_target, target, held_target, previous);
+            rename_relative(held_target, source, held_target, target);
+            remove(previous);
+          },
         },
       },
     });

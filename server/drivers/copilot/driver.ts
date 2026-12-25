@@ -17,6 +17,7 @@ export const copilot_driver: AgentDriver<null> = {
       environment_name: 'COPILOT_HOME',
       default_path: '~/.copilot',
       isolated_directory_name: 'copilot',
+      skills: { directory: 'skills', form: 'links' },
     },
     launcher_environment_names: [
       'PLAN_COPILOT_EXECUTABLE',

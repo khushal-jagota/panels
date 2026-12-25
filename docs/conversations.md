@@ -155,6 +155,15 @@ A model list cannot confirm a login. For Muse Code, Pi and MastraCode, the dedic
 
 In Settings → Backends, each agent says once who it is signed in as on each machine, and which machines are away. Sign in leads the row while any machine is signed out, and it ticks only those machines. A quiet "…" menu holds Sign in with another account and Sign out while any machine is signed in. An agent that cannot sign out offers Sign in again there instead. Each action opens one sheet that runs on each ticked machine in turn. Another account means sign out, then sign in. A failed machine does not stop the next one. Closing the sheet cancels a sign-in still in progress. A page that goes away for good also cancels a sign-in that it started, unless the person is on the sign-in page to approve it. Sign-in covers every machine, and the page's machine choice scopes only versions and updates. When work fails because its agent is signed out, the failure offers Sign in, which opens the same sheet with only that machine ticked. The sheet says when it could not load what it needs, and when Regular Staff cannot sign in to that agent. Its text also points to Settings → Backends, for clients without the button.
 
+### How an agent gets our skills
+
+The manifest of each driver states `skills`: the folder inside the home of the agent, and `links` or `copies`. The code does not build without it. When you add an agent, start its real program in a private home with one linked skill in that folder. Make sure that the agent offers the skill to its model. An agent can skip a folder or a link and say nothing. A home folder that is set to another place can also change the result.
+
+- **fx** follows no links in its skills folder, so it gets `copies`. A copied folder holds `SKILL.md` and `.panels-copied-from`, which names the source on this machine. Each start of an fx agent updates the copies. Regular Staff changes or deletes only folders with its own marker. If a folder of a person has the name of one of our skills, the start stops with an error.
+- **MastraCode** does not read our folder without help. `server/drivers/mastracode/session.ts` adds it to the skill folders of the person's plugins. This uses parts that MastraCode does not export. If an update changes them, the agent starts without our skills, and the machine logs `MastraCode runs without skills of Regular Staff`.
+- **Letta Code** always reads `~/.letta/skills`. If `LETTA_CONFIG_DIR` names another folder, Letta misses our skills.
+- **An installed ACP agent** is not told about our folder, because Regular Staff cannot know where it reads skills. It can miss them.
+
 ## Connect an installed ACP agent
 
 Each machine can offer one extra agent that speaks ACP over standard input and output. The agent uses its existing login, model and reasoning defaults. Regular Staff sends permission requests to the usual cards and sends Stop through ACP.
