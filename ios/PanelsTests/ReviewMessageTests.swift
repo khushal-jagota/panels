@@ -16,7 +16,7 @@ import XCTest
         let session = ReviewSession()
         var shown = item()
         shown.latestOwnerMessageSequence = 66
-        session.update(review: .init(items: [shown]), store: store, savedWork: savedWork, session: 0, connected: false)
+        session.update(review: .init(items: [shown]), store: store, savedWork: savedWork, connected: false)
         session.startPass(.new)
         let decision = session.messageDecisions.decision(for: shown, savedWork: savedWork)
         await decision.load(item: shown, api: api)
@@ -53,7 +53,7 @@ import XCTest
         newer.latestOwnerMessageSequence = 67
         XCTAssertEqual(newer.id, shown.id)
         stub.newMessage = true
-        session.update(review: .init(items: [newer]), store: store, savedWork: savedWork, session: 0, connected: false)
+        session.update(review: .init(items: [newer]), store: store, savedWork: savedWork, connected: false)
         XCTAssertEqual(session.cards, [newer])
         heldRead.release.signal()
         await refresh.value
@@ -338,7 +338,7 @@ import XCTest
         let session = ReviewSession()
         let app = AppStore(baseURL: api.baseURL)
         let work = ReviewSavedWork()
-        session.update(review: review, store: app, savedWork: work, session: 0, connected: false)
+        session.update(review: review, store: app, savedWork: work, connected: false)
         session.startPass(.new)
         XCTAssertEqual(session.shown?.latestOwnerMessageSequence, 7)
         let delivery = ReviewRequestGate("owner-read")
@@ -356,7 +356,7 @@ import XCTest
         XCTAssertEqual(Outbox.shared.entries(server).first?.readThroughSequence, 5)
         var remaining = card
         remaining.ownerReadThroughSequence = 5
-        session.update(review: .init(items: [remaining]), store: app, savedWork: work, session: 1, connected: true)
+        session.update(review: .init(items: [remaining]), store: app, savedWork: work, connected: true)
         XCTAssertEqual(session.cards, [remaining], "Only the tapped mark can release the rest of the card")
         delivery.release.signal()
         let deadline = ContinuousClock.now + .seconds(3)

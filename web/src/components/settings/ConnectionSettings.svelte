@@ -130,7 +130,6 @@
   .empty, .note { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); min-height:42px; margin:0; padding:0 var(--space-4); font-size:var(--type-row); color:var(--tone-tertiary); }
   .not-ended { margin:0 0 var(--space-2); padding:0 var(--space-4); font-size:var(--type-row); color:var(--tone-secondary); }
   .not-ended a { color:var(--tone-strong); }
-  @media (hover:hover) and (pointer:fine) { .act { opacity:0; transition:opacity var(--motion-base) var(--motion-ease); } .service:is(:hover, :focus-visible) .act { opacity:1; } }
   @media (max-width:720px) { .chips button { min-height:34px; } }
-  @media (prefers-reduced-motion:reduce) { .results { animation:none; } .act, .chips button { transition:none; } }
+  @media (prefers-reduced-motion:reduce) { .results { animation:none; } .chips button { transition:none; } }
 </style>

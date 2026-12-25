@@ -72,7 +72,7 @@ export interface AppServices {
   waitingScreensRoot?: () => string | null;
   streamCloseSink?: StreamCloseSink;
   executor?: HomeExecutorRegistry | null;
-  github?: Pick<HomeGitHubAccess, 'serve' | 'pull_requests'>;
+  github?: Pick<HomeGitHubAccess, 'serve' | 'pull_requests' | 'branch_heads'>;
   executorRoutes?: readonly FastifyPluginAsync[];
   previews?: PreparedPreviewRoutes;
   httpExposure?: HttpExposure;

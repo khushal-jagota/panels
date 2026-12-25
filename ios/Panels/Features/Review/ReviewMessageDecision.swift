@@ -31,6 +31,16 @@ extension APIClient {
         try await get(unreadPath(id))
     }
 
+    /// What happened to a card that the queue dropped. Nil when the home did not answer.
+    func howEnded(_ item: ReviewItem) async -> String? {
+        do {
+            if item.isProposal { return try await ticket(item.ticketId).howEnded(item) }
+            guard item.isMessage, let id = item.conversationId, let latest = item.latestOwnerMessageSequence else { return ReviewNotice.notWaiting }
+            return try await reviewMessages(id).ownerReadThroughSequence >= latest ? "You read this on another device." : ReviewNotice.notWaiting
+        } catch let error as APIError where error.meansTicketDeleted { return "This task was deleted." }
+        catch { return nil }
+    }
+
     @MainActor fileprivate func savedReviewMessages(_ id: String, after mark: Int) -> [ReviewUnreadMessage] {
         if let run: ReviewUnreadRun = cached(unreadPath(id)) {
             // The saved queue can be newer than this answer.

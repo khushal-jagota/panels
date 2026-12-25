@@ -54,7 +54,9 @@
   const keyWay = $derived(added ? { auth_type: "api_key" as const, fields: [{ key: "apiKey", label: "Key", input_type: "password", required: true, secret: true, placeholder: null, description: null }] }
     : setup?.key_ways[0]);
   const keyPage = $derived(keyWay?.fields.map(field => field.description?.match(/https:\/\/[^\s"'<>)]+[^\s"'<>).,;:]/)?.[0]).find(Boolean));
-  const other = $derived(ways.find(item => item !== way && (item === ways[0] || item === ways[1])));
+  /** A saved setup signs in, and a new account can still bring its own. */
+  const usesSavedSetup = $derived(way === "sign_in" && !again && !!setup?.saved_setups.length && ways.includes("service_setup"));
+  const other = $derived(ways.filter(item => !usesSavedSetup || item !== "service_setup").slice(0, 2).find(item => item !== way));
   const ready = (fields: readonly SetupField[]) => fields.every(field => !field.required || entered[field.key]?.trim());
 
   /** Changes what the sheet shows. Its height moves from the old size to the new one. */
@@ -286,10 +288,13 @@
           <button type="submit" class="button button--primary wide" disabled={phase === "busy" || !address.trim()}>{phase === "busy" ? "Opening…" : error ? "Try again" : "Continue"}</button>
         </form>
       {:else}
-        {@render signInKey(`Sign in with ${name}`, {})}
+        <div class="form">
+          {@render signInKey(`Sign in with ${name}`, {})}
+          {#if usesSavedSetup}<Button class="wide" disabled={phase === "busy"} onclick={() => useWay("service_setup")}>Use another ID and secret</Button>{/if}
+        </div>
       {/if}
       {#if other && (phase === "form" || userCode) && !unread}
-        <button type="button" class="other" onclick={() => useWay(other)}>{other === "key" ? "Use a key instead" : "Sign in instead"}</button>
+        <button type="button" class="other" onclick={() => useWay(other)}>{other === "key" ? "Use a key instead" : way === "sign_in" ? "Use your own ID and secret" : "Sign in instead"}</button>
       {/if}
     {/if}
   </div>

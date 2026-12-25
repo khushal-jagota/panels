@@ -516,7 +516,7 @@ struct ReviewAskState: Decodable, Equatable, Sendable {
         let questions: [Question]
         var canDecline: Bool? = nil
     }
-    let isRunning: Bool
+    var isRunning: Bool
     let pendingPermissionAsk: Permission?
     let pendingUserInput: UserInput?
     var waiting: Bool { pendingPermissionAsk != nil || pendingUserInput != nil }
