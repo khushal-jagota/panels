@@ -15,6 +15,7 @@ struct TicketView: View {
     private var manifest: TicketWorkerType? { detail?.workflow ?? manifestResource?.value?.workerTypes.first }
     @ScaledMetric(relativeTo: .title) private var titleSize = PanelsTheme.Web.pageTitleSize
     private var artifactResource: ResourceHandle<ArtifactPage> { store.resources.handle(ArtifactResources.page(owner)) }
+    private var codeResource: ResourceHandle<TicketCode> { store.resources.handle(TicketResources.code(ticketID)) }
     private var error: String? { resource.error ?? manifestResource?.error }
     @State private var actionsOpen = false
     @State private var deleted = false
@@ -52,7 +53,10 @@ struct TicketView: View {
                         .modifier(TicketDecisionHost(presentation: presentation, decision: decision) {
                             await load(); await store.refresh()
                         })
-                        artifactRow(artifacts)
+                        VStack(spacing: 0) {
+                            if let code = codeResource.value, !code.repositories.isEmpty { TicketCodeRow(code: code) }
+                            artifactRow(artifacts)
+                        }
                     } else if error != nil || detail.workerType == nil {
                         LoadErrorView(message: error ?? "The Worker’s workflow is unavailable.") { await load() }
                     }
@@ -72,9 +76,14 @@ struct TicketView: View {
         .scrollContentBackground(.hidden).textCase(nil)
         .background(PanelsTheme.Web.surface).foregroundStyle(PanelsTheme.Web.text)
         .conversationNavigation(owner: .ticket(ticketID), conversationID: detail?.conversationId, refreshError: error, retry: { await load() }, textEntry: textEntry)
-        .panelsRefreshable { await load(); await artifactResource.refreshNow() }
+        .panelsRefreshable { await load(); await artifactResource.refreshNow(); await codeResource.refreshNow() }
         .screenLoadState("Worker", hasContent: detail != nil, error: error) { await load() }
         .resourceDemand(resource)
+        .resourceDemand(codeResource)
+        // The home changes the Ticket when its code changes, as the web expects.
+        .onChange(of: resource.entry.revision) { previous, _ in
+            if previous != nil { Task { await codeResource.refreshNow() } }
+        }
         .modifier(WorkMoveHost(owner: mover, currentMachineID: detail?.machineId, currentMachineName: detail?.machineName, isPresented: $moveOpen))
         .task(id: store.baseURL.absoluteString + "|" + (detail?.workerType ?? "") + "|" + String(detail?.workflow == nil)) {
             guard detail?.workflow == nil, let handle = manifestResource else { return }
@@ -222,7 +231,7 @@ private struct WorkerErrorCard: View {
                     Text(ends).textSelection(.enabled).font(.system(.footnote, design: .monospaced)).foregroundStyle(PanelsTheme.Web.strong)
                 }
                 if let file = command?.file, let url = URL(string: file.href, relativeTo: store.baseURL) {
-                    Link(file.label, destination: url).accessibilityIdentifier("ticket-command-file")
+                    Link(file.label, destination: url).textLink().accessibilityIdentifier("ticket-command-file")
                 }
                 if let rerunFailure {
                     Text(rerunFailure).textSelection(.enabled).foregroundStyle(PanelsTheme.Web.error)
