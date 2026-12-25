@@ -55,6 +55,12 @@ A chart script calls `service(account, tool, input)` ([Project measures](measure
 
 **Dangerous mode for connections** is one switch for all accounts. While it is on, nothing asks, and it answers the cards that wait. A tool that is Off stays blocked. Only the User can change it. The usual Dangerous mode does not cover connections.
 
+## Ready-made checks
+
+The connector has 14 checks that say what is new in a service since a starting point, for example new mail in Gmail. They stand in the list of tools with a name that starts with `check:`, and they count as reading. The input has `config` and `checkpoint`, and the answer has `events`, the next `checkpoint` and `hasMore`. The first call, without a checkpoint, gives only a starting point. The code is `connector/checks.ts`.
+
+A caller of `run` can say `only_reads`. Then each tool that does not say that it reads is refused, also under "No permissions" and in Dangerous mode. If the account is signed out, `run` answers with the code `signed_out`, also when the home knew it before.
+
 ## Cards and late answers
 
 Each card brings its own words from `server/connections/cards/logic/card_words.ts`, so the web and the iPhone app say the same. "Needs a sign-in" and "Needs a key" share one shape, `connections/NeedCard.svelte`. A connection ask counts in Review, alerts and shows on the Lock Screen like a permission ask, and a sign-in request does so like a key request.

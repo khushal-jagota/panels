@@ -37,6 +37,16 @@ export async function check_connector_borders(
     expect(names.filter((name) => !listed.has(name))).toEqual([]);
   }
 
+  const checks = (await client.tools('gmail', false)).filter(({ tool }) =>
+    tool.startsWith('check:'),
+  );
+  expect(checks.map(({ tool }) => tool)).toEqual(['check:on_message_received']);
+  // An unknown login, and not an unknown check or a wrong input.
+  const no_login = await client.run('gmail', 'check:on_message_received', 'missing', {
+    config: { sender: 'invented' },
+  });
+  expect(login_state(no_login)).toBe('dead');
+
   const missing = await client.run('gmail', 'list_labels', 'missing', {});
   expect(login_state(missing)).toBe('dead');
   expect(
@@ -45,7 +55,8 @@ export async function check_connector_borders(
   const codes =
     source('server/api/runtime-api.js') +
     source('server/actions/run-log-summary.js') +
-    source('core/provider-error-codes.js');
+    source('core/provider-error-codes.js') +
+    source('triggers/trigger-runner.js');
   for (const code of [...LOGIN_IS_DEAD, ...LOGIN_CAN_BE_DEAD]) expect(codes).toContain(`${code}`);
   expect(source('connection-service.js')).toContain('credential_verification_failed');
   expect('Connect slack with OAuth first.').toMatch(OTHER_WAY_IN);

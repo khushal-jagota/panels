@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { PlannerError } from '../../core/contracts.ts';
 import { is_record } from '../../core/records.ts';
 import type { ToolEffect } from '../../shared/connections.ts';
+import { check_request, check_tools } from './checks.ts';
 import { tool_effect } from './tool_effect.ts';
 import { NO_ANSWER, NO_ANSWER_MESSAGE } from '../contracts.ts';
 import { LOGIN_HEADER } from './messages.ts';
@@ -61,7 +62,12 @@ export const LOGIN_IS_DEAD = new Set([
   'credential_expired',
 ]);
 /** A service also refuses one calendar or one page this way, while the login still works. */
-export const LOGIN_CAN_BE_DEAD = new Set(['authorization_failed', 'oauth_refresh_unavailable']);
+export const LOGIN_CAN_BE_DEAD = new Set([
+  'authorization_failed',
+  'oauth_refresh_unavailable',
+  // A ready-made check says this for each 401 and 403.
+  'trigger_connection_error',
+]);
 /**
  * The connector says this itself, such as "Connect slack with OAuth first.", when the account has a
  * key and a direct request needs a sign-in. It has no code of its own.
@@ -160,12 +166,18 @@ export class ConnectorClient {
       operationType: string;
       inputSchema: Record<string, unknown>;
     }>;
-    return raw.map((action) => ({
+    const provider = is_mcp
+      ? null
+      : ((await this.read('GET', '/api/providers/' + encodeURIComponent(service))) as {
+          triggers?: Parameters<typeof check_tools>[0];
+        });
+    const actions = raw.map((action) => ({
       tool: action.name,
       description: action.description,
       effect: tool_effect(service, action.name, action.operationType, is_mcp),
       input_schema: action.inputSchema,
     }));
+    return [...actions, ...check_tools(provider?.triggers ?? [])];
   }
   /** A path of "" hides the whole input from the connector's own list of runs. */
   async run(
@@ -174,6 +186,8 @@ export class ConnectorClient {
     login: string,
     input: unknown,
   ): Promise<ConnectorOutcome> {
+    const check = check_request(service, tool, input);
+    if (check) return outcome(await this.request('POST', check.path, check.body, { login }));
     return outcome(
       await this.request(
         'POST',
