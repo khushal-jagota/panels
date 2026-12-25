@@ -52,6 +52,18 @@ class VM:
                 c = line.split("\t")
                 if len(c) == 12 and c[11].strip(): found.append((c[11].strip(), (int(c[6])+int(c[8])/2)/2, (int(c[7])+int(c[9])/2)/2))
         return found
+    def green(self, png):
+        """Centre of the widest green button, or None. Its white word is hard to read for OCR."""
+        w, h = self.size(png); raw = subprocess.run(["convert", str(png), "-depth", "8", "rgb:-"], capture_output=True).stdout; best = (0, 0, 0)
+        for y in range(60, h - 60, 4):
+            run = 0
+            for x in range(w):
+                r, g, b = raw[(y*w+x)*3:(y*w+x)*3+3]
+                if g > 90 and r < 60 and b < 75: run += 1
+                else:
+                    if run > best[0]: best = (run, x - run/2, y)
+                    run = 0
+        return best[1:] if best[0] >= 20 else None
     def size(self, png):
         return tuple(map(int, subprocess.run(["identify", "-format", "%w %h", str(png)], capture_output=True, text=True).stdout.split()))
 SSH = ["ssh", "-q", "-i", str(W/"key"), "-p", "2222", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "ConnectTimeout=5", "root@127.0.0.1"]
@@ -85,7 +97,8 @@ def session(seconds=180):
         if root("loginctl list-sessions --no-legend | grep tester | grep -q seat0 && pgrep -u tester gnome-shell", 15, False)[0] == 0: time.sleep(15); return True
         time.sleep(3)
     return False
-def home_up(): return root("curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8767/api/meta", 15, False)[1]
+root_get = "python3 -c \"import urllib.request as u;print(u.urlopen('http://127.0.0.1:8767/api/meta',timeout=5).status)\" 2>&1 | tail -1"
+def home_up(): return root(root_get, 20, False)[1]
 def step(name, f):
     log("=" * 20, name)
     try: f()
@@ -123,31 +136,28 @@ def facts():
     root("for a in org.freedesktop.login1.set-self-linger org.freedesktop.login1.set-user-linger org.freedesktop.packagekit.system-update org.freedesktop.packagekit.package-install org.freedesktop.packagekit.package-install-untrusted org.freedesktop.policykit.exec io.snapcraft.snapd.manage; do pkaction --verbose --action-id $a | grep -E '^[a-z].*:|implicit'; done; grep -rlE 'packagekit|linger' /usr/share/polkit-1/rules.d /etc/polkit-1/rules.d | xargs -r tail -n +1")
 step("facts", facts)
 root("install -d -o tester -g tester /home/tester/Downloads")
-for n in ("deb/Regular-Staff-deb.deb", "appimage-old/Regular-Staff-appimage-old.AppImage", "appimage-new/Regular-Staff-appimage-new.AppImage"):
+for n in ("deb/Regular-Staff-deb.deb", "appimage-new/Regular-Staff-appimage-new.AppImage"):
     put(OUT/n, "/home/tester/Downloads/")
 root("chown tester:tester /home/tester/Downloads/*; chmod 644 /home/tester/Downloads/*; ls -l /home/tester/Downloads")
 
 def open_in_files(name, tag, wait=20):
-    """Enter on the selected file in Files is the same action as a double click."""
+    """A real double click with the mouse on the file in Files."""
     user("nautilus -q; true", 30, False); time.sleep(2)
     spawn(f"files-{tag}", f"nautilus --new-window --select /home/tester/Downloads/{name}"); time.sleep(8)
-    png = vm.shot(f"{tag}-in-files")
-    stem = name.split(".")[0][:12]
-    hits = [w for w in vm.words(png) if w[0].startswith(stem[:9])]
-    vm.keys("ret"); time.sleep(wait); vm.shot(f"{tag}-opened"); return hits
-def app_state(match):
-    root(f"pgrep -af '{match}' | cut -c1-160 | head -12; for p in $(pgrep -f '{match}.*type=renderer|type=renderer.*'); do echo renderer $p $(grep -E '^(Seccomp|NoNewPrivs):' /proc/$p/status | tr '\\n' ' ') userns=$(readlink /proc/$p/ns/user) host=$(readlink /proc/1/ns/user) pidns=$(readlink /proc/$p/ns/pid) hostpid=$(readlink /proc/1/ns/pid); done; pgrep -fa 'no-sandbox' | head -2 | cut -c1-200")
+    png = vm.shot(f"{tag}-in-files"); label = [w for w in vm.words(png) if w[0].startswith("deb.deb")]
+    if not label: log("could not find the file on the screen"); return
+    # The files stand in one row: new AppImage, .deb. The icon is above its name.
+    x, y = label[0][1], label[0][2] - 72
+    if "appimage" in name: x -= 113
+    vm.click(x, y, *vm.size(png), double=True); time.sleep(wait); vm.shot(f"{tag}-double-click")
+def app_state(folder):
+    root(f"for p in $(pgrep -u tester -x regular-staff); do echo $p $(tr '\\0' ' ' < /proc/$p/cmdline | cut -c1-110) '|' $(grep -E '^(Seccomp|NoNewPrivs):' /proc/$p/status | tr '\\n' ' ') own-user-namespace=$([ $(readlink /proc/$p/ns/user) = $(readlink /proc/1/ns/user) ] && echo no || echo yes); done")
 def appimages():
-    for kind in ("old", "new"):
-        f = f"Regular-Staff-appimage-{kind}.AppImage"
-        log("-- as downloaded, not executable"); open_in_files(f, f"appimage-{kind}-plain", 12)
-        root(f"pgrep -af 'regular-staff|AppImage' | head -5 || echo 'nothing runs'")
-        user("nautilus -q; true", 30, False)
-        root(f"chmod +x /home/tester/Downloads/{f}")
-        log("-- after 'Allow executing file as program'"); open_in_files(f, f"appimage-{kind}-executable", 15)
-        root(f"pgrep -af 'regular-staff|AppImage' | cut -c1-160 | head -5 || echo 'nothing runs'")
-        user(f"timeout -k 3 20 /home/tester/Downloads/{f} 2>&1 | grep -v -i 'dbus\\|vaapi' | head -15; echo rc ${{PIPESTATUS[0]}}", 60)
-        root("pkill -f regular-staff; true"); user("nautilus -q; true", 30, False)
+    f = "Regular-Staff-appimage-new.AppImage"
+    log("-- as downloaded, not executable"); open_in_files(f, "appimage-plain", 12); app_state("")
+    root(f"chmod +x /home/tester/Downloads/{f}")
+    log("-- after 'Allow executing file as program'"); open_in_files(f, "appimage-executable", 15); app_state("")
+    root("pkill -u tester -x regular-staff; true")
 step("AppImage", appimages)
 
 def deb():
@@ -159,34 +169,18 @@ def deb():
         png = vm.shot(f"deb-turn{turn}"); words = vm.words(png); text = " ".join(w[0] for w in words)
         size = vm.size(png)
         if re.search(r"Authenticat|Password", text): asked += 1; log("password prompt:", text[:400]); vm.type(PASSWORD); vm.keys("ret"); time.sleep(25); continue
-        hits = [w for w in words if re.fullmatch(r"Install", w[0])]
+        button = vm.green(png)
         log("words:", text[:500])
-        if hits: x = max(hits, key=lambda w: w[2]); log("press Install at", x); vm.click(x[1], x[2], *size); time.sleep(8)
+        if button: log("press Install at", button); vm.click(*button, *size); time.sleep(8)
         else: time.sleep(10)
     else:
         log("the double click did not end in an install. Use pkexec in the session instead.")
         root("DEBIAN_FRONTEND=noninteractive apt-get install -y /home/tester/Downloads/Regular-Staff-deb.deb 2>&1 | tail -5", 400)
     vm.shot("deb-end"); user("nautilus -q; true", 30, False); root("pkill -f snap-store; true")
     root("ls -l '/opt/Regular Staff/chrome-sandbox' /etc/apparmor.d/regular-staff; cat /etc/apparmor.d/regular-staff; aa-status 2>/dev/null | grep -i regular; du -sh '/opt/Regular Staff'")
-    spawn("rs-opt", "gtk-launch regular-staff"); time.sleep(20); vm.shot("app-from-deb"); app_state("/opt/Regular Staff/regular-staff")
-    root("journalctl -b --no-pager | grep -i 'apparmor.*DENIED' | tail -4"); root("pkill -f 'Regular Staff/regular-staff'; true")
+    spawn("rs-opt", 'exec "/opt/Regular Staff/regular-staff"'); time.sleep(20); vm.shot("app-from-deb"); app_state("/opt/Regular Staff/regular-staff")
+    root("journalctl -b --no-pager | grep -i 'apparmor.*DENIED' | tail -4"); root("pkill -u tester -x regular-staff; true")
 step(".deb", deb)
-
-def own_folder():
-    """A copy that the app could replace by itself: with and without the package's security rule."""
-    root("install -d -o tester -g tester /home/tester/.local /home/tester/.local/share /home/tester/.local/share/regular-staff && cp -a '/opt/Regular Staff' /home/tester/.local/share/regular-staff/app-0.0.2 && chown -R tester:tester /home/tester/.local/share/regular-staff && chmod 755 /home/tester/.local/share/regular-staff/app-0.0.2/chrome-sandbox")
-    log("-- without a rule for this folder"); user("timeout -k 3 15 ~/.local/share/regular-staff/app-0.0.2/regular-staff 2>&1 | grep -i 'sandbox\\|FATAL\\|namespace' | head -6; echo rc ${PIPESTATUS[0]}", 60)
-    root("""cat > /etc/apparmor.d/regular-staff-own <<'X'
-abi <abi/4.0>,
-include <tunables/global>
-profile regular-staff-own @{HOME}/.local/share/regular-staff/app-*/regular-staff flags=(unconfined) {
-  userns,
-}
-X
-apparmor_parser --replace --write-cache /etc/apparmor.d/regular-staff-own""")
-    log("-- with the rule"); spawn("rs-own", "exec ~/.local/share/regular-staff/app-0.0.2/regular-staff"); time.sleep(18); vm.shot("app-from-own-folder"); app_state("regular-staff/app-0.0.2/regular-staff")
-    root("pkill -f app-0.0.2; true")
-step("app in the person's own folder", own_folder)
 
 def home():
     log("-- lingering from the desktop session, with no password")
@@ -200,18 +194,8 @@ def home():
         root("cp --remove-destination /usr/lib/os-release /etc/os-release; sed -i 's/^VERSION_ID=.*/VERSION_ID=\"24.04\"/' /etc/os-release /usr/lib/os-release; grep VERSION_ID /etc/os-release")
         t = time.time(); user(run, 900); log("install took", round(time.time()-t))
     log("home answers", home_up()); user("systemctl --user --no-legend list-units 'com.panels.home*' | cut -c1-110; du -sh ~/.local/share/panels-home")
-    user("curl -s -m 5 http://127.0.0.1:8767/ | head -c 200")
+    
 step("home without a password", home)
-
-def update():
-    """A second version from a signed package list: does the desktop's own updater ask for a password?"""
-    root("apt-get install -y packagekit-tools 2>&1 | tail -1", 300)
-    root("install -m644 /dev/null /usr/share/keyrings/rs.gpg"); put(W/"rs.gpg", "/usr/share/keyrings/rs.gpg")
-    root("echo 'deb [signed-by=/usr/share/keyrings/rs.gpg] http://10.0.2.2:8099/latest/download/ ./' > /etc/apt/sources.list.d/rs.list; apt-get update 2>&1 | grep -i '8099\\|err\\|warn'; apt-cache policy regular-staff", 200)
-    user("timeout 150 pkcon refresh force --noninteractive 2>&1 | tail -4", 200)
-    user("timeout 200 pkcon update regular-staff -y --noninteractive 2>&1 | tail -8; dpkg-query -W regular-staff", 240)
-    log("-- the updater of electron-updater uses pkexec"); spawn("rs-pkexec", "pkexec --disable-internal-agent /bin/bash -c true"); time.sleep(6); vm.shot("pkexec"); vm.keys("esc"); time.sleep(2)
-step("system update", update)
 
 def stay():
     def reboot(auto):

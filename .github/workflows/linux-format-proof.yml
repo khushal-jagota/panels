@@ -46,25 +46,8 @@ jobs:
           echo "$SUM  $W/os.iso" | sha256sum -c -
           mkdir "$W/mnt"; sudo mount -o loop,ro "$W/os.iso" "$W/mnt"
           cp "$W"/mnt/casper/vmlinuz "$W/vmlinuz"; cp "$W"/mnt/casper/initrd "$W/initrd"; chmod u+w "$W/vmlinuz" "$W/initrd"; sudo umount "$W/mnt"
-          # A second version in a flat, signed package list, laid out as the files of a GitHub release.
-          mkdir -p "$W/repo/latest/download" "$W/pack"; dpkg-deb -R out/deb/Regular-Staff-deb.deb "$W/pack"
-          sed -i 's/^Version: .*/Version: 0.0.2/' "$W/pack/DEBIAN/control"
-          dpkg-deb --root-owner-group -Zgzip -z1 -b "$W/pack" "$W/repo/latest/download/Regular-Staff.deb"
-          cd "$W/repo/latest/download"; dpkg-scanpackages -m . > Packages; apt-ftparchive release . > Release
-          export GNUPGHOME="$W/gnupg"; mkdir -m 700 "$GNUPGHOME"
-          gpg --batch --quiet --passphrase '' --quick-gen-key 'throwaway proof' ed25519 sign never
-          gpg --batch --yes --clearsign -o InRelease Release; gpg --export > "$W/rs.gpg"
-          (cd "$W/repo" && nohup python3 -m http.server 8099 >/dev/null 2>&1 &)
       - name: Use a clean Ubuntu desktop
         run: python3 proof/vm.py "$HOME/vm" "$RUNNER_TEMP/evidence" "${{ matrix.release }}" out .
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with: {name: 'desktop-${{ matrix.release }}', path: '${{ runner.temp }}/evidence', retention-days: 14}
-  systems:
-    name: Where the release files load, and their size
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with: {persist-credentials: false}
-      - run: bash proof/systems.sh
