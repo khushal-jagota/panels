@@ -12,6 +12,7 @@ import { CLOUD_DESTINATION } from './bound.ts';
 import type { CloudParts } from './contracts.ts';
 import { connected_account, insert_cloud_computer, is_cloud_computer } from './data.ts';
 import { CloudLife } from './life/index.ts';
+import { cloud_is_on } from './switch.ts';
 import { cloud_view } from './view.ts';
 
 export type { CloudParts } from './contracts.ts';
@@ -33,6 +34,8 @@ export class CloudComputers {
   }
   /** The machine for one Ticket or Manager, which names it in the same write. Its box is made when work waits. */
   reserve(tx: TransactionSql): string {
+    if (!cloud_is_on(tx))
+      throw new PlannerError('validation', 'Cloud computers are off in this home.');
     const machine_id = insert_cloud_computer(tx, connected_account(tx), now_ms());
     this.parts.sign_ins.use_on(tx, machine_id);
     this.life.reserved_now(machine_id);
@@ -45,8 +48,9 @@ export class CloudComputers {
   view(sql: ReadSql, machine_id: string): CloudView | null {
     return cloud_view(sql, machine_id);
   }
-  offers(): Promise<readonly OfferedAgent[]> {
-    return this.parts.sign_ins.offers();
+  async offers(): Promise<readonly OfferedAgent[]> {
+    const { database, sign_ins } = this.parts;
+    return database.read(cloud_is_on) ? sign_ins.offers() : [];
   }
   try_again(machine_id: string): void {
     this.life.try_again(machine_id);

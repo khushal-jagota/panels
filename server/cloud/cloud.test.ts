@@ -16,6 +16,7 @@ import { replace_cloud_computer } from '../work_moves/removed_machine.ts';
 import { bind_cloud_computers } from './bound.ts';
 import { CLOUD_ACCOUNT } from './data.ts';
 import { CloudComputers } from './index.ts';
+import { turn_cloud } from './switch.ts';
 
 const DONE =
   "stage='done',stage_reviewers='{}',ceiling='done',ceiling_holder=json_object('kind','owner','id','owner'),pending_proposal=NULL";
@@ -114,6 +115,8 @@ function home(signed_in = { agent: true }) {
     ),
   );
   const ticket = create(database);
+  expect(() => database.write((tx) => cloud.reserve(tx))).toThrow('are off');
+  database.write((tx) => turn_cloud(tx, true));
   const machine_id = database.write((tx) => {
     const id = cloud.reserve(tx);
     tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [id, ticket.id]);
@@ -168,7 +171,11 @@ test('a box is made for work, sleeps after it, wakes for the next work, and goes
   await at.until(() => expect(at.view()?.state).toBe('asleep'));
   expect(at.open.links).toBe(0);
 
+  at.database.write((tx) => turn_cloud(tx, false));
   at.edit('is_backlogged=0');
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect([at.boxes.size, at.open.links]).toEqual([1, 0]);
+  at.database.write((tx) => turn_cloud(tx, true));
   await at.until(() => expect(at.open.links).toBe(1));
   expect(at.view()?.state).toBe('waking');
   await at.lease(at.machine_id, true);
@@ -192,9 +199,11 @@ test('a box is made for work, sleeps after it, wakes for the next work, and goes
   await at.until(() => expect(at.boxes.size).toBe(1));
   const { machine_id } = at.database.read((sql) => read_ticket(sql, at.ticket.id));
   expect(machine_id).not.toBe(at.machine_id);
+  await check_kept_work();
 });
 
-test('work that only the box has keeps the box until a person looks', async () => {
+/** Work that only the box has keeps the box until a person looks. */
+async function check_kept_work() {
   const at = home();
   await at.until(() => expect(at.view()?.state).toBe('working'));
   at.kept.count = 1;
@@ -224,9 +233,9 @@ test('work that only the box has keeps the box until a person looks', async () =
   await at.until(() => expect(at.open.links).toBe(1));
   await at.lease(at.machine_id, true);
   await at.until(() => expect(at.boxes.size).toBe(0));
-});
+}
 
-test('three failed tries stop with the reason, and a refusal of the seller is no failed try', async () => {
+test('three failed tries stop with the reason, a refusal of the seller is no failed try, and only its word makes a box lost', async () => {
   const at = home({ agent: false });
   await at.until(() =>
     expect(at.view()?.problem).toEqual({ kind: 'sign_in', account: at.ticket.employee_backend }),
@@ -244,9 +253,11 @@ test('three failed tries stop with the reason, and a refusal of the seller is no
   at.set_up.mockImplementation(at.joins);
   at.cloud.try_again(at.machine_id);
   await at.until(() => expect(at.view()?.state).toBe('working'));
+  await check_cut_link();
 });
 
-test('a cut link opens again and asks, and only the word of the seller makes a box lost', async () => {
+/** A cut link opens again and asks. */
+async function check_cut_link() {
   const at = home();
   await at.until(() => expect(at.view()?.state).toBe('working'));
   at.edit('is_backlogged=1');
@@ -265,4 +276,4 @@ test('a cut link opens again and asks, and only the word of the seller makes a b
   const made = at.calls.filter((call) => call === 'make').length;
   await vi.advanceTimersByTimeAsync(60 * 60_000);
   expect(at.calls.filter((call) => call === 'make').length).toBe(made);
-});
+}

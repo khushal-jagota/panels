@@ -5,6 +5,7 @@ import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { cloud_computers } from './bound.ts';
 import type { KeptCloudWork } from './index.ts';
+import { cloud_is_on, turn_cloud } from './switch.ts';
 import { cloud_computer_rows } from './view.ts';
 
 function kept_work(body: unknown): KeptCloudWork {
@@ -21,7 +22,27 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     return cloud_computers(database);
   };
   type Params = { Params: { machine_id: string } };
-  app.get('/cloud-computers', () => ({ computers: database.read(cloud_computer_rows) }));
+  app.get('/cloud-computers', () =>
+    database.read((sql) => ({ on: cloud_is_on(sql), computers: cloud_computer_rows(sql) })),
+  );
+  app.put<{ Body: { on: boolean } }>(
+    '/cloud-computers/switch',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['on'],
+          additionalProperties: false,
+          properties: { on: { type: 'boolean' } },
+        },
+      },
+    },
+    (request) => {
+      const { on } = request.body;
+      database.write((tx) => turn_cloud(tx, on));
+      return { on };
+    },
+  );
   app.post<Params>('/cloud-computers/:machine_id/try-again', (request, reply) => {
     by_a_person(request).try_again(request.params.machine_id);
     return reply.code(202).send({ accepted: true });

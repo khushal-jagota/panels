@@ -31,6 +31,7 @@ import {
 import type { CloudComputer } from '../data.ts';
 import { BoxRefusal } from '../host/contracts.ts';
 import type { BoxSeller } from '../host/contracts.ts';
+import { cloud_is_on } from '../switch.ts';
 import { next_step } from './step.ts';
 import type { CloudFacts, CloudStep } from './step.ts';
 
@@ -103,7 +104,7 @@ export class CloudLife {
           this.is_present(sql, machine_id)
         )
           return 'ready';
-        if (stops_the_computer(computer.problem)) return 'stopped';
+        if (stops_the_computer(computer.problem) || !cloud_is_on(sql)) return 'stopped';
         return computer.account_id === null && connected_account(sql) === null
           ? 'stopped'
           : 'waits';
@@ -138,6 +139,13 @@ export class CloudLife {
   private look(): void {
     if (this.stopping.signal.aborted || !this.parts.writes_open()) return;
     const { database } = this.parts;
+    if (!database.read(cloud_is_on)) {
+      // A box without a link ends its turn, keeps the result and sleeps.
+      for (const machine_id of [...this.links.keys()])
+        if (!this.steps.has(machine_id)) void this.close_links(machine_id);
+      for (const machine_id of [...this.failing.keys()]) this.no_alarm(machine_id);
+      return;
+    }
     for (const ticket_id of database.read(tickets_without_their_computer)) this.replace(ticket_id);
     for (const computer of database.read(list_cloud_computers)) {
       const { machine_id } = computer;

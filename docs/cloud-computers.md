@@ -2,6 +2,14 @@
 
 A cloud computer is one [box](cloud-boxes.md) that runs the work of one Ticket or one Manager. It is a machine like any other, with a row in `cloud_computers` besides its row in `machines`. `server/cloud/` owns its life. A person never makes, wakes or removes one directly.
 
+## The switch
+
+Cloud computers are off in a home until the User or The Boss turns them on. While they are off, the home makes no cloud computer, opens no link and offers no agent for them, and the screens do not offer "Cloud". Boxes that exist finish their turn, sleep and keep their work. A person still sees them.
+
+```sh
+echo '{"on":true}' | panels api PUT /api/cloud-computers/switch --input-json -
+```
+
 ## Its life
 
 - **Reserved.** A new Ticket, or a move, names the destination `cloud`. The same write makes the machine, so the work has its computer from the start. No box exists yet.
