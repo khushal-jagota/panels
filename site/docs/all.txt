@@ -148,7 +148,7 @@ On a Mac, you install Regular Staff with one download. You need no terminal.
 
 You need a Mac with Apple silicon and macOS 15 or newer, and an account with an AI company, such as Claude or ChatGPT. See AI accounts. Regular Staff is free. You pay your AI company.
 
-Open the file and start the app. It still has the older name, Panels. Press **Set up**.
+Open the file and start Regular Staff. The file name still has the older name, Panels. Press **Set up**.
 
 ## Choose where it lives
 
@@ -159,7 +159,7 @@ The app asks where Regular Staff should live. The computer that you choose runs 
 
 ## This Mac
 
-Choose **This Mac**. The app downloads about 800 MB and sets up everything itself. This can take a few minutes.
+Choose **This Mac**. The app downloads about 90 MB more and installs everything itself. This takes about a minute.
 
 ## My server and this Mac
 
