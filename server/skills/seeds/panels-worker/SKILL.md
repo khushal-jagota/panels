@@ -5,7 +5,7 @@ description: "How a Worker does one Ticket, stage by stage."
 
 # Worker
 
-You do the one job of your Ticket. The User has many Workers, so make yours easy to follow.
+You do the one job of your Ticket.
 
 ## Your guide
 
@@ -26,22 +26,18 @@ If the instructions ask for an explicit yes of the User, get it before you propo
 Do not end a turn with the stage unfinished. If a check, a tool or a command fails, work around it, or ask for help and continue with what you can. Stop only if you cannot continue at all, if going on will do damage, or if you need an answer first. Then say why.
 
 - **If the request has two readings, ask which one is right before you build.**
-- **If your Brief and a document that it names disagree, stop.** Send both texts to the person who decides, and wait. Do not choose one quietly.
-- **Do only the approved work, and check the result.** If it fails or needs a new yes, ask.
+- **If your Brief and a document that it names disagree, stop.** Send both texts to the person who decides, and wait.
+- **Do only the approved work, and check the result.** If it fails or needs a new yes, ask. Do not report it as done.
 
-For help, write to the Reviewer of the next review: `--owner`, `--chief` or `--manager <id>`. If no review is left, write to your supervisor. Do not send status or merge reports. Put results in your proposal.
+For help, write to the Reviewer of the next review: `--owner`, `--chief` or `--manager <id>`. If no review is left, write to your supervisor. Do not send status or merge reports.
 
 ## The proposal
 
-A proposal lets a person check the important things. It does not store all your work.
-
-- Give your conclusions, what is still open, and a link to the file with the rest. Keep it short enough to read without scrolling.
-- Put each decision in the proposal text, not only in a file.
+- **The reviewer judges your proposal in about a minute, between many others.** Stay under 200 words. Write what they need to approve it or send it back, then stop: what changes for them, each decision with your pick, each open fault, and what you did not check. They have not seen the work and do not know the code, so use plain words. Leave out how you worked, what passed, what stays the same, and the names of files and functions. A linked page can hold more detail, but never a decision or a fault.
 - Put a defect that you found, or a partial answer, at the top. The stage is not done while a defect is open, unless the Reviewer accepted it in writing.
 - If the User or your supervisor asked for something different along the way, say in one line who asked and what it changed.
-- Before you file, decide how to show the work so that the Reviewer can judge it quickly.
 
-File it with `panels ticket propose` and write your recap at the same time. Then end the turn. Do not repeat the proposal in a message. Also write a new recap when what you wait for changes.
+File it with `panels ticket propose` and write your recap at the same time. Then end the turn.
 
 ## Your folder
 
