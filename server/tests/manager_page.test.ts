@@ -31,7 +31,8 @@ function page_revisions_are_exact_integers() {
 }
 
 // Risk: one tick in an older iPhone app replaces the HTML on a page for everybody, because the app
-
+// sends the whole page back, and it does not know buttons. The page can also lose its copy, or keep
+// one that nothing shows.
 // Risk: a press on a button does its work twice, does more than its Manager can do, or reads as the
 // words of the User. No other route starts work from words that an agent saved on a page.
 test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone app, and a press works once, as its Manager, and only for the User', async () => {
