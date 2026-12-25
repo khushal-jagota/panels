@@ -56,6 +56,8 @@ const ADDRESS = 'https://invented.example/mcp';
 /** Answers as the connector does. Its logins are gone when the home opens it with another key. */
 class InventedConnector implements Connector {
   readonly calls: string[] = [];
+  /** The login of each action. */
+  readonly used: string[] = [];
   readonly logins = new Map<string, { key: string; service: string; person?: string }>();
   accepts = true;
   /** The one tool that the service refuses, while the login still works. */
@@ -173,6 +175,7 @@ class InventedConnector implements Connector {
           }),
         };
       this.calls.push(called);
+      this.used.push(headers['x-oo-connector-app-id']!);
       if (called === this.breaks) throw new Error('invented fault');
       if (this.ends) {
         const { status, ...said } = this.ends;
@@ -482,6 +485,7 @@ test('an action reaches the service only as the permissions of its account say',
       (await agent('/run', { account, tool: null, input: {}, script: of_the_home })).statusCode,
     ).toBe(400);
   }
+  await check_login_of_a_decision();
 });
 
 // Gap: only here does a program of ours, such as `git`, get a login. It signs in with a short code,
@@ -761,6 +765,20 @@ test('a program signs in with a short code, and acts only through one allowed us
   expect(await use(rent)).toEqual({ state: 'done', value: 'done' });
   expect(seen.splice(0)).toEqual(['2', '3']);
   expect(ended.splice(0)).toEqual([`${KEY}-rented-2`]);
+  // The login of another person never gets the request of this one.
+  const is_of = (person: string) =>
+    f.database.write((tx) =>
+      tx.run('UPDATE connection_accounts SET provider_account_id=? WHERE account_id=?', [
+        person,
+        rented,
+      ]),
+    );
+  dead.add(`${KEY}-rented-3`);
+  const other_person = async () => (await rent(), is_of('sam@example.com'));
+  expect(await use(other_person)).toMatchObject({ state: 'signed_out' });
+  expect(seen.splice(0)).toEqual(['3']);
+  expect(ended.splice(0)).toEqual([`${KEY}-rented-3`]);
+  is_of('mira@example.com');
   // The check renews without the connector, and it stops an account whose login is dead.
   const stop_connector = vi.spyOn(connector, 'call').mockRejectedValue(new Error('connector'));
   const check = async () => {
@@ -769,16 +787,16 @@ test('a program signs in with a short code, and acts only through one allowed us
     return accounts.cloud()[0]!.state;
   };
   expect(await check()).toBe('active');
-  expect(renewed).toBe(4);
+  expect(renewed).toBe(5);
   // A disconnect changes nothing while a cloud computer exists. No machine code runs here, so it
   // counts also while it sleeps.
   await expect(accounts.disconnect(rented)).rejects.toThrow('1 Ticket still uses');
   expect(await use()).toEqual({ state: 'done', value: 'done' });
   // A person who can never sign in again can still leave the account.
-  dead.add(`${KEY}-rented-5`);
+  dead.add(`${KEY}-rented-6`);
   expect(await check()).toBe('signed_out');
   expect(await accounts.disconnect(rented)).toEqual({ ended: true });
-  expect(ended).toEqual([`${KEY}-rented-5`]);
+  expect(ended).toEqual([`${KEY}-rented-6`]);
   expect(accounts.cloud()).toEqual([]);
   stop_connector.mockRestore();
 });
@@ -1125,3 +1143,156 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   expect(tool_effect('okta', 'lifecycle_user', 'read', false)).toBe('change');
   expect(statSync(connection_paths(config.db_path).key).mode & 0o777).toBe(0o600);
 }, 30_000);
+
+/**
+ * An action uses the login that it was asked for. Gap: an account keeps its ID when it gets another
+ * login, and the other checks never sign in between a decision and its action.
+ */
+async function check_login_of_a_decision() {
+  const pushed: string[] = [];
+  const { ticket_id, f, operations, connector, sent, call, agent, connect, card } = await home({
+    github: {
+      tools: [{ tool: 'push', effect: 'change', description: '', input_schema: {} }],
+      use_instead: '',
+      send: async (login) => {
+        pushed.push(login);
+        return { signed_in: true, value: { ok: true, data: null } };
+      },
+      login_works: async () => true,
+      sign_in: { start: () => Promise.reject(new Error('no code')), end: async () => true },
+    },
+  });
+  const { cards } = operations;
+  const again = expect.stringContaining('it can be another account. So this did not happen.');
+  const row = (account: string) => operations.accounts.read(account);
+  const answer = (card_id: string, value = 'once') =>
+    call('POST', `/cards/${card_id}/answer`, { answer: value });
+  /** The action waits for the check of its account, and the sign-in comes in that wait. */
+  const with_sign_in = async <T>(
+    account: string,
+    action: () => Promise<T>,
+    sign_in: () => Promise<unknown>,
+  ): Promise<T> => {
+    f.database.write((tx) =>
+      tx.run('UPDATE connection_accounts SET checked_at=NULL WHERE account_id=?', [account]),
+    );
+    let finish!: () => void;
+    const check = vi
+      .spyOn(operations.accounts, 'check')
+      .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    operations.start_checks();
+    const waited = vi.spyOn(operations as any, 'checked');
+    const acted = action();
+    await vi.waitFor(() => expect(waited).toHaveBeenCalled());
+    await sign_in();
+    finish();
+    const result = await acted;
+    await cards.settled();
+    check.mockRestore();
+    waited.mockRestore();
+    return result;
+  };
+  const { account_id: account } = (await connect()).json();
+  const next_login = () => connect({ account_id: account });
+  const request = { account, tool: 'add_note', input: { text: 'x' } };
+
+  // Allowed on a card.
+  const asked = (await agent('/run', request)).json();
+  await with_sign_in(account, () => answer(asked.card_id), next_login);
+  expect(connector.used).toEqual([]);
+  expect((await card(asked.card_id)).card).toMatchObject({ outcome: 'failed', failure: again });
+  expect(JSON.stringify(sent.mock.calls.at(-1))).toContain('So this did not happen.');
+  // The agent asks again, and the User decides about the account that is there now.
+  const asked_again = (await agent('/run', request)).json();
+  await answer(asked_again.card_id);
+  await cards.settled();
+  expect(connector.used.splice(0)).toEqual([row(account).connector_id]);
+
+  // The login of the answer counts, also if the action starts later.
+  const change = cards.change.bind(cards);
+  const changed = vi.spyOn(cards, 'change').mockImplementationOnce(async (...settles) => {
+    const settled = await change(...settles);
+    await next_login();
+    return settled;
+  });
+  const answered = (await agent('/run', request)).json();
+  await answer(answered.card_id);
+  await cards.settled();
+  changed.mockRestore();
+  expect(connector.used).toEqual([]);
+  expect((await card(answered.card_id)).card).toMatchObject({ outcome: 'failed', failure: again });
+
+  // A question whose sign-in came before its card makes no card.
+  const record = cards.record.bind(cards);
+  const recorded = vi.spyOn(cards, 'record').mockImplementationOnce(async (...asks) => {
+    await next_login();
+    return await record(...asks);
+  });
+  expect((await agent('/run', request)).json()).toMatchObject({ error: { message: again } });
+  recorded.mockRestore();
+
+  // The User allows a script while its account gets another login.
+  const script = { script_id: '/invented/check.py', name: 'check.py', sha256: 'a'.repeat(64) };
+  const of_script = (await agent('/run', { ...request, tool: null, script })).json();
+  const close = cards.close_for_account.bind(cards);
+  const closed = vi.spyOn(cards, 'close_for_account').mockImplementationOnce(async (...ends) => {
+    expect((await answer(of_script.card_id)).statusCode).toBe(200);
+    await close(...ends);
+  });
+  await next_login();
+  closed.mockRestore();
+  expect(operations.accounts.show(account).scripts).toEqual([]);
+
+  // Allowed without a card, and for a caller that decided earlier.
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
+  const earlier = row(account);
+  const refused = await with_sign_in(account, () => agent('/run', request), next_login);
+  expect(refused.json()).toMatchObject({ error: { message: again } });
+  const worker = {
+    principal: { kind: 'ticket', id: ticket_id },
+    conversationId: 'connections-conversation',
+  } as const;
+  await expect(operations.run(worker, request, earlier)).rejects.toThrow('another account');
+  expect(connector.used).toEqual([]);
+  expect((await operations.run(worker, request, row(account))).state).toBe('done');
+
+  // Done by a program. Only a new login of the same known person is good.
+  const key = async (apiKey: string, account_id?: string): Promise<string> =>
+    (
+      await call('POST', '/keys', {
+        ...{ service: 'github', auth_type: 'api_key', fields: { apiKey } },
+        ...(account_id && { account_id }),
+      })
+    ).json().account_id;
+  const push = async (account_id: string): Promise<string> => {
+    const used = await operations.use(
+      worker,
+      {
+        ...{ account_id, tools: ['push'], input: {} },
+        ...{ after_allow: 'home_does_it' as const, sign_in_reason: '' },
+      },
+      async () => ({ signed_in: true, value: null }),
+    );
+    return used.state === 'waiting' ? used.card_id : used.state;
+  };
+  const nobody = await key('first');
+  await call('PATCH', `/accounts/${nobody}/permissions`, { permission: 'changes' });
+  const first = await push(nobody);
+  await with_sign_in(
+    nobody,
+    () => answer(first),
+    () => key('second', nobody),
+  );
+  expect(pushed).toEqual([]);
+  expect((await card(first)).card).toMatchObject({ outcome: 'failed', failure: again });
+  connector.person = 'sam';
+  expect(await key('of-sam', nobody)).toBe(nobody);
+  const second = await push(nobody);
+  await with_sign_in(
+    nobody,
+    () => answer(second),
+    () => key('new-of-sam', nobody),
+  );
+  expect(pushed).toEqual(['new-of-sam']);
+  expect((await card(second)).card.outcome).toBe('done');
+}

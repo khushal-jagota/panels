@@ -761,7 +761,9 @@
    */
   function measureScrollbarGutter(thread: HTMLDivElement): void {
     const gutter = `${Math.max(0, thread.offsetWidth - thread.clientWidth)}px`;
-    if (thread.style.getPropertyValue("--cv-scrollbar-gutter") !== gutter) thread.style.setProperty("--cv-scrollbar-gutter", gutter);
+    // On the shell, because the two edge fades need it too.
+    const shell = thread.parentElement!;
+    if (shell.style.getPropertyValue("--cv-scrollbar-gutter") !== gutter) shell.style.setProperty("--cv-scrollbar-gutter", gutter);
   }
 
   function landTheOpen(thread: HTMLDivElement): void {
@@ -1305,10 +1307,12 @@
 </div>
 
 <style>
-  /* An open card reaches one step past the text, and its line stands outside of it. */
+  /* An open card reaches one step past the text, and its line stands outside of it. On the right,
+     the gutter of the scrollbar can already give the room for that line. */
+  .chat-thread-shell { --thread-end: max(var(--cv-s2), var(--cv-s3) - var(--cv-scrollbar-gutter, 0px)); }
   .chat-thread {
-    margin-inline: calc(-1 * var(--cv-s3)) calc(-1 * (var(--cv-s2) + var(--cv-scrollbar-gutter, 0px)));
-    padding-inline: var(--cv-s3) var(--cv-s2);
+    margin-inline: calc(-1 * var(--cv-s3)) calc(-1 * (var(--thread-end) + var(--cv-scrollbar-gutter, 0px)));
+    padding-inline: var(--cv-s3) var(--thread-end);
   }
   /* The gutter keeps its final width throughout. Reveal a thumb only at its real size. */
   @media (hover: hover) and (pointer: fine) and (forced-colors: none) {
@@ -1318,7 +1322,7 @@
      whole transcript on every frame of a 12px spinner. */
   .chat-thread-shell::before, .chat-thread-shell::after {
     position: absolute;
-    inset-inline: calc(-1 * var(--cv-s3)) calc(-1 * var(--cv-s2));
+    inset-inline: calc(-1 * var(--cv-s3)) calc(-1 * var(--thread-end));
     z-index: 1;
     pointer-events: none;
   }

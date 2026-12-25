@@ -19,7 +19,7 @@
   import { openComposerModelPicker } from '../../lib/conversation/modelPicker';
   import { homeHasTheSend, isSending, cannotGoAgain, sentMessageNote, type SentMessage } from '../../lib/conversation/sentMessages/fate';
   import { conversationHeight } from '../../lib/conversation/surfaceMotion';
-  import { refusalOffersResend } from '../../lib/conversation/transcript';
+  import { refusalOffersResend, startRefusal } from '../../lib/conversation/transcript';
   import { RESEND_RECORDED_MESSAGE, type ResendRecordedMessage } from '../../lib/conversation/resendRefused';
   import { getContext } from 'svelte';
   import { localMediaOf, sentAttachmentsOf, type LocalMediaPiece } from '../../lib/conversation/localSentMedia';
@@ -78,7 +78,7 @@
   let resendFailed = $state(false);
   let edited = $state(false);
   let editFailed = $state(false);
-  const offersResend = $derived(row?.kind === 'prompt_refused' && resendRecorded !== undefined && resendRecorded.available() && refusalOffersResend(row.reason, row.savedSessionMissing));
+  const offersResend = $derived(row?.kind === 'prompt_refused' && resendRecorded !== undefined && resendRecorded.available() && refusalOffersResend(row.reason, row.savedSessionMissing || startRefusal(row.sentence)?.needsNewConversation));
   const localFailed = $derived(!row && local?.fate.kind === 'refused');
   const incomplete = $derived(local?.content.some(piece => piece.transfer && piece.transfer.phase !== "ready"));
   const offersEdit = $derived(!edited && !resent && resendRecorded?.available() && (

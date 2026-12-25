@@ -19,6 +19,8 @@ export async function open_test_openai(now_ms: () => number) {
     renewals: 0,
     /** Set: the answer to the next requests for a token. */
     refusal: null as { status: number; error: string } | null,
+    /** The answer to a renewal waits for it. The old lasting token is used up then. */
+    hold: null as Promise<void> | null,
   };
   const server = createServer(async (request, response) => {
     const form = new URLSearchParams(await text(request));
@@ -33,7 +35,10 @@ export async function open_test_openai(now_ms: () => number) {
       return response.writeHead(400, { 'content-type': 'text/plain' }).end('Bad Request');
     }
     if (request.url !== '/token') return answer(200, {});
-    if (form.get('grant_type') === 'refresh_token') state.renewals++;
+    if (form.get('grant_type') === 'refresh_token') {
+      state.renewals++;
+      await state.hold;
+    }
     if (state.refusal) return answer(state.refusal.status, { error: state.refusal.error });
     const [access_token, refresh_token] = [`access-${randomUUID()}`, `refresh-${randomUUID()}`];
     state.secrets.push(access_token, refresh_token);

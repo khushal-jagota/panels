@@ -1,3 +1,4 @@
+import { read_start_failure } from "../../../../server/ticket_workspaces/start_failures.ts";
 import type {
   AutomaticCompactionResult,
   ConversationTurnEnding,
@@ -255,7 +256,20 @@ export function refusalSentence(reason: PromptDeliveryRefusalReason, detail?: st
   return detail?.trim() || REFUSAL_SENTENCES[reason] || "the backend could not receive the message";
 }
 
-export function workerStepRefusal(reason: PromptDeliveryRefusalReason): string {
+const NEW_CONVERSATION_ON_FIRST_ACCOUNT = "In a new conversation, choose the agent in the model menu.";
+
+/** Why an agent did not start, when the home knows it and a person can cure it. */
+export function startRefusal(detail: string | null | undefined): { why: string; line: string; needsNewConversation: boolean } | null {
+  const known = detail ? read_start_failure(detail, "this machine") : null;
+  if (known === null) return null;
+  if (known.cause !== "account_not_in_cloud") return { why: known.sentence, line: known.sentence, needsNewConversation: false };
+  const why = known.sentence.replace(/ Choose the account ".*$/, "");
+  return { why, line: `${why} ${NEW_CONVERSATION_ON_FIRST_ACCOUNT}`, needsNewConversation: true };
+}
+
+export function workerStepRefusal(reason: PromptDeliveryRefusalReason, detail?: string | null): string {
+  const known = startRefusal(detail);
+  if (known !== null) return known.why.replace(/\.$/, "");
   if (reason === "backend_did_not_start") return "the task did not start";
   if (reason === "model_resolution_failed") return "the task’s model is unavailable";
   return REFUSAL_SENTENCES[reason] ?? "the task couldn’t receive it";
@@ -360,7 +374,7 @@ export function turnEndingStatus(
       next: limit.thisModelOnly
         ? limit.severalAccounts ? "Choose another model, use another account in a new conversation, or send a message after the limit resets."
           : "Choose another model, or send a message after the limit resets."
-        : `Send a message after the limit resets. Another ${limit.tool} model does not help, but another ${limit.severalAccounts ? "account or another " : ""}backend can, in a new conversation.`,
+        : `Send a message after the limit resets. Another ${limit.tool} model does not help, but ${limit.severalAccounts ? "another account, or " : ""}a backend that does not use this account${limit.severalAccounts ? "," : ""} can, in a new conversation.`,
       action: limit.thisModelOnly ? "choose-model" : "wait"
     };
     const cause = TURN_FAILURE_CAUSES.find(([pattern]) => pattern.test(said ?? ""));
@@ -459,6 +473,10 @@ export function promptOutcomeStatus(
     return { tone: "error", title: messageNotDelivered(SAVED_SESSION_MISSING), detail: row.sentence.trim() || null,
       next: SAVED_SESSION_MISSING_NEXT, action: "new-conversation" };
   }
+  const known = startRefusal(row.sentence);
+  if (known !== null)
+    return { tone: "error", title: messageNotDelivered(known.line), detail: null,
+      action: known.needsNewConversation ? "new-conversation" : "choose-model" };
   const plain = REFUSAL_SENTENCES[row.reason] ?? "the backend could not receive the message";
   return {
     tone: "error",

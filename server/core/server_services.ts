@@ -181,7 +181,7 @@ export class ServerServices {
     (value, stop) => value.finish_operations(stop),
     (value) => value.settled(),
   );
-  readonly agent_sign_ins = this.resources.service<AgentSignIns>('agent sign-ins', async (value) =>
+  readonly agent_sign_ins = this.resources.service<AgentSignIns>('agent sign-ins', (value) =>
     value.close(),
   );
   readonly connections = this.resources.service<ConnectionOperations>(
