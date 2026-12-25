@@ -22,7 +22,7 @@ import { create_worker_supervision_runtime } from '../worker_supervision/composi
 import { AgentTokens } from './agent_tokens.ts';
 import { MemoryAgents } from './agents/agents.ts';
 import { Brain } from './brain/brain.ts';
-import { memory_programs, shipped_gbrain_version } from './brain/programs.ts';
+import { shipped_programs, shipped_gbrain_version } from './brain/programs.ts';
 import { MemoryFolder } from './folder.ts';
 import { Learning } from './learning/learning.ts';
 import { MacSources } from './mac/home.ts';
@@ -74,7 +74,7 @@ export function create_memory(context: MemoryContext): Memory {
     return { ...found, available_models };
   };
   const folder = new MemoryFolder(config.db_path);
-  const programs = memory_programs();
+  const programs = shipped_programs(folder);
   const brain = new Brain({
     folder,
     gbrain_version: shipped_gbrain_version(),

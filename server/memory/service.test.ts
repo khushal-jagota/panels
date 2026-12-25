@@ -11,6 +11,7 @@ import type {
   Talk,
 } from './contracts.ts';
 import { SilentModel, type BrainSettings } from './brain/brain.ts';
+import { DiskIsFull } from './brain/programs.ts';
 import { MemoryFolder } from './folder.ts';
 import { MemoryService, type MemoryServiceOptions, type WantedChoices } from './service.ts';
 
@@ -130,9 +131,9 @@ test('the setup starts nothing before the last step, and a failed one names the 
   const root = mkdtempSync(join(tmpdir(), 'memory-front-'));
   let activity: MemoryActivity = 'off';
   let problem: MemoryProblem | null = { kind: 'did_not_answer', agent_label: 'First' };
-  let is_silent = true;
+  let refusal: Error | null = null;
   const run = vi.fn(async ({ asks_models }: BrainSettings) => {
-    if (asks_models && is_silent) throw new SilentModel('small');
+    if (asks_models && refusal) throw refusal;
     activity = 'on';
   });
   const agents_start = vi.fn(async () => ({ address: '', key: '' }));
@@ -198,15 +199,22 @@ test('the setup starts nothing before the last step, and a failed one names the 
     expect((await change(half)).problem).toBe(null);
     expect(run).not.toHaveBeenCalled();
     expect(agents_start).not.toHaveBeenCalled();
-    // The agent answers us, and does not answer GBrain.
+    // The agent answers us, and does not answer GBrain. Each new try names its own problem.
     problem = null;
-    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
-    expect(await change(on)).toMatchObject({
-      activity: 'off',
-      choices: { enabled: false, setup_step: 'on' },
-      problem: { kind: 'did_not_answer', agent_label: 'First' },
-    });
-    is_silent = false;
+    for (const [error, named] of [
+      [new DiskIsFull(), { kind: 'disk_is_full' }],
+      [new SilentModel('small'), { kind: 'did_not_answer', agent_label: 'First' }],
+      [new Error('no port'), { kind: 'did_not_start' }],
+    ] as const) {
+      refusal = error;
+      vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+      expect(await change(on)).toMatchObject({
+        activity: 'off',
+        choices: { enabled: false, setup_step: 'on' },
+        problem: named,
+      });
+    }
+    refusal = null;
     expect(await change(on)).toMatchObject({
       activity: 'on',
       choices: { enabled: true, setup_step: null },
@@ -289,17 +297,19 @@ test('the page names the day of a copy that is old or does not load, also when t
   const root = mkdtempSync(join(tmpdir(), 'memory-front-'));
   const folder = new MemoryFolder(join(root, 'planner.db'));
   const copied_at = '2026-03-01T12:00:00.000Z';
+  let refusal = new Error('GBrain refuses the copy');
+  let model_problem: { readonly kind: 'no_model' } | null = null;
   const memory = new MemoryService({
     folder,
     brain: {
       available: true,
       activity: 'off',
-      run: () => Promise.reject(new Error('GBrain refuses the copy')),
+      run: () => Promise.reject(refusal),
       stop: async () => {},
     },
     agents: {
       options: async () => [{ backend_key: 'first' }],
-      models: async () => ({ models: {}, problem: null }),
+      models: async () => ({ models: {}, problem: model_problem }),
       start: async () => ({ address: '', key: '' }),
       stop: async () => {},
     },
@@ -326,6 +336,11 @@ test('the page names the day of a copy that is old or does not load, also when t
     await memory.change({ ...choices, enabled: true });
     await memory.settled();
     expect(await problem()).toEqual({ kind: 'did_not_start', copied_at });
+    refusal = new DiskIsFull();
+    model_problem = { kind: 'no_model' };
+    await memory.change({ ...choices, enabled: true });
+    await memory.settled();
+    expect(await problem()).toEqual({ kind: 'disk_is_full' });
   } finally {
     await memory.close({ deadline: 0 });
     rmSync(root, { recursive: true, force: true });
