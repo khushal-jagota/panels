@@ -2,7 +2,7 @@
 
 This is the service at `push.regularstaff.com`. It passes notifications from the homes of other people to their iPhones, because only our own key can write to our app. A home locks each alert before it sends it. The service cannot read it. A Lock Screen card has only two open numbers.
 
-It is not live yet, and no home or app uses it. It is separate from the website and from the list of packages.
+It is not live yet. It is separate from the website and from the list of packages.
 
 - **The front** is a Cloudflare Worker with one D1 database. `passes.ts` keeps which address leads to which Apple token. `sending.ts` turns a request of a home into a request to Apple.
 - **The sender** (`sender.ts`) is one Node process in a Cloudflare Container. Only the front can reach it. It holds the connections to Apple and has the key in memory. `host.ts` starts it.
