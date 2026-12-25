@@ -24,8 +24,10 @@ const catalog: AcpCatalog = {
   no_models: 'Oh My Pi offered no models. Run `omp` on this machine and check /login and /model.',
 };
 
-export const { executor, create_instance } = acp_runtime(
+export const { executor: acp_executor, create_instance } = acp_runtime(
   catalog,
   { label: oh_my_pi_driver.client.label, elicitation: oh_my_pi_elicitation },
   configuration,
 );
+
+export const executor = { ...acp_executor, sign_in_environment: configuration };
