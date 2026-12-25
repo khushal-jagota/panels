@@ -1477,9 +1477,17 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         const detail = await send(inv, 'GET', '/api/tickets', {
           params: { detail: 'full', id: v.ticket_id },
         });
+        // The account can stand alone. The server takes the whole choice, so the rest stays.
+        if (v.backend == null)
+          Object.assign(body, {
+            employee_backend: detail.employee_backend,
+            employee_launch_model: detail.employee_launch_model,
+            employee_launch_reasoning_effort:
+              v.reasoning_effort ?? detail.employee_launch_reasoning_effort,
+          });
         body.employee_account_id = await account_id_for(
           inv,
-          v.backend ?? detail.employee_backend,
+          body.employee_backend,
           v.account,
           detail.machine_id ?? null,
         );
@@ -1541,12 +1549,11 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         fail_validation(inv, 'manager create needs --backend and --model with --reasoning-effort');
       }
       if (v.account != null) {
-        const program =
-          v.backend ??
-          (await send(inv, 'GET', '/api/managers/launch-defaults')).employee_backend;
+        if (v.backend == null)
+          fail_validation(inv, 'manager create needs --backend and --model with --account');
         body.employee_account_id = await account_id_for(
           inv,
-          program,
+          v.backend,
           v.account,
           await home_machine_id(inv),
         );
@@ -1580,9 +1587,11 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         fail_validation(inv, 'manager configure needs --backend and --model, or --account');
       if (v.backend == null && v.reasoning_effort != null)
         fail_validation(inv, 'manager configure needs --backend and --model with --reasoning-effort');
+      const settings = `/api/managers/${v.manager_id}/launch-defaults`;
+      // The account can stand alone. The server takes the whole choice, so the rest stays as saved.
       const body: Body =
         v.backend == null
-          ? {}
+          ? await send(inv, 'GET', settings)
           : {
               employee_backend: v.backend,
               employee_launch_model: v.model,
@@ -1592,20 +1601,14 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         const detail = await send(inv, 'GET', '/api/managers', {
           params: { detail: 'full', id: v.manager_id },
         });
-        const program =
-          v.backend ??
-          detail.manager?.launch_configuration.employee_backend ??
-          (await send(inv, 'GET', '/api/managers/launch-defaults')).employee_backend;
         body.employee_account_id = await account_id_for(
           inv,
-          program,
+          body.employee_backend,
           v.account,
           detail.machine_id ?? null,
         );
       }
-      data = await send(inv, 'PUT', `/api/managers/${v.manager_id}/launch-defaults`, {
-        json_body: body,
-      });
+      data = await send(inv, 'PUT', settings, { json_body: body });
       return emit(
         data,
         as_json,

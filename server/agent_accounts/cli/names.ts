@@ -16,7 +16,7 @@ export async function account_id_for(
   name: string,
   machine_id: Place,
 ): Promise<string> {
-  const accounts = (await read_accounts(inv)).filter((account) => account.backend_key === program);
+  const accounts = (await read_accounts(inv)).filter((account) => account.program === program);
   const wanted = name.trim().toLowerCase();
   const account = accounts.find(
     (candidate) =>

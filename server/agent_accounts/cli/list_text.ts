@@ -33,7 +33,7 @@ export function account_list_text({ accounts }: AccountList): string {
   const lines: string[] = [];
   let program: string | null = null;
   for (const account of accounts) {
-    if (account.backend_key !== program) lines.push((program = account.backend_key));
+    if (account.program !== program) lines.push((program = account.program));
     lines.push(`  ${account.name}${account.is_default ? ' (default)' : ''}`);
     lines.push(...account.machines.flatMap(machine_lines));
   }
