@@ -18,6 +18,7 @@ async function check_manager_cleanup_after_lease() {
     const ticket_cleanup = vi.fn(async () => {});
     const warn = vi.fn();
     const loop = new MachineLeaseLoop({
+      can_sleep: () => false,
       client: {
         lease: async () => ({ mailbox_high_sequence: 0, update: { target: null, prefetch: null } }),
       },

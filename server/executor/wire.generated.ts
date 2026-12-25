@@ -413,6 +413,7 @@ export type LeaseRequest = {
   backend_installs?: boolean;
   brings_homes?: boolean;
   brings_ticket_files?: boolean;
+  can_sleep?: boolean;
   cleanup_uncertainties?: WorkerCleanupUncertainty[];
   command_runs?: boolean;
   driver_kinds?: ConversationBackendKey[];
