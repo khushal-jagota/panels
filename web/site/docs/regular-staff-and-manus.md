@@ -5,7 +5,7 @@ Manus makes the thing for you, in its own service. Regular Staff runs your own a
 
 ## Two ways to get work done
 
-[Manus](https://manus.im/) is a service that makes finished things, such as websites, slides and videos. Its own agent does the work, in its cloud or [on your computer](https://manus.im/docs/features/desktop) with its app, Manus Studio. You pay in credits.
+[Manus](https://manus.im/) is a service that makes finished things, such as websites, slides and videos. Its own agent does the work, in its cloud or [on your computer](https://manus.im/docs/features/desktop) with its app, Manus Studio. Its credits pay for the work.
 
 Regular Staff is a free app that runs agents such as Claude Code and Codex on your computer, with the AI plan that you already have.
 
@@ -21,9 +21,11 @@ Choose Manus if you want something made, with little to set up:
 
 ## You choose who says yes at each step
 
-Manus can show you a plan for a website, and you can ask for changes before it builds. In Regular Staff, each job has [[Stages|steps]], and for each step you choose who says yes: you, a [[Managers|Manager]] or nobody.
+Say you want readers of your website to sign up for your newsletter. In Manus, you ask for the box in a task. Manus Studio can [work on the website in a folder on your computer](https://manus.im/docs/website-builder/build-locally). Manus can show you a plan that you change before it builds. You watch a preview, and ask for more changes until it is right.
 
-Say you want readers of your website to sign up for your newsletter. You add the [[Packages|Coding package]], which gives you a Manager: an agent that looks after your website. You write to it:
+In Regular Staff, each job has [[Stages|steps]], and for each step you choose who says yes: you, a [[Managers|Manager]] or nobody.
+
+For the same box, you add the [[Packages|Coding package]], which gives you a Manager: an agent that looks after your website. You write to it:
 
 > Add a box where readers can sign up for my newsletter. Show me the plan, and show me the finished change before you merge it.
 
@@ -36,18 +38,18 @@ Say you want readers of your website to sign up for your newsletter. You add the
 
 With ten jobs like this, the Manager checks the steps that you left to it, and can send work back. You see the steps that you kept, from all your jobs, in one list, [[Review]]. That is **More agents. Less to watch.**
 
-Manus has something close: a [main task](https://manus.im/docs/features/parallel-tasks) can start other tasks, read their results and send them changes. In Regular Staff, you also say who judges each step.
+Manus has something close: a [main task](https://manus.im/docs/features/parallel-tasks) can read the results of other tasks and send them changes. In Regular Staff, you also say who judges each step.
 
 ## Which one to choose
 
 | | Manus | Regular Staff |
 | --- | --- | --- |
-| **Good for** | Getting a new thing made | Changing a project that you keep |
+| **Good for** | Having the thing made for you | Judging each change at the steps that you chose |
 | **Who does the work** | The Manus agent | Agents such as Claude Code and Codex |
 | **Where it runs** | Its cloud, or your computer | Your Mac or your Linux server |
-| **What you pay** | A free plan, or [paid plans](https://help.manus.im/en/articles/11711111-what-is-the-current-membership-pricing-for-manus) with more credits | Nothing for the app. You pay your AI company |
+| **What you pay** | A free plan, or [paid plans](https://help.manus.im/en/articles/11711111-what-is-the-current-membership-pricing-for-manus) with more credits. With [your own API key](https://manus.im/docs/models/manus-flex) (beta), your provider bills the model | Nothing for the app. You pay your AI company |
 
-Choose Manus to get a site, a deck or a video made for you. Choose Regular Staff to judge each change to your project. You [[Install it|install it]] on a Mac with Apple silicon or a Linux server, and that computer [[Does my computer have to stay on?|stays on]] while the agents work.
+Choose Manus to get a site, a deck or a video made for you. Choose Regular Staff to hand out jobs and judge each one. You [[Install it|install it]] on a Mac with Apple silicon or a Linux server, and that computer [[Does my computer have to stay on?|stays on]] while the agents work.
 
 You can use both: Manus for your decks, and Regular Staff for your project.
 
