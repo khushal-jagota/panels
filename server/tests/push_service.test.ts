@@ -20,7 +20,8 @@ import { networks_of, respond } from '../../push_service/front.ts';
 import { HeldHealth, read_health } from '../../push_service/health.ts';
 import { ContainerHost, sender_of } from '../../push_service/host.ts';
 import { clean_up } from '../../push_service/passes.ts';
-import { serve } from '../../push_service/sender.ts';
+import { ANSWER_MS, serve } from '../../push_service/sender.ts';
+import { APNS_TIMEOUT_SECONDS } from '../notifications/config.ts';
 import type { NotificationIntent } from '../notifications/contracts.ts';
 import { failed_reply_tag } from '../notifications/logic/failed_reply.ts';
 import { live_activity_payload } from '../notifications/payload.ts';
@@ -100,9 +101,9 @@ function database_of(source: Sqlite.Database): Database {
   };
   return { prepare, batch };
 }
-async function start_sender(key = THROWAWAY_KEY) {
+async function start_sender(key = THROWAWAY_KEY, answer_ms?: number) {
   const { port } = apple_server.address() as AddressInfo;
-  sender = serve(0, key, { apple: `http://127.0.0.1:${port}`, clock: () => now });
+  sender = serve(0, key, { apple: `http://127.0.0.1:${port}`, clock: () => now, answer_ms });
   await once(sender, 'listening');
   sender_url = `http://127.0.0.1:${(sender.address() as AddressInfo).port}`;
 }
@@ -233,6 +234,12 @@ const rows = (sql: string) => sqlite.prepare(sql).all();
 const count = (table: string) => sqlite.prepare(`SELECT COUNT(*) FROM ${table}`).pluck().get();
 const BAD_TOKEN = { status: 400, reason: 'BadDeviceToken' };
 
+/** For a test that waits until the sender gives up. */
+async function answer_within(answer_ms: number) {
+  await stop(sender);
+  await start_sender(THROWAWAY_KEY, answer_ms);
+}
+
 test('an alert reaches Apple with fixed words, a valid sign-in and room to spare', async () => {
   const own = phone();
   expect(await own.put(1)).toEqual({ status: 200, code: 'saved' });
@@ -291,11 +298,20 @@ test('an unknown field or a wrong form never reaches Apple', async () => {
     alert({ expires_at: now }),
     alert({ kind: 'other' }),
     without_urgent,
+    alert({ urgent: 'yes' }),
     [alert()],
     null,
     alert({ sealed: 'A'.repeat(9000) }),
   ])
     expect(await own.send('alert', body as object)).toEqual({ status: 400, code: 'bad_request' });
+  // The body is correct, but the spaces make it larger than 8 KiB.
+  const { address } = own.addresses.alert!;
+  const large = new Request('https://push.example/v1/send', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${address}` },
+    body: JSON.stringify(alert()) + ' '.repeat(8 * 1024),
+  });
+  expect((await respond(large, services, now)).status, 'a large body').toBe(400);
   for (const change of [
     { arrivedTitle: 'Open words' },
     { count: 'Open words' },
@@ -611,6 +627,7 @@ test('the proof goes only to the phone, without a sound and at most five times a
 });
 
 test('many questions with invented tokens hold back no message and leave nothing', async () => {
+  await answer_within(2000);
   const own = phone();
   await own.put(1);
   await call('GET', '/health');
@@ -940,6 +957,9 @@ test('the pass requests of a network count together, and only a proven phone has
 });
 
 test('one connection serves many messages, and a lost or silent one is replaced', async () => {
+  // The home must hear that Apple is silent before it stops waiting.
+  expect(ANSWER_MS, 'the limit of the real service').toBeLessThan(APNS_TIMEOUT_SECONDS * 1000);
+  await answer_within(2000);
   const own = phone();
   await own.put(1);
   await own.send('alert', alert());
@@ -959,8 +979,8 @@ test('one connection serves many messages, and a lost or silent one is replaced'
   const silent = own.send('alert', alert());
   await vi.waitFor(() => expect(apple.pushes).toHaveLength(before + 1));
   apple.answer = { status: 200 };
-  apple.delay = 2500;
-  await new Promise((resolve) => setTimeout(resolve, 5500));
+  apple.delay = 1500;
+  await new Promise((resolve) => setTimeout(resolve, 1000));
   const slow = own.send('card_start', card('start'));
   expect(await silent, 'the silent message').toEqual({ status: 503, code: 'unavailable' });
   apple.delay = 0;
