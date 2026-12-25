@@ -63,7 +63,8 @@ function agents(
     }),
     question_folder,
     tools: {
-      commands: async () => [{ name: 'search', description: 'Finds pages', input_schema: {} }],
+      commands: async () =>
+        ['search', 'new_command'].map((name) => ({ name, description: 'Finds', input_schema: {} })),
       use: async (name: string) => ({ is_error: false, text: `${name} was used`, notices: [] }),
       skills_folder: join(question_folder, 'skills'),
     },
@@ -158,7 +159,9 @@ test('an agent that works in the memory has only the commands and the skills', a
     expect(await call('read_skill', { path: 'skills/ingest.md' })).toEqual(ok('How to file.'));
     for (const path of ['../secret', 'skills/../../secret', join(folder, 'secret')])
       expect(await call('read_skill', { path })).toMatchObject({ isError: true });
-    expect(await call('use_command', { name: 'submit_job' })).toMatchObject({ isError: true });
+    expect(await call('list_commands', {})).toEqual(ok('search: Finds'));
+    for (const name of ['new_command', 'submit_job'])
+      expect(await call('use_command', { name })).toMatchObject({ isError: true });
     expect(await call('list_commands', {}, 'false')).toBe(403);
 
     const { hostname, port, pathname } = new URL(given!.address);
