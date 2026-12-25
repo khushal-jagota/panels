@@ -470,6 +470,8 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
   const server = signalServer;
   const evidence = join(dirname(server.dbPath), 'evidence');
   mkdirSync(evidence, { recursive: true });
+  // With full access, Regular Staff answers the permission question itself.
+  await api.put(server, '/api/agent-access', { programs: { codex: 'ask_first' } });
   const project = await api.post(server, '/api/projects', { name: 'Activity proof' });
   const ticket = await api.post(server, '/api/tickets', {
     title: 'Ask while working',
