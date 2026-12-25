@@ -372,6 +372,7 @@ export type NotificationSubjectSettings = {
 export type NotificationSettingsResponse = {
   subjects: NotificationSubjectSettings[];
   vapid_public_key: string;
+  iphone_push: 'direct' | 'service' | 'off';
 };
 
 // One row names one durable unread conversation, independent of settlement.
