@@ -5,6 +5,7 @@ import {
   numeric_value,
   numeric_kind,
 } from '../../core/http/numeric_json.ts';
+import type { Block } from '../../shared/pages.ts';
 import type { ManagerPageDocument as PageDocument } from '../contracts.ts';
 type ObjectValue = Record<string, unknown>;
 const fail = (message: string): never => {
@@ -14,6 +15,7 @@ type Schema = string | { [key: string]: Schema } | readonly Schema[];
 const tone = 'neutral|attention|bad|good';
 const definitions: Record<string, Record<string, Schema>> = {
   text: { type: '=text', id: 'string', text: 'string' },
+  html: { type: '=html', id: 'string', 'title?': 'string', file: 'string' },
   checklist: {
     type: '=checklist',
     id: 'string',
@@ -161,6 +163,22 @@ function validate(
     if (numeric_value(value) === undefined || !Number.isFinite(numeric_value(value)))
       fail(`${path}: expected a finite number`);
   } else if (typeof value !== schema) fail(`${path}: unexpected value type`);
+}
+export const is_page_document = (value: unknown): value is PageDocument =>
+  object(value) && Array.isArray(value.blocks);
+/** The same page with each block changed, also in sections, grids and views. */
+export function change_blocks(page: PageDocument, change: (block: Block) => Block): PageDocument {
+  const inside = (holder: unknown): unknown => {
+    if (!object(holder)) return holder;
+    const changed = { ...holder };
+    if (Array.isArray(holder.blocks))
+      changed.blocks = holder.blocks.map((block) =>
+        object(block) ? inside(change(block as unknown as Block)) : block,
+      );
+    if (Array.isArray(holder.views)) changed.views = holder.views.map(inside);
+    return changed;
+  };
+  return inside(page) as PageDocument;
 }
 export function has_page_readings(value: unknown): boolean {
   if (!object(value)) return false;

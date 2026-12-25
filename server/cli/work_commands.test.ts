@@ -561,6 +561,26 @@ test('ticket show and approve respect the review assignment, and send-back sends
       expect(filed.exit_code, filed.stderr).toBe(0);
       expect(post()[3]?.json_body).toEqual({ body: 'Done.', read_note });
     }
+    // A proposal that waits names its Reviewer from the same answer.
+    for (const [ceiling_holder, reviewer] of [
+      [{ kind: 'owner', id: 'owner' }, 'the User'],
+      [{ kind: 'chief', id: 'chief' }, 'The Boss'],
+      [{ kind: 'manager', id: 'm_ops' }, 'Operations'],
+      [{ kind: 'agent', id: 'claude/claude-opus-5-6/high' }, 'Opus 5.6'],
+    ] as const) {
+      request.mockResolvedValueOnce({
+        id: 't_cli',
+        filed_stage: 'needs_what_changes',
+        stage: 'needs_what_changes',
+        workflow: { stages: [{ id: 'needs_what_changes', label: 'What Changes' }] },
+        manager_title: 'Operations',
+        ceiling_holder,
+        pending_proposal: { body: 'Done.' },
+      });
+      expect((await run(['ticket', 'propose', '--message', 'Done.'], own)).stdout).toBe(
+        `Your What Changes went to ${reviewer} for review. They have been notified.\n`,
+      );
+    }
     const old_option = await run(['ticket', 'show', '--send-back'], own);
     expect(old_option).toMatchObject({
       exit_code: 2,

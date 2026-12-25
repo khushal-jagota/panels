@@ -1,10 +1,8 @@
 <script module lang="ts">
   import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { createContext } from "svelte";
-  export type ManagerRetirement = "archive" | "delete";
   // The menu that asks can unmount before the answer arrives, so the Stage holds the dialog.
-  export const [managerRetirement, provideManagerRetirement] =
-    createContext<(action: ManagerRetirement, id: string) => void>();
+  export const [managerDeletion, provideManagerDeletion] = createContext<(id: string) => void>();
 </script>
 
 <script lang="ts">
@@ -19,11 +17,10 @@
   import type { ManagersResponse, ManagerSummary } from "../lib/types";
   import Button from "./Button.svelte";
 
-  type Facts = { title: string; archived: boolean; open: number; done: number; others: ManagerSummary[]; blocks: ManagerDeletionPreview["blocks"]; confirmation: string | null };
+  type Facts = { title: string; open: number; done: number; others: ManagerSummary[]; blocks: ManagerDeletionPreview["blocks"]; confirmation: string };
 
   const heading = $props.id();
   let dialog: HTMLDialogElement;
-  let action = $state<ManagerRetirement>("archive");
   let managerId = "";
   let facts = $state.raw<Facts | null>(null);
   let pending = $state<string | null>(null);
@@ -32,7 +29,7 @@
   let holder = $state("chief");
 
   const total = $derived(facts ? facts.open + facts.done : 0);
-  const removesTickets = $derived(action === "delete" && fate === "delete" && total > 0);
+  const removesTickets = $derived(fate === "delete" && total > 0);
   const tickets = (count: number, kind = "") => `${count} ${kind ? kind + " " : ""}${count === 1 ? "task" : "tasks"}`;
   const ticketFacts = $derived(!facts ? "" : facts.open && facts.done ? `It has ${facts.open} unfinished and ${facts.done} done tasks.`
     : facts.open ? `It has ${tickets(facts.open, "unfinished")}.` : `It has ${tickets(facts.done, "done")}.`);
@@ -44,9 +41,8 @@
     return blocks.slice(0, NAMED_BLOCKS).map(block => `“${linkLabels(block.title)}”`).join(", ") + (rest > 0 ? ` and ${rest} more` : "");
   });
 
-  export function open(next: ManagerRetirement, id: string): void {
+  export function open(id: string): void {
     if (dialog.open) return;
-    action = next;
     managerId = id;
     fate = "move";
     holder = "chief";
@@ -63,20 +59,16 @@
 
   async function read(): Promise<boolean> {
     try {
-      const [own, all, deletion] = await Promise.all([
-        fetchJson<ManagerSummary & { ticket_needs: Record<string, number> }>(
-          `/api/managers?detail=full&id=${encodeURIComponent(managerId)}`, { cache: "no-store", transport: "http" }),
+      const [all, deletion] = await Promise.all([
         fetchJson<ManagersResponse>("/api/managers?detail=full", { cache: "no-store", transport: "http" }),
-        action === "delete" ? fetchJson<ManagerDeletionPreview>(
-          `/api/managers/${encodeURIComponent(managerId)}/deletion`, { cache: "no-store", transport: "http" }) : null
+        fetchJson<ManagerDeletionPreview>(
+          `/api/managers/${encodeURIComponent(managerId)}/deletion`, { cache: "no-store", transport: "http" })
       ]);
-      const allTickets = Object.values(own.ticket_needs).reduce((sum, value) => sum + value, 0);
-      const ownDone = own.ticket_needs.done ?? 0;
       // A delete shows only what its confirmation covers, all from one read.
-      const { title, open, done } = deletion ?? { title: own.title, open: allTickets - ownDone, done: ownDone };
+      const { title, open, done } = deletion;
       const others = all.managers.filter(item => item.id !== managerId && !item.settled);
       if (holder !== "chief" && !others.some(item => item.id === holder)) holder = "chief";
-      facts = { title, archived: own.archived_at != null, open, done, others, blocks: deletion?.blocks ?? [], confirmation: deletion?.confirmation ?? null };
+      facts = { title, open, done, others, blocks: deletion.blocks, confirmation: deletion.confirmation };
     } catch (error) {
       if (error instanceof PlannerFetchError && error.code === "not_found") return false;
       message = refusal(error);
@@ -98,24 +90,19 @@
     const path = `/api/managers/${encodeURIComponent(managerId)}`;
     const options = { transport: "http" as const };
     message = null;
-    pending = action === "archive" ? "Stopping Manager…" : removesTickets ? (facts.open ? (total === 1 ? "Stopping and deleting task…" : "Stopping and deleting tasks…") : (total === 1 ? "Deleting task…" : "Deleting tasks…")) : "Deleting Manager…";
+    pending = removesTickets ? (facts.open ? (total === 1 ? "Stopping and deleting task…" : "Stopping and deleting tasks…") : (total === 1 ? "Deleting task…" : "Deleting tasks…")) : "Deleting Manager…";
     try {
-      if (action === "archive") {
-        await mutateJson(path + "/archive", { ...options, method: "POST", body: { tickets_to: holder } });
-      } else {
-        const query = new URLSearchParams(removesTickets ? { delete_tickets: "true", confirmation: facts.confirmation! } : { tickets_to: holder });
-        const result = await mutateJson<{ deleted_ticket_ids: string[] }>(`${path}?${query}`, { ...options, method: "DELETE" });
-        for (const id of result.deleted_ticket_ids) leaveDeletedTicket(id, null);
-        leaveDeletedManager(managerId);
-      }
+      const query = new URLSearchParams(removesTickets ? { delete_tickets: "true", confirmation: facts.confirmation } : { tickets_to: holder });
+      const result = await mutateJson<{ deleted_ticket_ids: string[] }>(`${path}?${query}`, { ...options, method: "DELETE" });
+      for (const id of result.deleted_ticket_ids) leaveDeletedTicket(id, null);
+      leaveDeletedManager(managerId);
       void closeDialog(dialog, { away: POP_AWAY });
     } catch (error) {
       const refused = refusal(error);
-      // The numbers can be old, and a lost answer can hide a finished archive or delete.
-      const exists = await read();
-      if (exists && !(action === "archive" && facts?.archived)) message = refused;
+      // The numbers can be old, and a lost answer can hide a finished delete.
+      if (await read()) message = refused;
       else {
-        if (!exists) leaveDeletedManager(managerId);
+        leaveDeletedManager(managerId);
         void closeDialog(dialog, { away: POP_AWAY });
       }
     }
@@ -133,40 +120,32 @@
 {/snippet}
 
 <dialog bind:this={dialog} aria-labelledby={heading} aria-describedby={facts ? heading + "-detail" : undefined}
-  oncancel={event => { event.preventDefault(); cancel(); }} data-manager-retirement={action}>
+  oncancel={event => { event.preventDefault(); cancel(); }} data-manager-deletion>
   {#if facts}
     <form onsubmit={event => { event.preventDefault(); void submit(); }}>
-      <h2 id={heading}>{action === "archive" ? "Archive" : "Delete"} “{linkLabels(facts.title)}”?</h2>
+      <h2 id={heading}>Delete “{linkLabels(facts.title)}”?</h2>
       <div id={heading + "-detail"}>
-        {#if action === "archive"}
-          <p>It stops and leaves the sidebar. Its chat, page{facts.done ? "," : " and"} files{facts.done ? ` and ${tickets(facts.done, "done")}` : ""} stay. You can restore it from Settings.</p>
-          {#if facts.open}
-            <div class="choice"><span>Move {tickets(facts.open, "unfinished")} to</span>{@render destination("Who takes the unfinished tasks")}</div>
-            <p class="note">{facts.open === 1 ? "It keeps" : "They keep"} going.</p>
-          {/if}
-        {:else}
-          <p>This permanently deletes the Manager, its schedules, its page and its files. You can no longer open its chat.</p>
-          {#if total}
-            <p>{ticketFacts}</p>
-            <div class="choice">
-              <label><input type="radio" name={heading + "-fate"} value="move" bind:group={fate} disabled={pending !== null} />Move {total === 1 ? "it" : "them"} to</label>
-              {@render destination("Who takes the tasks")}
-            </div>
-            {#if fate === "move" && facts.open}<p class="note nested">Unfinished tasks keep going.</p>{/if}
-            <div class="choice">
-              <label><input type="radio" name={heading + "-fate"} value="delete" bind:group={fate} disabled={pending !== null} />Delete {total === 1 ? "it" : "them"} too</label>
-            </div>
-            {#if removesTickets}<p class="warning nested">{managerDeleteWarning(facts.open, facts.done)}</p>{/if}
-            {#if removesTickets && blockedNames}<p class="warning">This removes a block on {blockedNames}. Work can start if all other checks pass.</p>{/if}
-          {/if}
+        <p>This permanently deletes the Manager, its schedules, its page and its files. You can no longer open its chat.</p>
+        {#if total}
+          <p>{ticketFacts}</p>
+          <div class="choice">
+            <label><input type="radio" name={heading + "-fate"} value="move" bind:group={fate} disabled={pending !== null} />Move {total === 1 ? "it" : "them"} to</label>
+            {@render destination("Who takes the tasks")}
+          </div>
+          {#if fate === "move" && facts.open}<p class="note nested">Unfinished tasks keep going.</p>{/if}
+          <div class="choice">
+            <label><input type="radio" name={heading + "-fate"} value="delete" bind:group={fate} disabled={pending !== null} />Delete {total === 1 ? "it" : "them"} too</label>
+          </div>
+          {#if removesTickets}<p class="warning nested">{managerDeleteWarning(facts.open, facts.done)}</p>{/if}
+          {#if removesTickets && blockedNames}<p class="warning">This removes a block on {blockedNames}. Work can start if all other checks pass.</p>{/if}
         {/if}
       </div>
       {#if message}<p class="failure" role="alert">{linkLabels(message)}</p>{/if}
       <footer>
         {#if pending}<span class="pending" role="status">{pending}</span>{/if}
         <Button variant="ghost" disabled={pending !== null} onclick={cancel} data-retirement-cancel>Cancel</Button>
-        <Button type="submit" variant={action === "archive" ? "primary" : undefined} class={action === "delete" ? "delete-manager" : undefined} disabled={pending !== null}>
-          {action === "archive" ? "Archive" : removesTickets ? `Delete Manager and ${tickets(total)}` : "Delete"}
+        <Button type="submit" class="delete-manager" disabled={pending !== null}>
+          {removesTickets ? `Delete Manager and ${tickets(total)}` : "Delete"}
         </Button>
       </footer>
     </form>

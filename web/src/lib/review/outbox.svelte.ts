@@ -1,4 +1,5 @@
 import { fromStore } from 'svelte/store';
+import { leavingManagers } from '../managers/archive.svelte';
 import { decisions, identityOf, waitingDecisions } from './decision';
 import type { ReviewOutbox } from './queue';
 import { readMarks } from './readMarks.svelte';
@@ -13,5 +14,6 @@ export function reviewOutbox(scope: string | null): ReviewOutbox {
     decisions: new Set([...accepted.current, ...waiting.current.map(identityOf)]),
     reads: readMarks.unseen(scope),
     skips: reviewSkips.unseen(scope),
+    archiving: leavingManagers,
   };
 }
