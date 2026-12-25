@@ -1783,7 +1783,8 @@ prefix_rule(pattern = ["npm", "publish"], decision = "forbidden")
 
 An agent works with the files, sign-ins and tools of the computer that it is on. So you can choose what is there:
 
-- **Sign in only to what the work needs.** An agent cannot use an account that is not signed in there.
+- **Sign in only to what the work needs.** An agent can use the sign-ins that are on its computer.
+- **Connect only what your agents need.** Every agent on every computer can use an account in Connections. Choose there what must ask you first.
 - **Give a key that can only read,** if the job only reads. When an agent needs a key, a card appears in its chat. What you type there stays out of the chat, and a script that uses the key can read it.
 - **Use a second GitHub account.** Invite it only to the code that the agents work on, and connect that one.
 - **Give the agents a computer of their own,** such as a spare Mac or a Linux server. Install it there, and use it from your own computer and phone.
