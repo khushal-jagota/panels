@@ -37,7 +37,7 @@ You asked once and made two decisions. In between, you did something else.
 
 Each step that ends with a result is a [[Stages|stage]]. You choose which stages need your yes. A Manager can check the others for you, or they go on by themselves.
 
-Everything that waits for you is in one place, [[Review]]. You can use Regular Staff in the Mac app, in a browser and in the [[iPhone|iPhone app]], so you can start something at your desk and approve it on the train. You can also look at any piece of work at any time.
+Every decision that waits for you is in one place, [[Review]]. You can use Regular Staff in the Mac app, in a browser and in the [[iPhone|iPhone app]], so you can start something at your desk and approve it on the train. You can also look at any piece of work at any time.
 
 ## What you need
 
