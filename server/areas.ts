@@ -45,7 +45,7 @@ import { routes as messageDelivery } from './message_delivery/routes.ts';
 import { configure_manager_resources } from './managers/resource_versions.ts';
 import { routes as notifications } from './notifications/routes.ts';
 import { routes as home_setup } from './home_setup/routes.ts';
-import { routes as dangerous_mode } from './dangerous_mode/routes.ts';
+import { routes as agentAccess } from './agent_access/routes.ts';
 import { initialize_notifications } from './notifications/data.ts';
 import { close_orphaned_home_worker_setups } from './tickets/core/worker_setups.ts';
 import { record_ticket_integrity } from './tickets/core/integrity.ts';
@@ -223,7 +223,7 @@ export function createAreasRuntime(
         { prefix: '/api', routes: workMoves },
         { prefix: '/api', routes: messageDelivery },
         { prefix: '/api', routes: notifications },
-        { prefix: '/api', routes: dangerous_mode },
+        { prefix: '/api', routes: agentAccess },
         { prefix: '/api', routes: home_setup },
         { prefix: '/api', routes: tickets },
         { prefix: '/api', routes: ticketCode },

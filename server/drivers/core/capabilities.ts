@@ -3,7 +3,7 @@ export interface BackendCapabilities {
     readonly providesWorkerRole?: boolean;
     readonly requiresVerifiedResume?: boolean;
     readonly supportsModelSwitchInSession: boolean;
-    readonly fixesDangerousModeAtStart?: boolean;
+    readonly fixesAccessAtStart?: boolean;
   };
   readonly turns: {
     readonly supportsActiveSteering: boolean;

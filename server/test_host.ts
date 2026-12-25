@@ -2,7 +2,7 @@ import { dirname } from 'node:path';
 import { UsageEngine } from './conversation/usage/UsageEngine.ts';
 import { run_backend_request } from './executor/backend_controls.ts';
 import type { BackendRequest } from './executor/wire.generated.ts';
-import { read_dangerous_mode } from './dangerous_mode/data.ts';
+import { read_program_access } from './agent_access/index.ts';
 import { HOME_MACHINE_ID } from './execution_identity.ts';
 import { sourceTestArea } from './measure_sources/testing/routes.ts';
 import { notificationTestArea } from './notifications/testing.ts';
@@ -81,7 +81,7 @@ await startServer({
       on_shutdown: context.revoke_signal,
       publish_event: (event) => record.live_tail.publish_event(event),
       publish_frame: (id, frame) => record.live_tail.publish_frame(id, frame),
-      dangerous_mode: () => database.read(read_dangerous_mode).enabled,
+      program_access: (program) => database.read((sql) => read_program_access(sql, program)).access,
       publish_status_changed: (id) => record.live_tail.publish_status_changed(id),
       emit_change: () => changes.emit(),
       on_held_model_change: ticket_choice_fault.wrap((conversation_id, model, reasoning_effort) =>

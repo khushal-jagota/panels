@@ -165,8 +165,8 @@ export class ResolvedConversationStart {
   readonly workspace_folder: string;
   readonly access: ConversationAccess;
   readonly workspace_path_policy: WorkspacePathPolicy;
-  /** The owner's Dangerous mode was on when this process started. A backend that Panels
-   * normally keeps from acting without approval starts in its own full-access mode. */
+  /** The program had full access when this process started. The name is the one of the machine
+   * protocol. */
   readonly dangerous_mode: boolean;
   constructor(values: {
     conversation_id: string;
@@ -495,8 +495,8 @@ export interface ConversationSystem {
   /** The agent's program is there, also between turns. A message to it starts nothing. */
   agent_program_runs(conversation_id: string): Promise<boolean>;
   has_pending_permission_ask(conversation_id: string): Promise<boolean>;
-  /** The Dangerous mode switch changed: answer, or give back, the permission asks that wait. */
-  settle_permission_asks_for_dangerous_mode?(): Promise<void>;
+  /** The access of a program changed: answer, or give back, the permission asks that wait. */
+  settle_permission_asks_for_full_access?(): Promise<void>;
   has_pending_user_input(conversation_id: string): Promise<boolean>;
 }
 

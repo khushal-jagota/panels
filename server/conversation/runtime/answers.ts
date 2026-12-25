@@ -8,7 +8,7 @@ import type { BackendChild, TurnToken } from '../backends/contracts.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
 import { AnswerFate, UserInputAction } from '../contracts.ts';
 import {
-  DangerousModeReleasedEventPayload,
+  FullAccessReleasedEventPayload,
   PermissionAskedEventPayload,
   PermissionAnsweredEventPayload,
   UserInputAnsweredEventPayload,
@@ -16,7 +16,7 @@ import {
 import type { UserInputAnswer } from '../events.ts';
 import { without } from '../logic/backend_events.ts';
 import { ordered_user_input_answers } from '../logic/user_input.ts';
-import { dangerous_mode_option_id } from '../logic/dangerous_mode.ts';
+import { full_access_option_id } from '../logic/full_access.ts';
 import type { RunningTurn } from '../record/contracts.ts';
 import {
   LifecycleKind as K,
@@ -25,7 +25,7 @@ import {
 } from '../record/lifecycle.ts';
 import type { LifecycleFact } from '../record/lifecycle.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
-import type { RuntimeMutation } from './contracts.ts';
+import type { ConversationCoreOptions, RuntimeMutation } from './contracts.ts';
 import { field_mutation } from './save_attempt.ts';
 import type { ConversationState } from './state.ts';
 import { same_turn } from './state.ts';
@@ -213,28 +213,30 @@ async function answer_request(
     return fate;
   });
 }
+export const has_full_access = (
+  host: { readonly options: Pick<ConversationCoreOptions, 'program_access'> },
+  state: ConversationState,
+): boolean => host.options.program_access?.(state.record.backend_key) === 'full';
 export function answer_permission_ask(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   ask_id: string,
   option_id: string,
   operation_id: string | null = null,
-  answered_by_dangerous_mode = false,
+  answered_by_full_access = false,
 ): Promise<AnswerFate> {
-  if (!answered_by_dangerous_mode && is_withheld_option(host, state, ask_id, option_id))
+  if (!answered_by_full_access && is_withheld_option(host, state, ask_id, option_id))
     return Promise.resolve(AnswerFate.refused);
-  const select = permission_selector(ask_id, option_id, operation_id, answered_by_dangerous_mode);
+  const select = permission_selector(ask_id, option_id, operation_id, answered_by_full_access);
   return answer_once(host, state, operation_id, permission_content(ask_id, option_id), () =>
     answer_request(host, state, (running, child) =>
-      // Dangerous mode reads the switch here, under the conversation lock, just before the
-      // child is told. An automatic answer never starts after the switch went off.
-      answered_by_dangerous_mode && !(host.options.dangerous_mode?.() ?? false)
-        ? null
-        : select(running, child),
+      // Read here, under the conversation lock, just before the child is told. An automatic answer
+      // never starts after the choice changed.
+      answered_by_full_access && !has_full_access(host, state) ? null : select(running, child),
     ),
   );
 }
-export async function answer_by_dangerous_mode(
+export async function answer_by_full_access(
   host: SqliteProcessConversationSystem,
   conversation_id: string,
   ask_id: string,
@@ -244,24 +246,24 @@ export async function answer_by_dangerous_mode(
     let fate: AnswerFate = AnswerFate.refused;
     try {
       fate = await host.answer_permission_ask(conversation_id, ask_id, option_id, null, {
-        answered_by_dangerous_mode: true,
+        answered_by_full_access: true,
       });
     } catch (error) {
       console.error(
-        `dangerous mode answer failed conversation_id=${conversation_id} ask_id=${ask_id}`,
+        `full access answer failed conversation_id=${conversation_id} ask_id=${ask_id}`,
         error,
       );
     }
-    if (fate === AnswerFate.refused) await host.release_dangerous_mode_ask(conversation_id, ask_id);
+    if (fate === AnswerFate.refused) await host.release_full_access_ask(conversation_id, ask_id);
   })();
-  host.dangerous_mode_answers.add(answering);
+  host.full_access_answers.add(answering);
   try {
     await answering;
   } finally {
-    host.dangerous_mode_answers.delete(answering);
+    host.full_access_answers.delete(answering);
   }
 }
-export async function release_dangerous_mode_ask(
+export async function release_full_access_ask(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   ask_id: string,
@@ -271,18 +273,18 @@ export async function release_dangerous_mode_ask(
   await state.lock.run(async () => {
     if (!state.running_turn?.pending_permission_ask_ids.has(ask_id)) return;
     const asked = store.permission_ask(conversation_id, ask_id)?.payload;
-    if (!(asked instanceof PermissionAskedEventPayload) || asked.dangerous_mode_option_id === null)
+    if (!(asked instanceof PermissionAskedEventPayload) || asked.full_access_option_id === null)
       return;
     if (store.dangerous_mode_released(conversation_id, ask_id)) return;
     host.note_written(
       state,
       await host.persist(state, () =>
-        store.append_events(conversation_id, [new DangerousModeReleasedEventPayload({ ask_id })]),
+        store.append_events(conversation_id, [new FullAccessReleasedEventPayload({ ask_id })]),
       ),
     );
   });
 }
-export const DANGEROUS_MODE_SETTLE_SECONDS = 5;
+export const FULL_ACCESS_SETTLE_SECONDS = 5;
 async function settle_within(work: readonly Promise<void>[], seconds: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   const bound = new Promise<void>((resolve) => {
@@ -290,7 +292,7 @@ async function settle_within(work: readonly Promise<void>[], seconds: number): P
     timer.unref();
   });
   const logged = work.map((item) =>
-    item.catch((error: unknown) => console.error('dangerous mode settle failed', error)),
+    item.catch((error: unknown) => console.error('full access settle failed', error)),
   );
   try {
     await Promise.race([Promise.all(logged), bound]);
@@ -302,25 +304,25 @@ async function settle_within(work: readonly Promise<void>[], seconds: number): P
  * Let answers already on their way finish first; an answer that misses the time bound counts as
  * sent and is never given back.
  */
-export async function settle_permission_asks_for_dangerous_mode(
+export async function settle_permission_asks_for_full_access(
   host: SqliteProcessConversationSystem,
-  seconds = DANGEROUS_MODE_SETTLE_SECONDS,
+  seconds = FULL_ACCESS_SETTLE_SECONDS,
 ): Promise<void> {
-  await settle_within([...host.dangerous_mode_answers], seconds);
-  const on = host.options.dangerous_mode?.() ?? false;
+  await settle_within([...host.full_access_answers], seconds);
   const work: Promise<void>[] = [];
   for (const conversation_id of host.options.store.conversations_with_waiting_permission_asks()) {
     const state = host.conversation_state(conversation_id);
+    const on = state !== null && has_full_access(host, state);
     for (const ask_id of [...(state?.running_turn?.pending_permission_ask_ids ?? [])]) {
       if (!on) {
-        work.push(host.release_dangerous_mode_ask(conversation_id, ask_id));
+        work.push(host.release_full_access_ask(conversation_id, ask_id));
         continue;
       }
       const asked = host.options.store.permission_ask(conversation_id, ask_id)?.payload;
       if (!(asked instanceof PermissionAskedEventPayload)) continue;
-      const option_id = dangerous_mode_option_id(asked);
+      const option_id = full_access_option_id(asked);
       if (option_id !== null)
-        work.push(answer_by_dangerous_mode(host, conversation_id, ask_id, option_id));
+        work.push(answer_by_full_access(host, conversation_id, ask_id, option_id));
     }
   }
   await settle_within(work, seconds);
@@ -341,7 +343,7 @@ function permission_selector(
   ask_id: string,
   option_id: string,
   operation_id: string | null,
-  answered_by_dangerous_mode: boolean,
+  answered_by_full_access: boolean,
 ) {
   return (running: RunningTurn, child: BackendChild): PendingAnswer | null => {
     if (!running.pending_permission_ask_ids.has(ask_id)) return null;
@@ -370,7 +372,7 @@ function permission_selector(
           fate,
           answer_id,
           operation_id,
-          answered_by_dangerous_mode,
+          answered_by: answered_by_full_access ? 'full_access' : null,
         }),
     };
   };

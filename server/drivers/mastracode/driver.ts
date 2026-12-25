@@ -20,6 +20,7 @@ export const mastracode_driver: AgentDriver<null> = {
     },
     // The login is in `auth.json`.
     accounts: 'several',
+    access: { choice: 'skip', starts_with: 'ask_first' },
     launcher_environment_names: ['PLAN_MASTRACODE_EXECUTABLE'],
     reserved_environment_prefixes: ['MASTRACODE_', 'MASTRA_'],
     cli_floor: {
@@ -57,7 +58,7 @@ export const mastracode_driver: AgentDriver<null> = {
     sessions: {
       supportsModelSwitchInSession: false,
       requiresVerifiedResume: true,
-      fixesDangerousModeAtStart: true,
+      fixesAccessAtStart: true,
     },
     turns: {
       supportsActiveSteering: false,

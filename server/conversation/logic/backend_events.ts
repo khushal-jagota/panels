@@ -1,5 +1,5 @@
 import { parse_safety_refusal } from '../safety_refusal.ts';
-import { dangerous_mode_option_id } from './dangerous_mode.ts';
+import { full_access_option_id } from './full_access.ts';
 import {
   AgentMessageCompleted,
   CommandReplyReported,
@@ -127,7 +127,7 @@ export function interpret_backend_event(
   event: BackendEventValue,
   running: RunningTurn | null,
   open_requests: readonly LifecycleFact[],
-  dangerous_mode = false,
+  full_access = false,
 ): InterpretedBackendEvent {
   let payloads: readonly ConversationEventPayload[] = [];
   let lifecycle: readonly LifecycleFact[] = [];
@@ -163,7 +163,7 @@ export function interpret_backend_event(
       new PermissionAskedEventPayload({
         ...event.ask,
         ask_id: identity,
-        dangerous_mode_option_id: dangerous_mode ? dangerous_mode_option_id(event.ask) : null,
+        full_access_option_id: full_access ? full_access_option_id(event.ask) : null,
       }),
     ];
     lifecycle = [

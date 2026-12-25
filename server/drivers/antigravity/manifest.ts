@@ -13,6 +13,7 @@ export const antigravity_manifest: DriverManifest = {
   },
   // Antigravity can keep its login in one keychain entry.
   accounts: 'one',
+  access: { choice: 'ask', starts_with: 'full' },
   launcher_environment_names: ['PLAN_ANTIGRAVITY_EXECUTABLE'],
   account_install: {
     kind: 'script',

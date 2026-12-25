@@ -3,7 +3,7 @@ import { setup } from './conversation_core_fixture.ts';
 import { BackendPermissionAsk, PermissionAskRaised } from '../conversation/backends/contracts.ts';
 import { scripted_instance_controls } from '../drivers/testing/registry.ts';
 import {
-  DangerousModeReleasedEventPayload,
+  FullAccessReleasedEventPayload,
   PermissionAnsweredEventPayload,
   PermissionAskedEventPayload,
   PermissionAskOption,
@@ -27,13 +27,13 @@ const deny = new PermissionAskOption({
 // Distinct gap: no test answered an ask without a person. Reuse the scripted-child core fixture,
 // whose asks and answers cross the same core path as every backend's, local or remote.
 // `next` holds the switch's next reads, so a test can turn it off between two of them.
-async function conversation(dangerous_mode: { on: boolean; next?: boolean[] }) {
+async function conversation(full_access: { on: boolean; next?: boolean[] }) {
   let producer: SignalPublicationCoordinator | undefined;
   const f = setup({
     database: { commitSteps: [(tx) => producer?.finalize_signal(tx)] },
     binds_session_cursor: true,
     core: {
-      dangerous_mode: () => dangerous_mode.next?.shift() ?? dangerous_mode.on,
+      program_access: () => ((full_access.next?.shift() ?? full_access.on) ? 'full' : 'ask_first'),
       save_attempt: (id, work, mutations) => producer!.save_attempt(id, work, mutations),
     },
   });
@@ -78,67 +78,67 @@ async function conversation(dangerous_mode: { on: boolean; next?: boolean[] }) {
   return { f, child, raise, rows, pending_ask, published, waiting, answer_calls };
 }
 
-test('Dangerous mode allows an ask at once; a failed or switched-off answer and the next ask wait; agents restart', async () => {
-  const dangerous_mode: { on: boolean; next?: boolean[] } = { on: true };
+test('full access allows an ask at once; a failed or switched-off answer and the next ask wait; agents restart', async () => {
+  const full_access: { on: boolean; next?: boolean[] } = { on: true };
   const { f, child, raise, rows, pending_ask, published, waiting, answer_calls } =
-    await conversation(dangerous_mode);
+    await conversation(full_access);
   await child.configure('answer_permission_ask', { barrier: 'answer' });
   await raise('first');
   await child.wait_for_barrier('answer');
-  expect(rows(PermissionAskedEventPayload).map((ask) => ask.dangerous_mode_option_id)).toEqual([
+  expect(rows(PermissionAskedEventPayload).map((ask) => ask.full_access_option_id)).toEqual([
     'allow',
   ]);
   expect(pending_ask()).toBe(false);
   // A hung agent must not hold the switch's route; an answer that misses the bound counts as sent
   // and is not given back.
-  dangerous_mode.on = false;
+  full_access.on = false;
   let settled = false;
-  const settling = f.core.settle_permission_asks_for_dangerous_mode(0.3).then(() => {
+  const settling = f.core.settle_permission_asks_for_full_access(0.3).then(() => {
     settled = true;
   });
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(settled).toBe(false);
   await settling;
-  expect(rows(DangerousModeReleasedEventPayload)).toEqual([]);
+  expect(rows(FullAccessReleasedEventPayload)).toEqual([]);
   expect(rows(PermissionAnsweredEventPayload)).toEqual([]);
   await child.release('answer');
   await vi.waitFor(() =>
     expect(rows(PermissionAnsweredEventPayload)).toMatchObject([
-      { option_id: 'allow', fate: 'applied', answered_by_dangerous_mode: true },
+      { option_id: 'allow', fate: 'applied', answered_by: 'full_access' },
     ]),
   );
-  dangerous_mode.on = true;
+  full_access.on = true;
   const [asked] = rows(PermissionAskedEventPayload);
   const [answered] = rows(PermissionAnsweredEventPayload);
   expect(row_body(asked!, { created_at: 0, settlement: answered! })).toMatchObject({
     state: 'answered',
     answered_option_label: 'Allow once',
-    answered_by_dangerous_mode: true,
+    answered_by_full_access: true,
   });
 
   await child.configure('answer_permission_ask', {
     error: { name: 'PermissionAnswerWriteFailed', message: 'The agent refused the answer.' },
   });
   await raise('failed');
-  await vi.waitFor(() => expect(rows(DangerousModeReleasedEventPayload)).toHaveLength(1));
+  await vi.waitFor(() => expect(rows(FullAccessReleasedEventPayload)).toHaveLength(1));
   expect(waiting()).toHaveLength(1);
   expect(pending_ask()).toBe(true);
   await child.configure('answer_permission_ask', {});
   expect(await f.core.answer_permission_ask('core', waiting()[0]!, 'deny')).toBe('applied');
   expect(pending_ask()).toBe(false);
 
-  dangerous_mode.on = false;
-  dangerous_mode.next = [true];
+  full_access.on = false;
+  full_access.next = [true];
   await raise('claimed');
-  expect(rows(PermissionAskedEventPayload).at(-1)!.dangerous_mode_option_id).toBe('allow');
-  await vi.waitFor(() => expect(rows(DangerousModeReleasedEventPayload)).toHaveLength(2));
+  expect(rows(PermissionAskedEventPayload).at(-1)!.full_access_option_id).toBe('allow');
+  await vi.waitFor(() => expect(rows(FullAccessReleasedEventPayload)).toHaveLength(2));
   expect(waiting()).toHaveLength(1);
   expect(pending_ask()).toBe(true);
   expect(await answer_calls()).toEqual(['allow', 'allow', 'deny']);
 
   await raise('second');
   await f.core.wait_until_quiescent();
-  expect(rows(PermissionAskedEventPayload).at(-1)!.dangerous_mode_option_id).toBeNull();
+  expect(rows(PermissionAskedEventPayload).at(-1)!.full_access_option_id).toBeNull();
   expect(waiting()).toHaveLength(2);
   expect(rows(PermissionAnsweredEventPayload)).toHaveLength(2);
   expect(await answer_calls()).toEqual(['allow', 'allow', 'deny']);
@@ -150,20 +150,20 @@ test('Dangerous mode allows an ask at once; a failed or switched-off answer and 
       error: { name: 'PermissionAnswerWriteFailed', message: 'The agent refused the answer.' },
     });
   published.length = 0;
-  dangerous_mode.on = true;
-  await f.core.settle_permission_asks_for_dangerous_mode();
+  full_access.on = true;
+  await f.core.settle_permission_asks_for_full_access();
   expect(await answer_calls()).toEqual(['allow', 'allow', 'deny', 'allow', 'allow']);
   expect(waiting()).toHaveLength(2);
   expect(pending_ask()).toBe(true);
   expect(published).not.toContain(false);
-  dangerous_mode.on = false;
+  full_access.on = false;
 
-  // Letta Code and MastraCode fix Dangerous mode when their child starts, so a switch change
+  // Letta Code and MastraCode fix their access when their child starts, so a change
   // needs a fresh child.
   scripted_instance_controls(
     f.core.options.backend_registry,
     f.core.conversations.get('core')!.record.backend_key,
-  ).capabilities.sessions.fixesDangerousModeAtStart = true;
+  ).capabilities.sessions.fixesAccessAtStart = true;
   const started = async (index: number) =>
     (await f.children[index]!.inspect()).calls.find((call) => call.command === 'start')
       ?.arguments as { resolved_start: { dangerous_mode: boolean } };
@@ -180,9 +180,9 @@ test('Dangerous mode allows an ask at once; a failed or switched-off answer and 
 });
 
 // Risk: an ACP agent that does not say what it will touch offers a person its allow choice.
-test('a withheld allow choice is refused to people, and switching Dangerous mode on uses it', async () => {
-  const dangerous_mode = { on: false };
-  const { f, child, raise, rows } = await conversation(dangerous_mode);
+test('a withheld allow choice is refused to people, and full access uses it', async () => {
+  const full_access = { on: false };
+  const { f, child, raise, rows } = await conversation(full_access);
   await raise('untargeted', {
     detail: 'The backend did not specify a target.',
     options: [deny],
@@ -193,10 +193,10 @@ test('a withheld allow choice is refused to people, and switching Dangerous mode
   expect(await f.core.answer_permission_ask('core', ask!, 'allow')).toBe('refused');
   expect(rows(PermissionAnsweredEventPayload)).toEqual([]);
 
-  dangerous_mode.on = true;
-  await f.core.settle_permission_asks_for_dangerous_mode();
+  full_access.on = true;
+  await f.core.settle_permission_asks_for_full_access();
   expect(rows(PermissionAnsweredEventPayload)).toMatchObject([
-    { ask_id: ask, option_id: 'allow', fate: 'applied', answered_by_dangerous_mode: true },
+    { ask_id: ask, option_id: 'allow', fate: 'applied', answered_by: 'full_access' },
   ]);
   expect(
     (await child.inspect()).calls

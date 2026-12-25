@@ -48,7 +48,7 @@ export const letta_driver: AgentDriver<null> = {
     sessions: {
       supportsModelSwitchInSession: false,
       requiresVerifiedResume: true,
-      fixesDangerousModeAtStart: true,
+      fixesAccessAtStart: true,
     },
     turns: {
       supportsActiveSteering: false,
