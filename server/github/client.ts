@@ -136,7 +136,7 @@ export class GitHubClient {
     const found = new Map<string, string>();
     for (const start of new Set(starts)) {
       const refs = (await this.json(token, {
-        path: `/repos/${repository}/git/matching-refs/heads/${encodeURI(start)}?per_page=${PAGE}`,
+        path: `/repos/${repository}/git/matching-refs/heads/${start.split('/').map(encodeURIComponent).join('/')}?per_page=${PAGE}`,
       })) as Array<{ ref: string; object: { sha: string } }>;
       for (const { ref, object } of refs) found.set(ref.slice('refs/heads/'.length), object.sha);
     }
