@@ -50,7 +50,12 @@ import {
   command_run_stream,
   last_lines,
 } from './contracts.ts';
-import type { CommandRunEnded, CommandRunRequest, CommandRunStopRequest } from './contracts.ts';
+import type {
+  CommandRunEnded,
+  CommandRunIdentity,
+  CommandRunRequest,
+  CommandRunStopRequest,
+} from './contracts.ts';
 import { RedactedStream, RunSecrets } from './redaction.ts';
 
 /** Output still in the pipes after the command exits, for example from a child it left behind. */
@@ -73,11 +78,6 @@ export interface MachineCommandRunsOptions {
   readonly now_ms: () => number;
   /** The same step as before a Worker start. */
   readonly bring_ticket_files?: MachineNativeChildrenOptions['bring_ticket_files'];
-}
-/** Who a `panels` call from a running command is. It is never an agent. */
-export interface CommandRunIdentity {
-  readonly ticket_id: string;
-  readonly attempt_id: string;
 }
 interface LiveRun {
   readonly command_id: string;

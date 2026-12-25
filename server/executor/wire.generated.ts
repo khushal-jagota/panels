@@ -246,6 +246,7 @@ export type CommandRunEnded = {
 };
 export type CommandRunEnding =
   'exited' | 'timed_out' | 'interrupted' | 'stopped' | 'not_started' | 'failed';
+export type CommandRunIdentity = { attempt_id: string; ticket_id: string };
 export type CommandRunRequest = {
   attempt_id: string;
   bring_ticket_files?: boolean;
@@ -590,7 +591,12 @@ export type ServerLocation = {
   state: 'active' | 'moved';
 };
 export type ServerMoveNotice = { move_id: string };
-export type ServiceCall = { body: JsonObject; child: ChildReference; path: string };
+export type ServiceCall = {
+  body: JsonObject | null;
+  child: ChildReference | null;
+  command_run: CommandRunIdentity | null;
+  path: string;
+};
 export type StartRun = {
   bring_ticket_files?: boolean;
   canonical_skill_snapshot: CanonicalSkillSnapshot;
