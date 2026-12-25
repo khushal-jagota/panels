@@ -8,6 +8,7 @@ import { create, fixture, read } from '../tests/ticket_fixture.ts';
 import { now_ms } from './clock.ts';
 import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
+import { tracked_waits } from './data/mailbox.ts';
 import { waiting_work } from './waiting_work.ts';
 
 const machine_id = HOME_MACHINE_ID;
@@ -43,7 +44,7 @@ function message(db: Database, conversation_id: string | null, ticket_id: string
   );
 }
 
-test('a step that is due waits for a sleeping machine, and the next lease wakes it', async () => {
+test('all work for a sleeping machine waits, and the next lease wakes it', async () => {
   const db = fixture();
   const presence = sleeping_machine(db);
   expect(presence.judgement().presence).toBe('asleep');
@@ -65,12 +66,10 @@ test('a step that is due waits for a sleeping machine, and the next lease wakes 
   await presence.accept_lease(machine_lease_request());
   expect(presence.is_present()).toBe(true);
   expect(ready()).toBe(true);
-});
 
-test('messages, notices, open commands and unsent output wait, but not a message that a Stop holds for a person', async () => {
-  const db = fixture();
-  const ticket = create(db);
+  // Messages, notices, open commands and unsent output wait too, but not a message that a Stop holds.
   backlog(db, ticket.id, true);
+  expect(waits(db)).toBe(false);
   const clear = () => db.write((tx) => tx.run('DELETE FROM messages'));
   message(db, null, ticket.id);
   expect(waits(db)).toBe(true);
@@ -104,6 +103,10 @@ test('messages, notices, open commands and unsent output wait, but not a message
     ),
   );
   expect(waits(db)).toBe(true);
+  // Its Ticket shows only "working", so the stall checker must see a start without an answer.
+  expect(db.read((sql) => tracked_waits(sql, now_ms(), machine_id))).toMatchObject([
+    { kind: 'machine_start_unanswered', wait_key: 's', started_at_ms: 0 },
+  ]);
   db.write((tx) => tx.run("UPDATE executor_commands SET state='finished'"));
   expect(waits(db)).toBe(false);
 

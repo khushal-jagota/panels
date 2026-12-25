@@ -6,7 +6,7 @@ import { sign_in_failure } from '../../conversation/record/data/sign_in_failure.
 import { now_ms } from '../../executor/clock.ts';
 import { read_presence } from '../../executor/home_presence_store.ts';
 import { judge_presence } from '../../executor/logic/presence.ts';
-import { waiting_work } from '../../executor/waiting_work.ts';
+import { timer_can_fire, waiting_work } from '../../executor/waiting_work.ts';
 import { machine_is_removed } from '../../machines/data.ts';
 import { machine_joined } from '../../machines/removal.ts';
 import { supervisor_id, supervisor_with_id } from '../../managers/supervisors.ts';
@@ -299,7 +299,12 @@ export class CloudLife {
       joined,
       ready: accounts_connected(sql) && this.missing_sign_in(sql, machine_id) === null,
       // While the switch is off, only a deletion holds a computer awake, and nothing makes one.
-      waits: on ? held || moving || waiting_work(sql, machine_id) : held && joined,
+      waits: on
+        ? held ||
+          moving ||
+          waiting_work(sql, machine_id) ||
+          (owned && timer_can_fire(sql, machine_id))
+        : held && joined,
       problem: check_again ? null : (problem?.kind ?? null),
       link: link === undefined ? 'closed' : link.renew_at_ms <= now ? 'ends_soon' : 'open',
       present: judge_presence(presence, now).presence === 'present',

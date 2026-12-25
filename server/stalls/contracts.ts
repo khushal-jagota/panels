@@ -3,6 +3,7 @@ import type { ReadSql } from '../core/database/contracts.ts';
 export const TRACKED_WAIT_KINDS = [
   'machine_items_not_moving',
   'machine_command_unfetched',
+  'machine_start_unanswered',
   'machine_stop_unproven',
   'machine_replacement_pending',
   'machine_turn_silent',
@@ -18,6 +19,7 @@ export type TrackedWaitKind = (typeof TRACKED_WAIT_KINDS)[number];
 export const PAUSED_WHILE_MACHINE_AWAY: ReadonlySet<TrackedWaitKind> = new Set([
   'machine_items_not_moving',
   'machine_command_unfetched',
+  'machine_start_unanswered',
   'machine_stop_unproven',
   'machine_replacement_pending',
   'machine_turn_silent',

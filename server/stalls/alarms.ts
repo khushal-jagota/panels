@@ -20,6 +20,7 @@ export const STALL_ALARM_PUSH_TAG = 'panels-stall-alarm';
 export const KIND_SENTENCES: Readonly<Record<TrackedWaitKind, string>> = {
   machine_items_not_moving: "the machine's events are not reaching the home",
   machine_command_unfetched: 'the machine has not fetched a command',
+  machine_start_unanswered: 'an agent does not finish its start',
   machine_stop_unproven: 'a stop on the machine is not confirmed',
   machine_replacement_pending:
     "the restarted machine has not finished sending this conversation's events",
