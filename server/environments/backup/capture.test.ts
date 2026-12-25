@@ -25,6 +25,9 @@ import {
   verify_update_snapshot,
 } from './capture.ts';
 import { restore_database_snapshot } from './restore.ts';
+import { ConnectorClient } from '../../connections/connector/client.ts';
+import { ConnectorProcess } from '../../connections/connector/process.ts';
+import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { apply_retention, check_snapshot, verified_snapshots } from './evidence.ts';
 
 const roots: string[] = [];
@@ -80,6 +83,45 @@ test('a staged copy shrinks to the stopped database, and logins come back withou
   expect(restored.prepare('SELECT sealed FROM logins').pluck().get()).toBe('at the backup');
   restored.close();
   expect(existsSync(join(root, 'connection-secrets'))).toBe(false);
+
+  // Risk: a restore by hand brings back a login that its service replaced after the backup. An
+  // update that goes back must take the copy, because the older connector wrote it.
+  rmSync(join(root, 'connections'), { recursive: true });
+  const child_processes = new ChildProcesses();
+  const connect = async (clientId: string) => {
+    const connector = new ConnectorProcess(child_processes, () => ({
+      directory: join(root, 'connections'),
+      encryption_key: Buffer.alloc(32, 7).toString('base64'),
+    }));
+    await new ConnectorClient(connector).save_client('gmail', { clientId, clientSecret: 'x' });
+    await connector.stop();
+  };
+  const live = join(root, 'connections/connect.sqlite');
+  const count = () => {
+    const opened = new BetterSqlite3(live);
+    const found = opened.prepare('SELECT count(*) FROM oauth_client_configs').pluck().get();
+    opened.close();
+    return found;
+  };
+  mkdirSync(join(root, 'connections'));
+  await connect('at-the-backup');
+  const before = new BetterSqlite3(live);
+  before.exec('DELETE FROM oauth_client_configs');
+  before.close();
+  const real = await create_database_backup(database, backups, 'f'.repeat(40));
+  await connect('later');
+  mkdirSync(join(root, 'connection-secrets'));
+  writeFileSync(join(root, 'connection-secrets/key'), Buffer.alloc(32, 7));
+  const by_hand = { live_stopped: true, keep_live_logins: true };
+  await restore_database_snapshot(real, database, by_hand);
+  expect([count(), existsSync(join(root, 'connections/restored'))]).toEqual([1, true]);
+  writeFileSync(join(root, 'connection-secrets/key'), Buffer.alloc(32, 8));
+  await restore_database_snapshot(real, database, by_hand);
+  expect(count()).toBe(0);
+  await connect('later');
+  writeFileSync(join(root, 'connection-secrets/key'), Buffer.alloc(32, 7));
+  await restore_database_snapshot(real, database, { live_stopped: true });
+  expect(count()).toBe(0);
 });
 
 test('a damaged image fails the late check and leaves retention and restore', async () => {

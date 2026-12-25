@@ -108,11 +108,15 @@ These stay as they are:
 
 ## Files and the key
 
-The logins are in `connections/` beside the database, encrypted with the key in `connection-secrets/key`. The database knows a fingerprint of that key. If the key is missing or is another key, the home still starts. It keeps the unreadable logins in `connections.no-key`, makes a new key and shows each account as signed out, with its permissions.
+The logins are in `connections/` beside the database, encrypted with the key in `connection-secrets/key`. The database knows a fingerprint of that key. If the key is missing or does not open the logins, the home still starts. It keeps the unreadable logins in `connections.no-key` and their key in `connection-secrets/key.before`, makes a new key and shows each account as signed out, with its permissions.
 
 The same key seals the values of the saved keys. If the key is lost, a saved key keeps its name and its fields, and each value shows that it is needed again. A new request for the same name fills it.
 
-A [backup](backups.md) holds the encrypted logins and not the key. After a restore, the home checks every account by itself, and an account waits for its check before its first use. If the service replaced a login after the backup, that account shows "Signed out". Requests that waited in the backup end, because the User can have answered them later. A move of the server to another machine takes the logins and the key with it.
+A [backup](backups.md) holds the encrypted logins and not the key. A restore by hand keeps the logins that are on the home if the present key opens them, because a service can have replaced those in the backup. An update that goes back takes the copy from its own backup, because the older connector cannot always read what the newer one wrote. After a restore, the home checks every account by itself, and an account waits for its check before its first use. An account without a login that works shows "Signed out". Requests that waited in the backup end, because the User can have answered them later. The check also settles each login that no account names. If the service says that it is the person of a signed-out account, that account takes it. If not, the home removes it. The home does not do this during a sign-in.
+
+A new sign-in and this check remove an old login only from the home. They do not tell the service, because a service such as Google then ends each login of that person. "Disconnect" tells the service, except when another account is the same person.
+
+A move of the server to another machine takes the logins and the key with it.
 
 ### The old key file
 
