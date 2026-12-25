@@ -15,6 +15,9 @@ import tarfile
 # server/environments/updates/logic/runtime_contract.ts.
 LINUX_SYSTEMS = ("Debian 13", "Ubuntu 24.04", "Ubuntu 26.04")
 LINUX_SYSTEMS_IN_WORDS = ", ".join(LINUX_SYSTEMS[:-1]) + " and " + LINUX_SYSTEMS[-1]
+PROTECTION_SCRIPT = (
+    "https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_keep_running.sh"
+)
 
 # The Python that comes with macOS is 3.9. Refuse before an import that needs 3.11.
 if sys.version_info < (3, 11) or not hasattr(tarfile, "data_filter"):
@@ -277,6 +280,19 @@ def turn_on_lingering() -> None:
     say(
         "Turned on a setting of this computer (lingering), so that Regular Staff keeps running "
         "after you log out.",
+    )
+
+
+def offer_protection() -> None:
+    """One administrator command stops a plain kill from ending all services of this person."""
+    protection = f"/etc/systemd/system/user@{os.getuid()}.service.d/regular-staff.conf"
+    if os.path.exists(protection):
+        return
+    name = pwd.getpwuid(os.getuid()).pw_name
+    say(
+        "\nAn agent can end Regular Staff on this computer by accident. To prevent that, run this "
+        "command once. It asks for your administrator password, and nothing restarts.\n"
+        f"curl --proto '=https' -fsSL {PROTECTION_SCRIPT} | sudo sh -s -- {shlex.quote(name)}"
     )
 
 
@@ -1218,6 +1234,8 @@ def main() -> None:
             if args.command == "join":
                 say("Installing. This takes about a minute.")
                 run_installer(command, json.dumps(value), environment)
+                if target == "linux":
+                    offer_protection()
                 return
             if target == "linux":
                 turn_on_lingering()
@@ -1243,6 +1261,8 @@ def main() -> None:
             say(f"It opens in your browser. The address is {address}")
         else:
             say(f"Open {address} in a browser on this computer.")
+        if target == "linux":
+            offer_protection()
     except KeyboardInterrupt:
         print(f"\n{STOPPED}", file=sys.stderr)
         raise SystemExit(128 + signal.SIGINT) from None
