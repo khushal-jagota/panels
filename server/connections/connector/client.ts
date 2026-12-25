@@ -236,10 +236,11 @@ export class ConnectorClient {
       { values },
     )) as ConnectorLogin;
   }
-  async disconnect(login: ConnectorLogin): Promise<void> {
+  /** At a service such as Google, `revoke` ends each login of that person, also a newer one. */
+  async disconnect(login: ConnectorLogin, revoke: boolean): Promise<void> {
     await this.read('DELETE', '/api/connections/' + encodeURIComponent(login.service), {
       connectionName: login.alias,
-      revoke: true,
+      revoke,
     });
   }
   /**
