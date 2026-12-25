@@ -26,6 +26,7 @@ export interface CreateProjectBody {
   folder_path?: string | null;
   repository_url?: string | null;
   default_branch?: string | null;
+  github_account_id?: string;
 }
 export interface UpdateProjectBody {
   name?: string;
@@ -33,9 +34,12 @@ export interface UpdateProjectBody {
   folder_path?: string | null;
   repository_url?: string | null;
   default_branch?: string | null;
+  github_account_id?: string;
 }
 export interface AddRepositoryBody {
   repository_url: string;
+  /** The connected GitHub account that opens it. Without one, the home finds it at the first use. */
+  github_account_id?: string;
   default_branch?: string | null;
   ticket_use?: RepositoryTicketUse;
 }

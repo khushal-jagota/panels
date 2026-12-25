@@ -6,6 +6,7 @@
  * The journal owes each run one result. A run that this process does not hold when the journal
  * replays its owed outputs belonged to an earlier process, so it reports "interrupted".
  */
+import type { MachineGitHubAccess } from '../github/relay/machine_access.ts';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
@@ -50,7 +51,12 @@ import {
   command_run_stream,
   last_lines,
 } from './contracts.ts';
-import type { CommandRunEnded, CommandRunRequest, CommandRunStopRequest } from './contracts.ts';
+import type {
+  CommandRunEnded,
+  CommandRunIdentity,
+  CommandRunRequest,
+  CommandRunStopRequest,
+} from './contracts.ts';
 import { RedactedStream, RunSecrets } from './redaction.ts';
 
 /** Output still in the pipes after the command exits, for example from a child it left behind. */
@@ -65,6 +71,7 @@ export interface MachineCommandRunsOptions {
   readonly mirror_root: string;
   readonly workspace_lock: FifoLock;
   readonly workspace_git: NonNullable<WorkspaceOptions['git_execution']>;
+  readonly github?: Pick<MachineGitHubAccess, 'environment_for' | 'forget'>;
   readonly supervision: WorkerSupervisionRuntime;
   readonly child_processes: OwnedChildProcesses;
   readonly publication: MachineOutputPublication;
@@ -73,11 +80,6 @@ export interface MachineCommandRunsOptions {
   readonly now_ms: () => number;
   /** The same step as before a Worker start. */
   readonly bring_ticket_files?: MachineNativeChildrenOptions['bring_ticket_files'];
-}
-/** Who a `panels` call from a running command is. It is never an agent. */
-export interface CommandRunIdentity {
-  readonly ticket_id: string;
-  readonly attempt_id: string;
 }
 interface LiveRun {
   readonly command_id: string;
@@ -553,7 +555,10 @@ export class MachineCommandRuns {
         [exit_status, signal, cleanup, halted_by] = await this.supervise(
           run,
           worktree,
-          this.environment(run, context_file),
+          {
+            ...this.environment(run, context_file),
+            ...(await this.options.github?.environment_for(run.run_id, run.capability)),
+          },
           stdout,
           stderr,
         );
@@ -561,6 +566,7 @@ export class MachineCommandRuns {
     } finally {
       stdout.end();
       stderr.end();
+      await this.options.github?.forget(run.run_id).catch(() => {});
       saved = await Promise.allSettled([output.close(), log.close()]);
     }
     // Output that is not whole must not become the proposal.
