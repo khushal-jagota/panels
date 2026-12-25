@@ -404,6 +404,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         backend_key: values.backend_key,
         model: values.model,
         reasoning_effort: values.reasoning_effort,
+        account_id: values.account_id,
       };
     },
   );

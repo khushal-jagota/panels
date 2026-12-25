@@ -490,6 +490,7 @@ export function createBackendRoutes(
       if (query.versioned === undefined || !boolean(query.versioned, ['query', 'versioned']))
         return runtime.database.read((sql) => ({
           backends: picker_cards(
+            runtime,
             sql,
             'machine_id' in selection ? selection.machine_id : expected_machine!,
             backends,

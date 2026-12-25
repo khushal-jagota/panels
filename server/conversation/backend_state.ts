@@ -538,8 +538,11 @@ export function capability_source(sql: ReadSql, machine_id: string, backend_key:
 }
 export function backend_card_state(sql: ReadSql, usage_refresh: UsageRefreshView | null = null) {
   return {
-    read_account_usage: (backend_key: BackendInstanceId, machine_id = home_machine_id(sql)) =>
-      read_machine_usage_account(sql, usage_refresh, machine_id, backend_key),
+    read_account_usage: (
+      backend_key: BackendInstanceId,
+      machine_id = home_machine_id(sql),
+      account_id?: string,
+    ) => read_machine_usage_account(sql, usage_refresh, machine_id, backend_key, account_id),
     read_usage(
       backend_key: BackendInstanceId,
       machine_id = home_machine_id(sql),
@@ -555,9 +558,15 @@ export function backend_card_state(sql: ReadSql, usage_refresh: UsageRefreshView
       return read_account(sql, key_of(machine_id, backend_key, account_id)).failure;
     },
     read_disabled_models: (backend_key: BackendInstanceId) => disabled_models(sql, backend_key),
-    models_of_account: (snapshot: BackendSnapshot, machine_id = home_machine_id(sql)) =>
-      models_of_account(sql, key_of(machine_id, snapshot.backend_key), snapshot),
-    read_card: (backend_key: BackendInstanceId, machine_id = home_machine_id(sql)) =>
-      read_backend_card(sql, machine_id, backend_key),
+    models_of_account: (
+      snapshot: BackendSnapshot,
+      machine_id = home_machine_id(sql),
+      account_id?: string,
+    ) => models_of_account(sql, key_of(machine_id, snapshot.backend_key, account_id), snapshot),
+    read_card: (
+      backend_key: BackendInstanceId,
+      machine_id = home_machine_id(sql),
+      account_id?: string,
+    ) => read_backend_card(sql, machine_id, backend_key, account_id),
   };
 }
