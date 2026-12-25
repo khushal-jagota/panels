@@ -20,7 +20,7 @@ import type { Database } from '../database/contracts.ts';
 import type { Clock } from '../clock.ts';
 import { TRUSTED_INGRESS_CONFIGURED } from '../authority/identity.ts';
 import { http_route_label, type HttpRequestScope } from './lifetime.ts';
-import { is_executor_link_connection } from './executor_link.ts';
+import { machine_code_connection } from './machine_code_connection.ts';
 import { ClientLiveStreams, count_live_stream } from './live_streams/index.ts';
 import { track_stream_close, type StreamCloseSink } from './live_streams/records.ts';
 import { SERVER_LOCATION_PATH } from '../../server_link/contracts.ts';
@@ -159,8 +159,8 @@ export function installMiddleware(
   app.addHook('onRequest', async (request, reply) => {
     const operation = async () => {
       const path = new URL(request.url, 'http://localhost').pathname;
-      const executor_link = is_executor_link_connection(request.raw.socket);
-      if (executor_link) {
+      const machine_link = machine_code_connection(request.raw.socket) !== null;
+      if (machine_link) {
         // The machine credential, checked by the executor routes, says which machine this is.
         // The matched route decides, because the router does not resolve `..` in a raw path.
         const route = request.routeOptions.url;
@@ -168,9 +168,9 @@ export function installMiddleware(
           route === undefined ||
           !(route.startsWith('/api/executor/') || route === SERVER_LOCATION_PATH)
         )
-          return reject(reply, 'the local executor link serves executor routes only');
+          return reject(reply, 'a machine link serves executor routes only');
         if (request.headers['tailscale-user-login'] !== undefined)
-          return reject(reply, 'the local executor link does not accept a Tailscale login');
+          return reject(reply, 'a machine link does not accept a Tailscale login');
       }
       // Raw headers also reach the streams that hijack or flush their own headers.
       if (request.headers.origin === DESKTOP_APP_ORIGIN) {
@@ -188,7 +188,7 @@ export function installMiddleware(
       const raw = rawHeaders(request);
       let login: string | null = null;
       try {
-        if (!executor_link) login = trusted_ingress_login(config, raw, request.method);
+        if (!machine_link) login = trusted_ingress_login(config, raw, request.method);
       } catch (error) {
         if (!(error instanceof PlannerError)) throw error;
         return reject(reply, error.message);

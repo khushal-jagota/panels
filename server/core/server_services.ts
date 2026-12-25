@@ -68,11 +68,8 @@ import { SignalPublicationCoordinator } from '../conversation/publication/coordi
 import { capture_conversation_attention } from '../notifications/attention.ts';
 import type { EnvironmentRuntime } from '../environments/contracts.ts';
 import { HttpRequestScope } from './http/lifetime.ts';
-import {
-  executor_link_socket_path,
-  open_executor_link,
-  type ExecutorLinkListener,
-} from './http/executor_link.ts';
+import { executor_link_socket_path, open_executor_link } from './http/executor_link.ts';
+import type { PrivateSocket } from './http/private_socket.ts';
 import { is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import type {
   OwnedChildProcesses,
@@ -170,7 +167,7 @@ export class ServerServices {
   publication: SignalPublicationCoordinator | undefined;
   environmentsStarting: Promise<void> | undefined;
   attachment_cleanup_timer: ReturnType<typeof setInterval> | undefined;
-  executor_link: ExecutorLinkListener | undefined;
+  executor_link: PrivateSocket | undefined;
   attachment_cleanup_work: Promise<unknown> | undefined;
   recovery: Promise<void> | undefined;
   readonly write_admission: WriteAdmission;
