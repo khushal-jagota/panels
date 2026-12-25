@@ -54,6 +54,11 @@ it('composes the Mac home from the selected files and schema frontier', async ()
     for (const [name, bytes] of Object.entries(package_bytes)) put(join(modules, name), bytes);
     const sdk_claude = '@anthropic-ai/claude-agent-sdk-darwin-arm64';
     put(join(modules, sdk_claude, 'claude'), 'the SDK copy of Claude');
+    const compiled = [
+      'ssh2/lib/protocol/crypto/build/Release/sshcrypto.node',
+      'cpu-features/build/Release/cpufeatures.node',
+    ];
+    for (const name of compiled) put(join(modules, name), 'differs in each build');
     put(join(web, 'index.html'), '<!doctype html>copied web input');
     const original_graph = await read_migration_graph(checkout);
     const schema_path = 'server/core/database/application_schema.json';
@@ -70,6 +75,7 @@ it('composes the Mac home from the selected files and schema frontier', async ()
     );
     assert.deepEqual(await read_migration_graph(payload), original_graph);
     assert(!existsSync(join(payload, 'server/node_modules', sdk_claude)));
+    for (const name of compiled) assert(!existsSync(join(payload, 'server/node_modules', name)));
     assert(!existsSync(join(payload, 'agent_backends')));
     assert.deepEqual(readFileSync(join(payload, schema_path)), schema_bytes);
     assert.deepEqual(
