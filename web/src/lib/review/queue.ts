@@ -29,6 +29,7 @@ export interface ReviewOutbox {
   decisions: ReadonlySet<string>;
   reads: Readonly<Record<string, { through: number }>>;
   skips: Readonly<Record<string, ReviewSkipEntry>>;
+  archiving?: ReadonlySet<string>;
 }
 
 // Two asks in one conversation can share a timestamp, so an answer hides only its own request.
@@ -204,6 +205,7 @@ function visibleCards(entries: readonly ReviewQueueEntry[], outbox: ReviewOutbox
       });
     } else {
       if (kind === 'message' && messageAnsweredLocally(entry, outbox.reads)) continue;
+      if (entry.owner_kind === 'manager' && outbox.archiving?.has(entry.owner_id)) continue;
       const item = kind === 'message' ? toMessageItem(entry) : toAskItem(entry);
       const id = entry.conversation_id;
       const pending = outbox.skips[skipTargetKey('conversation', id)];

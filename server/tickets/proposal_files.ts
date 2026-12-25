@@ -20,6 +20,21 @@ const root = (db_path: string) => join(server_files_folder(dirname(db_path)), 'p
 export const proposal_file_folder = (db_path: string, ticket_id: string, stored_file_id: string) =>
   join(root(db_path), ticket_id, stored_file_id);
 
+export function ready_upload(
+  sql: ReadSql,
+  uploads: AttachmentUploadService,
+  path: string,
+  upload_id: string,
+) {
+  try {
+    return uploads.ready_file(sql, upload_id);
+  } catch (error) {
+    if (error instanceof AttachmentUploadError)
+      throw new PlannerError('validation', `${path}: ${error.message}`);
+    throw error;
+  }
+}
+
 /** The files that came with one proposal, by the path that its text gives. */
 export function sent_files(
   tx: TransactionSql,
@@ -37,14 +52,7 @@ export function sent_files(
       files.set(path, null);
       continue;
     }
-    let upload;
-    try {
-      upload = uploads.ready_file(tx, upload_id);
-    } catch (error) {
-      if (error instanceof AttachmentUploadError)
-        throw new PlannerError('validation', `${path}: ${error.message}`);
-      throw error;
-    }
+    const upload = ready_upload(tx, uploads, path, upload_id);
     files.set(path, {
       media_type: upload.media_type,
       byte_count: upload.byte_count,

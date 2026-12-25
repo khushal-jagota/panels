@@ -2,7 +2,7 @@
 import type { SchemaStepBody } from './contracts.ts';
 
 export const project_repositories_step: SchemaStepBody = {
-  revision: 'ts_20270212_project_repositories',
+  revision: 'ts_20270213_project_repositories',
   apply(tx) {
     tx.run(
       "CREATE TABLE project_repositories (id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,name TEXT NOT NULL COLLATE NOCASE,repository_url TEXT NOT NULL,default_branch TEXT,ticket_use TEXT NOT NULL CHECK(ticket_use IN ('main','every_ticket','when_needed')),created_at INTEGER NOT NULL,UNIQUE(project_id,name))",

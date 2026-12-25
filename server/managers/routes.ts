@@ -50,6 +50,12 @@ import { current_manager_id } from './id_replacements.ts';
 import { declared_client } from '../client_versions/identity.ts';
 import { readable_managers } from '../ios_compatibility/manager_projects.ts';
 import {
+  html_blocks_as_links,
+  links_as_html_blocks,
+} from '../ios_compatibility/page_html_blocks.ts';
+import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
+import { keep_page_html } from './page_html.ts';
+import {
   named_choice,
   parse_owner_send_body,
   conversation_message_content,
@@ -593,7 +599,10 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     });
     for (const path of ['/managers/:item_id/page', '/managers/chief/page']) {
       pageApp.get<{ Params: { item_id?: string } }>(path, async (request) =>
-        database.read((sql) => read_page(sql, request.params.item_id ?? CHIEF_ID)),
+        html_blocks_as_links(
+          declared_client(request.headers['x-panels-client']),
+          database.read((sql) => read_page(sql, request.params.item_id ?? CHIEF_ID)),
+        ),
       );
       pageApp.patch<{ Params: { item_id?: string } }>(path, async (request, reply) => {
         if (request.body instanceof JsonNumber) {
@@ -609,12 +618,19 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           });
         }
         if (!dictionaryBody(request.body, reply)) return;
-        return database.write((tx) =>
-          write_page(
-            tx,
-            request.params.item_id ?? CHIEF_ID,
-            request.body as Record<string, unknown>,
-          ),
+        const client = declared_client(request.headers['x-panels-client']);
+        const manager_id = request.params.item_id ?? CHIEF_ID;
+        const { files, ...body } = request.body as Record<string, unknown>;
+        const uploads = () => new AttachmentUploadService(database, services.config.db_path);
+        return html_blocks_as_links(
+          client,
+          database.write((tx) => {
+            if (client?.kind === 'ios')
+              body.page = links_as_html_blocks(client, body.page, read_page(tx, manager_id).page);
+            return write_page(tx, manager_id, body, (page) =>
+              keep_page_html(tx, uploads, manager_id, page, files),
+            );
+          }),
         );
       });
       pageApp.get<{

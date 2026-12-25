@@ -923,7 +923,14 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: has_shape ? needs : [],
     };
   },
-  ts_20270212_project_repositories(tx) {
+  ts_20270212_page_html() {
+    // No page from before the update shows HTML.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS html FROM manager_page_html'),
+      expected: { html: 0 },
+    };
+  },
+  ts_20270213_project_repositories(tx) {
     // The code of each project from before the update becomes its main repository.
     const has_columns = tx.get(
       "SELECT 1 FROM pragma_table_info('projects') WHERE name='repository_url'",
