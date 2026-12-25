@@ -12,8 +12,9 @@ export const connections_step: SchemaStepBody = {
     tx.run(
       "CREATE TABLE connection_tool_choices (account_id TEXT NOT NULL REFERENCES connection_accounts(account_id) ON DELETE CASCADE, tool TEXT NOT NULL, choice TEXT NOT NULL CHECK (choice IN ('allow','ask','off')), PRIMARY KEY (account_id, tool))",
     );
+    // A built-in script has no SHA-256, because each update of Regular Staff would end its approval.
     tx.run(
-      'CREATE TABLE connection_script_approvals (account_id TEXT NOT NULL REFERENCES connection_accounts(account_id) ON DELETE CASCADE, script_id TEXT NOT NULL, script_sha256 TEXT NOT NULL, approved_at INTEGER NOT NULL, PRIMARY KEY (account_id, script_id))',
+      "CREATE TABLE connection_script_approvals (approval_id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES connection_accounts(account_id) ON DELETE CASCADE, built_in INTEGER NOT NULL CHECK (built_in IN (0,1)), script_id TEXT NOT NULL, name TEXT NOT NULL, script_sha256 TEXT, covers TEXT NOT NULL CHECK (covers IN ('reading','everything')), approved_at INTEGER NOT NULL, UNIQUE (account_id, built_in, script_id), CHECK ((script_sha256 IS NULL) = (built_in = 1)))",
     );
     tx.run(
       'CREATE TABLE connection_permission_changes (change_id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES connection_accounts(account_id) ON DELETE CASCADE, before_json TEXT NOT NULL, after_json TEXT NOT NULL, changed_at INTEGER NOT NULL)',
