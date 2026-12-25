@@ -931,25 +931,26 @@ test('machine code on the home account reaches executor routes, and only those, 
     expect(registered).not.toHaveProperty('process');
     const browser_port = (app.server.address() as AddressInfo).port;
     const browser_headers = { Host: 'localhost', 'Tailscale-User-Login': 'owner@example.com' };
-    const page = await new Promise<string>((resolve, reject) => {
-      const call = request(
-        {
-          host: '127.0.0.1',
-          port: browser_port,
-          path: String(registered.base_path),
-          headers: browser_headers,
-        },
-        (response) => {
-          const chunks: Buffer[] = [];
-          response.on('data', (chunk) => chunks.push(chunk));
-          response.once('end', () => resolve(Buffer.concat(chunks).toString()));
-          response.once('error', reject);
-        },
-      );
-      call.once('error', reject);
-      call.end();
-    });
-    expect(page).toBe('machine preview');
+    const open_page = () =>
+      new Promise<string>((resolve, reject) => {
+        const call = request(
+          {
+            host: '127.0.0.1',
+            port: browser_port,
+            path: String(registered.base_path),
+            headers: browser_headers,
+          },
+          (response) => {
+            const chunks: Buffer[] = [];
+            response.on('data', (chunk) => chunks.push(chunk));
+            response.once('end', () => resolve(Buffer.concat(chunks).toString()));
+            response.once('error', reject);
+          },
+        );
+        call.once('error', reject);
+        call.end();
+      });
+    expect(await open_page()).toBe('machine preview');
     const browser = new WebSocket(`ws://127.0.0.1:${browser_port}${registered.base_path}`, {
       headers: browser_headers,
     });
@@ -961,6 +962,12 @@ test('machine code on the home account reaches executor routes, and only those, 
     } finally {
       browser.terminate();
     }
+    // Nobody asked for this cut, so the machine brings the same address back.
+    const { entries } = previews.remote as unknown as {
+      entries: Map<string, { relay?: { socket: WebSocket } }>;
+    };
+    entries.get(String(registered.generation))!.relay!.socket.terminate();
+    await expect.poll(open_page, { timeout: 5000 }).toBe('machine preview');
     await client.sessions.reset();
     await expect(
       previews.remote.connect({

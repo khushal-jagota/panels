@@ -17,7 +17,7 @@ People and agents name the destination `cloud`. While the switch is on, `panels 
 ## Its life
 
 - **Reserved.** A new Ticket, or a move, names the destination `cloud`. The same write makes the machine, so the work has its computer from the start. No box exists yet.
-- **Made.** When work waits, and the setup of the person is complete (Fly.io, GitHub and the agent), the home makes the box, installs machine code and joins it. `server/cloud/setup/` does this. Each try starts with an empty box and a new machine credential. After three failed tries the home stops and shows the reason.
+- **Made.** When work waits, and the setup of the person is complete (Fly.io, GitHub and the agent), the home makes the box, installs machine code and joins it. While Fly.io or GitHub is not connected, or nobody signed the agent in yet, the task waits for the setup. A sign-in that ended is a problem, and the page names it. `server/cloud/setup/` does this. Each try starts with an empty box and a new machine credential. After three failed tries the home stops and shows the reason.
 - **Awake.** The home holds one [link](executor.md) to the box. The box runs its own stay awake command while something works in it, also when the home is off.
 - **Asleep.** When nothing waits in the home and the last lease says `can_sleep`, the home closes the link and marks the machine as asleep. A sleeping machine is not away, so nothing gives an alarm.
 - **Removed.** When the Ticket is Done or deleted, the home wakes the box, looks for work that only this box has, and deletes the box. The row stays as a mark that the machine was a cloud computer.

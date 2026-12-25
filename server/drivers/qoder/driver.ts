@@ -41,6 +41,19 @@ export const qoder_driver: AgentDriver<null> = {
       arguments: ['login'],
       link: /https:\/\/qoder\.com\/device\/\S+/,
     },
+    // The documents name no test. Qoder itself starts with this exchange.
+    home_sign_in: {
+      company: 'Qoder',
+      page: 'https://qoder.com/account/integrations',
+      pays: null,
+      environment_name: 'QODER_PERSONAL_ACCESS_TOKEN',
+      test: {
+        address: 'https://openapi.qoder.sh/api/v1/jobToken/exchange',
+        body: (personal_token) => ({ personal_token }),
+        refused: [{ status: 401 }],
+      },
+      models: { auto: 'Auto' },
+    },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

@@ -17,6 +17,8 @@ export function cloud_view(sql: ReadSql, machine_id: string): CloudView | null {
 }
 function view_of(sql: ReadSql, computer: CloudComputer): CloudView {
   const { machine_id, problem, problem_since_ms, starting_since_ms, waking_since_ms } = computer;
+  if (problem?.kind === 'first_sign_in')
+    return { state: 'waits_for_setup', since_ms: problem_since_ms!, problem: null };
   if (problem !== null)
     return {
       state: problem.kind === 'plan_full' ? 'waits_for_computer' : 'stopped',

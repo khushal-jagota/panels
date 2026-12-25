@@ -1,6 +1,6 @@
 # Agent sign-ins of the home
 
-An agent normally uses the sign-in that a person made on its machine. A machine that the home marks has none. Its agents use one lasting sign-in or key that the home keeps. Codex takes "Sign in with ChatGPT", and Claude and Antigravity take a key.
+An agent normally uses the sign-in that a person made on its machine. A machine that the home marks has none. Its agents use one lasting sign-in or key that the home keeps. Codex takes "Sign in with ChatGPT". Claude, Antigravity, GitHub Copilot, Factory Droid, Qoder, Kilo Code and fx each take a key.
 
 For ChatGPT, the home keeps the lasting part and renews it, and a machine gets only a token that ends after about one hour. A key is the same on each machine. A machine without the mark works as before.
 
@@ -10,9 +10,9 @@ For ChatGPT, the home keeps the lasting part and renews it, and a machine gets o
 
 - `use_on(tx, machine_id)` marks a machine. Each lease then tells that machine to use the sign-ins of the home.
 - `is_signed_in(sql, backend_key)` answers from the database only, so it also works inside a write.
-- `offers()` lists the agents that have a sign-in, with their models. It leaves out an agent whose service does not answer. It fails if no service answers.
+- `offers()` lists the agents that have a sign-in, with their models. It leaves out an agent whose service does not answer. If a company gives no list for a key, this is "Auto" and the models that the agent lists on another machine. It fails if no service answers.
 - `material(backend_key, machine_id)` gives a marked machine its token, and says in how many milliseconds it ends and when a newer one exists.
-- `list()` shows each sign-in without a secret: `signed_in`, `ended` or `none`, the account, and the number of open tasks on marked machines. It also gives what a screen needs to ask for one: the kind (`address` or `key`), the company, the page of the key, who pays, and the end.
+- `list()` shows each sign-in without a secret: `signed_in`, `ended` or `none`, the account, and the number of open tasks on marked machines. It also gives what a screen needs to ask for one: the kind (`address` or `key`), the company, the page of the key, who pays, and the end. If no page of the company says who pays, that is null, and no screen guesses it.
 - `start` gives the page to open. `finish` takes the address where the browser ended. It accepts only an answer to the newest `start`. `sign_out` is refused while tasks use the sign-in.
 - `save_key(backend_key, key)` tests a key and keeps it. If the company refuses the key or does not answer, the home saves nothing.
 
@@ -47,7 +47,7 @@ Antigravity takes a Gemini key. The person pays Google for each use, and the Ant
 
 ## On the machine
 
-`MachineSignIns` in `server/agent_sign_ins/machine/index.ts` asks the home for a token when an agent needs one. It keeps the token in memory only. No file, database, log, environment variable or argument of a process holds it.
+`MachineSignIns` in `server/agent_sign_ins/machine/index.ts` asks the home for a token when an agent needs one. It keeps the token in memory only. No file, database, log or argument of a process holds it. Only an agent that reads its key from the environment has it there.
 
 Codex gets a model provider whose sign-in is a command (`server/drivers/codex/runtime/home_sign_in.ts`). The command is `print_sign_in.ts`. It asks the machine code through a private socket and prints the token. Codex runs it again after one minute, and also when OpenAI refuses a token. So a new token reaches a turn that already runs.
 
@@ -72,3 +72,21 @@ An agent can run the command itself. The events of the agent then show `[redacte
 - A move of the work starts a fresh conversation from the record. It takes only the `artifacts/` and `logs/` folders of a Ticket or the home folder of a Manager.
 - The usage reader opens the session files on the machine and sends only counts, names of models and times, and no text of a session.
 - A failure report holds only a short error text.
+
+### An agent that reads its key from the environment
+
+The key goes into the environment of the process of the agent (`server/drivers/acp/home_key.ts`), and nowhere else.
+
+| Agent          | Test of the key                                                                                                    | Who pays                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| GitHub Copilot | The account at GitHub. It does not show if the key has the right for Copilot. The link of the page sets that right | the Copilot plan                   |
+| Factory Droid  | Its `whoami`                                                                                                       | no page says it |
+| Qoder CLI      | The exchange that Qoder itself does at its start. Its documents do not name it                                     | no page says it |
+| Kilo Code      | A request for a model that does not exist. Kilo checks the key first                                               | Kilo credits                       |
+| fx             | The credits of the Vercel AI Gateway                                                                               | pay by use                         |
+
+This differs from Codex:
+
+- **The agent and its commands can read the key.** The same limits as above hold. To end the key, the person removes it on the page of the company.
+- **A running agent keeps its key.** A new key reaches it at its next start.
+- **fx does not say that a turn ended because of the key.** ACP gives no reason for a refusal. So the failed turn sends the person to the last message of fx, which names the key. After the home tested the key again, the next start asks for a new key.

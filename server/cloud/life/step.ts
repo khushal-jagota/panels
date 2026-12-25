@@ -1,5 +1,5 @@
 /** The next step of one cloud computer. Nothing is remembered between two steps except these facts. */
-import type { CloudProblem } from '../../shared/cloud.ts';
+import type { StoredProblem } from '../data.ts';
 
 export interface CloudFacts {
   readonly removed: boolean;
@@ -10,7 +10,7 @@ export interface CloudFacts {
   /** The setup of the person is complete. */
   readonly ready: boolean;
   readonly waits: boolean;
-  readonly problem: CloudProblem['kind'] | null;
+  readonly problem: StoredProblem['kind'] | null;
   readonly link: 'closed' | 'open' | 'ends_soon';
   readonly present: boolean;
   readonly asleep: boolean;

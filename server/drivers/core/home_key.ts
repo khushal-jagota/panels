@@ -6,8 +6,8 @@ export interface HomeKey {
   readonly company: string;
   /** Where the person makes the key. */
   readonly page: string;
-  /** `plan_first`: the plan of the person, and then pay by use. */
-  readonly pays: 'plan' | 'plan_first' | 'use';
+  /** `plan_first`: the plan of the person, and then pay by use. Null: no page of the company says it. */
+  readonly pays: 'plan' | 'plan_first' | 'use' | null;
   /** The agent reads the key from this variable. Absent: its driver gives it in another way. */
   readonly environment_name?: string;
   /** One request that costs nothing. An answer that is not named here says nothing about the key. */
@@ -25,6 +25,10 @@ export interface HomeKey {
     /** The header that holds the end date of the key. */
     readonly end_header?: string;
   };
-  /** Reads the JSON answer of the test, or gives a fixed list. The best model is first. */
-  models(answer: unknown): readonly OfferedModel[];
+  /**
+   * Reads the JSON answer of the test. Or, if the company gives no list, some models by ID and name:
+   * the home adds those that the agent lists on another machine. The best model is first.
+   */
+  readonly models:
+    ((answer: unknown) => readonly OfferedModel[]) | Readonly<Record<string, string>>;
 }
