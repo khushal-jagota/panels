@@ -106,7 +106,11 @@ export interface PermissionsRuntime {
   readonly cards: ConnectionCards;
   now(): number;
   /** Does an action that a person allowed after the question. */
-  perform(permit: Permit, by_program: boolean): Promise<ActionResult>;
+  perform(
+    permit: Permit,
+    by_program: boolean,
+    asker: RequestContext['principal'],
+  ): Promise<ActionResult>;
   /** The tools with these names. A name that the service does not have is left out. */
   tools(account_id: string, names: readonly string[]): Promise<AskedTool[]>;
 }
@@ -409,6 +413,9 @@ export class Permissions {
     const { database, cards } = this.runtime;
     const { card } = database.read((sql) => connection_cards.read(sql, card_id));
     if (card.type !== 'action') return;
+    const { requester_kind, requester_id } = database.read((sql) =>
+      connection_cards.row(sql, card_id),
+    );
     // The account can be gone, signed out, or a tool Off since the question.
     const input = JSON.parse(card.input) as Record<string, unknown>;
     const decision = database.read((sql) =>
@@ -426,6 +433,7 @@ export class Permissions {
               ),
             ),
             card.done_by === 'program',
+            { kind: requester_kind, id: requester_id } as RequestContext['principal'],
           );
     await cards.change(card_id, (tx, body) => this.tell_result(tx, body, result));
   }

@@ -25,11 +25,14 @@ import type {
   KeptWork,
   LeaseRequest,
   LiveReadRequest,
+  ServiceCall,
   JsonObject,
   WorkspaceIdentity,
 } from '../../wire.generated.ts';
 import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import * as settings from '../configuration.ts';
+import { SERVICE_CALL_SECONDS } from '../../../connections/configuration.ts';
+import { SERVICE_CALL_PATH } from '../../service_calls.ts';
 import { validate_server_address } from '../../../server_link/logic.ts';
 import type { MachineHttpOptions, HttpRequest } from './contracts.ts';
 import { HttpSessions, read_bounded, read_bounded_json } from './sessions.ts';
@@ -42,6 +45,7 @@ export const CONNECTORS = {
   items: settings.MACHINE_ITEMS_CONNECTOR,
   downloads: settings.MACHINE_DOWNLOADS_CONNECTOR,
   reads: settings.MACHINE_READS_CONNECTOR,
+  services: settings.MACHINE_SERVICES_CONNECTOR,
   failures: settings.MACHINE_FAILURES_CONNECTOR,
 };
 const AUTHENTICATION_HEADERS = new Set([
@@ -317,6 +321,19 @@ export class MachineHttpClient {
       path: '/api/executor/reads',
       body: encode_bounded(request, 'LiveReadRequest'),
       timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+      signal,
+    });
+    if (reply.status !== 200) throw http_error(reply.status, reply.body);
+    return decode_bounded(reply.body, 'JsonObject');
+  }
+  /** One try. The service can do an action again if this repeats. */
+  async service_call(call: ServiceCall, signal?: AbortSignal) {
+    const reply = await this.json({
+      loop: 'services',
+      method: 'POST',
+      path: SERVICE_CALL_PATH,
+      body: encode_bounded(call, 'ServiceCall'),
+      timeout: SERVICE_CALL_SECONDS,
       signal,
     });
     if (reply.status !== 200) throw http_error(reply.status, reply.body);

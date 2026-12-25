@@ -12,7 +12,9 @@ import { issue_launch_token } from '../agent_identity/data.ts';
 import { createApp } from '../app.ts';
 import { create_connections } from '../connections/compose.ts';
 import { connection_paths } from '../connections/configuration.ts';
+import { ConnectorProcess } from '../connections/connector/process.ts';
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
+import { check_connector_borders } from '../connections/testing/connector_borders.ts';
 import { is_raw_read } from '../connections/permissions/logic/raw_reads.ts';
 import { mark_restored } from '../connections/restored.ts';
 import { reads_that_nobody_looked_at } from '../connections/tools/doubtful_reads.ts';
@@ -75,6 +77,7 @@ class InventedConnector implements Connector {
     });
     const data = (value: unknown) => ({
       refusal: null,
+      unanswered: false,
       status: 200,
       body: JSON.stringify(path.startsWith('/v1/') ? { success: true, data: value } : value),
     });
@@ -127,6 +130,7 @@ class InventedConnector implements Connector {
       if (!this.accepts || called === this.refuses)
         return {
           status: 403,
+          unanswered: false,
           refusal: { status: this.accepts ? 403 : 401, retry_after: '30' },
           body: JSON.stringify({
             success: false,
@@ -555,10 +559,16 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   expect(reads_that_nobody_looked_at()).toEqual([]);
 
   // The real process starts with its own key, opens no port, and lists the tools of a service.
-  const real = create_connections(runtime);
+  let process!: ConnectorProcess;
+  const real = create_connections(
+    runtime,
+    {},
+    (settings) => (process = new ConnectorProcess(runtime.child_processes, settings)),
+  );
   cleanups.push(() => real.close({ deadline: monotonic_seconds() + 10 }));
   const { tools } = await real.tools(ada);
   expect(tools.find(({ tool }) => tool === 'send_email')!.effect).toBe('change');
+  await check_connector_borders(process, real.files);
   expect(tool_effect('okta', 'lifecycle_user', 'read', false)).toBe('change');
   expect(statSync(connection_paths(config.db_path).key).mode & 0o777).toBe(0o600);
 }, 30_000);

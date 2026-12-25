@@ -18,10 +18,20 @@ export interface ConnectorCall {
   path: string;
   headers: Record<string, string>;
   body: string | null;
+  /** A file of the home that goes as a form, in place of the body. */
+  file?: { path: string; name: string };
 }
 export type ConnectorMessage = ConnectorSetup | ConnectorCall;
 export type ConnectorReply =
   | { kind: 'ready' }
   | { kind: 'refused'; message: string }
-  | { kind: 'answer'; id: number; status: number; body: string; refusal: ServiceRefusal | null }
+  | {
+      kind: 'answer';
+      id: number;
+      status: number;
+      body: string;
+      refusal: ServiceRefusal | null;
+      /** A request went out and its answer did not come back. */
+      unanswered: boolean;
+    }
   | { kind: 'broken'; id: number; message: string };

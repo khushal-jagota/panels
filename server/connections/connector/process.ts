@@ -5,6 +5,7 @@ import { child_lifetime, signal_child } from '../../lifecycle/owned_processes.ts
 import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
 import { CONNECTOR_CALL_MILLISECONDS } from '../configuration.ts';
 import type {
+  ConnectorCall,
   ConnectorMessage,
   ConnectorReply,
   ConnectorSetup,
@@ -32,7 +33,9 @@ export interface ConnectorAnswer {
   status: number;
   body: string;
   refusal: ServiceRefusal | null;
+  unanswered: boolean;
 }
+export type ConnectorRequest = Omit<ConnectorCall, 'kind' | 'id'>;
 interface Waiting {
   resolve(answer: ConnectorAnswer): void;
   reject(error: Error): void;
@@ -49,10 +52,7 @@ interface Running {
 }
 export type ConnectorSettings = Omit<ConnectorSetup, 'kind' | 'public_origin'>;
 export interface Connector {
-  call(
-    public_origin: string | null,
-    call: { method: string; path: string; headers: Record<string, string>; body: string | null },
-  ): Promise<ConnectorAnswer>;
+  call(public_origin: string | null, call: ConnectorRequest): Promise<ConnectorAnswer>;
   stop(): Promise<void>;
 }
 /** Starts the connector process at the first call, and again at the next call if it stopped. */
@@ -69,10 +69,7 @@ export class ConnectorProcess implements Connector {
     this.setup = setup;
   }
 
-  async call(
-    public_origin: string | null,
-    call: { method: string; path: string; headers: Record<string, string>; body: string | null },
-  ): Promise<ConnectorAnswer> {
+  async call(public_origin: string | null, call: ConnectorRequest): Promise<ConnectorAnswer> {
     while (this.changing_address) await this.changing_address;
     // The connector takes its address only at its start.
     if (this.running && public_origin !== null && this.running.public_origin !== public_origin) {
@@ -91,10 +88,7 @@ export class ConnectorProcess implements Connector {
       if (running.calls === 0) running.idle?.();
     }
   }
-  private send_call(
-    { child, waiting }: Running,
-    call: { method: string; path: string; headers: Record<string, string>; body: string | null },
-  ): Promise<ConnectorAnswer> {
+  private send_call({ child, waiting }: Running, call: ConnectorRequest): Promise<ConnectorAnswer> {
     const id = this.next_id++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {

@@ -8,8 +8,12 @@ const DISK_FILE =
   /^\/(?:.*?\/)?(?:data\/files|Panels\/[^/]+\/artifacts)\/((?:tickets|managers|chief)\/.+)$/;
 
 /** The `/files/...` address that a link means, or null when Panels serves no such file. */
+/** A file that a tool of a service gave. It names no other file. */
+const SERVICE_FILE = /^\/files\/connections\/[0-9a-f]{32}(?:\.[a-z0-9]{1,16})?$/;
+
 export function file_address(link: string): string | null {
   let path = link.trim();
+  if (SERVICE_FILE.test(path)) return path;
   if (path.startsWith('file://')) {
     try {
       path = decodeURIComponent(path.slice('file://'.length));
