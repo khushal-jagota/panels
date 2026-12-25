@@ -178,9 +178,9 @@ async function arrivesWhileOpen(page: Page, server: ServerHandle, conversation: 
 }
 
 test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ signalServer, newContext }) => {
-  // The card reads its messages once. The queue, the bar under a file and Skip see a newer message
-  // that arrives meanwhile. Only a real browser on a real server runs the card, the file bar and the
-  // live queue read together.
+  // A message that arrives meanwhile gets a card of its own below. The bar under a file and each card
+  // act only on their own messages. Only a real browser on a real server runs the cards, the file bar
+  // and the live queue read together.
   const server = signalServer;
   const [ticket] = await waitingMessages(server, 1);
   const conversation = 'skipped-1';
@@ -199,16 +199,35 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ sig
   await arrivesWhileOpen(page, server, conversation, ticket, 'Unseen question one?');
   await expect(file).toBeVisible();
   await expect(reviewFront(page).locator('[data-review-ticket-card]')).toHaveAttribute('data-ticket-id', ticket);
-  await expect(page.locator(FRONT).getByText('Unseen question one?')).toHaveCount(0);
   await page.locator('[data-artifact-bar] [data-review-mark-read]').click();
-  await expect(final).toHaveText('1 new. Ready to review.');
+  await expect(file).toHaveCount(0);
+  const cards = page.locator(`${FRONT} [data-deck-part]:not([data-deck-leaving]) [data-review-card]`);
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText('Unseen question one?');
 
-  // The next pass shows it. Skip covers what the card shows, and a newer message stays new.
-  await startReviewNew(page);
-  await expect(page.locator(FRONT).getByText('Unseen question one?')).toBeVisible();
+  // A newer message stands below in a card of its own, and nothing above it moves.
+  const readThrough = async () => (await api.get(server, `/api/conversation/conversations/${conversation}`)).owner_read_through_sequence;
+  await settleAnimations(page);
+  const older = cards.filter({ hasText: 'Unseen question one?' });
+  await older.locator('[data-review-reply]').fill('Half a reply');
+  const top = (await older.boundingBox())!.y;
+  const readBefore = await readThrough();
   await arrivesWhileOpen(page, server, conversation, ticket, 'Unseen question two?');
+  const newer = cards.filter({ hasText: 'Unseen question two?' });
+  await expect(newer.getByRole('heading', { name: 'New message' })).toBeVisible();
+  await settleAnimations(page);
+  expect((await older.boundingBox())!.y).toBeCloseTo(top, 0);
+  await expect(newer.locator('[data-review-reply]')).toHaveValue('');
+  await captureSuccess(page, 'review-new-message.png');
+
+  // A reply to the newer one leaves the older question unread, here and on the server.
+  await newer.locator('[data-review-reply]').fill('Yes to the second.');
+  await newer.locator('[data-review-send]').click();
+  await expect(cards).toHaveCount(1);
+  await expect(older.locator('[data-review-reply]')).toHaveValue('Half a reply');
+  expect(await readThrough()).toBe(readBefore);
   await page.locator(TOP_LINE).getByRole('button', { name: 'Skip', exact: true }).click();
-  await expect(final).toHaveText('1 new. Ready to review.');
+  await expect(final).toHaveText('1 skipped. Nothing new.');
 
   // Skip under a file skips what the card showed, though closing the file makes the card read again.
   const skipUnderFile = async () => {
