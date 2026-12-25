@@ -82,4 +82,11 @@ test('only a new error step fails the turn, with the API message or the quota te
       account_limit: { resets_at: '2026-12-26T14:00:00.000Z', this_model_only },
     });
   }
+
+  const refused = watch_antigravity_prompt_outcome(home, SESSION);
+  add_step(
+    17,
+    'Error 400, Message: API key not valid. Please pass a valid API key., Status: INVALID_ARGUMENT, Details: [map[@type:type.googleapis.com/google.rpc.ErrorInfo domain:googleapis.com reason:API_KEY_INVALID]]',
+  );
+  expect((await refused.failure())?.text).toContain('It needs a new key.');
 });
