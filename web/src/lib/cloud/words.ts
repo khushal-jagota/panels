@@ -5,12 +5,8 @@ import { backendLabel, driverFor } from "../drivers/presentation";
 
 export type Drivers = readonly DriverPresentation[] | undefined;
 
-/** The company that runs the computers. Its key is its service in Connections, and the `account` of a problem with its sign-in. */
-export const CLOUD_SELLER = {
-  key: "fly_cloud", name: "Fly.io", icon: "fly",
-  /** Its one page for the card, the spending and the plan. */
-  billing_page: "https://fly.io/dashboard/personal/billing",
-} as const;
+/** The company that runs the computers. Its key is the service of its account, and the `account` of a problem with its sign-in. */
+export const CLOUD_SELLER = { key: "fly_cloud", name: "Fly.io", icon: "fly" } as const;
 /** The mark of an account in the list of services, where the agent has another mark. */
 const ACCOUNT_ICONS: Readonly<Record<string, string>> = { ChatGPT: "openai" };
 /** What a person signs in to: the company of the computers, or the account that the agent itself names. */

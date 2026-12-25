@@ -31,7 +31,7 @@ export function connectGitHub(accounts: readonly ConnectionAccount[]): void {
 export type ConnectTarget = { service: string } | { mcp_address: string };
 export const readSetup = (service: string): Promise<ServiceSetup> =>
   fetchJson(`${ROOT}/services/${encodeURIComponent(service)}/setup`, { limitMs: CONNECT_LIMIT_MS });
-export const startSignIn = (body: ConnectTarget & { account_id?: string; email?: string; client?: Record<string, string>; setup_of?: string }): Promise<ConnectStarted> =>
+export const startSignIn = (body: ConnectTarget & { account_id?: string; client?: Record<string, string>; setup_of?: string }): Promise<ConnectStarted> =>
   fetchJson(`${ROOT}/sign-ins`, { method: "POST", body, limitMs: CONNECT_LIMIT_MS });
 export const readAttempt = (attemptId: string): Promise<ConnectAttempt> => fetchJson(`${ROOT}/sign-ins/${attemptId}`);
 /** Null while it waits, and after it worked. */

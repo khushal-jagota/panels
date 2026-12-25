@@ -13,7 +13,7 @@
 
   /* All cloud computers together, as one row in the list of machines. */
   const setup = readSetupFacts();
-  const computers = createQuery(() => queries.cloudComputers());
+  const computers = createQuery(() => ({ ...queries.cloudComputers(), notifyOnChangeProps: "all" as const }));
   const agent = $derived(setup.facts && cloudAgent(setup.facts));
   const ready = $derived(agent !== null && setup.facts !== null && setupSteps(agent, setup.facts).every(step => step.done));
   const all = $derived(computers.data?.computers ?? []);

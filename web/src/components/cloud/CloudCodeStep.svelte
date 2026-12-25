@@ -33,7 +33,7 @@
     clearTimeout(timer);
     busy = true;
     try {
-      const { attempt_id, sign_in_url, user_code } = await startSignIn({ service: step.key, ...(step.account_id ? { account_id: step.account_id } : {}), ...(step.email ? { email: email.trim() } : {}) });
+      const { attempt_id, sign_in_url, user_code } = await startSignIn({ service: step.key, ...(step.email ? { client: { email: email.trim() } } : step.account_id ? { account_id: step.account_id } : {}) });
       if (mine !== turn) return;
       change(() => { started = { code: user_code ?? "", page: sign_in_url }; busy = false; opened = false; if (step.email) error = null; });
       timer = setTimeout(() => void follow(attempt_id, mine), POLL_MS);

@@ -1,9 +1,9 @@
-import type { ConnectionAccount } from "../../../../server/shared/connections";
+import type { CloudAccount, ConnectionAccount } from "../../../../server/shared/connections";
 import { cloudAccount, CLOUD_SELLER, type Drivers } from "./words";
 
 /** The sign-in that the home keeps for one agent (server/agent_sign_ins/contracts.ts). */
 export type AgentSignIn = { backend_key: string; state: "signed_in" | "ended" | "none"; account_label: string | null; task_count: number };
-export type SetupFacts = { accounts: readonly ConnectionAccount[]; signIns: readonly AgentSignIn[]; drivers: Drivers };
+export type SetupFacts = { accounts: readonly ConnectionAccount[]; cloudAccounts: readonly CloudAccount[]; signIns: readonly AgentSignIn[]; drivers: Drivers };
 
 export type SetupStep = {
   key: string;
@@ -23,14 +23,14 @@ export type SetupStep = {
 const CODE_HOST = "github";
 /** The steps of the one setup. The code comes first for a person who has it already. */
 export function setupSteps(agent: string, facts: SetupFacts): SetupStep[] {
-  const connected = (service: string, name: string, does: string, icon: string): SetupStep => {
-    const own = facts.accounts.filter(account => account.service === service);
+  const connected = (accounts: readonly (ConnectionAccount | CloudAccount)[], service: string, name: string, does: string, icon: string): SetupStep => {
+    const own = accounts.filter(account => account.service === service);
     const account = own.find(({ state }) => state === "active") ?? own[0];
     return { key: service, name, does, icon, kind: "code", email: service === CLOUD_SELLER.key, done: account?.state === "active",
       account: account?.name ?? null, account_id: account?.account_id ?? null };
   };
-  const computers = connected(CLOUD_SELLER.key, CLOUD_SELLER.name, "Runs the computers", CLOUD_SELLER.icon);
-  const code = connected(CODE_HOST, "GitHub", "Holds the code", CODE_HOST);
+  const computers = connected(facts.cloudAccounts, CLOUD_SELLER.key, CLOUD_SELLER.name, "Runs the computers", CLOUD_SELLER.icon);
+  const code = connected(facts.accounts, CODE_HOST, "GitHub", "Holds the code", CODE_HOST);
   const signIn = facts.signIns.find(item => item.backend_key === agent);
   const work: SetupStep = { key: agent, ...cloudAccount(agent, facts.drivers), does: "Does the work", kind: "address", done: signIn?.state === "signed_in", account: signIn?.account_label ?? null };
   return [...(code.done ? [code, computers] : [computers, code]), work];
@@ -42,8 +42,8 @@ export function cloudAgent({ signIns }: SetupFacts): string | null {
 }
 
 /** An address that Panels already has. The person can change it. */
-export function knownEmail({ accounts, signIns }: SetupFacts): string {
-  return [...accounts.map(({ name }) => name), ...signIns.map(item => item.account_label)].find(name => name?.includes("@")) ?? "";
+export function knownEmail({ accounts, cloudAccounts, signIns }: SetupFacts): string {
+  return [...cloudAccounts.map(({ name }) => name), ...accounts.map(({ name }) => name), ...signIns.map(item => item.account_label)].find(name => name?.includes("@")) ?? "";
 }
 
 export type LastPage = "right" | "not_approved" | "wrong";

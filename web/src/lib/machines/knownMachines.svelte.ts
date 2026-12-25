@@ -8,8 +8,9 @@ export const CLOUD: KnownMachine = { machine_id: "cloud", name: "Cloud", icon: "
 
 /** Every machine that can hold work, with its name and look. All cloud computers look the same. */
 export function readKnownMachines(enabled: () => boolean = () => true, client?: () => QueryClient) {
-  const machines = createQuery(() => ({ ...queries.machines(), enabled: enabled() }), client);
-  const computers = createQuery(() => ({ ...queries.cloudComputers(), enabled: enabled() }), client);
+  // Some screens read the list late, behind a condition. A query tells no change of a field that nobody read yet.
+  const machines = createQuery(() => ({ ...queries.machines(), enabled: enabled(), notifyOnChangeProps: "all" as const }), client);
+  const computers = createQuery(() => ({ ...queries.cloudComputers(), enabled: enabled(), notifyOnChangeProps: "all" as const }), client);
   const known = $derived<readonly KnownMachine[]>([
     ...(computers.data?.computers ?? []).map(({ machine_id }) => ({ ...CLOUD, machine_id })), ...(machines.data?.machines ?? [])]);
   return { get list() { return known; } };

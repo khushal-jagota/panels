@@ -9,7 +9,7 @@
   import { queries } from "../../lib/queryCatalogue";
   import AgentSignInRow from "../cloud/AgentSignInRow.svelte";
   import CloudSellerRow from "../cloud/CloudSellerRow.svelte";
-  import { cloudAccount, CLOUD_SELLER } from "../../lib/cloud/words";
+  import { cloudAccount } from "../../lib/cloud/words";
   import Button from "../Button.svelte";
   import ConnectionDangerousMode from "../connections/ConnectionDangerousMode.svelte";
   import Fold from "../connections/Fold.svelte";
@@ -36,6 +36,7 @@
   });
   /** The services, and the sign-ins that the home keeps for agents, in one order. */
   const rowsConnected = $derived([
+    ...(connections.data?.cloud_accounts ?? []).map(account => ({ key: account.account_id, name: account.service_name, cloudAccount: account })),
     ...services.map(accounts => ({ key: accounts[0]!.service, name: accounts[0]!.service_name, accounts })),
     ...(signIns.data?.sign_ins ?? []).filter(({ state }) => state !== "none").map(signIn => ({ key: `agent:${signIn.backend_key}`, ...cloudAccount(signIn.backend_key, drivers.data?.drivers), signIn })),
   ].sort((a, b) => a.name.localeCompare(b.name)));
@@ -74,7 +75,7 @@
       {:else}
         {#each rowsConnected as row (row.key)}
           {#if "signIn" in row}<AgentSignInRow signIn={row.signIn} name={row.name} icon={row.icon} />
-          {:else if row.key === CLOUD_SELLER.key}<CloudSellerRow account={row.accounts[0]!} />
+          {:else if "cloudAccount" in row}<CloudSellerRow account={row.cloudAccount} />
           {:else}
             {@const stopped = row.accounts.some(account => account.state === "signed_out")}
             <div data-stopped={stopped ? "" : undefined}><ServiceRow accounts={row.accounts} flash={flash && stopped} /></div>

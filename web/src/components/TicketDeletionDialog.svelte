@@ -91,15 +91,15 @@
     }
   }
 
-  /** The person deletes the task again after the push. The page of the task shows the message. */
+  /** The person deletes the task again after the push. The chat of the task opens and shows the message. */
   async function push(): Promise<void> {
     if (pushing || deleting) return;
     pushing = true;
     try {
       const { body } = await queryClient.fetchQuery(queries.workspaceTicket(ticketId));
-      await askToPush({ kind: "ticket", id: ticketId }, "conversation_id" in body ? body.conversation_id : null);
+      const sent = await askToPush({ kind: "ticket", id: ticketId }, "conversation_id" in body ? body.conversation_id : null);
       void closeDialog(dialog, { away: POP_AWAY });
-      location.hash = workspaceAddress({ kind: "ticket", id: ticketId, ...(managerId ? { openedFromManagerId: managerId } : {}) });
+      location.hash = workspaceAddress({ kind: "ticket", id: ticketId, ...(managerId ? { openedFromManagerId: managerId } : {}) }, null, sent.conversation_id);
     } catch (error) {
       await present({ kind: "error", message: refusal(error) });
     } finally { pushing = false; }

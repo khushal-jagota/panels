@@ -13,11 +13,11 @@
 
   /* Every cloud computer with what it does now, and the accounts that they use. */
   const computers = createQuery(() => queries.cloudComputers());
-  const review = createQuery(() => queries.reviewQueue());
+  const review = createQuery(() => ({ ...queries.reviewQueue(), notifyOnChangeProps: "all" as const }));
   const setup = readSetupFacts();
   const inReview = $derived(new Set((review.data?.entries ?? []).flatMap(entry => entry.kind === "ticket" ? [entry.id] : [])));
   const accounts = $derived(!setup.facts ? [] : [
-    ...setup.facts.accounts.filter(account => account.service === CLOUD_SELLER.key).map(account => ({ key: account.account_id, name: CLOUD_SELLER.name, account: account.name })),
+    ...setup.facts.cloudAccounts.map(account => ({ key: account.account_id, name: CLOUD_SELLER.name, account: account.name })),
     ...setup.facts.signIns.filter(({ state }) => state !== "none").map(item => ({ key: item.backend_key, name: cloudAccount(item.backend_key, setup.facts!.drivers).name, account: item.account_label })),
   ]);
 </script>

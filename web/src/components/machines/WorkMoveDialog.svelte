@@ -258,7 +258,7 @@
             </span>
             <span class="what">{def.label(progressTarget, toCloud)}{#if machine && def.side === "source"}<span class="sub">{machine}</span>{/if}</span>
             <span class="time">
-              {#if row.slow}<span class="slow">longer than usual</span>{/if}
+              {#if row.slow && !(toCloud && def.side === "destination")}<span class="slow">longer than usual</span>{/if}
               <span class="num">{row.ms !== null ? workMoveDuration(row.ms) : ""}</span>
             </span>
           </li>
