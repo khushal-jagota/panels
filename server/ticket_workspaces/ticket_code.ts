@@ -1,5 +1,6 @@
 /** The Code of a Ticket at the home: what its machine last said, and the repositories on their way. */
 import { isDeepStrictEqual } from 'node:util';
+import { PlannerError } from '../core/contracts.ts';
 import type { Clock } from '../core/clock.ts';
 import type { Database } from '../core/database/index.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
@@ -71,12 +72,34 @@ export class TicketCodeService {
     return this.database.read((sql) => this.code(sql, ticket_id));
   }
 
+  remove(ticket_id: string, name: string): TicketCode {
+    const { repositories } = this.database.read((sql) => this.code(sql, ticket_id));
+    const found = repositories.find(
+      (item) => item.folder === item.name && item.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (!found)
+      throw new PlannerError('validation', `${name} is not a further repository of this Ticket.`);
+    this.database.write((tx) =>
+      apply(tx, 'repository_removed', ticket_id, {
+        name: found.name,
+        now: this.clock.nowUnix(),
+      }),
+    );
+    this.added.get(ticket_id)?.delete(found.name);
+    return this.database.read((sql) => this.code(sql, ticket_id));
+  }
+
   private states(ticket_id: string): Map<string, Added> {
     let states = this.added.get(ticket_id);
     if (!states) this.added.set(ticket_id, (states = new Map()));
     return states;
   }
-  private async prepare(ticket_id: string, name: string, notice: boolean): Promise<void> {
+  private async prepare(
+    ticket_id: string,
+    name: string,
+    notice: boolean,
+    on_failure: 'remove' | 'wait' = 'remove',
+  ): Promise<void> {
     const states = this.states(ticket_id);
     const before = states.get(name);
     if (before && 'state' in before && before.state === 'getting') return;
@@ -95,7 +118,8 @@ export class TicketCodeService {
       console.warn(`Cannot get ${name} for ${ticket_id}`, error);
     }
     if (this.closed) return;
-    if (answer === null) states.set(name, { state: 'waiting' });
+    if (answer === null || (answer.error !== null && on_failure === 'wait'))
+      states.set(name, { state: 'waiting' });
     else if (answer.error === null) states.delete(name);
     else {
       states.set(name, { failure: answer.error });
@@ -106,9 +130,10 @@ export class TicketCodeService {
     }
     this.save(ticket_id, null);
     this.reads.delete(ticket_id);
-    await this.refresh(ticket_id);
+    await this.refresh(ticket_id, false);
   }
-  private async refresh(ticket_id: string): Promise<void> {
+  /** The read after a `prepare` never asks for another one, so the two cannot go round. */
+  private async refresh(ticket_id: string, prepare_missing = true): Promise<void> {
     const now = this.clock.nowUnix();
     const last = this.reads.get(ticket_id);
     if (last && (last.running || now - last.at < READ_AGAIN_AFTER_SECONDS)) {
@@ -128,7 +153,19 @@ export class TicketCodeService {
       const answer = await this.ask(ticket_id, 'read', READ_LIMIT_SECONDS);
       if (this.closed || answer === null) return;
       if (answer.error !== null) throw new Error(answer.error);
-      const known = this.database.read((sql) => read_known(sql, ticket_id));
+      const { known, further } = this.database.read((sql) => ({
+        known: read_known(sql, ticket_id),
+        further: read_ticket_repositories(sql, ticket_id),
+      }));
+      const states = this.states(ticket_id);
+      for (const { name } of further)
+        if (answer.checkouts.some((checkout) => checkout.name === name)) {
+          const state = states.get(name);
+          if (state && 'state' in state && state.state === 'waiting') states.delete(name);
+        }
+        // The first start took the list before the Ticket got this one.
+        else if (prepare_missing && answer.checkouts.length && !states.has(name))
+          void this.prepare(ticket_id, name, true, 'wait');
       const next: Known = {
         checkouts: answer.checkouts,
         // GitHub can be silent for a moment. What it said last is still the best answer.

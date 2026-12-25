@@ -62,7 +62,7 @@ export function add_ticket_repository(
   insert(tx, id, found, o.now);
   return true;
 }
-/** Its checkout failed, and with the row each later start of the Worker fails too. */
+/** With a repository that cannot be cloned, each start of the Worker fails. */
 export function remove_ticket_repository(
   tx: TransactionSql,
   id: string,
@@ -77,6 +77,13 @@ export function give_repository_to_waiting_tickets(
   o: { repository: ProjectRepository; now: number },
 ): void {
   for (const id of waiting_tickets(tx, project_id)) insert(tx, id, o.repository, o.now);
+}
+export function take_repository_from_waiting_tickets(
+  tx: TransactionSql,
+  project_id: string,
+  o: { name: string; now: number },
+): void {
+  for (const id of waiting_tickets(tx, project_id)) remove_ticket_repository(tx, id, o);
 }
 export function waiting_tickets(sql: ReadSql, project_id: string): string[] {
   return sql

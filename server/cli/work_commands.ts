@@ -1417,6 +1417,15 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           : `${added.name} is part of ${tid}. Its folder is ${added.folder}/ in the Ticket folder, beside worktree/.`,
       );
     }
+    case 'ticket repository remove': {
+      const tid = ticket_id(inv, v.ticket_id);
+      data = await send(
+        inv,
+        'DELETE',
+        `/api/tickets/${tid}/repositories/${encodeURIComponent(v.name)}`,
+      );
+      return emit(data, as_json, `${v.name} is not part of ${tid} now.`);
+    }
     case 'ticket restart-worker': {
       if ((v.backend == null) !== (v.model == null))
         fail_validation(inv, 'restart-worker needs --backend and --model together, or neither');

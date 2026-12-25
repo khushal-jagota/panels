@@ -35,16 +35,19 @@ export async function answer_ticket_code(
     if (!/^t_[0-9a-z]+$/.test(ticket_id)) throw new Error('Invalid Ticket.');
     const folder = ticket_folder(dependencies.ticket_folders, ticket_id);
     // Without a checkout there is no Worker yet. Its start gets every repository of the Ticket.
-    const prepared = await entry_stat(join(ticket_worktree(folder), '.git'));
+    const is_prepared = async () =>
+      Boolean(await entry_stat(join(ticket_worktree(folder), '.git')));
+    const prepared = await is_prepared();
     if (operation === 'prepare') {
-      if (prepared) {
-        // A first copy of a large repository takes minutes. The lock holds every other start.
-        await fill_further_mirrors(folder, repository, options);
-        await workspace_lock.run(() =>
-          prepare_further_checkouts(folder, ticket_id, repository, options),
-        );
-        if (notice) await tell_worker(ticket_id, notice);
-      }
+      // A first copy of a large repository takes minutes. The lock holds every other start.
+      if (prepared) await fill_further_mirrors(folder, repository, options);
+      // The first start can hold the lock now, with the repositories of the Ticket before this one.
+      const made = await workspace_lock.run(async () =>
+        (await is_prepared())
+          ? prepare_further_checkouts(folder, ticket_id, repository, options)
+          : [],
+      );
+      if (notice && made.length) await tell_worker(ticket_id, notice);
       return { error: null, checkouts: [], pull_requests: null };
     }
     const [checkouts, pull_requests] = await Promise.all([

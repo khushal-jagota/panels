@@ -606,7 +606,7 @@ async function cleanup_pass(
           (await entry_stat(checkout))?.isDirectory() &&
           (await entry_stat(join(checkout, '.git')))
         ) {
-          heads = (await ticket_heads(path, options)) ?? undefined;
+          heads = (await ticket_heads(path, options, 'readable')) ?? undefined;
         }
         if (!cache) return null;
         if (!same_directory(cache_path, cache)) return 'Build cache changed before removal';

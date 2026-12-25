@@ -271,18 +271,19 @@ export async function checkout_heads(
   return { branch: ref.slice('refs/heads/'.length), revision, tips };
 }
 
-/** Null when Git cannot tell. */
+/** Null when Git cannot tell. `readable` leaves out a further checkout that has no answer. */
 export async function ticket_heads(
   root: string,
   options: WorkspaceOptions,
+  scope: 'every' | 'readable' = 'every',
 ): Promise<TicketHeads | null> {
   const main = await checkout_heads(ticket_worktree(root), options);
   if (main === null) return null;
   const further: Record<string, CheckoutHeads> = {};
   for (const [name, checkout] of await further_checkouts(root)) {
     const heads = await checkout_heads(checkout, options);
-    if (heads === null) return null;
-    further[name] = heads;
+    if (heads !== null) further[name] = heads;
+    else if (scope === 'every') return null;
   }
   return { ...main, further };
 }

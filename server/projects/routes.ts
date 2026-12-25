@@ -185,7 +185,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     async (request) => {
       const { project_id, repository_id } = request.params;
       return services.database.write((tx) => {
-        remove_project_repository(tx, project_id, repository_id, services.clock.nowUnix());
+        const now = services.clock.nowUnix();
+        const { name } = remove_project_repository(tx, project_id, repository_id, now);
+        apply(tx, 'project_repository_taken', project_id, { name, now });
         return readProject(tx, project_id);
       });
     },

@@ -5,6 +5,7 @@ import { create_project_together } from '../github/projects.ts';
 import { readProject } from '../projects/data/index.ts';
 import {
   add_project_repository,
+  remove_project_repository,
   update_project_repository,
 } from '../projects/data/repositories.ts';
 import { create, edit, fixture, now, start_step } from '../tests/ticket_fixture.ts';
@@ -59,6 +60,12 @@ test('a Ticket takes the repositories of its Project once, and a started one kee
     apply(tx, 'project_repository_given', project.id, { repository, now });
   });
   expect([waits, started].map(names)).toEqual([['shop-server', 'brain'], ['shop-server']]);
+  // One that no machine can clone must not hold the Tickets that still wait.
+  database.write((tx) => {
+    const { name } = remove_project_repository(tx, project.id, project.repositories[1]!.id, now);
+    apply(tx, 'project_repository_taken', project.id, { name, now });
+  });
+  expect([waits, started].map(names)).toEqual([['brain'], ['shop-server']]);
   edit(database, waits, { project_id: 'project_vylo' });
   expect(names(waits)).toEqual([]);
 
@@ -119,7 +126,10 @@ test('the Code of a Ticket shows each repository, and one that cannot come leave
     prepare: { error: 'Cannot clone it', checkouts: [], pull_requests: null },
     read: {
       error: null,
-      checkouts: [{ name: 'shop-app', unpushed_files: 2 }],
+      checkouts: [
+        { name: 'shop-app', unpushed_files: 2 },
+        { name: 'shop-server', unpushed_files: 0 },
+      ],
       pull_requests: ticket_pull_requests(
         ticket.id,
         JSON.stringify({ data: { search: { nodes } } }),
@@ -143,7 +153,7 @@ test('the Code of a Ticket shows each repository, and one that cannot come leave
       ]);
   expect(shape()).toEqual([
     ['shop-app', 'ready', 2, 1],
-    ['shop-server', 'ready', null, 0],
+    ['shop-server', 'ready', 0, 0],
     ['brain', 'ready', null, 1],
     ['wiki', 'ready', null, 1],
   ]);
@@ -170,4 +180,14 @@ test('the Code of a Ticket shows each repository, and one that cannot come leave
       operation === 'prepare' ? [Boolean(notice)] : [],
     ),
   ).toEqual([true, false, false]);
+
+  // The machine has a checkout of all but one: the first start did not know of it yet.
+  const late = create(database, { project_id: project.id });
+  code.add(late.id, 'brain', true);
+  ask_ticket_code.mockClear();
+  code.read(late.id);
+  await vi.waitFor(() =>
+    expect(ask_ticket_code.mock.calls.map(([, { operation }]) => operation)).toContain('prepare'),
+  );
+  expect(code.remove(late.id, 'Brain').addable).toEqual([{ name: 'brain', failure: null }]);
 });

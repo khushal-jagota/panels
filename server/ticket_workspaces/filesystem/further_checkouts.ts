@@ -19,13 +19,15 @@ import {
   recover_published_checkout,
   validate_clone,
 } from './checkout_recovery.ts';
-import { admit, entry_stat, git, json, token, write_json } from './shared.ts';
+import { admit, entry_stat, git, json, token, workspace_identity, write_json } from './shared.ts';
 
 /** The record goes when the main checkout is back, so the marker takes the further ones first. */
 export async function keep_recorded_further(root: string): Promise<void> {
   const path = join(root, OWNERSHIP_FILE);
-  if (!(await entry_stat(path))?.isFile() || (await entry_stat(ticket_worktree(root)))) return;
+  if (await entry_stat(ticket_worktree(root))) return;
   if (!(await entry_stat(join(root, CHECKOUT_RECORD)))) return;
+  // The clean-up after seven days leaves the record without a marker.
+  workspace_identity(root);
   const marker = await json<WorkspaceMarker>(path);
   const record = await read_checkout_record(root, marker);
   if (!record?.further) return;
@@ -42,18 +44,21 @@ export async function fill_further_mirrors(
     if (!(await entry_stat(join(root, name)))) await fill_missing_mirror(repository_url, options);
 }
 
+/** Returns the names of the ones that it made. */
 export async function prepare_further_checkouts(
   root: string,
   ticket_id: string,
   repository: ProjectRepository | null,
   options: WorkspaceOptions = {},
-): Promise<void> {
-  if (!repository?.further?.length) return;
+): Promise<string[]> {
+  const made: string[] = [];
+  if (!repository?.further?.length) return made;
   root = admit(root, options);
   const path = join(root, OWNERSHIP_FILE);
   for (const item of repository.further) {
     options.signal?.throwIfAborted();
     const marker = await json<WorkspaceMarker>(path);
+    if (!(await entry_stat(join(root, item.name)))) made.push(item.name);
     const checkout = await prepare(root, ticket_id, marker, item, repository, options);
     if (checkout !== null)
       await write_json(path, { ...marker, further: { ...marker.further, [item.name]: checkout } });
@@ -61,6 +66,7 @@ export async function prepare_further_checkouts(
   // Code that names its neighbor by its repository name, such as `../shop-app`, finds it.
   const link = repository.name === undefined ? null : join(root, repository.name);
   if (link !== null && !(await entry_stat(link))) await symlink(WORKTREE_DIRECTORY, link);
+  return made;
 }
 
 /** What the marker must hold now, or null when nothing changed. */
@@ -85,7 +91,8 @@ async function prepare(
     }
     const head = await git(destination, ['symbolic-ref', '--short', 'HEAD'], options);
     if (head.returncode) throw new Error(`The checkout ${item.name} is not on a branch`);
-    return { branch: head.stdout.trim() };
+    // A stop can also fall between a finished clone and its place in the marker.
+    return { branch: head.stdout.trim(), ...taken_move(item, known) };
   }
   const restore = pending_move(item, known ?? {}) ?? (known?.revision ? known : null);
   const branch =
@@ -130,8 +137,11 @@ async function prepare(
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
+  return { branch, ...taken_move(item, known) };
+}
+/** The move that this checkout holds already, so that no later start takes it again. */
+function taken_move(item: FurtherRepository, known: FurtherCheckout | undefined) {
   return {
-    branch,
     recovered_published_revision: item.published_revision ?? known?.recovered_published_revision,
     recovered_published_branch: item.published_branch ?? known?.recovered_published_branch,
   };

@@ -104,17 +104,18 @@ export function update_project_repository(
   ]);
   return require_repository(tx, project_id, id);
 }
-/** Tickets that have the repository keep it. */
 export function remove_project_repository(
   tx: TransactionSql,
   project_id: string,
   id: string,
   now: number,
-): void {
-  const { ticket_use } = require_repository(tx, project_id, id);
+): ProjectRepository {
+  const removed = require_repository(tx, project_id, id);
+  const { ticket_use } = removed;
   if (ticket_use === 'main')
     write_main_repository(tx, project_id, { repository_url: null, default_branch: null }, now);
   else tx.run('DELETE FROM project_repositories WHERE id=?', [id]);
+  return removed;
 }
 
 function require_repository(sql: ReadSql, project_id: string, id: string): ProjectRepository {

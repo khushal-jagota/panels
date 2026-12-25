@@ -64,6 +64,10 @@ const ticket_and_options = ([id, o]: readonly [string, { now: number }, ...unkno
   ticket_ids: [id],
   now: o.now,
 });
+const waiting_tickets_and_options = (
+  [project_id, { now }]: readonly [string, { now: number }, ...unknown[]],
+  sql: ReadSql,
+): Named => ({ ticket_ids: repositories.waiting_tickets(sql, project_id), now });
 const ticket_options_and_actor = ([id, o]: readonly [
   string,
   { now: number; principal: Principal },
@@ -105,10 +109,11 @@ const INTENTS = {
   code_read: intent(repositories.write_ticket_code, ticket_and_options),
   project_repository_given: intent(
     repositories.give_repository_to_waiting_tickets,
-    ([project_id, { now }], sql) => ({
-      ticket_ids: repositories.waiting_tickets(sql, project_id),
-      now,
-    }),
+    waiting_tickets_and_options,
+  ),
+  project_repository_taken: intent(
+    repositories.take_repository_from_waiting_tickets,
+    waiting_tickets_and_options,
   ),
   move: intent(data.move_ticket, ticket_and_options),
   /** The machine that the Ticket moved to has its files. */

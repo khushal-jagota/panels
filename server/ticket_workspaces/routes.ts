@@ -27,4 +27,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       );
     },
   );
+  app.delete<{ Params: { ticket_id: string; name: string } }>(
+    '/tickets/:ticket_id/repositories/:name',
+    async (request) => code.remove(request.params.ticket_id, request.params.name),
+  );
 };

@@ -60,6 +60,7 @@ const STEER = [
   'ticket restart-worker',
   'ticket rerun',
   'ticket repository add',
+  'ticket repository remove',
   'ticket request-recap',
 ];
 const MANAGER_CARD: Card = [

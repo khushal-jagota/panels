@@ -12,7 +12,7 @@ Each repository is a row in `project_repositories` with its address, its default
 
 `panels project repository` adds, changes and removes them. Its name is the last part of the address, and it gets a number when the Project or the Ticket folder has that name already. `repository_url` and `default_branch` in the API and in `panels project set` are the ones of the main repository.
 
-A Ticket has its own copy of these rows, in `ticket_repositories`. It takes them when it is made. When a repository is set to `every_ticket`, the Tickets that did not start yet get it too. A started Ticket keeps what it has, also when the Project changes. `panels ticket repository add` gives a repository of the Project to a Ticket, also while its Worker works, and waits until the checkout is there. If the checkout fails, the Ticket does not keep the repository, because each later start would fail too. A person or a supervisor can also add one. Then the Worker hears of it with its next message.
+A Ticket has its own copy of these rows, in `ticket_repositories`. It takes them when it is made. When a repository is set to `every_ticket`, the Tickets that did not start yet get it too, and when it leaves the Project, they lose it. A started Ticket keeps what it has, also when the Project changes. `panels ticket repository add` gives a repository of the Project to a Ticket, also while its Worker works, and waits until the checkout is there. If the checkout fails, the Ticket does not keep the repository, because each later start would fail too. `panels ticket repository remove` takes one away again, for example when no machine can clone it. A person or a supervisor can also add one. Then the Worker hears of it with its next message.
 
 ## How work is classified
 
