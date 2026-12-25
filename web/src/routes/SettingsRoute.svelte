@@ -46,5 +46,5 @@
 <style>
   /* The scroller clips at its own edge. It takes the pane's side padding, so that a control
      whose label stands on the text line keeps its full background and focus ring. */
-  :global(.destination-pane--document > .resource > .skeleton-content:has(> .settings-screen)) { inset-inline:calc(-1 * var(--space-4)); padding-inline:var(--space-4); }
+  :global(.destination-pane--document > .resource > .skeleton-content:has(> :is(.settings-screen, .settings-sections--page))) { inset-inline:calc(-1 * var(--space-4)); padding-inline:var(--space-4); }
 </style>

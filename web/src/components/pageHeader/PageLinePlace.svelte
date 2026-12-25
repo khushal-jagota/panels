@@ -53,5 +53,11 @@
   .page-facts-link { color:inherit; text-decoration:none; -webkit-app-region:no-drag; }
   :is(.page-facts-owner, .page-facts-link):hover { color:var(--tone-strong); }
   .page-facts-owner-name { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  @media (max-width:720px) {
+    /* A fact that has no room goes to a second line, which does not show. */
+    .page-facts-text { display:flex; flex-wrap:wrap; align-items:center; height:20px; overflow:clip; }
+    .page-facts-text > :global(*) { max-width:100%; overflow:hidden; text-overflow:ellipsis; line-height:20px; }
+  }
+  @media (max-width:265px) { .page-facts-owner-name { display:none; } }
   @media (prefers-reduced-motion: reduce) { .page-line-name { transition:none; } }
 </style>
