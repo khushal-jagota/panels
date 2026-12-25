@@ -16,6 +16,7 @@ The rule set derives step openers, review notices, error alerts and memory notic
 - a Ticket that moves to another Manager or the Chief, to the new one, unless it made the move. The old one is not told;
 - a change of approval holder, to the previous Chief or Manager unless they made the change. The notice names the mover, the new holder, the Ticket and the stage, even before a proposal arrives;
 - the first message of a new Manager from a [package](managers.md#packages). It goes alone;
+- a result of the [checks of a pull request](github.md#wait-for-checks), to the agent that waits for it. A new wait takes back a result that did not go out yet;
 - a Ticket that enters its final Stage, to its Manager or the Chief, unless that agent approved the final proposal.
 
 Each need has a key for the event that caused it, so a later unrelated change does not send it again. A proposal for the owner is not a need. It appears in [Review](review.md) through [attention](attention.md).
@@ -26,7 +27,7 @@ The mover wakes on the [change signal](live-updates.md) and on a slow timer. Out
 
 For steps, it first interrupts every turn that a change asked to stop. Then it starts each ready Ticket's queued attempt and sends its opener. See [Worker steps](worker-steps.md).
 
-For notices, it takes every open notice for one recipient and sends them as one message, under one submission id. A Manager or the Chief hears every kind. A Ticket's Worker hears only that its own message did not arrive, and not while its Ticket is backlogged or blocked. A Done Ticket's Worker does not hear it. The [record of the message](conversations.md#how-a-send-works) settles the needs in an agent prompt in the same write. A step opener settles through that record too: it names the need's submission, and its fate goes to the attempt through `apply()`. For notices:
+For notices, it takes every open notice for one recipient and sends them as one message, under one submission id. A Manager or the Chief hears every kind. A Ticket's Worker hears only that its own message did not arrive, that a rerun it asked for failed, or the result of checks that it waits for, and not while its Ticket is backlogged or blocked. A Done Ticket's Worker does not hear it. The [record of the message](conversations.md#how-a-send-works) settles the needs in an agent prompt in the same write. A step opener settles through that record too: it names the need's submission, and its fate goes to the attempt through `apply()`. For notices:
 
 - delivered, or uncertain: the notices are done, so a notice that might have arrived is not sent twice;
 - refused, dropped or failed before anything was sent: the notices open again and wait;

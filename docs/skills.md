@@ -5,7 +5,7 @@ A skill is the standing instruction for a kind of agent: the shared Worker skill
 ## What it is made of
 
 - Skill rows in the database. Structured preset guidance generates the specialist skill rows.
-- Published copies. Regular Staff writes each row to a skill folder, and machine code links agent account homes to its own copies.
+- Published copies. Regular Staff writes each row to a skill folder, and machine code puts links to its own copies in the account folder of each agent. fx follows no links, so it gets real copies.
 - A seed packaged with the code. It fills only a new database, so an edit there reaches no running agent.
 - Supporting files beside `SKILL.md`. They live only on disk. The skills backup copies them.
 

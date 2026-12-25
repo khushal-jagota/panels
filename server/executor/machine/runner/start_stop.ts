@@ -242,6 +242,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
             root: this.options.paths.root,
             native_home: native_home.path,
             native_skills_directory: native_home.skills_directory,
+            skill_form: native_home.skill_form,
             owner_kind: entry.owner.kind,
             ...(this.options.paths.server_folders === null
               ? {}

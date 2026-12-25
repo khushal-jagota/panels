@@ -12,6 +12,7 @@ export const claude_manifest: DriverManifest = {
     environment_name: 'CLAUDE_CONFIG_DIR',
     default_path: '~/.claude',
     isolated_directory_name: 'claude',
+    skills: { directory: 'skills', form: 'links' },
     // With CLAUDE_CONFIG_DIR set, Claude reads its account from another file than a terminal does.
     leave_default_unset: true,
   },

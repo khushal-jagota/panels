@@ -16,6 +16,8 @@ export const fx_driver: AgentDriver<null> = {
       environment_name: 'FX_HOME',
       default_path: '~/.fx',
       isolated_directory_name: 'fx',
+      // fx skips a skill that is a symbolic link, with a warning that nobody sees.
+      skills: { directory: 'skills', form: 'copies' },
     },
     // On a Mac, fx keeps its login in one keychain entry.
     accounts: 'one',

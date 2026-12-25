@@ -13,6 +13,7 @@ import { restoreSavedSession } from "./lib/savedSession";
 import { wasSharingFor } from "./desktop/homeSharing";
 import { pictureUrl } from "./lib/sidebarCards";
 import { keepPushSubscription } from "./lib/pushSubscription";
+import { followInstallPrompt } from "./lib/phone/installedApp.svelte";
 import { registerServiceWorker } from "./lib/serviceWorkerRegistration";
 import { readUpdateSession, startingUpdateProgress, takeDesktopUpdateDone } from "./lib/updates/cover";
 
@@ -23,6 +24,7 @@ void queryClient.prefetchQuery(queries.homeSetup());
 const drivers = queryClient.prefetchQuery(queries.drivers());
 
 registerServiceWorker();
+followInstallPrompt();
 
 // Fonts and marks load on first draw and land after the page, which moved the first Ticket page.
 const whenIdle = (work: () => void) => {

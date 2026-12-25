@@ -1,5 +1,6 @@
 import { clientFetch, clientIdentityHeaders } from "./clientIdentity";
 import { writable } from "svelte/store";
+import { forgetStart, startedFromSaved } from "./phone/savedStart";
 import { prepareUpdateScreenReplacement } from "./updates/handoff";
 
 export type ReleaseSnapshot = {
@@ -20,6 +21,8 @@ type ReleaseMonitorOptions = {
   window: ReleaseWindow;
   fetchMeta?: typeof fetch;
   reload?: () => void;
+  /** The page came from a saved copy, so it takes the release of the server without a press. */
+  startedFromSaved?: boolean;
 };
 
 export function readBootAppSha(document: Pick<Document, "querySelector">): string | null {
@@ -55,7 +58,7 @@ export function createReleaseMonitor(options: ReleaseMonitorOptions) {
       snapshot.pageBehindServer
     ) {
       reloadStarted = true;
-      void prepareUpdateScreenReplacement().then(reload).catch(() => {
+      void prepareUpdateScreenReplacement().then(() => forgetStart().catch(() => undefined)).then(reload).catch(() => {
         // Keep the existing screens and their inputs if the handoff cannot be saved.
         reloadStarted = false;
       });
@@ -65,7 +68,8 @@ export function createReleaseMonitor(options: ReleaseMonitorOptions) {
   function observeRunningSha(appSha: string): boolean {
     const pageBehindServer = appSha !== options.bootSha;
     if (!pageBehindServer) reloadStarted = false;
-    publish({ pageBehindServer, reloadRequested: pageBehindServer ? snapshot.reloadRequested : false });
+    if (pageBehindServer && !snapshot.pageBehindServer) void forgetStart();
+    publish({ pageBehindServer, reloadRequested: pageBehindServer && (snapshot.reloadRequested || options.startedFromSaved === true) });
     return pageBehindServer;
   }
 
@@ -111,7 +115,7 @@ export function createReleaseMonitor(options: ReleaseMonitorOptions) {
     started = true;
     options.document.addEventListener("visibilitychange", onVisibilityChange);
     options.window.addEventListener("pageshow", onPageShow);
-    void check();
+    void checkThenReloadIfReady();
   }
 
   function stop(): void {
@@ -151,7 +155,7 @@ let unsubscribeShared: (() => void) | null = null;
 export function startReleaseMonitor(): void {
   if (sharedMonitor) return;
   sharedBootSha = readBootAppSha(document);
-  const monitor = createReleaseMonitor({ bootSha: sharedBootSha, document, window });
+  const monitor = createReleaseMonitor({ bootSha: sharedBootSha, document, window, startedFromSaved });
   sharedMonitor = monitor;
   unsubscribeShared = monitor.subscribe((value) => releaseState.set(value));
   monitor.start();

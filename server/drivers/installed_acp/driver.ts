@@ -20,6 +20,7 @@ export const installed_acp_driver: AgentDriver<null> = {
       environment_name: 'PLAN_INSTALLED_ACP_HOME',
       default_path: '~/.local/share/panels/installed-acp',
       isolated_directory_name: 'installed-acp',
+      skills: { directory: 'skills', form: 'links' },
     },
     // Panels has no sign-in for a connected agent.
     accounts: 'one',

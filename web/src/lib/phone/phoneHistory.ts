@@ -132,6 +132,11 @@ export function createPhoneHistory(view: View, changed: (move: PhoneMove) => voi
         replaceAddress(hash, view);
       });
     },
+    /** Puts another page in the place of this one, also when a sheet over it asked for that. */
+    replacePage(hash: string): void {
+      this.close("sheet");
+      run(() => replaceAddress(hash, view));
+    },
     /** One level out. `exactly`: only the parent will do, not another page that came before. */
     out(parent: string, exactly: boolean): void {
       run(() => {
