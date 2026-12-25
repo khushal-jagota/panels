@@ -14,11 +14,14 @@ const SIGN_IN_ENDED = 'The sign-in to Fly.io ended. The User must sign in again.
 
 export interface FlyAccountsOptions {
   readonly task_count: ForTheHomeOnly['task_count'];
+  /** False while the cloud is off and no account is connected. */
+  readonly can_sign_in: () => boolean;
   /** A stand-in for Fly in a test. */
   readonly sign_in?: FlySignIn;
 }
 export function fly_program({
   task_count,
+  can_sign_in,
   sign_in = new FlySignIn(),
 }: FlyAccountsOptions): ServiceProgram {
   return {
@@ -43,6 +46,8 @@ export function fly_program({
     },
     sign_in: {
       async start(entered) {
+        if (!can_sign_in())
+          throw new PlannerError('validation', 'Cloud computers are off in this home.');
         const email = entered?.email?.trim().toLowerCase();
         if (!email) throw new PlannerError('validation', 'Enter an email address.');
         const attempt = await sign_in.start(email);
