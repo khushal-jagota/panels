@@ -11,13 +11,13 @@ import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 import { SKIP, visit } from "unist-util-visit";
-import { GROUPS, HELD } from "./docs/list.mjs";
+import { GROUPS, HELD, MENU_TITLES } from "./docs/list.mjs";
 
 const folder = resolve(dirname(fileURLToPath(import.meta.url)), "docs");
 const LINK = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
 export const slug = (/** @type {string} */ title) => title.toLowerCase().replace(/'/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
-/** @typedef {{ title: string, slug: string, group: string, address: string, description: string, intro: string, sections: { id: string, title: string, html: string }[], text: string, links: string[] }} Page */
+/** @typedef {{ title: string, slug: string, group: string, under?: string, menu: string, address: string, description: string, intro: string, sections: { id: string, title: string, html: string }[], text: string, links: string[] }} Page */
 /** @param {import("hast").Nodes} node @returns {string} */
 const words_in = (node) => "children" in node ? node.children.map(words_in).join("") : "value" in node ? node.value : "";
 /** On a phone the cells stand under each other, so a wide table says the name of the column in each cell. */
@@ -42,7 +42,13 @@ const address = (/** @type {string} */ title) => title === GROUPS[0].pages[0] ? 
 export function docs(with_held = false) {
   /** @type {string[]} */
   const problems = [];
-  const names = new Map(GROUPS.flatMap(({ title: group, pages }) => pages.map((title) => [title, { title, group, slug: slug(title), address: address(title) }])));
+  /** @type {Record<string, string>} */
+  const menu_titles = MENU_TITLES;
+  const names = new Map(GROUPS.flatMap(({ title: group, pages, under = {} }) => {
+    const entry = (/** @type {string} */ title, /** @type {string | undefined} */ parent) =>
+      /** @type {const} */ ([title, { title, group, under: parent, menu: menu_titles[title] ?? title, slug: slug(title), address: address(title) }]);
+    return [...pages.map((title) => entry(title, undefined)), ...Object.entries(under).flatMap(([parent, titles]) => titles.map((title) => entry(title, parent)))];
+  }));
   const written = new Map();
   for (const name of HELD) if (!names.has(name)) problems.push(`docs/list.mjs: the held page "${name}" is not in GROUPS`);
   for (const file of readdirSync(folder).filter((name) => name.endsWith(".md"))) {
