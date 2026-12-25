@@ -168,7 +168,7 @@ async function private_home() {
   };
 }
 
-test('after a restore, a joined machine and the machine of the home connect, and an old home is still refused', async () => {
+async function machines_connect_after_a_restore() {
   const home = await private_home();
   const joined = home.join('Joined');
   const before_new_machine = await home.backup();
@@ -208,9 +208,9 @@ test('after a restore, a joined machine and the machine of the home connect, and
   home.wake(createDatabase(old_home));
   await expect(home.lease(joined, home.origin)).rejects.toThrow('older move number');
   await expect(home.lease(second, home.socket)).rejects.toThrow('older move number');
-});
+}
 
-test('a home that moved away stays moved, and a backup with a higher number repairs an active home', async () => {
+async function the_right_place_wins() {
   const home = await private_home();
   const target = home.join('Target');
   const before_move = await home.backup();
@@ -237,9 +237,9 @@ test('a home that moved away stays moved, and a backup with a higher number repa
   expect(await home.restore(after_move)).toMatchObject({ exit_code: 0, stderr: '' });
   expect(home.location()).toMatchObject({ move_number: 1, server_url: home.origin });
   expect(home.home_machine()).toBe(target.machine_id);
-});
+}
 
-test('a restore without a readable place of the same home, and an update that goes back, give the exact backup', async () => {
+async function other_restores_stay_exact() {
   const home = await private_home();
   const target = home.join('Target');
   const snapshot = await home.backup();
@@ -272,4 +272,10 @@ test('a restore without a readable place of the same home, and an update that go
   await restore_database_snapshot(snapshot, home.path, { live_stopped: true });
   expect(digest(home.path)).toBe(image);
   expect(readdirSync(home.folder).filter((name) => name.includes('.restore-'))).toEqual([]);
+}
+
+test('a restore keeps the place of the home, and every other restore gives the exact backup', async () => {
+  await machines_connect_after_a_restore();
+  await the_right_place_wins();
+  await other_restores_stay_exact();
 });
