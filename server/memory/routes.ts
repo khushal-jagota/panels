@@ -88,6 +88,11 @@ export function create_memory_routes({
       learning.try_again();
       return view();
     });
+    app.post('/memory/learning/try-again', async (request) => {
+      only_the_user(request);
+      learning.try_again();
+      return view();
+    });
     app.post('/memory/allow-removal', async (request) => {
       only_the_user(request);
       learning.allow_removal();
