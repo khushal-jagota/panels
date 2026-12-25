@@ -111,7 +111,7 @@ Both sides ask the same rule (`permissions/logic/decide.ts`) and act through the
 
 **What waits for the home.** An action that asks the User, a file for a tool, a login that ended, a service that signs each call with the secret of its setup, and a machine whose connector has another version. Nothing goes out, and the agent hears why. When the home is back, it tells each waiting conversation one time for each account, and the agent then does it again. The home does no late action itself. The command of a stage has no chat, so it only fails and says why.
 
-**When no answer came back.** A request that only reads goes out again with the copy. A change does not, because it can have happened. If a home goes silent in the middle of a request and no bytes move, the machine notices it after at most about 12 seconds.
+**When no answer came back.** A request that only reads goes out again with the copy. A change does not, because it can have happened. If a home goes silent in the middle of a request and no bytes move, the machine notices it after 10 to 30 seconds. If the home stops, it notices at once.
 
 What an agent did with a copy goes to the log of the home: when, which conversation, which account and which tool. It has no input and no result. While a machine is away, Settings → Machines says since when, and until when its copy works.
 
