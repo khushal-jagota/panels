@@ -1286,3 +1286,8 @@
 @media (max-width: 720px) {
   :root { --msg-box-w: 264px; --msg-box-h: 300px; --msg-card-w: 264px; }
 }
+
+/* The largest text on the smallest phone: a long word must still fit in a title. */
+@media (max-width: 265px) {
+  :root { --type-page-title: 22px; }
+}
