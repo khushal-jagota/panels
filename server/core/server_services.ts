@@ -36,6 +36,8 @@ import {
 import { createConversationSearchRoutes } from '../conversation/search/routes.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { create_github_routes } from '../github/routes.ts';
+import { HomeGitHub } from '../github/compose.ts';
+import { home_machine_id } from '../machines/home.ts';
 import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
 import { createDriverRoutes } from '../drivers/http/routes.ts';
 import type { BackendHttpRuntime } from '../conversation/snapshot/contracts.ts';
@@ -157,6 +159,11 @@ export class ServerServices {
     'connections',
     (value, stop) => value.close(stop),
     (value) => value.cards.settled(),
+  );
+  readonly github = this.resources.service<HomeGitHub>(
+    'GitHub access',
+    (value, stop) => value.close(stop),
+    (value) => value.settled(),
   );
   database: ReturnType<typeof createDatabase> | undefined;
   readers: DatabaseReaders | undefined;
@@ -308,17 +315,28 @@ export class ServerServices {
         })
       : undefined;
     this.credentials.own(credentials);
-    const connections = core
-      ? create_connections({
-          database,
-          core,
-          config,
-          writes: conversationWrites,
-          child_processes: context.child_processes,
-          now: () => clock.nowUnix(),
+    const { child_processes } = context;
+    const github = core
+      ? new HomeGitHub({
+          child_processes,
+          home_machine: () =>
+            this.executor.value?.backend_controls_for(database.read(home_machine_id)) ?? null,
         })
       : undefined;
+    this.github.own(github);
+    const connections =
+      core && github
+        ? create_connections(
+            {
+              ...{ database, core, config, child_processes },
+              writes: conversationWrites,
+              now: () => clock.nowUnix(),
+            },
+            { github: github.program },
+          )
+        : undefined;
     this.connections.own(connections);
+    const github_access = github && connections ? github.connect(database, connections) : undefined;
     const uploads = new AttachmentUploadService(database, config.db_path, {
       signal: media_lifetime.signal,
     });
@@ -369,6 +387,7 @@ export class ServerServices {
       core,
       credentials,
       connections,
+      github_access,
       uploads,
       conversation_http,
       backendServices,
@@ -436,6 +455,7 @@ export class ServerServices {
       core,
       credentials,
       connections,
+      github_access,
       uploads,
       conversation_http,
       backendServices,
@@ -507,7 +527,7 @@ export class ServerServices {
           prefix: '/api',
           routes: create_github_routes({
             machine_controls: (id) => backendServices.machine_backends?.(id) ?? null,
-            access: null,
+            access: github_access ?? null,
           }),
         },
         {
@@ -535,6 +555,7 @@ export class ServerServices {
       waitingScreensRoot: environments?.waiting_screens_root,
       streamCloseSink: environments?.stream_close_sink,
       executor,
+      github: github_access,
       executorRoutes: environments?.executor_routes,
       httpExposure: options.httpExposure,
     });

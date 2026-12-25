@@ -33,6 +33,24 @@ export interface AskedTool {
   effect: ToolEffect;
 }
 
+/** A sign-in where the person types a short code on a page of the service. */
+export interface ShortCodeAttempt {
+  readonly user_code: string;
+  readonly sign_in_url: string;
+  readonly expires_at: number;
+  /** `approved` one time only. The login is gone after that. */
+  poll(): Promise<
+    | { readonly state: 'waiting' | 'failed' }
+    | { readonly state: 'approved'; readonly login: string }
+  >;
+}
+/** A service whose own program, such as `git`, acts beside the connector with the same login. */
+export interface ProgramSignIn {
+  start_sign_in(): Promise<ShortCodeAttempt>;
+  /** Ends a login of the short code at the service. False: the service did not confirm it. */
+  end_login(login: string): Promise<boolean>;
+}
+
 export const failed = (
   code: string,
   message: string,

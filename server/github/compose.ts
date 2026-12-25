@@ -3,16 +3,18 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import type { ConnectionOperations, ServiceProgram } from '../connections/service.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { backend_executable_path } from '../conversation/snapshot/environment.ts';
 import type { MachineBackendControls } from '../executor/backend_control_relay.ts';
+import type { Database } from '../core/database/contracts.ts';
 import type { OwnedChildProcesses, StopOptions } from '../lifecycle/contracts.ts';
 import { HomeGitHubAccess } from './access.ts';
-import type { GitHubAccessRuntime } from './access.ts';
 import { GitHubClient } from './client.ts';
 import { GITHUB_CONTROL_KEY } from './contracts.ts';
 import { HomeGitHubRelay } from './relay/home.ts';
 import { GitHubOutgoing } from './relay/outgoing.ts';
+import { PROGRAM_TOOLS } from './logic/tools.ts';
 import { GitHubShortCode } from './short_code.ts';
 
 export interface HomeGitHubOptions {
@@ -22,8 +24,9 @@ export interface HomeGitHubOptions {
   readonly environment?: Readonly<NodeJS.ProcessEnv>;
 }
 export class HomeGitHub {
-  readonly client: GitHubClient;
-  readonly short_code: GitHubShortCode;
+  private readonly client: GitHubClient;
+  private readonly short_code: GitHubShortCode;
+  private access: HomeGitHubAccess | null = null;
   private readonly options: HomeGitHubOptions;
   private readonly relay: HomeGitHubRelay;
   private outgoing: Promise<{ readonly thread: GitHubOutgoing; readonly folder: string }> | null =
@@ -40,10 +43,26 @@ export class HomeGitHub {
       child_processes: options.child_processes,
     });
   }
-  access(
-    runtime: Pick<GitHubAccessRuntime, 'database' | 'permissions' | 'accounts'>,
+  /** What the connection of GitHub needs beside the connector. */
+  readonly program: ServiceProgram = {
+    tools: Object.values(PROGRAM_TOOLS).map((tool) => ({
+      ...tool,
+      input_schema: { type: 'object' },
+    })),
+    use_instead: 'Use git or gh for this.',
+    start_sign_in: () => this.short_code.start(),
+    end_login: (login) => this.client.end_login(login),
+    perform: (permit, input) => this.access!.perform(permit, input),
+  };
+  connect(
+    database: Database,
+    { accounts, permissions }: Pick<ConnectionOperations, 'accounts' | 'permissions'>,
   ): HomeGitHubAccess {
-    return new HomeGitHubAccess({ ...runtime, client: this.client, relay: this.relay });
+    const { client, relay } = this;
+    return (this.access = new HomeGitHubAccess({
+      ...{ database, accounts, permissions },
+      ...{ client, relay },
+    }));
   }
   /** A socket path is short, so the folder is not in the data folder of the home. */
   private speak() {

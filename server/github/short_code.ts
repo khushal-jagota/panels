@@ -2,22 +2,12 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { ShortCodeAttempt } from '../connections/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { SignInUnavailable } from '../drivers/core/sign_in.ts';
 import { SignInEngine } from '../drivers/sign_in/engine.ts';
 import type { OwnedChildProcesses, StopOptions } from '../lifecycle/contracts.ts';
 
-export interface ShortCodeAttempt {
-  readonly user_code: string;
-  readonly sign_in_url: string;
-  readonly expires_at: number;
-  /** `approved` one time only. The login is gone after that. */
-  poll(): Promise<
-    | { readonly state: 'waiting' | 'failed' }
-    | { readonly state: 'approved'; readonly login: string }
-  >;
-  cancel(): Promise<void>;
-}
 export interface GitHubShortCodeOptions {
   readonly environment: Readonly<NodeJS.ProcessEnv>;
   /** The home gets GitHub's own tool first when it has none. */
@@ -26,7 +16,7 @@ export interface GitHubShortCodeOptions {
 }
 export class GitHubShortCode {
   private readonly options: GitHubShortCodeOptions;
-  private readonly open = new Set<SignInEngine>();
+  private readonly open = new Set<(options?: StopOptions) => Promise<void>>();
   constructor(options: GitHubShortCodeOptions) {
     this.options = options;
   }
@@ -66,15 +56,15 @@ export class GitHubShortCode {
         return { status: login ? 'authenticated' : 'unauthenticated', account_label: null };
       },
     });
-    this.open.add(engine);
-    const close = async (): Promise<void> => {
-      this.open.delete(engine);
+    const close = async (options?: StopOptions): Promise<void> => {
+      this.open.delete(close);
       try {
-        await engine.shutdown();
+        await engine.shutdown(options);
       } finally {
         await rm(folder, { recursive: true, force: true });
       }
     };
+    this.open.add(close);
     try {
       const session = await engine.start();
       return {
@@ -89,7 +79,6 @@ export class GitHubShortCode {
           await close();
           return found === null ? { state: 'failed' } : { state: 'approved', login: found };
         },
-        cancel: close,
       };
     } catch (error) {
       await close();
@@ -98,6 +87,6 @@ export class GitHubShortCode {
     }
   }
   async shutdown(options?: StopOptions): Promise<void> {
-    await Promise.all([...this.open].map((engine) => engine.shutdown(options)));
+    await Promise.all([...this.open].map((close) => close(options)));
   }
 }

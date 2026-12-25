@@ -6,11 +6,9 @@ import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { is_record } from '../core/records.ts';
 import type { ConnectorOutcome } from '../connections/connector/client.ts';
-import type {
-  Permission,
-  Permit,
-  PermissionRequest,
-} from '../connections/permissions/contracts.ts';
+import type { Accounts } from '../connections/accounts/index.ts';
+import type { Permissions, Permit } from '../connections/permissions/index.ts';
+import { NO_ANSWER, NO_ANSWER_MESSAGE } from '../connections/contracts.ts';
 import { github_no_access, github_not_connected } from '../ticket_workspaces/start_failures.ts';
 import { authorization, type GitHubClient } from './client.ts';
 import * as data from './data.ts';
@@ -24,6 +22,7 @@ import type { RelayRequest } from './relay/contracts.ts';
 import { HomeGitHubRelay } from './relay/home.ts';
 import type { RelayDecision } from './relay/home.ts';
 
+const NO_REFUSAL = { status: null, retry_after: null, link: null };
 const KNOWN_ACCESS_MS = 10 * 60 * 1000;
 const refused = (message: string, status = 403): RelayDecision => ({
   state: 'refused',
@@ -41,21 +40,8 @@ export interface GitHubAccessRuntime {
   readonly database: Database;
   readonly client: GitHubClient;
   readonly relay: HomeGitHubRelay;
-  readonly permissions: {
-    ask(request: PermissionRequest): Promise<Permission>;
-    /** For reads that no agent asked for. */
-    for_regular_staff(account_id: string): Permit;
-  };
-  readonly accounts: {
-    login_for(permit: Permit): string | null;
-    signed_out(account_id: string): void;
-    request_sign_in(
-      ctx: RequestContext,
-      service: string,
-      reason: string,
-      account_id: string | null,
-    ): Promise<unknown>;
-  };
+  readonly permissions: Pick<Permissions, 'ask' | 'for_regular_staff'>;
+  readonly accounts: Pick<Accounts, 'program_login_for' | 'mark_signed_out' | 'request_sign_in'>;
 }
 
 export class HomeGitHubAccess {
@@ -128,14 +114,13 @@ export class HomeGitHubAccess {
     permit: Permit,
     { repository, itself }: { repository: string | null; itself: boolean },
   ): RelayDecision {
-    const login = this.runtime.accounts.login_for(permit);
-    if (login === null) throw new PlannerError('retry_later', 'The GitHub login cannot be read.');
+    const login = this.runtime.accounts.program_login_for(permit);
     return {
       state: 'run',
       authorization: authorization(request.host, login),
       explain: async (status) => {
         if (status === 401 && !(await this.runtime.client.login_works(login))) {
-          this.runtime.accounts.signed_out(account.account_id);
+          this.runtime.accounts.mark_signed_out(account.account_id);
           if (itself && repository) return this.not_connected(repository);
           return 'Regular Staff: GitHub ended this sign-in. Try again to ask the User for a new one.';
         }
@@ -255,10 +240,9 @@ export class HomeGitHubAccess {
   private async with_login<T>(
     account: GitHubAccount,
     use: (login: string) => Promise<T>,
-  ): Promise<T | null> {
+  ): Promise<T> {
     const { accounts, permissions } = this.runtime;
-    const login = accounts.login_for(permissions.for_regular_staff(account.account_id));
-    return login === null ? null : await use(login);
+    return await use(accounts.program_login_for(permissions.for_regular_staff(account.account_id)));
   }
 
   // Regular Staff's own use
@@ -275,7 +259,7 @@ export class HomeGitHubAccess {
         const found = await this.with_login({ account_id, name: null, state: 'active' }, (login) =>
           this.runtime.client.repositories(login),
         );
-        return (found ?? []).map((repository) => ({ ...repository, account_id }));
+        return found.map((repository) => ({ ...repository, account_id }));
       }),
     );
     const first = new Map<string, AccountRepository>();
@@ -285,10 +269,8 @@ export class HomeGitHubAccess {
   }
   /** Sends a change of `gh` that the person allowed after the program ended. */
   perform = async (permit: Permit, input: Record<string, unknown>): Promise<ConnectorOutcome> => {
-    const login = this.runtime.accounts.login_for(permit);
-    if (login === null)
-      return { ok: false, code: 'connection_not_found', message: 'The GitHub login is gone.' };
-    const answer = await this.runtime.client.call(login, {
+    const login = this.runtime.accounts.program_login_for(permit);
+    const sent = this.runtime.client.call(login, {
       host: String(input.host),
       method: String(input.method),
       path: String(input.path),
@@ -298,6 +280,9 @@ export class HomeGitHubAccess {
           ? {}
           : { body: JSON.stringify(input.body) }),
     });
+    const answer = await sent.catch(() => null);
+    if (answer === null)
+      return { ok: false, ...NO_REFUSAL, code: NO_ANSWER, message: NO_ANSWER_MESSAGE };
     let result: unknown = answer.text;
     try {
       result = JSON.parse(answer.text);
@@ -311,7 +296,9 @@ export class HomeGitHubAccess {
     const [first] = errors as Array<{ message?: unknown }>;
     return {
       ok: false,
-      code: answer.status === 401 ? 'authorization_failed' : 'github_refused',
+      ...NO_REFUSAL,
+      status: answer.status,
+      code: 'github_refused',
       message: String(
         (is_record(result) ? result.message : null) ??
           first?.message ??

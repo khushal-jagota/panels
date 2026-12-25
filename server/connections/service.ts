@@ -13,12 +13,11 @@ import type { ConnectorOutcome, ConnectorTool } from './connector/client.ts';
 import { ConnectorUnavailable } from './connector/process.ts';
 import type { Connector } from './connector/process.ts';
 import { failed, NO_ANSWER, NO_ANSWER_MESSAGE } from './contracts.ts';
-import type { ActionAnswer, ActionRequest, ActionResult } from './contracts.ts';
+import type { ActionAnswer, ActionRequest, ActionResult, ProgramSignIn } from './contracts.ts';
 import { Permissions } from './permissions/index.ts';
 import type { Permit } from './permissions/index.ts';
 
-/** A service whose own program, such as `git`, acts beside the connector. */
-export interface ServiceProgram {
+export interface ServiceProgram extends ProgramSignIn {
   /** Lines in the list of tools that only the program can use. */
   readonly tools: readonly ConnectorTool[];
   /** What to use in place of `panels service run` for these tools. */

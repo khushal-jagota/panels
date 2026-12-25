@@ -8,11 +8,7 @@ import { expect, test } from 'vitest';
 import { create as create_ticket, fixture } from '../tests/ticket_fixture.ts';
 import type { RequestContext } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
-import type {
-  Permission,
-  PermissionRequest,
-  Permit,
-} from '../connections/permissions/contracts.ts';
+import type { PermissionAnswer, Permit, Question } from '../connections/permissions/index.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { HomeGitHubAccess } from './access.ts';
 import type { GitHubAccessRuntime, GitHubCaller } from './access.ts';
@@ -54,9 +50,9 @@ const clone = (repository: string) => ({
   body: null,
 });
 
-function start(answer: (request: PermissionRequest) => Permission | null = () => null) {
+function start(answer: (request: Question) => PermissionAnswer | null = () => null) {
   const db = fixture();
-  const asked: PermissionRequest[] = [];
+  const asked: Question[] = [];
   const sign_ins: unknown[] = [];
   /** `account repository` pairs that GitHub opens, and those that it lets push. */
   const opens = new Map<string, { push: boolean }>();
@@ -82,15 +78,15 @@ function start(answer: (request: PermissionRequest) => Permission | null = () =>
       },
     },
     permissions: {
-      ask: async (request: PermissionRequest) => {
+      ask: async (request: Question) => {
         asked.push(request);
         return answer(request) ?? { state: 'run', permit: permit(request.account_id) };
       },
       for_regular_staff: permit,
     },
     accounts: {
-      login_for,
-      signed_out: (id: string) =>
+      program_login_for: login_for,
+      mark_signed_out: (id: string) =>
         db.write((tx) =>
           tx.run("UPDATE connection_accounts SET state='signed_out' WHERE account_id=?", [id]),
         ),
@@ -159,7 +155,7 @@ test('the account follows the repository, then access, then the Project, and a n
 });
 
 test('the permission module gets the action, and its answer reaches the program', async () => {
-  let next: Permission | null = null;
+  let next: PermissionAnswer | null = null;
   const { db, asked, decide, login } = start(() => next);
   account(db, 'one', 'mira');
   await decide(

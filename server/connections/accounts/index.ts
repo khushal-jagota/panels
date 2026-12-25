@@ -1,5 +1,6 @@
 /** The accounts of connected services: connect, sign in, renew, check and disconnect. */
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { EventMutation } from '../../conversation/record/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { RequestContext } from '../../core/contracts.ts';
@@ -21,7 +22,7 @@ import type {
   ConnectorLogin,
   ConnectorOutcome,
 } from '../connector/client.ts';
-import type { SignInAsked } from '../contracts.ts';
+import type { ProgramSignIn, ShortCodeAttempt, SignInAsked } from '../contracts.ts';
 import type { Permissions, Permit } from '../permissions/index.ts';
 import * as data from './data.ts';
 import type { AccountRow } from './data.ts';
@@ -29,6 +30,8 @@ import { own_account_id } from './logic/account_identity.ts';
 import { check_tool } from './logic/check_tool.ts';
 
 interface Attempt {
+  /** A sign-in with a short code. The connector has no part in it. */
+  short_code: ShortCodeAttempt | null;
   /** The mark that the service sends back with the person. */
   oauth_state: string | null;
   /** The iPhone app opened the sign-in, so the last page sends the person back to it. */
@@ -43,6 +46,8 @@ interface Attempt {
   result: ConnectAttempt | null;
   finishing: Promise<void> | null;
 }
+const SHORT_CODE = 'short_code';
+const SHORT_CODE_POLL_MILLISECONDS = 2000;
 const KEY_REFUSED = 'The service did not accept this key.';
 const invalid = (message: string): PlannerError => new PlannerError('validation', message);
 
@@ -54,6 +59,8 @@ export interface AccountsRuntime {
   now(): number;
   /** What a service is called, and its MCP address when it signs in through one. */
   service(service: string): { name: string; mcp_address: string | null; google: boolean };
+  /** The services whose own program needs the login too. */
+  readonly programs: Readonly<Record<string, ProgramSignIn>>;
   seal(text: string): string;
   unseal(sealed: string): string | null;
 }
@@ -66,6 +73,10 @@ export class Accounts {
     this.runtime = runtime;
   }
 
+  private program(service: string): ProgramSignIn | null {
+    const { programs } = this.runtime;
+    return Object.hasOwn(programs, service) ? programs[service]! : null;
+  }
   list(): ConnectionAccount[] {
     const { database, permissions } = this.runtime;
     return database.read((sql) =>
@@ -93,6 +104,13 @@ export class Accounts {
     const row = this.runtime.database.read((sql) => data.read_account(sql, account_id));
     if (row.state !== 'active') throw invalid(`${row.service_name} is signed out.`);
     return row;
+  }
+  /** The login itself, for a program that adds it to its own requests. It uses the permit up. */
+  program_login_for(permit: Permit): string {
+    const row = this.login_for(permit);
+    const login = this.program_login(row);
+    if (login === null) throw invalid(`The login of ${row.service_name} cannot be read.`);
+    return login;
   }
   /** Shows the account as signed out, and "Sign in again". */
   mark_signed_out(account_id: string): void {
@@ -131,10 +149,12 @@ export class Accounts {
 
   // Requests of agents
 
+  /** With an account ID it asks for that account, also when another account of the service works. */
   async request_sign_in(
     ctx: RequestContext,
     service: string,
     reason: string,
+    account_id: string | null = null,
   ): Promise<SignInAsked> {
     const { cards } = this.runtime;
     const origin = ctx.conversationId;
@@ -142,7 +162,12 @@ export class Accounts {
     const known = this.runtime.service(service);
     return await cards.record(origin, (tx): EventMutation<SignInAsked> => {
       const conversation = origin_conversation(tx, ctx);
-      const accounts = data.list_accounts(tx).filter((row) => row.service === service);
+      const accounts = data
+        .list_accounts(tx)
+        .filter(
+          (row) =>
+            row.service === service && (account_id === null || row.account_id === account_id),
+        );
       const active = accounts.find((row) => row.state === 'active');
       if (active)
         return { value: { state: 'connected', account_id: active.account_id }, payloads: [] };
@@ -158,7 +183,10 @@ export class Accounts {
       const made = cards.create_once(
         tx,
         { ctx, conversation, account_id: card.account_id, card },
-        (other) => other.type === 'sign_in' && other.service === service,
+        (other) =>
+          other.type === 'sign_in' &&
+          other.service === service &&
+          (account_id === null || other.account_id === account_id),
       );
       return { value: { state: 'waiting', card_id: made.value }, payloads: made.payloads };
     });
@@ -168,7 +196,9 @@ export class Accounts {
 
   /** The ways to connect that a service takes, with the fields of each. */
   async ways(service: string): Promise<ConnectorAuth[]> {
-    return await this.runtime.client.setup(service);
+    const ways = await this.runtime.client.setup(service);
+    // Its program takes one key. It cannot use a login that the connector makes in its own way.
+    return this.program(service) ? ways.filter(({ type }) => type === 'api_key') : ways;
   }
   async start_sign_in(
     request: {
@@ -186,6 +216,8 @@ export class Accounts {
     const now = this.runtime.now();
     for (const [id, attempt] of this.attempts)
       if (attempt.started.expires_at + CONNECT_ATTEMPT_SECONDS < now) this.attempts.delete(id);
+    const program = this.program(request.service);
+    if (program) return await this.start_short_code(program, request);
     const setup =
       request.client ??
       this.saved_setup(
@@ -212,6 +244,7 @@ export class Accounts {
     };
     this.attempts.set(started.attempt_id, {
       started,
+      short_code: null,
       oauth_state: new URL(begun.authorizationUrl).searchParams.get('state'),
       from_iphone: request.from_iphone,
       service: request.service,
@@ -224,6 +257,46 @@ export class Accounts {
     });
     return started;
   }
+  private async start_short_code(
+    program: ProgramSignIn,
+    request: { service: string; account_id: string | null; from_iphone: boolean },
+  ): Promise<ConnectStarted> {
+    const short_code = await program.start_sign_in();
+    const { user_code, sign_in_url, expires_at } = short_code;
+    const started: ConnectStarted = {
+      attempt_id: randomUUID(),
+      sign_in_url,
+      user_code,
+      expires_at,
+    };
+    this.attempts.set(started.attempt_id, {
+      started,
+      short_code,
+      oauth_state: null,
+      from_iphone: request.from_iphone,
+      service: request.service,
+      connector_service: request.service,
+      mcp_address: null,
+      target: request.account_id,
+      setup: null,
+      result: null,
+      finishing: null,
+    });
+    void this.follow(started.attempt_id);
+    return started;
+  }
+  /** The person can close the app before they type the code, and the sign-in must still count. */
+  private async follow(attempt_id: string): Promise<void> {
+    for (;;) {
+      await delay(SHORT_CODE_POLL_MILLISECONDS, undefined, { ref: false });
+      try {
+        if ((await this.attempt(attempt_id)).state !== 'waiting') return;
+      } catch (error) {
+        console.warn('a sign-in did not finish', error instanceof Error ? error.name : '');
+        return;
+      }
+    }
+  }
   async connect_with_fields(request: {
     service: string;
     account_id: string | null;
@@ -232,6 +305,8 @@ export class Accounts {
     fields: Record<string, string>;
   }): Promise<ConnectionAccount> {
     const { client } = this.runtime;
+    const has_program = this.program(request.service) !== null;
+    if (has_program && request.auth_type !== 'api_key') throw invalid('This service takes a key.');
     return await this.runtime.cards.shield_operation(async () => {
       // A listed service takes a key itself. Only a service that a person added needs its address.
       const mcp_address = request.mcp_address ?? this.saved_address(request.account_id);
@@ -260,6 +335,7 @@ export class Accounts {
       return await this.adopt(
         { ...request, connector_service, mcp_address, target: request.account_id, setup: null },
         login.id,
+        has_program ? { auth_type: request.auth_type, login: request.fields.apiKey! } : null,
       );
     });
   }
@@ -319,6 +395,22 @@ export class Accounts {
     const done = (state: ConnectAttempt['state'], account_id: string | null = null): void => {
       attempt.result = { attempt_id, state, account_id };
     };
+    if (attempt.short_code) {
+      const answer = await attempt.short_code.poll();
+      if (answer.state === 'approved') {
+        const { id } = await this.runtime.client.connect_with_key(attempt.connector_service, {
+          apiKey: answer.login,
+        });
+        const account = await this.adopt(attempt, id, {
+          auth_type: SHORT_CODE,
+          login: answer.login,
+        });
+        return done('connected', account.account_id);
+      }
+      if (answer.state === 'failed')
+        done(attempt.started.expires_at <= this.runtime.now() ? 'timed_out' : 'failed');
+      return;
+    }
     const request = await this.runtime.client.sign_in(attempt_id);
     if (request.status === 'connected' && request.appId) {
       const account = await this.adopt(attempt, request.appId);
@@ -358,6 +450,7 @@ export class Accounts {
       setup,
     }: Pick<Attempt, 'service' | 'connector_service' | 'mcp_address' | 'target' | 'setup'>,
     login_id: string,
+    for_program: { auth_type: string; login: string } | null = null,
   ): Promise<ConnectionAccount> {
     const { client, database, cards, permissions, now } = this.runtime;
     const known = this.runtime.service(service);
@@ -369,9 +462,11 @@ export class Accounts {
       mcp_address,
       connector_id: login.id,
       provider_account_id,
-      name: provider_account_id === null ? null : login.displayName,
-      auth_type: login.authType,
+      // People and agents choose between accounts of a program by the name that the service knows.
+      name: provider_account_id && (for_program ? provider_account_id : login.displayName),
+      auth_type: for_program?.auth_type ?? login.authType,
       sealed_setup: setup && this.runtime.seal(JSON.stringify(setup)),
+      sealed_login: for_program && this.runtime.seal(for_program.login),
     };
     const { row, replaced } = database.write((tx) => {
       const rows = data.list_accounts(tx).filter((row) => row.service === service);
@@ -384,14 +479,19 @@ export class Accounts {
         asked && (provider_account_id === null || asked.provider_account_id === null)
           ? asked
           : undefined;
-      const current = same ?? unverified;
+      // An update leaves this one, so that the person sees that the service needs a sign-in.
+      const never_used = rows.find(
+        (row) =>
+          row.connector_id === null && row.provider_account_id === null && row.checked_at === null,
+      );
+      const current = same ?? unverified ?? never_used;
       if (current) {
         // This can be another person's account.
         if (!same) permissions.end_trust(tx, current.account_id);
         data.use_login(tx, current.account_id, next, now());
         return {
           row: data.read_account(tx, current.account_id),
-          replaced: current.connector_id === login.id ? null : current.connector_id,
+          replaced: current.connector_id === login.id ? null : current,
         };
       }
       const created = {
@@ -409,7 +509,10 @@ export class Accounts {
       data.insert_account(tx, created);
       return { row: created, replaced: null };
     });
-    if (replaced) await this.forget_login(replaced);
+    if (replaced) {
+      if (replaced.connector_id) await this.forget_login(replaced.connector_id);
+      if (this.program_login(replaced) !== for_program?.login) await this.end_login(replaced);
+    }
     await cards.close(
       (card) =>
         card.type === 'sign_in' &&
@@ -432,9 +535,21 @@ export class Accounts {
       console.warn('an old connection login could not be removed', String(error));
     }
   }
-  async disconnect(account_id: string): Promise<void> {
-    await this.runtime.cards.shield_operation(async () => {
+  private program_login(row: AccountRow): string | null {
+    return row.sealed_login && this.runtime.unseal(row.sealed_login);
+  }
+  /** Null when there is nothing to end. A key belongs to the person, so only they can end it. */
+  private async end_login(row: AccountRow): Promise<boolean | null> {
+    const login = row.auth_type === SHORT_CODE ? this.program_login(row) : null;
+    const program = this.program(row.service);
+    return login !== null && program ? await program.end_login(login) : null;
+  }
+  /** `ended` is false when the service did not confirm that the login ended there too. */
+  async disconnect(account_id: string): Promise<{ ended: boolean | null }> {
+    return await this.runtime.cards.shield_operation(async () => {
       const row = this.runtime.database.read((sql) => data.read_account(sql, account_id));
+      // Its program must stop now, also if the connector does not answer.
+      if (row.sealed_login) this.mark_signed_out(account_id);
       if (row.connector_id) {
         const login = (await this.runtime.client.logins()).find(
           ({ id }) => id === row.connector_id,
@@ -447,6 +562,7 @@ export class Accounts {
         `The User disconnected ${row.service_name}, so this did not happen.`,
         (body) => (body.state = 'canceled'),
       );
+      return { ended: await this.end_login(row) };
     });
   }
 
