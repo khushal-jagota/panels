@@ -9,6 +9,7 @@ import {
   type ResendRecordedMessage
 } from "../src/lib/conversation/resendRefused";
 import { fateOfOwnerSend, type SentMessage } from "../src/lib/conversation/sentMessages/fate";
+import { sentMessageLedger, sentMessageLedgerKey } from "../src/lib/conversation/sentMessages/ledger.svelte";
 import type { AttachmentUploadAdapter } from "../src/lib/conversation/attachmentUploads/contracts";
 import type { DeliveredMessage, MessagePiece, OwnerSendBody } from "../src/lib/conversation/wire";
 import { rowForBody } from "../src/lib/conversation/view/presentation";
@@ -16,8 +17,14 @@ import type { RefusedPromptRowBody } from "../src/lib/conversation/view/contract
 import { tabStorage } from "./support/tabStorage";
 import LiveConversationWithQueryClient from "./fixtures/LiveConversationWithQueryClient.svelte";
 
+vi.mock("../src/lib/conversation/ownerSend", async (original) => ({
+  ...(await original<typeof import("../src/lib/conversation/ownerSend")>()),
+  readOwnerSend: vi.fn(async (_owner, message_id) => ({ message_id, conversation_id: null, outcome: "refused",
+    refusal_reason: "backend_did_not_start", refusal_code: null, reason: "gone", conversation_removed: true }))
+}));
+
 type ServerComponent = (renderer: unknown, props: Record<string, unknown>) => void;
-const drawn = vi.hoisted(() => ({ row: null as unknown, tryAgain: null as (() => void) | null, menu: [] as string[] }));
+const drawn = vi.hoisted(() => ({ row: null as unknown, tryAgain: null as (() => void) | null, menu: [] as string[], pane: {} as Record<string, any> }));
 // Server rendering has no buttons to press, so keep what Try again runs and draw the line as usual.
 vi.mock("../src/components/conversation/UndeliveredLine.svelte", async (original) => {
   const line = (await original<{ default: ServerComponent }>()).default;
@@ -30,9 +37,10 @@ vi.mock("../src/components/conversation/UndeliveredLine.svelte", async (original
 // The pane reads its rows in effects, which server rendering does not run. Hand it the one row.
 vi.mock("../src/components/conversation/ConversationPane.svelte", async () => {
   const message = (await import("../src/components/conversation/UserMessage.svelte")).default as unknown as ServerComponent;
-  return { default: ((renderer) => message(renderer, {
-    lens: "full", row: drawn.row, conversationId: null, ownSenderLabel: "owner"
-  })) satisfies ServerComponent };
+  return { default: ((renderer, props) => {
+    drawn.pane = props;
+    message(renderer, { lens: "full", row: drawn.row, conversationId: null, ownSenderLabel: "owner" });
+  }) satisfies ServerComponent };
 });
 
 type PromptRow = Extract<TranscriptRow, { kind: "prompt_refused" }>;
@@ -162,5 +170,24 @@ describe("sending again a message that was not delivered", () => {
     drawn.tryAgain!();
     await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
     expect(sendMessage.mock.calls[0]![0]).toMatchObject({ mode: expected, reconciles_sequence: 7 });
+
+    // Home accepts the first message and refuses it later. It goes again with the choice made after that.
+    const start = vi.fn(async (_body: OwnerSendBody) => ({ fate: "accepted", conversation_id: "c2" }) as unknown as DeliveredMessage);
+    const owner = { kind: "manager" as const, id: `m_${expected}` };
+    void render(LiveConversationWithQueryClient, { props: { persistenceKey: owner.id, label: "Manager", uploadOwner: owner, sendMessage: start } }).body;
+    const ledger = sentMessageLedger(sentMessageLedgerKey(owner), owner);
+    ledger.useTransport(start);
+    const first = { backendKey: "claude", model: "small", reasoningEffort: null };
+    await drawn.pane.onSend([{ piece: "text", text: "Hello." }], "steer", first);
+    const again = () => vi.waitFor(async () => {
+      expect(ledger.messages.map(message => message.fate.kind)).toEqual(["accepted"]);
+      const sends = start.mock.calls.length;
+      await drawn.pane.onSendHeldPromptAgain(ledger.messages[0]!.messageId);
+      expect(start).toHaveBeenCalledTimes(sends + 1);
+      return start.mock.lastCall![0];
+    });
+    expect(await again()).toMatchObject({ model: "small" });
+    drawn.pane.onPreviewRunSelection({ ...first, accountId: "claude", model: "large" });
+    expect(await again()).toMatchObject({ backend_key: "claude", account_id: "claude", model: "large" });
   });
 });
