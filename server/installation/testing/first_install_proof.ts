@@ -11,7 +11,7 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -233,6 +233,53 @@ async function capture_processes(roots: Iterable<number>, required: ReadonlySet<
   } catch (error) {
     report.process_capture_error = String(error);
     throw error;
+  }
+}
+/** The manager is this throwaway computer's own. The proof itself does not run under it. */
+async function survive_manager_end() {
+  const manager = `user@${process.getuid!()}.service`;
+  const pids = async () =>
+    Promise.all(
+      [manager, ...persistent_jobs].map(async (job) => {
+        const scope = job === manager ? [] : ['--user'];
+        const { stdout } = await run_release_command(
+          ['systemctl', ...scope, 'show', job, '--property=MainPID', '--value'],
+          { environment, timeout_seconds: 10, allow_nonzero: true },
+          execution,
+        );
+        return Number(stdout);
+      }),
+    );
+  const crontab = await run('comeback-crontab', ['crontab', '-l']);
+  for (const job of [service + '.machine.service', joined_job])
+    assert.ok(crontab.includes(`/${job}\n`), `The crontab has no comeback line for ${job}`);
+  await run('protection', [
+    'sudo',
+    'sh',
+    join(source, 'scripts/panels_keep_running.sh'),
+    userInfo().username,
+  ]);
+  const before = await pids();
+  process.kill(before[0]!, 'SIGTERM');
+  await delay(3_000);
+  assert.deepEqual(await pids(), before, 'A plain kill of the manager ended a service');
+  const killed = performance.now();
+  process.kill(before[0]!, 'SIGKILL');
+  for (;;) {
+    await delay(1_000);
+    const seconds = (performance.now() - killed) / 1000;
+    const answers = await fetch(`http://127.0.0.1:${port}/api/health`, {
+      signal: AbortSignal.timeout(2_000),
+    }).then(
+      ({ ok }) => ok,
+      () => false,
+    );
+    const now = await pids();
+    if (answers && now.every((pid, index) => pid > 0 && pid !== before[index])) {
+      report.manager_end = { plain_kill: 'nothing ended', forced_kill_back_after: seconds };
+      return;
+    }
+    assert.ok(seconds < 100, `The home did not come back: ${JSON.stringify({ before, now })}`);
   }
 }
 const started_ms = Date.now();
@@ -470,6 +517,7 @@ try {
       named[0].machine_id,
     );
     report.joined_file_turn = { machine_id: named[0].machine_id, conversation_id, stored_file_id };
+    if (system === 'linux') await survive_manager_end();
   }
   if (system === 'darwin') {
     const visual_started = performance.now();

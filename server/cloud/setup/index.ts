@@ -5,6 +5,7 @@ import {
   LINUX_EXECUTOR_ENTRYPOINT,
   LINUX_EXECUTOR_SERVICE_NAME,
 } from '../../environments/linux_executor/configuration.ts';
+import { RELEASE_REPOSITORY } from '../../environments/release/source.ts';
 import type { LinuxExecutorJoinRequest } from '../../environments/linux_executor/contracts.ts';
 import { default_linux_installation_root } from '../../environments/linux_executor/logic/paths.ts';
 import type { EmptyBox } from '../contracts.ts';
@@ -22,15 +23,18 @@ const ARCHIVE = '/var/tmp/regular-staff-machine.tar.gz';
 const JOIN_PROGRAM = 'server/environments/linux_executor/join_main.ts';
 
 /** User services need these packages, and a user who counts as signed in. The image has neither. */
-const prepare = (sha256: string): string => `set -eu
+const prepare = ({ sha256, revision }: MachinePackage): string => `set -eu
 sudo -n sh -s -- "$(id -un)" "$(id -u)" >&2 <<'ROOT'
 set -eu
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq -o Acquire::Retries=5
-apt-get install -y -qq -o Acquire::Retries=5 libpam-systemd dbus-user-session polkitd
+apt-get install -y -qq -o Acquire::Retries=5 libpam-systemd dbus-user-session polkitd cron
 mkdir -p /var/lib/systemd/linger
 : > "/var/lib/systemd/linger/$1"
 systemctl start "user@$2"
+# Without this file the box still works, and cron still starts its services again.
+curl -fsSL --retry 5 --retry-all-errors --max-time 60 -o /root/keep_running.sh "https://raw.githubusercontent.com/${RELEASE_REPOSITORY}/${revision}/scripts/panels_keep_running.sh" \
+  && sh /root/keep_running.sh "$1" || true
 ROOT
 root="$HOME/.regular-staff"
 mkdir -m 700 "$root" "$root/node" "$root/first"
@@ -76,7 +80,7 @@ export async function set_up_box(
     return stdout;
   };
   await seller.write(name, ARCHIVE, createReadStream(machine.path));
-  const home = await run('The preparation of the cloud computer', prepare(machine.sha256));
+  const home = await run('The preparation of the cloud computer', prepare(machine));
   await seller.start_link(name, {
     command: ['/bin/sh', `${home}/.regular-staff/link.sh`],
     port: LINK_PORT,

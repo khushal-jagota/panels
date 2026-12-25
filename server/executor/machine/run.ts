@@ -100,6 +100,15 @@ export async function run_executor(invocation: Invocation): Promise<CommandResul
     } catch (error) {
       if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
     }
+    if (invocation.environment[MACHINE_SERVICE_TRIAL_ENV] !== '1') {
+      const { keep_service_manager_comeback } =
+        await import('./runtime/service_manager_comeback.ts');
+      await keep_service_manager_comeback(
+        paths.root,
+        applicationRootFromEnvironment(invocation.environment),
+        args,
+      );
+    }
     const exit_code = await run_machine_service(
       {
         paths,
