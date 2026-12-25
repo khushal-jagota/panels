@@ -1,15 +1,10 @@
+import { secrets_for_a_new_home } from '../connections/home_files.ts';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import type { Config } from '../core/config.ts';
-import {
-  APNS_KEY_FILE,
-  CREDENTIAL_KEY_FILE,
-  is_loopback_address,
-  UPDATE_TOKEN_FILE,
-  VOICE_KEY_FILE,
-} from '../core/moved_settings.ts';
+import { APNS_KEY_FILE, UPDATE_TOKEN_FILE } from '../core/moved_settings.ts';
 import { update_repository_configuration } from '../core/config.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
@@ -50,23 +45,13 @@ export async function probe_new_address(origin: string, path: string): Promise<u
  * the new server looks by itself. It travels like the other state files, on the same private path.
  */
 export async function secrets_to_move(
-  config: Pick<
-    Config,
-    'credential_key_path' | 'apns' | 'voice_transcription_base_url' | 'voice_transcription_api_key'
-  >,
+  config: Pick<Config, 'db_path' | 'apns'>,
   update_token: string | null,
 ): Promise<Record<string, Buffer>> {
-  const secrets: Record<string, Buffer> = {};
-  if (existsSync(config.credential_key_path))
-    secrets[CREDENTIAL_KEY_FILE] = await readFile(config.credential_key_path);
+  const secrets = await secrets_for_a_new_home(config.db_path);
   if (config.apns) secrets[APNS_KEY_FILE] = await readFile(config.apns.key_path);
   if (update_token && existsSync(update_token))
     secrets[UPDATE_TOKEN_FILE] = await readFile(update_token);
-  if (
-    config.voice_transcription_api_key &&
-    !is_loopback_address(config.voice_transcription_base_url)
-  )
-    secrets[VOICE_KEY_FILE] = Buffer.from(config.voice_transcription_api_key + '\n');
   return secrets;
 }
 
@@ -75,6 +60,7 @@ export function create_server_move(input: {
   readonly database: Database;
   readonly data_directory: string;
   readonly database_path: string;
+  readonly rest_connections: () => Promise<void>;
   readonly write_admission: WriteAdmission;
   readonly update_running: () => boolean;
   readonly package_source: ServerPackageSource | null;
@@ -91,7 +77,6 @@ export function create_server_move(input: {
     state_paths: () => ({
       server_root: data_directory,
       database_path: input.database_path,
-      credential_key_path: config.credential_key_path,
     }),
     settings: config.moved_settings,
     secrets: () => secrets_to_move(config, update_token ?? null),
@@ -104,6 +89,7 @@ export function create_server_move(input: {
             allowed_login: config.trusted_ingress_allowed_login,
           }
         : null,
+    rest_connections: input.rest_connections,
     write_admission: input.write_admission,
     update_running: input.update_running,
     packages: new ServerPackageCache(data_directory, input.package_source),

@@ -1,6 +1,7 @@
 import { CHIEF_ID } from '../../managers/supervisors.ts';
 import { PlannerError, type Principal } from '../../core/contracts.ts';
 import { is_record as record } from '../../core/records.ts';
+import { isReviewerKind } from '../../shared/identity.ts';
 import { agentReviewerChoice } from '../../shared/agentReviewer.ts';
 
 export function parse_principal(
@@ -16,10 +17,7 @@ export function parse_principal(
   const choices = allow_ticket
     ? 'owner, chief, manager, agent, or ticket'
     : 'owner, chief, manager, or agent';
-  if (
-    typeof raw.kind !== 'string' ||
-    !['owner', 'chief', 'manager', 'agent', ...(allow_ticket ? ['ticket'] : [])].includes(raw.kind)
-  )
+  if (!isReviewerKind(raw.kind) && !(allow_ticket && raw.kind === 'ticket'))
     throw new PlannerError('validation', `${field} kind must be ${choices}`, { [field]: raw });
   if (typeof raw.id !== 'string')
     throw new PlannerError('validation', `${field} id must be text`, { [field]: raw });

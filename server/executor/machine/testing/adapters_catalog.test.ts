@@ -334,6 +334,7 @@ it('records a missing model list when cancellation fails to close a query and re
     environment,
     on_failure: notify,
     host: create_machine_adapter_host({
+      executor_root: '/synthetic/executor',
       drivers: await load_executor_drivers(),
       panels_server_url: 'http://127.0.0.1:9',
       child_processes,

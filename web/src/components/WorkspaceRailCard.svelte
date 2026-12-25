@@ -2,11 +2,12 @@
   import { linkLabels } from "../lib/markdownLinks";
   import { onDestroy } from "svelte";
   import { createRailPreviewInput, opensInPlace, spaceOpensRow } from "../lib/workspaceRailInteraction";
-  import { railFocus, focusVisibleGroups } from "../lib/railFocus.svelte";
+  import { shownRailFocus, focusVisibleGroups } from "../lib/railFocus.svelte";
   import type { WorkspaceTicketGroup } from "../lib/workspaceRail";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
   import type { AvatarCharacter } from "../../../server/managers/logic/avatar";
   import { printScene } from "../lib/sidebarScene";
+  import { wideLayout } from "../lib/stage/frame.svelte";
   import { sidebarHeader } from "../lib/sidebarHeader";
   import { fade } from "svelte/transition";
   import { timingProgress } from "../lib/motion/timings";
@@ -29,7 +30,7 @@
     onSelect: () => void; onTicket: (id: string) => void;
     onHover: (target: HTMLElement, immediate?: boolean, focusTarget?: HTMLElement) => void; onWorkerHover: (target: HTMLElement, ticket: WorkItemTicketFacts, immediate?: boolean) => void; onLeave: () => void;
   } = $props();
-  const large = $derived(railFocus.setting === 0);
+  const large = $derived(shownRailFocus() === 0);
   const speech = $derived(large && !!colour);
   const kind = $derived(speech ? conversationSignalKind(signal) : null);
   let character = $state<AvatarCharacter>();
@@ -45,7 +46,7 @@
   let focused = $state(false);
   const lit = $derived(selected || pointed || focused || signal?.message_for_owner === true);
 
-  let bare = $derived(focusVisibleGroups(groups, railFocus.setting).length === 0);
+  let bare = $derived(focusVisibleGroups(groups, shownRailFocus()).length === 0);
   const head = createRailPreviewInput((target, immediate) => onHover(target, immediate), () => onLeave());
   const input = () => head;
   onDestroy(() => head.dispose());
@@ -56,7 +57,7 @@
   <div class="identity" data-has-preview use:sidebarHeader={{large, marked: !!colour, title, onPlace: (next) => placement = next}} onclick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) { const head = event.currentTarget.querySelector<HTMLElement>('.item-head'); head?.click(); } }} onpointerenter={(event) => { pointed = true; if (!suppressBackgroundPreview) input().pointerEnter(event); }} onpointerleave={(event) => { pointed = false; input().leave(event); }} onpointerdown={(event) => { if (!(event.target as HTMLElement).closest('button, a')) input().down(event); }} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()}>
     <a class="item-head" data-signal={kind} class:lit class:marked={!!colour} {href} draggable="false" data-unread={signal?.message_for_owner === true} onclick={(event) => { if (!opensInPlace(event)) return; event.preventDefault(); if (input().click(event)) onSelect(); }} onkeydown={spaceOpensRow} aria-current={selected ? "page" : undefined} data-chief-destination={chief ? "" : undefined} onpointerenter={(event) => input().pointerEnter(event)} onpointerleave={(event) => {if (!(event.relatedTarget instanceof Node) || !event.currentTarget.closest(".identity")?.contains(event.relatedTarget)) input().leave(event);}} onpointerdown={(event) => input().down(event)} onpointermove={(event) => input().move(event)} onpointerup={() => input().end()} onpointercancel={() => input().cancel()} onfocus={(event) => { focused = true; input().focus(event); }} onblur={(event) => { focused = false; input().leave(event); }}>
       {#if large}
-        <span class="dye" aria-hidden="true" transition:sceneFade data-fill={selected ? 2 : pointed || focused ? 1 : 0}
+        <span class="dye" aria-hidden="true" transition:sceneFade data-fill={selected || !wideLayout.current ? 2 : pointed || focused ? 1 : 0}
           style:--paint={colourStep(family, "lit")} style:--art-color={colourStep(family,"light")}
           style:--art-deep={colourStep(family,"deep")} style:--art-ink={colourStep(family,"fill")}>
           <span class="illustration"><span class="print" use:printScene={character}></span></span>

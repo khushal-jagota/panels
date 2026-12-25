@@ -7,6 +7,7 @@ import type { ReadSql } from '../core/database/contracts.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import type { TicketCodeRequest, TicketCodeResult } from '../executor/wire.generated.ts';
 import { WORKTREE_DIRECTORY } from '../files/logic/ticket_folder.ts';
+import type { HomeGitHubAccess } from '../github/access.ts';
 import { github_repository, same_repository } from '../github/logic/repository.ts';
 import { readProject } from '../projects/data/index.ts';
 import type { CodePullRequest, TicketCode, TicketCodeRepository } from '../shared/ticketCode.ts';
@@ -31,6 +32,7 @@ export class TicketCodeService {
   private readonly database: Database;
   private readonly clock: Clock;
   private readonly registry: Pick<HomeExecutorRegistry, 'ask_ticket_code'> | null;
+  private readonly github: Pick<HomeGitHubAccess, 'pull_requests'> | null;
   /** By Ticket and repository name. A restart of the server forgets it, and nothing is lost. */
   private readonly added = new Map<string, Map<string, Added>>();
   private readonly reads = new Map<string, { at: number; running: boolean }>();
@@ -40,10 +42,12 @@ export class TicketCodeService {
     database: Database,
     clock: Clock,
     registry: Pick<HomeExecutorRegistry, 'ask_ticket_code'> | null,
+    github: Pick<HomeGitHubAccess, 'pull_requests'> | null,
   ) {
     this.database = database;
     this.clock = clock;
     this.registry = registry;
+    this.github = github;
   }
   close(): void {
     this.closed = true;
@@ -150,7 +154,10 @@ export class TicketCodeService {
     }
     this.reads.set(ticket_id, { at: now, running: true });
     try {
-      const answer = await this.ask(ticket_id, 'read', READ_LIMIT_SECONDS);
+      const [answer, pull_requests] = await Promise.all([
+        this.ask(ticket_id, 'read', READ_LIMIT_SECONDS),
+        this.github?.pull_requests(ticket_id) ?? null,
+      ]);
       if (this.closed || answer === null) return;
       if (answer.error !== null) throw new Error(answer.error);
       const { known, further } = this.database.read((sql) => ({
@@ -169,7 +176,7 @@ export class TicketCodeService {
       const next: Known = {
         checkouts: answer.checkouts,
         // GitHub can be silent for a moment. What it said last is still the best answer.
-        pull_requests: answer.pull_requests ?? known?.pull_requests ?? null,
+        pull_requests: pull_requests ?? known?.pull_requests ?? null,
       };
       if (!isDeepStrictEqual(known, next)) this.save(ticket_id, next);
     } catch (error) {

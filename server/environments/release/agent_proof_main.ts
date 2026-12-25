@@ -52,6 +52,7 @@ const one_shot_children = new OneShotChildren(processes);
 const machine = new SubprocessBackendProbeEnvironment(one_shot_children);
 const host = create_machine_adapter_host({
   drivers: await load_executor_drivers(),
+  executor_root: join(account, 'machine'),
   panels_server_url: 'http://127.0.0.1:9',
   executable_path: (name) => machine.executable_path(name),
   child_processes: processes,

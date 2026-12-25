@@ -1,5 +1,6 @@
 import { is_record as object } from '../../core/records.ts';
 import { PlannerError, type Principal } from '../../core/contracts.ts';
+import { isReviewerKind } from '../../shared/identity.ts';
 import type { WorkflowDefinition } from '../../worker_types/contracts.ts';
 import type {
   PendingTicketProposal,
@@ -121,7 +122,7 @@ export function approvals_from_json(raw: string, values: TicketFieldValues): Tic
       require(object(item.principal) && exact(item.principal, ['kind', 'id']));
       require(
         typeof item.principal.id === 'string' &&
-          ['owner', 'chief', 'manager', 'agent', 'ticket'].includes(String(item.principal.kind)),
+          (isReviewerKind(item.principal.kind) || item.principal.kind === 'ticket'),
       );
       principal = item.principal as unknown as Principal;
     }

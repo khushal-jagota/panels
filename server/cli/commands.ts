@@ -95,6 +95,12 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
 
   const daily_time = 'Use server-local 24-hour HH:MM with digits 0–9.';
+  group('account', 'Read the accounts of each agent program.', 'everyone');
+  command(
+    'account list',
+    'List accounts, where each is signed in, and how much is left. It refreshes old figures first.',
+    [json_output()],
+  );
   group('agent', 'Read staff activity.', 'everyone');
   command('agent list', 'List active staff and their current activity.', [json_output()]);
   group('attention', 'Read where User involvement went over selected dates.', 'data');
@@ -201,7 +207,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
 
   group(
     'credential',
-    'List and request credentials by name. Only a running command reads a value.',
+    'List and request saved keys by name. Only a running command reads a value.',
     'data',
   );
   command('credential list', 'List credential names and metadata without secret values.', [
@@ -225,29 +231,114 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     option('expected_revision', '--expected-revision <INTEGER>', integer(1), { required: true }),
     json_output(),
   ]);
-  command('credential request', 'Ask the User for a named API key in this conversation.', [
-    option('request_id', '--request-id <UUID>', uuid, { required: true }),
-    option('name', '--name <TEXT>', text, { required: true }),
-    option('provider', '--provider <TEXT>', text, { required: true }),
-    option('use_context', '--use <TEXT>', text, { required: true }),
-    option('auth_kind', '--auth-kind <CHOICE>', choice(['bearer', 'header', 'fields']), {
-      required: true,
-    }),
-    option('header_name', '--header-name <TEXT>', text, {}),
-    option('field_names', '--field <NAME>', text, {
-      description: 'A named value for --auth-kind fields. Repeat for each field.',
-      repeat: true,
-    }),
-    option('file_field_names', '--file-field <NAME>', text, {
-      description: 'A named value the User enters from a file, such as a .p8 key. Repeat for each.',
-      repeat: true,
-    }),
-    option('help_hint', '--help-text <TEXT>', text, {}),
-    option('help_url', '--help-url <TEXT>', text, {}),
-    option('replace_id', '--replace-id <TEXT>', text, {}),
-    option('expected_revision', '--expected-revision <INTEGER>', integer(1), {}),
+  command(
+    'credential request',
+    'Ask the User for a named key in this conversation. Use it when a program needs the key itself, such as a website, or when `panels service` does not know the service.',
+    [
+      option('request_id', '--request-id <UUID>', uuid, { required: true }),
+      option('name', '--name <TEXT>', text, { required: true }),
+      option('provider', '--provider <TEXT>', text, { required: true }),
+      option('use_context', '--use <TEXT>', text, { required: true }),
+      option('auth_kind', '--auth-kind <CHOICE>', choice(['bearer', 'header', 'fields']), {
+        required: true,
+      }),
+      option('header_name', '--header-name <TEXT>', text, {}),
+      option('field_names', '--field <NAME>', text, {
+        description: 'A named value for --auth-kind fields. Repeat for each field.',
+        repeat: true,
+      }),
+      option('file_field_names', '--file-field <NAME>', text, {
+        description:
+          'A named value the User enters from a file, such as a .p8 key. Repeat for each.',
+        repeat: true,
+      }),
+      option('help_hint', '--help-text <TEXT>', text, {}),
+      option('help_url', '--help-url <TEXT>', text, {}),
+      option('replace_id', '--replace-id <TEXT>', text, {}),
+      option('expected_revision', '--expected-revision <INTEGER>', integer(1), {}),
+      json_output(),
+    ],
+  );
+
+  group('service', 'Use the services that the User connected, such as mail or a calendar.', 'data');
+  const SERVICE_ACCOUNT = () =>
+    argument('account', '<SERVICE_OR_ACCOUNT>', text, {
+      description: 'The service, or the account ID when a service has more than one account.',
+    });
+  const SCRIPT = () =>
+    option('script', '--script <FILE>', readable_path('file', true), {
+      description:
+        'The script that sends this. The User approves a script once for one account. A changed script asks again.',
+    });
+  command('service list', 'List the connected accounts and what each one allows.', [json_output()]);
+  command('service tools', 'List the tools of one account, and what each one does now.', [
+    SERVICE_ACCOUNT(),
+    option('search', '--search <TEXT>', text, { description: 'Only tools with these words.' }),
+    option('tool', '--tool <NAME>', text, { description: 'Show one tool and its input.' }),
     json_output(),
   ]);
+  command(
+    'service run',
+    'Run one tool with a JSON input. If the User must allow it, the card stays open and Regular Staff does it after the answer.',
+    [
+      SERVICE_ACCOUNT(),
+      argument('tool', '<TOOL>', text, {}),
+      json_input(),
+      SCRIPT(),
+      json_output(),
+    ],
+  );
+  command(
+    'service direct',
+    'Send one request to a service outside its list of tools. Use the tool instead if one does the same thing. The input has method, endpoint, and optionally query, headers and body.',
+    [SERVICE_ACCOUNT(), json_input(), SCRIPT(), json_output()],
+  );
+  command(
+    'service as',
+    'Run git or gh with one GitHub account. Use it only if the wrong account was used.',
+    [
+      argument('account', '<ACCOUNT>', text, {
+        description: 'The name or the ID of the account in `panels service list`.',
+      }),
+      argument('program', '<PROGRAM...>', text, {
+        description: 'The command after --, for example: -- git push origin fix',
+      }),
+    ],
+  );
+  command(
+    'service file',
+    'Give a file to the home for a tool. Put the printed object in the input of the tool. A file that a tool gives back has a link for `panels file get`.',
+    [argument('path', '<FILE>', readable_path('file', true), {}), json_output()],
+  );
+  command('service request', 'Ask the User to connect a service or to sign in again.', [
+    argument('service', '<SERVICE>', text, {}),
+    option('reason', '--reason <TEXT>', text, {
+      required: true,
+      description: 'What you need it for, in one short sentence.',
+    }),
+    json_output(),
+  ]);
+  command('service result', 'Print the result of an action that the User allowed.', [
+    argument('card_id', '<CARD_ID>', text, {}),
+    json_output(),
+  ]);
+  command(
+    'service permissions',
+    'Change what an account allows. Only The Boss and the User can do this.',
+    [
+      SERVICE_ACCOUNT(),
+      option('permission', '--set <CHOICE>', choice(['none', 'changes', 'custom']), {
+        description: 'none: no permissions. changes: ask before changes. custom: for each tool.',
+      }),
+      ...(['allow', 'ask', 'off'] as const).map((tool_choice) =>
+        option(tool_choice, `--${tool_choice} <TOOL>`, text, {
+          description: `Under custom, set this tool to ${tool_choice}. Repeat for each tool.`,
+          repeat: true,
+        }),
+      ),
+      json_output(),
+    ],
+  );
 
   group('dataset', 'Define datasets and read their dated rows.', 'data');
   command('dataset create', 'Create a dataset from a JSON definition.', [
@@ -367,6 +458,18 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         required: true,
       }),
       option('live_stopped', '--live-stopped', boolean, { required: true }),
+    ],
+  );
+  command(
+    'environment take-over-machines',
+    'Make this stopped home the one that its machines accept. Stop every other copy of it first.',
+    [
+      option('database', '--database <FILE>', readable_path('file', true), { required: true }),
+      option('live_stopped', '--live-stopped', boolean, { required: true }),
+      option('yes', '--yes', boolean, {
+        default: false,
+        description: 'Confirm that no other copy of this home runs.',
+      }),
     ],
   );
   command('environment run', 'Replace this process with panels serve for one prepared instance.', [
@@ -510,12 +613,16 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     option('reasoning_effort', '--reasoning-effort <TEXT>', text, {
       description: 'Reasoning effort, for a model that takes one.',
     }),
+    option('account', '--account <NAME>', text, {
+      description:
+        'Account of that backend, by name (panels account list). Default: the default account.',
+    }),
     option('goal_file', '--goal-file <FILE>', readable_file, {
       description: 'Read the Manager purpose from this file, or - for stdin.',
     }),
     json_output(),
   ]);
-  command('manager configure', "Change a Manager's backend, model, and reasoning effort.", [
+  command('manager configure', "Change a Manager's backend, model, reasoning effort, or account.", [
     MANAGER_ID(),
     option('backend', '--backend <BACKEND>', text, {
       description: 'Backend for its conversation.',
@@ -523,6 +630,9 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     option('model', '--model <MODEL>', text, { description: 'Model on that backend.' }),
     option('reasoning_effort', '--reasoning-effort <TEXT>', text, {
       description: 'Reasoning effort, for a model that takes one.',
+    }),
+    option('account', '--account <NAME>', text, {
+      description: 'Account for its next conversation, by name (panels account list).',
     }),
     json_output(),
   ]);
@@ -901,6 +1011,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     json_output(),
   ]);
+  command('project repositories', 'List the repositories of the connected GitHub accounts.', [
+    option('search', '--search <TEXT>', text, { description: 'Only names with these words.' }),
+    json_output(),
+  ]);
   command('project list', 'List projects with their repositories.', [
     ...page_inputs(),
     json_output(),
@@ -1030,6 +1144,12 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'message status',
     'Show delivery status for a message ID from send-message.',
     [argument('message_id', '<MESSAGE_ID>', text, {}), json_output()],
+    { audience: 'everyone' },
+  );
+  command(
+    'wait-for-checks',
+    'Get a message when the GitHub checks of a pull request end, so that you can end your turn.',
+    [argument('url', '<PULL_REQUEST_URL>', text), json_output()],
     { audience: 'everyone' },
   );
   command(
@@ -1305,15 +1425,23 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     TICKET_ID(),
     json_output(),
   ]);
-  command('ticket restart-worker', 'Restart the Worker of a Ticket, optionally on another model.', [
-    TICKET_ID(),
-    option('backend', '--backend <BACKEND>', text, { description: 'Backend to restart on.' }),
-    option('model', '--model <MODEL>', text, { description: 'Model on that backend.' }),
-    option('reasoning_effort', '--reasoning-effort <TEXT>', text, {
-      description: 'Reasoning effort, for a model that takes one.',
-    }),
-    json_output(),
-  ]);
+  command(
+    'ticket restart-worker',
+    'Restart the Worker of a Ticket, optionally on another model or account.',
+    [
+      TICKET_ID(),
+      option('backend', '--backend <BACKEND>', text, { description: 'Backend to restart on.' }),
+      option('model', '--model <MODEL>', text, { description: 'Model on that backend.' }),
+      option('reasoning_effort', '--reasoning-effort <TEXT>', text, {
+        description: 'Reasoning effort, for a model that takes one.',
+      }),
+      option('account', '--account <NAME>', text, {
+        description:
+          'Account of the backend, by name (panels account list). Default: the saved one.',
+      }),
+      json_output(),
+    ],
+  );
   command('ticket rerun', 'Rerun the command of a Ticket at a command stage.', [
     argument('ticket_id', '[TICKET_ID]', text, {
       envNames: ['PLAN_TICKET_ID'],

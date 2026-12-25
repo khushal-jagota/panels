@@ -16,7 +16,16 @@ export const opencode_driver: AgentDriver<null> = {
       environment_name: 'OPENCODE_CONFIG_DIR',
       default_path: '~/.config/opencode',
       isolated_directory_name: 'opencode',
+      skills: { directory: 'skills', form: 'links' },
+      account_folders: {
+        XDG_CONFIG_HOME: 'xdg-config',
+        XDG_DATA_HOME: 'xdg-data',
+        XDG_STATE_HOME: 'xdg-state',
+        XDG_CACHE_HOME: 'xdg-cache',
+      },
     },
+    // The login is in `opencode/auth.json` below the data root.
+    accounts: 'several',
     launcher_environment_names: ['PLAN_OPENCODE_EXECUTABLE', 'OPENCODE_CONFIG'],
     reserved_environment_prefixes: ['OPENCODE_'],
     account_install: {

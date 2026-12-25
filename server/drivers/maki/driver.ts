@@ -16,8 +16,10 @@ export const maki_driver: AgentDriver<null> = {
       environment_name: 'PLAN_MAKI_CONFIG_ROOT',
       default_path: '~/.config',
       isolated_directory_name: 'maki',
-      skills_directory: 'maki/skills',
+      skills: { directory: 'maki/skills', form: 'links' },
     },
+    // The login is in `auth/` below the changed HOME.
+    accounts: 'several',
     launcher_environment_names: ['PLAN_MAKI_EXECUTABLE'],
     reserved_environment_prefixes: ['MAKI_'],
     account_install: {

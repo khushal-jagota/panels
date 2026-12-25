@@ -8,6 +8,7 @@ const failure_messages: Record<string, string> = {
   runtime_failure: 'The source script failed.',
   malformed_protocol: 'The source sent an invalid host message.',
   credential_unavailable: 'A required credential is unavailable.',
+  service_failed: 'A connected service did not do the request.',
   transport_failure: 'The provider request failed.',
   http_error: 'The provider returned an HTTP error.',
   invalid_json: 'The provider returned invalid JSON.',
@@ -23,6 +24,7 @@ export function failure_message(
     http_status: number | null;
     exception_type?: string | null;
     source_line?: number | null;
+    response_body?: string | null;
   } | null,
 ): string | null {
   if (!f) return null;
@@ -30,6 +32,7 @@ export function failure_message(
     f.code === 'budget_exhausted' && f.budget !== null && f.budget !== 'wall_seconds'
       ? 'The run exceeded an execution limit.'
       : failure_messages[f.code]!;
+  if (f.code === 'service_failed' && f.response_body) message += ` ${f.response_body}`;
   if (f.budget !== null) message += ` Limit: ${f.budget}.`;
   if (f.http_status !== null) message += ` HTTP status: ${f.http_status}.`;
   if (f.exception_type != null) message += ` ${f.exception_type}.`;

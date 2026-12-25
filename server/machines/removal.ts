@@ -1,3 +1,4 @@
+import { forget } from '../conversation/account_readings/index.ts';
 /** Remove a machine that answers, or say that a lost one is gone. */
 import { now_ms } from '../executor/clock.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
@@ -20,6 +21,7 @@ import {
   pushed_branches,
   work_on_machine,
 } from '../work_moves/removed_machine.ts';
+import type { BranchReader } from '../work_moves/removed_machine.ts';
 import type {
   KeptWorkView,
   MachineRemovalCheck,
@@ -37,6 +39,7 @@ export interface MachineRemovalServices {
   readonly database: Database;
   readonly system: ConversationSystem;
   readonly registry: Pick<HomeExecutorRegistry, 'get' | 'kept_work' | 'server_moves'>;
+  readonly github?: BranchReader;
   readonly now: () => number;
 }
 const refused = (message: string) => new PlannerError('validation', message);
@@ -90,10 +93,9 @@ function write_removal(tx: TransactionSql, machine_id: string, now: number): Mai
     now,
     machine_id,
   ]);
+  forget(tx, { machine_id });
   for (const table of [
     'machine_presence',
-    'machine_backend_state',
-    'machine_backend_snapshots',
     'conversation_native_timer_slots',
     'ticket_worker_setups',
   ])
@@ -260,7 +262,7 @@ export class MachineRemovals {
    * two machines at work on one Ticket. The caller runs the operation, which starts the work.
    */
   async gone(machine_id: string, destination_id: string | null): Promise<WorkMoveOperation | null> {
-    const { database, now } = this.services;
+    const { database, github, now } = this.services;
     const check = (sql: ReadSql) => {
       const { name } = this.removable(sql, machine_id);
       if (machine_is_present(sql, now_ms(), machine_id))
@@ -275,7 +277,7 @@ export class MachineRemovals {
       }
       return owners;
     };
-    const pushed = await pushed_branches(database, database.read(check));
+    const pushed = await pushed_branches(database, database.read(check), github);
     const { operation, moved, ended } = database.write((tx) => {
       const owners = check(tx);
       const moved = new Set<string>();

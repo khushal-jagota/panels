@@ -18,7 +18,7 @@ Hello, agents, model, look, packages, GitHub and first task. Each Continue saves
 - **Model** gives the agent and the model to The Boss and to new Managers. Each Worker type whose own agent is not ready gets them too. A default is saved as an empty model, which is the agent's own choice.
 - **Look** saves to the same place as the avatar editor.
 - **Packages** shows the packages that ship with Regular Staff, with the card of the Packages page. Continue adds them with `POST /api/home-setup/packages`. Their Worker types follow the rule of the model step.
-- **GitHub** shows only when the home has the Coding package. While a machine has no Git, the page looks for it every five seconds and goes on by itself. A Mac can install it with Apple's tools: `POST /api/github/git/install` opens Apple's own window on that Mac. On Ubuntu and Debian the machine names the command (`server/github/logic/git_command.ts`). Another system, or a machine with older code, gets no command.
+- **GitHub** shows only when the home has the Coding package. It [connects GitHub](github.md) and asks for no repositories. Then the setup goes on by itself. A machine without Git does not stop this step. A card says how to install Git, and the page looks for it every five seconds until it is there. A Mac can install it with Apple's tools: `POST /api/github/git/install` opens Apple's own window on that Mac. On Ubuntu and Debian the machine names the command (`server/github/logic/git_command.ts`). Another system, or a machine with older code, gets no command.
 - **First task** can be empty.
 
 An agent that installs or waits for its sign-in is enough to go on. A line next to Back shows it, also when its install failed. In the app, a failed install shows as a problem card in the sidebar (`web/src/lib/homeSetup/agentWatch.svelte.ts`).
@@ -46,7 +46,7 @@ The wait holds only while The Boss has no conversation. If the person writes to 
 
 The task is sent once. It has its message ID before the send, and the message record holds each message before an agent gets it. A home that stops between the send and the end of the file finds the ID in the record, and does not send again. A start that failed goes again with a new ID, after 30 seconds at the earliest. The third failed start is the last one, and its refused message stays in the conversation. A Stop ends the task.
 
-Until The Boss has a conversation, his page says what the task waits for. "Choose your agents" opens that step again over the app. Without a task, he asks for one. If the Coding package then has no project with code, he offers "Connect GitHub".
+Until The Boss has a conversation, his page says what the task waits for. "Choose your agents" opens that step again over the app. Without a task, he asks for one. If the Coding package then has no project with code, and GitHub is not connected, he offers "Connect GitHub".
 
 ## Known limits
 

@@ -91,6 +91,7 @@ test('a Web Push alarm decrypts with its subscription keys and keeps its warning
         handlers[name] = handler;
       },
       registration: { showNotification },
+      location: new URL('https://home.test/service-worker.js'),
     },
   });
   handlers.push({ data: { json: () => payload }, waitUntil() {} });

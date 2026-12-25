@@ -20,6 +20,7 @@ import type {
 import { settled_ticket_group } from './logic/status_presentation.ts';
 import { agentApprovalLabel } from './logic/agent_status_words.ts';
 import * as data from './data/index.ts';
+import { github_blocker } from '../github/data.ts';
 import { read_machine } from '../machines/data.ts';
 import { blocker_summary } from './data/blocks.ts';
 import { current_decision } from './data/step_attempts.ts';
@@ -117,6 +118,7 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
     employee_backend: ticket.employee_backend,
     employee_launch_model: ticket.employee_launch_model,
     employee_launch_reasoning_effort: ticket.employee_launch_reasoning_effort,
+    employee_account_id: ticket.employee_account_id,
     stage: ticket.stage,
     deadline: ticket.deadline,
     starting_branch: ticket.starting_branch,
@@ -247,6 +249,14 @@ export function review_conversations(sql: ReadSql, ticket_id: string): ReviewCon
     })
     .sort((a, b) => a.created_at - b.created_at);
 }
+/** Only a wait that a person or a machine update can end is on the page. */
+export function github_wait(sql: ReadSql, ticket: Ticket): Json {
+  const reason =
+    ticket.step_attempt?.state === 'queued' && !ticket.is_backlogged
+      ? github_blocker(sql, ticket.id, ticket.machine_id)
+      : null;
+  return reason === null ? {} : { github_wait: reason };
+}
 export function ticket_detail(sql: ReadSql, id: string, now: number, reader: Principal): Json {
   const broken = broken_ticket(sql, id);
   if (broken) return broken;
@@ -261,6 +271,7 @@ export function ticket_detail(sql: ReadSql, id: string, now: number, reader: Pri
   const result = {
     ...detail,
     machine_name: ticket_machine_name(sql, ticket),
+    ...github_wait(sql, ticket),
     ...((card || pages.length) && {
       pending_proposal: {
         ...(detail.pending_proposal as Json),

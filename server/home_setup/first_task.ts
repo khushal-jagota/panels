@@ -1,3 +1,4 @@
+import { connected_accounts } from '../connections/connected.ts';
 import type { AreaServices } from '../core/authority/register.ts';
 import { CHIEF, OWNER } from '../core/contracts.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
@@ -128,13 +129,21 @@ function waits_for(sql: ReadSql, has_task: boolean): FirstTask['waits_for'] {
   if (!is_ready(sql, boss_agent(sql))) return 'agent';
   if (has_task) return null;
   const has_coding = packages_here(sql)('coding').added_manager_id !== null;
-  const has_code = sql.get('SELECT 1 FROM project_repositories LIMIT 1');
-  return has_coding && has_code === undefined ? 'code' : null;
+  // The Boss makes the project himself, from any repository that this account opens.
+  const has_code =
+    sql.get('SELECT 1 FROM project_repositories LIMIT 1') !== undefined ||
+    connected_accounts(sql, 'github').some(({ state }) => state === 'active');
+  return has_coding && !has_code ? 'code' : null;
 }
 const boss_agent = (sql: ReadSql): string =>
   read_chief_settings(sql).launch_defaults.employee_backend;
 function is_ready(sql: ReadSql, key: string): boolean {
-  const card = stored_catalog(sql, home_machine_id(sql), require_conversation_backend_key(key));
+  const card = stored_catalog(
+    sql,
+    home_machine_id(sql),
+    require_conversation_backend_key(key),
+    null,
+  );
   return card !== null && agent_is_ready(card);
 }
 interface RecordedSend {
