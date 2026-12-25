@@ -68,7 +68,12 @@
   .review-page { position:absolute; z-index:2; inset:0; overflow:hidden; background:var(--surface-1); }
   /* It grows upward, because the bottom of the page is often under the box. */
   .message { position:absolute; display:flex; flex-direction:column; justify-content:flex-end; }
-  .message :global(.review-reply) { margin-top:0; }
+  /* What Panels says about a message stands above the box, so that the text stays on its place. */
+  .message :global(:is([data-review-staff-message], .review-reply)) { display:flex; flex-direction:column; margin-top:0; }
+  .message :global(:is(.review-chief-error, .review-reply-note)) { order:-1; }
+  .message :global(.review-chief-error) { padding:0; }
+  .message :global(:is(.review-chief-error, .review-reply-note, .review-sent-line)) { margin:0 0 var(--space-3); border-radius:var(--radius-md); background:var(--surface-1); }
+  .message :global(:is(.review-reply-note, .review-sent-line)) { padding:var(--space-2) var(--space-3); }
   .message :global(.chat-box) { justify-content:center; min-height:min(var(--box-line), 56px); background:transparent !important; border-color:transparent !important; box-shadow:none !important; }
   .message :global(:is(.chat-box, textarea, .button, .choice)) { color:var(--box-ink) !important; }
   .message :global(textarea) { font-family:var(--box-font) !important; font-size:var(--box-size) !important; }
