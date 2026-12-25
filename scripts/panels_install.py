@@ -892,7 +892,6 @@ INSTALLER_STEPS = {
     "Starting the machine code.": "Starting the part that runs your agents.",
 }
 INSTALLER_REFUSAL = "Home setup refused: "
-STOPPED_INSTALLER = "Home installation interrupted"
 # A last line for a person who has the source code, and a repeat of what this script says.
 UNUSED_LINES = ("Next steps: see ops/", "Use this home's command: ")
 STOPPED = "Stopped. Nothing was installed. Run the command again when you are ready."
@@ -1140,13 +1139,14 @@ def main() -> None:
             except subprocess.CalledProcessError:
                 raise ValueError(output.reason()) from None
             except SystemExit:
-                # A rollback that could not finish names what it left.
-                print(
-                    STOPPED
-                    if (output.refusal or STOPPED_INSTALLER).endswith(STOPPED_INSTALLER)
-                    else f"Regular Staff setup refused: {output.refusal}",
-                    file=sys.stderr,
-                )
+                # A rollback that could not finish leaves the folder and says why.
+                if not os.path.lexists(args.root):
+                    end = STOPPED
+                elif output.refusal is None:
+                    end = "The stop came too late: Regular Staff is installed."
+                else:
+                    end = f"Regular Staff setup refused: {output.refusal}"
+                print(f"\n{end}", file=sys.stderr)
                 raise
         address = f"http://127.0.0.1:{args.port}"
         say("\nRegular Staff is running.")
