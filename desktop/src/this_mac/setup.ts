@@ -261,8 +261,8 @@ export class ThisMacSetup {
 
   /** What scripts/panels_install.py does for `join` on a Mac. The release's own code does the join. */
   private async joinHome(home: HomeToJoin): Promise<Partial<ThisMacSetupView>> {
-    if (!canJoinHome()) throw new Error('This Mac already has Regular Staff. One macOS account can serve one home.');
     refuseOldMac();
+    if (!canJoinHome()) throw new Error('This Mac already has Regular Staff. One macOS account can serve one home.');
     this.set({ step: 'download' });
     return this.withRelease('mac', await home.revision(), async (unpacked) => {
       const { archive, release } = unpacked;

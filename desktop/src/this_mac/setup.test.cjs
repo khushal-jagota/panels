@@ -414,4 +414,5 @@ test('a full disk or an old macOS stops the setup before the download, and an ol
   assert.equal(mac.setup.view().mac_too_old, true);
   assert.equal(canJoinHome(), false);
   assert.equal((await mac.setup.start()).problem, 'Regular Staff needs macOS 15 or newer on this Mac.');
+  assert.equal((await mac.setup.join({})).problem, 'Regular Staff needs macOS 15 or newer on this Mac.');
 });
