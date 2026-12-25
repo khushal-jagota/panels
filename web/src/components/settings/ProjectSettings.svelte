@@ -5,6 +5,7 @@
   import { mutateJson } from "../../lib/mutate";
   import { settingsHref } from "../../lib/settings/address";
   import { errorMessage } from "../../lib/ui";
+  import { address_holds_a_login } from "../../../../server/shared/repositoryAddress";
   import type { PageMenuEntry } from "../../lib/pageHeader/contracts";
   import type { ProjectRepository } from "../../../../server/projects/contracts.ts";
   import Button from "../Button.svelte";
@@ -24,8 +25,12 @@
   let failed = $state<{ id: string; text: string } | null>(null);
 
   const USES = [{ value: "every_ticket", label: "In every task" }, { value: "when_needed", label: "When needed" }] as const;
-  const place = ({ repository_url, default_branch }: ProjectRepository) =>
-    `${githubOwnerAndName(repository_url) ?? repository_url}${default_branch ? `, branch ${default_branch}` : ""}`;
+  /** An address from before the check can hold a password. The page never shows it. */
+  const place = ({ repository_url: saved, default_branch }: ProjectRepository) => {
+    const unsafe = address_holds_a_login(saved);
+    const address = unsafe ? saved.replace(/\/\/[^/]*@/, "//") : saved;
+    return `${githubOwnerAndName(address) ?? address}${default_branch ? `, branch ${default_branch}` : ""}${unsafe ? ". Its address holds a password or a token. Ask The Boss to change it." : ""}`;
+  };
 
   async function change({ id }: ProjectRepository, request: { method: "PATCH"; body: object } | { method: "DELETE" }): Promise<void> {
     failed = null;

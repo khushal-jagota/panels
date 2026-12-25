@@ -9,7 +9,10 @@ import {
   refusal_code,
 } from '../contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
-import type { CredentialRequestRowBody } from '../../shared/conversationView.ts';
+import type {
+  ConnectionCardRowBody,
+  CredentialRequestRowBody,
+} from '../../shared/conversationView.ts';
 import {
   message_content_from_stored,
   message_content_json_entries,
@@ -151,6 +154,15 @@ function stored_permission_option(option: E.PermissionAskOption) {
   return { option_id: option.option_id, label: option.label, option_kind: option.option_kind };
 }
 
+/** Only the home writes a card, so this checks its shape and not each word in it. */
+export function connection_card_snapshot(value: unknown): ConnectionCardRowBody {
+  const row = record(value);
+  if (required(row, 'kind') !== 'connection_card') throw new Error('invalid connection card');
+  text(row, 'card_id');
+  text(row, 'state');
+  text(record(required(row, 'card')), 'type');
+  return value as ConnectionCardRowBody;
+}
 /** Decodes the public metadata snapshot only. Secret storage and request rules belong to credentials. */
 export function credentialSnapshot(value: unknown): CredentialRequestRowBody {
   try {
@@ -470,6 +482,10 @@ export function conversation_event_payload_from_canonical_json(
       return new E.CredentialRequestEventPayload({
         request: credentialSnapshot(required(stored, 'request')),
       });
+    case 'connection_card':
+      return new E.ConnectionCardEventPayload({
+        card: connection_card_snapshot(required(stored, 'card')),
+      });
     case 'user_input_failed':
       return new E.UserInputFailedEventPayload({
         request_id: text(stored, 'request_id'),
@@ -593,6 +609,8 @@ export function conversation_event_payload_json_object(
       };
     case 'credential_request':
       return { request: payload.request };
+    case 'connection_card':
+      return { card: payload.card };
     case 'prompt':
     case 'prompt_delivery_refused':
     case 'prompt_delivery_uncertain':
