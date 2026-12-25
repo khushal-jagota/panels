@@ -1,7 +1,7 @@
 ---
 description: The steps of a piece of work, and why it stops at the end of some of them.
 ---
-"What Changes" is a stage. A [[Workers|Worker]] does its job in stages, and each stage ends with a result that you can judge. The result of What Changes is a plan: what the Worker wants to change, before it changes it.
+A [[Workers|Worker]] does its job in stages, and each stage ends with a result that you can judge. One example is "What Changes". Its result is a plan: what the Worker wants to change, before it changes it.
 
 A Worker stops at the end of a stage when someone must review the result. If that is you, you find it in [[Review]].
 
