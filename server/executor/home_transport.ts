@@ -33,6 +33,7 @@ import { MachinePresenceService } from './home_presence.ts';
 import { MachineRuns } from './home_runs.ts';
 import { MachineInbox } from './home_inbox.ts';
 import { is_service_call } from './service_calls.ts';
+import { NotTaken, says_not_taken } from '../core/http/not_taken.ts';
 import { COMMAND_RUN_STREAM_PREFIX } from '../command_runs/contracts.ts';
 import { read_command_run_credential } from '../command_runs/home.ts';
 import { saved_key_resolver } from '../connections/keys/resolver.ts';
@@ -806,7 +807,12 @@ export class HomeExecutor {
       url: call.path,
       body: call.body,
     });
-    return agent_response_json(answer.statusCode, answer.body, answer.headers);
+    const told = agent_response_json(answer.statusCode, answer.body, answer.headers);
+    if (says_not_taken(answer.headers)) {
+      const { message } = told.error as { message?: unknown };
+      throw new NotTaken(String(message));
+    }
+    return told;
   }
   async read(
     identity: ExecutorIdentity,
