@@ -70,7 +70,7 @@ private struct OpenConnectionKey: View {
 
     private func line(_ value: ConnectionKey.Value) -> some View {
         let label = value.label(in: key.authKind)
-        let state = value.needsValue ? "Needed again" : saved.contains(value.name) ? "Saved" : "••••••••"
+        let state = value.needsValue ? "Needs its value" : saved.contains(value.name) ? "Saved" : "••••••••"
         return HStack(spacing: PanelsTheme.Space.md) {
             Text(label).font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).frame(maxWidth: .infinity, alignment: .leading)
             if !typeSize.isAccessibilitySize {
