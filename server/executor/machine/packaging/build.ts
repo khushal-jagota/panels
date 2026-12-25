@@ -58,11 +58,10 @@ export async function assemble_mac_runtime(
   const checked = await checked_source(options.source_root, options.revision, execution);
   if (!isAbsolute(options.output)) throw new Error('Package output must be absolute.');
   const output = join(await realpath(dirname(options.output)), basename(options.output));
-  if (
-    [checked.source, options.node_distribution, options.launcher_app].some((root) =>
-      path_is_within(root, output),
-    )
-  )
+  const inputs = await Promise.all(
+    [checked.source, options.node_distribution, options.launcher_app].map((path) => realpath(path)),
+  );
+  if (inputs.some((root) => path_is_within(root, output)))
     throw new Error('Package output must be outside its inputs.');
   await mkdir(output, { mode: 0o700 });
   const runtime = join(output, 'runtime');
