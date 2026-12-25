@@ -7,7 +7,6 @@ import type { Database, ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import type { ActionAnswer, BuiltInScript } from '../connections/contracts.ts';
-import type { AccountRow } from '../connections/accounts/data.ts';
 import type { ConnectionOperations } from '../connections/service.ts';
 import type { MemoryReading } from '../memory/contracts.ts';
 import type { ConnectionAccount } from '../shared/connections.ts';
@@ -21,7 +20,7 @@ import type {
 } from './contracts.ts';
 import * as data from './data.ts';
 import { Door } from './door/index.ts';
-import type { DoorAccount, DoorAnswer, DoorRequest } from './door/index.ts';
+import type { DoorAccount, DoorAnswer, DoorRequest, Login } from './door/index.ts';
 import {
   account_options,
   channel_options,
@@ -237,11 +236,7 @@ export class MemorySources {
         : place(id, (reading) => this.read_ourselves(login, id, reading)),
     ];
   }
-  private async read_ourselves(
-    login: AccountRow,
-    id: string,
-    reading: MemoryReading,
-  ): Promise<void> {
+  private async read_ourselves(login: Login, id: string, reading: MemoryReading): Promise<void> {
     const { database, now } = this.runtime;
     const { account_id, service } = login;
     const { person } = database.read((sql) => data.read_source(sql, account_id));
@@ -309,7 +304,7 @@ export class MemorySources {
     account: string,
     tool: string | null,
     input: Record<string, unknown>,
-    login?: AccountRow,
+    login?: Login,
   ): Promise<ActionAnswer> {
     const { connections, now } = this.runtime;
     const answer = await connections.run(MEMORY, { account, tool, input }, login);
@@ -390,7 +385,7 @@ export class MemorySources {
       data.save_source(tx, account_id, { ...data.read_source(tx, account_id), person, channels }),
     );
   }
-  private ask(account_id: string, login?: AccountRow): AskService {
+  private ask(account_id: string, login?: Login): AskService {
     const run = async (tool: string | null, input: Record<string, unknown>): Promise<unknown> =>
       result_of(await this.run(account_id, tool, input, login));
     return {

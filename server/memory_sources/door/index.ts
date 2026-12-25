@@ -10,7 +10,7 @@ import { createServer as create_tls_server } from 'node:https';
 import type { AddressInfo, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AccountRow } from '../../connections/accounts/data.ts';
+import type { ConnectionOperations } from '../../connections/service.ts';
 import { private_requests, read_body } from '../../memory/private_requests.ts';
 import { certificate_for } from './certificate.ts';
 
@@ -27,9 +27,11 @@ const HOSTS: Readonly<Record<string, { readonly path: string; readonly services:
 const WHO = { host: 'openidconnect.googleapis.com', path: '/v1/userinfo' };
 export const PASS_NAME = 'PANELS_PASS';
 
+/** An account with the sign-in that it has now. */
+export type Login = ReturnType<ConnectionOperations['accounts']['read']>;
 export interface DoorAccount {
   /** The login that the account had when the reading began. */
-  readonly login: AccountRow;
+  readonly login: Login;
   readonly service: string;
   /** For Google the address. */
   readonly person: string;

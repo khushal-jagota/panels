@@ -5,8 +5,7 @@ import type { Socket } from 'node:net';
 import { connect } from 'node:tls';
 import { expect, onTestFinished, test } from 'vitest';
 import { is_listed_read } from '../../connections/permissions/logic/built_in_scripts.ts';
-import type { AccountRow } from '../../connections/accounts/data.ts';
-import { Door } from './index.ts';
+import { Door, type Login } from './index.ts';
 
 /** The next page that the last answer named. */
 let next: string | undefined;
@@ -37,7 +36,7 @@ async function ask(settings: Record<string, string>, address: string, pass?: str
   });
 }
 
-const login = (id: string) => ({ account_id: id, connector_id: id }) as AccountRow;
+const login = (id: string) => ({ account_id: id, connector_id: id }) as Login;
 
 // Risk: with its pass, a process reads another account or service, or finds a way to the internet, or
 // a list of GitHub ends after its first page.
