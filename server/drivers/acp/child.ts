@@ -187,7 +187,7 @@ export class AcpBackendChild implements BackendChild {
       );
     let end_first_start: ((did_answer: boolean) => void) | undefined;
     try {
-      end_first_start = await enter_first_start(launch.argv[0]!);
+      end_first_start = await enter_first_start(launch.argv[0]!, this.shutdown.signal);
       const client = await this.launcher.start(
         { argv: launch.argv, environment, secrets: this.secrets },
         resolved_start,

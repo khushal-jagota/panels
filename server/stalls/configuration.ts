@@ -1,9 +1,10 @@
+import { WORKER_SETUP_RESTART_REFUSAL_SECONDS } from '../ticket_workspaces/worker_setup.ts';
 import type { TrackedWaitKind } from './contracts.ts';
 export const STALL_CHECK_INTERVAL_SECONDS = 15;
 export const MACHINE_ITEM_NO_PROGRESS_LIMIT_SECONDS = 180;
 export const COMMAND_UNFETCHED_LIMIT_SECONDS = 120;
-// A first checkout can need minutes. Longer than this breaks the limit of five minutes for an alarm.
-export const START_UNANSWERED_LIMIT_SECONDS = 180;
+// A first copy of a large project can need many minutes, so this kind breaks the rule of five minutes.
+export const START_UNANSWERED_LIMIT_SECONDS = WORKER_SETUP_RESTART_REFUSAL_SECONDS;
 export const VPS_SAVE_RETRY_LIMIT_SECONDS = 120;
 // A save that gave up does not recover by waiting, so it alarms at the next check.
 export const VPS_SAVE_FAILED_LIMIT_SECONDS = 0;

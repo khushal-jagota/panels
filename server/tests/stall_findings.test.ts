@@ -91,7 +91,8 @@ test('production limits with leases checker and watchdog stay within five minute
       CONTACT_FLUSH_INTERVAL_SECONDS + configuration.STALL_CHECK_INTERVAL_SECONDS,
   };
   const worst = new Map(
-    TRACKED_WAIT_KINDS.map((kind) => [
+    // A start can hold the first copy of a large project, so it has a longer limit.
+    TRACKED_WAIT_KINDS.filter((kind) => kind !== 'machine_start_unanswered').map((kind) => [
       kind,
       (first_sighting[kind] ?? 0) +
         configuration.stall_limit_seconds(kind) +
