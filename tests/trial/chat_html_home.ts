@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { REPO_ROOT, startServer, stopServer } from '../e2e/support/server.ts';
 import { chats } from './chat_html_samples.ts';
 
-const server = await startServer({ host: 'test_host', databaseName: 'chat-html-trial.db', fakeNow: new Date().toISOString().slice(0, 19) });
+const server = await startServer({ host: 'test_host', databaseName: 'chat-html-trial.db', fakeNow: new Date().toISOString().slice(0, 19),
+  // The name of the address in front of this home, such as the one of Tailscale.
+  ...(process.env.CHAT_HTML_HOME_NAME && { environment: { PLAN_HOME_NAME: process.env.CHAT_HTML_HOME_NAME } }) });
 const stop = () => void stopServer(server).then(() => process.exit(0));
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
