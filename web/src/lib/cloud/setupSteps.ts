@@ -21,7 +21,7 @@ export type SetupStep = {
   /** The person types a code on the page of the service. */
   | { kind: "code"; account_id: string | null; email: boolean }
   /** The person signs in on the page of the agent, and brings back the address of its last page. */
-  | { kind: "address"; problem: string | null }
+  | { kind: "address"; /** What the person signs in with. An agent can have another name. */ company: string; problem: string | null }
   /** The person makes a key at `page` and pastes it. */
   | ({ kind: "key" } & Pick<AgentSignIn, "company" | "page" | "pays">)
 );
@@ -39,7 +39,7 @@ export function setupSteps(agent: string, facts: SetupFacts): SetupStep[] {
   const code = connected(facts.accounts, CODE_HOST, "GitHub", "Holds the code", CODE_HOST);
   const signIn = facts.signIns.find(item => item.backend_key === agent);
   const work: SetupStep = { key: agent, ...cloudAccount(agent, facts.drivers, signIn), does: "Does the work", done: signIn?.state === "signed_in", account: signIn?.account_label ?? null,
-    ...(signIn?.kind === "key" ? { kind: "key", company: signIn.company, page: signIn.page, pays: signIn.pays } : { kind: "address", problem: signIn?.problem ?? null }) };
+    ...(signIn?.kind === "key" ? { kind: "key", company: signIn.company, page: signIn.page, pays: signIn.pays } : { kind: "address", company: signIn?.company ?? "", problem: signIn?.problem ?? null }) };
   return [...(code.done ? [code, computers] : [computers, code]), work];
 }
 

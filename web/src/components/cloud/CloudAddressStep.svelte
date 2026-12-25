@@ -53,7 +53,7 @@
 
 {#if error ?? step.problem}<p class="error" role="alert">{error ?? step.problem}</p>{/if}
 {#if page === null}
-  <Button variant="primary" class="wide" disabled={busy} onclick={() => void open()}>Sign in with {step.name} ↗</Button>
+  <Button variant="primary" class="wide" disabled={busy} onclick={() => void open()}>Sign in with {step.company} ↗</Button>
   <small>Once, for all your cloud computers.</small>
 {:else}
   <p>When the last page does not load, copy its address and paste it here.</p>

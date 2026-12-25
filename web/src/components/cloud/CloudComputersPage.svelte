@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
   import { readSetupFacts } from "../../lib/cloud/setupFacts.svelte";
+  import LeftComputerRow from "./LeftComputerRow.svelte";
   import { cloudAccount, cloudComputerState, CLOUD_SELLER, ownSignIns, signInLabel } from "../../lib/cloud/words";
   import { CLOUD } from "../../lib/machines/knownMachines.svelte";
   import { queries } from "../../lib/queryCatalogue";
@@ -15,6 +16,8 @@
   const computers = createQuery(() => queries.cloudComputers());
   const review = createQuery(() => ({ ...queries.reviewQueue(), notifyOnChangeProps: "all" as const }));
   const setup = readSetupFacts();
+  /** Their task or Manager is deleted, and only this page can still show them. */
+  const left = $derived((computers.data?.computers ?? []).flatMap(({ machine_id, owner, problem }) => owner === null && (problem?.kind === "work_not_pushed" || problem?.kind === "setup_failed") ? [{ machine_id, problem }] : []));
   const inReview = $derived(new Set((review.data?.entries ?? []).flatMap(entry => entry.kind === "ticket" ? [entry.id] : [])));
   const accounts = $derived(!setup.facts ? [] : [
     ...setup.facts.cloudAccounts.map(account => ({ key: account.account_id, name: CLOUD_SELLER.name, account: account.name })),
@@ -33,6 +36,11 @@
         <SettingsRow label="No computer now" description="Each task gets its own. It goes away when the task is done." rowId="cloud:none" />
       {/each}
     </SettingsSection>
+    {#if left.length}
+      <SettingsSection>
+        {#each left as { machine_id, problem } (machine_id)}<LeftComputerRow machineId={machine_id} {problem} />{/each}
+      </SettingsSection>
+    {/if}
     {#if accounts.length}
       <SettingsSection>
         {#each accounts as { key, name, account } (key)}
