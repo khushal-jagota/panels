@@ -47,7 +47,7 @@ test('two tries at the same time make one box, and each box is listed and remove
   expect(await seller.list()).toEqual(['a', 'c']);
 });
 
-test('a refusal says what the person can do, by the code and not by the number', async () => {
+test('a refusal says what the person can do, by its code, and an ended login, a box that is gone and a Fly that is away differ', async () => {
   const kinds: Array<[number, unknown, string]> = [
     [402, { code: 'free_plan_limit', error: 'free_plan_limit', detail: 'full' }, 'plan_full'],
     [402, { code: 'card_declined', error: 'card_declined', detail: 'No card.' }, 'payment'],
@@ -68,9 +68,8 @@ test('a refusal says what the person can do, by the code and not by the number',
   fly.new_boxes_on = 'sprites_1';
   expect((await refused(seller.make('a'))).message).toContain('Turn on Sprites 2');
   expect(fly.boxes.size).toBe(0);
-});
 
-test('an ended login, a box that is gone and a Fly that is away are three answers', async () => {
+  fly.new_boxes_on = 'sprites_2';
   await seller.make('a');
   for (const work of [() => seller.run('b', 'true'), () => seller.connect('b')])
     expect((await refused(work())).kind).toBe('gone');
