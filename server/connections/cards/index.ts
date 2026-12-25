@@ -134,6 +134,14 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
       });
     }
   }
+  /** The person can have answered after the backup, so an answer now can do the same thing twice. */
+  async close_after_restore(): Promise<void> {
+    await this.close(
+      (card) => card.type !== 'sign_in',
+      'Regular Staff went back to a backup, so this request ended. It can have happened after the backup. Look at the service before you ask again.',
+      (body) => (body.state = 'canceled'),
+    );
+  }
   /** After a stop in the middle of an action, its agent must hear that nobody knows the outcome. */
   async tell_unknown_outcomes(): Promise<void> {
     for (const { card_id } of this.runtime.database.read((sql) => untold_unknown_cards(sql)))

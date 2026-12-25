@@ -32,6 +32,8 @@ export interface ConnectionRuntime
     Pick<AccountsRuntime, 'client' | 'service' | 'seal' | 'unseal' | 'now'> {
   readonly connector: Connector;
   readonly programs: Readonly<Record<string, ServiceProgram>>;
+  /** True once after a restore. */
+  was_restored(): boolean;
 }
 
 /** Connected services. An agent or a script calls `run`. A program of a service asks `permissions`. */
@@ -120,6 +122,8 @@ export class ConnectionOperations {
     { tool, input }: Pick<ActionRequest, 'tool' | 'input'>,
   ): Promise<ActionResult> {
     const { client } = this.runtime;
+    // After a restore, an account waits until this check asked its service.
+    if (this.accounts.find(permit.account_id).checked_at === null) await this.checking;
     const row = this.accounts.login_for(permit);
     let outcome: ConnectorOutcome;
     try {
@@ -147,7 +151,13 @@ export class ConnectionOperations {
     const { cards } = this;
     const run = (): void => {
       this.checking ??= cards
-        .shield_operation(() => this.accounts.check())
+        .shield_operation(async () => {
+          if (this.runtime.was_restored()) {
+            this.accounts.after_restore();
+            await this.cards.close_after_restore();
+          }
+          await this.accounts.check();
+        })
         .catch((error: unknown) => console.warn('connection check failed', String(error)))
         .finally(() => (this.checking = null));
     };

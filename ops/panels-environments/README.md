@@ -115,6 +115,8 @@ For a new installation, keep durable server state inside one private folder, nor
 data/
   planning.db                 database (installed homes use planner.db)
   credential-secrets/key      encryption key for stored credentials
+  connections/                encrypted logins of connected services
+  connection-secrets/key      encryption key for those logins
   files/                      served files, excluding private Ticket worktrees
   skills/                     skill files and disk-only supporting files
   secrets/

@@ -42,7 +42,7 @@ The User and The Boss can change permissions. Only the User can answer a card. T
 
 ## Cards and late answers
 
-Each card brings its own words from `server/connections/logic/card_words.ts`, so the web and the iPhone app say the same. "Needs a sign-in" and "Needs a key" share one shape, `connections/NeedCard.svelte`. A connection ask counts in Review, alerts and shows on the Lock Screen like a permission ask, and a sign-in request does so like a key request.
+Each card brings its own words from `server/connections/cards/logic/card_words.ts`, so the web and the iPhone app say the same. "Needs a sign-in" and "Needs a key" share one shape, `connections/NeedCard.svelte`. A connection ask counts in Review, alerts and shows on the Lock Screen like a permission ask, and a sign-in request does so like a key request.
 
 A card stays open after the turn of the agent ends. After "Allow once", the home checks again that the account is there and the tool is not Off. Then it does exactly that action one time and tells the agent the result. A `git push` is different, because the home does not have the files. The agent hears that it can do the same again, and that fits only the same request, one time. If the connector stops in the middle, the card says that the outcome is not known, and the home does not try again.
 
@@ -63,3 +63,5 @@ A sign-in ends at `/connections/oauth/callback` of the home. A sign-in that bega
 ## Files and the key
 
 The logins are in `connections/` beside the database, encrypted with the key in `connection-secrets/key`. The database knows a fingerprint of that key. If the key is missing or is another key, the home still starts. It keeps the unreadable logins in `connections.no-key`, makes a new key and shows each account as signed out, with its permissions.
+
+A [backup](backups.md) holds the encrypted logins and not the key. After a restore, the home checks every account by itself, and an account waits for its check before its first use. If the service replaced a login after the backup, that account shows "Signed out". Requests that waited in the backup end, because the User can have answered them later. A move of the server to another machine takes the logins and the key with it.

@@ -39,8 +39,9 @@ cat "$SNAPSHOT/metadata.json"
 
 Only snapshots with verified metadata and matching checksums are eligible for restore.
 Successful backups keep only the three newest verified snapshots.
-New snapshots cover the database, `worker-settings/` and `skills/`. They do not
-include the `files/` tree. Legacy snapshots can include captured artifacts, and
+New snapshots cover the database, `worker-settings/`, `skills/` and
+`connections/connect.sqlite`. They do not include the `files/` tree or
+`connection-secrets/key`. Legacy snapshots can include captured artifacts, and
 restore brings them back. The code is in `server/environments/backup/`.
 
 ## Verify recovery on isolated copies

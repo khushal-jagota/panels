@@ -452,6 +452,10 @@ export class Accounts {
 
   // Checks
 
+  /** A backup can hold a login that the service replaced since, so its earlier check says nothing. */
+  after_restore(): void {
+    this.runtime.database.write((tx) => data.forget_checks(tx));
+  }
   async check(): Promise<void> {
     const { database, client, now } = this.runtime;
     if (database.read((sql) => data.list_accounts(sql)).length === 0) return;

@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { verifyDatabaseIntegrity } from '../../core/database/index.ts';
 import { assert_test_database_path } from '../../core/test_paths.ts';
+import { mark_restored } from '../../connections/restored.ts';
 import type { ManagedFilesEvidence, ManagedRootName, RestoreOptions } from './contracts.ts';
 import { copy_managed_tree, managed_file_roots } from './capture.ts';
 import {
@@ -59,6 +60,7 @@ async function restore_managed_files(
       try {
         await copy_managed_tree(join(source, name), staged);
         await make_owner_writable_tree(staged);
+        if (name === 'connections') await mark_restored(staged);
         if (await present(target)) {
           old = sibling(target, 'old');
           await fs.rename(target, old);

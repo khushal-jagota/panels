@@ -16,6 +16,7 @@ export interface ManifestOptions {
 }
 
 export interface ServerStateManifestOptions {
+  /** A copy of a running home. The copy of the saved logins has the same place beside it. */
   readonly database_copy?: string | null;
   /** Takes the path of each link or special file below `files/`, which the manifest leaves out. */
   readonly leave_out?: (relative: string) => void;

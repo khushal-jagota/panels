@@ -5,6 +5,7 @@ import { createApp } from '../app.ts';
 import { create_connections } from '../connections/compose.ts';
 import { connection_paths } from '../connections/configuration.ts';
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
+import { mark_restored } from '../connections/restored.ts';
 import { createConnectionRoutes } from '../connections/routes.ts';
 import {
   ConversationRoleMaterials,
@@ -37,6 +38,7 @@ class InventedConnector implements Connector {
   /** The person who signs in next, and the ID that the last sign-in used. */
   person = '';
   client = '';
+  private made = 0;
   private key: string | null = null;
   readonly settings: () => ConnectorSettings;
   constructor(settings: () => ConnectorSettings) {
@@ -75,7 +77,7 @@ class InventedConnector implements Connector {
         authorizationUrl: 'https://invented.example/?state=x',
       });
     if (path.startsWith('/v1/connection-requests/')) {
-      const id = 'login-' + (this.logins.size + 1);
+      const id = 'login-' + ++this.made;
       const service = path.split('/').at(-1)!;
       this.logins.set(id, { key: this.key, service, person: this.person });
       return data({ status: 'connected', appId: id });
@@ -87,7 +89,7 @@ class InventedConnector implements Connector {
       return data({});
     }
     if (path.endsWith('/connect/custom-credential')) {
-      const id = 'login-' + (this.logins.size + 1);
+      const id = 'login-' + ++this.made;
       this.logins.set(id, { key: this.key, service: 'invented' });
       return data(login(id));
     }
@@ -348,6 +350,20 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   f.database.write((tx) => tx.run('UPDATE connection_accounts SET checked_at=NULL'));
   await operations.accounts.check();
   expect(operations.accounts.list()[0]!.state).toBe('signed_out');
+
+  // After a restore, an old ask ends and each account waits for its own check.
+  connector.accepts = true;
+  await connect({ account_id: account });
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'changes' });
+  const old = (await agent('/run', { account, tool: 'add_note', input: {} })).json();
+  await mark_restored(connection_paths(config.db_path).directory);
+  connector.accepts = false;
+  const earlier = connector.calls.length;
+  operations.start_checks();
+  await vi.waitFor(async () => expect((await card(old.card_id)).state).toBe('canceled'));
+  expect((await agent('/run', { account, tool: 'list_notes', input: {} })).statusCode).toBe(400);
+  expect(connector.calls).toHaveLength(earlier);
+  connector.accepts = true;
 
   // A Google setup works for one Google account, so each account signs in with its own.
   const sign_in = async (service: string, person: string, extra: object = {}) => {
