@@ -20,7 +20,7 @@ import { read_usage_accounts, usage_accounts_json } from '../backend_usage/accou
 import type { BackendHttpRuntime, BackendSnapshot } from '../snapshot/contracts.ts';
 import type { BackendCard } from '../snapshot/presentation.ts';
 import { picker_cards } from '../snapshot/resource_versions.ts';
-import { add_account } from '../../agent_accounts/index.ts';
+import { add_account, add_first_accounts } from '../../agent_accounts/index.ts';
 
 const claude = parse_backend_instance_id('claude');
 const card = (account_label: string): BackendSnapshot => ({
@@ -212,6 +212,7 @@ test('machines share usage by account and keep failures with the account they ch
   ]);
   // The apps draw one row for each account, so a card must tell apart no login and old machine code.
   database.write((tx) => {
+    add_first_accounts(tx, 0);
     const { account_id } = add_account(tx, { program: claude, name: 'Work', now: 1 });
     const program = { backend_key: claude, installed: true } as BackendCard;
     const runtime = { driver_of: () => null } as unknown as BackendHttpRuntime;
@@ -233,7 +234,8 @@ test('machines share usage by account and keep failures with the account they ch
       cached_usage: { windows: [{ remaining_percent: 12 }] },
     });
     keep_card(tx, primary, { snapshot: current });
-    const named = read_usage_accounts(tx, null).accounts.map((entry) => entry.account_names);
+    const usage = usage_accounts_json(read_usage_accounts(tx, null), [claude]);
+    const named = usage.accounts.map((entry) => entry.account_names);
     expect(named).toContainEqual(['Personal', 'Work']);
     keep_card(tx, primary, { snapshot: { ...current, identity: null } });
     forget(tx, { account_id });
