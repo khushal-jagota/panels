@@ -32,6 +32,9 @@
   import UpdateConfirm from "./components/UpdateConfirm.svelte";
   import LinkHover from "./components/LinkHover.svelte";
   import { startPagesAhead } from "./lib/pagesAhead";
+  import { queryClient } from "./lib/queryClient";
+  import { reviewView } from "./lib/pageReads";
+  import ReviewAhead from "./components/ReviewAhead.svelte";
   import SignInSheetHost from "./components/settings/SignInSheetHost.svelte";
   import { observeUpdateAdmission, updatePause } from "./lib/updates/writePause";
   import { updateRoute } from "./lib/updates/route";
@@ -86,6 +89,16 @@
     selectMessageHome(view.publication.authority.permit.scope);
     if (!view.runtimeCurrent) return;
     for (const outbox of [decisionOutbox, readMarks, reviewSkips]) outbox.sendTo(view.publication.authority.permit.scope);
+  });
+  // The first page and the sidebar read before the cards of Review.
+  let startRead = $state(false);
+  const sidebarRead = $derived(navigation.selectors.effective?.runtimeCurrent === true);
+  $effect(() => {
+    if (!sidebarRead || startRead) return;
+    const look = () => { if (queryClient.isFetching() === 0) startRead = true; };
+    look();
+    // A query can start while a page draws, when no state can change.
+    return queryClient.getQueryCache().subscribe(() => queueMicrotask(look));
   });
   const presented = $derived(displayed ? navigation.presentationFor(displayed) : null);
   // The server's Review count, less the cards that left with a decision the server does not have yet.
@@ -307,7 +320,7 @@
   let reviewSelection = $state(0);
   const routeModule = $derived.by(() => {
     switch (route.name) {
-      case "review": return cachedImport("./ReviewRoute.svelte", () => import("./routes/ReviewRoute.svelte"));
+      case "review": return reviewView();
       case "settings": return cachedImport("./SettingsRoute.svelte", () => import("./routes/SettingsRoute.svelte"));
       case "preview": return cachedImport("./FilePreviewRoute.svelte", () => import("./routes/FilePreviewRoute.svelte"));
       default: return null;
@@ -497,6 +510,7 @@
 <UpdateConfirm bind:this={confirmDialog} onconfirm={(status) => { if (status) void runUpdate(confirmAction, status); }} />
 <UpdateCover view={cover} boot={coverBoot} error={updateError} onretry={() => void runUpdate("retry")} oncontinue={continueAfterFailure}
   onhidden={() => { if (!cover) { coverOnScreen = false; coverBoot = false; } }} />
+{#if startRead}<ReviewAhead count={presented?.globalCounts?.review ?? null} />{/if}
 <LinkHover />
 <SignInSheetHost />
 <CommandMenu place={route.name === "review" ? "review" : settingsSection !== null ? "settings" : "other"} />

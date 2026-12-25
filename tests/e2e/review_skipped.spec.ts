@@ -217,7 +217,7 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ sig
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press('s');
   };
-  await connectedMessage(server, conversation, ticketPrincipal(ticket), `Read [the file](/files/tickets/${ticket}/artifacts/unseen.md) again.`);
+  await arrivesWhileOpen(page, server, conversation, ticket, `Read [the file](/files/tickets/${ticket}/artifacts/unseen.md) again.`);
   await startReviewNew(page);
   await expect(page.locator(FRONT).getByText('Unseen question two?')).toBeVisible();
   await skipUnderFile();
