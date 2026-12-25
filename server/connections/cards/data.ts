@@ -4,6 +4,7 @@ import { connection_card_snapshot } from '../../conversation/record/codec.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { RequestCards, encoded } from '../../request_cards/delivery.ts';
 import type { CardRow } from '../../request_cards/delivery.ts';
+import { card_words } from './logic/card_words.ts';
 import type { ConnectionCardRowBody } from '../../shared/conversationView.ts';
 
 export interface ConnectionCardRow extends CardRow {
@@ -16,10 +17,14 @@ export const connection_cards = new RequestCards<ConnectionCardRowBody, Connecti
   attempts: 'connection_card_delivery_attempts',
   key: 'card_id',
   missing: 'connection card not found',
-  decode: connection_card_snapshot,
+  decode: (value) => with_words(connection_card_snapshot(value)),
   id: (body) => body.card_id,
-  event: (body) => new ConnectionCardEventPayload({ card: body }),
+  event: (body) => new ConnectionCardEventPayload({ card: with_words(body) }),
 });
+/** A change of the state of a card changes its words, so this runs last. */
+export function with_words(body: ConnectionCardRowBody): ConnectionCardRowBody {
+  return { ...body, words: card_words(body) };
+}
 
 export function insert_card(
   tx: TransactionSql,
@@ -71,6 +76,27 @@ export function has_connection_permission_ask(sql: ReadSql, conversation_id: str
         AND json_extract(body,'$.card.type') IN ('action','script')`,
       [conversation_id],
     ) !== undefined
+  );
+}
+export function cards_in_state(
+  sql: ReadSql,
+  conversation_id: string,
+  state: ConnectionCardRowBody['state'],
+): ConnectionCardRowBody[] {
+  return sql
+    .all<ConnectionCardRow>(
+      "SELECT * FROM connection_cards WHERE conversation_id=? AND json_extract(body,'$.state')=? ORDER BY created_at",
+      [conversation_id, state],
+    )
+    .map((row) => connection_cards.tables.decode(JSON.parse(row.body)));
+}
+export function save_result(tx: TransactionSql, card_id: string, result: string): void {
+  tx.run('UPDATE connection_cards SET result=? WHERE card_id=?', [result, card_id]);
+}
+export function untold_unknown_cards(sql: ReadSql): Array<{ card_id: string }> {
+  return sql.all(
+    `SELECT card_id FROM connection_cards
+      WHERE json_extract(body,'$.card.outcome')='unknown' AND json_extract(body,'$.delivery') IS NULL`,
   );
 }
 /** The server stopped during an approved action. Nobody knows if the service did it. */

@@ -268,7 +268,7 @@
         <Button variant="primary" class="wide" onclick={() => void showCode()}>{error ? "Try again" : "Get a code"}</Button>
       {:else if way === "service_setup"}
         <div class="form">
-          <p>Make an app on the developer page of {name}, and give it this return address. Then paste its ID and secret here.</p>
+          <p>Make an ID and a secret at {name}. Paste this return address there.</p>
           <CopyLine text={setup?.return_address ?? ""} label="Return address" />
           {#each setup?.client_fields ?? [] as item (item.key)}{@render field(item)}{/each}
           {@render signInKey(`Sign in with ${name}`, { client: filled(setup?.client_fields ?? []) }, !ready(setup?.client_fields ?? []))}

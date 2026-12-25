@@ -41,14 +41,28 @@ test('added imports and helper definitions fail while shared owners and service 
 +++ b/server/execution_identity.ts
 @@ -0,0 +1,1 @@
 +import { strip } from './core/whitespace.ts';
++++ b/server/github/example.ts
+@@ -0,0 +1,4 @@
++import { ConnectorClient } from '../connections/connector/client.ts';
++} from '../connections/accounts/data.ts';
++  tx.run('DELETE FROM connection_tool_choices');
++import type { Permit } from '../connections/permissions/index.ts';
++++ b/server/connections/cards/example.ts
+@@ -0,0 +1,1 @@
++import { ConnectorClient } from '../connector/client.ts';
++++ b/server/connections/accounts/example.ts
+@@ -0,0 +1,1 @@
++import { ConnectorClient } from '../connector/client.ts';
 +++ b/server/core/locks/flock.ts
 @@ -0,0 +1,2 @@
 +import ffi from 'koffi';
 +function retry_flock() {}
 `;
-  expect(native_style_findings(diff).map(({ path, line }) => [path, line])).toEqual(
-    Array.from({ length: 17 }, (_, index) => index + 4).map((line) => ['server/example.ts', line]),
-  );
+  expect(native_style_findings(diff).map(({ path, line }) => [path, line])).toEqual([
+    ...Array.from({ length: 17 }, (_, index) => ['server/example.ts', index + 4]),
+    ...[1, 2, 3].map((line) => ['server/github/example.ts', line]),
+    ['server/connections/cards/example.ts', 1],
+  ]);
 });
 
 test('reads a server diff larger than the 1 MiB child-process default', () => {

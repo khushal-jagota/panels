@@ -8,9 +8,11 @@ import { open_connector_key, seal, unseal } from './connector/key.ts';
 import { ConnectorProcess } from './connector/process.ts';
 import type { Connector, ConnectorSettings } from './connector/process.ts';
 import { ConnectionOperations } from './service.ts';
+import type { ConnectionRuntime } from './service.ts';
 
 export function create_connections(
   runtime: RequestCardRuntime & { config: Config; child_processes: OwnedChildProcesses },
+  programs: ConnectionRuntime['programs'] = {},
   start: (settings: () => ConnectorSettings) => Connector = (settings) =>
     new ConnectorProcess(runtime.child_processes, settings),
 ): ConnectionOperations {
@@ -34,6 +36,7 @@ export function create_connections(
   return new ConnectionOperations({
     ...runtime,
     connector,
+    programs,
     client: new ConnectorClient(connector),
     service: describe_service,
     seal: (text) => seal(paths.key, text),

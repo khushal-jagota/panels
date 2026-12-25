@@ -2,7 +2,6 @@
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import type { ConnectionAccount, ToolChoice, ToolEffect } from "../../../../server/shared/connections";
   import { changePermissions } from "../../lib/connections/connect";
-  import { toolLabel } from "../../lib/connections/catalog";
   import { linkLabels } from "../../lib/markdownLinks";
   import { queries } from "../../lib/queryCatalogue";
   import { errorMessage } from "../../lib/ui";
@@ -72,8 +71,8 @@
         </div>
         {#each group.tools as tool (tool.tool)}
           <div class="tool" class:off={tool.choice === "off"} data-connection-tool={tool.tool}>
-            <span class="tool-name" title={linkLabels(tool.description)}>{toolLabel(account.service, tool.tool)}</span>
-            <ToolChoiceKeys label={toolLabel(account.service, tool.tool)} value={tool.choice} preview={lit ? pointed?.choice : null} onpick={choice => void set([tool.tool], choice)} />
+            <span class="tool-name" title={linkLabels(tool.description)}>{tool.label}</span>
+            <ToolChoiceKeys label={tool.label} value={tool.choice} preview={lit ? pointed?.choice : null} onpick={choice => void set([tool.tool], choice)} />
           </div>
         {/each}
       </div>

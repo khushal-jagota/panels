@@ -22,6 +22,7 @@
   import DraftComposer from "./conversation/DraftComposer.svelte";
   import DeclineConfirm from "./conversation/DeclineConfirm.svelte";
   import { recallDraftUploads } from "../lib/conversation/attachmentUploads/localSends";
+  import ConnectionCard from "./connections/ConnectionCard.svelte";
   import ConversationCredentialRequestCard from "./conversation/ConversationCredentialRequestCard.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { withinScreenWait } from "../lib/mutate";
@@ -98,6 +99,7 @@
   let permission = $derived(shown.permission);
   let userInput = $derived(shown.userInput);
   let credentialRequest = $derived(item.pending_ask?.kind === "credential_request" ? item.pending_ask.request : null);
+  let connectionCard = $derived(item.pending_ask?.kind === "connection_card" ? item.pending_ask.card : null);
   let from = $derived(item.owner_kind === "ticket" ? "the task" : item.owner_kind === "manager" ? "the Manager" : "the Boss");
   let available = $derived(
     permission
@@ -335,6 +337,10 @@
     {:else if credentialRequest}
       <div class="ask-credential" data-review-card data-review-ask="credential" data-review-key-request class:ask--alone={!embedded}>
         <ConversationCredentialRequestCard request={credentialRequest} requester={`From ${linkLabels(item.title)}`} />
+      </div>
+    {:else if connectionCard}
+      <div class="ask-credential" data-review-card class:ask--alone={!embedded}>
+        <ConnectionCard card={connectionCard} requester={`From ${linkLabels(item.title)}`} />
       </div>
     {:else if error}
       <ErrorLine {error} />

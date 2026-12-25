@@ -4,7 +4,12 @@ import { HttpError } from '../../core/http/errors.ts';
 import { child_lifetime, signal_child } from '../../lifecycle/owned_processes.ts';
 import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
 import { CONNECTOR_CALL_MILLISECONDS } from '../configuration.ts';
-import type { ConnectorMessage, ConnectorReply, ConnectorSetup } from './messages.ts';
+import type {
+  ConnectorMessage,
+  ConnectorReply,
+  ConnectorSetup,
+  ServiceRefusal,
+} from './messages.ts';
 
 const CHILD_ENVIRONMENT_KEYS = [
   'PATH',
@@ -26,6 +31,7 @@ export class ConnectorUnavailable extends HttpError {
 export interface ConnectorAnswer {
   status: number;
   body: string;
+  refusal: ServiceRefusal | null;
 }
 interface Waiting {
   resolve(answer: ConnectorAnswer): void;

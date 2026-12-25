@@ -6,7 +6,7 @@ import { emit as emit_text, fail_validation, send } from '../../cli/http.ts';
 import { emit } from '../../cli/measure_io.ts';
 import { read_json_input } from '../../cli/input.ts';
 import type { ConnectionAccount, ConnectionTool } from '../../shared/connections.ts';
-import type { ActionAnswer, SignInAsked } from '../service.ts';
+import type { ActionAnswer, SignInAsked } from '../contracts.ts';
 
 const PERMISSION_WORDS = {
   none: 'No permissions',

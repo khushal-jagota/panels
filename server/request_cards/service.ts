@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { PlannerError } from '../core/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import {
@@ -39,6 +40,8 @@ export class RequestCardOperations<
   readonly cards: RequestCards<Body>;
   private readonly sender_label: string;
   private readonly tasks = new Set<Promise<unknown>>();
+  /** A second lease inside one operation could wait for a pause that waits for the first. */
+  private readonly inside = new AsyncLocalStorage<true>();
 
   constructor(runtime: Runtime, cards: RequestCards<Body>, sender_label: string) {
     this.runtime = runtime;
@@ -47,11 +50,12 @@ export class RequestCardOperations<
   }
 
   async shield_operation<T>(operation: () => Promise<T>): Promise<T> {
+    if (this.inside.getStore()) return await operation();
     const task = this.runtime.writes.run(() =>
       Promise.resolve().then(() =>
         this.runtime.core.write_admission.lease('save', async (admitted) => {
           if (!admitted) throw new Error('Writes are paused for an owner update.');
-          return await operation();
+          return await this.inside.run(true, operation);
         }),
       ),
     );

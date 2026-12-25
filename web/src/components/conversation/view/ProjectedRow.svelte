@@ -8,6 +8,7 @@
   import type { ConversationViewReader } from '../../../lib/conversation/view/reader.svelte';
   import { rowForBody } from '../../../lib/conversation/view/presentation';
   import ConversationTranscript from '../ConversationTranscript.svelte';
+  import ConnectionCard from '../../connections/ConnectionCard.svelte';
   import ConversationCredentialRequestCard from '../ConversationCredentialRequestCard.svelte';
   import ToolCallRow from '../ToolCallRow.svelte';
   import TranscriptStatusRow from '../TranscriptStatusRow.svelte';
@@ -108,6 +109,8 @@
   <TranscriptStatusRow focus={reader.lens === "focus"} status={endingStatus} role={endingStatus.tone === 'error' ? 'alert' : 'status'} data-conversation-row={row.kind} data-conversation-turn-ending={row.kind === 'turn_ended' ? row.ending : undefined}/>
 {:else if row?.kind==='credential_request'}
   <ConversationCredentialRequestCard request={row.request}/>
+{:else if row?.kind==='connection_card'}
+  <ConnectionCard card={row.card}/>
 {:else if row!==null}
   {#key presentationAttempt}
   <ConversationTranscript {activityUncertain} {destinationName} lens={reader.lens} conversationId={reader.id} {models} {ownSenderLabel} {narration} {commandName} {taskGone} {taskDetails} {nested} projectedItems={[{kind:'row',key:item.key,row,behindTheFoldOf:null}]}/>
