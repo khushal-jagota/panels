@@ -99,12 +99,12 @@ describe("a Worker step opener", () => {
     });
     const limit = "Codex is at its usage limit. It resets on 26 December at 14:00 UTC.";
     expect(workerErrorWords(`the turn failed: ${limit}`, [], "Mac 1").body).toEqual([
-      limit, "Press Restart and retry after the limit resets. Another Codex model does not help, but another backend can, in a new conversation."]);
+      limit, "Press Restart and retry after the limit resets. Another Codex model does not help, but a backend that does not use this account can, in a new conversation."]);
     expect(workerErrorWords("the turn failed: Claude is at its usage limit for this model.", [], "Mac 1").body).toEqual([
       "Claude is at its usage limit for this model.", "Choose another model in the conversation, or press Restart and retry after the limit resets."]);
     // A sentence with an account name says that the program has several, so another one is a way on.
     expect(workerErrorWords('the turn failed: Claude account "Work" is at its usage limit.', [], "Mac 1").body[1]).toBe(
-      "Press Restart and retry after the limit resets, or choose another account. Another Claude model does not help, but another backend can, in a new conversation.");
+      "Press Restart and retry after the limit resets, or choose another account. Another Claude model does not help, but a backend that does not use this account can, in a new conversation.");
     const uncertain = workerErrorWords("delivery uncertain", [bossApproval("uncertain")], "Mac 1");
     expect(uncertain.line).toBe("The Boss’s approval of Brief may not have reached the task.");
     expect(uncertain.warn).toBe(MAY_RECEIVE_TWICE);

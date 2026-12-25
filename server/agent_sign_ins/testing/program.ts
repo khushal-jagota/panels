@@ -7,8 +7,11 @@ import { ChildProcesses, OneShotChildren } from '../../lifecycle/owned_processes
 interface Orders {
   readonly version: string;
   readonly token_seconds: number;
-  /** `broken`: it ends with an error that holds the token. `refused`: it gives the old one again. */
-  readonly renewal: 'works' | 'broken' | 'refused';
+  /**
+   * `broken`: it ends with an error that holds the token. `refused`: it gives the old one again.
+   * `slow`: the old one is used up for a second before it saves the new one.
+   */
+  readonly renewal: 'works' | 'broken' | 'refused' | 'slow';
 }
 const PROGRAM = `#!${process.execPath}
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -47,7 +50,8 @@ else if (args.startsWith('auth login')) {
       console.error(saved);
       process.exit(1);
     }
-    if (orders.renewal === 'works') save(token());
+    if (orders.renewal === 'slow') await new Promise((done) => setTimeout(done, 1000));
+    if (orders.renewal !== 'refused') save(token());
   }
   console.log(readFileSync(file, 'utf8'));
 }

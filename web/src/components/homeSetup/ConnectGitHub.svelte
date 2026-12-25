@@ -2,7 +2,8 @@
   /** Connects GitHub in the one connect sheet, and then the setup goes on. Only Coding needs it. */
   import { createQueries, createQuery } from "@tanstack/svelte-query";
   import { connectGitHub } from "../../lib/connections/connect";
-  import { installGit, programsQuery } from "../../lib/github/github";
+  import { installGit, programsQuery, type GitHubPrograms } from "../../lib/github/github";
+  import { copyToClipboard } from "../../lib/clipboard";
   import { queries } from "../../lib/queryCatalogue";
   import { errorMessage } from "../../lib/ui";
   import Button from "../Button.svelte";
@@ -24,18 +25,21 @@
 
   const machines = createQuery(() => queries.machines());
   const available = $derived((machines.data?.machines ?? []).filter(machine => machine.available));
-  let installing = $state(false);
-  const reads = createQueries(() => ({ queries: available.map(machine => ({ ...programsQuery(machine.machine_id), ...(installing ? { refetchInterval: LOOK_FOR_GIT_MS } : {}) })) }));
+  const reads = createQueries(() => ({ queries: available.map(machine => ({ ...programsQuery(machine.machine_id),
+    refetchInterval: (read: { state: { data?: GitHubPrograms } }) => read.state.data?.git_installed === false ? LOOK_FOR_GIT_MS : false })) }));
   const withoutGit = $derived(available.map((machine, index) => ({ machine, programs: reads[index]?.data })).find(item => item.programs?.git_installed === false));
-  $effect(() => { if (!withoutGit) installing = false; });
+  const anyGit = $derived(reads.some(read => read.data?.git_installed));
 
   let problem = $state<string | null>(null);
+  /** The person asked for Apple's window. They can close it, so the button stays. */
+  let asked = $state(false);
   async function installWithApple(): Promise<void> {
     problem = null;
-    installing = true;
-    try { await installGit(withoutGit!.machine.machine_id); }
-    catch (cause) { problem = errorMessage(cause); installing = false; }
+    try { await installGit(withoutGit!.machine.machine_id); asked = true; }
+    catch (cause) { problem = errorMessage(cause); }
   }
+  let copied = $state(false);
+  async function copy(command: string): Promise<void> { copied = await copyToClipboard(command); }
 
   let continuing = $state(false);
   async function next(): Promise<void> {
@@ -51,11 +55,14 @@
 <OfficeStep name="github" title={connected.length ? "GitHub is connected." : "Connect GitHub."}
   lead={names ? `As ${names}.` : "The Boss, Managers and staff can then read and change your code on GitHub."} {onback}>
     {#if withoutGit}
-      <p class="looks" role="status">
-        {#if installing}<StageMark state="current-running" aria-hidden="true" />Installing Git
-        {:else}{withoutGit.programs?.apple_tools && available.length === 1 ? "This Mac" : withoutGit.machine.name} has no Git yet.
-          {#if withoutGit.programs?.apple_tools}<button type="button" class="office-link" onclick={() => void installWithApple()}>Install it with Apple's tools</button>{/if}{/if}
-      </p>
+      {@const { git_command: command, apple_tools: apple } = withoutGit.programs!}
+      <div class="git">
+        <p><b>{anyGit ? "Git is missing." : "First, install Git."}</b>
+          {withoutGit.machine.is_home ? `The ${apple ? "Mac" : "computer"} that runs Regular Staff` : withoutGit.machine.name} needs it to work with your code.{command ? " Run this in a terminal there:" : ""}</p>
+        {#if command}<div class="command"><code>{command}</code><Button onclick={() => void copy(command)}>{copied ? "Copied" : "Copy"}</Button></div>
+        {:else if apple}<Button onclick={() => void installWithApple()}>{asked ? "Open Apple's window again" : "Install it with Apple's tools"}</Button>{/if}
+        <p class="looks" role="status"><StageMark state="current-running" aria-hidden="true" />Looking for Git. This note goes away when Git is there.</p>
+      </div>
     {/if}
     {#snippet buttons()}
       {#if connected.length}<Button variant="primary" disabled={continuing} onclick={() => void next()}>Continue</Button>
@@ -69,5 +76,9 @@
 
 <style>
   .looks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; color: var(--tone-secondary); font: 14px/20px var(--font-ui); }
-  .looks :global(.office-link) { margin: 0; font-size: 14px; }
+  .git { --tone-secondary: var(--office-card-secondary); display: grid; justify-items: start; gap: 12px; padding: 14px 16px; border-radius: 12px; background: var(--surface-1); color: var(--tone-primary); }
+  .git p { margin: 0; color: var(--tone-secondary); font: 14px/21px var(--font-ui); }
+  .git b { color: var(--tone-primary); font-weight: 500; }
+  .command { display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box; padding: 6px 6px 6px 12px; border-radius: 8px; background: var(--surface-2); }
+  code { flex: 1; min-width: 0; font: 13px/20px var(--font-mono); overflow-wrap: anywhere; user-select: all; }
 </style>

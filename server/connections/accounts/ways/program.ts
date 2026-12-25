@@ -58,10 +58,10 @@ export function program_ways(
         throw new PlannerError('validation', 'This service takes a key.');
       return await adopt(service, auth_type, fields.apiKey ?? '');
     },
-    async works({ account_id }) {
+    async works(row) {
       const read = program.tools.find(({ effect }) => effect === 'read')!;
       const { login } = logins.open_own(
-        await permissions.for_regular_staff(account_id, [read.tool], {}),
+        await permissions.for_regular_staff(row.account_id, [read.tool], {}, row),
       );
       return await program.login_works(login);
     },

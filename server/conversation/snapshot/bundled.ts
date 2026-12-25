@@ -12,6 +12,7 @@ import {
   download_file,
   install_archive,
 } from './checked_download.ts';
+import { follow_install } from './install_progress.ts';
 import { begin_run, prune_releases, remove_dead_runs } from './releases.ts';
 import { join, basename } from 'node:path';
 import { mkdir, mkdtemp, rename, rm, symlink, writeFile, readFile } from 'node:fs/promises';
@@ -111,7 +112,11 @@ async function fill(
       private: source.runs_own_script === true,
       signal: options.signal,
     })) ?? [environment.executable_path('npm') ?? 'npm'];
-    const result = await environment.run(
+    const ended = new AbortController();
+    const signal = options.signal ? AbortSignal.any([options.signal, ended.signal]) : ended.signal;
+    if (source.tells_progress && options.progress)
+      void follow_install(source.package, join(prefix, 'lib'), options.progress, signal);
+    const install = environment.run(
       [
         ...npm,
         'install',
@@ -130,6 +135,7 @@ async function fill(
       ],
       options,
     );
+    const result = await install.finally(() => ended.abort());
     await rm(cache, { recursive: true, force: true });
     return result;
   }

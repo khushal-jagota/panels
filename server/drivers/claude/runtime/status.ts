@@ -90,6 +90,7 @@ export function read_claude_auth_freshness(paths: ClaudeAuthPaths): string {
 
 export function create_claude_status(sources: {
   readonly catalog: ClaudeModelCatalogSource | null;
+  readonly environment: Readonly<NodeJS.ProcessEnv>;
   readonly read_freshness?: (() => string | null) | null;
   readonly home_sign_in?: () => HomeSignInOnMachine | undefined;
   readonly missing_sandbox_tools?: () => Promise<MissingSandboxTools | null>;
@@ -104,7 +105,7 @@ export function create_claude_status(sources: {
           {
             driver_kind: claude_driver.driver_kind,
             manifest: claude_manifest,
-            read_identity: read_claude_identity,
+            read_identity: (outcome) => read_claude_identity(outcome, sources.environment),
             read_catalog,
           },
           context,

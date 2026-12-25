@@ -77,6 +77,7 @@ export const claude_executor: ExecutorDriver = {
               throw error;
             }
           }),
+        environment: host.environment,
         home_sign_in: () => host.home_sign_in,
         missing_sandbox_tools: () =>
           missing_sandbox_tools(host.one_shot_children, host.environment),

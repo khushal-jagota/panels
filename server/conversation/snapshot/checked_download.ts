@@ -30,7 +30,10 @@ export function disk_is_full(error: unknown): boolean {
 export const DISK_FULL = 'The disk of this machine is full. Free some space, then try again.';
 
 /** Follows redirects itself, because `fetch` would also follow one to plain HTTP. */
-async function open(address: string, signal?: AbortSignal): Promise<Response> {
+async function open(
+  address: string,
+  signal?: AbortSignal,
+): Promise<{ response: Response; url: URL }> {
   let url = new URL(address);
   for (let hop = 0; hop <= REDIRECT_LIMIT; hop++) {
     if (url.protocol !== 'https:')
@@ -55,12 +58,18 @@ async function open(address: string, signal?: AbortSignal): Promise<Response> {
       throw new AccountInstallStopped(
         `${url.host} answered ${response.status} for the download. Try again later.`,
       );
-    return response;
+    return { response, url };
   }
   throw new AccountInstallStopped(`${url.host} redirected the download too often.`);
 }
+/** Where an address leads after its redirects. The page itself is not read. */
+async function final_address(address: string, signal?: AbortSignal): Promise<string> {
+  const { response, url } = await open(address, signal);
+  await response.body!.cancel();
+  return url.href;
+}
 export async function download_text(address: string, signal?: AbortSignal): Promise<string> {
-  const response = await open(address, signal);
+  const { response } = await open(address, signal);
   const chunks: Buffer[] = [];
   let length = 0;
   for await (const chunk of Readable.fromWeb(response.body as never)) {
@@ -79,7 +88,7 @@ export async function download_file(
   limit_bytes: number,
   signal?: AbortSignal,
 ): Promise<Buffer> {
-  const response = await open(address, signal);
+  const { response } = await open(address, signal);
   const too_large = () =>
     new AccountInstallStopped(`${new URL(address).host} sent more than expected.`);
   if (Number(response.headers.get('content-length') ?? 0) > limit_bytes) {
@@ -136,9 +145,8 @@ export async function install_archive(
   unzip: (path: string, program: string) => Promise<void>,
   signal?: AbortSignal,
 ): Promise<string> {
-  const version = source.version.pattern.exec(
-    await download_text(source.version.address, signal),
-  )?.[1];
+  const read = source.version.from === 'final_address' ? final_address : download_text;
+  const version = source.version.pattern.exec(await read(source.version.address, signal))?.[1];
   if (version === undefined || !/^[\w.+-]+$/.test(version))
     throw new AccountInstallStopped('The vendor did not name a current version. Try again later.');
   const platform = source.platforms[account_install_platform()];

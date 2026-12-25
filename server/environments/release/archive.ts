@@ -110,6 +110,11 @@ async function filesystem_free_bytes(path: string): Promise<bigint> {
   const info = await statfs(path, { bigint: true });
   return info.bavail * info.bsize;
 }
+/** What is free rounds down and what is needed rounds up, so the two never look the same. */
+function not_enough_space(needed: bigint, free: bigint): string {
+  const gigabytes = (tenths: number) => (tenths / 10).toFixed(1);
+  return `Regular Staff needs ${gigabytes(Math.ceil(Number(needed) / 1e8))} GB of free disk space here. This computer has ${gigabytes(Math.floor(Number(free) / 1e8))} GB.`;
+}
 async function existing_parent(path: string): Promise<string> {
   let current = path;
   while (true) {
@@ -316,10 +321,10 @@ async function extract_archive(
     )
       throw new AppValidationError('app archive child stopped before completion');
   };
-  const capacity = async (path: string, bytes: bigint, message: string): Promise<void> => {
+  const capacity = async (path: string, bytes: bigint): Promise<void> => {
     const free = await read_free_space(path);
     require_live();
-    if (typeof free !== 'bigint' || free < bytes) throw new AppValidationError(message);
+    if (free < bytes) throw new AppValidationError(not_enough_space(bytes, free));
   };
   async function unpack(): Promise<AppManifest | string | MacArchiveInspection> {
     try {
@@ -341,11 +346,7 @@ async function extract_archive(
       if (!inspection) target = join(parent, basename(target));
       const ancestor = await existing_parent(parent);
       if (!inspection)
-        await capacity(
-          ancestor,
-          BigInt(info.size) * 2n + BigInt(ARCHIVE_SPACE_RESERVE_BYTES),
-          'app archive has insufficient free space before spooling',
-        );
+        await capacity(ancestor, BigInt(info.size) * 2n + BigInt(ARCHIVE_SPACE_RESERVE_BYTES));
       work = await mkdtemp(join(ancestor, '.app-unpack-'));
       require_live();
       await chmod(work, 0o700);
@@ -458,11 +459,7 @@ async function extract_archive(
           Number(message.bytes) > 0 &&
           Number(message.bytes) <= ARCHIVE_SPOOL_BATCH_BYTES
         ) {
-          await capacity(
-            work,
-            BigInt(ARCHIVE_SPACE_RESERVE_BYTES) + BigInt(Number(message.bytes)),
-            'app archive exhausted free-space reserve while spooling',
-          );
+          await capacity(work, BigInt(ARCHIVE_SPACE_RESERVE_BYTES) + BigInt(Number(message.bytes)));
         } else if (
           message.type === 'validated' &&
           !validated &&
@@ -473,7 +470,6 @@ async function extract_archive(
           await capacity(
             work,
             BigInt(ARCHIVE_SPACE_RESERVE_BYTES) + BigInt(Number(message.expanded_bytes)),
-            'app archive has insufficient free space for output',
           );
           require_live();
           await mkdir(parent, { recursive: true, mode: 0o700 });
