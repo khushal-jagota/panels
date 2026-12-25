@@ -81,6 +81,7 @@ export function read_conversation_state(
         sender: message.sender ?? null,
         recipient: message.recipient ?? null,
         queue_reason: message.queue_reason ?? PromptQueueReason.requested,
+        selection_change: message.selection_change,
       })),
     pending_permission_ask:
       permission?.kind === 'permission'

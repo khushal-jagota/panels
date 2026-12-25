@@ -55,13 +55,14 @@
           <span class="chat-qrow-txt">{@render words()}</span>
         {/if}
         {#if heldPromptId !== null}
+          {@const canSteer = actions.canSteer() && !(message.fate.kind === "held" && message.fate.selectionChange)}
           {@const promote = (mode: "send_now" | "steer") => act(message.messageId, () => actions.promote(heldPromptId, mode))}
           {@const discard = () => act(message.messageId, () => actions.discard(heldPromptId))}
           {@const edit = actions.canEditHeld() ? () => act(message.messageId, () => actions.editHeld(message)) : undefined}
-          <QueuedMessageActions contextOnly disabled={!idle} {heldPromptId} showSteer={actions.canSteer()} running={actions.running()}
+          <QueuedMessageActions contextOnly disabled={!idle} {heldPromptId} showSteer={canSteer} running={actions.running()}
             onPromote={promote} onDiscard={discard} onEdit={edit} />
           <span class="chat-qrow-acts">
-          {#if actions.canSteer()}
+          {#if canSteer}
             <button type="button" class="chat-qrow-act" data-conversation-held-promote="steer" data-held-prompt-id={heldPromptId}
               title="Put this into the turn that is already running" disabled={!idle || !actions.running()}
               onclick={() => void promote("steer")}>Steer</button>

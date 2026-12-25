@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { SentMessage } from "../src/lib/conversation/sentMessages/fate";
+import { reduceSentMessages, type SentMessage } from "../src/lib/conversation/sentMessages/fate";
+import { TRANSCRIPT_SEND_ACTIONS, type TranscriptSendActions } from "../src/lib/conversation/sentMessages/display";
 import { render } from "svelte/server";
 import UserMessage from "../src/components/conversation/UserMessage.svelte";
 import TurnAnchor from "../src/components/conversation/TurnAnchor.svelte";
@@ -129,6 +130,20 @@ describe("a message's system lines", () => {
     expect(html).toMatch(/data-conversation-held-send-again="m1"[^>]*>Try again</);
     expect(html).not.toContain("data-conversation-held-stop-drawing");
     expect(html).toContain('title="Waiting for Build host"');
+  });
+
+  // Risk: a steer that changes the model waits, and nothing says why or offers the switch.
+  it("a waiting steer that changes the model names the switch and offers Send now", () => {
+    const actions = { running: () => true, canSteer: () => true, models: () => [], discard: () => undefined, promote: () => undefined, editHeld: () => undefined, canEditHeld: () => true } satisfies TranscriptSendActions;
+    const waiting = (selection_change: { model: string; reasoning_effort: string | null } | null) => {
+      const { messages: [local] } = reduceSentMessages({ messages: [], settledIds: [] }, { kind: "view", conversationId: "c", drawn: new Set(), pending: [], shownInLenses: () => ["full"],
+        held: [{ held_prompt_id: "h", sender_message_id: "m", sender_label: "owner", sent_at_unix_milliseconds: 1, requested_mode: "steer", queue_reason: "run_change", text: "words", selection_change }] });
+      return render(UserMessage, { props: { lens: "full", local, conversationId: "c", ownSenderLabel: "owner" }, context: new Map([[TRANSCRIPT_SEND_ACTIONS, actions]]) }).body.replace(/<!--.*?-->/g, "");
+    };
+    const html = waiting({ model: "claude-opus-5-6", reasoning_effort: "high" });
+    expect(html).toContain("Switches to Claude Opus 5.6 High when this turn ends");
+    expect(html).toMatch(/data-conversation-held-switch[^>]*>Send now to switch</);
+    expect(waiting(null)).not.toContain("data-conversation-held-switch");
   });
 
   it("ordinary and steered messages have no status line", () => {
