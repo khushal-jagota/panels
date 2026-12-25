@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { PlannerError } from '../../core/contracts.ts';
+import { take_draft } from '../../draft_proposals/filing.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { SentFiles, Ticket } from '../contracts.ts';
 import {
@@ -15,6 +16,7 @@ import { move_links } from '../logic/proposal_parts/linked_files.ts';
 import { card_values } from '../logic/proposal_parts/card.ts';
 import { is_html, LONG_TEXT, shown_kind } from '../logic/proposal_parts/content.ts';
 import {
+  is_draft,
   is_one_text,
   shape_of,
   type FiledFile,
@@ -32,6 +34,7 @@ import {
   read_filing,
 } from '../logic/proposal_parts/filing.ts';
 import { gating_field } from '../logic/rules/stages.ts';
+import { split_parts } from '../logic/proposal_parts/text.ts';
 import { plain_text } from '../logic/proposal_parts/plain_text.ts';
 import type { StageDefinition, WorkflowDefinition } from '../../worker_types/contracts.ts';
 
@@ -239,6 +242,16 @@ export function keep_filed_text(
   if (o.stage.ownership_mode === 'command' && !o.stage.structure)
     return { plain: body, parts: null };
   const field = o.stage.gating_field!;
+  if (is_draft(o.stage)) {
+    const text = split_parts(shape_of(o.stage), body).blocks.values().next().value![0]!;
+    const { card_id, plain } = take_draft(tx, { ticket_id: o.ticket_id, field, text });
+    tx.run(
+      `INSERT INTO ticket_filed_texts(ticket_id,field,filed_text,plain_sha256) VALUES(?,?,?,?)
+       ON CONFLICT DO UPDATE SET filed_text=excluded.filed_text,plain_sha256=excluded.plain_sha256`,
+      [o.ticket_id, field, card_id, sha256(plain)],
+    );
+    return { plain, parts: null };
+  }
   const structure = shape_of(o.stage);
   const last = o.ticket && (read_filed_texts(tx, o.ticket_id).get(field) ?? null);
   const last_text =

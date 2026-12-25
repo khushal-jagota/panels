@@ -179,6 +179,14 @@ export const queries = {
   }),
   workspaceTicketField: (ticketId: string, field: string) =>
     versionedJsonQuery<import("./ticketWorkspace/contracts").WorkspaceFieldBody>(["ticket", ticketId, "workspace", "field", field], `/api/tickets/${encodeURIComponent(ticketId)}/workspace/fields/${encodeURIComponent(field)}`),
+  // The message of a proposal that the User sends. It changes while it goes out.
+  draftProposal: (ticketId: string, field: string) =>
+    jsonQuery<import("../../../server/shared/draftProposal").DraftProposalView>(["ticket", ticketId, "draft", field], `/api/tickets/${encodeURIComponent(ticketId)}/drafts/${encodeURIComponent(field)}`),
+  // The mailbox can take a second, and the earlier message does not change.
+  earlierMessage: (ticketId: string, field: string) => ({
+    ...jsonQuery<{ message: import("../../../server/shared/draftProposal").EarlierMessage | null }>(["ticket", ticketId, "draft", field, "earlier"], `/api/tickets/${encodeURIComponent(ticketId)}/drafts/${encodeURIComponent(field)}/earlier`),
+    meta: { resourceBody: true, followsChangeStream: false }
+  }),
   // What a conversation started right now would run on, for each owner that starts one.
   // It follows the change stream because the owner can change it: Config sets the
   // Chief's, and a Ticket's own last-chosen values move when its worker is talked to.

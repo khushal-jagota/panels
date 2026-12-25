@@ -36,7 +36,7 @@ A structure with no design gets the standard look, which is good for most work.
 
 PART, in the order that the agent writes them:
   id         Short name, for example "reason". Letters, digits, "_" and "-".
-  kind       text | number | choice | table | images | file | html | items | anything
+  kind       text | number | choice | table | images | file | html | items | anything | draft
   label      What the reader sees above the part.
   guidance   One or two sentences for the agent: what goes here, and what makes it good.
   optional   true if the agent can leave the part out. An empty part takes no space on the card.
@@ -54,6 +54,8 @@ images become a row to swipe. html is any HTML from the agent, live in the card.
 Regular Staff, and it forgets what the reader did when the card
 closes, except the answers in a <form data-answers>, which go to the agent with the decision. It loads other files over https only, it sends no form,
 and a link in it opens another site only.
+draft is an email that the User sends from the proposal. It is the only part of its Stage, it has its own look, and only the User
+reviews it. The agent files the ID of an email that it saved with panels service draft.
 Two parts can have the same kind. Limits are for text that must stay short, not for all text.
 Example:
 ${JSON.stringify(STRUCTURE_EXAMPLE)}

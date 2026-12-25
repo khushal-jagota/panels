@@ -7,7 +7,7 @@ import { htmlOf, insert, listOf, partAt, parentOf, type Side, type StageProposal
 export type PartKind = ProposalPart["kind"];
 export type PartFields = Readonly<Record<string, unknown>>;
 export const KIND_NAMES: Record<PartKind, string> = {
-  text: "Text", number: "Number", choice: "Choice", table: "Table", images: "Images", file: "File", html: "HTML", items: "Items", anything: "Anything"
+  text: "Text", number: "Number", choice: "Choice", table: "Table", images: "Images", file: "File", html: "HTML", items: "Items", anything: "Anything", draft: "Email"
 };
 /** The server refuses a part without guidance. The Worker reads these words until a person writes better ones. */
 const STARTER_GUIDANCE: Record<PartKind, string> = {
@@ -19,7 +19,8 @@ const STARTER_GUIDANCE: Record<PartKind, string> = {
   file: "Give the file that the reader must have here.",
   html: "Draw what the reader must see here.",
   items: "Give one item for each thing that the reader must know.",
-  anything: "Show what the reader must know here."
+  anything: "Show what the reader must know here.",
+  draft: "Write one email for the User to send."
 };
 const STARTER_FIELDS: Partial<Record<PartKind, PartFields>> = {
   choice: { options: ["Yes", "No"] },

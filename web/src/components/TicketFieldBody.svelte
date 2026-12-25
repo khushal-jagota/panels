@@ -7,6 +7,7 @@
   import InlineEdit from "./InlineEdit.svelte";
   import PartsEdit from "./proposalCard/PartsEdit.svelte";
   import ProposalCard from "./proposalCard/ProposalCard.svelte";
+  import DraftMessage from "./drafts/DraftMessage.svelte";
   import ResourceState from "./ResourceState.svelte";
 
   let { ticketId, name, value, editable, emptyText, approvalLabel, onSave, onSaveParts, draft }: {
@@ -45,7 +46,9 @@
 <ResourceState shape="block" error={value === undefined ? field.error : null} loading={field.isLoading}
   hasData={body !== undefined} loadingText="Loading field...">
   {#if body !== undefined}
-    {#if editing && draft && onSaveParts}
+    {#if ticketId && field.data?.draft}
+      <DraftMessage {ticketId} field={name} settled />
+    {:else if editing && draft && onSaveParts}
       <PartsEdit {draft} save={onSaveParts} />
     {:else if editable && onSave && !card}
       <div class="ticket-field-value">

@@ -1,0 +1,289 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import { issue_launch_token } from '../agent_identity/data.ts';
+import { createApp } from '../app.ts';
+import { create_connections } from '../connections/compose.ts';
+import { read_draft } from '../connections/drafts/index.ts';
+import { createConnectionRoutes } from '../connections/routes.ts';
+import { OWNER } from '../core/contracts.ts';
+import { loadConfig } from '../core/config.ts';
+import {
+  ConversationRoleMaterials,
+  ConversationStartRequest,
+  PromptDeliveryStarted,
+} from '../conversation/contracts.ts';
+import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
+import { drop_unused_drafts } from '../draft_proposals/filing.ts';
+import { DraftProposals } from '../draft_proposals/index.ts';
+import { draft_proposal_routes } from '../draft_proposals/routes.ts';
+import { add_stand_in_account, StandInGmail } from '../draft_proposals/testing/stand_in_gmail.ts';
+import { monotonic_seconds } from '../lifecycle/configuration.ts';
+import { ChildProcesses } from '../lifecycle/owned_processes.ts';
+import { saved_keys_at } from '../testing/saved_keys.ts';
+import { apply } from '../tickets/core/apply.ts';
+import { decision_notes, read_open_attempt } from '../tickets/data/step_attempts.ts';
+import { workflow_from_preset } from '../worker_types/store.ts';
+import { configured_worker_type_registry } from '../worker_types/configuration.ts';
+import { setup } from './conversation_core_fixture.ts';
+import { create, edit, fixture_path, read, worker } from './ticket_fixture.ts';
+
+const cleanups: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+const MAIL = {
+  to: 'Priya Raman <priya@fernhill.example>',
+  cc: ['sam@okafor.example'],
+  subject: 'Thursday?',
+  body: 'Hi Priya,\n\nThursday at 15:00?',
+};
+
+/** A Ticket whose first stage after the Brief is an email, and a Gmail that sends nothing. */
+async function home() {
+  const f = setup();
+  const { database } = f;
+  const preset = workflow_from_preset(configured_worker_type_registry().require('coding'));
+  const structure = [{ id: 'email', kind: 'draft', label: 'Email', guidance: 'One email.' }];
+  const workflow = {
+    ...preset,
+    specialist_skill: null,
+    stages: preset.stages.map((stage, index) => (index === 1 ? { ...stage, structure } : stage)),
+  };
+  const ticket = create(database, {
+    worker_type: null,
+    workflow,
+    employee_backend: 'codex',
+    employee_launch_model: 'model',
+  });
+  const { stage } = ticket;
+  const field = workflow.stages[1]!.gating_field!;
+  const conversation_id = 'email-conversation';
+  await f.core.start_conversation(
+    new ConversationStartRequest({
+      conversation_id,
+      model: 'model',
+      workspace_folder: '/workspace',
+      role_materials: new ConversationRoleMaterials({
+        role_text: 'Invented employee.',
+        identity_environment_variables: [
+          ['PLAN_ACTOR', 'worker'],
+          ['PLAN_TICKET_ID', ticket.id],
+        ],
+      }),
+    }),
+  );
+  database.write((tx) => {
+    tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [conversation_id, ticket.id]);
+    tx.run('INSERT INTO ticket_conversations(conversation_id,ticket_id) VALUES (?,?)', [
+      conversation_id,
+      ticket.id,
+    ]);
+    add_stand_in_account(tx, {
+      account_id: 'main',
+      name: 'me@northlight.example',
+      login: 'login',
+      now: 100,
+    });
+  });
+  vi.spyOn(f.core, 'send').mockResolvedValue(new PromptDeliveryStarted());
+  const config = loadConfig(undefined, {
+    PLAN_TEST_MODE: '1',
+    PLAN_DB_PATH: fixture_path(database),
+  });
+  config.db_path = `${f.database_path}.home/db.sqlite`;
+  let gmail!: StandInGmail;
+  const operations = create_connections(
+    {
+      ...{ database, core: f.core, config },
+      writes: new ConversationHttpWriteScope(),
+      child_processes: new ChildProcesses(),
+      saved_keys: saved_keys_at(database, config.db_path, 100),
+      now: () => 100,
+    },
+    {},
+    (settings) =>
+      (gmail = new StandInGmail(settings, {
+        logins: new Map([['login', 'me@northlight.example']]),
+      })),
+  );
+  const proposals = new DraftProposals(database, operations, () => 100);
+  const app = await createApp(config, {
+    database,
+    areas: [
+      { prefix: '/api', routes: createConnectionRoutes(operations) },
+      { prefix: '/api', routes: draft_proposal_routes({ proposals, drafts: operations.drafts }) },
+    ],
+  });
+  cleanups.push(async () => {
+    await app.close();
+    await operations.close({ deadline: monotonic_seconds() + 10 });
+  });
+  const headers = { Authorization: `Bearer ${issue_launch_token(database, conversation_id)}` };
+  const save = async (input: object = MAIL, tool = 'send_email'): Promise<string> => {
+    const answer = await app.inject({
+      ...{ method: 'POST', url: '/api/connections/drafts', headers },
+      payload: { account: 'gmail', tool, input },
+    });
+    expect(answer.statusCode, answer.body).toBe(200);
+    return answer.json().card_id;
+  };
+  const file = (body: string, read_note: number | null = null) =>
+    database.write((tx) =>
+      apply(tx, 'propose', ticket.id, { body, principal: worker(ticket.id), now: 100, read_note }),
+    );
+  const base = `/api/tickets/${ticket.id}/drafts`;
+  const view = async (of = field) =>
+    (await app.inject({ method: 'GET', url: `${base}/${of}` })).json();
+  const press = async (path: 'send' | 'result', card_id: string, extra: object = {}, as = {}) =>
+    await app.inject({
+      ...{ method: 'POST', url: `${base}/${path}`, headers: as },
+      payload: { card_id, proposal_id: read(database, ticket.id).proposal_id, ...extra },
+    });
+  const decide = (decision: 'approve' | 'send_back', extra: object = {}) => {
+    const { proposal_id, pending_proposal } = read(database, ticket.id);
+    const command = { decision, field: pending_proposal!.field, proposal_id, ...extra };
+    const id = `test:${proposal_id}:${decision}`;
+    return database.write((tx) => apply(tx, 'decide', ticket.id, id, command, OWNER, 100)).receipt!;
+  };
+  const now = () => read(database, ticket.id);
+  const worker_notes = () =>
+    database.read((sql) =>
+      JSON.stringify(decision_notes(sql, read_open_attempt(sql, ticket.id)!.attempt_id)),
+    );
+  const settled = (state: string, of = field) =>
+    vi.waitFor(async () => expect((await view(of)).state).toBe(state));
+  return {
+    ...{ database, ticket, stage, field, workflow, gmail, operations, proposals, headers },
+    ...{ save, file, view, press, decide, now, settled, worker_notes },
+  };
+}
+
+// Risk: something else than the press of the User on this exact email sends it, or approves it.
+// Gap: every other proposal is approved with one decision, by any Reviewer and on any device.
+test('only the User sends the email of a proposal, one time, and that approves it', async () => {
+  const h = await home();
+  const {
+    database,
+    ticket,
+    field,
+    gmail,
+    save,
+    file,
+    view,
+    press,
+    decide,
+    now,
+    settled,
+    worker_notes,
+  } = h;
+  // Each other choice of Reviewer for this stage ends at the User or is refused.
+  expect(now().stage_reviewers[h.stage]).toEqual(OWNER);
+  expect(() =>
+    edit(database, ticket, { stage_reviewers: { [h.stage]: { kind: 'chief', id: 'chief' } } }),
+  ).toThrow('Only the User can review');
+  expect(() => edit(database, ticket, { stage_reviewers: { [h.stage]: null } })).toThrow(
+    'Only the User',
+  );
+
+  expect(() => file('Hi Priya, Thursday?')).toThrow('the ID of a saved draft');
+  for (const [input, reason] of [
+    [{ ...MAIL, isHtml: true }, 'plain text'],
+    [{ ...MAIL, messageBody: 'Another text' }, 'one time'],
+    [{ ...MAIL, to: undefined }, 'no receiver'],
+    [{ ...MAIL, attachments: [{ contentBase64: 'eA==' }] }, 'panels service file'],
+  ] as const) {
+    const id = await save(input);
+    expect(() => file(id)).toThrow(reason);
+  }
+  const old = await save();
+  file(`=== email\n${old}\n`);
+  expect(now().pending_proposal!.body).toContain('To: Priya Raman <priya@fernhill.example>');
+  expect(now().pending_proposal!.body).toContain('Cc: sam@okafor.example');
+  const card_id = await save({
+    ...MAIL,
+    to: 'gone@fernhill.example',
+    body: 'Friday?',
+    importance: 'high',
+  });
+  file(card_id);
+  expect((await view()).content).toMatchObject({
+    from: { address: 'me@northlight.example' },
+    to: [{ name: null, address: 'gone@fernhill.example' }],
+    body: 'Friday?',
+    other: [{ name: 'importance', value: 'high' }],
+  });
+
+  // The old email, an agent, and an approval without a press send nothing.
+  expect((await press('send', old)).statusCode).toBe(409);
+  expect((await press('send', card_id, {}, h.headers)).body).toContain('agent_forbidden');
+  expect((await press('send', card_id, { proposal_id: 1 })).statusCode).toBe(409);
+  expect(decide('approve')).toMatchObject({ outcome: 'refused' });
+  expect(gmail.outbox).toEqual([]);
+
+  // A refusal of Gmail keeps the proposal, and Send again is one press.
+  gmail.refuses.add('gone@fernhill.example');
+  expect((await press('send', card_id)).statusCode).toBe(200);
+  await settled('failed');
+  expect(now().stage).toBe(h.stage);
+  const presses = await Promise.all([press('send', card_id), press('send', card_id)]);
+  expect(presses.map(({ statusCode }) => statusCode).sort()).toEqual([200, 409]);
+  await settled('sent');
+  await vi.waitFor(() => expect(now().stage).not.toBe(h.stage));
+  expect(gmail.outbox).toHaveLength(1);
+  expect(now().field_approvals[field]).toMatchObject({ principal: OWNER });
+  expect(now().field_values[field]).toContain('Friday?');
+  expect(h.worker_notes()).toContain('Do not send it again');
+  expect(() =>
+    edit(database, ticket, {
+      field_values: { [field]: 'Other' },
+      replaced_field_values: { [field]: now().field_values[field]! },
+    }),
+  ).toThrow('went out');
+});
+
+// Risk: after a lost answer the card says "failed", or a stop of the home leaves a sent email that
+// waits for Send again. Gap: no other proposal has an effect outside the home.
+test('an email that possibly went out stays unknown until the User says what happened', async () => {
+  const { database, field, gmail, proposals, save, file, press, decide, now, settled, ...h } =
+    await home();
+  gmail.goes_silent.add('silent@fernhill.example');
+  const silent = { ...MAIL, to: 'silent@fernhill.example' };
+  const first = await save(silent);
+  file(first);
+  await press('send', first);
+  await settled('unknown');
+  const next = await save(silent);
+  expect(() => file(next)).toThrow('Nobody knows');
+  // "It did not go out" sends nothing. It gives the same email back, ready for a press.
+  expect((await press('result', first, { went_out: false })).statusCode).toBe(200);
+  const { card_id, state } = await h.view();
+  expect(state).toBe('waits');
+  expect(gmail.outbox).toHaveLength(1);
+  await press('send', card_id);
+  await settled('unknown');
+
+  // Sent back: this email never goes out, and the Worker hears that nobody knows.
+  expect(decide('send_back', { message: 'Write to Sam.' })).toMatchObject({ outcome: 'applied' });
+  expect(h.worker_notes()).toContain('Nobody knows if the last one went out');
+  expect((await press('send', card_id)).statusCode).toBe(409);
+  expect(gmail.outbox).toHaveLength(2);
+
+  // The home stops after Gmail answered and before the approval. The next start approves.
+  const round = now().workflow.stages.find(({ id }) => id === now().stage)!.gating_field!;
+  const last = await save();
+  file(last, now().proposal_id);
+  const { stage } = now();
+  database.write((tx) =>
+    tx.run("UPDATE connection_cards SET body=json_set(body,'$.state','sent') WHERE card_id=?", [
+      last,
+    ]),
+  );
+  expect(decide('send_back')).toMatchObject({ outcome: 'refused' });
+  proposals.after_start();
+  expect(now().stage).not.toBe(stage);
+  expect(now().field_approvals[round]).toMatchObject({ principal: OWNER });
+  expect(gmail.outbox).toHaveLength(2);
+
+  // A saved email that no proposal took does not wait for ever.
+  database.write((tx) => drop_unused_drafts(tx, 100 + 24 * 60 * 60));
+  expect(database.read((sql) => read_draft(sql, next)).state).toBe('dropped');
+});

@@ -141,6 +141,8 @@ export interface WorkspaceFieldBody {
   editable_text?: string;
   /** The HTML that shows live in the result. */
   pages?: { address: string; byte_count: number }[];
+  /** A message that the User sent, or sent back. */
+  readonly draft?: true;
 }
 
 export interface BrokenTicketProjection {

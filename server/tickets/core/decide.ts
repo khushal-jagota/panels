@@ -20,6 +20,7 @@ import type {
 } from '../contracts.ts';
 import * as data from '../data/index.ts';
 import { sent_upload_piece } from '../../conversation/http.ts';
+import type { DraftOutcome } from '../../draft_proposals/filing.ts';
 import type { AttachmentUploadService } from '../../conversation/attachment_uploads/service.ts';
 import { check_expected_reviews } from '../logic/rules/review_plan.ts';
 import { has_revision_attachments, validate_revision_guidance } from '../logic/admission.ts';
@@ -156,6 +157,7 @@ function transition(
   operation_id: string,
   actor: Principal,
   now: number,
+  draft_outcome?: DraftOutcome,
 ): DecisionTransition {
   if (BigInt(command.proposal_id) !== BigInt(ticket.proposal_id))
     throw new PlannerError(
@@ -176,6 +178,7 @@ function transition(
       proposal_id: command.proposal_id,
       message: command.message ?? null,
       decision_id: operation_id,
+      draft_outcome,
     });
   } else {
     if (ticket.pending_proposal?.field !== command.field)
@@ -212,6 +215,7 @@ export function apply(
   actor: Principal,
   now: number,
   uploads?: AttachmentUploadService,
+  draft_outcome?: DraftOutcome,
 ): DecisionOperationResponse {
   identity(operation_id, 'operation_id');
   const command = parse_command(raw),
@@ -277,7 +281,7 @@ export function apply(
           throw validation(error instanceof Error ? error.message : String(error));
         }
       }
-      return transition(scope, current, command, operation_id, actor, now);
+      return transition(scope, current, command, operation_id, actor, now, draft_outcome);
     });
   } catch (error) {
     if (

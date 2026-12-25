@@ -13,7 +13,7 @@ import { MAXIMUM_ASKED_INPUT_BYTES } from '../configuration.ts';
 import { failed, NO_ANSWER } from '../contracts.ts';
 import type { ActionResult, AskedTool } from '../contracts.ts';
 import type { ServiceFiles } from '../files/index.ts';
-import type { Permissions, Permit } from '../permissions/index.ts';
+import type { DraftBlock, Permissions, Permit } from '../permissions/index.ts';
 import { draft_row, drafts_in, insert_draft, read_draft, write_draft } from './data.ts';
 import type { Draft } from './data.ts';
 import { DraftFiles } from './files.ts';
@@ -29,11 +29,6 @@ export interface DraftRequest {
 }
 export type DraftAnswer =
   { state: 'waits'; card_id: string } | { state: 'not_possible'; reason: string };
-/** Why a press on Send does nothing now. The draft stays. */
-export interface DraftBlock {
-  readonly reason: string;
-  readonly signed_out: boolean;
-}
 export interface DraftsRuntime {
   readonly database: Database;
   readonly cards: Pick<ConnectionCards, 'shield_operation'>;
@@ -127,7 +122,7 @@ export class Drafts {
     if (this.runtime.unsettled_restore() !== null)
       return {
         reason: 'Regular Staff checks its accounts after a backup. Try again in a minute.',
-        signed_out: false,
+        kind: 'checking',
       };
     return database.read((sql) => {
       const { account_id, tool } = read_draft(sql, card_id);

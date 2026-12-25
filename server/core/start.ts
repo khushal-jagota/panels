@@ -1,3 +1,4 @@
+import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
 import { clear_abandoned_server_state } from './abandoned_state_cleanup.ts';
 import { writeSync } from 'node:fs';
 import type { AreaLoopOptions } from '../areas.ts';
@@ -83,6 +84,8 @@ export interface ServerOptions {
   createExecutor?: (context: ExecutorCompositionContext) => HomeExecutorRegistry | null;
   createUsageService?: (context: ConversationCompositionContext) => RecordedUsageService;
   createBackendServices?: (context: ConversationCompositionContext) => BackendHttpRuntime;
+  /** A test home puts a stand-in here, so no action reaches a service. */
+  createConnector?: (settings: () => ConnectorSettings) => Connector;
   enableWorkerReadiness?: boolean;
   beforeWorkerReadinessPoll?: () => boolean;
   /** Construction is side-effect free or cleans up before throwing. */

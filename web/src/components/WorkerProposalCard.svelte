@@ -29,6 +29,9 @@
   import CeilingPicker from "./CeilingPicker.svelte";
   import { card_of_text } from "../../../server/tickets/logic/proposal_parts/contracts.ts";
   import ProposalCard from "./proposalCard/ProposalCard.svelte";
+  import DraftMessage from "./drafts/DraftMessage.svelte";
+  import DraftSending from "./drafts/DraftSending.svelte";
+  import { draftSending } from "../lib/drafts/draftSending.svelte";
   import ErrorLine from "./ErrorLine.svelte";
   import { noteWithAnswers } from "../lib/htmlAnswers";
   import { answersIn, forgetAnswers, proposalAnswers } from "../lib/htmlAnswersKept.svelte";
@@ -139,7 +142,10 @@
   let approvesDirectly = $derived(finalApproval || nextCeiling === "done");
   let decisionKey = $derived(decisionIdentity(ticketId, proposal.proposal_id));
   let busy = $derived(decisionsInFlight.has(decisionKey));
-  const locked = $derived(disabled || busy || resolved || !!waitingDecision);
+  /** Send and its result, for a message that the User sends from here. */
+  const sending = $derived(proposal.draft ? draftSending(ticketId, proposal) : null);
+  const goesOut = $derived(sending?.goesOut ?? false);
+  const locked = $derived(disabled || busy || resolved || !!waitingDecision || goesOut);
   let visibleError = $derived(error ?? decisionFailures.get(decisionKey));
   async function decide(decision: ReviewDecision, submitted: string, moveOn: (waits: boolean) => Promise<unknown>): Promise<void> {
     const key = decisionKey;
@@ -182,6 +188,18 @@
       attachments: attachmentPieces
     }), message, onReturn);
   }
+  async function press(answer: "send" | "went_out" | "not_sent"): Promise<void> {
+    if (!sending || locked || holdDecisions || attachmentReadBusy) return;
+    if (hasAttachments && answer !== "not_sent") {
+      error = { code: "validation", message: "A file in your note goes only with Send back. Remove it first." };
+      return;
+    }
+    error = null;
+    const submitted = note, text = note.text;
+    if (await sending.press(answer, text) && answer !== "not_sent") submitted.clearSubmitted(text);
+  }
+  // Review goes on to its next card. The Ticket page shows its next step by itself.
+  $effect(() => { if (sending?.view?.state === "sent") void untrack(() => onAccept(false)); });
   let revisionSlot = $state<HTMLElement | null>(null);
   let askingForNote = $state(false);
   $effect(() => { if (note.text.trim() || hasAttachments || answers.changed) askingForNote = false; });
@@ -230,7 +248,7 @@
 
 {#snippet content()}
   {#if !composerOnly && !step}
-  <div class="proposal-prose"><ProposalCard card={proposal.card ?? card_of_text(proposal.body)} /></div>
+  <div class="proposal-prose">{#if proposal.draft}<DraftMessage {ticketId} field={proposal.field} />{:else}<ProposalCard card={proposal.card ?? card_of_text(proposal.body)} />{/if}</div>
   {/if}
   {#if !composerOnly && proposal.command_run}
     <p class="command-run" data-command-run>
@@ -242,7 +260,8 @@
   {#if !composerOnly && is_brief_field(proposal.field) && briefDetail?.employee_configuration_editable}<div class="context"><BriefConfiguration detail={briefDetail} /></div>{/if}
   {#if made?.command.message?.trim()}<p class="decision-kept">{made.command.message}</p>{/if}
   {#if answers.count && !made}<p class="answers-go" role="status" data-answers-go>{answers.count === 1 ? "1 answer goes" : `${answers.count} answers go`} with your decision</p>{/if}
-  <div class="revision" hidden={!!made} bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
+  {#if sending && !made}<DraftSending {sending} />{/if}
+  <div class="revision" hidden={!!made || goesOut} bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
     {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote, note)}{:else}
       <DraftComposer draftKey={`proposal:${ticketId}:${proposal.proposal_id}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={note.text} bind:intakeBusy={attachmentReadBusy}
         attachmentsHidden={commandStage}
@@ -250,7 +269,7 @@
         inputAttributes={{ "data-revision-note": "" }} onsubmit={flashDecisions} />
     {/if}
   </div>
-  <div class="actions" data-made={made ? "" : undefined}>
+  <div class="actions" hidden={goesOut} data-made={made ? "" : undefined}>
     {#if utilityActions}<div class="utilities">{@render utilityActions()}</div>{/if}
     <div class="decision" bind:this={decisionRow} onanimationend={() => decisionRow?.classList.remove("flash")}>
       {#if made}
@@ -261,10 +280,17 @@
         <Button variant="secondary" data-send-back {...shortcutAttributes("sendBack")} disabled={locked || !canReturn || holdDecisions || attachmentReadBusy}
           onclick={() => void sendItBack()}>{@render mark("send_back")}Send back</Button>
       {/if}
+      {#if sending}
+        <!-- No key sends: only a press on this button does. -->
+        {#each sending.choices as choice (choice.answer)}
+          <Button variant={choice.answer === "not_sent" ? "secondary" : "primary"} data-draft={choice.answer} disabled={locked || choice.disabled || holdDecisions || attachmentReadBusy} onclick={() => void press(choice.answer)}>{#if choice.answer === "send"}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M14 2 7.2 8.8M14 2 9.7 14l-2.5-5.2L2 6.3z" /></svg>{/if}{choice.label}</Button>
+        {/each}
+      {:else}
       <!-- Approve wears Send back's fill (owner): its place, furthest right, marks it. -->
       <Button variant="secondary" data-accept {...shortcutAttributes("approve")} aria-haspopup={approvesDirectly ? undefined : "listbox"} aria-expanded={approvesDirectly ? undefined : scopePicker?.expanded ?? false} aria-controls={approvesDirectly ? undefined : scopePicker?.controls}
         onkeydown={(event: KeyboardEvent) => { if (!approvesDirectly && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); openApproval(event.currentTarget as HTMLElement); } }} disabled={locked || holdDecisions || attachmentReadBusy || (!finalApproval && !nextCeiling)}
         onclick={(event) => approve(event.currentTarget as HTMLElement)}>{@render mark("approve")}{approvalWords(finalApproval).action}</Button>
+      {/if}
       {/if}
     </div>
   </div>
@@ -316,7 +342,7 @@
   .composer-only > .answers-go { margin-top:0; }
   .revision[data-asking-for-note] :global(.chat-box) { border-color:var(--accent-bright); }
   .decision :global(.button) { height:var(--decision-button-height); padding-inline:18px; }
-  .decision :global(.button:is([data-accept], [data-send-back]) svg) { fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+  .decision :global(.button:is([data-accept], [data-send-back], [data-draft]) svg) { fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
   .decision :global(.button:is([data-accept], [data-send-back]):hover:not(:disabled)) { background:var(--control-decision-fill-hover); color:var(--control-lit-ink); }
   .decision-earlier { grid-column:1 / -1; margin-top:var(--space-5); }
   .decision-line { grid-column:1 / -1; margin:var(--space-3) 0 0; text-align:right; font-size:var(--type-small); line-height:18px; color:var(--tone-secondary); }
@@ -352,7 +378,7 @@
   :is(.worker-proposal, .step-content):has(> .revision) > .actions { grid-column:2; margin-top:0; }
   :is(.worker-proposal, .step-content):has(> .revision) > .actions[data-made] { grid-column:1 / -1; margin-top:var(--space-3); }
   .step-content:has(> .revision) > .actions[data-made] { padding-left:calc(var(--list-inset) - var(--page-card-pad) - var(--border-hairline)); }
-  .revision[hidden] { display:none; }
+  .revision[hidden], .actions[hidden] { display:none; }
   :is(.worker-proposal, .step-content):has(> .revision) > .actions .decision :global(.button) { height:var(--cv-composer-rest-height); border-radius:var(--cv-surface-radius); }
   @media (max-width:720px) {
     :is(.worker-proposal, .step-content):has(> .revision) > .actions { grid-column:1 / -1; margin-top:var(--space-3); }

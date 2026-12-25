@@ -6,7 +6,8 @@ import { PlannerError } from '../../core/contracts.ts';
 import { workflow_from_row } from '../../worker_types/store.ts';
 import * as data from '../data/index.ts';
 import { blocker_summary } from '../data/blocks.ts';
-import { filed_card, filed_text_sha256, live_pages } from '../data/filed_texts.ts';
+import { is_draft } from '../logic/proposal_parts/contracts.ts';
+import { filed_card, filed_text_sha256, live_pages, stage_of_field } from '../data/filed_texts.ts';
 import {
   broken_ticket,
   github_wait,
@@ -94,7 +95,11 @@ export function workspace_ticket(
   const { field_values: _values, ...facts } = detail;
   return {
     ...facts,
-    pending_proposal: pending && { ...proposal, ...(unchanged ? {} : proposal_text) },
+    pending_proposal: pending && {
+      ...proposal,
+      ...(unchanged ? {} : proposal_text),
+      ...(holds_draft(ticket, ticket.pending_proposal!.field) && { draft: true }),
+    },
     ...(unchanged ? { text_unchanged: true } : { field_values }),
     text_sha256,
     ...ticket_state(sql, ticket, summary.blocked),
@@ -136,6 +141,11 @@ export function workspace_ticket(
       .unresolved_notes(sql, ticket_id)
       .map((note) => ({ ...note, ...decision_of(sql, ticket, note.decision_id) })),
   } as unknown as WorkspaceTicket;
+}
+/** The web draws the message itself, with Send. */
+function holds_draft(ticket: Ticket, field: string): boolean {
+  const stage = stage_of_field(ticket.workflow, field);
+  return !!stage && is_draft(stage);
 }
 /** A Worker reads the parts of its card, and not how the card looks. */
 function read_card(sql: ReadSql, ticket: Ticket, field: string, reader: Principal) {
@@ -184,8 +194,17 @@ export function workspace_field(
     field,
   ]);
   const card = has_parts && read_card(sql, data.read_ticket(sql, ticket_id), field, reader);
+  const draft = !!has_parts && holds_draft(data.read_ticket(sql, ticket_id), field);
   const value = row?.value ?? '';
   const pages =
     has_parts && reader.kind === 'owner' ? live_pages(sql, ticket_id, field, value) : [];
-  return { ticket_id, field, revision, value, ...(card || {}), ...(pages.length && { pages }) };
+  return {
+    ticket_id,
+    field,
+    revision,
+    value,
+    ...(card || {}),
+    ...(pages.length && { pages }),
+    ...(draft && { draft }),
+  };
 }

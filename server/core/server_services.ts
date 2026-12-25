@@ -53,6 +53,8 @@ import {
   createServiceFileRoute,
   createSignInReturnRoute,
 } from '../connections/routes.ts';
+import { DraftProposals } from '../draft_proposals/index.ts';
+import { draft_proposal_routes } from '../draft_proposals/routes.ts';
 import { createCredentialRequestRoutes } from '../connections/keys/requests/routes.ts';
 import { makeUsageService } from '../conversation/usage/composition.ts';
 import { createUsageRoutes } from '../conversation/usage/routes.ts';
@@ -114,6 +116,7 @@ export class ServerServices {
     (value, stop) => value.close(stop),
     (value) => value.settled(),
   );
+  private draft_proposals?: DraftProposals;
   readonly recorded_usage_windows = new RecordedUsageWindows();
   readonly areas = createAreasRuntime(() => [
     new RecordedUsageResources(this.recorded_usage_windows),
@@ -343,9 +346,12 @@ export class ServerServices {
               now: () => clock.nowUnix(),
             },
             { github: github.program },
+            options.createConnector,
           )
         : undefined;
     this.connections.own(connections);
+    this.draft_proposals =
+      connections && new DraftProposals(database, connections, () => clock.nowUnix());
     const github_access = github && connections ? github.connect(database, connections) : undefined;
     const uploads = new AttachmentUploadService(database, config.db_path, {
       signal: media_lifetime.signal,
@@ -506,6 +512,12 @@ export class ServerServices {
         },
         { prefix: '/api', routes: createCredentialRequestRoutes(credentials ?? null) },
         { prefix: '/api', routes: createConnectionRoutes(connections ?? null) },
+        {
+          prefix: '/api',
+          routes: draft_proposal_routes(
+            connections ? { proposals: this.draft_proposals!, drafts: connections.drafts } : null,
+          ),
+        },
         { prefix: '', routes: createSignInReturnRoute(connections ?? null) },
         { prefix: '', routes: createServiceFileRoute(connections ?? null) },
         {
@@ -733,6 +745,7 @@ export class ServerServices {
         await background.start();
         background_ready();
         this.connections.value?.start_checks();
+        this.draft_proposals?.after_start();
         this.assert_startup_open();
         normal_started = true;
       });

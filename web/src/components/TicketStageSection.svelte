@@ -11,6 +11,7 @@
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import WorkerProposalCard from "./WorkerProposalCard.svelte";
   import ProposalCard from "./proposalCard/ProposalCard.svelte";
+  import DraftMessage from "./drafts/DraftMessage.svelte";
   import { proposalAnswers } from "../lib/htmlAnswersKept.svelte";
   import { proposalContentIdentity } from "../lib/review/proposalState";
   import TicketMark from "./TicketMark.svelte";
@@ -112,7 +113,7 @@
         {#if proposal}
           <div class="proposal-prose" data-artifact-origin="proposal" data-answers-scope={proposalCard && proposalAnswers(proposalCard.ticketId, proposal)} out:keepProse>
             {#key proposalKey}
-              <ProposalCard card={proposal.card ?? card_of_text(proposal.body)} />
+              {#if proposal.draft && ticketId}<DraftMessage {ticketId} field={proposal.field} />{:else}<ProposalCard card={proposal.card ?? card_of_text(proposal.body)} />{/if}
             {/key}
           </div>
         {/if}

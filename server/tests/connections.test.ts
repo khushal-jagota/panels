@@ -942,7 +942,7 @@ test('a fault of the service during a draft is unknown', async () => {
       ? {
           status: 502,
           unanswered: false,
-          refusal: { status: 503, retry_after: null },
+          refusal: { status: 503, retry_after: '30' },
           body: JSON.stringify({ success: false, errorCode: 'provider_error', message: 'Fault' }),
         }
       : await call(origin, request);

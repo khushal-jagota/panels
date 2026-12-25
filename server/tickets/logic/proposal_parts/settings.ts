@@ -13,10 +13,11 @@ const KIND_KEYS: Record<ProposalPart['kind'], readonly string[]> = {
   file: [],
   html: [],
   anything: [],
+  draft: [],
   items: ['min', 'max', 'parts'],
 };
 const KINDS = Object.keys(KIND_KEYS);
-const NOT_IN_ITEMS = ['items', 'anything'];
+const NOT_IN_ITEMS = ['items', 'anything', 'draft'];
 const PART_KEYS = ['id', 'kind', 'label', 'guidance', 'optional'];
 /** The arrangements of the standard look, by kind. */
 const ARRANGEMENTS: Partial<Record<ProposalPart['kind'], readonly string[]>> = {
@@ -73,6 +74,8 @@ function read_parts(raw: unknown, where: string, inside_items: boolean, report: 
       else if (names.some((name) => name.includes('|')) || new Set(names).size < names.length)
         report(at, `${key} must be different texts without "|".`);
     }
+    if (kind === 'draft' && (raw.length > 1 || part.optional))
+      report(at, 'must be the only part of its stage, and not optional.');
     if (kind === 'items') read_parts(part.parts, `${at}.parts`, true, report);
   });
 }
@@ -204,6 +207,8 @@ const SHA256 = /^[0-9a-f]{64}$/;
 export const names_saved_design = (html: string) => SHA256.test(html);
 
 function read_design(raw: unknown, structure: ProposalStructure, report: Report) {
+  if (structure[0]?.kind === 'draft')
+    return report('design', 'A message that the User sends has its own look.');
   if (!is_record(raw) || Object.keys(raw).length !== 1 || !('layout' in raw || 'html' in raw))
     return report('design', 'must be {"layout": [...]} or {"html": "@card.html"}.');
   if ('layout' in raw) return read_layout(raw.layout, structure, report);

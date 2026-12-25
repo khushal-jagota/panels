@@ -15,6 +15,8 @@ export type SimplePart = PartBase &
     | { readonly kind: 'table'; readonly columns: readonly string[] }
     | { readonly kind: 'images'; readonly min?: number; readonly max?: number }
     | { readonly kind: 'file' | 'html' | 'anything' }
+    /** A message that the User sends. It is the only part of its stage. */
+    | { readonly kind: 'draft' }
   );
 export type ItemsPart = PartBase & {
   readonly kind: 'items';
@@ -33,7 +35,10 @@ export const shape_of = (stage: { readonly structure?: readonly unknown[] }): Pr
   (stage.structure as ProposalStructure | undefined) ?? ANYTHING;
 /** One text is the whole proposal, so it needs no heading and no merge with the last one. */
 export const is_one_text = (structure: ProposalStructure): boolean =>
-  structure.length === 1 && ['text', 'anything'].includes(structure[0]!.kind);
+  structure.length === 1 && ['text', 'anything', 'draft'].includes(structure[0]!.kind);
+/** Only the User can approve such a stage, because the approval is the press on Send. */
+export const is_draft = (stage: { readonly structure?: readonly unknown[] }): boolean =>
+  shape_of(stage)[0]!.kind === 'draft';
 
 export type PartValue =
   | string

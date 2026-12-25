@@ -2,6 +2,7 @@ import { read_dangerous_mode } from './dangerous_mode/data.ts';
 import { HOME_MACHINE_ID } from './execution_identity.ts';
 import { sourceTestArea } from './measure_sources/testing/routes.ts';
 import { notificationTestArea } from './notifications/testing.ts';
+import { EmailTrial } from './draft_proposals/testing/trial.ts';
 import { moverTestArea } from './needs/testing.ts';
 import type { Area } from './core/authority/register.ts';
 import { startServer } from './core/start.ts';
@@ -29,8 +30,10 @@ if (!(await import('./core/config.ts')).testModeFromEnvironment())
 
 const registry = new ScriptedBackendRegistry();
 const ticket_choice_fault = new ScriptedTicketChoiceFault();
+const emails = process.env.PANELS_TEST_EMAILS ? new EmailTrial() : null;
 
 await startServer({
+  createConnector: emails?.connector,
   createUsageService: ({ config, clock }) =>
     makeUsageService(config, { now: () => clock.now(), ratesFetcher: () => null }),
   createEnvironments: create_test_environment_runtime,
@@ -90,6 +93,7 @@ await startServer({
     return registry.attach_core(core);
   },
   testAreas: (context): readonly Area[] => [
+    ...(emails ? [emails.area] : []),
     sourceTestArea({ ...context, assert_database_owned: context.require_runtime_ownership }),
     notificationTestArea,
     moverTestArea(
