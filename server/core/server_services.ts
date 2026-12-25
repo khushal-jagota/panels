@@ -395,6 +395,7 @@ export class ServerServices {
       core,
       conversationSystem,
       backendServices,
+      connections,
     };
     return {
       core,

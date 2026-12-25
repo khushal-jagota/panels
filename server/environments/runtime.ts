@@ -79,6 +79,7 @@ export async function createEnvironmentRuntime(
     database: context.database,
     data_directory,
     database_path: database,
+    rest_connections: async () => await context.connections?.rest(),
     write_admission,
     update_running: () => {
       const attempt = attempts.read();

@@ -13,3 +13,7 @@ Facts about Fly that shape this code:
 - A box sleeps 30 seconds after its last open connection, also while a program works in it. `stay_awake_command` prevents this.
 
 `fly/testing/stand_in.ts` is a stand-in for Fly. The tests use it, and they need no account.
+
+## The Fly sign-in
+
+`server/fly/sign_in.ts` follows [Fly's sign-in for programs](https://fly.io/auth.md). The person gives an email address and enters a code at Fly. Regular Staff gets a login that lives 24 hours, and `renew` gets the next one. The earlier login goes on working until its day ends. Fly ends the whole sign-in only when each of its logins is ended, so a saved login names them all.

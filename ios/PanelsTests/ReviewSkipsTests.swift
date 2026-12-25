@@ -257,11 +257,11 @@ final class ReviewSkipsTests: XCTestCase {
         let app = AppStore(baseURL: URL(string: "http://127.0.0.1:1")!)
         let session = makeSession(saved)
         let shown = message("a-c", latest: 3)
-        session.update(review: review([shown]), store: app, savedWork: ReviewSavedWork(), session: 1, connected: true)
+        session.update(review: review([shown]), store: app, savedWork: ReviewSavedWork(), connected: true)
         session.startPass(.new)
         session.messageDecisions.decision(for: shown, savedWork: ReviewSavedWork()).present(through: 3)
         let arrived = message("a-c", latest: 4)
-        session.update(review: review([arrived]), store: app, savedWork: ReviewSavedWork(), session: 1, connected: true)
+        session.update(review: review([arrived]), store: app, savedWork: ReviewSavedWork(), connected: true)
         XCTAssertEqual(session.shown?.id, shown.id)
 
         session.skip(shown, store: app)
@@ -278,12 +278,12 @@ final class ReviewSkipsTests: XCTestCase {
         let session = makeSession(saved)
         let app = AppStore(baseURL: URL(string: "http://127.0.0.1:1")!)
 
-        session.update(review: nil, unavailable: true, store: app, savedWork: ReviewSavedWork(), session: 1, connected: true)
+        session.update(review: nil, unavailable: true, store: app, savedWork: ReviewSavedWork(), connected: true)
         XCTAssertTrue(session.unavailable)
         XCTAssertFalse(session.loaded)
         XCTAssertNil(session.shown)
 
-        session.update(review: review([skippedProposal, chief]), store: app, savedWork: ReviewSavedWork(), session: 1, connected: true)
+        session.update(review: review([skippedProposal, chief]), store: app, savedWork: ReviewSavedWork(), connected: true)
         XCTAssertNil(session.shown)
         XCTAssertEqual(session.summary.passes, [.new, .skipped])
         session.startPass(.new)
@@ -295,7 +295,7 @@ final class ReviewSkipsTests: XCTestCase {
         XCTAssertEqual(session.shown?.id, skippedProposal.id)
 
         session.showSummary()
-        session.update(review: review([]), store: app, savedWork: ReviewSavedWork(), session: 1, connected: true)
+        session.update(review: review([]), store: app, savedWork: ReviewSavedWork(), connected: true)
         XCTAssertNil(session.shown)
         XCTAssertEqual(session.summary.headline, "All clear.")
     }
@@ -310,14 +310,14 @@ final class ReviewSkipsTests: XCTestCase {
         let app = AppStore(baseURL: URL(string: "http://127.0.0.1:1")!)
 
         let first = makeSession(saved)
-        first.update(review: review(items), store: app, savedWork: ReviewSavedWork(), session: 0, connected: false)
+        first.update(review: review(items), store: app, savedWork: ReviewSavedWork(), connected: false)
         first.startPass(.new)
         XCTAssertEqual(first.shown?.id, proposal.id)
         first.skip(proposal, store: app)
         XCTAssertEqual(first.shown?.id, chief.id)
 
         let relaunched = makeSession(saved)
-        relaunched.update(review: review(items), store: app, savedWork: ReviewSavedWork(), session: 0, connected: false)
+        relaunched.update(review: review(items), store: app, savedWork: ReviewSavedWork(), connected: false)
         XCTAssertEqual(relaunched.summary, ReviewSummary(newCount: 1, skippedCount: 1))
         relaunched.startPass(.new)
         XCTAssertEqual(relaunched.shown?.id, chief.id)
@@ -325,7 +325,7 @@ final class ReviewSkipsTests: XCTestCase {
         XCTAssertEqual(relaunched.shown?.id, proposal.id)
 
         for installation in ["install-2", "install-3"] {
-            relaunched.update(review: review(items, installation: installation, scope: "home"), store: app, savedWork: ReviewSavedWork(), session: 0, connected: false)
+            relaunched.update(review: review(items, installation: installation, scope: "home"), store: app, savedWork: ReviewSavedWork(), connected: false)
             XCTAssertEqual(relaunched.shown?.id, proposal.id)
             XCTAssertEqual(relaunched.pass, .skipped)
             XCTAssertEqual(relaunched.summary, ReviewSummary(newCount: 1, skippedCount: 1))
@@ -333,7 +333,7 @@ final class ReviewSkipsTests: XCTestCase {
 
         for scope in ["other", nil] {
             relaunched.startPass(.new)
-            relaunched.update(review: review(items, installation: "install-4", scope: scope), store: app, savedWork: ReviewSavedWork(), session: 0, connected: false)
+            relaunched.update(review: review(items, installation: "install-4", scope: scope), store: app, savedWork: ReviewSavedWork(), connected: false)
             XCTAssertNil(relaunched.shown)
             XCTAssertTrue(relaunched.queue.summary)
             XCTAssertEqual(relaunched.pass, .new)

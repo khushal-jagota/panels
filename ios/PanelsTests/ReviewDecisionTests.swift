@@ -528,6 +528,57 @@ import UniformTypeIdentifiers
         XCTAssertEqual(try files(handedOff(2)), [])
     }
 
+    /// Risk: the line of an ended card names a decision on another proposal.
+    func testTheLineSaysWhoDecidedThisProposal() async throws {
+        let (decision, _, item) = try await setupDecision()
+        var ticket = try XCTUnwrap(decision.ticket)
+        let card = ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field, title: item.title, waitingSince: item.waitingSince, proposalID: 5)
+        func line(_ verb: String, _ kind: String, _ label: String, id: Int = 5) -> String {
+            ticket.decision = .init(decision: verb, proposalId: id, actor: Principal(kind: kind, id: kind), actorLabel: label)
+            return ticket.howEnded(card)
+        }
+        XCTAssertEqual(line("approve", "owner", "You"), "You approved this on another device.")
+        XCTAssertEqual(line("send_back", "chief", "The Boss"), "The Boss sent this back.")
+        XCTAssertEqual(line("approve", "owner", "You", id: 7), ReviewNotice.notWaiting)
+    }
+
+    /// Risk: the Worker files again under a half-typed note, and the note stays with the old version.
+    func testANewVersionTakesTheNoteAndAnEndedCardLeavesItInTheMessageBox() async throws {
+        let (decision, api, _) = try await setupDecision()
+        let body = try XCTUnwrap(decision.proposal)
+        let ticketID = "refiled-\(UUID().uuidString)", server = LocalStore.server(api.baseURL), store = LocalStore.shared
+        func filed(_ at: Double, _ number: Int) -> TicketProposal {
+            TicketProposal(field: body.field, body: "Version \(number)", proposedBy: body.proposedBy, createdAt: at, proposalID: number)
+        }
+        func draftID(_ proposal: TicketProposal) -> String { DecisionGuidance.draftIdentity(ticketID: ticketID, proposal: proposal) + ":guidance" }
+        func open(_ proposal: TicketProposal) -> String? {
+            _ = DecisionGuidance.restoreNote(server: server, ticketID: ticketID, proposal: proposal)
+            return store.draft(server: server, id: draftID(proposal))
+        }
+        let old = filed(100, 1), new = filed(200, 2)
+        _ = open(old)
+        store.saveDraft("Half a no", server: server, id: draftID(old))
+        let map = ConversationSend.Piece(piece: "file", data: "TWFw", mediaType: "text/plain", fileName: "map.txt")
+        try store.put(server: server, kind: "attachments", id: draftID(old), data: JSONEncoder().encode([map]))
+        XCTAssertEqual(open(new), "Half a no")
+        XCTAssertEqual(store.draft(server: server, id: draftID(old)) ?? "", "", "One note, in one place")
+        XCTAssertEqual(open(new), "Half a no", "A second read keeps it")
+        // An older version that opens late takes nothing back.
+        XCTAssertEqual(open(old) ?? "", "")
+        XCTAssertEqual(open(new), "Half a no")
+
+        let note = ComposerDraft()
+        note.restore(owner: .ticket(ticketID), api: api, draftID: draftID(new))
+        let box = "conversation:" + ConversationOwner.ticket(ticketID).savedName
+        store.saveDraft("Already here", server: server, id: box)
+        note.moveToMessageBox(of: .ticket(ticketID))
+        XCTAssertEqual(store.draft(server: server, id: box), "Already here\n\nHalf a no")
+        let files = try XCTUnwrap(store.record(server: server, kind: "attachments", id: box))
+        XCTAssertEqual(try JSONDecoder().decode([ConversationSend.Piece].self, from: files.payload).map(\.fileName), ["map.txt"])
+        XCTAssertEqual(store.draft(server: server, id: draftID(new)) ?? "", "")
+        XCTAssertTrue(note.attachments.isEmpty)
+    }
+
     /// Risk: the reviewer changes while a photo or a video is in preparation. The photo is lost,
     /// or the decision goes out without the video, because the page forgets both.
     func testAPhotoAndAVideoInPreparationFollowTheirNoteToANewReviewer() async throws {
@@ -909,7 +960,7 @@ import UniformTypeIdentifiers
         func update(_ cards: [ReviewItem]) {
             savedWork.refresh(server)
             session.update(review: ReviewResponse(items: cards, current: true), store: store,
-                           savedWork: savedWork, session: 1, connected: false)
+                           savedWork: savedWork, connected: false)
         }
         var reason: String? { session.shown.flatMap { session.returnedDecision($0.id)?.text } }
     }
@@ -1102,7 +1153,7 @@ import UniformTypeIdentifiers
         let savedWork = ReviewSavedWork(), session = ReviewSession()
         func update() {
             savedWork.refresh(server)
-            session.update(review: ReviewResponse(items: [card], current: true), store: store, savedWork: savedWork, session: 1, connected: true)
+            session.update(review: ReviewResponse(items: [card], current: true), store: store, savedWork: savedWork, connected: true)
         }
         update(); session.startPass(.new)
         let decision = session.decisions.decision(for: card)
@@ -1466,7 +1517,7 @@ import UniformTypeIdentifiers
         let savedWork = ReviewSavedWork(), session = ReviewSession()
         func update(_ queue: [ReviewItem]) {
             savedWork.refresh(server)
-            session.update(review: ReviewResponse(items: queue, current: true), store: store, savedWork: savedWork, session: 1, connected: false)
+            session.update(review: ReviewResponse(items: queue, current: true), store: store, savedWork: savedWork, connected: false)
         }
         update([card]); session.startPass(.new)
         let decision = session.decisions.decision(for: card)
@@ -1516,7 +1567,7 @@ import UniformTypeIdentifiers
         let savedWork = ReviewSavedWork(), session = ReviewSession()
         func update() {
             savedWork.refresh(server)
-            session.update(review: ReviewResponse(items: [card], current: true), store: store, savedWork: savedWork, session: 1, connected: false)
+            session.update(review: ReviewResponse(items: [card], current: true), store: store, savedWork: savedWork, connected: false)
         }
         ReviewStub.state.change(["workflow": ownWorkflow(stage: try XCTUnwrap(loaded.ticket?.stage), field: item.field)])
         update(); session.startPass(.new)

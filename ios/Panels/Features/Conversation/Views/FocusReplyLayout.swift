@@ -157,7 +157,6 @@ struct FocusTextSlice: View {
         // preview work do not land in the same update.
         FocusSlice(selected: selected, margin: 1.5) {
             PanelsSelectableText(prepared: layout) { selected = $0 }
-                .environment(\.markdownLinkInk, FocusMarkdown.agent.ink)
         }
         .frame(width: layout.size.width, height: layout.size.height)
     }

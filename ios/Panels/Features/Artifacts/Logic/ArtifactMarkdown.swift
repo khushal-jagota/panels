@@ -139,18 +139,34 @@ enum ShownMedia: Equatable {
 
     /// The home sends the image line of a page as a link with a mark (`server/ios_compatibility/shown_pages.ts`).
     /// Without the mark, a link stays a link.
-    static func page(_ url: URL, isImage: Bool, name: String, baseURL: URL) -> Self? {
+    static func page(_ url: URL, isImage: Bool, name: String, baseURL: URL, path: String = pagePath) -> Self? {
         guard ArtifactLink.sameServer(url, baseURL), let parts = URLComponents(url: url, resolvingAgainstBaseURL: true),
               isImage ? parts.query == nil : ["shown=named", "shown=unnamed"].contains(parts.query),
-              parts.percentEncodedPath.range(of: pagePath, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+              parts.percentEncodedPath.range(of: path, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
         return .page(address: parts.percentEncodedPath, name: parts.query == "shown=unnamed" ? "" : name)
+    }
+
+    private static let holderPagePath = #"^/files/(?:chief|managers/[^/\s()?]+)/filed/[^/\s()?]+/[^/\s()?]+\.html?$"#
+
+    /// The home sends an HTML block of a page as a text block with only this link (`server/ios_compatibility/page_html_blocks.ts`).
+    static func holderPage(_ text: String, baseURL: URL) -> (address: String, name: String)? {
+        guard let (isImage, label, url) = onlyLink(text, baseURL: baseURL), !isImage,
+              // The home puts the title in the link as plain text with these three marks escaped.
+              case .page(let address, let name)? = page(url, isImage: false, name: label.replacing(/\\([\\\[\]])/) { $0.1 }, baseURL: baseURL, path: holderPagePath)
+        else { return nil }
+        return (address, name)
+    }
+
+    private static func onlyLink(_ line: String, baseURL: URL) -> (isImage: Bool, label: String, url: URL)? {
+        guard let match = line.wholeMatch(of: /\s*(!?)\[((?:\\.|[^\\\]]|\](?!\())*)\]\(([^()\s]+)\)\s*/),
+              let url = URL(string: String(match.3), relativeTo: baseURL)?.absoluteURL else { return nil }
+        return (!match.1.isEmpty, String(match.2), url)
     }
 
     /// The picture, film or page of a line that holds nothing else.
     init?(line: String, baseURL: URL) {
-        guard let match = line.wholeMatch(of: /\s*(!?)\[((?:\\.|[^\\\]]|\](?!\())*)\]\(([^()\s]+)\)\s*/),
-              let url = URL(string: String(match.3), relativeTo: baseURL)?.absoluteURL else { return nil }
-        let isImage = !match.1.isEmpty, name = String(InlineMarkdown.render(String(match.2), baseURL: nil).characters)
+        guard let (isImage, label, url) = Self.onlyLink(line, baseURL: baseURL) else { return nil }
+        let name = String(InlineMarkdown.render(label, baseURL: nil).characters)
         if let page = Self.page(url, isImage: isImage, name: name, baseURL: baseURL) { self = page }
         else if isImage, let target = ArtifactTarget.from(url, baseURL: baseURL, title: name.isEmpty ? nil : name),
                 ArtifactInlineMedia.isPhoto(target) || ArtifactInlineMedia.isVideo(target) { self = .media(target) }
@@ -191,7 +207,6 @@ struct ArtifactMarkdownDocument {
             for run in text.runs where !inPlace && run.link == nil {
                 guard let page = run.imageURL, ["html", "htm"].contains(page.pathExtension.lowercased()) else { continue }
                 text[run.range].link = page
-                text[run.range].swiftUI.underlineStyle = .single
             }
             return text
         }
