@@ -215,14 +215,12 @@ try {
             answers.push(
               (await memory.front.run_agent({ size: 'small', text, uses_memory: false })).text,
             );
-          const { note, pasted } = read_reading(answers);
+          const { note } = read_reading(answers);
           const views = Object.values(note).flat().length;
           if (views === 0) no_view++;
-          appendFileSync(
-            join(home, 'readings.jsonl'),
-            `${JSON.stringify({ ...one, views, pasted: pasted.length })}\n`,
-            { mode: 0o600 },
-          );
+          appendFileSync(join(home, 'readings.jsonl'), `${JSON.stringify({ ...one, views })}\n`, {
+            mode: 0o600,
+          });
         } catch (error) {
           unread++;
           console.error(`Not read: ${kind} ${subject_id}`, error);

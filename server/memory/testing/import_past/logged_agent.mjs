@@ -15,13 +15,15 @@ const model = args[args.indexOf('--model') + 1];
 const has_tools = args.includes('--mcp-config');
 const kind = text.startsWith('You read work that is finished')
   ? 'reading'
-  : text.startsWith('Links are missing')
-    ? 'links'
-    : has_tools
-      ? 'filing'
-      : text.startsWith('You rewrite the guidance') || text.includes('advice on the model')
-        ? 'guidance'
-        : 'other';
+  : text.startsWith('A person wrote the number')
+    ? 'pasted'
+    : text.startsWith('Links are missing')
+      ? 'links'
+      : has_tools
+        ? 'filing'
+        : text.startsWith('You rewrite the guidance') || text.includes('advice on the model')
+          ? 'guidance'
+          : 'other';
 const kept = join(
   readings,
   `${createHash('sha256').update(`${model}\n${text}`).digest('hex')}.json`,
