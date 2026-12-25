@@ -5,6 +5,7 @@ import { parse_safety_refusal } from '../../../conversation/safety_refusal.ts';
 import { encode_backend_event, decode_event_arguments } from '../../../executor/backend_events.ts';
 import { CommandReplyReported } from '../../../conversation/backends/contracts.ts';
 import { readFileSync } from 'node:fs';
+import type { HomeSignInOnMachine } from '../../core/executor.ts';
 import { parse_backend_instance_id } from '../../core/identity.ts';
 /** A terminal reader failure must not prevent cleanup of its exact injected client. */
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
@@ -217,6 +218,7 @@ async function live_child(
     message_files?: import('../../../conversation/message_files.ts').ConversationMessageFiles;
     admits_native_timers?: boolean;
     worker?: boolean;
+    home_sign_in?: HomeSignInOnMachine;
   } = {},
 ) {
   const delivered: IteratorResult<ClaudeSdkMessage>[] = [];
@@ -282,7 +284,7 @@ async function live_child(
     child_processes,
     one_shot_children,
     worker_supervision: uncontained_worker_supervision(one_shot_children),
-    launch: { claude_executable: '/synthetic/claude' },
+    launch: { claude_executable: '/synthetic/claude', home_sign_in: options.home_sign_in },
     resolved_start: start,
     client_factory: (value) => {
       sdk_options = value;
@@ -425,6 +427,13 @@ it('ends the turn broken after a cancel that Claude never settles, ignoring its 
 });
 
 /** A started child whose results name the prompts that the test says they name. */
+const home_sign_in: HomeSignInOnMachine = {
+  command: '/synthetic/node',
+  args: ['print.ts', "/a person's/sign-in.sock"],
+  state: 'signed_in',
+  check: async () => 'signed_in',
+  secret: async () => null,
+};
 async function child_with_named_results(
   conversation_id: string,
   client: Partial<ClaudeSdkClient> = {},
@@ -434,6 +443,7 @@ async function child_with_named_results(
   const named_by_result = new Map<string, ReadonlySet<string>>();
   const live = await live_child(conversation_id, {
     worker,
+    home_sign_in,
     client: {
       ...client,
       watch_user_message: (uuid) => void prompt_uuids.push(uuid),
@@ -753,6 +763,17 @@ it('ends a turn without a prompt id, and a cancelled turn, on a result that name
   result('interrupted-result', [], { terminal_reason: 'aborted_streaming' });
   expect(await cancelled).toEqual({ unread_steers: [unread] });
   expect(turn_endings[1]).toMatchObject({ ending: 'interrupted', child_disposition: 'reusable' });
+  // Claude refused the key of the home, so the words send the person there.
+  await child.write_prompt({ ...token, turn_number: 3 }, content, {
+    sender_label: 'Owner',
+    sender_content: content,
+    mode: 'send_now',
+    selection_change: null,
+    automatic_compaction: true,
+  });
+  result('refused-key', [], { is_error: true, api_error_status: 401 });
+  await vi.waitFor(() => expect(turn_endings).toHaveLength(3));
+  expect(turn_endings[2]!.error_summary).toContain('Claude needs a new key');
   await child.stop();
 });
 
@@ -780,7 +801,7 @@ it.each([null, 'existing-session'])(
       child_processes,
       one_shot_children,
       worker_supervision: uncontained_worker_supervision(one_shot_children),
-      launch: { claude_executable: '/synthetic/claude' },
+      launch: { claude_executable: '/synthetic/claude', home_sign_in },
       resolved_start: start,
       client_factory: client_factory as never,
       event_sink: { report: async () => {} },
@@ -797,6 +818,9 @@ it.each([null, 'existing-session'])(
     expect(options.permissionMode).toBe('bypassPermissions');
     expect(options.resume).toBe(resume ?? undefined);
     expect(options).not.toHaveProperty('allowDangerouslySkipPermissions');
+    expect(options.settings).toEqual({
+      apiKeyHelper: `'/synthetic/node' 'print.ts' '/a person'\\''s/sign-in.sock'`,
+    });
   },
 );
 
