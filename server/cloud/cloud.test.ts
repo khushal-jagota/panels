@@ -13,6 +13,8 @@ import { read_ticket } from '../tickets/data/index.ts';
 import type { EmptyBox } from './contracts.ts';
 import { BoxRefusal } from './host/contracts.ts';
 import type { BoxSeller } from './host/contracts.ts';
+import { bind_branch_reader } from '../github/branches.ts';
+import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
 import { replace_cloud_computer } from '../work_moves/removed_machine.ts';
 import { create_operation } from '../work_moves/operations.ts';
 import { OWNER } from '../core/contracts.ts';
@@ -219,6 +221,16 @@ test('a box is made for work, sleeps after it, wakes for the next work, and goes
   await at.until(() => expect(at.view()).toBeNull());
   expect([at.boxes.size, at.open.links]).toEqual([0, 0]);
 
+  const pushed = `ticket/${at.ticket.id}-work`;
+  at.database.write((tx) =>
+    tx.run(
+      "INSERT INTO project_repositories(id,project_id,name,repository_url,default_branch,ticket_use,created_at) VALUES('main','project_other','main','https://github.com/example/main','main','main',0)",
+    ),
+  );
+  at.edit("project_id='project_other'");
+  bind_branch_reader(at.database, {
+    branch_heads: async () => new Map([[pushed, 'a'.repeat(40)]]),
+  });
   at.edit(
     Object.entries(open)
       .map(([name, value]) => `${name}=${value === null ? 'NULL' : `'${value}'`}`)
@@ -230,6 +242,9 @@ test('a box is made for work, sleeps after it, wakes for the next work, and goes
   await at.until(() => expect(at.boxes.size).toBe(1));
   const { machine_id } = at.database.read((sql) => read_ticket(sql, at.ticket.id));
   expect(machine_id).not.toBe(at.machine_id);
+  expect(
+    at.database.read((sql) => read_ticket_workspace_repository(sql, at.ticket.id)).published_branch,
+  ).toBe(pushed);
   await check_kept_work();
   await check_new_sign_in();
 }, 30_000);
