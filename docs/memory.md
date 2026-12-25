@@ -16,7 +16,7 @@ Ticket is Done, or a day ends
                  └► a version of the Worker type                 new Tickets get it from Regular Staff
 ```
 
-- **The page** (`sources/notes`) has what the User liked, disliked and had problems with, their exact words, what each one answers, the Brief, the guidance with its version, and facts. Only the User's own words count. Regular Staff chooses them by the saved sender, also for an answer to a question. An old answer has no saved sender, so it does not count. A remark on a proposal stands next to the text that it answers: a send back keeps its proposal whole, and older work says that the text is not kept. The small model marks text that the User pasted from somebody else.
+- **The page** (`sources/notes`) has what the User liked, disliked and had problems with, their exact words, what each one answers, the Brief, the guidance with its version, and facts. Only the User's own words count. Regular Staff chooses them by the saved sender, also for an answer to a question. An old answer has no saved sender, so it does not count. A remark on a proposal stands next to the text that it answers: a send back keeps its proposal whole, and older work says that the text is not kept. The middle model marks text that the User pasted from somebody else, in one question of its own that has only the User's messages and what each one answers.
 - **The original** is stored next to the page as raw data, which no search finds: the conversation without tool steps, each proposal of each round and its HTML files. Regular Staff opens it as its search opens conversations: The Boss reads each one, a Manager reads its own and those of its Tickets, and a Worker reads none. The page itself is open to all. A picture of the proposal is in `data/memory/files`. It exists only where the preview browser is installed.
 - **A lesson** (`lessons/<Worker type>/<stage>`) is one thing that matters in one stage of one Worker type. **A taste page** (`taste`) is true about the User anywhere. Each remark keeps its date, the version of the guidance and the model that did the work. A remark about which model fits a Worker type is in its folder `model`.
 - **Each text stays in its own part of the page** (`server/memory/learning/page_parts.ts`). The User's exact words of each note also stand in the table `learning_notes`, without the pasted and uncertain parts. The check of a filing reads only that table.
@@ -91,14 +91,14 @@ A claim says who believes what, and how sure they are. The switch "Suggest claim
 
 Each of them gets one question in an empty folder. It has no shell, no file, no network, and none of the owner's settings and connections.
 
-- The small model and the agent that writes the guidance have no tool at all. The same is true for a question of GBrain.
+- The small model, the question about pasted parts and the agent that writes the guidance have no tool at all. The same is true for a question of GBrain.
 - The agent that files notes, joins pages and removes ideas has three tools: it lists the commands of the memory, uses one, and reads a skill of GBrain. `server/memory/agents/tools.ts` answers them over MCP at a private address, with a pass that the agent program holds and the model does not see. It has the same list of commands as every agent, but it can also write the lessons and the taste.
 
 So both rows offer only an agent that somebody tried without its own tools: `works_without_other_tools` in its manifest. Claude and Codex have it.
 
 ## Which agent answers
 
-The owner chooses two models, and each one can be of another agent of the home machine. The small model reads the notes (the row "Notes"), and the middle one writes the pages (the row "Memory"). Claude and Codex have the newest models of a family filled in, so a new model takes over by itself. The families stand in the manifest of each driver. GBrain asks Claude by itself. For Codex, the server answers at a private address in the usual OpenAI form.
+The owner chooses two models, and each one can be of another agent of the home machine. The small model reads the work for the notes (the row "Notes"). The middle one writes the pages, and says for each note which parts of the User's messages somebody else wrote (the row "Memory"). Claude and Codex have the newest models of a family filled in, so a new model takes over by itself. The families stand in the manifest of each driver. GBrain asks Claude by itself. For Codex, the server answers at a private address in the usual OpenAI form.
 
 If the agent goes away or the owner switches its model off, searches and saves go on, because they need no model. No night starts, and the page says why. The night runs when the two models are there again.
 
