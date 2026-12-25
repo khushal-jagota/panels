@@ -19,7 +19,13 @@ export const claude_manifest: DriverManifest = {
   },
   // The login is in `.credentials.json`. On a Mac, a keychain entry that is named for the folder.
   accounts: 'several',
-  access: { choice: 'ask', starts_with: 'full' },
+  access: {
+    name: 'Claude Code',
+    choice: 'ask',
+    starts_with: 'full',
+    without_full_access:
+      'Asks before it changes something outside its own folder or uses the internet.',
+  },
   launcher_environment_names: ['PLAN_CLAUDE_EXECUTABLE', 'ANTHROPIC_API_KEY'],
   install: {
     release_check: true,

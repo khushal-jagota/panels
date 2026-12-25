@@ -14,7 +14,7 @@ import {
   PermissionAnsweredEventPayload,
   UserInputAnsweredEventPayload,
 } from '../events.ts';
-import type { UserInputAnswer } from '../events.ts';
+import type { AutomaticAnswer, UserInputAnswer } from '../events.ts';
 import { without } from '../logic/backend_events.ts';
 import { ordered_user_input_answers } from '../logic/user_input.ts';
 import { full_access_option_id } from '../logic/full_access.ts';
@@ -225,16 +225,18 @@ export function answer_permission_ask(
   ask_id: string,
   option_id: string,
   operation_id: string | null = null,
-  answered_by_full_access = false,
+  answered_by: AutomaticAnswer | null = null,
 ): Promise<AnswerFate> {
-  if (!answered_by_full_access && is_withheld_option(host, state, ask_id, option_id))
+  if (answered_by !== 'full_access' && is_withheld_option(host, state, ask_id, option_id))
     return Promise.resolve(AnswerFate.refused);
-  const select = permission_selector(ask_id, option_id, operation_id, answered_by_full_access);
+  const select = permission_selector(ask_id, option_id, operation_id, answered_by);
   return answer_once(host, state, operation_id, permission_content(ask_id, option_id), () =>
     answer_request(host, state, (running, child) =>
       // Read here, under the conversation lock, just before the child is told. An automatic answer
       // never starts after the choice changed.
-      answered_by_full_access && !has_full_access(host, state) ? null : select(running, child),
+      answered_by === 'full_access' && !has_full_access(host, state)
+        ? null
+        : select(running, child),
     ),
   );
 }
@@ -248,7 +250,7 @@ export async function answer_by_full_access(
     let fate: AnswerFate = AnswerFate.refused;
     try {
       fate = await host.answer_permission_ask(conversation_id, ask_id, option_id, null, {
-        answered_by_full_access: true,
+        answered_by: 'full_access',
       });
     } catch (error) {
       console.error(
@@ -264,6 +266,34 @@ export async function answer_by_full_access(
   } finally {
     host.full_access_answers.delete(answering);
   }
+}
+/** The no must reach the agent before its own time ends. */
+const BEFORE_THE_LIMIT_SECONDS = 5;
+/** Some agents wait only a short time and then take silence as a no. The card closes with them. */
+export function close_ask_at_its_limit(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  { ask_id, options }: PermissionAskedEventPayload,
+): void {
+  const { conversation_id, backend_key } = state.record;
+  const limit =
+    host.options.backend_registry.require_live(backend_key).capabilities.turns
+      .permissionAskLimitSeconds;
+  const no = options.find(({ option_kind }) => option_kind === 'reject_once');
+  if (limit === undefined || no === undefined) return;
+  setTimeout(
+    () => {
+      if (host.shutting_down || !state.running_turn?.pending_permission_ask_ids.has(ask_id)) return;
+      host
+        .answer_permission_ask(conversation_id, ask_id, no.option_id, null, {
+          answered_by: 'time_limit',
+        })
+        .catch((error: unknown) =>
+          console.error(`conversation ${conversation_id}: an old ask did not close`, error),
+        );
+    },
+    (limit - BEFORE_THE_LIMIT_SECONDS) * 1000,
+  ).unref();
 }
 export async function release_full_access_ask(
   host: SqliteProcessConversationSystem,
@@ -345,7 +375,7 @@ function permission_selector(
   ask_id: string,
   option_id: string,
   operation_id: string | null,
-  answered_by_full_access: boolean,
+  answered_by: AutomaticAnswer | null,
 ) {
   return (running: RunningTurn, child: BackendChild): PendingAnswer | null => {
     if (!running.pending_permission_ask_ids.has(ask_id)) return null;
@@ -374,7 +404,7 @@ function permission_selector(
           fate,
           answer_id,
           operation_id,
-          answered_by: answered_by_full_access ? 'full_access' : null,
+          answered_by,
         }),
     };
   };

@@ -99,6 +99,7 @@ export function submit_script(
   { principal, now }: ActorTime,
 ): MeasureSource {
   if (!body.text.trim()) throw new PlannerError('validation', 'source script is empty');
+  const before = data.read_source(sql, id).active_script;
   revision(data.read_source(sql, id), body.expected_revision);
   sql.run(
     `UPDATE measure_sources SET active_script=?,active_script_revision=script_revision_counter+1,
@@ -120,7 +121,7 @@ export function submit_script(
     sql,
     { kind: 'chart_script', owner_id: id },
     [script_command(source.name, body.text)],
-    { author: principal, now },
+    { author: principal, now, before: before ? [script_command(source.name, before.text)] : [] },
   );
   return source;
 }

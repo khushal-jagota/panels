@@ -196,6 +196,7 @@ export function save(
   record_commands(tx, { kind: 'watch_script', owner_id: id }, [script_command(name, text)], {
     author: actor,
     now,
+    before: before ? [script_command(name, before.text)] : [],
   });
   return show(tx, actor, name);
 }

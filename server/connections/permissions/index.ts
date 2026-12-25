@@ -405,7 +405,7 @@ export class Permissions {
       tx,
       card.approval_id,
       allowed ? 'allowed' : 'declined',
-      now(),
+      { by_user: true, now: now() },
     );
     body.state = !waited ? 'canceled' : allowed ? 'allowed_once' : 'declined';
     // A Ticket goes on by itself, so its next step must be looked for now.

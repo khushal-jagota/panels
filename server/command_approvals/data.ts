@@ -76,17 +76,19 @@ function insert(
     state,
     author,
     program,
+    answered_by_user = false,
     now,
   }: {
     state: ApprovalState;
     author: Principal | null;
     program: string | null;
+    answered_by_user?: boolean;
     now: number;
   },
 ): void {
   tx.run(
-    `INSERT INTO command_approvals(approval_id,kind,owner_id,sha256,name,state,author,program,changed_at)
-     VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(kind,owner_id,sha256) WHERE account_id IS NULL
+    `INSERT INTO command_approvals(approval_id,kind,owner_id,sha256,name,state,author,program,answered_by_user,changed_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(kind,owner_id,sha256) WHERE account_id IS NULL
      DO NOTHING`,
     [
       randomUUID(),
@@ -97,23 +99,59 @@ function insert(
       state,
       author && JSON.stringify(author),
       program,
+      Number(answered_by_user),
       now,
     ],
   );
 }
-/** Call this in the write that saves the commands. What `also` already names needs no row. */
+/**
+ * The User said yes to this text for this agent, in any of its Tickets. Each run of a schedule makes
+ * a new Ticket, so without this the same command would ask each time. A "No" does not count here.
+ */
+export const user_allowed_before = (
+  sql: ReadSql,
+  { kind }: Pick<CommandOwner, 'kind'>,
+  author: Principal | null,
+  sha256: string,
+): boolean =>
+  kind === 'ticket_command' &&
+  author !== null &&
+  sql.get(
+    `SELECT 1 FROM command_approvals WHERE account_id IS NULL AND kind=? AND sha256=? AND state='allowed'
+     AND answered_by_user=1 AND author->>'$.kind'=? AND author->>'$.id'=?`,
+    [kind, sha256, author.kind, author.id],
+  ) !== undefined;
+/**
+ * Call this in the write that saves the commands. `before` are the commands that the save found: a
+ * save that leaves a command as it is says nothing about it. What `also` already names needs no row.
+ */
 export function record_commands(
   tx: TransactionSql,
   owner: CommandOwner,
   commands: readonly CommandText[],
-  { author, now, also = [] }: { author: Principal; now: number; also?: readonly CommandOwner[] },
+  {
+    author,
+    now,
+    before,
+    also = [],
+  }: {
+    author: Principal;
+    now: number;
+    before: readonly CommandText[];
+    also?: readonly CommandOwner[];
+  },
 ): void {
-  const unknown = commands.filter((command) => state_of(tx, also, command.sha256) === null);
+  const unknown = commands.filter(
+    ({ sha256 }) =>
+      !before.some((command) => command.sha256 === sha256) && state_of(tx, also, sha256) === null,
+  );
   if (!unknown.length) return;
   const program = program_of(tx, author);
-  const state = author.kind === 'owner' || has_full_access(tx, program) ? 'allowed' : 'waiting';
+  const needs_no_answer = author.kind === 'owner' || has_full_access(tx, program);
   for (const command of unknown) {
-    insert(tx, owner, command, { state, author, program, now });
+    const answered_by_user = user_allowed_before(tx, owner, author, command.sha256);
+    const state = needs_no_answer || answered_by_user ? 'allowed' : 'waiting';
+    insert(tx, owner, command, { state, author, program, answered_by_user, now });
     // A person who writes the text of an earlier question answers it. No agent can.
     if (author.kind === 'owner')
       tx.run(
@@ -185,20 +223,23 @@ export function waiting_commands(sql: ReadSql): WaitingCommand[] {
     )
     .map((row) => ({ ...row, author: row.author && JSON.parse(row.author) }));
 }
-export const approval_state = (sql: ReadSql, approval_id: string): ApprovalState | null =>
-  sql.get<{ state: ApprovalState }>('SELECT state FROM command_approvals WHERE approval_id=?', [
+export const approval_state = (
+  sql: ReadSql,
+  approval_id: string,
+): { state: ApprovalState; answered_by_user: number } | undefined =>
+  sql.get('SELECT state,answered_by_user FROM command_approvals WHERE approval_id=?', [
     approval_id,
-  ])?.state ?? null;
+  ]);
 /** False if the command does not wait any more. */
 export const settle_command = (
   tx: TransactionSql,
   approval_id: string,
   state: 'allowed' | 'declined',
-  now: number,
+  { by_user, now }: { by_user: boolean; now: number },
 ): boolean =>
   tx.run(
-    "UPDATE command_approvals SET state=?,changed_at=? WHERE approval_id=? AND state='waiting'",
-    [state, now, approval_id],
+    "UPDATE command_approvals SET state=?,answered_by_user=?,changed_at=? WHERE approval_id=? AND state='waiting'",
+    [state, Number(by_user), now, approval_id],
   ).changes === 1;
 export function forget_waiting(tx: TransactionSql, approval_id: string): void {
   tx.run("DELETE FROM command_approvals WHERE approval_id=? AND state='waiting'", [approval_id]);

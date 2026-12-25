@@ -548,6 +548,9 @@ export class PermissionAskedEventPayload {
   }
 }
 
+/** `time_limit`: the agent counts silence as a no, so Regular Staff said it just before. */
+export type AutomaticAnswer = 'full_access' | 'time_limit';
+
 export class PermissionAnsweredEventPayload {
   readonly kind = ConversationEventKind.permission_answered;
   readonly ask_id: string;
@@ -557,14 +560,14 @@ export class PermissionAnsweredEventPayload {
   /** The caller's own name for this answer. A repeat with the same name gets this row back. */
   readonly operation_id: string | null;
   /** Null: a person answered. The older name is on answers from before each program had its choice. */
-  readonly answered_by: 'full_access' | 'dangerous_mode' | null;
+  readonly answered_by: AutomaticAnswer | 'dangerous_mode' | null;
   constructor(values: {
     ask_id: string;
     option_id: string;
     fate?: AnswerFate;
     answer_id?: string | null;
     operation_id?: string | null;
-    answered_by?: 'full_access' | 'dangerous_mode' | null;
+    answered_by?: AutomaticAnswer | 'dangerous_mode' | null;
   }) {
     this.ask_id = values.ask_id;
     this.option_id = values.option_id;

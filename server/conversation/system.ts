@@ -672,7 +672,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     ask_id: string,
     option_id: string,
     operation_id: string | null = null,
-    options: { answered_by_full_access?: boolean } = {},
+    options: { answered_by?: import('./events.ts').AutomaticAnswer } = {},
   ): Promise<AnswerFate> {
     const state = this.conversation_state(conversation_id);
     return state
@@ -684,7 +684,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
             ask_id,
             option_id,
             operation_id,
-            options.answered_by_full_access ?? false,
+            options.answered_by ?? null,
           ),
         )
       : AnswerFate.refused;

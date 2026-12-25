@@ -245,6 +245,8 @@ export interface MemoryReading {
 
 /** What is said in a conversation when a message goes to its agent. */
 export interface Talk {
+  /** The agent runs a command alone, without a pipe. */
+  readonly asks_first?: boolean;
   readonly conversation_id: string;
   readonly moment: 'start' | 'after_compaction' | 'message';
   /** The last turns, with the message that goes now at the end. */

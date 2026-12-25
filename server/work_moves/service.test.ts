@@ -474,7 +474,7 @@ test('a move during a command run stops the run before the proof, and no run sta
       tx,
       { kind: 'ticket_command', owner_id: id },
       workflow_commands(ticket.workflow.stages),
-      { author: OWNER, now },
+      { author: OWNER, now, before: [] },
     ),
   );
   const send_command_run = vi.fn(async () => {});

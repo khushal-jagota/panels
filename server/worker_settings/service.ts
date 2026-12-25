@@ -303,13 +303,18 @@ export function save_worker_type_definition(
         : render_new_skill(name, description, body);
       parse_skill(text, name);
       write_skill_source(tx, name, text, { now: options.now, generated_from_workflow: true });
+      const before = find_definition(tx, definition.worker_type);
       write_definition(tx, definition, options.now, options.change);
       if (options.author !== null)
         record_commands(
           tx,
           { kind: 'worker_type_command', owner_id: definition.worker_type },
           workflow_commands(definition.stages),
-          { now: options.now, author: options.author },
+          {
+            now: options.now,
+            author: options.author,
+            before: workflow_commands(before?.stages ?? []),
+          },
         );
       with_save(tx);
       return { definition: read_definition(tx, definition.worker_type), text };

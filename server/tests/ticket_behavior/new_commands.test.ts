@@ -2,6 +2,7 @@
 import { existsSync } from 'node:fs';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { monotonic_seconds } from '../../lifecycle/configuration.ts';
+import { run_due } from '../../schedules/clock.ts';
 import { SourceDispatcher } from '../../measure_sources/dispatcher.ts';
 import { Runtime } from '../../measure_sources/runtime/supervisor.ts';
 import type { ConnectionCardRowBody } from '../../shared/conversationView.ts';
@@ -163,6 +164,67 @@ test('a new or changed command asks once', { timeout: 90_000 }, async () => {
   await finish_work(by_a_person);
   expect(runs(by_a_person)).toHaveLength(1);
 
+  // A save by the User that changes something else is no answer to a question that waits.
+  const unseen = await at_work(checks('npm run unseen'));
+  const its_question = await question(world);
+  await ok(
+    world.owner.edit(unseen, { add_stages: [{ ...checks('npm run own'), id: 'needs_own' }] }),
+  );
+  await finish_work(unseen);
+  expect((await question(world)).card_id).toBe(its_question.card_id);
+  expect(runs(unseen)).toEqual([]);
+  await answer(world, its_question, 'decline');
+  await world.settle();
+
+  // Each run of a schedule makes a new Ticket. The same command of the same agent asks once. A "No"
+  // counts only for its own Ticket.
+  const daily = {
+    ...WORKFLOW,
+    stages: [
+      stage('brief'),
+      { ...stage('work'), ownership_mode: 'command', command: command('npm run daily') },
+      stage('done', true),
+    ],
+  };
+  await ok(
+    manager.request('POST', '/schedules/daily', {
+      ticket: {
+        title: 'Daily',
+        brief: 'Agreed.',
+        worker_type: 'coding',
+        workflow: daily,
+        ceiling: 'needs_work',
+      },
+      zone: 'UTC',
+      times: ['10:00'],
+      daily: true,
+    }),
+  );
+  const next_day = async () => {
+    world.advance(86_400);
+    services.database.write((tx) => {
+      const { id } = tx.get<{ id: string }>('SELECT id FROM manager_schedules')!;
+      run_due(tx, id, services.clock.nowUnix());
+    });
+    await world.settle();
+    const { last_ticket_id } = services.database.read((sql) =>
+      sql.get<{ last_ticket_id: string }>('SELECT last_ticket_id FROM manager_schedules')!,
+    );
+    return last_ticket_id;
+  };
+  const first_day = await next_day();
+  expect(runs(first_day)).toEqual([]);
+  await answer(world, await question(world), 'once');
+  await world.settle();
+  expect(runs(first_day)).toHaveLength(1);
+  services.database.write((tx) =>
+    tx.run("UPDATE tickets SET stage='done' WHERE id=?", [first_day]),
+  );
+  const second_day = await next_day();
+  expect(second_day).not.toBe(first_day);
+  expect(runs(second_day)).toHaveLength(1);
+  expect(waiting(world)).toEqual([]);
+
   // The command of a Worker type asks once, not again in each of its Tickets.
   const type = await ok(world.owner.request('GET', '/worker-types/coding'));
   const of_the_type = {
@@ -172,14 +234,16 @@ test('a new or changed command asks once', { timeout: 90_000 }, async () => {
   };
   const fields = [...type.fields, { id: 'checks', label: 'Checks' }];
   const stages = [...type.stages.slice(0, -1), of_the_type, type.stages.at(-1)];
-  await ok(manager.request('POST', '/worker-types', { ...type, stages, fields, edited_from: type }));
+  await ok(
+    manager.request('POST', '/worker-types', { ...type, stages, fields, edited_from: type }),
+  );
   await answer(world, await question(world), 'once');
   await ok(
     manager.request('POST', '/tickets', { title: 'Of the type', brief: '', worker_type: 'coding' }),
   );
   expect(
     services.database.read((sql) =>
-      sql.all("SELECT name FROM command_approvals WHERE state<>'allowed'"),
+      sql.all("SELECT name FROM command_approvals WHERE state='waiting'"),
     ),
   ).toEqual([]);
   const asked_so_far = cards(world).length;

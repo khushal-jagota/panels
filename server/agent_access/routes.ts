@@ -3,10 +3,11 @@ import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { AgentAccessResponse, ProgramAccess } from './contracts.ts';
 import { choose_program_access, has_a_choice, read_agent_access } from './index.ts';
+import { read_program_settings } from './settings.ts';
 
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const { database, clock } = services;
-  const read = (): AgentAccessResponse => ({ programs: database.read(read_agent_access) });
+  const read = (): AgentAccessResponse => ({ programs: database.read(read_program_settings) });
   function only_the_user(request: FastifyRequest): void {
     const { kind } = services.identity(request).principal;
     if (kind !== 'owner')
@@ -50,8 +51,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
 
   // An iPhone app from before the list of programs has one switch for all of them.
   app.get('/dangerous-mode', () => ({
-    enabled: read()
-      .programs.filter(has_a_choice)
+    enabled: database
+      .read(read_agent_access)
+      .filter(has_a_choice)
       .every(({ access }) => access === 'full'),
     changed_at: null,
   }));

@@ -224,3 +224,25 @@ test('a withheld allow choice is refused to people, and full access uses it', as
   ).toEqual(['allow']);
   await f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
 });
+
+// Risk: the agent already took silence as a no, and the card still offers a yes that does nothing.
+test('an ask of an agent with a time limit closes with a no before the agent stops waiting', async () => {
+  const { f, raise, rows, waiting, answer_calls } = await conversation({ on: false });
+  Object.assign(
+    scripted_instance_controls(
+      f.core.options.backend_registry,
+      f.core.conversations.get('core')!.record.backend_key,
+    ).capabilities.turns,
+    { permissionAskLimitSeconds: 5.3 },
+  );
+  await raise('silent');
+  await vi.waitFor(() => expect(rows(PermissionAnsweredEventPayload)).toHaveLength(1));
+  expect(waiting()).toEqual([]);
+  expect(await answer_calls()).toEqual(['deny']);
+  const silent = rows(PermissionAnsweredEventPayload)[0]!;
+  expect(silent).toMatchObject({ option_id: 'deny', answered_by: 'time_limit' });
+  expect(
+    row_body(rows(PermissionAskedEventPayload).at(-1)!, { created_at: 0, settlement: silent }),
+  ).toMatchObject({ state: 'answered', answered_by_time_limit: true });
+  await f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
+});

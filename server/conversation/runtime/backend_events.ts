@@ -473,8 +473,11 @@ export async function take_backend_event_with_receipt(
     if (!result.taken) return result;
     applied = true;
     const asked = interpreted.payloads[0];
-    if (asked instanceof PermissionAskedEventPayload && asked.full_access_option_id !== null)
-      full_access_answer = { ask_id: asked.ask_id, option_id: asked.full_access_option_id };
+    if (asked instanceof PermissionAskedEventPayload) {
+      answers.close_ask_at_its_limit(host, state, asked);
+      if (asked.full_access_option_id !== null)
+        full_access_answer = { ask_id: asked.ask_id, option_id: asked.full_access_option_id };
+    }
     if (agent_acted) state.background_tasks_stopped_since_the_agent_last_acted.clear();
     if (model_notice !== null) {
       replaced_model = { previous: failed_model!, selection: replacement!.selection! };

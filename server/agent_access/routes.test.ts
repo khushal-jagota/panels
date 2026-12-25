@@ -12,6 +12,9 @@ import { installCompatibility } from '../core/http/compatibility.ts';
 import { installMiddleware } from '../core/http/middleware.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
+import { keep_card } from '../conversation/account_readings/index.ts';
+import { empty_machine_snapshot } from '../executor/backend_snapshot.ts';
+import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import type { AgentAccessResponse } from './contracts.ts';
 import { routes } from './routes.ts';
 
@@ -27,7 +30,12 @@ async function host() {
   const setup = new BetterSqlite3(path);
   setup.exec(
     `CREATE TABLE recipient_lifecycles(recipient_kind TEXT,recipient_id TEXT,generation INTEGER,retiring INTEGER); CREATE TABLE managers(id TEXT PRIMARY KEY); CREATE TABLE tickets(id TEXT PRIMARY KEY,manager_id TEXT,conversation_id TEXT); CREATE TABLE ticket_conversations(conversation_id TEXT PRIMARY KEY,ticket_id TEXT); CREATE TABLE agents(agent_key TEXT PRIMARY KEY,conversation_id TEXT); CREATE TABLE agent_launch_tokens(token_hash TEXT PRIMARY KEY,conversation_id TEXT UNIQUE); INSERT INTO managers VALUES ('m'),('chief'); INSERT INTO tickets VALUES ('t','m','c_worker'); INSERT INTO agents VALUES ('manager_chief','c_chief'),('manager_m','c_manager');
-     CREATE TABLE agent_access (program TEXT PRIMARY KEY, access TEXT NOT NULL, changed_at INTEGER NOT NULL);`,
+     CREATE TABLE agent_access (program TEXT PRIMARY KEY, access TEXT NOT NULL, changed_at INTEGER NOT NULL);
+     CREATE TABLE machines(machine_id TEXT PRIMARY KEY,name TEXT,removed_at_ms INTEGER);
+     CREATE TABLE machine_backend_snapshots(machine_id TEXT,backend_key TEXT,account_id TEXT,snapshot_json TEXT,read_at TEXT,refresh_failure_json TEXT,PRIMARY KEY(machine_id,backend_key,account_id));
+     CREATE TABLE machine_backend_state(machine_id TEXT,backend_key TEXT,account_id TEXT,capabilities_json TEXT,usage_json TEXT);
+     CREATE TABLE conversations(conversation_id TEXT PRIMARY KEY,backend_key TEXT);
+     CREATE TABLE conversation_lifecycle_facts(conversation_id TEXT,kind TEXT,status TEXT);`,
   );
   setup.close();
   const database = createDatabase(path),
@@ -129,4 +137,50 @@ test('only the User changes the access of a program, and each change settles the
   );
   await choose(OWNER_LOGIN, all);
   expect((await old()).json().enabled).toBe(true);
+});
+
+// Risk: Settings names a computer that a person removed, or counts agents that do not work.
+test('the list says what is on the computers, who works now and when a change reaches them', async () => {
+  const { app, database } = await host();
+  database.write((tx) => {
+    tx.run("INSERT INTO machines VALUES('build','Build host',NULL),('old','Old host',1)");
+    for (const machine_id of ['build', 'old'])
+      for (const [program, account_id] of [
+        ['claude', 'claude'],
+        ['claude', 'second'],
+        ['codex', 'codex'],
+      ] as const) {
+        const backend_key = parse_backend_instance_id(program);
+        const snapshot = {
+          ...empty_machine_snapshot(backend_key, ''),
+          installed: machine_id === 'build' || program === 'codex',
+          ...(program === 'claude'
+            ? { missing_sandbox_tools: { names: ['socat'], install_command: 'get socat' } }
+            : {}),
+        };
+        keep_card(tx, { machine_id, backend_key, account_id }, { snapshot });
+      }
+    tx.run("INSERT INTO conversations VALUES('a','claude'),('b','claude'),('c','codex')");
+    tx.run(
+      "INSERT INTO conversation_lifecycle_facts VALUES('a','turn','running'),('b','turn','completed'),('c','turn','intent')",
+    );
+  });
+  const { programs } = (
+    await app.inject({ url: '/api/agent-access', headers: OWNER_LOGIN })
+  ).json() as AgentAccessResponse;
+  const of = (program: string) => programs.find((one) => one.program === program);
+  expect(of('claude')).toMatchObject({
+    label: 'Claude Code',
+    installed: true,
+    working: 1,
+    takes_change: 'now',
+    missing_sandbox: [{ computer: 'Build host', tools: ['socat'], install_command: 'get socat' }],
+  });
+  expect(of('codex')).toMatchObject({
+    installed: true,
+    working: 1,
+    takes_change: 'next_message',
+    missing_sandbox: [],
+  });
+  expect(of('hermes_agent')).toMatchObject({ installed: false, working: 0, takes_change: 'now' });
 });

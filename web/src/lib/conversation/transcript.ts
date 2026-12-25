@@ -147,7 +147,8 @@ export type TranscriptRow =
       state: PermissionAskState;
       deadReason: PermissionAskDeadReason | null;
       answeredOptionLabel: string | null;
-      answeredByDangerousMode?: boolean;
+      /** Null: a person answered. The last name is on rows from before each program had its choice. */
+      answeredBy?: "full_access" | "time_limit" | "dangerous_mode" | null;
       answerFate?: "saved" | "applied" | "unconfirmed";
     }
   | {

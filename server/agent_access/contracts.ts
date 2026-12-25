@@ -8,14 +8,36 @@ export type AccessChoice = 'ask' | 'skip' | 'always_full' | 'always_asks';
 
 /** How a driver declares it. Without it, a program has the choice and starts with Ask first. */
 export interface DriverAccess {
+  /** For Settings, if the program has a longer name than its agents. */
+  readonly name?: string;
   readonly choice: AccessChoice;
   readonly starts_with: ProgramAccess;
+  /** For Settings: what it does while it has no full access. */
+  readonly without_full_access?: string;
 }
 export interface AgentProgramAccess {
   readonly program: string;
   readonly choice: AccessChoice;
   readonly access: ProgramAccess;
 }
+/** A computer where the sandbox of the program cannot start, so it asks before each command. */
+export interface MissingSandbox {
+  readonly computer: string;
+  /** Empty: the tools are there, and the system stops them. */
+  readonly tools: readonly string[];
+  readonly install_command: string | null;
+}
+export interface AgentProgramSettings extends AgentProgramAccess {
+  readonly label: string;
+  readonly without_full_access: string | null;
+  /** At least one computer has it. */
+  readonly installed: boolean;
+  /** Its agents that work now. */
+  readonly working: number;
+  /** They take a change with their next message. If not, they take it now. */
+  readonly takes_change: 'now' | 'next_message';
+  readonly missing_sandbox: readonly MissingSandbox[];
+}
 export interface AgentAccessResponse {
-  readonly programs: readonly AgentProgramAccess[];
+  readonly programs: readonly AgentProgramSettings[];
 }
