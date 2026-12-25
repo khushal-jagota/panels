@@ -65,7 +65,7 @@ describe("voice capture refusal and abandonment", () => {
     await f.finishRecording();
     f.uploads[0].answer.reject(new Error("Transcription refused"));
     await vi.waitFor(() => expect(f.capture.state().phase).toBe("failed"));
-    expect(f.capture.state()).toMatchObject({ reason: "Transcription refused", canRetry: true });
+    expect(f.capture.state()).toMatchObject({ reason: "Transcription refused" });
     expect(f.transcript).not.toHaveBeenCalled();
     f.capture.retry();
     await vi.waitFor(() => expect(f.uploads).toHaveLength(2));
@@ -173,7 +173,7 @@ describe("a recording that its message box does not end", () => {
 describe("why a transcription failed", () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-  it("shows the server's reason, and offers Retry only when it can help", async () => {
+  it("shows the server's reason, and says that the recording is kept after every failure", async () => {
     const failure = async (answer: Response) => {
       vi.stubGlobal("fetch", vi.fn(async () => answer));
       const capture = createVoiceCapture({ onState: vi.fn(), onTranscript: vi.fn() }, {
@@ -190,25 +190,25 @@ describe("why a transcription failed", () => {
       await vi.waitFor(() => expect(capture.state().phase).toBe("failed"));
       const state = capture.state();
       if (state.phase !== "failed") throw new Error("The transcription did not fail.");
-      return { text: voiceFailureText(state), canRetry: state.canRetry };
+      return voiceFailureText(state);
     };
-    expect(await failure(Response.json({ detail: "voice transcription needs PLAN_GROQ_API_KEY, which is not set" }, { status: 501 }))).toEqual({
-      text: "Transcription failed. Voice transcription needs PLAN_GROQ_API_KEY, which is not set.", canRetry: false
-    });
-    expect(await failure(Response.json({ detail: "a voice clip is too large" }, { status: 422 }))).toEqual({
-      text: "Transcription failed. A voice clip is too large.", canRetry: false
-    });
-    expect(await failure(Response.json({ detail: "The transcription took too long. Try again." }, { status: 504 }))).toEqual({
-      text: "Transcription failed. The transcription took too long. Try again. The recording is kept.", canRetry: true
-    });
-    expect(await failure(Response.json({ error: { code: "executor_offline", message: "The home is busy." } }, { status: 503 }))).toEqual({
-      text: "Transcription failed. The home is busy. The recording is kept.", canRetry: true
-    });
+    expect(await failure(Response.json({ detail: "voice transcription needs PLAN_GROQ_API_KEY, which is not set" }, { status: 501 }))).toBe(
+      "Transcription failed. Voice transcription needs PLAN_GROQ_API_KEY, which is not set. The recording is kept."
+    );
+    expect(await failure(Response.json({ detail: "a voice clip is too large" }, { status: 422 }))).toBe(
+      "Transcription failed. A voice clip is too large. The recording is kept."
+    );
+    expect(await failure(Response.json({ detail: "The transcription took too long. Try again." }, { status: 504 }))).toBe(
+      "Transcription failed. The transcription took too long. Try again. The recording is kept."
+    );
+    expect(await failure(Response.json({ error: { code: "executor_offline", message: "The home is busy." } }, { status: 503 }))).toBe(
+      "Transcription failed. The home is busy. The recording is kept."
+    );
     // What Chromium gives when the time limit ends an answer part-way.
     const cutOff = Object.assign(new Response(null), { text: () => Promise.reject(new DOMException("The user aborted a request.", "AbortError")) });
-    expect(await failure(cutOff)).toEqual({
-      text: "Transcription failed. The server did not answer in time. The recording is kept.", canRetry: true
-    });
+    expect(await failure(cutOff)).toBe(
+      "Transcription failed. The server did not answer in time. The recording is kept."
+    );
 
     // A slow upload must leave time for the answer, even without progress events.
     vi.useFakeTimers();

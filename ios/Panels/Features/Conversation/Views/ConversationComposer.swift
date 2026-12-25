@@ -224,7 +224,7 @@ struct ConversationComposer: View {
                 if speech.phase == .failed {
                     HStack(spacing: 6) {
                         Circle().fill(PanelsTheme.Web.error).frame(width: 6, height: 6)
-                        Text("Did not become words")
+                        Text(speech.error == Outbox.noSpeechNote ? Outbox.noSpeechNote : "Did not become words")
                             .font(PanelsTheme.TypeScale.small)
                             .foregroundStyle(PanelsTheme.muted)
                     }

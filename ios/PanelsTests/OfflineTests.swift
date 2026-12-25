@@ -3761,9 +3761,9 @@ import UserNotifications
         XCTAssertEqual(store.draft(server: server, id: "leaving-draft"), "Recorded words")
     }
 
-    /// Risk: a silent recording that waited offline must still show "No speech heard. Try again."
-    /// when it finishes later, and must not leak that error onto another draft.
-    func testEmptyTranscriptAfterOfflineWaitShowsNoSpeechSentence() async throws {
+    /// Risk: a silent recording that waited offline must keep its sound for Retry when no
+    /// speech is heard, and must not show that failure on another draft.
+    func testEmptyTranscriptKeepsTheRecordingForRetry() async throws {
         let file = "test-\(UUID()).m4a"
         let url = LocalStore.directory.appendingPathComponent(file)
         try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
@@ -3783,11 +3783,20 @@ import UserNotifications
         OfflineProtocol.state.voiceTranscript = ""
         await outbox.drain(api: api)
         recorder.restore(api: api, draftID: "silent-draft", savedWork: outbox.entries(server, draftID: "silent-draft"))
-        XCTAssertEqual(recorder.phase, .idle)
-        XCTAssertEqual(recorder.error, "No speech heard. Try again.")
+        XCTAssertEqual(recorder.phase, .failed)
+        XCTAssertEqual(recorder.error, "No speech heard")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
 
         recorder.restore(api: api, draftID: "other-draft", savedWork: [])
+        XCTAssertEqual(recorder.phase, .idle)
         XCTAssertNil(recorder.error)
+
+        recorder.restore(api: api, draftID: "silent-draft", savedWork: outbox.entries(server, draftID: "silent-draft"))
+        OfflineProtocol.state.voiceTranscript = "Recorded words"
+        _ = await recorder.transcribe(api: api)
+        for _ in 0..<500 where outbox.work(server, id: "silent-voice")?.state != .sent { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.draft(server: server, id: "silent-draft"), "Recorded words")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 #endif
 }
