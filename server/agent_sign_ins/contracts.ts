@@ -1,0 +1,48 @@
+import type { ReadSql } from '../core/database/contracts.ts';
+
+/** What one agent needs to work on a machine that has no sign-in of its own. */
+export interface AgentSignInMaterial {
+  readonly secret: string;
+  /** Counted from now, because the clock of a machine can be wrong. Null: it does not end. */
+  readonly ends_in_ms: number | null;
+  /** After this time the home has a newer one. */
+  readonly renew_in_ms: number | null;
+}
+export interface HomeSignInView {
+  /** `ended`: the service does not take it any more, so a person must sign in again. */
+  readonly state: 'signed_in' | 'ended' | 'none';
+  readonly account_label: string | null;
+}
+export interface ListedSignIn extends HomeSignInView {
+  readonly backend_key: string;
+  /** The tasks on machines that use this sign-in. While there is one, a sign-out is refused. */
+  readonly task_count: number;
+}
+export interface OfferedModel {
+  readonly model_id: string;
+  readonly display_name: string;
+  readonly reasoning_effort_options: readonly string[];
+  readonly default_reasoning_effort: string | null;
+}
+/** An agent that a machine can run with the sign-in of the home. The best model is first. */
+export interface OfferedAgent {
+  readonly backend_key: string;
+  readonly models: readonly OfferedModel[];
+}
+/** One way to sign in at a service. Each knows only its service, and no agent. */
+export interface HomeSignIn {
+  /** Inside a read or a write, give its `sql`. */
+  view(sql?: ReadSql): HomeSignInView;
+  /** The address that the person opens. */
+  start(options: { another_account: boolean }): string;
+  /** Takes the address where the browser of the person ended. */
+  finish(return_address: string): Promise<HomeSignInView>;
+  sign_out(): Promise<void>;
+  material(): Promise<AgentSignInMaterial>;
+  models(): Promise<readonly OfferedModel[]>;
+}
+
+/** Where a machine asks for the material of one agent. */
+export const AGENT_SIGN_IN_PATH = '/api/executor/agent-sign-ins';
+/** The answer to a machine when only a person can help. The machine then stops asking. */
+export const SIGN_IN_NEEDED_CODE = 'agent_sign_in_needed';
