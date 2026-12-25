@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -143,6 +143,21 @@ test('only reads reach the helper, and a change for one source does not end a re
   folder.write_mac_sources({ imessage: on, contacts: on });
   await home.settle();
   expect(await read).toBe(200);
+});
+
+// Risk: GBrain often gives up early, and the connections that stay open make the Mac look away.
+test('a connection that GBrain gave up is closed on the Mac too', async () => {
+  const { home } = await connect_mac('ok');
+  const { port } = await home.address('imessage');
+  // The helper still starts, so GBrain gives up before the Mac answers. One channel takes 18.
+  for (let count = 0; count < 17; count++) {
+    const socket = connect(port, '127.0.0.1');
+    await once(socket, 'connect');
+    socket.resetAndDestroy();
+  }
+  expect(await home.state('imessage')).toEqual({ kind: 'ready' });
+  const states = [home.state('imessage'), home.state('imessage')];
+  expect(await Promise.all(states)).toEqual([{ kind: 'ready' }, { kind: 'ready' }]);
 });
 
 // Risk: the page asks the person to change macOS while the Mac only sleeps, or the reverse.

@@ -6,6 +6,7 @@ import {
   type AgentAnswerRefusal,
   type AgentQuestion,
 } from '../../drivers/core/question.ts';
+import { private_requests, read_body } from '../private_requests.ts';
 import { answer_message, question_text, type ChatRequest } from './chat.ts';
 import { answer_tools, type MemoryTools, type ToolRequest } from './tools.ts';
 
@@ -39,9 +40,9 @@ export class MemoryAnswers {
   ) {
     this.#ask = ask;
     this.#tools = tools;
-    this.#server = createServer((request, response) => {
-      void this.#answer(request, response);
-    });
+    this.#server = createServer(
+      private_requests((request, response) => this.#answer(request, response)),
+    );
   }
   get address(): string {
     return `http://127.0.0.1:${this.#port}/v1`;
@@ -120,7 +121,5 @@ export class MemoryAnswers {
   }
 }
 async function read_json(request: IncomingMessage): Promise<unknown> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of request) chunks.push(chunk as Buffer);
-  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+  return JSON.parse((await read_body(request)).toString('utf8') || '{}');
 }
