@@ -192,10 +192,10 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await shoot('row-menu-manager');
       await page.keyboard.press('Escape');
       await expect(rowMenu).toHaveCount(0);
-      // The Boss reviews it, because the app reads the User's first Review card before a press.
+      // Its Manager reviews it, because the app reads the User's first Review card before a press.
       const ticket = await api.post(server, '/api/tickets', {
         title: 'Chart the north pier', worker_type: 'coding', brief: 'Agreed brief.', manager: { kind: 'manager', id: item.id },
-        ceiling_holder: { kind: 'chief', id: 'chief' },
+        ceiling_holder: { kind: 'manager', id: item.id },
       });
       const address = `#/workspace/manager/${item.id}/${ticket.id}`;
       const row = card.locator(`a.worker-row[data-ticket-id="${ticket.id}"]`);
