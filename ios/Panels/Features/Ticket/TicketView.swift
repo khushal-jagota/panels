@@ -222,7 +222,7 @@ private struct WorkerErrorCard: View {
                     Text(ends).textSelection(.enabled).font(.system(.footnote, design: .monospaced)).foregroundStyle(PanelsTheme.Web.strong)
                 }
                 if let file = command?.file, let url = URL(string: file.href, relativeTo: store.baseURL) {
-                    Link(file.label, destination: url).accessibilityIdentifier("ticket-command-file")
+                    Link(file.label, destination: url).textLink().accessibilityIdentifier("ticket-command-file")
                 }
                 if let rerunFailure {
                     Text(rerunFailure).textSelection(.enabled).foregroundStyle(PanelsTheme.Web.error)

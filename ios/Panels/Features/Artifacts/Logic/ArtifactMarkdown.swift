@@ -207,7 +207,6 @@ struct ArtifactMarkdownDocument {
             for run in text.runs where !inPlace && run.link == nil {
                 guard let page = run.imageURL, ["html", "htm"].contains(page.pathExtension.lowercased()) else { continue }
                 text[run.range].link = page
-                text[run.range].swiftUI.underlineStyle = .single
             }
             return text
         }
