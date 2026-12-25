@@ -1,4 +1,5 @@
 import type { DriverManifest } from '../core/manifest.ts';
+import { claude_offered_models } from './offered_models.ts';
 
 const SDK = 'server/node_modules/@anthropic-ai/claude-agent-sdk';
 
@@ -36,6 +37,19 @@ export const claude_manifest: DriverManifest = {
     native_update_command: ['claude', 'update'],
     native_update_beside_active_files: true,
     manual_only_detail: 'Update this copy of Claude Code with its installer on this machine.',
+  },
+  // https://platform.claude.com/docs/en/manage-claude/api-keys
+  home_sign_in: {
+    company: 'Claude',
+    page: 'https://platform.claude.com/keys/api-keys',
+    pays: 'use',
+    test: {
+      address: 'https://api.anthropic.com/v1/models?limit=1000',
+      key_header: 'x-api-key',
+      headers: { 'anthropic-version': '2023-06-01' },
+      refused: [{ status: 401 }, { status: 400, says: 'not scoped to a workspace' }],
+    },
+    models: claude_offered_models,
   },
   sign_in: {
     kind: 'command',

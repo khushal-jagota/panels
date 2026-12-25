@@ -46,9 +46,7 @@ export const codex_executor: ExecutorDriver = {
         }),
     });
     return {
-      get sign_in() {
-        return host.home_sign_in === undefined ? sign_in : undefined;
-      },
+      sign_in,
       allowance_usage: {
         refresh: async (options) =>
           host.home_sign_in === undefined
