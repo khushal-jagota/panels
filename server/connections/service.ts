@@ -173,6 +173,9 @@ export class ConnectionOperations {
     act: (login: string) => Promise<Acted<T>>,
   ): Promise<ProgramAnswer<T>> {
     const { account_id, tools, input, after_allow, sign_in_reason } = action;
+    // A lease of the cards still saves in a pause, and no new work can start there.
+    const { write_admission } = this.runtime.core;
+    if (!write_admission.admits('write')) throw write_admission.refusal();
     // The write permit ends with the question. A push can last longer than an update can wait.
     const opened = await this.cards.shield_operation(async () => {
       const answer =

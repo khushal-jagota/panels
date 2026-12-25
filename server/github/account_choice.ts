@@ -38,8 +38,8 @@ export class AccountChoice {
    */
   async choose(
     ticket_id: string | null,
-    request: RelayRequest,
-    judged: JudgedRequest,
+    request: Pick<RelayRequest, 'account' | 'path'>,
+    judged: Pick<JudgedRequest, 'repository' | 'repository_id'>,
     body: Buffer | null,
   ): Promise<{ account: ConnectedAccount | null; repository: string | null }> {
     const { facts } = this.parts;

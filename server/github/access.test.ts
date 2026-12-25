@@ -76,6 +76,7 @@ function start(answer: (request: Asked) => ProgramAnswer<never> | null = () => n
       repository_of_id: async (_login: string, id: string) =>
         id === '12' ? 'acorn-books/shop' : null,
       repository_of_nodes: async () => 'acorn-books/shop',
+      branch_heads: async (login: string) => new Map([['ticket/one', login]]),
     },
     relay: {
       serve: async (
@@ -134,11 +135,11 @@ function start(answer: (request: Asked) => ProgramAnswer<never> | null = () => n
     if (made.refusal) return made.refusal.message;
     return made.authorization?.replace(/^\w+ /, '') ?? null;
   };
-  return { db, asked, sign_ins, opens, decide, login };
+  return { db, access, asked, sign_ins, opens, decide, login };
 }
 
 test('the account follows the repository, then access, then the Project, and a named account wins', async () => {
-  const { db, asked, login, opens } = start();
+  const { db, access, asked, login, opens } = start();
   account(db, 'one', 'mira', 'active', 1);
   account(db, 'two', 'sam', 'active', 2);
   expect(await login(agent, api('GET', '/user'))).toBe('one');
@@ -186,6 +187,9 @@ test('the account follows the repository, then access, then the Project, and a n
   expect(
     db.read((sql) => data.account_of_repository(sql, 'acorn-books/site', 'project_vylo')),
   ).toBeNull();
+  // The home reads the branches of a lost machine in the same way, and never with another login.
+  const heads = () => access.branch_heads('acorn-books/shop', ['ticket/']);
+  expect(await heads()).toEqual(new Map([['ticket/one', 'two']]));
   // The account of a repository counts also when it is signed out. No other person acts there.
   db.write((tx) =>
     tx.run("UPDATE connection_accounts SET state='signed_out' WHERE account_id='two'"),
@@ -193,6 +197,7 @@ test('the account follows the repository, then access, then the Project, and a n
   expect(
     await login(agent, api('POST', '/repos/acorn-books/shop/issues', { title: 'x' })),
   ).toContain('signed out');
+  expect(await heads()).toBeNull();
 });
 
 test('the permission module gets the action, and its answer reaches the program', async () => {

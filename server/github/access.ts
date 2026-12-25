@@ -216,6 +216,18 @@ export class HomeGitHubAccess {
       if (!first.has(repository.full_name)) first.set(repository.full_name, repository);
     return [...first.values()];
   }
+  /** Null when no connected account can answer. No login of this computer takes its place. */
+  async branch_heads(
+    repository: string,
+    starts: readonly string[],
+  ): Promise<ReadonlyMap<string, string> | null> {
+    const named = { repository, repository_id: null };
+    const { account } = await this.choice.choose(null, { account: null, path: '' }, named, null);
+    if (account?.state !== 'active') return null;
+    return await this.with_login(account, (login) =>
+      this.runtime.client.branch_heads(login, repository, starts),
+    ).catch(() => null);
+  }
   /** What each connected account finds, or null when GitHub did not answer one of them. */
   async pull_requests(ticket_id: string): Promise<TicketPullRequest[] | null> {
     const accounts = this.active_accounts();

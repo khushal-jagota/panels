@@ -24,6 +24,8 @@ const HOME_LOGIN = 'Bearer the-login-of-the-home';
 let folder: string;
 let environment: Record<string, string>;
 let allow_changes: boolean;
+/** Where the way breaks after the push arrived at GitHub. */
+let cut: 'before the answer' | 'in the answer' | null;
 let seen: Array<string | undefined>;
 const closing: Array<() => unknown> = [];
 
@@ -73,13 +75,17 @@ function pretend_github(request: http.IncomingMessage, response: http.ServerResp
       if (name === 'Status') response.statusCode = Number.parseInt(value);
       else response.setHeader(name, value);
     }
-    response.end(answer.subarray(end + 4));
+    if (cut === null || request.method !== 'POST')
+      return void response.end(answer.subarray(end + 4));
+    if (cut === 'in the answer') response.write(answer.subarray(end + 4, end + 20));
+    setTimeout(() => response.destroy(), 50);
   });
 }
 
 beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), 'relay-'));
   allow_changes = true;
+  cut = null;
   seen = [];
   const port = await listen(pretend_github);
   const home = new HomeGitHubRelay({
@@ -150,6 +156,17 @@ it('passes Git with the login of the home, stops what may not run, and gives a s
   expect(new Set(seen)).toEqual(new Set([HOME_LOGIN]));
   await expect(readFile(join(folder, 'personal'))).rejects.toThrow('ENOENT');
 
+  // The home stops in the middle. GitHub has the push, and the agent must not think that it failed.
+  for (const place of ['before the answer', 'in the answer'] as const) {
+    cut = place;
+    await git('-C', 'work', 'commit', '-q', '--allow-empty', '-m', place);
+    const push = await git('-C', 'work', 'push', 'origin', 'main:' + place.replaceAll(' ', '-'));
+    expect(push.code).not.toBe(0);
+    expect(push.text).toContain('remote: No answer came back. It can have happened.');
+  }
+  cut = null;
+  expect((await git('-C', 'hub/a/b.git', 'branch')).text).toContain('in-the-answer');
+
   allow_changes = false;
   await git('-C', 'work', 'commit', '-q', '--allow-empty', '-m', 'two');
   for (const args of [['main'], ['--delete', 'main'], ['HEAD:refs/tags/v1']]) {
@@ -158,8 +175,8 @@ it('passes Git with the login of the home, stops what may not run, and gives a s
     expect(push.text).toContain('remote: The User must allow this.');
   }
   expect(await git('-C', 'work', 'fetch')).toMatchObject({ code: 0 });
-  const there = await git('-C', 'hub/a/b.git', 'log', '--all', '--format=%s');
-  expect(there.text.trim()).toBe('one');
+  const there = await git('-C', 'hub/a/b.git', 'log', '--all', '--topo-order', '--format=%s');
+  expect(there.text.trim()).toBe('in the answer\nbefore the answer\none');
 
   seen = [];
   for (const [key, value] of Object.entries(environment))

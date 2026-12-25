@@ -64,7 +64,7 @@ test('added imports and helper definitions fail while shared owners and service 
 `;
   expect(native_style_findings(diff).map(({ path, line }) => [path, line])).toEqual([
     ...Array.from({ length: 17 }, (_, index) => ['server/example.ts', index + 4]),
-    ...[1, 2, 3, 4, 5, 6].map((line) => ['server/github/example.ts', line]),
+    ...[1, 2, 3, 4, 5, 6, 7].map((line) => ['server/github/example.ts', line]),
     ['server/connections/cards/example.ts', 1],
   ]);
 
