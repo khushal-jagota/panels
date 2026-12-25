@@ -17,7 +17,7 @@ Coding brings a Manager that splits your idea into pieces, gives each one to a [
 | Debugger | Finds out why something is broken, before anyone fixes it. |
 | Designer | Shows you a screen before anyone builds it. |
 | Explorer | Works out a question that nobody can answer yet. |
-| Planner | Splits a large piece of work between Workers. |
+| Planner | Splits a large piece of work into smaller ones. |
 | Initiative reviewer | Checks that the finished parts work as one. |
 
 And it brings rules for what the Manager must ask you about. You decide what the work is for and how it looks, and the Manager decides how it works. Before a step that is hard to take back, such as a release, its rules tell it to stop and ask you.
@@ -40,7 +40,7 @@ The Manager is yours, like any other. To change how it works, tell it what you w
 
 ## Read before you add
 
-A package is only text, but agents that [[Permissions|can do a lot on your computer]] follow that text. If a package is not from Regular Staff, read it first on its page, which shows all of it.
+A package is only text, but agents that [[Permissions|can do a lot on your computer]] follow that text. Other people can publish packages too, so read all of such a package on its page before you add it.
 
 ## Make your own
 
