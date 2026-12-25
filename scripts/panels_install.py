@@ -82,6 +82,19 @@ def host_target() -> str:
     )
 
 
+# Before the download, this script cannot read server/installation/names.ts. This is a copy of the
+# names that it uses, in JSON form, and server/installation/names.test.ts compares the two.
+INSTALLED_NAMES: dict[str, dict[str, Any]] = {
+    "mac_home_folder": {"newest": "Library/Application Support/PanelsHome", "earlier": []},
+    "linux_home_folder": {"newest": ".local/share/panels-home", "earlier": []},
+    "home_service": {"newest": "com.panels.home", "earlier": []},
+    "command": {"newest": ".local/bin/panels", "earlier": []},
+    "mac_joined_machine_data_folder": {"newest": "Library/Application Support/Panels/executor-typescript", "earlier": []},
+    "mac_joined_machine_job": {"newest": "com.panels.executor.typescript", "earlier": []},
+    "linux_joined_machine_folder": {"newest": "panels/executor-typescript", "earlier": []},
+    "linux_joined_machine_service": {"newest": "panels-executor-typescript.service", "earlier": []},
+    "command_temporary_folder_prefix": {"newest": "panels-install-", "earlier": []}
+}
 # This check runs before the download, so it cannot read server/installation/service_definition.ts.
 # A test in server/installation/home.test.ts holds these names equal to that description.
 HOME_LAUNCH_AGENTS = ("", ".machine", ".backup", ".maintenance", ".stall-watchdog")
@@ -236,7 +249,7 @@ def preflight(args: argparse.Namespace, target: str) -> None:
             )
         # Two machine codes in one account would both claim the agents' account skill links. A test
         # home has its own agent folders.
-        joined = Path.home() / "Library/Application Support/Panels/executor-typescript"
+        joined = Path.home() / INSTALLED_NAMES["mac_joined_machine_data_folder"]["newest"]
         if target == "darwin" and not args.isolated_providers and os.path.lexists(joined):
             raise ValueError(
                 "This Mac already does work for another Regular Staff server. One macOS account "
@@ -1013,12 +1026,9 @@ def main() -> None:
             raise ValueError("An Apple Silicon join uses fixed paths. Omit --root.")
         if args.command == "join" and target == "darwin" and args.isolated_providers:
             raise ValueError("Isolated provider homes are a Linux join option.")
-        args.service = args.service or "com.panels.home"
-        default_root = (
-            Path.home() / "Library/Application Support/PanelsHome"
-            if target == "darwin"
-            else Path.home() / ".local/share/panels-home"
-        )
+        args.service = args.service or INSTALLED_NAMES["home_service"]["newest"]
+        home_folder = "mac_home_folder" if target == "darwin" else "linux_home_folder"
+        default_root = Path.home() / INSTALLED_NAMES[home_folder]["newest"]
         if args.command == "join":
             if args.time_zone is not None:
                 raise ValueError("Use --time-zone only for a home installation.")
@@ -1028,19 +1038,18 @@ def main() -> None:
                 )
             if target == "darwin":
                 # The join step owns the fixed paths. Preflight checks the state folder and the job.
-                default_root = (
-                    Path.home() / "Library/Application Support/Panels/executor-typescript"
-                )
-                args.service = "com.panels.executor.typescript"
+                data_folder = INSTALLED_NAMES["mac_joined_machine_data_folder"]["newest"]
+                default_root = Path.home() / data_folder
+                args.service = INSTALLED_NAMES["mac_joined_machine_job"]["newest"]
             else:
                 xdg_data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
                 if args.root is None and not xdg_data.is_absolute():
                     raise ValueError("Linux executor XDG_DATA_HOME must be absolute.")
-                default_root = xdg_data / "panels/executor-typescript"
-                args.service = "panels-executor-typescript.service"
+                default_root = xdg_data / INSTALLED_NAMES["linux_joined_machine_folder"]["newest"]
+                args.service = INSTALLED_NAMES["linux_joined_machine_service"]["newest"]
         args.root = (args.root or default_root).expanduser().absolute()
         preflight(args, target)
-        command_link = Path.home() / ".local/bin/panels"
+        command_link = Path.home() / INSTALLED_NAMES["command"]["newest"]
         if args.command == "home" and not args.skip_command_link and os.path.lexists(command_link):
             args.skip_command_link = True
             say(
@@ -1050,7 +1059,8 @@ def main() -> None:
         if args.archive is None:
             # desktop/scripts/prove_server_setup.mjs waits for this line.
             say("Looking for the newest version.")
-        with tempfile.TemporaryDirectory(prefix="panels-install-") as temporary:
+        prefix = INSTALLED_NAMES["command_temporary_folder_prefix"]["newest"]
+        with tempfile.TemporaryDirectory(prefix=prefix) as temporary:
             # Node resolves the entry module. Keep argv on that same path even
             # when macOS supplies a /var alias for its /private/var temp folder.
             work = Path(temporary).resolve()

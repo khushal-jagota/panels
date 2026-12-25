@@ -2,22 +2,23 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { homedir, release as kernelRelease, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { INSTALLED_NAMES } from '../installation_names';
 import type { System } from './system';
 
 /** A home in its usual place. */
 export const mac: System = {
-  root: join(homedir(), 'Library/Application Support/PanelsHome'),
-  service: 'com.panels.home',
+  root: join(homedir(), INSTALLED_NAMES.mac_home_folder.newest),
+  service: INSTALLED_NAMES.home_service.newest,
   temporaryFolder: tmpdir,
 };
 /** Machine code that a join installed for another home. */
-export const JOINED_MACHINE_ROOT = join(homedir(), 'Library/Application Support/Panels/executor-typescript');
+export const JOINED_MACHINE_ROOT = join(homedir(), INSTALLED_NAMES.mac_joined_machine_data_folder.newest);
 /** What the release's join refuses to replace: `mac_installation_paths` in server/executor/machine/platform.ts. */
 export const JOIN_PATHS = [
   JOINED_MACHINE_ROOT,
-  join(homedir(), 'Deployments/PanelsExecutorTypeScript'),
-  join(homedir(), 'Applications/Panels TypeScript.app'),
-  join(homedir(), 'Library/LaunchAgents/com.panels.executor.typescript.plist'),
+  join(homedir(), INSTALLED_NAMES.mac_joined_machine_program_folder.newest),
+  join(homedir(), 'Applications', INSTALLED_NAMES.mac_joined_machine_app.newest),
+  join(homedir(), 'Library/LaunchAgents', `${INSTALLED_NAMES.mac_joined_machine_job.newest}.plist`),
 ];
 /** macOS 15 is Darwin 24, the oldest system the home release supports. */
 const MINIMUM_DARWIN_MAJOR = 24;

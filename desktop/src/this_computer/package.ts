@@ -5,18 +5,16 @@ import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, lstatSync, readdirSync } from 'node:fs';
 import { access, constants, lstat, mkdir, mkdtemp, open, realpath, rm, statfs } from 'node:fs/promises';
 import { uptime } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createGunzip } from 'node:zlib';
 import type { ThisMacSetupView } from '../bridge';
+import { INSTALLED_NAMES, type InstalledName } from '../installation_names';
 import { findMacRelease, installationFile, macReleaseAtFixedAddress, PACKAGE_LIMITS, REPOSITORY_API, type MacPackage, type MacRelease } from './release';
 import { system } from './system';
 
-/** How the names of the two folders of an install begin. The process that made the folder follows. */
-const APP_FOLDER = 'panels-this-mac-';
-const INSTALLER_FOLDER = '.panels-home-admission-';
 /** The installer runs from the app's folder and can outlive the app, so an entry there names it too. */
 export const INSTALLER_ENTRY = 'installer-';
 const MAX_REDIRECTS = 5;
@@ -72,7 +70,7 @@ export class ReleasePackage {
     }
     await mkdir(system.temporaryFolder(), { recursive: true });
     // Node resolves its entry module. Keep the path in its resolved form, as the script does.
-    const work = await realpath(await mkdtemp(join(system.temporaryFolder(), `${APP_FOLDER}${process.pid}-`)));
+    const work = await realpath(await mkdtemp(join(system.temporaryFolder(), `${INSTALLED_NAMES.app_temporary_folder_prefix.newest}${process.pid}-`)));
     try {
       const zip = join(work, 'release.zip');
       await this.download(release, response, zip, limits.packed, signal);
@@ -230,10 +228,10 @@ export function processRuns(id: number): boolean {
  * Whether a stopped install left the folder. The same rule as `is_leftover` in
  * server/installation/leftovers.ts, but for the installer that the app's folder also names.
  */
-function isLeftover(path: string, start: string): boolean {
+function isLeftover(path: string, prefix: string): boolean {
   const info = lstatSync(path);
   if (!info.isDirectory() || info.uid !== process.getuid?.()) return false;
-  const maker = /^([1-9]\d*)-[A-Za-z0-9]{6}$/.exec(path.slice(join(dirname(path), start).length))?.[1];
+  const maker = /^([1-9]\d*)-[A-Za-z0-9]{6}$/.exec(basename(path).slice(prefix.length))?.[1];
   // Only an older version made a folder that names no process.
   if (!maker) return info.mtimeMs < Date.now() - uptime() * 1000;
   const installers = readdirSync(path).map((name) => new RegExp(`^${INSTALLER_ENTRY}([1-9]\\d*)$`).exec(name)?.[1] ?? []).flat();
@@ -245,13 +243,17 @@ export async function removeLeftovers(root: string): Promise<void> {
   // The installer uses the nearest folder that exists.
   let besideHome = dirname(root);
   while (!existsSync(besideHome)) besideHome = dirname(besideHome);
-  for (const [folder, start] of [[system.temporaryFolder(), APP_FOLDER], [besideHome, INSTALLER_FOLDER]] as const) {
+  const { app_temporary_folder_prefix, installer_hidden_folder_prefix } = INSTALLED_NAMES;
+  const places: [string, InstalledName][] = [[system.temporaryFolder(), app_temporary_folder_prefix], [besideHome, installer_hidden_folder_prefix]];
+  for (const [folder, { newest, earlier }] of places) {
     let names: string[] = [];
     try { names = readdirSync(folder); } catch { /* Nothing was downloaded yet. */ }
-    for (const name of names.filter((name) => name.startsWith(start))) {
+    for (const name of names) {
+      const prefix = [newest, ...earlier].find((start) => name.startsWith(start));
+      if (!prefix) continue;
       const path = join(folder, name);
       // An installer can remove the same folder now. What stays goes at a later start.
-      try { if (isLeftover(path, start)) await rm(path, { recursive: true, force: true }); } catch { /* A later start tries again. */ }
+      try { if (isLeftover(path, prefix)) await rm(path, { recursive: true, force: true }); } catch { /* A later start tries again. */ }
     }
   }
 }

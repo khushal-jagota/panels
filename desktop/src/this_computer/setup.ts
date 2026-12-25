@@ -9,6 +9,7 @@ import { realpath, stat } from 'node:fs/promises';
 import { homedir, uptime } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { ThisMacSetupView } from '../bridge';
+import { INSTALLED_NAMES } from '../installation_names';
 import { installFolderPathTooLong, JOINED_MACHINE_ROOT, JOIN_PATHS, mac, macIsTooOld, portInStartFile, present, refuseOldMac } from './mac';
 import { NotGiven, processRuns, ReleasePackage, removeLeftovers } from './package';
 import { installerEnvironment, REFUSAL, ReleaseRun } from './release_run';
@@ -171,7 +172,7 @@ export class ThisMacSetup {
     const folder = await realpath(dirname(target.root)).then((parent) => join(parent, basename(target.root)), () => target.root);
     const tooLong = installFolderPathTooLong(folder);
     if (tooLong) throw new Error(tooLong);
-    const command = join(homedir(), '.local/bin/panels');
+    const command = join(homedir(), INSTALLED_NAMES.command.newest);
     const kept = present(command);
     this.set({
       step: 'download',
