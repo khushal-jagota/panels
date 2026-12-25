@@ -142,6 +142,8 @@ beforeEach(async () => {
   await git('init', '-q', '--bare', 'hub/a/b.git');
   await git('-C', 'hub/a/b.git', 'config', 'http.receivepack', 'true');
   await git('clone', '-q', 'https://github.com/a/b.git', 'work');
+  // A checkout from before the update still has the SSH address.
+  await git('-C', 'work', 'remote', 'set-url', 'origin', 'git@github.com:a/b.git');
   await git('-C', 'work', 'commit', '-q', '--allow-empty', '-m', 'one');
 });
 afterEach(async () => {

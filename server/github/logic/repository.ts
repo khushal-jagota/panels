@@ -7,7 +7,7 @@ export function github_repository(address: string): string | null {
   const match = ADDRESS.exec(address.trim());
   return match === null ? null : `${match[1]}/${match[2]}`;
 }
-/** Only an HTTPS address goes through the connection. SSH uses a key of the machine. */
+/** Only HTTPS goes through the connection, and a login in the address would be there for each agent. */
 export function connected_address(address: string): string {
   const repository = github_repository(address);
   return repository === null || address.startsWith('https://github.com/')

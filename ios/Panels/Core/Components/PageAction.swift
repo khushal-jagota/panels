@@ -13,7 +13,7 @@ enum PageAction: String, Identifiable, Sendable {
         case .resume: "Resume"
         case .settle: "Settle"
         case .reopen: "Reopen"
-        case .archive: "Archive…"
+        case .archive: "Archive"
         case .restore: "Restore"
         case .moveMachine: "Move machine…"
         case .startingBranch: "Starting branch"
@@ -156,7 +156,7 @@ private struct PageActionMenu: ViewModifier {
             Haptics.play(.success)
         case .copyLink:
             PageAction.copyLink(to: target, baseURL: client.baseURL)
-        case .moveMachine, .startingBranch, .archive, .deleteManager:
+        case .moveMachine, .startingBranch, .deleteManager:
             opened = Opened(action: action, target: target, machineID: machineID, machineName: machineName)
         case .backlog, .resume:
             write(action, id, title) {
@@ -184,7 +184,7 @@ private struct PageActionMenu: ViewModifier {
                 if await client.deleteTicketAfterQuestion(id, title: title) { await refresh() }
                 deleting = false; writing.remove(id)
             }
-        case .restore, .removeBlocker: break
+        case .archive, .restore, .removeBlocker: break
         }
     }
 
@@ -205,6 +205,17 @@ private struct PageActionMenu: ViewModifier {
     }
 }
 
+extension AppStore {
+    /// One press archives. The page menu and the Sidebar menus both come here.
+    func archiveAtPress(_ id: String) {
+        Haptics.play(.press)
+        Task {
+            await archiveManager(id)
+            Haptics.play(archives.failures[id] == nil ? .success : .error)
+        }
+    }
+}
+
 struct RowActionSheets: ViewModifier {
     @Bindable var actions: RowActions
     let store: AppStore
@@ -217,8 +228,8 @@ struct RowActionSheets: ViewModifier {
                 LoadedSheet { try await client.ticket(id) } content: { ticket in
                     StartingBranchSheet(current: ticket.startingBranch) { try await client.setStartingBranch(id, branch: $0) }
                 }
-            } else if opened.action == .archive || opened.action == .deleteManager {
-                ManagerRetirementSheet(opened.action == .archive ? .archive : .delete, managerID: id, store: store)
+            } else if opened.action == .deleteManager {
+                ManagerRetirementSheet(managerID: id, store: store)
             } else if opened.target.kind == "manager" {
                 LoadedSheet { () async throws -> ManagerDocumentContent in try await client.get(ManagerResources.content(id).key) } content: {
                     WorkMoveSheet(owner: WorkMoveOwner(opened.target), currentMachineID: $0.machineId)

@@ -3,6 +3,7 @@ import SwiftUI
 struct ConversationQueueTray: View {
     typealias Prompt = ConversationConfiguration.HeldPrompt
     let model: ConversationModel
+    let backend: TicketBackend?
     let keyboardUp: Bool
     let card: Bool
     let changingID: String?
@@ -11,7 +12,7 @@ struct ConversationQueueTray: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var openID: String?
-    @State private var openHeight: CGFloat = 44
+    @State private var heights: [String: CGFloat] = [:]
     /// One line of the queue's text at the current text size.
     @ScaledMetric(relativeTo: .subheadline) private var lineHeight: CGFloat = 20
     private var rowHeight: CGFloat { max(44, lineHeight + 16) }
@@ -20,11 +21,16 @@ struct ConversationQueueTray: View {
     @State private var faded = false
 
     private var height: CGFloat {
-        let count = model.waitingPrompts.count
-        if openID != nil {
-            return min(keyboardUp ? 236 : 320, openHeight + (count > 1 ? rowHeight : 0) + 8)
+        let prompts = model.waitingPrompts
+        let limit: CGFloat = keyboardUp ? 236 : 320
+        if let openID {
+            return min(limit, (heights[openID] ?? rowHeight) + (prompts.count > 1 ? rowHeight : 0) + 8)
         }
-        return CGFloat(min(count, keyboardUp ? 2 : 3)) * rowHeight + 8
+        // The newest rows. A row that says it switches the model is taller than one line.
+        let shown = prompts.suffix(keyboardUp ? 2 : 3)
+        let rows = shown.reduce(0) { $0 + (heights[$1.heldPromptId] ?? rowHeight) }
+        let tallest = shown.contains { $0.selectionChange != nil } ? limit : .infinity
+        return min(tallest, rows + 8)
     }
 
     private var divider: Color {
@@ -95,7 +101,7 @@ struct ConversationQueueTray: View {
         .onChange(of: openID) {
             if let openID { position.scrollTo(id: openID, anchor: .top) }
         }
-        .onChange(of: openHeight) {
+        .onChange(of: openID.flatMap { heights[$0] }) {
             if let openID { position.scrollTo(id: openID, anchor: .top) }
         }
         .onChange(of: prompts.map(\.heldPromptId)) { _, ids in
@@ -111,11 +117,11 @@ struct ConversationQueueTray: View {
     }
 
     private func row(_ prompt: Prompt, open: Bool) -> some View {
-        let steer = model.queueSteer
+        let steer = model.queueSteer(for: prompt)
+        let switchLine = model.switchLine(for: prompt, in: backend)
         return HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 Button {
-                    openHeight = rowHeight
                     openID = open ? nil : prompt.heldPromptId
                 } label: {
                     let sender = prompt.queueSender.map { Text("\($0): ").foregroundColor(PanelsTheme.faint) } ?? Text("")
@@ -128,7 +134,20 @@ struct ConversationQueueTray: View {
                         .padding(.leading, 14)
                         .contentShape(Rectangle())
                 }
-                if open {
+                if let switchLine {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            switchWords(switchLine).lineLimit(1)
+                            Spacer(minLength: 0)
+                            lineButton("Send now to switch", .sendNow, prompt)
+                        }
+                        VStack(alignment: .leading, spacing: 0) {
+                            switchWords(switchLine).fixedSize(horizontal: false, vertical: true)
+                            lineButton("Send now to switch", .sendNow, prompt)
+                        }
+                    }
+                    .padding(.leading, 14).padding(.bottom, 5)
+                } else if open {
                     // Send now can stop the turn, so a tap meant for Steer must not reach it.
                     HStack(spacing: 16) {
                         if steer != .hidden { lineButton("Steer", .steer, prompt) }
@@ -146,9 +165,7 @@ struct ConversationQueueTray: View {
             .accessibilityLabel("Remove from the queue")
         }
         .buttonStyle(.plain)
-        .onGeometryChange(for: CGFloat.self) { open ? $0.size.height : 0 } action: { value in
-            if value > 0 { openHeight = value }
-        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[prompt.heldPromptId] = $0 }
         .contextMenu {
             if steer != .hidden {
                 Button("Steer", systemImage: "arrow.turn.down.right") { change(prompt, .steer) }
@@ -161,6 +178,10 @@ struct ConversationQueueTray: View {
             }
             Button("Remove", systemImage: "trash", role: .destructive) { change(prompt, .discard) }
         }
+    }
+
+    private func switchWords(_ words: String) -> some View {
+        Text(words).conversationMetadata().foregroundStyle(PanelsTheme.muted)
     }
 
     private func lineButton(_ title: String, _ action: ConversationQueueChange, _ prompt: Prompt) -> some View {

@@ -1,7 +1,7 @@
 import { get, writable, type Readable } from "svelte/store";
 import type { ReviewMessageItem } from "../navigation/contracts";
 import { listenForUserScroll } from "../workspaceRailInteraction";
-import type { Arrivals } from "./arrivals";
+import type { Arrivals, MessageRuns } from "./arrivals";
 import { decisionIdentity, decisions, identityOf } from "./decision";
 import type { WebReviewCard } from "./queue";
 import type { ReviewShown } from "./shown";
@@ -11,19 +11,18 @@ export type ReviewPlace = {
   shown: ReviewShown;
   /** The card on screen, or null on the summary. */
   card: WebReviewCard | null;
-  /** The first message that each message part of the card showed, by conversation. */
-  shownFrom: Readonly<Record<string, number>>;
   scroll: number;
   pass: "new" | "skipped";
   passKeys: ReadonlySet<string>;
   skippedInVisit: Record<string, boolean>;
   arrivals: Arrivals | null;
+  messageRuns: MessageRuns | null;
 };
 
 /** The messages of a card that were only read on their own page, from the first one that it showed.
  *  The queue no longer holds them, and the card keeps them until the owner skips, replies or marks
  *  them read. */
-export type KeptMessages = { card: WebReviewCard; from: ReviewPlace["shownFrom"] };
+export type KeptMessages = { card: WebReviewCard; from: Readonly<Record<string, number>> };
 
 const place = writable<ReviewPlace | null>(null);
 export const reviewPlaceLeft: Readable<ReviewPlace | null> = place;
@@ -66,7 +65,7 @@ function partsOf(card: WebReviewCard): { finished: boolean; read: boolean }[] {
 export function returnToReview(): { place: ReviewPlace; kept: KeptMessages | null } | null {
   const left = get(place);
   if (!left) return null;
-  const { card, shownFrom } = left;
+  const { card, messageRuns } = left;
   if (!card) return { place: left, kept: null };
   const parts = partsOf(card);
   if (parts.some(({ finished }) => finished)) {
@@ -74,8 +73,17 @@ export function returnToReview(): { place: ReviewPlace; kept: KeptMessages | nul
     const shown: ReviewShown = parts.every((part) => part.finished || part.read) ? { kind: "choosing", leaving: card.key } : left.shown;
     return { place: { ...left, shown }, kept: null };
   }
-  const from = Object.fromEntries(Object.entries(shownFrom).filter(([conversation]) => read.has(conversation)));
-  return { place: left, kept: Object.keys(from).length ? { card, from } : null };
+  const from: Record<string, number> = {};
+  const runs = { ...messageRuns?.runs };
+  for (const [conversation, stood] of Object.entries(runs)) {
+    const first = stood.find(({ finished }) => !finished)?.first;
+    if (!read.has(conversation) || first == null) continue;
+    from[conversation] = first;
+    // The owner read the conversation, so its messages stand together again.
+    runs[conversation] = [{ after: 0, through: null, first, late: false, finished: false }];
+  }
+  if (!Object.keys(from).length) return { place: left, kept: null };
+  return { place: { ...left, messageRuns: { cardKey: card.key, runs } }, kept: { card, from } };
 }
 
 /** Whether the copy of Review shows the card that Review opens on. */

@@ -12,8 +12,7 @@ import type {
 import { PENDING_ASK_MAXIMUM_BYTES, RECAP_PREVIEW_CHARACTERS } from './derivation_configuration.ts';
 import { digest } from '../logic/json.ts';
 import { PlannerError } from '../../core/contracts.ts';
-import { pending_connection_card } from '../../connections/cards/data.ts';
-import { waiting_key_request } from '../../connections/waiting.ts';
+import { waiting_card, waiting_key_request } from '../../connections/waiting.ts';
 export type Row = Record<string, any>;
 import type { ManifestStage as WorkflowStage } from '../../shared/workflow.ts';
 export type { WorkflowStage };
@@ -166,7 +165,7 @@ function firstCard(left: WaitingAsk | null, right: WaitingAsk | null): WaitingAs
 }
 
 function pendingConnectionAsk(sql: ReadSql, id: string): WaitingAsk | null {
-  const waiting = pending_connection_card(sql, id);
+  const waiting = waiting_card(sql, id);
   return (
     waiting && {
       identity: digest([id, 'connection_card', waiting.card.card_id]),

@@ -223,17 +223,38 @@ test('A Project holds several repositories, one of them its main one, each with 
   add('https://github.com/mira/Shop-App');
   add('https://example.com/tools/logs.git/');
   expect(() => add('git@github.com:ACME/shop-server')).toThrow('has this repository already');
-  // Each SSH form of GitHub is saved as HTTPS, because only that goes through the connection.
+  // Each form of GitHub is saved as HTTPS without a login, because only that uses the connection.
   for (const form of [
     'git@GitHub.com:acme/ssh',
     'github.com:acme/ssh.git',
     'ssh://git@github.com:22/acme/ssh',
     'ssh://git@ssh.github.com:443/acme/ssh.git',
     'https://mira@github.com/acme/ssh',
+    'https://mira:invented@github.com/acme/ssh.git',
   ])
     expect(normalizeRepositoryUrl(form)).toBe('https://github.com/acme/ssh.git');
-  for (const other of ['git@github.com.example.com:acme/ssh', 'git@gitlab.com:acme/ssh.git'])
+  for (const other of [
+    'git@github.com.example.com:acme/ssh',
+    'git@github-work:acme/ssh.git',
+    'https://notgithub.com/acme/ssh',
+    'https://git.example/github.com/acme/ssh',
+  ])
     expect(normalizeRepositoryUrl(other)).toBe(other);
+  // Each agent reads the address, so it must not hold a login. A name alone is no secret.
+  expect(() => add('https://sam:invented@git.example/shop.git')).toThrow('a password or a token');
+  // An address from before this check stays, also when it comes back with another change.
+  const old = 'https://sam:invented@git.example/old.git';
+  const kept = database.write((tx) => {
+    const { repository_url, default_branch } = readProject(tx, id);
+    tx.run(
+      "UPDATE project_repositories SET repository_url=? WHERE project_id=? AND ticket_use='main'",
+      [old, id],
+    );
+    const saved = updateProject(tx, id, { repository_url: old, default_branch: 'main' }, now);
+    updateProject(tx, id, { repository_url, default_branch }, now);
+    return saved.repository_url;
+  });
+  expect(kept).toBe(old);
   const read = () => database.read((sql) => readProject(sql, id));
   const shape = () => read().repositories.map(({ name, ticket_use }) => [name, ticket_use]);
   expect(shape()).toEqual([

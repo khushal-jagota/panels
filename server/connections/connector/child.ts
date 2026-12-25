@@ -4,7 +4,9 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
+import { subscribe } from 'node:diagnostics_channel';
 import { openAsBlob } from 'node:fs';
+import type { Socket } from 'node:net';
 import { createConnectorRuntime, type ConnectorRuntime } from '@oomol-lab/open-connector';
 import { LoginTurns } from './login_turns.ts';
 import { LOGIN_HEADER } from './messages.ts';
@@ -55,6 +57,11 @@ globalThis.fetch = async (input, init) => {
     call.refusal = { status: response.status, retry_after: response.headers.get('retry-after') };
   return response;
 };
+
+// Without its compiled code, SFTP sends small pieces, and the network holds each one back.
+subscribe('net.client.socket', (opened) => {
+  (opened as { socket: Socket }).socket.setNoDelay(true);
+});
 
 const reply = (message: ConnectorReply): void => void process.send?.(message);
 

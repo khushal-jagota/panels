@@ -82,6 +82,10 @@ A table can hold authored rows or bind to a dataset. The binding selects a date,
 
 An `html` block shows an HTML file live, in the same sealed frame as a proposal. `panels page edit` packs the pictures, styles and scripts of the file into it and sends it first. The home keeps its own copy (`manager_page_html`), and the block then names that copy. So the page stays as it was saved when the file changes or goes, and an agent saves the page again to show a new version. A copy leaves with the page that last named it. Everyone who can read the page can read its copies. Tall HTML scrolls in a window of at most 640 pixels or 70% of the screen height, and it never opens to its whole length on the page, because a side panel inside it would then be as tall as the whole HTML. Full screen shows more. A form in it cannot send answers.
 
+A `buttons` block and the `actions` of a section hold **action buttons**, for things that the owner asks for again and again. Each action has a name, a label and one step: create a Ticket, now or at the next 9:00, or send a message to the agent. It can ask for an answer first, or ask before a serious step. A press sends only the name, and the server reads what to do from the saved page. The agent creates the Ticket, so a button can do only what the agent can do, and the usual reviews stay. A Ticket for a later time is a one-time schedule of the agent. A message ends with `(Button: LABEL)`, because the agent wrote its words. Only the owner can press. The same press within three seconds does its work once, also from two windows. Buttons can stand above the Tickets, at most a third of the window high. The iPhone app does not show buttons yet, and it keeps them when it saves a tick.
+
+An agent can draw its buttons in HTML, as `<button data-panels="NAME">LABEL</button>`. The script that runs first in the sealed frame (`insideFrame.js`) reports a press only for an event that the browser marks as trusted, on its own channel, and with its own copies of the browser functions. The screen then finds the name in the saved actions and checks that the button shows the saved label. A press without a pointer on the button itself, for example with Enter or on a label, always opens the box first, because HTML can move the focus. HTML can still put wrong words around a button, so the box and the button say what was done.
+
 The page can name one chart or checklist block as its **headline**: `page.headline = {block_id, deadline?}`. Regular Staff computes its status: a chart from its own target, and a checklist from whether every item is done by the optional deadline. The web and desktop sidebars show the status on hover.
 
 The owner, Chief, Managers, and Workers talk through Send Message, which delivers a real prompt into the recipient's conversation. Two Managers can message each other. That is speech, not authority over each other's Tickets.
@@ -111,7 +115,7 @@ The User and The Boss can settle a Manager. A Manager cannot settle another Mana
 
 Only the owner and the Chief can archive, restore or delete a Manager. The Manager's menu, **Settings › Archived** and `panels manager` offer the same actions.
 
-**Archive ends a Manager and keeps its record.** The Manager stops, also in the middle of a turn. It leaves the sidebar for Settings › Archived. Its chat, page, files and done Tickets stay readable. Its open and backlogged Tickets go to the Chief or to a Manager that the caller names, and their Workers keep going. In the web and Mac app, one press on Archive archives, with no question, and the Tickets go to the Chief. The Manager leaves the screen at the press. If the archive fails, it comes back with the reason. After a lost answer, the app reads the Manager again before it reports a failure. An archived Manager is also settled, so every rule for settled Managers covers it. In addition, it takes no message, no notice and no new Ticket.
+**Archive ends a Manager and keeps its record.** The Manager stops, also in the middle of a turn. It leaves the sidebar for Settings › Archived. Its chat, page, files and done Tickets stay readable. Its open and backlogged Tickets go to the Chief or to a Manager that the caller names, and their Workers keep going. In the web, Mac and iPhone apps, one press on Archive archives, with no question, and the Tickets go to the Chief. The Manager leaves the screen at the press. If the archive fails, it comes back with the reason. After a lost answer, the app reads the Manager again before it reports a failure. An archived Manager is also settled, so every rule for settled Managers covers it. In addition, it takes no message, no notice and no new Ticket.
 
 **Restore makes it active again**, at its old place in the sidebar and with the same chat. Tickets that moved stay with their new holder. If the old agent still runs, new messages wait until its process is gone. So one chat never has two agents.
 
@@ -161,10 +165,11 @@ Chief and Manager recaps keep the time of their latest nonempty recap. Manager l
 - `server/managers/supervisors.ts`: the agent key and the ID of the Chief and of each Manager, and `ORDINARY_MANAGERS`, the read that leaves The Boss out. Every list of Managers uses it.
 - `server/pages/`: page charts, readings, and headlines.
 - `server/managers/page_html.ts`: the copies of the HTML on a page. `server/cli/page_files.ts` sends them.
+- `server/action_buttons/`: the press on a button. `kinds/` holds what a button can do, one file for each kind. `web/src/components/actionButtons/` draws the buttons and the box.
 - `server/packages/`: the format, Add, drafts and Publish. `package_list/`: the list service and its runbook.
 - `server/schedules/`: the clock, saved Ticket definitions, commands and API.
 - `server/needs/`: notices and the mover that delivers them.
 - `server/worker_settings/`: the settings routes of the Chief.
 - `web/src/components/ManagerWorkspace.svelte` and `web/src/components/ChiefConversation.svelte`: the screens.
 
-_Last verified: 2026-12-22._
+_Last verified: 2026-12-25._

@@ -1,9 +1,12 @@
 /** GitHub becomes one connection of the home. The sign-ins on the machines stop counting. */
 import type { SchemaStepBody } from './contracts.ts';
 
-/** A copy of the rule at this step, because a step must not change with the code. */
+/**
+ * A copy of the rule at this step, because a step must not change with the code. An address with a
+ * login stays, because nobody chose to throw that login away.
+ */
 const GITHUB =
-  /^(?:https?:\/\/(?:[^/@]+@)?(?:www\.)?github\.com(?::\d+)?\/|ssh:\/\/(?:[^/@]+@)?(?:ssh\.)?github\.com(?::\d+)?\/|(?:[^/@:]+@)?(?:ssh\.)?github\.com:\/?)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i;
+  /^(?:https?:\/\/(?:www\.)?github\.com(?::\d+)?\/|ssh:\/\/(?:[^/@:]+@)?(?:ssh\.)?github\.com(?::\d+)?\/|(?:[^/@:]+@)?(?:ssh\.)?github\.com:\/?)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i;
 const https_address = (address: string): string => {
   const repository = GITHUB.exec(address.trim())?.[1];
   return repository === undefined || address.startsWith('https://github.com/')
@@ -31,7 +34,8 @@ export const github_connection_step: SchemaStepBody = {
       `INSERT INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,state,stopped_at,created_at,updated_at)
       SELECT lower(hex(randomblob(16))),'github','GitHub','github','short_code','none','signed_out',unixepoch(),unixepoch(),unixepoch()
       WHERE NOT EXISTS (SELECT 1 FROM connection_accounts WHERE service='github')
-        AND EXISTS (SELECT 1 FROM project_repositories WHERE repository_url LIKE 'https://github.com/%')`,
+        AND EXISTS (SELECT 1 FROM project_repositories WHERE repository_url LIKE 'https://github.com/%'
+          OR repository_url LIKE '%://%@github.com/%')`,
     );
   },
 };
