@@ -34,7 +34,8 @@ function page_revisions_are_exact_integers() {
 
 // Risk: one tick in an older iPhone app replaces the HTML on a page for everybody, because the app
 // sends the whole page back, and it does not know buttons. The page can also lose its copy, or keep
-// one that nothing shows.
+// one that nothing shows. The Boss has two pages with HTML, so a save of one can delete the copy of
+// the other.
 // Risk: a press on a button does its work twice, does more than its Manager can do, or reads as the
 // words of the User. No other route starts work from words that an agent saved on a page.
 test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone app, and a press works once, as its Manager, and only for the User', async () => {
@@ -185,7 +186,33 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
     await save({ page: page(local), files: { [local]: await upload('<p>New</p>') } });
     expect(kept()).toEqual([{ html: '<p>New</p>' }]);
     expect((await app.inject({ url: address })).statusCode).toBe(404);
+
+    // The final page of Review keeps its HTML in the same place, for the same agent.
+    const final = '<button data-panels="review-new">Review new</button>';
+    const file = 'artifacts/final.html';
+    const save_final = async (page: object | null) =>
+      app.inject({
+        method: 'PATCH',
+        url: '/api/managers/chief/review-page',
+        payload: { page, ...(page && { files: { [file]: await upload(final) } }) },
+      });
+    for (const wrong of [
+      { message_to: ['si_nobody'] },
+      { actions: [{ ...tell, name: 'review-new' }] },
+      { actions: [{ ...tell, to: 'si_nobody' }] },
+    ])
+      expect((await save_final({ file, ...wrong })).statusCode).toBeGreaterThanOrEqual(400);
+    const actions = [{ ...tell, to: manager.id }];
+    const saved = (await save_final({ file, actions })).json().page;
+    expect(saved).toEqual({
+      file: expect.stringMatching(/^\/files\/chief\/filed\/[0-9a-f]{64}\/final\.html$/),
+      message_to: ['chief'],
+      actions,
+    });
+    expect((await app.inject({ url: saved.file })).statusCode).toBe(200);
     await save({ page: null });
+    expect(kept()).toEqual([{ html: final }]);
+    await save_final(null);
     expect(kept()).toEqual([]);
 
     // The buttons on a page.

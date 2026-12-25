@@ -1,4 +1,3 @@
-import { MAC_STATIC_FILES } from '../../executor/machine/packaging/configuration.ts';
 import { NODE_RUNTIME_FILES, SHARED_RUNTIME_FILES } from './configuration.ts';
 
 export const MAC_HOME_MINIMUM_OS = '15.0';
@@ -7,7 +6,6 @@ export const MAC_HOME_NATIVE_TOOL_SECONDS = 30;
 export const MAC_HOME_REQUIRED_FILES = [
   ...NODE_RUNTIME_FILES,
   ...SHARED_RUNTIME_FILES,
-  ...MAC_STATIC_FILES,
   'server/core/database/application_schema.json',
   'server/environments/release/migration_graph.json',
   'server/core/database/python_baseline/application_schema.json',
