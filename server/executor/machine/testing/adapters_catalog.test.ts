@@ -121,7 +121,7 @@ it('an explicit machine card refresh checks the backend registry and returns the
     state = home_says = 'signed_out';
     const borrowed = await card(false);
     expect(borrowed.identity).toMatchObject({ status: 'unauthenticated', login_command: null });
-    expect(borrowed.diagnoses.join(' ')).toContain('Sign in again at the home');
+    expect(borrowed.diagnoses.join(' ')).toContain('needs a new sign-in');
     expect(borrowed.diagnoses.join(' ')).not.toContain('codex login');
   } finally {
     await catalog.stop({ deadline: performance.now() / 1000 + 2 });
