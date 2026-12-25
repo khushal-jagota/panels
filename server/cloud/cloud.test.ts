@@ -80,7 +80,7 @@ function home(
       can_sleep,
     });
   const open = { links: 0 };
-  const kept = { count: 0, items: [] as never[] };
+  const kept = { count: 0, items: [] as never[], meanwhile: [] as (() => void)[] };
   const joins = async (box: EmptyBox) => {
     await box.open_link();
     await lease(box.machine_id, false);
@@ -105,7 +105,10 @@ function home(
       registry: {
         get: () => null,
         server_moves: () => false,
-        kept_work: async () => kept,
+        kept_work: async () => {
+          for (const come of kept.meanwhile.splice(0)) come();
+          return kept;
+        },
       } as never,
       now: () => Date.now() / 1000,
     }),
@@ -336,9 +339,32 @@ async function check_kept_work() {
   await at.lease(at.machine_id, true);
   await at.until(() => expect(at.open.links).toBe(0));
   at.kept.count = 0;
+  // A message comes while the box looks for its work. The box stays, also after the turn of the message.
+  at.kept.meanwhile.push(() =>
+    at.database.write((tx) =>
+      tx.run(
+        "INSERT INTO messages(message_id,recipient_kind,recipient_id,target,state,queue_order,attempt_id,payload) VALUES('late','ticket',?,'{}','waiting',1,'a','{}')",
+        [at.ticket.id],
+      ),
+    ),
+  );
+  const command = (state: string) =>
+    at.database.write((tx) =>
+      tx.run(
+        "INSERT INTO executor_commands(command_id,executor_incarnation,operation,command_json,state,created_at_ms,machine_id) VALUES(?,'i','write_prompt','{}',?,0,?)",
+        [state, state, at.machine_id],
+      ),
+    );
   at.cloud.try_again(at.machine_id);
   await at.until(() => expect(at.open.links).toBe(1));
   await at.lease(at.machine_id, true);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect([at.kept.meanwhile.length, at.boxes.size, at.open.links]).toEqual([0, 1, 1]);
+  at.kept.meanwhile.push(() => command('finished'));
+  at.database.write((tx) => tx.run("DELETE FROM messages WHERE message_id='late'"));
+  await at.lease(at.machine_id, true);
+  await at.until(() => expect(at.kept.meanwhile.length).toBe(0));
+  expect(at.boxes.size).toBe(1);
   await at.until(() => expect(at.boxes.size).toBe(0));
 }
 

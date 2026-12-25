@@ -178,8 +178,12 @@ export class MachineRemovals {
   /**
    * An unfinished "Add a machine" goes at once. Another machine first looks for work that only it
    * has. That can need minutes, so the view shows its result, and `finished` never fails.
+   * A machine that is not `still_free` in the write of the removal stays as it is.
    */
-  async remove(machine_id: string): Promise<{ finished: Promise<void> }> {
+  async remove(
+    machine_id: string,
+    still_free: (sql: ReadSql) => boolean = () => true,
+  ): Promise<{ finished: Promise<void> }> {
     const { database, registry } = this.services;
     const joined = database.read((sql) => {
       const { name } = this.removable(sql, machine_id);
@@ -192,7 +196,7 @@ export class MachineRemovals {
       return true;
     });
     if (!joined) {
-      await this.finish(machine_id);
+      await this.finish(machine_id, still_free);
       return { finished: Promise.resolve() };
     }
     if (this.checks.get(machine_id)?.state === 'checking') return { finished: Promise.resolve() };
@@ -205,7 +209,7 @@ export class MachineRemovals {
             state: 'kept',
             ...database.read((sql) => named_kept_work(sql, kept)),
           });
-        else await this.finish(machine_id);
+        else await this.finish(machine_id, still_free);
       })
       .catch((error: unknown) => {
         this.checks.set(machine_id, {
@@ -221,15 +225,16 @@ export class MachineRemovals {
     return this.services.database.read((sql) => named_kept_work(sql, kept));
   }
   /** The caller asked the person about the work that only this machine has. */
-  async finish(machine_id: string): Promise<void> {
+  async finish(machine_id: string, still_free: (sql: ReadSql) => boolean = () => true) {
     const { database } = this.services;
     const settled = database.write((tx) => {
+      if (!still_free(tx)) return null;
       // Work can come to the machine while it checks.
       this.require_no_work(tx, machine_id, this.removable(tx, machine_id).name);
       return this.end_runs(tx, machine_id);
     });
     this.checks.delete(machine_id);
-    await this.end_conversations(machine_id, settled, new Set());
+    if (settled !== null) await this.end_conversations(machine_id, settled, new Set());
   }
   private end_runs(tx: TransactionSql, machine_id: string) {
     const conversations = tx

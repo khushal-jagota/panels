@@ -383,7 +383,22 @@ export class CloudLife {
   }
   private async remove(machine_id: string): Promise<void> {
     const { removals, database } = this.parts;
-    await this.within_life(removals.remove(machine_id).then(({ finished }) => finished));
+    const newest_command = (sql: ReadSql) =>
+      sql.get<{ row: number | null }>(
+        'SELECT MAX(rowid) AS row FROM executor_commands WHERE machine_id=?',
+        [machine_id],
+      )!.row;
+    const before = database.read(newest_command);
+    // A message can come while the machine looks for its work, and its turn can even be over.
+    const still_free = (sql: ReadSql) => {
+      const computer = read_cloud_computer(sql, machine_id);
+      if (computer === null) return true;
+      const { has_owner, waits } = this.facts(sql, computer, cloud_is_on(sql));
+      return !has_owner && !waits && newest_command(sql) === before;
+    };
+    await this.within_life(
+      removals.remove(machine_id, still_free).then(({ finished }) => finished),
+    );
     const check = removals.view(machine_id)?.check;
     if (check?.state === 'kept')
       database.write((tx) =>
