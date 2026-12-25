@@ -119,6 +119,7 @@ test('X and Quo are read on their times, and again when a page was not saved', a
   const asked: Array<Record<string, unknown>> = [];
   let refused = false;
   let asked_who = 0;
+  let messages_left = Infinity;
   const x = (endpoint: unknown, query: Record<string, string>) => {
     asked.push(query);
     if (refused)
@@ -157,6 +158,7 @@ test('X and Quo are read on their times, and again when a page was not saved', a
     }
     if (tool === null) return x(input.endpoint, input.query as Record<string, string>);
     asked.push(input);
+    if (tool === 'list_messages' && messages_left-- <= 0) throw new Error('slow down');
     return quo[tool];
   });
   connect('x', 'twitter', 'Mira');
@@ -221,6 +223,21 @@ test('X and Quo are read on their times, and again when a page was not saved', a
     expect.objectContaining({ createdAfter: '2026-12-23T16:33:00.000Z' }),
   );
   expect(asked).not.toContainEqual(expect.objectContaining({ max_results: '100' }));
+
+  // Each reading is cut after one talk. It gets on, so the wait does not grow.
+  quo.list_conversations = {
+    data: ['T2', 'T3', 'T4'].map((id) => ({
+      ...{ id, phoneNumberId: 'P1', participants: ['+15550100'] },
+    })),
+  };
+  pages.length = 0;
+  for (const minutes of [30, 60, 60]) {
+    messages_left = 1;
+    await wait(minutes);
+  }
+  expect(pages.map(({ slug }) => slug)).toEqual(
+    ['T2', 'T3', 'T4'].map((id) => `quo/${id}/2026-12-24`),
+  );
   await sources.close();
 });
 

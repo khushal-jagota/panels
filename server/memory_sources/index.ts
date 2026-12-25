@@ -243,7 +243,11 @@ export class MemorySources {
     const save = async (part: ReadPart): Promise<boolean> => {
       const { pages, last_read } = part;
       this.unsaved.set(id, part);
-      if (pages.length) await reading.read({ id, from: { pages } });
+      if (pages.length) {
+        await reading.read({ id, from: { pages } });
+        // A long reading that is cut again and again still gets on.
+        this.failures.delete(id);
+      }
       this.unsaved.delete(id);
       return database.write((tx) => {
         if (!this.learns(tx, account_id)) return false;
