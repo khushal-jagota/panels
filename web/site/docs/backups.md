@@ -18,6 +18,7 @@ A copy brings back:
 - your [[Tickets]], their [[Stages|stages]] and the text of each result
 - what you and your agents said
 - your [[Managers]] and your settings
+- your [[Schedules|schedules and scripts]]
 - the skills of your agents
 
 A copy does not bring back:
@@ -27,6 +28,7 @@ A copy does not bring back:
 - the notes and files that Managers and The Boss keep
 - your code
 - the sign-ins of your AI accounts
+- on a new computer, the accounts and keys that you saved in [[Connections]] (a copy of the whole Regular Staff folder does bring them back)
 
 ## If your record is damaged
 
@@ -49,7 +51,7 @@ sudo tar -C /home/panels/.local/share/panels-home -cf regular-staff.tar .
 sudo systemctl --user -M panels@ start com.panels.home.service com.panels.home.machine.service
 ```
 
-Keep the copy as safe as the computer itself, because it holds your keys. Your code is not in it, so push your code to GitHub or another place. Regular Staff removes the files of a [[Tickets|Ticket]] seven days after it ends, so save the ones that you want to keep.
+Keep the copy as safe as the computer itself, because it holds your keys and sign-ins. Your code is not in it, so push your code to GitHub or another place. Regular Staff removes the files of a [[Tickets|Ticket]] seven days after it ends, so save the ones that you want to keep.
 
 ## Move to a new Linux server
 

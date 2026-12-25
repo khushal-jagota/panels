@@ -9,7 +9,7 @@ Say you want to tell Sam that Friday's meeting moved to 3 pm. An agent without y
 
 ## Connect an account
 
-Open **Settings**, then **Connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You do this once, and every agent on every computer can use the account.
+Open **Settings**, then **Connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You do this once, and every agent on every computer can use the account. A [[More machines|machine that you added]] keeps a copy of the login, so its agents can use it for a time while your home is off.
 
 An agent can also ask you. If it needs your mail and no account is connected, a card appears in its chat, and you sign in from there.
 
@@ -46,6 +46,18 @@ For your mail, this can mean that agents read freely and ask before they send, a
 [[The Boss]] can change what an account allows too. The change applies at once, the chat shows it, and you can press **Undo**. Only you can answer a card.
 
 **Dangerous mode for connections** stops the questions for all accounts at once. A tool that is Off stays blocked. Only you can turn it on, and it is separate from the Dangerous mode in [[Permissions]].
+
+An agent can also save a [[Schedules|script]] that watches an account. Through the connection, the script can only read.
+
+## Charts that update themselves
+
+Say you want to see the orders of your shop by week. Connect your shop here. Then ask your [[Managers|Manager]]:
+
+> Show the orders of our shop by week on your page.
+
+The Manager writes a small script that reads the orders through the connection. The next time that you open its page, the chart is there.
+
+The number comes new once a day. If you want it at once, ask the Manager. The script runs on your home, so while the home is off, the chart waits.
 
 ## What these settings do not cover
 
