@@ -68,7 +68,7 @@ struct AgentActionsSheet: View {
     private var archiveRow: some View {
         let item = PageAction.archive
         return Button {
-            let title = store.presentation?.managersById[target.id]?.title ?? RoleName.manager
+            let title = InlineMarkdown.label(store.presentation?.managersById[target.id]?.title ?? RoleName.manager)
             actions.run(item, on: target, title: title, client: store.client) { [store] in await store.managerArchived(target.id) }
             dismiss()
         } label: { Label(item.title, systemImage: item.systemImage) }
