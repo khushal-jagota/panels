@@ -210,6 +210,17 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
       actions,
     });
     expect((await app.inject({ url: saved.file })).statusCode).toBe(200);
+    const press_final = {
+      method: 'POST',
+      url: '/api/managers/chief/review-page/buttons/tell/press',
+      payload: { press_id: 'final' },
+    } as const;
+    expect((await app.inject(press_final)).json()).toMatchObject({ done: 'Sent' });
+    expect(
+      database.read((sql) =>
+        sql.all('SELECT agent_key FROM agents WHERE conversation_id IS NOT NULL'),
+      ),
+    ).toEqual([{ agent_key: `manager_${manager.id}` }]);
     await save({ page: null });
     expect(kept()).toEqual([{ html: final }]);
     await save_final(null);

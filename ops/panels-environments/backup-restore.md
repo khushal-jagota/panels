@@ -88,6 +88,11 @@ Check the local health endpoint and a known record. A new snapshot leaves the li
 `files/` tree untouched. A legacy snapshot that captured it restores that content.
 If verification fails, keep live stopped and select another snapshot.
 
+The snapshot can be from before a move of the home. The command keeps the present move number,
+address and home machine, so machines connect again with no extra step. A home that moved away stays
+moved. If the command warns that it could not keep the move number and address, machines and apps can
+refuse the home. If they do, stop live and restore a snapshot from after the last move.
+
 The restore keeps the logins in `connections/` if the key in `connection-secrets/key` opens
 them. It takes the copy from the snapshot only if they are missing or cannot be read. If you
 also go back to an older release by hand, move `connections/` aside before the restore, because
@@ -95,7 +100,8 @@ the older release cannot always read what the newer one wrote.
 
 ### A machine that the home refuses after a restore
 
-When a credential was replaced after the snapshot, the restored home knows only the old one and
+When the credential of another machine was replaced after the snapshot, the restored home knows only
+the old one and
 refuses the machine. Messages to its agents wait. The machine needs a new credential. It keeps its
 ID, its Tickets and its folders. Do not join it again: a join refuses an existing installation.
 
