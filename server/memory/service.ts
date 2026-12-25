@@ -7,7 +7,7 @@ import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { AgentAnswer } from '../drivers/core/question.ts';
 import type { AgentTokens } from './agent_tokens.ts';
 import type { AgentWork, MemoryAgents } from './agents/agents.ts';
-import type { Brain } from './brain/brain.ts';
+import { SilentModel, type Brain } from './brain/brain.ts';
 import { DiskIsFull } from './brain/programs.ts';
 import { Claims } from './claims.ts';
 import {
@@ -493,11 +493,17 @@ export class MemoryService {
     } catch (error) {
       if (this.#closed) return;
       console.error('The memory did not start', error);
-      problem =
-        error instanceof DiskIsFull
-          ? { kind: 'disk_is_full' }
-          : { kind: 'did_not_start', copied_at: null };
-      this.#start_problem = problem.kind;
+      const silent = error instanceof SilentModel && model_choices(choices)[error.size];
+      if (silent) {
+        problem = agents.did_not_answer(silent.backend_key);
+        this.#start_problem = null;
+      } else {
+        problem =
+          error instanceof DiskIsFull
+            ? { kind: 'disk_is_full' }
+            : { kind: 'did_not_start', copied_at: null };
+        this.#start_problem = problem.kind;
+      }
       await Promise.all([agents.stop(), search.stop()]);
     }
     // A stop during the start says nothing about the setup, so the next start tries it again.
@@ -521,6 +527,7 @@ export class MemoryService {
       search: key === null ? null : await search.start(key),
       answers: await agents.start(),
       suggests_claims: choices.suggests_claims,
+      asks_models: choices.setup_step !== null,
     });
     this.#read_claims();
     if (key === null) await search.stop();

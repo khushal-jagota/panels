@@ -20,6 +20,8 @@ function agents(
       answers?: boolean | string[];
       signed_out?: boolean;
       keeps_its_tools?: boolean;
+      /** GBrain can start it. Null when the server has no key for it. */
+      key?: string | null;
       asked_with?: (tools: AgentQuestion['tools']) => void;
     }
   >,
@@ -30,7 +32,10 @@ function agents(
       small_model_family: 'tiny',
       middle_model_family: 'large',
       works_without_other_tools: !lists[name]!.keeps_its_tools,
+      ...(lists[name]!.key !== undefined && { one_question_arguments: ['--once'] }),
     },
+    executable: { name, override_environment_name: 'PROGRAM' },
+    launcher_environment_names: ['PROGRAM', 'KEY'],
   });
   const memory = new MemoryAgents({
     backend_ids: Object.keys(lists).map(key),
@@ -48,7 +53,7 @@ function agents(
       drivers: Object.keys(lists).map((name) => ({
         instance_id: name,
         manifest: manifest_of(name),
-        host: {},
+        host: { executable: name, environment: { PROGRAM: name, KEY: lists[name]!.key } },
         executor: {
           answer_question: async (_host: unknown, { model, tools }: AgentQuestion) => {
             asked.push([name, model]);
@@ -80,6 +85,8 @@ test('each of two agents answers for its own model, also when both models have o
     first: { models: ['shared-1', 'silent-1'], answers: ['shared-1'] },
     second: { models: ['shared-1'], signed_out: true },
     third: { models: ['other-1'] },
+    fourth: { models: ['tiny-4'], answers: true, key: 'secret' },
+    fifth: { models: ['tiny-5'], key: null },
   });
   try {
     const { models, problem } = await memory.models({
@@ -104,6 +111,16 @@ test('each of two agents answers for its own model, also when both models have o
       ['first', 'shared-1'],
       ['second', 'shared-1'],
     ]);
+    // GBrain starts an agent itself only when the agent needs no key of the server.
+    const { models: started } = await memory.models({
+      small: { backend_key: key('fourth'), model_id: 'tiny-4' },
+      middle: { backend_key: key('fifth'), model_id: 'tiny-5' },
+    });
+    expect(started).toMatchObject({
+      small: { name: 'tiny-4', program: null },
+      middle: { program: { argv: ['fifth', '--once'] } },
+    });
+    expect((await ask('tiny-4')).body.choices[0].message.content).toBe('from fourth');
     const checked = (middle: string, model_id: string) =>
       memory.check({
         small: { backend_key: key('first'), model_id: 'shared-1' },
