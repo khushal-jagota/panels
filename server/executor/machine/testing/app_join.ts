@@ -22,7 +22,7 @@ interface OpenQuestion {
   readonly address: string;
   readonly home: string;
 }
-/** The parts of desktop/src/this_mac that these cases use. The desktop build has its own types. */
+/** The parts of desktop/src/this_computer that these cases use. The desktop build has its own types. */
 interface AppSetup {
   start(): Promise<AppView>;
   join(home: unknown): Promise<AppView>;
@@ -105,11 +105,11 @@ async function wait_until(what: string, ready: () => boolean | Promise<boolean>)
 /** Set HOME to the account's own folder first: the app reads it when its code loads. */
 export function app_join(options: AppJoinOptions) {
   const require = createRequire(import.meta.url);
-  const setup_code = require(join(options.build, 'this_mac/setup.js')) as {
+  const setup_code = require(join(options.build, 'this_computer/setup.js')) as {
     ThisMacSetup: new (host: object) => AppSetup;
     canJoinHome(): boolean;
   };
-  const { ThisMacQuestion } = require(join(options.build, 'this_mac/question.js')) as {
+  const { ThisMacQuestion } = require(join(options.build, 'this_computer/question.js')) as {
     ThisMacQuestion: new (host: object) => AppQuestion;
   };
   const kept_file = join(options.data, 'this-mac-question.json');
