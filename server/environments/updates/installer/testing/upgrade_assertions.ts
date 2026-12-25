@@ -1558,9 +1558,47 @@ const assertions: Record<string, UpgradeAssertion> = {
       'connection_store',
     ];
     return {
+      // The GitHub step adds its own account.
       read: (sql) =>
-        tables.map((table) => sql.get<{ rows: number }>(`SELECT count(*) AS rows FROM ${table}`)),
+        tables.map((table) =>
+          sql.get<{ rows: number }>(
+            `SELECT count(*) AS rows FROM ${table}` +
+              (table === 'connection_accounts' ? " WHERE service!='github'" : ''),
+          ),
+        ),
       expected: tables.map(() => ({ rows: 0 })),
+    };
+  },
+  ts_20270213_github_connection(tx) {
+    // A home with code on GitHub asks once for the sign-in. The Project keeps its address.
+    const address = 'git@github.com:invented/garden.git';
+    tx.run(
+      "INSERT INTO projects(id,name,summary,folder_path,repository_url,default_branch,created_at,updated_at) VALUES('github_garden','GitHub garden','',NULL,?,'main',1,1)",
+      [address],
+    );
+    return {
+      read: (sql) => ({
+        accounts: sql.all(
+          "SELECT service,service_name,permission,state,connector_id,sealed_login,checked_at FROM connection_accounts WHERE service='github'",
+        ),
+        address: sql.get("SELECT repository_url FROM projects WHERE id='github_garden'"),
+        repositories: sql.all('SELECT * FROM github_repositories'),
+      }),
+      expected: {
+        accounts: [
+          {
+            service: 'github',
+            service_name: 'GitHub',
+            permission: 'none',
+            state: 'signed_out',
+            connector_id: null,
+            sealed_login: null,
+            checked_at: null,
+          },
+        ],
+        address: { repository_url: address },
+        repositories: [],
+      },
     };
   },
 };

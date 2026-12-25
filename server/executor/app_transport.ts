@@ -6,10 +6,16 @@ import {
   EXECUTOR_MESSAGE_ATTACHMENT_PATH,
 } from '../message_delivery/attachment_transport.ts';
 import { receive_message_attachment } from '../message_delivery/message_attachments.ts';
+import type { HomeGitHubAccess } from '../github/access.ts';
+import {
+  GITHUB_RELAY_PATH,
+  GITHUB_REQUEST_HEADER,
+  read_request,
+} from '../github/relay/contracts.ts';
 import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 /** Machine credentials select an executor owner before work-incarnation admission. */
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { Readable } from 'node:stream';
 import type { PreparedPreviewRoutes } from '../previews/routes.ts';
@@ -81,6 +87,7 @@ export interface ExecutorHttpServices {
   readonly registry: HomeExecutorRegistry | null;
   readonly previews?: PreparedPreviewRoutes;
   readonly uploads?: AttachmentUploadService;
+  readonly github?: Pick<HomeGitHubAccess, 'serve'>;
 }
 function header_map(request: IncomingMessage): Map<string, string[]> {
   const headers = new Map<string, string[]>();
@@ -772,6 +779,33 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         return typed_reply(reply, value, 'CommandRunCredentialValue');
       }),
     );
+    if (services.github !== undefined) {
+      const github = services.github;
+      app.post(
+        GITHUB_RELAY_PATH,
+        { config: { uncompressed: true } },
+        work(async (request, reply) => {
+          const { endpoint, identity } = await current_for(request);
+          const wanted = read_request(String(request.headers[GITHUB_REQUEST_HEADER] ?? ''));
+          const caller = endpoint.github_caller(identity, wanted);
+          reply.hijack();
+          try {
+            await github.serve(
+              caller,
+              wanted,
+              source(request),
+              reply.raw,
+              reply.getHeaders() as OutgoingHttpHeaders,
+            );
+          } catch (error) {
+            // The machine has no answer yet, or only a part of one, so only a break is honest.
+            if (!reply.raw.destroyed) console.warn('A GitHub request broke off:', String(error));
+            reply.raw.destroy();
+          }
+          return reply;
+        }),
+      );
+    }
     app.post(
       '/api/executor/reads',
       work(async (request, reply) => {

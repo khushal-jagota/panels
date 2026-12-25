@@ -10,19 +10,17 @@ import type { AddressInfo, Socket } from 'node:net';
 import { dirname } from 'node:path';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { createSecureContext, TLSSocket } from 'node:tls';
-import type { ChildReference } from '../../executor/wire.generated.ts';
+import { createSecureContext, getCACertificates, TLSSocket } from 'node:tls';
 import { LOGIN_HOSTS } from '../logic/request.ts';
 import { make_certificate } from './certificate.ts';
-import { CALLER_PREFIX, travelling_headers } from './contracts.ts';
+import { CALLER_PREFIX, read_caller, travelling_headers } from './contracts.ts';
 import type { RelayAnswer, RelayRequest } from './contracts.ts';
 
 const CERTIFICATE_HOSTS = ['github.com', 'gist.github.com'];
 const HOME_IS_AWAY = 'Regular Staff on the server did not answer, so GitHub is not available now.';
 
-export interface GitHubCaller {
-  readonly child: ChildReference | null;
-}
+export type GitHubCaller = Pick<RelayRequest, 'child' | 'command_run'>;
+type NamedCaller = GitHubCaller & Pick<RelayRequest, 'account'>;
 export interface MachineGitHubRelayOptions {
   /** Null when nobody running on this machine has that ID and secret. */
   identify(id: string, secret: string): GitHubCaller | null;
@@ -56,7 +54,7 @@ export class MachineGitHubRelay {
       return token ? this.caller_of(token) : null;
     });
     // Git already said who it is when it opened the way to the port.
-    const callers = new WeakMap<object, GitHubCaller>();
+    const callers = new WeakMap<object, NamedCaller>();
     const for_git = this.server((request) => callers.get(request.socket) ?? null);
     const door = this.server(() => null);
     door.on('connect', (request: IncomingMessage, raw: Socket, head: Buffer) => {
@@ -98,13 +96,12 @@ export class MachineGitHubRelay {
     });
     return { socket, port: (door.address() as AddressInfo).port, certificate };
   }
-  private caller_of(name: string): GitHubCaller | null {
-    const at = name.lastIndexOf('.');
-    return !name.startsWith(CALLER_PREFIX) || at < 0
-      ? null
-      : this.options.identify(name.slice(CALLER_PREFIX.length, at), name.slice(at + 1));
+  private caller_of(login: string): NamedCaller | null {
+    const named = read_caller(login);
+    const caller = named && this.options.identify(named.id, named.secret);
+    return caller && { ...caller, account: named.account };
   }
-  private server(who: (request: IncomingMessage) => GitHubCaller | null): Server {
+  private server(who: (request: IncomingMessage) => NamedCaller | null): Server {
     // A push or a download can take longer than the usual limit of Node.
     const server = http.createServer({ requestTimeout: 0 }, (request, response) => {
       void this.pass(request, response, who(request)).catch((error: unknown) => {
@@ -128,7 +125,7 @@ export class MachineGitHubRelay {
   private async pass(
     request: IncomingMessage,
     response: ServerResponse,
-    caller: GitHubCaller | null,
+    caller: NamedCaller | null,
   ): Promise<void> {
     const host = (request.headers.host ?? '').replace(/:\d+$/, '').toLowerCase();
     const sends = request.method !== 'GET' && request.method !== 'HEAD';
@@ -147,7 +144,7 @@ export class MachineGitHubRelay {
     });
     await this.options.send(
       {
-        child: caller.child,
+        ...caller,
         host,
         method: request.method!,
         path: request.url!,
@@ -170,7 +167,14 @@ export class MachineGitHubRelay {
     );
   }
 }
-/** Files that GitHub keeps elsewhere, such as logs. Their address already opens them. */
+/** A company's GitHub server can have a certificate that only the computer trusts. */
+let trusted: string[] | undefined;
+const trusted_certificates = (): string[] =>
+  (trusted ??= [...getCACertificates('default'), ...getCACertificates('system')]);
+/**
+ * Files that GitHub keeps elsewhere, such as logs: their address already opens them. Also a GitHub
+ * Enterprise server, which takes the login that `gh` has for it on this machine.
+ */
 async function pass_outside(
   host: string,
   request: IncomingMessage,
@@ -178,6 +182,7 @@ async function pass_outside(
 ): Promise<void> {
   const outside = https.request({
     host,
+    ca: trusted_certificates(),
     method: request.method,
     path: request.url,
     headers: [

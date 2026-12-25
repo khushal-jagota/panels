@@ -46,6 +46,7 @@ export interface WorkspaceOptions {
     readonly children: OwnedOneShotChildren;
     readonly pending_mirror?: (url: string) => Promise<void> | undefined;
     readonly environment: Readonly<NodeJS.ProcessEnv>;
+    readonly git_environment?: () => Readonly<Record<string, string>>;
     /** 'retry' once Git got a sign-in that it lacked, or null when no person can cure this. */
     readonly explain_refused_clone?: (
       repository_url: string,

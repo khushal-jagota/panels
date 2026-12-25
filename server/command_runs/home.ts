@@ -5,6 +5,7 @@
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type {
+  CommandRunIdentity,
   CommandRunCredentialRead,
   CommandRunCredentialValue,
   CommandRunEnded,
@@ -146,6 +147,39 @@ export function latest_ended_stage_run(
   );
   return row === undefined ? null : (JSON.parse(row.result_json) as CommandRunEnded);
 }
+function require_own_command_run(
+  sql: ReadSql,
+  machine_id: string,
+  { attempt_id, ticket_id }: CommandRunIdentity,
+): CommandRunRow {
+  const run = read_command_run(sql, attempt_id);
+  if (run === null || run.machine_id !== machine_id || run.ticket_id !== ticket_id)
+    throw new PlannerError('agent_forbidden', 'This machine did not receive that command run.', {
+      attempt_id,
+    });
+  return run;
+}
+/** The attempt of a command that this machine received and still runs. */
+export function require_open_command_run(
+  sql: ReadSql,
+  machine_id: string,
+  identity: CommandRunIdentity,
+) {
+  const run = require_own_command_run(sql, machine_id, identity);
+  const attempt = read_open_attempt(sql, identity.ticket_id);
+  if (
+    run.ended_at_ms !== null ||
+    attempt == null ||
+    attempt.attempt_id !== Number(identity.attempt_id) ||
+    !is_running_command_attempt(sql, attempt.attempt_id)
+  )
+    throw new PlannerError(
+      'agent_forbidden',
+      `The command run for attempt ${identity.attempt_id} has ended.`,
+      { attempt_id: identity.attempt_id },
+    );
+  return { ticket_id: identity.ticket_id, stage: attempt.stage };
+}
 /**
  * One credential value for a running command. The home serves a name only to the machine it sent
  * the run to, when that machine is the home's own, while the run's attempt is open, and when the
@@ -160,24 +194,14 @@ export function read_command_run_credential(
 ): CommandRunCredentialValue {
   const forbidden = (message: string) =>
     new PlannerError('agent_forbidden', message, { attempt_id: read.attempt_id });
-  const run = read_command_run(sql, read.attempt_id);
-  if (run === null || run.machine_id !== machine_id || run.ticket_id !== read.ticket_id)
-    throw forbidden('This machine did not receive that command run.');
   const machine = read_machine(sql, machine_id);
-  if (!machine.is_home)
+  if (!machine.is_home) {
+    require_own_command_run(sql, machine_id, read);
     throw forbidden(
       `Credentials stay on the home. This Ticket runs on "${machine.name}", so its commands cannot read "${read.name}".`,
     );
-  const attempt_id = Number(read.attempt_id);
-  const attempt = read_open_attempt(sql, read.ticket_id);
-  if (
-    run.ended_at_ms !== null ||
-    attempt?.attempt_id !== attempt_id ||
-    !is_running_command_attempt(sql, attempt_id)
-  )
-    throw forbidden(
-      `Command run for attempt ${read.attempt_id} has ended, so it cannot read credentials.`,
-    );
+  }
+  const attempt = require_open_command_run(sql, machine_id, read);
   const stage = stage_definition(read_ticket(sql, read.ticket_id).workflow, attempt.stage);
   if (!stage.command?.secret_names.includes(read.name))
     throw forbidden(

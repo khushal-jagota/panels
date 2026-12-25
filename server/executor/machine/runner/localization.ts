@@ -302,6 +302,10 @@ export async function localize_start(
   identity.set(RECORD_ROOT_ENV, join(options.paths.run, 'worker-processes'));
   identity.set('PLAN_EXECUTOR_SOURCE_INCARNATION', reference.executor_incarnation);
   identity.set(NATIVE_SKILLS_DIR_ENV, join(generation, 'skills'));
+  for (const [name, value] of Object.entries(
+    (await options.github?.environment_for(reference.child_id, capability)) ?? {},
+  ))
+    identity.set(name, value);
   return new ResolvedConversationStart({
     ...resolved,
     backend_key: parse_backend_instance_id(resolved.backend_key),

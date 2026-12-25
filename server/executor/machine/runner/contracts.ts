@@ -1,4 +1,5 @@
 /** Retained native custody. Command outcomes and event retirement stay with the runner. */
+import type { MachineGitHubAccess } from '../../../github/relay/machine_access.ts';
 import type { HomeList, WorkerSetupReport } from '../../wire.generated.ts';
 import type { AccountSkillHome } from '../skills/legacy_server_links.ts';
 import type {
@@ -59,6 +60,8 @@ export interface MachineNativeChildrenOptions {
   readonly workspace_home: string;
   readonly workspace_lock: FifoLock;
   readonly workspace_git: NonNullable<WorkspaceOptions['git_execution']>;
+  /** `git` and `gh` of an agent reach GitHub through this. */
+  readonly github?: Pick<MachineGitHubAccess, 'environment_for' | 'forget'>;
   readonly register_workspace: (
     child: ChildReference,
     workspace: WorkspaceIdentity,

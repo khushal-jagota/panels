@@ -27,6 +27,7 @@ import { install_live_socket } from './live_updates/socket.ts';
 import { LIVE_SOCKET_PATH } from './live_updates/contracts.ts';
 import { registerArea } from './core/authority/register.ts';
 import { create_executor_routes } from './executor/app_transport.ts';
+import type { ExecutorHttpServices } from './executor/app_transport.ts';
 import type { HomeExecutorRegistry } from './executor/registry.ts';
 import { home_machine_id } from './machines/home.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from './execution_identity.ts';
@@ -67,6 +68,7 @@ export interface AppServices {
   waitingScreensRoot?: () => string | null;
   streamCloseSink?: StreamCloseSink;
   executor?: HomeExecutorRegistry | null;
+  github?: ExecutorHttpServices['github'];
   executorRoutes?: readonly FastifyPluginAsync[];
   previews?: PreparedPreviewRoutes;
   httpExposure?: HttpExposure;
@@ -146,6 +148,7 @@ export async function createApp(config: Config, services: AppServices): Promise<
         registry: services.executor ?? null,
         previews: services.previews,
         uploads: services.uploads,
+        github: services.github,
       }),
     );
     for (const routes of services.executorRoutes ?? []) app.register(routes);

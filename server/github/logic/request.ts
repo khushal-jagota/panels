@@ -102,6 +102,32 @@ export function judge(request: GitHubRequest, body: Buffer | null): JudgedReques
   };
 }
 
+/** GitHub's IDs in GraphQL: a short type, a line and a code. */
+const NODE_ID = /^[A-Z][A-Za-z]{0,11}_[A-Za-z0-9_-]{6,}$/;
+/** The repository that the variables of a GraphQL request name, and the IDs of things in one. */
+export function graphql_facts(body: Buffer | null): {
+  readonly repository: string | null;
+  readonly ids: readonly string[];
+} {
+  const { variables } = (json(body) ?? {}) as { variables?: unknown };
+  const ids = new Set<string>();
+  let repository: string | null = null;
+  const visit = (value: unknown): void => {
+    if (typeof value === 'string') {
+      if (NODE_ID.test(value)) ids.add(value);
+    } else if (value !== null && typeof value === 'object') {
+      const { owner, name, repo } = value as Record<string, unknown>;
+      const named = repo ?? name;
+      if (typeof owner === 'string' && typeof named === 'string')
+        repository ??= `${owner}/${named}`;
+      Object.values(value).forEach(visit);
+    }
+  };
+  visit(variables);
+  // GitHub takes at most 100 at a time, and any one of them names the repository.
+  return { repository, ids: [...ids].slice(0, 100) };
+}
+
 function json(body: Buffer | null): { query?: unknown } | null {
   try {
     const value: unknown = body && JSON.parse(body.toString('utf8'));

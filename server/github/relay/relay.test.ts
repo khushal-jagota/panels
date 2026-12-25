@@ -15,6 +15,7 @@ import {
 } from './contracts.ts';
 import type { RelayAnswer, RelayRequest } from './contracts.ts';
 import { HomeGitHubRelay } from './home.ts';
+import type { RelayCheck } from './home.ts';
 import { MachineGitHubRelay } from './machine.ts';
 
 const HOME_LOGIN = 'Bearer the-login-of-the-home';
@@ -81,17 +82,18 @@ beforeEach(async () => {
   const port = await listen(pretend_github);
   const home = new HomeGitHubRelay({
     outgoing: async () => ({ hostname: '127.0.0.1', port }),
-    check: async (_request, judged) =>
-      allow_changes || judged.effect === 'read'
-        ? { state: 'run', authorization: HOME_LOGIN }
-        : { state: 'refused', status: 403, message: 'The User must allow this.' },
   });
+  const check: RelayCheck = async (judged) =>
+    allow_changes || judged.effect === 'read'
+      ? { state: 'run', authorization: HOME_LOGIN }
+      : { state: 'refused', status: 403, message: 'The User must allow this.' };
   const home_port = await listen((request, response) => {
     const asked = from_header(String(request.headers[GITHUB_REQUEST_HEADER])) as RelayRequest;
-    void home.serve(asked, request, response).catch(() => response.destroy());
+    void home.serve(asked, request, response, check).catch(() => response.destroy());
   });
   const machine = new MachineGitHubRelay({
-    identify: (id, secret) => (id === 'child' && secret === 'secret' ? { child: null } : null),
+    identify: (id, secret) =>
+      id === 'child' && secret === 'secret' ? { child: null, command_run: null } : null,
     send: (request, body, reply) =>
       new Promise((resolve, reject) => {
         const sent = http.request({

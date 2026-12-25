@@ -1,7 +1,7 @@
 /** Settings that send the `git` and `gh` of one agent through the relay. No file of the person changes. */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CALLER_PREFIX } from './contracts.ts';
+import { CALLER_PREFIX, gh_token } from './contracts.ts';
 
 const GIT_HOSTS = ['github.com', 'gist.github.com'];
 
@@ -62,10 +62,21 @@ export async function write_gh_settings(
     [`version: "1"`, `http_unix_socket: ${JSON.stringify(place.socket)}`, ...kept, ''].join('\n'),
     { mode: 0o600 },
   );
+  const hosts = await readFile(join(personal_folder, 'hosts.yml'), 'utf8').catch(() => '');
+  const token = JSON.stringify(gh_token(caller));
   await writeFile(
     join(folder, 'hosts.yml'),
-    `github.com:\n    git_protocol: https\n    user: regular-staff\n    oauth_token: ${JSON.stringify(CALLER_PREFIX + caller)}\n    users:\n        regular-staff:\n            oauth_token: ${JSON.stringify(CALLER_PREFIX + caller)}\n`,
+    `github.com:\n    git_protocol: https\n    user: regular-staff\n    oauth_token: ${token}\n    users:\n        regular-staff:\n            oauth_token: ${token}\n` +
+      other_hosts(hosts),
     { mode: 0o600 },
   );
   return { GH_CONFIG_DIR: folder, GH_NO_UPDATE_NOTIFIER: '1', GH_PROMPT_DISABLED: '1' };
+}
+/** The connection is for github.com. A GitHub Enterprise server keeps the login of this machine. */
+function other_hosts(hosts: string): string {
+  return hosts
+    .split(/^(?=[^\s#])/m)
+    .filter((entry) => /^[^\s#]/.test(entry) && !/^["']?github\.com["']?\s*:/i.test(entry))
+    .map((entry) => entry.trimEnd() + '\n')
+    .join('');
 }

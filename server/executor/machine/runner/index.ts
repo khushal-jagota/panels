@@ -1,3 +1,5 @@
+import type { GitHubCaller } from '../../../github/relay/machine.ts';
+import { MachinePermissionDenied } from './contracts.ts';
 import { repeat_open_cleanups } from '../../../worker_supervision/index.ts';
 import { ticket_folder } from '../../../files/logic/ticket_folder.ts';
 import { SHOWN_NAMES } from '../../../files/logic/name_list.ts';
@@ -111,6 +113,7 @@ export class MachineRunner implements MachineRunnerContract {
       mirror_root: join(paths.root, 'cache', 'git-mirrors'),
       workspace_lock,
       workspace_git: options.workspace_git,
+      github: options.native.github,
       supervision: options.cleanup.runtime,
       child_processes: options.child_processes,
       publication,
@@ -501,6 +504,17 @@ export class MachineRunner implements MachineRunnerContract {
   authenticate(child_id: string | null, capability: string | null) {
     this.assert_admission();
     return this.native_children.authenticate(child_id, capability);
+  }
+  /** Who sends a GitHub request: a running agent, a running command, or nobody. */
+  github_caller(id: string, secret: string): GitHubCaller | null {
+    const command_run = this.command_runs.identify(id, secret);
+    if (command_run) return { child: null, command_run };
+    try {
+      return { child: this.authenticate(id, secret).reference, command_run: null };
+    } catch (error) {
+      if (error instanceof MachinePermissionDenied) return null;
+      throw error;
+    }
   }
   withdraw(command_id: string): boolean {
     return this.commands.withdraw(command_id);

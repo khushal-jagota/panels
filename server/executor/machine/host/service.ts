@@ -64,6 +64,7 @@ import { work_folders_are_served } from '../server_folders.ts';
 import { production_server_move } from '../server_move/production.ts';
 import type { MachineServerMove } from '../server_move/runner.ts';
 import { GitHubMachine } from '../../../github/machine.ts';
+import { MachineGitHubAccess } from '../../../github/relay/machine_access.ts';
 import type { MachineCatalog } from '../catalog/index.ts';
 import { failure_detail } from '../failure_detail.ts';
 import type {
@@ -107,6 +108,7 @@ export class MachineHostService {
   readonly gateway: AgentGateway;
   readonly gateway_outbox: GatewayOutbox;
   readonly github: GitHubMachine;
+  readonly github_access: MachineGitHubAccess;
   readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
   readonly lease: MachineLeaseLoop;
@@ -192,11 +194,18 @@ export class MachineHostService {
       child_processes: this.child_processes,
       one_shot_children: this.one_shot_children,
     });
+    this.github_access = new MachineGitHubAccess({
+      folder: join(configuration.paths.run, 'github'),
+      home: expand_executor_path('~', adapters.environment),
+      identify: (id, secret) => this.runner.github_caller(id, secret),
+      send: (request, body, reply, signal) => this.client.github(request, body, reply, signal),
+    });
     this.catalog = bindings.catalog(adapters, this, on_failure, this.client);
     let warming: { url: string; done: Promise<void> } | undefined;
     const workspace_git = {
       children: this.one_shot_children,
       environment: adapters.environment,
+      git_environment: this.github_access.own_git_environment,
       explain_refused_clone: (url: string, stderr: string) =>
         this.github.explain_refused_clone(url, stderr),
       pending_mirror: (url: string) => (warming?.url === url ? warming.done : undefined),
@@ -270,6 +279,7 @@ export class MachineHostService {
       },
       native: {
         backend_launch_guard: this.backend_launch_guard,
+        github: this.github_access,
         on_backend_launch: (backend: string) => this.catalog.launched(backend),
         report_failure: this.reports.report,
         paths: configuration.paths,
@@ -576,6 +586,8 @@ export class MachineHostService {
         now_ms: Date.now(),
       });
       this.controller.signal.throwIfAborted();
+      await this.github_access.start();
+      this.controller.signal.throwIfAborted();
       await this.gateway.start(this.configuration.paths.ipc_socket);
       this.controller.signal.throwIfAborted();
       await this.mailbox.start(() => {
@@ -643,6 +655,7 @@ export class MachineHostService {
       this.controller.abort();
       for (const owner of [
         this.gateway,
+        this.github_access,
         this.previews,
         this.mailbox,
         this.lease,
