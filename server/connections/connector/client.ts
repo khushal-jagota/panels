@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { PlannerError } from '../../core/contracts.ts';
 import { is_record } from '../../core/records.ts';
 import type { ToolEffect } from '../../shared/connections.ts';
+import { check_request, check_tools } from './checks.ts';
 import { tool_effect } from './tool_effect.ts';
 import { NO_ANSWER, NO_ANSWER_MESSAGE } from '../contracts.ts';
 import { LOGIN_HEADER } from './messages.ts';
@@ -64,7 +65,12 @@ export const LOGIN_IS_DEAD = new Set([
   'credential_expired',
 ]);
 /** A service also refuses one calendar or one page this way, while the login still works. */
-export const LOGIN_CAN_BE_DEAD = new Set(['authorization_failed', 'oauth_refresh_unavailable']);
+export const LOGIN_CAN_BE_DEAD = new Set([
+  'authorization_failed',
+  'oauth_refresh_unavailable',
+  // A ready-made check says this for each 401 and 403.
+  'trigger_connection_error',
+]);
 /**
  * The connector says this itself, such as "Connect slack with OAuth first.", when the account has a
  * key and a direct request needs a sign-in. It has no code of its own.
@@ -92,6 +98,8 @@ export const FIELDS_REFUSED =
 export function login_state(outcome: ConnectorOutcome): 'works' | 'dead' | 'unsure' {
   if (outcome.ok) return 'works';
   if (LOGIN_IS_DEAD.has(outcome.code)) return 'dead';
+  // A service at its own address has no code for this.
+  if (outcome.status === 401) return 'unsure';
   return LOGIN_CAN_BE_DEAD.has(outcome.code) ? 'unsure' : 'works';
 }
 
@@ -100,6 +108,7 @@ interface ConnectorValue {
   value: unknown;
   refusal: ServiceRefusal | null;
   unanswered: boolean;
+  address_refused?: { after_change: boolean };
 }
 export class ConnectorClient {
   private readonly process: Connector;
@@ -130,8 +139,8 @@ export class ConnectorClient {
     } catch {
       // A page or an empty answer.
     }
-    const { status, refusal, unanswered } = answer;
-    return { status, value, refusal, unanswered };
+    const { status, refusal, unanswered, address_refused } = answer;
+    return { status, value, refusal, unanswered, address_refused };
   }
   private async read(
     method: string,
@@ -173,21 +182,28 @@ export class ConnectorClient {
     return tools;
   }
   private async read_tools(service: string, is_mcp: boolean): Promise<ConnectorTool[]> {
-    const raw = (await this.read(
-      'GET',
-      '/v1/actions?service=' + encodeURIComponent(service),
-    )) as Array<{
+    interface Action {
       name: string;
       description: string;
       operationType: string;
       inputSchema: Record<string, unknown>;
-    }>;
-    return raw.map((action) => ({
+    }
+    const named = encodeURIComponent(service);
+    // The answer about a service of the list holds its actions and its checks. An MCP address has
+    // no checks and is not in that list.
+    const { actions: raw, triggers = [] } = is_mcp
+      ? { actions: (await this.read('GET', '/v1/actions?service=' + named)) as Action[] }
+      : ((await this.read('GET', '/api/providers/' + named)) as {
+          actions: Action[];
+          triggers?: Parameters<typeof check_tools>[0];
+        });
+    const actions = raw.map((action) => ({
       tool: action.name,
       description: action.description,
       effect: tool_effect(service, action.name, action.operationType, is_mcp),
       input_schema: action.inputSchema,
     }));
+    return [...actions, ...check_tools(triggers)];
   }
   /** A path of "" hides the whole input from the connector's own list of runs. */
   async run(
@@ -195,7 +211,11 @@ export class ConnectorClient {
     tool: string,
     login: string,
     input: unknown,
+    is_mcp: boolean,
   ): Promise<ConnectorOutcome> {
+    // An MCP server can have a tool of its own whose name looks like a check.
+    const check = is_mcp ? null : check_request(service, tool, input);
+    if (check) return outcome(await this.request('POST', check.path, check.body, { login }));
     return outcome(
       await this.request(
         'POST',
@@ -364,8 +384,26 @@ const is_unclear_status = (status: number): boolean =>
   status >= 500 || status === 408 || status === 499;
 const is_refusal = (status: unknown): boolean =>
   typeof status === 'number' && status >= 400 && status < 500;
-function outcome({ status, value, refusal, unanswered }: ConnectorValue): ConnectorOutcome {
+function outcome({
+  status,
+  value,
+  refusal,
+  unanswered,
+  address_refused,
+}: ConnectorValue): ConnectorOutcome {
   const record = is_record(value) ? value : {};
+  if (address_refused)
+    return {
+      ok: false,
+      code: 'address_refused',
+      message: address_refused.after_change
+        ? 'A name or an ID in the input changes the address of a request, so that request was not sent, but an earlier part of this tool was'
+        : 'A name or an ID in the input changes the address of the request, so nothing was changed. Use the plain name or ID.',
+      status: null,
+      retry_after: null,
+      link: null,
+      unclear: address_refused.after_change,
+    };
   if (status < 400 && record.success === true) return { ok: true, data: record.data ?? null };
   const message = String(record.message ?? 'The service refused this request.');
   // The connector says 504 when it stopped waiting. The service can have done the work.

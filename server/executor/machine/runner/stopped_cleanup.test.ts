@@ -81,7 +81,7 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     throw new Error('Outside this fixture');
   };
   const runner = new MachineRunner({
-    machine_credential: () => null,
+    secrets: () => [],
     ...unexpected_workspaces,
     incarnation: 'inc',
     journal: stores.journal,
@@ -96,7 +96,7 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     native: native_fixture_options({
       paths,
       workspace_home: root,
-      native_skill_home: () => ({ path: root, skills_directory: 'skills' }),
+      native_skill_home: () => ({ path: root, skills_directory: 'skills', skill_form: 'links' }),
       snapshot_directory: root,
       on_failure: (error) => failures.push(error),
       factory: () => () => ({

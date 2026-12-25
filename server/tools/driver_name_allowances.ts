@@ -3,6 +3,18 @@ import type { DriverImportAllowance, DriverNameAllowance } from './check_driver_
 
 export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
   {
+    path: 'server/drivers/cline/provider_choice.ts',
+    driver_kind: 'codex',
+    reason: "Cline's own ID for its ChatGPT provider is openai-codex. It is not the codex driver.",
+    until: 'Permanent',
+  },
+  {
+    path: 'server/drivers/cline/runtime.ts',
+    driver_kind: 'codex',
+    reason: "Cline's own ID for its ChatGPT provider is openai-codex. It is not the codex driver.",
+    until: 'Permanent',
+  },
+  {
     path: 'server/packages/coding/',
     driver_kind: 'claude',
     reason:
@@ -104,6 +116,20 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
     driver_kind: 'codex',
     reason:
       "Its sign-in uses OpenAI's ChatGPT device login, whose page is auth.openai.com/codex/device and whose provider id names Codex. These are OpenAI's names, not the codex driver.",
+    until: 'Permanent',
+  },
+  {
+    path: 'server/github/logic/tools.ts',
+    driver_kind: 'copilot',
+    name: 'requestCopilotCodeReview',
+    reason: "GitHub's own name for a change in its API, and not the copilot driver.",
+    until: 'Permanent',
+  },
+  {
+    path: 'server/watches/guide.ts',
+    driver_kind: 'claude',
+    reason:
+      'An agent copies the example, so it needs the name of a real model. The small agent runs only on these models.',
     until: 'Permanent',
   },
 ];

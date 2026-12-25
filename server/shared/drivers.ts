@@ -16,6 +16,7 @@ export type DriverPresentation = {
   accent_color: string;
   checks_for_updates: boolean;
   signs_out?: boolean;
+  several_accounts?: boolean;
 };
 
 export type DriversResponse = {

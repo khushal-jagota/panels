@@ -1,4 +1,7 @@
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
+import type { CloudHome } from '../cloud/compose.ts';
+import type { CloudComputers } from '../cloud/index.ts';
+import type { AskSmallAgent } from '../small_agent/index.ts';
 import { clear_abandoned_server_state } from './abandoned_state_cleanup.ts';
 import { writeSync } from 'node:fs';
 import type { AreaLoopOptions } from '../areas.ts';
@@ -16,7 +19,7 @@ import type { ConversationViewRuntime } from '../conversation/views/routes.ts';
 import type { OpenRunTurn } from '../conversation/record/contracts.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import type { BackendHttpRuntime } from '../conversation/snapshot/contracts.ts';
-import type { RecordedUsageService } from '../conversation/usage/contracts.ts';
+import type { UsageHttpRuntime } from '../conversation/usage/contracts.ts';
 import type { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import type { EnvironmentRuntime } from '../environments/contracts.ts';
 import { HttpRequestScope } from './http/lifetime.ts';
@@ -82,10 +85,16 @@ export interface ServerOptions {
   /** Actual process entries supply this. Embedded servers never terminate their host. */
   onShutdownComplete?: ShutdownCompletion;
   createExecutor?: (context: ExecutorCompositionContext) => HomeExecutorRegistry | null;
-  createUsageService?: (context: ConversationCompositionContext) => RecordedUsageService;
+  /** Null: this home has no cloud computers. */
+  createCloudComputers?: (home: CloudHome) => CloudComputers | null;
   createBackendServices?: (context: ConversationCompositionContext) => BackendHttpRuntime;
   /** A test home puts a stand-in here, so no action reaches a service. */
   createConnector?: (settings: () => ConnectorSettings) => Connector;
+  createSmallAgent?: (context: ConversationCompositionContext) => AskSmallAgent;
+  /** The test server runs no machine code, so it answers for the usage of its home itself. */
+  createUsageControls?: (
+    context: ConversationCompositionContext,
+  ) => UsageHttpRuntime['machine_backends'];
   enableWorkerReadiness?: boolean;
   beforeWorkerReadinessPoll?: () => boolean;
   /** Construction is side-effect free or cleans up before throwing. */
@@ -224,7 +233,13 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       stages.own('publication', services.revokeSignal);
       stages.own('record admission and subscriptions', () => areas.sealRecord());
       // Stop order is explicit; every independent stop starts before a drain waits.
-      for (const resource of [services.recorded_usage, services.background, services.environments])
+      for (const resource of [
+        services.background,
+        services.cloud,
+        services.cloud_setup,
+        services.agent_sign_ins,
+        services.environments,
+      ])
         resource.begin(stages, stop);
       stages.own('environment setup', () =>
         services.environmentsStarting?.catch((error: unknown) =>

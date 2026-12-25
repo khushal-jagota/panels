@@ -27,6 +27,8 @@ export interface LinuxExecutorJoinRequest {
   readonly home: string;
   readonly node_executable: string;
   readonly isolated_providers: boolean;
+  /** Only for a cloud computer: it stays awake while this command runs. */
+  readonly stay_awake_command?: readonly string[];
 }
 export interface LinuxExecutorArchiveApproval {
   readonly expected_sha256: string;

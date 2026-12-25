@@ -2,6 +2,7 @@ import { PlannerError, type Principal } from '../../core/contracts.ts';
 import { is_brief_field } from '../../shared/workflow.ts';
 import { requireAbove } from '../../core/authority/service.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import { isReviewerKind } from '../../shared/identity.ts';
 import { agentReviewerChoice } from '../../shared/agentReviewer.ts';
 import { is_record } from '../../core/records.ts';
 import {
@@ -42,11 +43,7 @@ function holder(value: unknown): DecisionHolder | null {
   if (value === null || value === undefined) return null;
   if (!is_record(value) || Object.keys(value).sort().join(',') !== 'id,kind')
     throw validation('next_holder must name kind and id');
-  if (
-    typeof value.kind !== 'string' ||
-    !['owner', 'chief', 'manager', 'agent'].includes(value.kind) ||
-    typeof value.id !== 'string'
-  )
+  if (!isReviewerKind(value.kind) || typeof value.id !== 'string')
     throw validation('next_holder must name owner, chief, manager, or agent with a text id');
   if (!value.id || value.id !== value.id.trim())
     throw validation('principal id must be non-empty and must not contain outer whitespace');
@@ -54,7 +51,7 @@ function holder(value: unknown): DecisionHolder | null {
     throw validation(`${value.kind} principal id must be ${value.kind}`);
   if (value.kind === 'agent' && agentReviewerChoice(value.id) === null)
     throw validation('An agent id must be BACKEND/MODEL/REASONING');
-  return { kind: value.kind as DecisionHolder['kind'], id: value.id };
+  return { kind: value.kind, id: value.id };
 }
 /** The command body keeps whole numbers as JsonNumber; a piece's size is read as a plain number. */
 function with_plain_sizes(piece: unknown): unknown {

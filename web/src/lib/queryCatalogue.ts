@@ -8,7 +8,7 @@ import { resourceQuery, type ResourceQueryData } from "./resourceVersions/query"
 import type { ConversationStartValues, OwnerMessage } from "./conversation/wire";
 import { backendQuery } from "./conversation/backendQuery";
 import { recordedUsagePath, type RecordedUsage, type RecordedUsageRead, type UsageSummaryInput } from "./conversation/recordedUsageWire";
-import type { ConnectionAccount, ConnectionTool } from "../../../server/shared/connections";
+import type { CloudAccount, ConnectionAccount, ConnectionTool } from "../../../server/shared/connections";
 import { readSavedKeys } from "./connections/savedKeys";
 import { readServiceCatalog } from "./connections/catalog";
 import { readDrivers } from "./drivers/read";
@@ -65,6 +65,7 @@ export const queries = {
       ["machine-removal", machineId], `/api/machines/${encodeURIComponent(machineId)}/removal`),
     retry: false, refetchInterval: MACHINE_REMOVAL_POLL_MS}),
   schedules: () => jsonQuery<import("../../../server/schedules/contracts").ScheduleGroup[]>(["schedules"], "/api/schedules"),
+  watches: () => jsonQuery<import("../../../server/watches/contracts").WatchList>(["watches"], "/api/watches"),
   devices: () => ({...jsonQuery<import("../../../server/devices/contracts").DevicesView>(["devices"], "/api/devices"), retry: false}),
   // The latest move of the server. The change signal can be held during the pause, so an
   // active run also polls; a settled one follows the change stream alone.
@@ -79,6 +80,7 @@ export const queries = {
     queryKey: ["drivers"], queryFn: readDrivers, staleTime: Infinity, retry: false,
     meta: { followsChangeStream: false }
   }),
+  agentAccounts: () => ({...jsonQuery<import("./agentAccounts").AgentAccounts>(["agent-accounts"], "/api/agent-accounts"), retry: false}),
   backends: (refresh = false) => backendQuery(["backends"], undefined, refresh),
   ticketBackends: (ticketId: string, machineId: string | undefined, locale: TicketLocale | undefined,
     values: ConversationStartValues | null | undefined, refresh = false) =>
@@ -269,7 +271,12 @@ export const queries = {
     refetchInterval: query => query.state.data?.first_task ? FIRST_TASK_POLL_MS : false,
     retry: false, meta: { followsChangeStream: false }
   }),
-  connections: () => jsonQuery<{ accounts: ConnectionAccount[] }>(["connections"], "/api/connections"),
+  connections: () => jsonQuery<{ accounts: ConnectionAccount[]; cloud_accounts: CloudAccount[] }>(["connections"], "/api/connections"),
+  /** `on` is the switch of the whole home. A computer that exists stays in the list while it is off. */
+  cloudComputers: () => jsonQuery<{ on: boolean; computers: import("../../../server/shared/cloud").CloudComputerRow[] }>(["cloud-computers"], "/api/cloud-computers"),
+  agentSignIns: () => jsonQuery<{ sign_ins: import("./cloud/setupSteps").AgentSignIn[] }>(["agent-sign-ins"], "/api/agent-sign-ins"),
+  /** The setup card of the chat that waits for this task. Null when no agent asked for it. */
+  cloudSetupCard: (ticketId: string) => jsonQuery<{ card: import("../../../server/shared/conversationView").ConnectionCardRowBody | null }>(["cloud-setup-card", ticketId], `/api/cloud-setup/tickets/${encodeURIComponent(ticketId)}`),
   savedKeys: () => queryOptions({ queryKey: ["saved-keys"], queryFn: readSavedKeys, retry: false }),
   connectionCatalog: () => queryOptions({
     queryKey: ["connection-catalog"], queryFn: readServiceCatalog, staleTime: Infinity, retry: false, meta: { followsChangeStream: false }

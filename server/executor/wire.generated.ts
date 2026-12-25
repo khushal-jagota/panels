@@ -92,6 +92,7 @@ export type BackendPermissionAsk = {
   withheld_options?: PermissionAskOption[];
 };
 export type BackendRequest = {
+  account_id?: string;
   allow_queue?: boolean;
   backend_key: string;
   operation:
@@ -404,6 +405,8 @@ export type LeaseReply = {
   accepted_at_vps_ms: number;
   agent_started_turns?: boolean;
   away_after_seconds: number;
+  connections_copy?: string;
+  home_sign_ins?: boolean;
   mailbox_high_sequence: number;
   native_timers?: boolean;
   server_move?: ServerMoveNotice | null;
@@ -411,10 +414,12 @@ export type LeaseReply = {
 };
 export type LeaseRequest = {
   admission_stopped: boolean;
+  agent_accounts?: boolean;
   backend_controls?: boolean;
   backend_installs?: boolean;
   brings_homes?: boolean;
   brings_ticket_files?: boolean;
+  can_sleep?: boolean;
   cleanup_uncertainties?: WorkerCleanupUncertainty[];
   command_runs?: boolean;
   driver_kinds?: ConversationBackendKey[];
@@ -542,7 +547,7 @@ export type MessageImage = {
 };
 export type MessagePiece = MessageText | MessageImage | MessageFile;
 export type MessageText = { text: string };
-export type ModelListRequest = { backend_key: string; refresh: boolean };
+export type ModelListRequest = { account_id?: string; backend_key: string; refresh: boolean };
 export type ModelThinkingHappened = object;
 export type NativeTimersReported = { timers_can_fire: boolean };
 export type PermissionAskOption = { label: string; option_id: string; option_kind: string };
@@ -588,6 +593,7 @@ export type RecheckCleanup = {
 export type RejectedCommandResult = { command_id: string; reason: string };
 export type ResolvedConversationStart = {
   access: ConversationAccess;
+  account_id?: string;
   backend_key: ConversationBackendKey;
   conversation_id: string;
   dangerous_mode?: boolean;
@@ -681,6 +687,7 @@ export type TurnEnded = {
   ending: ConversationTurnEnding;
   error_summary?: string | null;
   model_not_found?: boolean;
+  sign_in_needed?: boolean;
   standard_error_tail?: string | null;
 };
 export type TurnToken = { conversation_id: string; turn_number: number };

@@ -31,6 +31,11 @@ export const RUNTIME_CONTRACT_PATH = 'runtime/contract.json';
 export const RUNTIME_INVENTORY_PATH = 'runtime/inventory.json';
 export const BUNDLED_NODE_PATH = 'node/bin/node';
 export const FILE_CHUNK_BYTES = 1024 * 1024;
+/** Together they hold at most 4 MB in memory while a package is hashed. */
+export const DIGEST_FILES_AT_ONCE = 16;
+export const DIGEST_WHOLE_FILE_BYTES = 256 * 1024;
+/** Each one is an open file, and a Mac can allow only 256 of them. */
+export const FOLDERS_READ_AT_ONCE = 16;
 export const ARCHIVE_GZIP_LEVEL = 1;
 export const NODE_RUNTIME_EXECUTABLES = ['bin/panels', 'bin/panels-launcher'] as const;
 /** Files the Mac home build checks for in its own tree. An update never checks a new release against this list. */

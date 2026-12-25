@@ -1,4 +1,11 @@
 import { default_model_refusal } from '../backend_state.ts';
+import { account_for_start, account_name_to_show } from '../../agent_accounts/index.ts';
+import {
+  ACCOUNT_NOT_SIGNED_IN,
+  account_not_signed_in,
+} from '../../ticket_workspaces/start_failures.ts';
+import { conversation_machine_id } from '../../machines/conversation_machine.ts';
+import { home_machine_id } from '../../machines/home.ts';
 import { start_session } from '../backends/session.ts';
 import { RecipientDeliveryStale } from '../../message_delivery/contracts.ts';
 import {
@@ -163,9 +170,19 @@ async function ensure_child(
     if (state.reserved_turn === reservation) state.recovered_failed_child = false;
     throw new SavedSessionMissing();
   }
-  const previous = state.record.resolved_start();
+  const { account_id, ...previous } = state.record.resolved_start();
+  const program = previous.backend_key;
+  const machine_id = host.options.store.start_admission_database.read(
+    (sql) => conversation_machine_id(sql, previous.conversation_id) ?? home_machine_id(sql),
+  );
+  const account = host.options.store.start_admission_database.read((sql) =>
+    account_for_start(sql, { program, account_id: account_id ?? program, machine_id }),
+  );
+  if ('refusal' in account) throw new BackendSpawnFailed(account.refusal);
   const resolved = new ResolvedConversationStart({
     ...previous,
+    // An older machine does not know an account, so the first one is not named.
+    ...(account.account_id === program ? {} : { account_id: account.account_id }),
     ...message.selection_change,
     dangerous_mode: host.options.dangerous_mode?.() ?? false,
   });
@@ -211,6 +228,13 @@ async function ensure_child(
       state.child = child;
       state.child_is_quarantined = true;
       host.discard_child(state, child);
+    }
+    if (error instanceof BackendSpawnFailed && error.message === ACCOUNT_NOT_SIGNED_IN) {
+      // The machine does not know the name of the account.
+      const name = host.options.store.start_admission_database.read((sql) =>
+        account_name_to_show(sql, program, account.account_id, machine_id),
+      );
+      if (name !== null) throw new BackendSpawnFailed(account_not_signed_in(name));
     }
     throw error;
   } finally {

@@ -1,3 +1,5 @@
+import { create_cloud_computers } from '../cloud/compose.ts';
+import type { CloudAccounts, CloudHome } from '../cloud/compose.ts';
 import { startServer } from '../core/start.ts';
 import type { ConversationCompositionContext, StartedServer } from '../core/start.ts';
 import { read_dangerous_mode } from '../dangerous_mode/data.ts';
@@ -24,11 +26,9 @@ import {
   require_backend_bindings,
   prepare_machine_backends,
 } from './production_bindings.ts';
-import { driver_transcript_sources } from '../conversation/usage/driverTranscriptSources.ts';
-import type { UsageTranscriptSource } from '../conversation/usage/contracts.ts';
 import type { ProductionBackendBindings } from './production_bindings.ts';
 import type { ShutdownCompletion } from './contracts.ts';
-import { makeUsageService } from '../conversation/usage/composition.ts';
+import { create_small_agent } from '../small_agent/index.ts';
 
 export interface ProductionServerDependencies {
   readonly backends: Partial<ProductionBackendBindings>;
@@ -36,6 +36,8 @@ export interface ProductionServerDependencies {
     readonly factory: ProductionEnvironmentFactory;
     readonly dependencies: Omit<ProductionEnvironmentDependencies, 'executor'>;
   };
+  /** Without it, the home has no cloud computers. */
+  readonly cloud?: (home: CloudHome) => CloudAccounts;
 }
 export async function start_production_server(
   dependencies: ProductionServerDependencies,
@@ -48,7 +50,6 @@ export async function start_production_server(
   )
     throw new Error('Production environment and executor bindings are required');
   let backends: ReturnType<typeof compose_production_backends> | undefined;
-  let transcript_sources: UsageTranscriptSource[] = [];
   let owner: ConversationCompositionContext['database'] | undefined;
   const composed = (context: ConversationCompositionContext) => {
     if (!backends) throw new Error('Production backend composition is absent');
@@ -67,7 +68,6 @@ export async function start_production_server(
         prepare_machine_backends(bindings.drivers),
         bindings,
       );
-      transcript_sources = await driver_transcript_sources(bindings.drivers, process.env);
     },
     createExecutor(context) {
       return new HomeExecutorRegistry(context.database, context.clock, {
@@ -77,6 +77,10 @@ export async function start_production_server(
         application_revision: context.config.app_sha ?? 'unknown',
       });
     },
+    createCloudComputers: (home) =>
+      dependencies.cloud === undefined
+        ? null
+        : create_cloud_computers(home, dependencies.cloud(home)),
     readOpenRuns: (context) => context.executor?.open_runs() ?? new Map(),
     enableWorkerReadiness: true,
     areaLoops: { measureSources: true },
@@ -88,11 +92,8 @@ export async function start_production_server(
     createConversationCore: (context) =>
       create_production_conversation_core(context, composed(context)),
     createBackendServices: (context) => composed(context).http,
-    createUsageService: (context) =>
-      makeUsageService(context.config, {
-        now: () => context.clock.now(),
-        transcriptSources: transcript_sources,
-      }),
+    createSmallAgent: (context) =>
+      create_small_agent(bindings.drivers, context.one_shot_children, process.env),
     async createEnvironments(context) {
       const operations = await dependencies.environments.factory(context, {
         ...dependencies.environments.dependencies,

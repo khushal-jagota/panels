@@ -77,6 +77,25 @@ Panels draws the text box over this element. Its place, width, background and co
 
 `message_to` says who gets the message: `["chief"]` is you and the default, `["chief", "MANAGER_ID"]` lets the User pick one, and `"all"` offers you and all active Managers.
 
+## Charts
+
+```html
+<div data-panels="chart" data-chart="visits"></div>
+<p>We made <b data-panels="figure" data-chart="ideas"></b> new ideas.</p>
+```
+
+```
+{"page": {"file": …, "charts": [
+  {"type": "chart", "id": "visits", "kind": "line", "title": "Visits", "measure_id": "…"},
+  {"type": "chart", "id": "ideas", "kind": "number", "measure_id": "…"}]}}
+```
+
+- Panels draws the charts of a Manager page over these places, and they update by themselves. `panels page schema` describes a chart. A dataset works too.
+- To show one figure in a sentence or a row, use a chart of kind `number` in a `figure` place. It takes the font and color of the words around it, and says when its number is missing or old.
+- The place grows to the height of its chart. To show fewer charts in a small window, hide a place with a media query. Do not put a place in a part that scrolls.
+- Your HTML gets the height of a chart and the width of a figure, and never a number. A chart that takes input (`manual`) is refused.
+- `preview` shows the real numbers, and names a chart without a place.
+
 ## The design
 
 - Use the colors of Panels, so that the page is right in light and dark: `--strong`, `--text`, `--quiet`, `--line`, `--fill`, `--page`, `--accent`, `--good`, `--bad`. The background is the page of Panels until you set one.

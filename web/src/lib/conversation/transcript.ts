@@ -293,19 +293,25 @@ const TURN_FAILURE_CAUSES: readonly [RegExp, string, (said: string) => string, (
   [/Agent output exceeded the 50 MiB line limit\./, "Agent output exceeded the 50 MiB line limit. Regular Staff closed the connection.", () => "Send a message to try again."],
   [/The installed agent CLI rejected resume without history\./, "The installed agent CLI rejected resume without history. Update the CLI to resume this conversation.", () => "Update the CLI, then send a message to try again."],
   [/rate[ _-]?limit|usage limit|quota|too many requests|\b429\b/i, "The turn stopped because the model's rate limit was reached.", rateLimitNextStep, "choose-model"],
+  [/^The [\w .-]+ account has ended\./, "The turn stopped because the account has ended.", () => "Set up the agent again on its machine, then start a new conversation."],
   [SIGNED_OUT, "The turn stopped because the provider would not accept the sign-in.", () => "Sign in to the provider again, then send a message.", "sign-in"],
   [/disconnect|connection (?:reset|closed|refused|lost)|network|socket hang up|econnreset|timed out|timeout/i, "The turn stopped because the connection to the model dropped.", () => "Send a message to try again."],
   [/exited with code|exited unexpectedly|crashed|was killed|\bsignal\b|sigkill|sigterm/i, "The turn stopped because the backend process exited.", () => "Send a message to start it again."]
 ];
 const TURN_FAILURE_UNNAMED = "The turn stopped because of an error.";
 
-/** The server's own sentence for a used-up allowance (`account_limit_message`). It names the tool
- *  and the reset time, so it is shown as it is. */
-const USAGE_LIMIT = /^(?:the turn failed: )?(([\w .-]+?) is at its usage limit( for this model)?\.(?: It resets on \d{1,2} [A-Z][a-z]+ at \d{2}:\d{2} UTC\.)?)$/;
-export type UsageLimit = { sentence: string; tool: string; thisModelOnly: boolean };
+/** The server's own sentence for a used-up allowance (`account_limit_message`). It names the tool,
+ *  the account when the tool has several, and the reset time, so it is shown as it is. */
+const USAGE_LIMIT = /^(?:the turn failed: )?(([\w .-]+?)( account "[^"\n]+")? is at its usage limit( for this model)?\.(?: It resets on \d{1,2} [A-Z][a-z]+ at \d{2}:\d{2} UTC\.)?)$/;
+/** The server's sentence for the limit of a ChatGPT plan (`name_chatgpt_limit`). */
+const CHATGPT_LIMIT = /^(?:the turn failed: )?(ChatGPT's usage limit is reached\. See Settings > Usage in ChatGPT for the reset time and the app limit\.)$/;
+/** The sentence names the account only while the tool has several. */
+export type UsageLimit = { sentence: string; tool: string; severalAccounts: boolean; thisModelOnly: boolean };
 export function usageLimit(said: string | null): UsageLimit | null {
+  const chatgpt = CHATGPT_LIMIT.exec(said?.trim() ?? "");
+  if (chatgpt) return { sentence: chatgpt[1]!, tool: "ChatGPT", severalAccounts: false, thisModelOnly: false };
   const match = USAGE_LIMIT.exec(said?.trim() ?? "");
-  return match ? { sentence: match[1]!, tool: match[2]!, thisModelOnly: match[3] !== undefined } : null;
+  return match ? { sentence: match[1]!, tool: match[2]!, severalAccounts: match[3] !== undefined, thisModelOnly: match[4] !== undefined } : null;
 }
 
 /**
@@ -350,8 +356,10 @@ export function turnEndingStatus(
     const limit = usageLimit(said);
     if (limit) return {
       tone: "error", title: limit.sentence, detail: null,
-      next: limit.thisModelOnly ? "Choose another model, or send a message after the limit resets."
-        : `Send a message after the limit resets. Another ${limit.tool} model does not help, but another backend can, in a new conversation.`,
+      next: limit.thisModelOnly
+        ? limit.severalAccounts ? "Choose another model, use another account in a new conversation, or send a message after the limit resets."
+          : "Choose another model, or send a message after the limit resets."
+        : `Send a message after the limit resets. Another ${limit.tool} model does not help, but another ${limit.severalAccounts ? "account or another " : ""}backend can, in a new conversation.`,
       action: limit.thisModelOnly ? "choose-model" : "wait"
     };
     const cause = TURN_FAILURE_CAUSES.find(([pattern]) => pattern.test(said ?? ""));

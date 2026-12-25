@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
   import { useQueryClient } from "@tanstack/svelte-query";
-  import type { ConnectWay, ServiceSetup, SetupField } from "../../../../server/shared/connections";
-  import { CONNECT_EVENT, connectWithKey, readAttempt, readSetup, startSignIn, type ConnectRequest } from "../../lib/connections/connect";
+  import type { ConnectStarted, ConnectWay, ServiceSetup, SetupField } from "../../../../server/shared/connections";
+  import { attemptProblem, CONNECT_EVENT, connectWithKey, readAttempt, readSetup, startSignIn, type ConnectRequest } from "../../lib/connections/connect";
   import { move, release } from "../../lib/motion/engine";
   import { closeDialog, dialogClosing, openDialog } from "../../lib/motion/presence";
+  import { closesWithBack } from "../../lib/phone/travel.svelte";
   import { queries } from "../../lib/queryCatalogue";
   import { connectionProblem } from "../../lib/connections/problem";
   import Button from "../Button.svelte";
@@ -141,7 +142,7 @@
       if (page) page.location.href = started.sign_in_url;
       else if (inApp) window.open(started.sign_in_url);
       void change(() => { pageUrl = started.sign_in_url; phase = "waiting"; });
-      timer = setTimeout(() => void follow(started.attempt_id, mine), POLL_MS);
+      timer = setTimeout(() => void follow(started, mine), POLL_MS);
     } catch (problem) {
       page?.close();
       if (mine !== turn) return;
@@ -160,7 +161,7 @@
       const started = await startSignIn(target());
       if (mine !== turn) return;
       void change(() => { userCode = started.user_code ?? null; pageUrl = started.sign_in_url; phase = "waiting"; });
-      timer = setTimeout(() => void follow(started.attempt_id, mine), POLL_MS);
+      timer = setTimeout(() => void follow(started, mine), POLL_MS);
     } catch (problem) {
       if (mine === turn) void change(() => { phase = "form"; error = connectionProblem(problem); });
     }
@@ -171,14 +172,16 @@
     void change(() => { way = next; phase = "form"; error = null; entered = {}; userCode = null; });
     if (next === "github") void showCode();
   }
-  async function follow(attemptId: string, mine: number): Promise<void> {
-    const attempt = await readAttempt(attemptId).catch(() => null);
+  async function follow(started: ConnectStarted, mine: number): Promise<void> {
+    const read = await readAttempt(started.attempt_id).catch(() => null);
     if (mine !== turn) return;
-    if (attempt === null || attempt.state === "waiting") { timer = setTimeout(() => void follow(attemptId, mine), POLL_MS); return; }
+    // The home says itself when the time is over. If it does not answer, the sheet says it.
+    const over = Date.now() / 1000 >= started.expires_at;
+    const attempt = read ?? { state: over ? "timed_out" as const : "waiting" as const, message: undefined };
+    if (attempt.state === "waiting") { timer = setTimeout(() => void follow(started, mine), POLL_MS); return; }
     void change(() => {
       if (attempt.state === "connected") finish(); else phase = "form";
-      error = attempt.state === "not_approved" ? "You did not approve. Nothing changed." : attempt.state === "timed_out" ? "The sign-in ran out of time."
-        : attempt.state === "failed" ? attempt.message ?? "The service did not finish the sign-in." : null;
+      error = attemptProblem(attempt);
     });
   }
   async function saveKey(event: SubmitEvent): Promise<void> {
@@ -221,7 +224,7 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<dialog bind:this={dialog} class="connect-sheet" aria-labelledby={heading} tabindex="-1" data-connect-sheet data-connect-phase={phase}
+<dialog bind:this={dialog} {@attach closesWithBack} class="connect-sheet" aria-labelledby={heading} tabindex="-1" data-connect-sheet data-connect-phase={phase}
   oncancel={event => { event.preventDefault(); close(); }} onclose={() => { if (!dialog.open) { entered = {}; pageUrl = ""; address = ""; } }}
   onclick={event => { if (event.target === dialog) close(); }}>
   <div class="body" bind:this={body}>

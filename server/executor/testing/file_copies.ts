@@ -61,7 +61,7 @@ export async function prove_file_copies(
   /** Acts between two parts of one file. */
   let before_read: ((request: LiveReadRequest) => Promise<void>) | undefined;
   const gateway = new AgentGateway({
-    home: { near: async () => true },
+    connections: {} as GatewayOptions['connections'],
     runner: {
       authenticate: () =>
         ({ reference: worker.child, active_turn: null }) as unknown as MachineRunningChild,

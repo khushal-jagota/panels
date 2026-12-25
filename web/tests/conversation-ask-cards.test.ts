@@ -6,6 +6,7 @@ import UserInputQuestionPanel from "../src/components/conversation/UserInputQues
 import KeyRequestCard from "../src/components/connections/KeyRequestCard.svelte";
 import AskItem from "../src/components/conversation/items/AskItem.svelte";
 import { userInputOptionForKey } from "../src/lib/conversation/userInput";
+import { requestLines } from "../src/lib/conversation/connectionCard";
 import { pastedKeyNote } from "../src/lib/conversation/credentialRequest.svelte";
 import type { CredentialRequestRowBody } from "../src/lib/conversation/view/contracts";
 
@@ -59,6 +60,13 @@ describe("the permission ask", () => {
   });
 
   it("never substitutes a broader grant or invents an answer when one-time approval is absent", () => {
+    // Risk: a character that no screen shows makes one address read as another, and the person allows it.
+    const [to, text] = requestLines(JSON.stringify({ to: "ada@\u202Egro.live\u200B", body: "Hi\r\n\t\u{1F469}\u200D\u{1F4BB} \u2764\uFE0F" }));
+    expect(to!.value).toBe("ada@[U+202E]gro.live[U+200B]");
+    expect(text!.value).toBe("Hi\r\n\t\u{1F469}\u200D\u{1F4BB} \u2764\uFE0F");
+    expect(requestLines(JSON.stringify({ "send\u202ETo": "x" }))[0]!.name).toBe("Send[U+202E]To");
+    expect(requestLines("a\uFE0Fb\u200Dc")[0]!.value).toBe("a[U+FE0F]b[U+200D]c");
+
     const options = [
       { option_id: "plan_bypass", option_kind: "allow_plan_bypass", label: "Bypass plan once" },
       ...ask.options.slice(0, 2)

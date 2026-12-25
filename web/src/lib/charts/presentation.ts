@@ -417,3 +417,16 @@ export function missingReadingText(data: LineChartDatum[], label?: string): stri
   if (!data.some(d => Object.entries(d.values).some(([key, value]) => key !== 'target' && value !== undefined))) return 'No readings yet';
   return label ? `No reading for ${label}` : 'No readings in this range';
 }
+
+/** What a figure without its card must still say: no reading, an older day, or missing readings. */
+export function figureNote(block: ChartBlock, data: LineChartDatum[], headline: ChartHeadline, today?: string): string | undefined {
+  if (headline.value === undefined) return missingReadingText(data, headline.label).replace('No', 'no');
+  if (block.binding) {
+    const { date } = headline.categorySummary ?? {};
+    if (block.headline === 'most_recent' && date && date !== today) return calendarDayText(date);
+    return headline.missingCount > 0 || headline.categorySummary?.actual.partial ? 'some readings missing' : undefined;
+  }
+  if (block.aggregate === 'sum') return headline.missingCount > 0 ? 'some readings missing' : undefined;
+  const day = headline.point?.date ?? headline.day;
+  return block.measure_id && day !== today ? headline.label : undefined;
+}

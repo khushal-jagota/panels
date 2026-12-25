@@ -35,6 +35,7 @@ export function resolve_conversation_start_request(
   return new ResolvedConversationStart({
     conversation_id: request.conversation_id,
     backend_key: request.backend_key ?? DEFAULT_BACKEND_INSTANCE_ID,
+    account_id: request.account_id ?? undefined,
     model: request.model,
     reasoning_effort: request.reasoning_effort ?? null,
     role_materials: bind_conversation_origin(

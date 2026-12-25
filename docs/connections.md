@@ -2,17 +2,18 @@
 
 Connections holds the logins and keys that people and agents use for outside services. What stays outside is [at the end](#what-does-not-go-through-connections). There are two kinds:
 
-- **An account** of a service, such as a mail account. The User connects it once, and every agent on every machine can use it. Agents never see the login. The home keeps it, renews it and sends each action itself.
+- **An account** of a service, such as a mail account. The User connects it once, and every agent on every machine can use it. Regular Staff uses the login and does not give it to an agent. The home keeps it, renews it and sends each action itself.
 - **A saved key** with a name, for a service that is not in the list. A script or a command asks for it by name.
 
 ## The parts
 
-- **The connector.** The package `@oomol-lab/open-connector` in its own process. It opens no port. The home sends it each call as a message, and it starts at the first call. A screen never shows its name. The code is in `server/connections/connector/`.
+- **The connector.** The package `@oomol-lab/open-connector` in its own process. It opens no port. The home sends it each call as a message, and it starts at the first call. A screen never shows its name. The code is in `server/connections/connector/`. A name or an ID in the input of a tool stays inside its own part of the address. If it changes the rest of the address, `plain_addresses.ts` stops the request and the agent hears it.
 - **The permissions.** `server/connections/permissions/` is the one rule. A caller asks `ask` one question: can this agent or script do this on this account? The caller gives the account, the names of the tools or "request", and the input. The module looks up what each tool does. The answer is run, blocked with a reason, or wait for this card. The choices, the switch, script approvals and Undo stay inside. "Run" comes with a permit for one action, one time. The permit carries the account, the tools and the input, and whoever acts takes them from there.
 - **The accounts.** `server/connections/accounts/` connects, signs in, checks and disconnects. Each way to sign in has the same shape (`ways/contracts.ts`): start, connect with a key, check, end. `ways/connector.ts` holds the ways of the connector. `ways/program.ts` holds the ways of a service with its own program, such as the short code of GitHub. The rest of Accounts does not know which one it uses.
 - **The logins.** `accounts/logins.ts` gives a login only for a permit, so no action or read of an account can reach a service without the question. It is also the one place that decides if a refused login is dead. The daily check asks too, with `for_regular_staff`, which allows only reads. Only the steps of a sign-in come before a permit: the service confirms the new login, says whose it is and lists its tools.
 - **The two ways in.** Both are in `server/connections/service.ts`. Agents and scripts call `run`, and the connector acts. A program of ours, such as `git`, calls `use` and acts itself: `use` asks, gives the login to one function and judges the answer. No permit is visible outside. `native_style.ts` refuses code that goes around this. Other areas read the accounts of a service with `connected_accounts` in `connected.ts`.
 - **The saved keys.** Names, fields and sealed values in the database of the home. They do not go through the connector. The home makes one `SavedKeys` (`server/connections/keys/index.ts`) at its start, and each part that needs a key gets it: `get`, `resolve`, `list`, `save`, `replace_value`, `rename`, `remove`. `move_in` takes over an old setting one time. The requests for a key are in `keys/requests/`.
+- **Private texts.** `server/connections/private_texts.ts` seals a secret that the home itself needs, such as its sign-in or key for an agent: `save`, `open`, `remove`. The names have two fixed forms in the code. No list shows one. Only `server/agent_sign_ins/` reads them, and it gives a sign-in only to a machine that the home marked. `open` says that nothing is there if the key was lost.
 - **The vault.** `server/connections/vault.ts` holds the one key that seals the logins and the saved keys. It opens itself at each use, and only it decides that the logins are lost. Only a backup, a restore and a move of the server get the key or its place, through `home_files.ts`.
 - **Who waits.** Other areas ask `server/connections/waiting.ts` if a card waits for a person. They do not read the tables. `server/tools/native_style.ts` has a list of the files that other code can use, and refuses each other import and each use of these tables. It reads the text of the code, so it stops a mistake and not a trick.
 - **The cards.** An action that must ask, a sign-in that an agent needs and a permission change by The Boss each make a card in the chat of that agent. The code that delivers the answer is shared with key requests, in `server/request_cards/`.
@@ -43,7 +44,7 @@ A tool of an MCP address counts as reading or changing only if the service says 
 
 `connector/tool_effect.ts` is the one place that says what a tool does. The connector marks some tools as reading that change something, and that file corrects them. A test fails when an update of the connector brings another tool with a doubtful mark. Then look at each tool that `tools/doubtful_reads.ts` prints, correct it or save it as looked at.
 
-A request outside the list of tools asks each time, and its card shows the whole request. Under "No permissions" it runs. A script gets one approval for one account, until the script changes. The home gets the name and the SHA-256 of the script from the machine, so this shows a changed script and does not stop an agent that lies. The permissions of the account list each approved script, and the User can take an approval back with "Ask again".
+A request outside the list of tools asks each time, and its card shows the whole request. Under "No permissions" it runs. A script gets one approval for one account, until the script changes. The home gets the name and the SHA-256 of the script from the machine, so this shows a changed script and does not stop an agent that lies about a file. A script in a request must be a file with its full path, so no request can name a script that the home runs itself, such as a chart script. The permissions of the account list each approved script, and the User can take an approval back with "Ask again".
 
 An approval covers everything or only reading. "Only reading" lets the tools run that say they read, and the raw requests in `permissions/logic/raw_reads.ts`. It blocks all else, also under "No permissions". An approval on a card covers everything.
 
@@ -54,6 +55,12 @@ The User and The Boss can change permissions. Only the User can answer a card. T
 A chart script calls `service(account, tool, input)` ([Project measures](measures.md)). It gets the same rule as an agent, so a reading tool runs with no ask. If the script needs something that asks, its run fails with the reason, and one card appears in the chat of the agent that asked for the run. After the answer, the agent runs it again. A daily run has no chat, so it fails and says that an agent must run the script first.
 
 **Dangerous mode for connections** is one switch for all accounts. While it is on, nothing asks, and it answers the cards that wait. A tool that is Off stays blocked. Only the User can change it. The usual Dangerous mode does not cover connections.
+
+## Ready-made checks
+
+The connector has 14 checks that say what is new in a service since a starting point, for example new mail in Gmail. They stand in the list of tools with a name that starts with `check:`, and they count as reading. The input has `config` and `checkpoint`, and the answer has `events`, the next `checkpoint` and `hasMore`. The first call, without a checkpoint, gives only a starting point. A check is a line of its own in the permissions of the account. So if a person turns a tool such as "read messages" to Off, the check for new mail still gives the text of new mail until its own line is Off. The code is `connector/checks.ts`.
+
+A caller of `run` can say `only_reads`. Then each tool that does not say that it reads is refused, also under "No permissions" and in Dangerous mode. If the account is signed out, `run` answers with the code `signed_out`, also when the home knew it before.
 
 ## Cards and late answers
 
@@ -82,6 +89,16 @@ Drafts are rows of `connection_cards` with a body of their own, and no query for
 
 A service brings its program as a `ServiceProgram` (`contracts.ts`): its tools, `send` for a late "Allow", `login_works`, and the start and the end of its sign-in. A script of Regular Staff can call `use` with its name and needs an approval, as in `run`. The caller null is the home in its own work, such as a checkout. It only reads, and nobody can turn it off.
 
+### A login for the home only
+
+A program with `for_the_home_only` keeps its login at the home. Fly is the first one (`server/fly/compose.ts`). The rest of Connections asks for this one property, and never for the name of the service.
+
+- The connector gets no copy, and no [copy on a machine](#while-the-home-is-away) names the account. The sign-in says whose login it is.
+- `panels service` does not show the account, and a tool there has no choice of a person. The screens read it in `cloud_accounts` of `GET /api/connections`, which is empty for an agent. Only the User can connect or disconnect it, and `use` refuses an agent.
+- The sign-in saves the approval for the one script of Regular Staff that can use it. That script calls `use` with its name.
+- The home renews the login itself: after `renew_after_seconds`, and when the service refuses the login during `use`. The same request then goes one more time, because the service did nothing with the first one. The earlier login must go on working after a renewal, so running calls need no lock.
+- `task_count` holds a disconnect back while Tickets need the account and it is active. The home asks for it before anything changes.
+
 ## Sign-in and renewal
 
 The connector renews a login when it uses it. The home checks each account after a start and then once each day with a small read that needs no input. If the service refuses the login, the account shows "Signed out". Some services have no such read. Their next real use shows the fault.
@@ -103,6 +120,27 @@ A sign-in ends at `/connections/oauth/callback` of the home. A sign-in that bega
 A service can take minutes, so a call from a joined machine does not go through the ordered writes of its chat. It has its own way to the home (`server/executor/service_calls.ts`). The chat continues, and two calls run at the same time. The machine sends a call one time only. If the link breaks after that, or if the service does not answer in time, the agent hears "No answer came back. It can have happened." A change also ends so when the service answers with a fault of its own (5xx), or with an answer that the connector cannot read. A clear refusal and a read stay "failed".
 
 One part of the machine knows if the home is near: `near()` in `server/executor/machine/transport/presence.ts`. "Away" starts when a lease fails or when a ping of 2 seconds before a call fails. It ends at the next accepted lease. So a silent home costs 2 seconds one time. When the home refuses a request before it does anything, such as in a pause, an update or a move, its answer has one mark (`server/core/http/not_taken.ts`). Only that mark, or a connection that never opened, tells the agent "Nothing was sent" or "Nothing was done". A status such as 502 does not.
+
+## While the home is away
+
+Each machine that joined, and the computer of the home itself, keeps a copy of what an agent needs. If the home is away or does not take a request, the machine does it with its copy. The agent does not see which of the two answered.
+
+```
+ agent ──► door of the machine ── home near ──► home: rule ──► act ──► service
+           (replica/door.ts)   └─ home away ──► copy: rule ──► act ──► service
+```
+
+Both sides ask the same rule (`permissions/logic/decide.ts`) and act through the same part (`act.ts`).
+
+**What is in a copy.** The accounts and their logins, the permission choices, the approved scripts, Dangerous mode, and what `git` needs to choose an account. One file decides which part of a login goes out: `replica/what_travels.ts`. Only the home renews a login, so a login from a sign-in goes out without its refresh key and its setup secret. Google is the one exception, because it keeps the same refresh key. That list has the names of the Google services, and a test fails if another service gets a refresh key or a secret into a copy. A key or a set of fields that the User entered goes out as it is. A program of ours goes into a copy only if it has `facts_for_machine`. Saved keys, files, cards and history never go out.
+
+**How it stays fresh.** Each accepted lease brings the hash of the copy that the machine must have. If it differs, the machine gets the new copy at once. The copy is encrypted, with its key beside it, as at the home. It lives for 7 days after the last contact. The machine looks at its age at each start and one time each hour. A removed machine deletes it as soon as the home says that it is removed, also if the machine keeps work that is not pushed. The home remembers which accounts each machine has (`connection_copies`), also after the machine is lost, so Settings → Machines can name them. The home renews those logins early, so they work for long after it goes away.
+
+**What waits for the home.** An action that asks the User, a file for a tool, a login that ended, a service that signs each call with the secret of its setup, and a machine whose connector or list of services is another one than at the home. Nothing is done, and the agent hears why. When the home is back, it tells each waiting conversation one time for each account, and the agent then does it again. The home does no late action itself. The command of a stage has no chat, so it only fails and says why.
+
+**When no answer came back.** A request that only reads goes out again with the copy. A change does not, because it can have happened. If a home goes silent in the middle of a request and no bytes move, the machine notices it after 10 to 30 seconds. If the home stops, it notices at once.
+
+What an agent did with a copy goes to the log of the home: when, which conversation, which account and which tool. It has no input and no result. While a machine is away, Settings → Machines says since when, and until when its copy works.
 
 ## Files of a tool
 
@@ -145,7 +183,7 @@ Otherwise the command gets the reason, for example "This command stage does not 
 
 ## Keys that an agent prints
 
-Machine code replaces a key with `[redacted]` in every event of every agent, before the event leaves the machine. So the notebook, the live view and the search get the clean text. It knows these forms: GitHub, Anthropic, OpenAI, Slack (`xox…`), AWS (`AKIA…`) and Google (`AIza…`, `AQ.Ab…`) keys, Google access and refresh tokens (`ya29.…`, `1//0…`), and private key blocks. A form needs its prefix and enough of the key, so a short example such as `gho_…` stays. It also replaces two exact values. `[redacted:PLAN_EXECUTOR_CAPABILITY]` stands for the private token that Regular Staff gives each agent process, and `[redacted:MACHINE_CREDENTIAL]` for the access key of the machine that runs the agent. The text of a failed delivery gets the check for the forms too.
+Machine code replaces a key with `[redacted]` in every event of every agent, before the event leaves the machine. So the notebook, the live view and the search get the clean text. It knows these forms: GitHub, Anthropic, OpenAI, Slack (`xox…`), AWS (`AKIA…`) and Google (`AIza…`, `AQ.Ab…`) keys, Google access and refresh tokens (`ya29.…`, `1//0…`), private key blocks, and signed tokens (`eyJ…`) with a long signature. A form needs its prefix and enough of the key, so a short example such as `gho_…` stays. It also replaces exact values. `[redacted:PLAN_EXECUTOR_CAPABILITY]` stands for the private token that Regular Staff gives each agent process, and `[redacted:MACHINE_CREDENTIAL]` for the access key of the machine that runs the agent. `[redacted:AGENT_SIGN_IN]` stands for a token of a [sign-in of the home](agent-sign-ins.md). The text of a failed delivery gets the check for the forms too.
 
 These stay as they are:
 

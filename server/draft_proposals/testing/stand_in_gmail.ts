@@ -54,13 +54,13 @@ export class StandInGmail implements Connector {
       copyFileSync(file!.path, join(folder, fileId));
       return answer({ fileId });
     }
-    if (path.startsWith('/v1/actions?'))
-      return answer(
-        TOOLS.map(([name, operationType]) => ({
-          ...{ name, operationType, description: name },
-          inputSchema: { type: 'object' },
-        })),
-      );
+    if (path === '/api/providers/gmail' || path.startsWith('/v1/actions?')) {
+      const actions = TOOLS.map(([name, operationType]) => ({
+        ...{ name, operationType, description: name },
+        inputSchema: { type: 'object' },
+      }));
+      return answer(path.startsWith('/api/') ? { actions } : actions);
+    }
     if (path === '/v1/connections') return answer([...this.logins.keys()].map(this.login));
     if (path.startsWith('/v1/connections/by-id/'))
       return answer(this.login(path.split('/').at(-1)!));

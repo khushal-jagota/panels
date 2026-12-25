@@ -4,6 +4,8 @@
   import { is_brief_field } from "../../../server/shared/workflow";
   import { createQueries, createQuery } from "@tanstack/svelte-query";
   import type { ViewerTarget } from "../lib/filePreview";
+  import { offerLeftDrag } from "../lib/phone/leftDrag";
+  import { keepLayer } from "../lib/phone/travel.svelte";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
   import { proposalAnswers } from "../lib/htmlAnswersKept.svelte";
   import { viewerFades } from "../lib/artifactViewer.svelte";
@@ -25,7 +27,7 @@
   import ReviewFinalSquare from "../components/ReviewFinalSquare.svelte";
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
   import { reviewSeams, type ReviewSeamView } from "../lib/stage/seams";
-  import { Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut, partSlots } from "../lib/review/deckMotion";
+  import { Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut, partSlots, swipeCard } from "../lib/review/deckMotion";
   import { finishRun, partsOnPage, runShown, withNews, type MessageRun, type PagePart, type ReviewPage } from "../lib/review/arrivals";
   import { gatherLateDrafts } from "../lib/review/lateDrafts";
   import type { SendOwner } from "../lib/conversation/ownerSend";
@@ -37,6 +39,7 @@
   import { takenHere } from "../lib/review/ownActs";
   import { leavingManagers } from "../lib/managers/archive.svelte";
   import { shownReadError } from "../lib/connectionSign";
+  import { installedOnPhone } from "../lib/phone/isInstalled";
   import { reviewSkips, skipCard } from "../lib/review/skipStore.svelte";
   import { readMark, readMarks } from "../lib/review/readMarks.svelte";
   import { cardReads, messagesOf, reviewMessages, reviewQuestion } from "../lib/review/prepare";
@@ -130,9 +133,11 @@
 
   // Query has finished its first read (whether available, empty, or unavailable).
   const queueLoaded = $derived(!reviewQueueQuery.isPending);
+  // The app on a phone shows its saved queue while the server is away. The line at the top says so.
+  const readFailed = $derived(reviewQueueQuery.isError && !(installedOnPhone() && shownReadError(reviewQueueQuery.error, reviewQueueQuery.data !== undefined) === null));
   // A cached queue keeps the open card and file in place, but cannot confirm the counts after a failed read.
   const queueAvailable = $derived(projected.available);
-  const finalSummary = $derived<ReviewSummary | null>(reviewQueueQuery.isError ? null : projected.summary);
+  const finalSummary = $derived<ReviewSummary | null>(readFailed ? null : projected.summary);
 
   // The deck: the one thing on screen moves out and the next moves in. See lib/review/deckMotion.
   const deck = new Deck();
@@ -327,7 +332,7 @@
   const textReadFailed = $derived(!showFinal && currentItem?.review_item_type === 'ticket' && currentItem.proposal !== null && shownReadError(proposalReads[0]?.error, true) !== null);
   // A card that another device skipped stays on screen.
   const outOfDate = $derived(!reviewQueueQuery.isPending &&
-    (reviewQueueQuery.isError || !queueAvailable || textReadFailed || answerLate || (!showFinal && pass === 'new' && currentCard?.skipped === true)));
+    (readFailed || !queueAvailable || textReadFailed || answerLate || (!showFinal && pass === 'new' && currentCard?.skipped === true)));
   const shownTicket = $derived.by(() => {
     if (currentItem?.review_item_type !== "ticket" || !currentItem.proposal) return null;
     const ticket = proposalReads[0]?.data;
@@ -457,6 +462,11 @@
     }, 'under');
   }
 
+  $effect(() => offerLeftDrag(() => {
+    const item = currentItem, card = screenElement?.querySelector<HTMLElement>("[data-deck-item]:not([data-deck-leaving])");
+    return card && item && !showFinal && !messageBusy && !landing ? swipeCard(card, deck, () => skip(item)) : null;
+  }));
+
   function openTicket(item: ReviewItem): void {
     if (messageBusy) return;
     window.location.hash = reviewItemHref(item);
@@ -541,6 +551,7 @@
     dismissConversation: () => undefined,
     root: () => screenElement,
   });
+  keepLayer("file", () => heldFile !== null, (open) => { if (!open) void artifact.close(); });
   // The owner's own act finished the card under its file, such as a decision that waits.
   $effect(() => {
     if (!heldFile || landing || !now.finished) return;
@@ -661,9 +672,20 @@
   function reviewerOpen(): boolean {
     return Boolean(screenElement?.querySelector('[data-reviewer-heading][aria-expanded="true"]'));
   }
+  // A proposal that ends elsewhere takes its open Reviewer popover away. The next key was meant for
+  // the popover, so the keys wait until the User presses in the card or moves the focus there.
+  let popoverTaken = false;
+  let popoverPart: string | undefined;
+  $effect.pre(() => {
+    const newest = newestProposal?.id;
+    const before = cardParts.find(({ id }) => id === popoverPart);
+    if (showFinal) popoverTaken = false;
+    else if (before?.ended && newest !== popoverPart && reviewerOpen()) popoverTaken = true;
+    popoverPart = newest;
+  });
   /** While the Reviewer popover is open, no key acts on the page, wherever the focus is. */
   function keysHeld(): boolean {
-    return reviewerOpen();
+    return popoverTaken || reviewerOpen();
   }
 
   // Review's keys (lib/keyboard/layer.svelte.ts): ⌘↩ approves (or sends a reply), ⇧⌘↩ sends it
@@ -727,6 +749,7 @@
   $effect(() => {
     const forgetNote = (event: Event): void => {
       const target = event.target instanceof Element ? event.target : null;
+      if (target && decisionScope()?.contains(target)) popoverTaken = false;
       if (event.type === "focusin" && isPageBox(target)) return;
       if (!target?.closest("[data-ceiling-picker-panel]")) noteFollows = false;
     };
@@ -889,6 +912,7 @@
 <style>
   .review-root { position:relative; isolation:isolate; flex:1; min-height:0; display:flex; flex-direction:column; }
   /* The pages of the deck. What moves past the edges is cut, and nothing can scroll it into view. */
+  @media (max-width:720px) { .review-pages :global(.review-keys) { display:none; } }
   .review-pages { position:absolute; inset:0; overflow:clip; }
   .review-pages > :global(.resource) { height:100%; }
   .review-layer { position:absolute; inset:0; z-index:1; }

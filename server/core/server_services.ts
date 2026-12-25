@@ -3,6 +3,12 @@ import {
   settle_quarantined_manager_files,
 } from '../files/lifecycle.ts';
 import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
+import { tasks_on } from '../cloud/data.ts';
+import { cloud_is_on } from '../cloud/switch.ts';
+import type { CloudComputers } from '../cloud/index.ts';
+import { bind_cloud_setup } from '../cloud_setup/bound.ts';
+import { CloudSetup } from '../cloud_setup/index.ts';
+import { create_cloud_setup_routes } from '../cloud_setup/routes.ts';
 import Fastify from 'fastify';
 import { install_request_lifetime } from './http/lifetime.ts';
 import { initialize_server_location, read_persisted_server_location } from '../server_link/data.ts';
@@ -37,6 +43,10 @@ import { createConversationSearchRoutes } from '../conversation/search/routes.ts
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { create_github_routes } from '../github/routes.ts';
 import { HomeGitHub } from '../github/compose.ts';
+import { CLOUD_ACCOUNT } from '../cloud/data.ts';
+import { fly_accounts } from '../fly/accounts.ts';
+import { fly_program } from '../fly/compose.ts';
+import { CheckWaits } from '../github/check_waits/index.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
 import { createDriverRoutes } from '../drivers/http/routes.ts';
@@ -47,6 +57,9 @@ import { CredentialRequestOperations } from '../connections/keys/requests/servic
 import { ConnectionOperations } from '../connections/service.ts';
 import { SavedKeys } from '../connections/keys/index.ts';
 import { move_voice_key } from '../conversation/voice_transcription/key.ts';
+import { PrivateTexts } from '../connections/private_texts.ts';
+import { AgentSignIns } from '../agent_sign_ins/index.ts';
+import { create_agent_sign_in_routes } from '../agent_sign_ins/routes.ts';
 import { create_connections } from '../connections/compose.ts';
 import {
   createConnectionRoutes,
@@ -56,12 +69,12 @@ import {
 import { DraftProposals } from '../draft_proposals/index.ts';
 import { draft_proposal_routes } from '../draft_proposals/routes.ts';
 import { createCredentialRequestRoutes } from '../connections/keys/requests/routes.ts';
-import { makeUsageService } from '../conversation/usage/composition.ts';
+import type { UsageHttpRuntime } from '../conversation/usage/contracts.ts';
+import { refresh_route } from '../agent_accounts/routes.ts';
 import { createUsageRoutes } from '../conversation/usage/routes.ts';
 import { UsageAccountResources } from '../conversation/backend_usage/resource_versions.ts';
 import { RecordedUsageWindows } from '../conversation/usage/recorded_windows.ts';
 import { RecordedUsageResources } from '../conversation/usage/resource_versions.ts';
-import type { RecordedUsageService } from '../conversation/usage/contracts.ts';
 import { run_automatic_recovery } from '../conversation/deploy_interruptions/coordinator.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
@@ -73,11 +86,8 @@ import { SignalPublicationCoordinator } from '../conversation/publication/coordi
 import { capture_conversation_attention } from '../notifications/attention.ts';
 import type { EnvironmentRuntime } from '../environments/contracts.ts';
 import { HttpRequestScope } from './http/lifetime.ts';
-import {
-  executor_link_socket_path,
-  open_executor_link,
-  type ExecutorLinkListener,
-} from './http/executor_link.ts';
+import { executor_link_socket_path, open_executor_link } from './http/executor_link.ts';
+import type { PrivateSocket } from './http/private_socket.ts';
 import { is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import type {
   OwnedChildProcesses,
@@ -128,11 +138,6 @@ export class ServerServices {
       : []),
   ]);
   readonly conversationWrites = new ConversationHttpWriteScope();
-  readonly recorded_usage = this.resources.service<RecordedUsageService>(
-    'recorded usage',
-    (value, stop) => value.stop?.(stop),
-    (value) => value.settled(),
-  );
   readonly background = this.resources.service<ComposedBackgroundService>(
     'background services',
     (value, stop) => value.close(stop),
@@ -158,17 +163,28 @@ export class ServerServices {
     (value, stop) => value.drain(stop),
     (value) => value.settled(),
   );
+  readonly cloud = this.resources.service<CloudComputers>(
+    'cloud computers',
+    (value) => value.stop(),
+    (value) => value.settled(),
+  );
+  readonly cloud_setup = this.resources.service<CloudSetup>('cloud setup', (value) => value.stop());
   readonly app = this.resources.service<FastifyInstance>('HTTP server', (value) => value.close());
   readonly credentials = this.resources.service<CredentialRequestOperations>(
     'credential requests',
     (value, stop) => value.finish_operations(stop),
     (value) => value.settled(),
   );
+  readonly agent_sign_ins = this.resources.service<AgentSignIns>('agent sign-ins', async (value) =>
+    value.close(),
+  );
   readonly connections = this.resources.service<ConnectionOperations>(
     'connections',
     (value, stop) => value.close(stop),
     (value) => value.cards.settled(),
   );
+  /** Its look runs on the clock of the areas, which also stops it. */
+  private check_waits: CheckWaits | undefined;
   readonly github = this.resources.service<HomeGitHub>(
     'GitHub access',
     (value, stop) => value.close(stop),
@@ -181,7 +197,7 @@ export class ServerServices {
   publication: SignalPublicationCoordinator | undefined;
   environmentsStarting: Promise<void> | undefined;
   attachment_cleanup_timer: ReturnType<typeof setInterval> | undefined;
-  executor_link: ExecutorLinkListener | undefined;
+  executor_link: PrivateSocket | undefined;
   attachment_cleanup_work: Promise<unknown> | undefined;
   recovery: Promise<void> | undefined;
   readonly write_admission: WriteAdmission;
@@ -304,11 +320,29 @@ export class ServerServices {
     areas.initialize(database, config, clock, open_runs);
     saved_keys.move_old_values();
     move_voice_key(saved_keys, config);
+    this.agent_sign_ins.own(
+      new AgentSignIns(
+        database,
+        new PrivateTexts(database, config.db_path, () => clock.nowUnix()),
+        {
+          folder: join(dirname(config.db_path), 'agent-sign-ins'),
+          environment: process.env,
+          child_processes,
+          one_shot_children,
+        },
+        { may_renew: () => this.runs_the_agents() },
+      ),
+    );
     const context: ConversationCompositionContext = {
       ...before_record,
       record: areas.getRuntime(),
     };
     return { context, integrity_issues };
+  }
+
+  /** A trial home, or a second home on the same data, must not touch the boxes or renew a sign-in. */
+  private runs_the_agents(): boolean {
+    return dispatcher_admitted(this.config, this.dispatcher !== null);
   }
 
   create_conversation(context: ConversationCompositionContext) {
@@ -345,7 +379,15 @@ export class ServerServices {
               writes: conversationWrites,
               now: () => clock.nowUnix(),
             },
-            { github: github.program },
+            {
+              github: github.program,
+              [CLOUD_ACCOUNT]: fly_program({
+                task_count: tasks_on,
+                // An account that is connected can still have boxes, so it can always sign in again.
+                can_sign_in: () =>
+                  database.read((sql) => cloud_is_on(sql) || fly_accounts(sql).length > 0),
+              }),
+            },
             options.createConnector,
           )
         : undefined;
@@ -353,6 +395,12 @@ export class ServerServices {
     this.draft_proposals =
       connections && new DraftProposals(database, connections, () => clock.nowUnix());
     const github_access = github && connections ? github.connect(database, connections) : undefined;
+    this.check_waits = github_access
+      ? new CheckWaits({
+          ...{ database, clock, github: github_access },
+          write_admission: this.write_admission,
+        })
+      : undefined;
     const uploads = new AttachmentUploadService(database, config.db_path, {
       signal: media_lifetime.signal,
     });
@@ -376,10 +424,6 @@ export class ServerServices {
     );
     this.assert_startup_open();
     const conversationSystem = options.conversationSystem ?? core;
-    const usage =
-      options.createUsageService?.(context) ?? makeUsageService(config, { now: () => clock.now() });
-    this.recorded_usage.own(usage);
-    this.assert_startup_open();
     if (core)
       areas.bindRuntimeFacts(async (conversation_id) => ({
         running: await core.is_running(conversation_id),
@@ -389,8 +433,7 @@ export class ServerServices {
     this.assert_startup_open();
     publication.initialize();
     // The alerts read what this server just published, not what the last one left.
-    if (dispatcher_admitted(config, this.dispatcher !== null))
-      reconcile_background_attention({ database });
+    if (this.runs_the_agents()) reconcile_background_attention({ database });
     areas.attachNavigation();
     const testContext: TestCompositionContext = {
       ...context,
@@ -409,7 +452,6 @@ export class ServerServices {
       conversation_http,
       backendServices,
       conversationSystem,
-      usage,
       testContext,
     };
   }
@@ -423,6 +465,8 @@ export class ServerServices {
       if (!environments?.machine_updates)
         throw new Error('Configured executor requires the invocation Mac update service.');
       executor.bind_updates(environments.machine_updates);
+      const copies = this.connections.value?.copies;
+      if (copies) executor.bind_connections((machine_id) => copies.hash(machine_id));
       if (environments.server_move_notice)
         executor.bind_server_move(environments.server_move_notice);
       if (environments.exclude_home_moves)
@@ -442,6 +486,8 @@ export class ServerServices {
       signalAuthority: context.publication,
       conversationSystem: context.conversationSystem,
       connections: this.connections.value,
+      small_agent: options.createSmallAgent?.(context),
+      check_waits: this.check_waits,
       assert_database_owned: context.require_runtime_ownership,
     };
     const background = compose_background_services(ownedContext, {
@@ -479,11 +525,18 @@ export class ServerServices {
       conversation_http,
       backendServices,
       conversationSystem,
-      usage,
       testContext,
     } = conversation;
     const { media_lifetime, request_lifetime } = this.lifetime;
     const executor = this.executor.value ?? null;
+    const agent_sign_ins = this.agent_sign_ins.value!;
+    if (connections) {
+      const { cards } = connections;
+      const setup = new CloudSetup({ database, changes, cards });
+      bind_cloud_setup(database, setup);
+      this.cloud_setup.own(setup);
+    }
+    const cloud_setup = this.cloud_setup.value;
     this.assert_startup_open();
     const testAreas =
       typeof options.testAreas === 'function'
@@ -492,6 +545,16 @@ export class ServerServices {
     this.assert_startup_open();
     const background = this.create_background(testContext, environments);
     const application_ready = begin_startup_phase('HTTP composition');
+    const usage: UsageHttpRuntime = {
+      conversation_runtime_available: conversationSystem !== undefined,
+      backend_state: backendServices.backend_state,
+      backend_ids: backendServices.backend_ids,
+      machine_backends: options.createUsageControls?.(context) ?? backendServices.machine_backends,
+      recorded_windows: this.recorded_usage_windows,
+      announce: () => changes.emit(),
+      run: async (operation) => await conversationWrites.run(operation),
+      allowance_refresh: { backends: backendServices },
+    };
     const app = await createApp(config, {
       own_app: (created) => {
         this.app.own(created);
@@ -499,6 +562,7 @@ export class ServerServices {
       request_lifetime,
       database,
       saved_keys: context.saved_keys,
+      agent_sign_ins,
       readers: this.readers,
       changes,
       previews: areas.previews,
@@ -510,7 +574,12 @@ export class ServerServices {
           prefix: '/api/conversation',
           routes: createConversationSearchRoutes(this.lifetime.one_shot_children),
         },
+        { prefix: '/api', routes: refresh_route(usage) },
         { prefix: '/api', routes: createCredentialRequestRoutes(credentials ?? null) },
+        { prefix: '/api', routes: create_agent_sign_in_routes(agent_sign_ins) },
+        ...(cloud_setup
+          ? [{ prefix: '/api', routes: create_cloud_setup_routes(cloud_setup) }]
+          : []),
         { prefix: '/api', routes: createConnectionRoutes(connections ?? null) },
         {
           prefix: '/api',
@@ -522,23 +591,7 @@ export class ServerServices {
         { prefix: '', routes: createServiceFileRoute(connections ?? null) },
         {
           prefix: '/api/conversation/usage',
-          routes: createUsageRoutes({
-            conversation_runtime_available: conversationSystem !== undefined,
-            recorded_usage: {
-              readSummary: async (input) =>
-                await conversationWrites.run(() => usage.readSummary(input)),
-              refreshRates: async () => await conversationWrites.run(() => usage.refreshRates()),
-              finish_operations: (stop) => usage.finish_operations(stop),
-              settled: () => usage.settled(),
-            },
-            backend_state: backendServices.backend_state,
-            backend_ids: backendServices.backend_ids,
-            machine_backends: backendServices.machine_backends,
-            recorded_windows: this.recorded_usage_windows,
-            announce: () => changes.emit(),
-            run: async (operation) => await conversationWrites.run(operation),
-            allowance_refresh: { backends: backendServices },
-          }),
+          routes: createUsageRoutes(usage),
         },
         {
           prefix: '/api/conversation/attachment-uploads',
@@ -555,6 +608,7 @@ export class ServerServices {
           routes: create_github_routes({
             machine_controls: (id) => backendServices.machine_backends?.(id) ?? null,
             access: github_access ?? null,
+            check_waits: this.check_waits ?? null,
           }),
         },
         {
@@ -583,6 +637,7 @@ export class ServerServices {
       streamCloseSink: environments?.stream_close_sink,
       executor,
       github: github_access,
+      copies: connections?.copies,
       executorRoutes: environments?.executor_routes,
       httpExposure: options.httpExposure,
     });
@@ -592,6 +647,14 @@ export class ServerServices {
     if (executor) {
       if (!core) throw new Error('Configured executor requires the invocation conversation core.');
       executor.configure(core, app, this.write_admission);
+    }
+    if (executor && core) {
+      const { write_admission } = this;
+      const sign_ins = this.agent_sign_ins.value!;
+      const connections = this.connections.value!;
+      const home = { database, changes, config, clock, app, write_admission };
+      const parts = { sign_ins, connections, system: core, registry: executor };
+      this.cloud.own(options.createCloudComputers?.({ ...home, ...parts }) ?? undefined);
     }
     core?.start_admission.configure_destinations(
       // Scripted test hosts have no executor. Normal production always needs a present machine.
@@ -747,6 +810,11 @@ export class ServerServices {
         background_ready();
         this.connections.value?.start_checks();
         this.draft_proposals?.catch_up();
+        this.cloud_setup.value?.start();
+        if (this.runs_the_agents()) {
+          this.cloud.value?.start();
+          this.agent_sign_ins.value?.start_keeping();
+        }
         this.assert_startup_open();
         normal_started = true;
       });
