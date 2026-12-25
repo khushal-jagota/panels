@@ -29,7 +29,8 @@ const at = (path: string) => import(join(app, 'server', path));
 const { memory_backup } = await at('memory/backup.ts');
 const { stage_database_copy, create_database_backup } = await at('environments/backup/capture.ts');
 const { createDatabase } = await at('core/database/index.ts');
-const { AGENT_COMMANDS } = await at('memory/agents/tools.ts');
+const { AGENT_COMMANDS, REFUSED_COMMANDS } = await at('memory/commands.ts');
+const { GBrainClient } = await at('memory/brain/client.ts');
 const { issue_launch_token } = await at('agent_identity/data.ts');
 const t0 = Date.now();
 let passed = 0,
@@ -461,14 +462,34 @@ await until(() => is_on(m), 90);
 const { commands } = await send(m, 'GET', '/memory/commands', undefined, m.worker_pass);
 note(
   'The commands and skills of GBrain',
-  commands.length > 100 &&
+  commands.length === AGENT_COMMANDS.length &&
     (await use(m, 'list_skills', { schema_version: 2 })).text.includes('memory-care'),
   `${commands.length} commands`,
 );
-const gone = AGENT_COMMANDS.filter(
-  (name: string) => !commands.some((one: any) => one.name === name),
+/** All that the login of the agents can run in GBrain itself, also what our server refuses. */
+const in_gbrain = async (h: Home): Promise<string[]> => {
+  const { processes } = JSON.parse(readFileSync(join(h.memory, 'processes.json'), 'utf8'));
+  const lines = processes.map(([pid]: [number]) =>
+    spawnSync('ps', ['-ww', '-o', 'args=', '-p', String(pid)]).stdout.toString(),
+  );
+  const port = lines.map((l: string) => / serve .*--port (\d+)/.exec(l)?.[1]).find(Boolean);
+  const { agents_login } = JSON.parse(readFileSync(join(h.memory, 'state.json'), 'utf8'));
+  const seen = await new GBrainClient(Number(port), agents_login).commands();
+  return seen.map(({ name }: { name: string }) => name);
+};
+const seen = await in_gbrain(m);
+const known = [...AGENT_COMMANDS, ...REFUSED_COMMANDS];
+const not_known = seen.filter((name) => !known.includes(name));
+const gone = known.filter((name) => !seen.includes(name));
+note('Somebody looked at each command of GBrain', not_known.length === 0, not_known);
+note('GBrain still has each command of the lists', gone.length === 0, gone);
+note(
+  'A Worker cannot use a refused command',
+  await use(m, REFUSED_COMMANDS[0], {}).then(
+    () => false,
+    (error: Error) => error.message.includes('There is no such command'),
+  ),
 );
-note('GBrain has each command of the agents of the memory', gone.length === 0, gone);
 if (claude) {
   await stop(m);
   note('A stop of the server leaves no program', left().length === 0, left());

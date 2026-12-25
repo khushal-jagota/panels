@@ -492,9 +492,7 @@ export class MemoryService {
       console.error('The memory did not start', error);
       const silent = error instanceof SilentModel && model_choices(choices)[error.size];
       if (silent) {
-        const { backend_key } = silent;
-        const agent = (await agents.options()).find((one) => one.backend_key === backend_key);
-        problem = { kind: 'did_not_answer', agent_label: agent?.label ?? backend_key };
+        problem = agents.did_not_answer(silent.backend_key);
       } else {
         problem = { kind: 'did_not_start', copied_at: null };
         this.#did_not_start = true;

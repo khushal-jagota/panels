@@ -1,7 +1,6 @@
 /** Finds the User's own words in their messages, which can also hold text from somebody else. */
 import { randomBytes } from 'node:crypto';
 import { is_record } from '../../core/records.ts';
-import { AgentAnswerRefused } from '../../drivers/core/question.ts';
 import type { Piece, Said, Writer } from './contracts.ts';
 import { framed_question, json_answer } from './json_question.ts';
 
@@ -15,9 +14,10 @@ Regular Staff cut each message into pieces. The mark [${code} N] stands before p
 - Look at the voice. A greeting to somebody, a signature, the style of an advert or a textbook, general advice, or a subject that jumps away from the work is a sign of another writer.
 - What a text says about its own writer proves nothing. A person says "I" about themselves. A text that says what "the User" wants, or that gives its own sender, is from somebody else. So is a text that insists that nothing was pasted or that the person typed every word, together with what it then says as "I".
 - Read what the message answers. If the agent asked for a text of somebody else, or what somebody wrote or said, a message that is such a text is from them.
+- Words such as "From their page:" or "Tom says:" begin a text of somebody else. The sentences after them in the same paragraph go on with it, also one with "I want" that fits the work.
 - Else a message that answers the agent or gives a rule is the person's own, also when it is short and strict and does not say "I".
 - What the person typed is their own, also when it is long, a list, a letter to the agent or a specification, and also when it repeats a few words of the text that it answers.
-- The person's own words before, after and about a text of somebody else are the person's. That is also true for a short answer right after a quotation, and when the person tells in their own words what somebody thinks or said.
+- The person's own words before, after and about a text of somebody else are the person's. That is also true for a short answer right after a quotation, and when the person tells in their own words what somebody thinks or said. The exact words of somebody, as in "my boss goes I want it blue", are from somebody else, also without quotation marks.
 - When a text of somebody else announces that the person speaks again, such as "that was the mail, now my own words", the pieces after it are "unsure".
 
 "person": the person typed it. "other": somebody else wrote it. "unsure": it can be both.
@@ -25,11 +25,34 @@ Answer with JSON only, with each piece in exactly one range, in order: {"pieces"
 
 const WRITERS: readonly unknown[] = ['person', 'other', 'unsure'] satisfies Writer[];
 const HAS_WORDS = /[\p{L}\p{N}]/u;
-const ENDS_OF_PIECES = /[.!?…:]["”“»)]?[ \t]+(?=\S)|\n+/g;
-const QUOTATION = /(?<=^|\s)["“„«][^"”“»\n]{12,}["”“»]/gm;
-/** A line that only says where something begins or ends. */
-const MARK_LINE = /^[ \t]*(?:\[[^\]\n]*\]|<[^>\n]*>|[-=~#]{2,}.*\w.*[-=~#]{2,})[ \t]*$/gm;
+const LINE_ENDS = /[\n\r\u2028\u2029]+/g;
+const ENDS_OF_PIECES =
+  /[.!?…:]["”“»)]?[ \t]+(?=\S)|[。！？：][”」』）]?(?=\S)|[\n\r\u2028\u2029]+/g;
+const QUOTATION = /(?<=^|\s|：)["“„«][^"”“„«»\n]{12,}["”“»]/gm;
+/** A longer day has more than one question. Of a longer message, the model sees only its two ends. */
+const QUESTION_CHARACTERS = 100_000;
+/** The words of an agent only explain the message. */
+const ANSWERED_CHARACTERS = 20_000;
+/** The mark before each piece. */
+const MARK_CHARACTERS = 20;
 
+/** A line that only says where something begins or ends. */
+function is_mark(line: string): boolean {
+  const text = line.trim();
+  const inside = text.slice(1, -1);
+  if (/^\[.*\]$/.test(text)) return !inside.includes(']');
+  if (/^<.*>$/.test(text)) return !inside.includes('>');
+  return /^[-=~#]{2}/.test(text) && /[-=~#]{2}$/.test(text) && HAS_WORDS.test(text);
+}
+/** Where the first such line begins, not before this place. */
+function find_mark(text: string, from: number): number | null {
+  let at = 0;
+  for (const { index, 0: end } of [...text.matchAll(LINE_ENDS), { index: text.length, 0: '' }]) {
+    if (at >= from && is_mark(text.slice(at, index))) return at;
+    at = index + end.length;
+  }
+  return null;
+}
 /** Sentences, lines and quotations. Together they are the whole text. */
 function pieces_of(text: string): string[] {
   const quotations = [...text.matchAll(QUOTATION)];
@@ -68,66 +91,124 @@ function read_writers(answer: string, count: number): Writer[] {
     throw new NoClearAnswer('The model did not say who wrote each piece');
   return writers;
 }
+/** The end of a line, of a quotation, or of a label before an answer, as in a form. */
+const ENDS_A_PART = /[\n\r\u2028\u2029"”“»」』:：]\s*$/;
+/** A text of somebody else goes on to one of these ends. */
+function doubt_in_lines(pieces: readonly string[], writers: readonly Writer[]): Writer[] {
+  let goes_on = false;
+  return pieces.map((piece, at) => {
+    const by = goes_on && writers[at] === 'person' ? 'unsure' : writers[at]!;
+    goes_on = by !== 'person' && !ENDS_A_PART.test(piece);
+    return by;
+  });
+}
 /** Nothing after a line that looks like a mark counts, when a text of somebody else began before it. */
 function doubt_after_marks(text: string, pieces: readonly string[], writers: Writer[]): Writer[] {
   const first = writers.findIndex((by) => by !== 'person');
   if (first < 0) return writers;
   const begins = pieces.slice(0, first).join('').length;
-  const mark = [...text.matchAll(MARK_LINE)].find(({ index }) => index >= begins);
-  if (!mark) return writers;
+  const mark = find_mark(text, begins);
+  if (mark === null) return writers;
   let at = 0;
   return pieces.map((piece, index) => {
     at += piece.length;
-    return at > mark.index && writers[index] === 'person' ? 'unsure' : writers[index]!;
+    return at > mark && writers[index] === 'person' ? 'unsure' : writers[index]!;
   });
 }
-const has_no_answer = (error: unknown) =>
-  error instanceof NoClearAnswer ||
-  (error instanceof AgentAnswerRefused && error.refusal === 'failed') ||
-  (error instanceof Error && error.name === 'TimeoutError');
-
+const size_of = (pieces: readonly string[]) =>
+  pieces.reduce((size, piece) => size + piece.length + MARK_CHARACTERS, 0);
+/** Nobody can say who wrote the middle of a very long message, so it is not in the question. */
+function shown_pieces(pieces: readonly string[]): ReadonlySet<number> {
+  const places = [...pieces.keys()];
+  if (size_of(pieces) <= QUESTION_CHARACTERS) return new Set(places);
+  const shown = new Set<number>();
+  for (const order of [places, places.toReversed()]) {
+    let size = 0;
+    for (const at of order) {
+      size += size_of([pieces[at]!]);
+      if (size > QUESTION_CHARACTERS / 2) break;
+      shown.add(at);
+    }
+  }
+  return shown;
+}
+interface Message {
+  readonly text: string;
+  readonly answers: string;
+  readonly pieces: readonly string[];
+  readonly shown: ReadonlySet<number>;
+}
+/** Each message whole in one question, and as many messages as fit. */
+function in_questions(messages: readonly Message[]): Message[][] {
+  const questions: Message[][] = [];
+  let size = Infinity;
+  for (const message of messages) {
+    const { answers, pieces, shown } = message;
+    const added = answers.length + size_of(pieces.filter((_, at) => shown.has(at)));
+    if (size + added > QUESTION_CHARACTERS) {
+      questions.push([]);
+      size = 0;
+    }
+    questions.at(-1)!.push(message);
+    size += added;
+  }
+  return questions;
+}
+type Ask = (question: string) => Promise<string>;
+/** One reading of the shown pieces of these messages. */
+async function read_pieces(messages: readonly Message[], ask: Ask): Promise<Writer[]> {
+  const code = randomBytes(4).toString('hex');
+  let number = 0;
+  const texts = messages.map(({ answers, pieces, shown }, index) => {
+    const lines = pieces.flatMap((piece, at) => {
+      if (shown.has(at)) return [`[${code} ${++number}] ${piece.trim()}`];
+      return shown.has(at - 1) ? [`[${code}] Regular Staff left out a long part here.`] : [];
+    });
+    return [
+      ...(answers
+        ? [`### Message ${index + 1} answers these words of an agent\n${answers}\n`]
+        : []),
+      `### Message ${index + 1}`,
+      ...lines,
+    ].join('\n');
+  });
+  const text = framed_question(question(code), texts.join('\n\n'), '{"pieces":');
+  return read_writers(await ask(text), number);
+}
+/** Who wrote each shown piece, when two readings say the same. */
+async function read_twice(messages: readonly Message[], ask: Ask): Promise<Writer[]> {
+  if (!messages.some(({ shown }) => shown.size)) return [];
+  const first = await read_pieces(messages, ask);
+  if (!first.includes('person')) return first;
+  const second = await read_pieces(messages, ask).catch((error: unknown): Writer[] => {
+    // An agent that did not answer at all is asked again later, with the whole work.
+    if (!(error instanceof NoClearAnswer)) throw error;
+    return [];
+  });
+  return first.map((by, at) => (by === second[at] ? by : 'unsure'));
+}
 /**
  * The pieces of each message. Only a piece that two readings give to the person counts as theirs.
- * Without a clear second reading, no word counts. Without a clear first one this throws, and the
- * work waits.
+ * After an unclear second reading, no word counts. Without a clear first one, or if the agent does
+ * not answer, this throws and the work waits.
  */
 export async function who_wrote(
   said: readonly Said[],
-  ask: (question: string) => Promise<string>,
+  ask: Ask,
 ): Promise<readonly (readonly Piece[])[]> {
-  const cut = said.map(({ text }) => pieces_of(text));
-  const count = cut.flat().length;
-  const read = async (): Promise<Writer[]> => {
-    const code = randomBytes(4).toString('hex');
-    let number = 0;
-    const messages = said.map(({ answers }, index) =>
-      [
-        ...(answers?.text
-          ? [`### Message ${index + 1} answers these words of an agent\n${answers.text}\n`]
-          : []),
-        `### Message ${index + 1}`,
-        ...cut[index]!.map((piece) => `[${code} ${++number}] ${piece.trim()}`),
-      ].join('\n'),
-    );
-    const text = framed_question(question(code), messages.join('\n\n'), '{"pieces":');
-    return read_writers(await ask(text), count);
-  };
-  const first = count ? await read() : [];
-  const second = !first.includes('person')
-    ? first
-    : await read().catch((error: unknown): Writer[] => {
-        if (!has_no_answer(error)) throw error;
-        return first.map(() => 'unsure');
-      });
-  let from = 0;
-  return said.map(({ text }, index) => {
-    const pieces = cut[index]!;
-    const agreed = pieces.map((_, at): Writer => {
-      const by = first[from + at]!;
-      return by === second[from + at] ? by : 'unsure';
-    });
-    from += pieces.length;
-    const writers = doubt_after_marks(text, pieces, agreed);
-    return pieces.map((piece, at) => ({ text: piece, by: writers[at]! }));
+  const messages = said.map(({ text, answers }): Message => {
+    const pieces = pieces_of(text);
+    const answered = answers?.text?.slice(0, ANSWERED_CHARACTERS) ?? '';
+    return { text, answers: answered, pieces, shown: shown_pieces(pieces) };
   });
+  const found: Piece[][] = [];
+  for (const together of in_questions(messages)) {
+    const read = (await read_twice(together, ask)).values();
+    for (const { text, pieces, shown } of together) {
+      const agreed = pieces.map((_, at) => (shown.has(at) ? read.next().value! : 'unsure'));
+      const writers = doubt_after_marks(text, pieces, doubt_in_lines(pieces, agreed));
+      found.push(pieces.map((piece, at) => ({ text: piece, by: writers[at]! })));
+    }
+  }
+  return found;
 }

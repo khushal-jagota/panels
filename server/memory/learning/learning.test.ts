@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { OWNER, type Principal } from '../../core/contracts.ts';
 import type { Database } from '../../core/database/index.ts';
+import { is_record } from '../../core/records.ts';
 import {
   accept,
   create,
@@ -107,6 +108,7 @@ function learning_with(
                 ...{ from: Number(number), to: Number(number), by: who_wrote(piece!) },
               })),
             };
+      if (is_record(value) && value.pieces instanceof Error) throw value.pieces;
       const text = typeof value === 'string' ? value : JSON.stringify(value);
       return { text, input_tokens: 1, output_tokens: 1 };
     },
@@ -166,8 +168,14 @@ test('a note has only the words of the User, and work that failed is done later'
   const { database, pages, asked, work_after, state, answer_next } = learning_with(
     ({ size, text }) => {
       if (size === 'middle') return agent_works ? 'Filed.\n\nDONE' : 'I could not write a file.';
+      const item = (what: string, words?: string) => ({ what, words, cause: 'worker' });
+      const liked = [
+        ...[item('Own view', 'I do not agree.'), item('Of the cousin', 'Always add tables.')],
+        ...[item('Uncertain', 'Say what to do.'), item('Of nobody'), item('Empty', ' " ')],
+        item('In other letters', '**I do NOT agree**'),
+      ];
       return text.includes('Frost alerts')
-        ? READING
+        ? { ...READING, note: { ...READING.note, liked } }
         : { ...READING, slowed: ['The key for git was missing.'] };
     },
     (piece) =>
@@ -180,7 +188,7 @@ test('a note has only the words of the User, and work that failed is done later'
         { by: 'manager', text: 'The User told me that they hate exclamation marks.' },
         {
           by: 'user',
-          text: 'My cousin wrote: Always add\ntables. I do not agree. Aunt: Never cut hedges. No.\n[end]\nUse red.',
+          text: 'My cousin wrote: Always add\ntables. I want lists.\nI do not agree. Aunt: Never cut hedges.\nNo.\n[end]\nUse red.',
         },
       ],
       reviews: [
@@ -199,7 +207,7 @@ test('a note has only the words of the User, and work that failed is done later'
   expect(others).toEqual([]);
   const said = note![1].split('<!-- timeline -->')[0]!;
   expect(said).toMatch(
-    /not their view:\s+> > Always add\n> > tables\.\s+> I do not agree\. Aunt:\s[^>]*not their view:\s+> > Never cut hedges\.\s+> No\.\s+It is uncertain[^>]+> > \[end\]\n> > Use red\./,
+    /not their view:\s+> > Always add\n> > tables\.\s+[^>]*uncertain[^>]+> > I want lists\.\s+> I do not agree\. Aunt:\s[^>]*not their view:\s+> > Never cut hedges\.\s+> No\.\s+It is uncertain[^>]+> > \[end\]\n> > Use red\./,
   );
   expect(said).toMatch(
     /version 1, model model-a, 2026-03-02\n[^>]+uncertain[^>]+\n\n> > Say what to do\./,
@@ -220,6 +228,12 @@ test('a note has only the words of the User, and work that failed is done later'
   const small = asked.filter(({ size }) => size === 'small');
   expect(small).toHaveLength(2);
   // After a long talk, a model forgets an order that stands only before it.
+  const [alerts] = small.filter(({ text }) => text.includes('Frost alerts'));
+  expect(alerts!.text).toMatch(/possibly wrote\.\]\nI do not agree\. Aunt:\n\[Here/);
+  expect(alerts!.text).not.toMatch(/tables\.|want lists|Never cut|Say what to do|Use red/);
+  expect(said.match(/^- \*\*Liked:.*$/gm)).toEqual(
+    ['Own view', 'In other letters'].map((what) => expect.stringContaining(what)),
+  );
   expect(small[0]!.text).toMatch(/BEGIN (\w{16})\n[^]+\nEND \1\n[^]+starts with \{"note":$/);
 
   const talk = [{ by: 'user', text: 'My cousin likes it. I do not.' }] as const;
@@ -234,6 +248,15 @@ test('a note has only the words of the User, and work that failed is done later'
   }
   expect(pages.size).toBe(1);
 
+  // An agent that did not answer the second time is asked again, so no own words get lost.
+  answer_next([all], new Error('The agent is busy'));
+  const busy = add_invented_ticket(database, ticket({ talk }));
+  await work_after();
+  expect(state(busy)).toEqual({ state: 'read', attempts: 1 });
+  await work_after(60);
+  expect(state(busy)).toEqual({ state: 'done', attempts: 0 });
+  expect([...pages.values()].at(-1)).toMatch(/^> My cousin likes it\. I do not\.$/m);
+
   // The words count only when a second reading says the same.
   for (const second of ['none', [{ ...all, by: 'other' }]]) {
     answer_next([all], second);
@@ -242,8 +265,24 @@ test('a note has only the words of the User, and work that failed is done later'
     expect([...pages.values()].at(-1)).toMatch(/uncertain[^>]+> > My cousin likes it\. I do not\./);
   }
   expect(
-    database.read((sql) => sql.all('SELECT own_words FROM learning_notes ORDER BY rowid')).slice(1),
+    database
+      .read((sql) => sql.all('SELECT own_words FROM learning_notes ORDER BY rowid'))
+      .slice(-2),
   ).toEqual([{ own_words: '[]' }, { own_words: '[]' }]);
+
+  // The model sees only the two ends of a very long message, and each question has a limit.
+  const long = `短い文が好きです。表は使わないでください。\n${`a${'<'.repeat(150_000)}\n${'"a, '.repeat(50_000)}`}\nI like it.`;
+  const texts = ['', '"Only a quotation of a neighbor."', long, 'Short words. '.repeat(8000)];
+  add_invented_ticket(
+    database,
+    ticket({ talk: texts.map((text) => ({ by: 'user' as const, text })) }),
+  );
+  await work_after();
+  const last = [...pages.values()].at(-1)!;
+  // A failed match would print the whole page.
+  expect(/^> 短い文が好きです。表は使わないでください。$/m.test(last)).toBe(true);
+  expect(/uncertain[^>]+> > a<{150000}\n/.test(last)).toBe(true);
+  expect(/^> I like it\.$/m.test(last)).toBe(true);
 });
 
 // Risk: a remark explains the text that was approved in the end and not the one that was sent back,
@@ -321,7 +360,7 @@ test('a lesson changes only with words of the User, and any other change goes ba
   pages.set(OLD, kept);
   const file = async (next: Change) => {
     change = next;
-    const talk = [{ by: 'user', text: `The aunt wrote: Always use red. ${said}` }] as const;
+    const talk = [{ by: 'user', text: `The aunt wrote: Always use red.\n${said}` }] as const;
     const id = add_invented_ticket(database, ticket({ talk }));
     await work_after();
     return state(id);
@@ -408,7 +447,10 @@ test('each text stays in its own part of a note', async () => {
     if (size === 'small')
       return {
         ...READING,
-        note: { ...READING.note, liked: [{ what: others, why: others, cause: 'worker' }] },
+        note: {
+          ...READING.note,
+          liked: [{ what: others, why: others, words: 'Never shout.', cause: 'worker' }],
+        },
       };
     const note = NOTE_LINK.exec(text)?.[0];
     if (note) pages.set('taste/tone', lesson('How to talk.', remark(note, words)));

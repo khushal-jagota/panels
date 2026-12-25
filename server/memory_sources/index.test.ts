@@ -106,6 +106,7 @@ test('a person chooses accounts, channels and links, and a new person starts aga
       await signs_in();
       return { data: [{ createdAt: '2026-12-24T10:00:00Z', direction: 'outgoing', text: 'Hi' }] };
     }
+    await signs_in();
     return cursor
       ? { conversations: [channel('C2')] }
       : {
@@ -142,6 +143,14 @@ test('a person chooses accounts, channels and links, and a new person starts aga
   expect(row(person)).toMatchObject({ learns: false });
   await sources.change({ account_id: person.account_id, learns: true });
   expect(row(person)).toMatchObject({ learns: true, channels: 0 });
+  // Another person signs in to the bot while its channels come.
+  signs_in = async () => {
+    signs_in = async () => {};
+    await connect('slackbot', null, { again: bot });
+  };
+  await connect('slackbot', null, { again: bot });
+  await sources.change({ account_id: bot.account_id, learns: true });
+  expect(row(bot)).toMatchObject({ learns: false, channels: 0 });
 
   for (const add_link of ['northwind.example/blog', 'https://www.youtube.com/@northwind'])
     await sources.change({ add_link });

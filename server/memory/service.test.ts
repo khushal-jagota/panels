@@ -149,6 +149,7 @@ test('the setup starts nothing before the last step, and a failed one names the 
     },
     agents: {
       options: async () => [{ backend_key: 'first', label: 'First' }],
+      did_not_answer: () => ({ kind: 'did_not_answer', agent_label: 'First' }),
       models: async () => ({ models: {}, problem: null }),
       check: async () => problem,
       start: agents_start,

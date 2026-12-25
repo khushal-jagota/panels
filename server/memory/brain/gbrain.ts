@@ -72,6 +72,8 @@ interface Transfer {
   readonly owner_epoch: string;
   readonly manifest: { readonly digest: string };
 }
+/** An agent can need some time to start. */
+const ANSWER_LIMIT_SECONDS = 120;
 /** A login of an agent needs the home folder and the name of the account. */
 const PASSED_NAMES = ['PATH', 'HOME', 'USER', 'LOGNAME', 'LANG'] as const;
 
@@ -123,7 +125,7 @@ export class GBrain {
   /** GBrain asks the model one short question, on the same way as in its own work. */
   async gets_answer(model: AgentModel): Promise<boolean> {
     const asked = ['providers', 'test', '--touchpoint', 'chat', '--model', model_name(model)];
-    const result = await this.run(asked);
+    const result = await this.run(asked, { limit_seconds: ANSWER_LIMIT_SECONDS });
     if (result.code !== 0)
       console.error(String(new MemoryCommandFailed(`gbrain providers test ${model.name}`, result)));
     return result.code === 0;

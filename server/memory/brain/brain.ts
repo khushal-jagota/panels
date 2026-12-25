@@ -23,6 +23,7 @@ import type {
   SearchAccess,
   Talk,
 } from '../contracts.ts';
+import { AGENT_COMMANDS } from '../commands.ts';
 import type { MemoryFolder } from '../folder.ts';
 import { bring_pages } from './bring.ts';
 import { CLAIM_PAGE_TYPES, judge_claim, read_claims } from './claims.ts';
@@ -168,14 +169,17 @@ export class Brain {
     await this.#stop_programs(PROGRAMS_STOP_SECONDS);
     this.#set_activity('off');
   }
-  /** The commands for all who are not the memory itself. */
+  /** The commands for all who are not the memory itself, of those that somebody looked at. */
   async commands(): Promise<readonly MemoryCommandDescription[]> {
     const { agents_client, stopping } = this.#ready();
-    return agents_client.commands(stopping.signal);
+    const commands = await agents_client.commands(stopping.signal);
+    return commands.filter((command) => AGENT_COMMANDS.includes(command.name));
   }
   /** GBrain itself refuses a save outside of `AGENT_FOLDERS`, also when the page has another name. */
   async use(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     const { agents_client, stopping } = this.#ready();
+    if (!AGENT_COMMANDS.includes(name))
+      throw new PlannerError('not_found', 'There is no such command');
     return agents_client.use(name, input, stopping.signal);
   }
   /** On every page. */

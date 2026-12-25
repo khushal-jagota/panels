@@ -114,6 +114,10 @@ export class MemoryAgents {
     };
   }
 
+  did_not_answer(backend_key: string): { kind: 'did_not_answer'; agent_label: string } {
+    const agent_label = this.#options.driver_of(backend_key)?.client.label ?? backend_key;
+    return { kind: 'did_not_answer', agent_label };
+  }
   /** Asks each chosen model one short question. Null when they answer. */
   async check(choices: ModelChoices): Promise<MemoryProblem | null> {
     const { models, problem } = await this.models(choices);
@@ -130,9 +134,9 @@ export class MemoryAgents {
           return null;
         } catch (error) {
           console.error(`${model} of ${backend_key} did not answer the memory`, error);
-          const agent_label = this.#options.driver_of(backend_key)?.client.label ?? backend_key;
           const signed_out = error instanceof AgentAnswerRefused && error.refusal === 'signed_out';
-          return { kind: signed_out ? 'signed_out' : 'did_not_answer', agent_label };
+          const problem = this.did_not_answer(backend_key);
+          return signed_out ? { ...problem, kind: 'signed_out' } : problem;
         }
       }),
     );

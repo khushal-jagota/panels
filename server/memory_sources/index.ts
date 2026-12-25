@@ -116,7 +116,10 @@ export class MemorySources {
     }));
   }
   /** The channels of a Slack account that it can read, with the ones that the person chose. */
-  async channels(account_id: string): Promise<readonly MemoryChannel[]> {
+  channels(account_id: string): Promise<readonly MemoryChannel[]> {
+    return this.channels_of(account_id);
+  }
+  private async channels_of(account_id: string, login?: Login): Promise<readonly MemoryChannel[]> {
     const { database } = this.runtime;
     const account = this.account(account_id);
     if (!has_channels(account.service))
@@ -125,7 +128,7 @@ export class MemorySources {
     const found: MemoryChannel[] = [];
     let cursor = '';
     do {
-      const answer = await this.ask(account_id).tool('list_conversations', {
+      const answer = await this.ask(account_id, login).tool('list_conversations', {
         types: ['public_channel', 'private_channel'],
         excludeArchived: true,
         limit: 200,
@@ -355,7 +358,8 @@ export class MemorySources {
         'validation',
         `Sign in to ${account.service_name}. The memory cannot read with a key.`,
       );
-    const person = this.person(account_id);
+    const login = connections.accounts.read(account_id);
+    const person = connections.accounts.person(login);
     const fresh = database.write((tx) => {
       if (!learns) {
         connections.permissions.take_back_built_in(tx, account_id, MEMORY);
@@ -370,9 +374,9 @@ export class MemorySources {
     // Somebody invited the bot to each of its channels. A person is in many that they did not choose.
     if (!fresh || account.service !== 'slackbot') return;
     try {
-      const found = await this.channels(account_id);
+      const found = await this.channels_of(account_id, login);
       const all = found.map(({ channel_id }) => channel_id);
-      this.choose(account_id, all);
+      if (this.person(account_id) === person) this.choose(account_id, all);
     } catch (error) {
       // The switch is on, and its row asks for the channels.
       console.warn('the channels of the Slack bot could not be read', String(error));

@@ -56,6 +56,8 @@ case "$name $1" in
       let body = "";
       for await (const part of request) body += part;
       if (request.url === "/token") return response.end(JSON.stringify({ access_token: body, expires_in: 60 }));
+      const tools = ["search", "search_by_image", "new_in_gbrain"].map((name) => ({ name }));
+      if (body && JSON.parse(body).method === "tools/list") return response.end(JSON.stringify({ result: { tools } }));
       const text = body && JSON.parse(body).params.name + " " + request.headers.authorization;
       response.end(JSON.stringify({ result: { content: [{ type: "text", text }] } }));
     }).listen(Number(process.argv[1]), "127.0.0.1");
@@ -133,6 +135,9 @@ test('a program that ends starts again, and the memory works without a model', a
     expect(text).toBe('search Bearer gbrain_token');
   };
   await answers();
+  expect((await brain.commands()).map(({ name }) => name)).toEqual(['search']);
+  for (const name of ['search_by_image', 'new_in_gbrain'])
+    await expect(brain.use(name, {})).rejects.toThrow('no such command');
   const recorded = () =>
     JSON.parse(readFileSync(join(folder.root, 'processes.json'), 'utf8')) as {
       processes: [number, string][];
