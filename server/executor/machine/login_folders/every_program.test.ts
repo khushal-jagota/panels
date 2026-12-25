@@ -173,6 +173,12 @@ process.exit(1);`,
       expect(settings, label).toContain(
         join(executor_root, 'agent-accounts', instance_id, account_id),
       );
+      // Only Panels reads a PLAN_ setting. Without another one, the program uses the login of the
+      // person. The version command reads no login.
+      if (!/^argv --version$/m.test(settings))
+        expect(settings.replace(/^PLAN_.*$/gm, ''), label).toContain(
+          join(executor_root, 'agent-accounts', instance_id, account_id),
+        );
       expect(settings, label).not.toContain(other);
       expect(settings, label).not.toContain('of-the-machine');
       // Claude without both of them reads the login of the machine account.
