@@ -4,13 +4,13 @@ import { preview_missing } from './chat_previews.ts';
 import { open } from 'node:fs/promises';
 import { dirname, join, basename } from 'node:path';
 import { realpathSync } from 'node:fs';
-import { Readable } from 'node:stream';
 import { createHash } from 'node:crypto';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { sendFile } from '../core/http/static.ts';
+import { send_sealed_page } from './sealed_page.ts';
 import { file_response_etag } from '../core/http/gzip.ts';
 import {
   dictionaryBody,
@@ -148,30 +148,6 @@ function text_part(text: string, start: string): FilePart {
     version: createHash('sha256').update(bytes).digest('hex'),
   };
 }
-/**
- * HTML of an agent often has no look of its own, because a card gives it one. Alone it gets a
- * simple one, with the colour names that a card has. Every rule of the writer wins.
- */
-const PLAIN_LOOK =
-  '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>@layer panels{:root{color-scheme:light dark;--text:CanvasText;--strong:CanvasText;--quiet:GrayText;--line:color-mix(in srgb,CanvasText 14%,transparent);--fill:color-mix(in srgb,CanvasText 7%,transparent);--page:Canvas;--accent:CanvasText;--good:#2e9e5b;--bad:#d9493a;--series-1:#3b8fd4;--series-2:#d9822b;--series-3:#1f9e8f;--series-4:#8a63d2}body{margin:20px;max-width:720px;font:15px/1.5 system-ui,sans-serif}table{border-collapse:collapse}th,td{padding:6px 12px 6px 0;text-align:left}}</style>';
-/**
- * HTML from an agent opens as a small page with a sealed frame in it. The page inside has no login
- * and cannot reach Panels. It also cannot move the outer page.
- */
-function send_sealed_page(reply: FastifyReply, html: Iterable<string> | AsyncIterable<string>) {
-  async function* page() {
-    yield '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html{color-scheme:light dark}html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}</style><iframe sandbox="allow-scripts allow-forms" srcdoc="';
-    yield in_attribute(PLAIN_LOOK);
-    for await (const piece of html) yield in_attribute(piece);
-    yield '"></iframe>';
-  }
-  return reply
-    .header('cache-control', 'private, no-cache')
-    .header('content-security-policy', 'sandbox allow-scripts allow-forms')
-    .type('text/html; charset=utf-8')
-    .send(Readable.from(page(), { objectMode: false }));
-}
-const in_attribute = (html: string) => html.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
 const requested_part = (request: FastifyRequest) =>
   (request.query as Record<string, string | undefined>)[FILE_PART_QUERY];
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {

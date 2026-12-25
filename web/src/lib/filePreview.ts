@@ -1,4 +1,4 @@
-import { conversationFileAddress } from "../../../server/conversation/logic/file_address";
+import { conversationFileAddress, SEALED_PAGE_QUERY } from "../../../server/conversation/logic/file_address";
 import {
   conversationFileMediaType,
   isSafeConversationFileName
@@ -70,10 +70,12 @@ export function resolvePreview(target: FilePreviewTarget): ResolvedPreview {
     if (target.fileName === undefined) {
       return { kind: target.mediaKind ?? "download", target, href: target.href, label: "Conversation file" };
     }
+    const kind = conversationFileOpening(target.fileName);
     return {
-      kind: conversationFileOpening(target.fileName),
+      kind,
       target,
-      href: target.href,
+      // An HTML file opens as a page that cannot reach Regular Staff.
+      href: kind === "html" ? `${target.href}?${SEALED_PAGE_QUERY}` : target.href,
       label: filenameLabel(target.fileName)
     };
   }
@@ -104,13 +106,10 @@ function openingHere(opens: FileOpening): FileOpening {
   return opens === "pdf" && navigator.pdfViewerEnabled === false ? "download" : opens;
 }
 
-/**
- * A page from chat shows its source, so its scripts never run. The server sends a sound from chat
- * only as a download.
- */
+/** The server sends a sound from chat only as a download. */
 function conversationFileOpening(fileName: string): FileOpening {
   const opens = openingHere(fileOpening(fileName));
-  return opens === "html" ? "text" : opens === "audio" ? "download" : opens;
+  return opens === "audio" ? "download" : opens;
 }
 
 /** Reads no more than the limit, so a very large file never fills the memory of the tab. */

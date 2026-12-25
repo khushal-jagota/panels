@@ -22,6 +22,11 @@ export function count_range(
   return `${range} ${min === max && max === 1 ? one : many}`;
 }
 
+/** How a page asks. `assets/htmlAnswers.js` reads the form. */
+const ASK_IN_HTML = `To ask the User for choices or text, put the fields in <form data-answers>. Give each field a name in words that you will understand in the answer.
+Buttons with the same name are one choice: <button name="Layout" value="Tabs">Tabs</button>. For a control of your own, keep its value in a hidden field, and draw it again when that field gets a change event.
+The answers come back under the note of the decision. Add no send or copy button, and give a whole page a <title>.`;
+
 const HTML_HELP = `HTML, shown straight on the card, in light and dark. Write it here, or give one file: @artifacts/name.html
 Scripts work, but it cannot reach Regular Staff. Put everything inside it, also pictures and scripts, because it cannot see your files.
 Plain h2, p, small, table, button, input and select already look like Regular Staff. Write them plain. Add CSS only for what they cannot do.
@@ -32,7 +37,8 @@ Plain h2, p, small, table, button, input and select already look like Regular St
 - For a few fixed options, use a row of buttons with aria-pressed. For an amount, use input type=range. Regular Staff draws its datalist as marks: <option value="4" label="$4">. Add no other marks.
 - Colours: var(--strong) for what matters most, var(--text), var(--quiet), var(--line) for a hairline, var(--fill) behind a small chosen item, var(--good) and var(--bad) for a result, var(--series-1) to var(--series-4) in a chart.
 - A picture of a real thing, such as a sign or an app screen, has its own colours. Set all of them, also its background.
-If you make your own drag, set touch-action: none on the piece that moves.`;
+If you make your own drag, set touch-action: none on the piece that moves.
+${ASK_IN_HTML}`;
 
 const table_start = (columns: readonly string[]) =>
   [`| ${columns.join(' | ')} |`, `|${columns.map(() => '---').join('|')}|`] as const;
@@ -45,7 +51,7 @@ export function part_rule(part: ProposalPart): string {
         ? `Words and Markdown links only, at most ${part.max_characters} characters (about ${words(part.max_characters)} words).`
         : 'Words and Markdown links only.';
     case 'anything':
-      return 'Text, pictures, films and HTML, in any mix. HTML in the text shows live. Show a file with ![Name](artifacts/page.html), also a picture or a film.';
+      return `Text, pictures, films and HTML, in any mix. HTML in the text shows live. Show a file with ![Name](artifacts/page.html), also a picture or a film.\n${ASK_IN_HTML}`;
     case 'number':
       return `One number${part.unit ? `, in ${part.unit}` : ''}, with no words.`;
     case 'choice':

@@ -30,6 +30,8 @@
   import { card_of_text } from "../../../server/tickets/logic/proposal_parts/contracts.ts";
   import ProposalCard from "./proposalCard/ProposalCard.svelte";
   import ErrorLine from "./ErrorLine.svelte";
+  import { noteWithAnswers } from "../lib/htmlAnswers";
+  import { answersIn, forgetAnswers, proposalAnswers } from "../lib/htmlAnswersKept.svelte";
   import type { PendingAttachment } from "../lib/conversation/attachmentUploads/contracts";
   import { editUploads, resumeDraftUploads } from "../lib/conversation/attachmentUploads/messageDraft";
   import { pendingUploadsAsPieces, publishAttachmentDraft, clearAttachmentDraft } from "../lib/conversation/attachmentUploads/uploads";
@@ -78,7 +80,7 @@
   }
   /** The note and files of a decision that did not go, back in their box. */
   async function restore(saved: SavedDecision): Promise<void> {
-    const message = saved.command.message ?? "";
+    const message = saved.noteAlone ?? saved.command.message ?? "";
     // Words written since then stay, under the note that did not go.
     if (message && !note.text.includes(message)) note.text = note.text ? `${message}\n\n${note.text}` : message;
     if (commandStage) return;
@@ -104,6 +106,8 @@
     decisionRow.classList.add("flash");
   }
   let note = $derived(proposalNote(ticketId, proposal));
+  const answersScope = $derived(proposalAnswers(ticketId, proposal));
+  const answers = $derived(answersIn(answersScope));
   /** The decision on this proposal that waits for the server, and an earlier one that did not count. */
   const waitingDecision = $derived($waitingDecisions.find(entry => identityOf(entry) === decisionKey));
   const allBack = $derived(waitingDecision ? [] : $returnedDecisions.filter(entry => entry.ticketId === ticketId));
@@ -139,13 +143,15 @@
   let visibleError = $derived(error ?? decisionFailures.get(decisionKey));
   async function decide(decision: ReviewDecision, submitted: string, moveOn: (waits: boolean) => Promise<unknown>): Promise<void> {
     const key = decisionKey;
+    const scope = answersScope;
     const submittedNote = note;
     const done = deciding(key);
     error = null; decisionFailures.delete(key);
     try {
-      const outcome = await submitReviewDecision(ticketId, proposal.field, decision);
+      const outcome = await submitReviewDecision(ticketId, proposal.field, decision, answers.count ? submitted : undefined);
       if (outcome === "came_back") return;
       submittedNote.clearSubmitted(submitted);
+      if (outcome === "went_through") forgetAnswers(scope);
       // Run this before checking mounted/decisionKey: the refresh that the decision
       // starts can clear pending_proposal and unmount this bar first.
       await moveOn(outcome === "waiting");
@@ -160,7 +166,7 @@
     const text = note.text;
     await decide(buildProposalApproveDecision({
       proposal: { proposal_id: proposal.proposal_id },
-      message: text,
+      message: noteWithAnswers(text, answers.text),
       attachments: attachmentPieces,
       finalApproval,
       expectedReviewers: originalPlan,
@@ -169,20 +175,20 @@
     }), text, onAccept);
   }
   async function sendBack(message: string): Promise<void> {
-    if (is_brief_field(proposal.field) || locked || !canReturn || holdDecisions || attachmentReadBusy || (!message.trim() && !hasAttachments)) return;
+    if (is_brief_field(proposal.field) || locked || !canReturn || holdDecisions || attachmentReadBusy || (!message.trim() && !hasAttachments && !answers.changed)) return;
     await decide(buildProposalSendBackDecision({
       proposal: { proposal_id: proposal.proposal_id },
-      message,
+      message: noteWithAnswers(message, answers.text),
       attachments: attachmentPieces
     }), message, onReturn);
   }
   let revisionSlot = $state<HTMLElement | null>(null);
   let askingForNote = $state(false);
-  $effect(() => { if (note.text.trim() || hasAttachments) askingForNote = false; });
+  $effect(() => { if (note.text.trim() || hasAttachments || answers.changed) askingForNote = false; });
   function sendItBack(): void {
     if (!canReturn || holdDecisions || attachmentReadBusy) return;
     const message = note.text;
-    if (message.trim() || hasAttachments) void sendBack(message);
+    if (message.trim() || hasAttachments || answers.changed) void sendBack(message);
     else {
       askingForNote = true;
       revisionSlot?.querySelector<HTMLElement>("textarea")?.focus();
@@ -235,6 +241,7 @@
   {/if}
   {#if !composerOnly && is_brief_field(proposal.field) && briefDetail?.employee_configuration_editable}<div class="context"><BriefConfiguration detail={briefDetail} /></div>{/if}
   {#if made?.command.message?.trim()}<p class="decision-kept">{made.command.message}</p>{/if}
+  {#if answers.count && !made}<p class="answers-go" role="status" data-answers-go>{answers.count === 1 ? "1 answer goes" : `${answers.count} answers go`} with your decision</p>{/if}
   <div class="revision" hidden={!!made} bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
     {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote, note)}{:else}
       <DraftComposer draftKey={`proposal:${ticketId}:${proposal.proposal_id}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={note.text} bind:intakeBusy={attachmentReadBusy}
@@ -271,7 +278,7 @@
   {/if}
 {/snippet}
 
-<section inert={stepHeader.inert} class="worker-proposal" class:in-step={!!step} data-proposal-id={proposal.proposal_id} data-proposal-created-at={proposal.created_at} class:composer-only={composerOnly} data-approval-block={step ? undefined : ""} data-artifact-origin="proposal" data-mode="pending" data-field={proposal.field}>
+<section inert={stepHeader.inert} class="worker-proposal" class:in-step={!!step} data-proposal-id={proposal.proposal_id} data-proposal-created-at={proposal.created_at} class:composer-only={composerOnly} data-approval-block={step ? undefined : ""} data-artifact-origin="proposal" data-answers-scope={answersScope} data-mode="pending" data-field={proposal.field}>
   {#if !composerOnly && !step}
   <div class="proposal-line" data-proposal-header>
     <h2>{fieldLabelFor(lifecycle, proposal.field)}</h2>
@@ -304,6 +311,9 @@
   .actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); margin-top:var(--space-5); }
   .return-unavailable { color:var(--tone-tertiary); font-size:var(--type-small); margin:var(--space-2) 0 0; }
   .revision { margin-top:var(--space-5); min-width:0; }
+  .answers-go { margin:var(--space-5) 0 0; font-size:var(--type-small); line-height:18px; color:var(--tone-tertiary); }
+  .answers-go + .revision { margin-top:var(--space-2); }
+  .composer-only > .answers-go { margin-top:0; }
   .revision[data-asking-for-note] :global(.chat-box) { border-color:var(--accent-bright); }
   .decision :global(.button) { height:var(--decision-button-height); padding-inline:18px; }
   .decision :global(.button:is([data-accept], [data-send-back]) svg) { fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }

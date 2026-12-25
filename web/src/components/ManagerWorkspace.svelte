@@ -149,6 +149,7 @@
   {#if restoreError}<ErrorLine error={restoreError} />{/if}
 {/snippet}
 <ManagerFrame
+  owner={{ kind: "manager", id: itemId }}
   class="manager-resource-workspace"
   bind:conversationState
   data-manager-workspace={itemId}

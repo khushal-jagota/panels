@@ -34,6 +34,8 @@ export type SavedDecision = CountedEntry & {
   ticketId: string;
   /** Without `attachments`, which stand beside it. An older version refuses a command that has them. */
   command: Omit<DecisionCommand, "attachments">;
+  /** The words in the note box, when the message also carries answers from HTML. */
+  noteAlone?: string;
   /** An older version keeps the decision when it finds this count and not the files. */
   attachmentCount?: number;
   /** The uploads of the note. An older version kept them in the draft store of one tab. */

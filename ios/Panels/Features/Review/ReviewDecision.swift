@@ -223,6 +223,8 @@ struct ReviewFailedRead: Equatable {
         let manifest: ReviewWorkerManifest
         let final: Bool
         let guidance: DecisionGuidance?
+        /// The words in the note box, when answers go under them.
+        let noteAlone: String?
         let label: String
         var identity: String { DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: proposal) }
 
@@ -235,7 +237,9 @@ struct ReviewFailedRead: Equatable {
             self.manifest = manifest
             self.final = final
             label = manifest.fields.first { $0.id == proposal.field }?.label ?? fallbackLabel
-            guidance = DecisionGuidance.capture(text: text ?? "", server: server, ticketID: ticket.id, proposal: proposal,
+            let answers = KeptAnswers.shared.summary(AnswersScope(server: server, ticketID: ticket.id, proposal: proposal))
+            noteAlone = answers.count > 0 ? text ?? "" : nil
+            guidance = DecisionGuidance.capture(text: answers.under(text ?? ""), server: server, ticketID: ticket.id, proposal: proposal,
                 loadedServer: note.filesDraft.server, loadedDraftID: note.voiceDraftID)
         }
 
@@ -259,6 +263,7 @@ struct ReviewFailedRead: Equatable {
                 ticketTitle: ticket.title, proposalFieldLabel: label)
             work.decisionConversationID = ticket.conversationId
             work.decisionAttachments = files.isEmpty ? nil : files
+            work.decisionNoteAlone = noteAlone
             do {
                 let frozen = try await Outbox.shared.prepareDecision(work, server: server,
                     noteCapturedAt: guidance?.capturedAt ?? work.created, attachmentsCapturedAt: work.created)
