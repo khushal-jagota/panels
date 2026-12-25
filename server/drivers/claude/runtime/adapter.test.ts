@@ -1,3 +1,4 @@
+import { OWNERSHIP_FILE } from '../../../ticket_workspaces/contracts.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,7 +8,10 @@ import { setup } from '../../../tests/conversation_core_fixture.ts';
 import { attachment_cases, attachment_inputs } from '../../testing/attachment_inputs.ts';
 import { parse_safety_refusal } from '../../../conversation/safety_refusal.ts';
 import { encode_backend_event, decode_event_arguments } from '../../../executor/backend_events.ts';
-import { CommandReplyReported } from '../../../conversation/backends/contracts.ts';
+import {
+  CommandReplyReported,
+  PermissionAskRaised,
+} from '../../../conversation/backends/contracts.ts';
 import { readFileSync } from 'node:fs';
 import type { HomeSignInOnMachine } from '../../core/executor.ts';
 import { parse_backend_instance_id } from '../../core/identity.ts';
@@ -376,12 +380,34 @@ it('Claude Code that asks first uses its sandbox only where it can start, and ta
     const settings_folder = join(state.sdk_options.cwd!, '.codex');
     expect(sandbox!.filesystem!.denyWrite).toContain(settings_folder);
     expect(permissions!.ask).toContain(`Edit(/${settings_folder}/**)`);
+    const record = join(state.sdk_options.cwd!, OWNERSHIP_FILE);
+    expect(sandbox!.filesystem!.denyWrite).toContain(record);
+    expect(permissions!.deny).toEqual([`Edit(/${record})`]);
     await state.child.change_access(false);
     await state.child.change_access(true);
     expect(change_access.mock.calls).toEqual([
       [{ asks_first: false }],
       [{ asks_first: true, has_sandbox: true }],
     ]);
+    // A yes for this session leaves no rule in a settings file.
+    await state.prompt(1, 'low');
+    const rules = [{ toolName: 'Bash', ruleContent: 'npm test' }];
+    const answer = state.can_use_tool(
+      'Bash',
+      { command: 'npm test' },
+      {
+        ...{ signal: new AbortController().signal, toolUseID: 'bash', requestId: 'bash' },
+        suggestions: [{ type: 'addRules', behavior: 'allow', rules, destination: 'localSettings' }],
+      },
+    );
+    const raised = () => state.reported.find((event) => event instanceof PermissionAskRaised);
+    await vi.waitFor(() => expect(raised()).toBeDefined());
+    const { ask_id } = (raised() as PermissionAskRaised).ask;
+    await state.child.answer_permission_ask(ask_id, 'always_allow_this_session');
+    expect(await answer).toMatchObject({
+      behavior: 'allow',
+      updatedPermissions: [{ type: 'addRules', rules, destination: 'session' }],
+    });
     await state.child.stop();
   } finally {
     await rm(folder, { recursive: true, force: true });

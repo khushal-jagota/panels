@@ -1,5 +1,5 @@
 /** Asks the User for each command that waits: one card, where the person looks for it. */
-import type { NamedAccount } from '../connections/permissions/index.ts';
+import { has_full_access } from '../agent_access/index.ts';
 import type { ConnectionOperations } from '../connections/service.ts';
 import { encoded } from '../request_cards/delivery.ts';
 import type { ChangeSignal } from '../core/changes/index.ts';
@@ -28,6 +28,9 @@ interface Ended {
   readonly command: WaitingCommand;
   readonly state: 'full_access' | 'allowed_before' | 'gone';
 }
+type NamedAccount = Awaited<
+  ReturnType<ConnectionOperations['permissions']['named_in_script']>
+>[number];
 /** What a script names. Null if this is not known now. */
 type Named = readonly NamedAccount[] | null;
 export interface CommandApprovalsRuntime {
@@ -53,6 +56,9 @@ export class CommandApprovals {
   private stop_looking: (() => void) | undefined;
   /** The scripts whose tools a service did not give yet. */
   private readonly unanswered = new Set<string>();
+  /** The last answer about each script that waits, for a look that a slow service leaves without. */
+  private readonly last_named = new Map<string, readonly NamedAccount[]>();
+  private look_again: (() => void) | undefined;
   constructor(runtime: CommandApprovalsRuntime) {
     this.runtime = runtime;
   }
@@ -78,6 +84,7 @@ export class CommandApprovals {
       if (changed) look();
     };
     const unsubscribe = this.runtime.changes.subscribe(look);
+    this.look_again = look;
     this.stop_looking = () => {
       stopped = true;
       unsubscribe();
@@ -114,17 +121,21 @@ export class CommandApprovals {
       scripts.every((script) => script.approval_id !== approval_id),
     );
     for (const command of waiting)
-      if (!scripts.includes(command)) await this.ask(command.approval_id, null);
-    const settled = await Promise.allSettled(
-      scripts.map(async (script) => {
-        const named = await this.named_accounts(script);
-        await this.correct_cards(({ approval_id }) => approval_id === script.approval_id, named);
-        await this.end_earlier_cards(script, named);
-        await this.ask(script.approval_id, named);
-      }),
+      if (!scripts.includes(command))
+        await one_card(command, () => this.ask(command.approval_id, null));
+    for (const approval_id of this.last_named.keys())
+      if (scripts.every((script) => script.approval_id !== approval_id))
+        this.last_named.delete(approval_id);
+    await Promise.all(
+      scripts.map((script) =>
+        one_card(script, async () => {
+          const named = await this.named_accounts(script);
+          await this.correct_cards(({ approval_id }) => approval_id === script.approval_id, named);
+          await this.end_earlier_cards(script, named);
+          await this.ask(script.approval_id, named);
+        }),
+      ),
     );
-    const failed = settled.find((result) => result.status === 'rejected');
-    if (failed) throw failed.reason;
   }
   private async correct_cards(
     applies: (card: CommandCard) => boolean,
@@ -135,7 +146,9 @@ export class CommandApprovals {
     for (const { conversation_id, body } of database.read((sql) => cards.waiting(sql, 'command'))) {
       if (!applies(body.card)) continue;
       const correction = (sql: ReadSql) => this.correction(sql, conversation_id, body.card, named);
-      if (database.read(correction) !== null) await cards.correct(body.card_id, correction);
+      await one_card(body.card, async () => {
+        if (database.read(correction) !== null) await cards.correct(body.card_id, correction);
+      });
     }
   }
   /** An earlier text of the script can still ask for the same account. */
@@ -171,15 +184,24 @@ export class CommandApprovals {
     const { database, connections } = this.runtime;
     const { approval_id } = script;
     const text = database.read((sql) => this.find(sql, script))?.command.text;
-    if (text === undefined || this.unanswered.has(approval_id)) return null;
+    if (text === undefined) return null;
+    const last = () => this.last_named.get(approval_id) ?? null;
+    if (this.unanswered.has(approval_id)) return last();
     let limit: NodeJS.Timeout | undefined;
+    let is_late = false;
     const accounts = connections.accounts.named_in(text).map(({ account_id }) => account_id);
     this.unanswered.add(approval_id);
     const named = connections.permissions
       .named_in_script(accounts, text)
+      .then((found) => {
+        const changed = encoded(found) !== encoded(last());
+        this.last_named.set(approval_id, found);
+        if (is_late && changed) this.look_again?.();
+        return found;
+      })
       .catch((error: unknown) => {
         console.warn('the services of a script could not be read', script.owner_id, String(error));
-        return null;
+        return last();
       })
       .finally(() => {
         clearTimeout(limit);
@@ -187,7 +209,12 @@ export class CommandApprovals {
       });
     return await Promise.race([
       named,
-      new Promise<null>((resolve) => (limit = setTimeout(resolve, READ_TOOLS_MS, null))),
+      new Promise<Named>((resolve) => {
+        limit = setTimeout(() => {
+          is_late = true;
+          resolve(last());
+        }, READ_TOOLS_MS);
+      }),
     ]);
   }
   /** Ends the wait for a program that has full access now, for a command that the User allowed in
@@ -196,7 +223,7 @@ export class CommandApprovals {
     const { database, now } = this.runtime;
     const ends = (sql: ReadSql) =>
       data.waiting_commands(sql).flatMap((command): Ended[] => {
-        if (data.has_full_access(sql, command.program)) return [{ command, state: 'full_access' }];
+        if (has_full_access(sql, command.program)) return [{ command, state: 'full_access' }];
         if (data.user_allowed_before(sql, command, command.author, command.sha256))
           return [{ command, state: 'allowed_before' }];
         return this.find(sql, command) === null ? [{ command, state: 'gone' }] : [];
@@ -263,6 +290,7 @@ export class CommandApprovals {
           text: command.text,
           secret_names: [...command.secret_names],
           place: in_its_ticket ? null : place,
+          counts_later: data.counts_later(waiting.kind, waiting.author),
           accounts,
         },
       };
@@ -337,6 +365,17 @@ export class CommandApprovals {
     return (
       command && { command, agents: [author, { kind: source!.kind, id: source!.id }], place: null }
     );
+  }
+}
+/** A card that fails does not hold up the others. */
+async function one_card(
+  { approval_id }: { readonly approval_id: string },
+  work: () => Promise<void>,
+): Promise<void> {
+  try {
+    await work();
+  } catch (error) {
+    console.error('The question for a command was not brought up to date', approval_id, error);
   }
 }
 /** Nobody looks for a question in the chat of a Ticket that is done. */

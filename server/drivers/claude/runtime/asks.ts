@@ -194,7 +194,15 @@ export class ClaudeAsks {
       answer = {
         behavior: 'allow',
         updatedInput: { ...parked.tool_input },
-        ...(parked.suggestions.length ? { updatedPermissions: [...parked.suggestions] } : {}),
+        // The label of this answer says how long it counts.
+        ...(parked.suggestions.length
+          ? {
+              updatedPermissions: parked.suggestions.map((rule) => ({
+                ...rule,
+                destination: 'session' as const,
+              })),
+            }
+          : {}),
       };
     else if (option_id === 'decline')
       answer = { behavior: 'deny', message: 'User declined tool execution.' };

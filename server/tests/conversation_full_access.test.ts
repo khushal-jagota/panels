@@ -41,7 +41,7 @@ async function conversation(full_access: { on: boolean; next?: boolean[] }) {
     database: { commitSteps: [(tx) => producer?.finalize_signal(tx)] },
     binds_session_cursor: true,
     core: {
-      program_access: () => ((full_access.next?.shift() ?? full_access.on) ? 'full' : 'ask_first'),
+      has_full_access: () => full_access.next?.shift() ?? full_access.on,
       save_attempt: (id, work, mutations) => producer!.save_attempt(id, work, mutations),
     },
   });
@@ -101,7 +101,7 @@ test('full access allows an ask at once; a failed or switched-off answer and the
   // and is not given back.
   full_access.on = false;
   let settled = false;
-  const settling = f.core.settle_permission_asks_for_full_access(0.3).then(() => {
+  const settling = f.core.apply_program_access(0.3).then(() => {
     settled = true;
   });
   await new Promise((resolve) => setTimeout(resolve, 50));
@@ -159,7 +159,7 @@ test('full access allows an ask at once; a failed or switched-off answer and the
     });
   published.length = 0;
   full_access.on = true;
-  await f.core.settle_permission_asks_for_full_access();
+  await f.core.apply_program_access();
   expect(await answer_calls()).toEqual(['allow', 'allow', 'deny', 'allow', 'allow']);
   expect(waiting()).toHaveLength(2);
   expect(pending_ask()).toBe(true);
@@ -178,11 +178,16 @@ test('full access allows an ask at once; a failed or switched-off answer and the
   expect((await started(0)).resolved_start.dangerous_mode).toBe(true);
   await child.finish();
   await f.core.wait_until_quiescent();
+  // The next message goes to a child with the access of now.
+  const { conversations } = f.core;
+  f.core.discard_child(conversations.get('core')!, conversations.get('core')!.child!);
+  await f.core.wait_until_quiescent();
+  full_access.next = [true];
   await f.send('two', 'two');
-  await vi.waitFor(() => expect(f.children).toHaveLength(2));
-  expect((await started(1)).resolved_start.dangerous_mode).toBe(false);
+  await vi.waitFor(() => expect(f.children).toHaveLength(3));
+  expect((await started(2)).resolved_start.dangerous_mode).toBe(false);
   await vi.waitFor(async () =>
-    expect((await f.children[1]!.inspect()).delivered_text.join('')).toContain('two'),
+    expect((await f.children[2]!.inspect()).delivered_text.join('')).toContain('two'),
   );
 
   // Claude Code takes a change at once, also while it works, and keeps its process.
@@ -197,17 +202,20 @@ test('full access allows an ask at once; a failed or switched-off answer and the
   const running = f.core.conversations.get('core')!.child!;
   Object.assign(running, { change_access });
   full_access.on = true;
-  await f.core.settle_permission_asks_for_full_access();
-  await f.core.settle_permission_asks_for_full_access();
+  const program = f.core.conversations.get('core')!.record.backend_key;
+  change_access.mockRejectedValueOnce(new Error('no answer'));
+  expect(await f.core.apply_program_access()).toEqual({ [program]: 1 });
+  expect(await f.core.apply_program_access()).toEqual({});
+  await f.core.apply_program_access();
   full_access.on = false;
-  await f.core.settle_permission_asks_for_full_access();
-  expect(change_access.mock.calls).toEqual([[false], [true]]);
+  await f.core.apply_program_access();
+  expect(change_access.mock.calls).toEqual([[false], [false], [true]]);
   expect(f.core.conversations.get('core')!.child).toBe(running);
   await f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
 });
 
 // Risk: an ACP agent that does not say what it will touch offers a person its allow choice.
-test('a withheld allow choice is refused to people, and full access uses it', async () => {
+test('a withheld allow choice is refused to people, and an ask with a time limit closes with a no', async () => {
   const full_access = { on: false };
   const { f, child, raise, rows } = await conversation(full_access);
   await raise('untargeted', {
@@ -221,7 +229,7 @@ test('a withheld allow choice is refused to people, and full access uses it', as
   expect(rows(PermissionAnsweredEventPayload)).toEqual([]);
 
   full_access.on = true;
-  await f.core.settle_permission_asks_for_full_access();
+  await f.core.apply_program_access();
   expect(rows(PermissionAnsweredEventPayload)).toMatchObject([
     { ask_id: ask, option_id: 'allow', fate: 'applied', answered_by: 'full_access' },
   ]);
@@ -231,28 +239,29 @@ test('a withheld allow choice is refused to people, and full access uses it', as
       .map((call) => call.arguments?.option_id),
   ).toEqual(['allow']);
   await f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
-});
 
-// Risk: the agent already took silence as a no, and the card still offers a yes that does nothing.
-test('an ask of an agent with a time limit closes with a no before the agent stops waiting', async () => {
-  const { f, raise, rows, waiting, answer_calls } = await conversation({ on: false });
+  // Risk: the agent already took silence as a no, and the card still offers a yes that does nothing.
+  const limited = await conversation({ on: false });
   Object.assign(
     scripted_instance_controls(
-      f.core.options.backend_registry,
-      f.core.conversations.get('core')!.record.backend_key,
+      limited.f.core.options.backend_registry,
+      limited.f.core.conversations.get('core')!.record.backend_key,
     ).capabilities.turns,
     { permissionAskLimitSeconds: 5.3 },
   );
-  await raise('silent');
-  await vi.waitFor(() => expect(rows(PermissionAnsweredEventPayload)).toHaveLength(1));
-  expect(waiting()).toEqual([]);
-  expect(await answer_calls()).toEqual(['deny']);
-  const silent = rows(PermissionAnsweredEventPayload)[0]!;
+  await limited.raise('silent');
+  await vi.waitFor(() => expect(limited.rows(PermissionAnsweredEventPayload)).toHaveLength(1));
+  expect(limited.waiting()).toEqual([]);
+  expect(await limited.answer_calls()).toEqual(['deny']);
+  const silent = limited.rows(PermissionAnsweredEventPayload)[0]!;
   expect(silent).toMatchObject({ option_id: 'deny', answered_by: 'time_limit' });
   expect(
-    row_body(rows(PermissionAskedEventPayload).at(-1)!, { created_at: 0, settlement: silent }),
+    row_body(limited.rows(PermissionAskedEventPayload).at(-1)!, {
+      created_at: 0,
+      settlement: silent,
+    }),
   ).toMatchObject({ state: 'answered', answered_by_time_limit: true });
-  await f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
+  await limited.f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
 });
 
 // Risk: the choice changes, or the time of the agent ends, while the home is off, and the ask of
@@ -298,7 +307,7 @@ test.each([
     restart_of: first.f.database,
     core: {
       backend_registry: registry_of_factories(for_every_built_in_backend(() => remote)),
-      program_access: () => (c.now ? 'full' : 'ask_first'),
+      has_full_access: () => c.now,
       unix_time_now: () => 160,
     },
   });

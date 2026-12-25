@@ -40,4 +40,9 @@ export interface AgentProgramSettings extends AgentProgramAccess {
 }
 export interface AgentAccessResponse {
   readonly programs: readonly AgentProgramSettings[];
+  /**
+   * After a change: how many agents of each program work and could not take it now. They take it
+   * with their next message.
+   */
+  readonly waits_for_next_message?: Readonly<Record<string, number>>;
 }

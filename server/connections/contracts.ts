@@ -45,7 +45,8 @@ export type ActionResult = { state: 'done'; result: unknown } | FailedAction;
 export type ActionAnswer = ActionResult | { state: 'waiting'; card_id: string };
 export type SignInAsked =
   { state: 'connected'; account_id: string } | { state: 'waiting'; card_id: string };
-export type CardAnswer = 'once' | 'always' | 'everything' | 'decline';
+/** Only the card of a command takes `allow_command`. */
+export type CardAnswer = 'once' | 'always' | 'everything' | 'allow_command' | 'decline';
 /** One tool that a request uses. The home names its effect, never the agent. */
 export interface AskedTool {
   tool: string;

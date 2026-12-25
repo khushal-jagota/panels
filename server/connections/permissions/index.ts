@@ -365,6 +365,7 @@ export class Permissions {
     if (body.state !== 'pending') return { value: null, payloads: [] };
     const card = body.card;
     if (card.type === 'command') return this.settle_command(tx, body, card, answer);
+    if (answer === 'allow_command') throw invalid('This card does not take this answer.');
     if (answer === 'decline') {
       body.state = 'declined';
       return cards.tell_agent(
@@ -437,8 +438,9 @@ export class Permissions {
     answer: Settlement,
   ): CardMutation {
     const { cards, now } = this.runtime;
-    if (answer !== 'once' && answer !== 'decline') throw invalid('A command gets one approval.');
-    const allowed = answer === 'once';
+    if (answer !== 'allow_command' && answer !== 'decline')
+      throw invalid('Reload this page to answer. It is from an earlier version of Regular Staff.');
+    const allowed = answer === 'allow_command';
     const script = approvals.approval_state(tx, card.approval_id);
     const waited = approvals.settle_command(
       tx,
@@ -454,7 +456,7 @@ export class Permissions {
             tx,
             account_id,
             { script_id: script.owner_id, name: script.name, sha256: script.sha256 },
-            'everything',
+            'reading',
             now(),
           );
     // A Ticket goes on by itself, so its next step must be looked for now.

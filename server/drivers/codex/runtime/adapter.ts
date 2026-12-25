@@ -88,6 +88,7 @@ import { observe_promise } from '../../../core/promise_observer.ts';
 import type { SelectionChange } from '../../../conversation/logic/run_choice.ts';
 import {
   plan_entries,
+  changed_files,
   tool_call_started,
   tool_call_finished,
   error_summary,
@@ -1313,6 +1314,10 @@ export class CodexAppServerBackendChild implements B.BackendChild {
           await this.sink.report(turn.token, new B.ModelThinkingHappened());
           return;
         }
+        if (value.item.type === 'fileChange') {
+          const step = value.item as P.FileChangeThreadItem;
+          turn.changed_files.set(step.id, changed_files(step));
+        }
         const started = tool_call_started(value.item);
         if (started !== null)
           await this.sink.report(
@@ -1443,7 +1448,11 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       await this.on_user_input(request_id, params as P.ToolRequestUserInputParams);
       return;
     }
-    const ask = permission_ask(method, params);
+    const ask = permission_ask(
+      method,
+      params,
+      (item_id) => this.turn?.changed_files.get(item_id) ?? null,
+    );
     if (ask === null) return;
     const turn = this.turn_for(ask.turn_id);
     if (turn === null) {

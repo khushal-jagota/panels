@@ -445,6 +445,8 @@ export type ConnectionCard =
       secret_names: string[];
       /** Where it runs, if the chat does not say it: a Ticket or a Worker type. */
       place: string | null;
+      /** A yes also counts in later Tickets of the agent that wrote it. */
+      counts_later: boolean;
       /** The accounts that a watch script asks for. The answer counts for them too. */
       accounts: ConnectionCardAccount[];
     };

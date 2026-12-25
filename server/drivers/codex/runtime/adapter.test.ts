@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { ALLOWED_PANELS_COMMANDS } from '../../../agent_access/allowed_commands.ts';
 import { profile_arguments, write_allowed_command_rules } from './access.ts';
-import { PROGRAM_SETTINGS } from '../../../agent_access/program_settings.ts';
+import { READ_ONLY_NAMES } from '../../../agent_access/program_settings.ts';
 import { plain_command } from './asks.ts';
 import { JsonNumber } from '../../../core/http/numeric_json.ts';
 import { decode_notification } from './protocol.ts';
@@ -223,38 +223,22 @@ test.each(attachment_cases)('Codex sends %s in both a new turn and a steer', asy
   }
 });
 
-test('Codex that asks first does not start where its folder of rules is a link', async () => {
-  const folder = await mkdtemp(join(tmpdir(), 'codex-rules-link-'));
-  try {
-    await mkdir(join(folder, 'agent/.codex'), { recursive: true });
-    await mkdir(join(folder, 'other'));
-    await symlink(join(folder, 'other'), join(folder, 'agent/.codex/rules'));
-    await expect(write_allowed_command_rules(join(folder, 'agent'))).rejects.toThrow('is a link');
-    expect(await readdir(join(folder, 'other'))).toEqual([]);
-  } finally {
-    await rm(folder, { recursive: true, force: true });
-  }
-});
-test('a change to the settings of an agent program asks, and an older Codex does not start', async () => {
-  const [, profile] = profile_arguments();
-  for (const name of PROGRAM_SETTINGS) expect(profile).toContain(`"${name}"="read"`);
-  const folder = await mkdtemp(join(tmpdir(), 'codex-settings-'));
-  try {
-    await expect(
-      setup(undefined, undefined, { asks_first_in: folder, older_codex: true }),
-    ).rejects.toThrow('This version of Codex cannot ask first');
-    // The sandbox of a stopped command left the first one. The second one is of a person.
-    await writeFile(join(folder, '.claude'), '', { mode: 0o444 });
-    await writeFile(join(folder, 'opencode.json'), '');
-    const state = await setup(undefined, undefined, { asks_first_in: folder });
-    await state.child.stop();
-    expect((await readdir(folder)).sort()).toEqual(['.codex', 'opencode.json']);
-  } finally {
-    await rm(folder, { recursive: true, force: true });
-  }
-});
-test('Codex that asks first starts in its sandbox with the allowed commands, and its questions name the plain command', async () => {
+test('Codex starts in its sandbox and asks in plain words, or does not start if it cannot ask first', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'codex-asks-first-'));
+  const [, profile] = profile_arguments();
+  for (const name of READ_ONLY_NAMES) expect(profile).toContain(`"${name}"="read"`);
+  await expect(
+    setup(undefined, undefined, { asks_first_in: folder, older_codex: true }),
+  ).rejects.toThrow('This version of Codex cannot ask first');
+  // Its folder of rules is a link.
+  await mkdir(join(folder, 'agent/.codex'), { recursive: true });
+  await mkdir(join(folder, 'other'));
+  await symlink(join(folder, 'other'), join(folder, 'agent/.codex/rules'));
+  await expect(write_allowed_command_rules(join(folder, 'agent'))).rejects.toThrow('is a link');
+  expect(await readdir(join(folder, 'other'))).toEqual([]);
+  // The sandbox of a stopped command left the first one. The second one is of a person.
+  await writeFile(join(folder, '.claude'), '', { mode: 0o444 });
+  await writeFile(join(folder, 'opencode.json'), '');
   const state = await setup(undefined, undefined, { asks_first_in: folder });
   try {
     expect(state.client.start).toHaveBeenCalledWith(
@@ -292,27 +276,46 @@ test('Codex that asks first starts in its sandbox with the allowed commands, and
       } as never);
     await ask({ command: "/bin/bash -lc 'git push origin main'", reason: 'Publish the branch.' });
     await ask({ command: 'curl', networkApprovalContext: { host: 'example.com' } });
+    const changes = [
+      { path: '/elsewhere/a', kind: { type: 'add' } },
+      { path: '/elsewhere/b', kind: { type: 'update', move_path: '/elsewhere/c' } },
+    ];
+    const item = { type: 'fileChange', id: 'files', changes, status: 'inProgress' };
+    const step = { threadId: 'thread', turnId: 'native', item };
+    await state.handler.on_notification('item/started', decode_notification('item/started', step)!);
+    await state.handler.on_server_request('item/fileChange/requestApproval', 2, {
+      ...{ threadId: 'thread', turnId: 'native', itemId: 'files' },
+      ...{ reason: null, grantRoot: null },
+    });
     const asks = state.report.mock.calls.flatMap(([, event]) =>
       event instanceof B.PermissionAskRaised ? [event.ask] : [],
     );
     expect(asks).toMatchObject([
       { title: 'Run a command', detail: 'git push origin main', reason: 'Publish the branch.' },
       { title: 'Use the internet', detail: 'example.com' },
+      {
+        title: 'Change files',
+        detail: 'add /elsewhere/a\nupdate /elsewhere/b and move it to /elsewhere/c',
+      },
     ]);
+    await state.child.stop();
+    const left = (await readdir(folder)).sort();
+    expect(left).toEqual(['.codex', 'agent', 'opencode.json', 'other']);
   } finally {
     await state.child.stop();
     await rm(folder, { recursive: true, force: true });
   }
 });
 
-test.each([
-  [`/bin/bash -lc "echo \\"hi\\" '\\$HOME'"`, `echo "hi" '$HOME'`],
-  [`bash -c 'it'"'"'s'`, `it's`],
-  // More than one word after the shell is not one command, so a person reads all of it.
-  [`bash -c 'echo a' b`, `bash -c 'echo a' b`],
-  ['git status', 'git status'],
-])('the question for %s shows %s', (given, shown) => {
-  expect(plain_command(given)).toBe(shown);
+test('the question for a command shows what the agent wrote', () => {
+  for (const [given, shown] of [
+    [`/bin/bash -lc "echo \\"hi\\" '\\$HOME'"`, `echo "hi" '$HOME'`],
+    [`bash -c 'it'"'"'s'`, `it's`],
+    // More than one word after the shell is not one command, so a person reads all of it.
+    [`bash -c 'echo a' b`, `bash -c 'echo a' b`],
+    ['git status', 'git status'],
+  ] as const)
+    expect(plain_command(given), given).toBe(shown);
 });
 
 async function thread_starts_with_its_effort(cursor: string | null, method: string) {

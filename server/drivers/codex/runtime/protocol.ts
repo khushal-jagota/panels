@@ -361,7 +361,8 @@ export const CollabAgentToolCallThreadItem = {
 export type CollabAgentToolCallThreadItem = ReturnType<typeof CollabAgentToolCallThreadItem.read>;
 export const FileChangeKind = {
   read(value: unknown) {
-    return { type: string(object(value).type) };
+    const kind = object(value);
+    return { type: string(kind.type), move_path: optional(kind.move_path, string) };
   },
 };
 export type FileChangeKind = ReturnType<typeof FileChangeKind.read>;
@@ -723,6 +724,7 @@ export const FileChangeRequestApprovalParams = {
     const item = object(value);
     return {
       ...turn_identity(item),
+      itemId: identifier(item.itemId),
       reason: optional(item.reason, string),
       grantRoot: optional(item.grantRoot, string),
     };

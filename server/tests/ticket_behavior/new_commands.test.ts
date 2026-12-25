@@ -102,7 +102,7 @@ test('a new or changed command asks once', { timeout: 90_000 }, async () => {
   const asked = await question(world);
   expect(asked.words).toMatchObject({
     title: 'Let Regular Staff run the command “Checks”',
-    line: 'If the command changes, it asks again.',
+    line: 'If the command changes, it asks again. A yes also counts in later Tickets of this agent.',
     detail: 'It runs with full access.',
   });
   expect(asked.card).toMatchObject({ text: 'npm test', runs: 'command' });
@@ -115,11 +115,11 @@ test('a new or changed command asks once', { timeout: 90_000 }, async () => {
     expect(
       (
         await agent.request('POST', `/connections/cards/${asked.card_id}/answer`, {
-          answer: 'once',
+          answer: 'allow_command',
         })
       ).status,
     ).not.toBe(200);
-  await answer(world, asked, 'once');
+  await answer(world, asked, 'allow_command');
   await world.settle();
   expect(runs(ticket)).toMatchObject([{ command_text: 'npm test' }]);
   world.end_command(ticket, { exit_status: 1 });
@@ -214,7 +214,7 @@ test('a new or changed command asks once', { timeout: 90_000 }, async () => {
   };
   const first_day = await next_day();
   expect(runs(first_day)).toEqual([]);
-  await answer(world, await question(world), 'once');
+  await answer(world, await question(world), 'allow_command');
   await world.settle();
   expect(runs(first_day)).toHaveLength(1);
   services.database.write((tx) =>
@@ -237,7 +237,9 @@ test('a new or changed command asks once', { timeout: 90_000 }, async () => {
   await ok(
     manager.request('POST', '/worker-types', { ...type, stages, fields, edited_from: type }),
   );
-  await answer(world, await question(world), 'once');
+  const of_type = await question(world);
+  expect(of_type.words.line).not.toContain('later Tickets');
+  await answer(world, of_type, 'allow_command');
   await ok(
     manager.request('POST', '/tickets', { title: 'Of the type', brief: '', worker_type: 'coding' }),
   );
@@ -322,7 +324,7 @@ test('a new or changed command asks once', { timeout: 90_000 }, async () => {
       expect(existsSync(mark(name)), name).toBe(false);
       const asked = await question(world);
       expect(asked.words.title).toBe(title);
-      await answer(world, asked, 'once');
+      await answer(world, asked, 'allow_command');
       expect(await run()).toMatchObject(passed);
       expect(await run()).toMatchObject(passed);
       expect(existsSync(mark(name)), name).toBe(true);

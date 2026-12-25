@@ -35,7 +35,7 @@ const withQueries = ((renderer: never, props: never) => {
 describe("the question for a command", () => {
   const card = {
     kind: "connection_card", card_id: "card-1", state: "pending", delivery: null,
-    card: { type: "command", approval_id: "a", runs: "command", name: "Checks", text: "npm test\u202e && ls", secret_names: [], place: null, accounts: [] },
+    card: { type: "command", approval_id: "a", runs: "command", name: "Checks", text: "npm test\u202e && ls", secret_names: [], place: null, counts_later: false, accounts: [] },
     words: { title: "Let Regular Staff run the command “Checks”", line: "If the command changes, it asks again.", detail: "It runs with full access.", settled: null, about: null, recipients: null }
   } as const;
   it("shows the whole text with its hidden characters, and two answers", () => {

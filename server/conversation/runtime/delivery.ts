@@ -35,8 +35,12 @@ import {
   SessionLoadFailed,
   BackendAdapterError,
 } from '../backends/contracts.ts';
-import { has_full_access } from './answers.ts';
-import { child_full_access, take_current_access } from './access.ts';
+import {
+  access_at_start,
+  agent_has_full_access,
+  child_full_access,
+  take_current_access,
+} from './access.ts';
 import type { BackendChild, TurnToken } from '../backends/contracts.ts';
 import {
   PromptDeliveryRefusalReason as R,
@@ -181,14 +185,13 @@ async function ensure_child(
   );
   if ('refusal' in account) throw new BackendSpawnFailed(account.refusal);
   const instance = host.options.backend_registry.require_live(program);
-  const full_access = has_full_access(host, state);
+  const full_access = agent_has_full_access(host, state);
   const resolved = new ResolvedConversationStart({
     ...previous,
     // An older machine does not know an account, so the first one is not named.
     ...(account.account_id === program ? {} : { account_id: account.account_id }),
     ...message.selection_change,
-    dangerous_mode: full_access,
-    asks_first: !full_access && instance.capabilities.sessions.startsWithFullAccessUnlessTold,
+    ...access_at_start(full_access, instance.capabilities.sessions),
   });
   const sink = host.make_sink(state);
   state.child_event_sink = sink;
@@ -532,6 +535,10 @@ export async function deliver_prompt(
     let wire_content = await compose(host, state, sender_content);
     if (interruption_notice !== null)
       wire_content = with_notice_in_front(host, state, interruption_notice, wire_content);
+    // Each message goes to an agent with the access of now. It starts a new turn, so a new child for
+    // it cuts no turn short.
+    if (planner !== null && !(await take_current_access(host, state, target)))
+      throw new NeedsRebind(`${planner.driver_kind} restarts so its access applies`);
     owned(host, state, reservation);
     host.start_admission.bind_source(reservation.token, target);
     reservation.messages = survivors;
@@ -567,9 +574,6 @@ export async function deliver_prompt(
   };
   let rebound = false;
   try {
-    // This message starts a new turn, so restarting the child for it cuts no turn short.
-    if (had_child && planner !== null && !(await take_current_access(host, state, child)))
-      throw new NeedsRebind(`${planner.driver_kind} restarts so its access applies`);
     if (had_child && planner !== null) {
       const current = selection_of(child);
       const plan = planner.plan_selection_transition({

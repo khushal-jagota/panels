@@ -10,6 +10,10 @@
   /* A direct request names no tool, so its content is the only thing that says what it does. */
   let open = $state(untrack(() => settled === null && body.card.type === "action" && body.card.tool === null));
   const service = $derived(body.card as Exclude<ConnectionCard, { type: "cloud_setup" | "command" }>);
+  let textHeight = $state(0);
+  let text = $state<HTMLPreElement>();
+  const lineCount = $derived(body.card.type === "command" ? body.card.text.trimEnd().split("\n").length : 0);
+  const isCut = $derived(textHeight > 0 && text !== undefined && text.scrollHeight > text.offsetHeight);
   const lines = $derived(body.card.type === "action" ? requestLines(body.card.input) : null);
 </script>
 
@@ -19,7 +23,8 @@
   {#if settled}
     <CardRow icon={mark} label={settled} preview={body.words.title}><pre>{visible(body.card.text)}</pre></CardRow>
   {:else}
-    <pre class="command" data-command-text>{visible(body.card.text)}</pre>
+    <pre class="command" data-command-text bind:this={text} bind:offsetHeight={textHeight}>{visible(body.card.text)}</pre>
+    {#if isCut}<p class="cut">{lineCount > 1 ? `${lineCount} lines.` : "One long line."} Scroll to read all of it.</p>{/if}
     <p class="note">{body.words.detail}</p>
   {/if}
 {:else if lines}
@@ -35,6 +40,7 @@
   .lines span { display:block; color:var(--cv-system-ink); font-size:var(--cv-type-caption); line-height:var(--cv-leading-caption); }
   pre { margin:0; max-height:360px; overflow:auto; overscroll-behavior:contain; color:var(--cv-t2); font:var(--cv-type-caption)/var(--cv-leading-caption) var(--cv-mono, monospace); white-space:pre-wrap; overflow-wrap:anywhere; }
   .command { padding:var(--cv-s2) var(--cv-s3, 12px); border-radius:var(--cv-r-lg); background:var(--cv-list-card); }
+  .cut { margin:var(--cv-s2) 0 0; color:var(--cv-t1); font:var(--cv-weight-body) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font); }
   .note { margin:var(--cv-s2) 0 0; color:var(--cv-t2); font:var(--cv-weight-body) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font); }
   .detail { margin:0; color:var(--cv-t2); }
 </style>

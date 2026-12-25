@@ -7,7 +7,7 @@
   import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import { mutateJson } from "../../lib/mutate";
   import { queries } from "../../lib/queryCatalogue";
-  import { afterTheChange, allToAskFirst, hasAChoice, isMixed, missingSandboxText, type AgentProgramSettings, type ProgramAccess } from "../../lib/settings/agentPrograms";
+  import { afterTheChange, allToAskFirst, has_a_choice, isMixed, missingSandboxText, type AgentProgramSettings, type ProgramAccess } from "../../lib/settings/agentPrograms";
   import { saveFailureText } from "../../lib/settings/saveFailure";
   import SettingsRead from "./SettingsRead.svelte";
   import SettingsRow from "./SettingsRow.svelte";
@@ -45,7 +45,7 @@
       await client.cancelQueries({ queryKey: queries.agentAccess().queryKey });
       client.setQueryData(queries.agentAccess().queryKey, held => held && { ...held, body: saved });
       for (const program of saved.programs)
-        if (settled.includes(program.program)) { said[program.program] = afterTheChange(program); delete chosen[program.program]; }
+        if (settled.includes(program.program)) { said[program.program] = afterTheChange(program, saved.waits_for_next_message?.[program.program]); delete chosen[program.program]; }
     } catch (error) {
       for (const name of mine()) { delete chosen[name]; failed[name] = saveFailureText(error, "Could not save. Regular Staff did not change this program."); }
     }
@@ -60,7 +60,7 @@
 
 {#snippet row(program: AgentProgramSettings)}
   {@const icon = icons.get(program.program)}
-  {@const words = program.access === "full" && hasAChoice(program) ? null : program.without_full_access}
+  {@const words = program.access === "full" && has_a_choice(program) ? null : program.without_full_access}
   {@const missing = program.access === "ask_first" ? program.missing_sandbox : []}
   {@const note = said[program.program]}
   {#snippet lead()}{#if icon}<img class="program-mark" src={icon.url} alt="" data-mono-mark={icon.monochrome || undefined} />{/if}{/snippet}
@@ -78,10 +78,10 @@
       options={[{ value: "ask_first", label: program.choice === "skip" ? "Skip" : "Ask first" }, { value: "full", label: "Full access" }]}
       bind:value={() => program.access, next => { if (next !== program.access) void choose({ [program.program]: next as ProgramAccess }); }} />
   {/snippet}
-  <SettingsRow label={program.label} {lead} stack={hasAChoice(program)} rowId={`agents:program:${program.program}`} error={failed[program.program] ?? null}
+  <SettingsRow label={program.label} {lead} stack={has_a_choice(program)} rowId={`agents:program:${program.program}`} error={failed[program.program] ?? null}
     description={words || missing.length || note ? description : undefined}
-    value={hasAChoice(program) ? undefined : { quiet: program.choice === "always_full" ? "Always full access" : "Always asks" }}
-    control={hasAChoice(program) ? control : undefined} />
+    value={has_a_choice(program) ? undefined : { quiet: program.choice === "always_full" ? "Always full access" : "Always asks" }}
+    control={has_a_choice(program) ? control : undefined} />
 {/snippet}
 
 <SettingsRead title="Agent programs" first={false} error={access.error} hasData={access.data !== undefined} onRetry={() => access.refetch()}

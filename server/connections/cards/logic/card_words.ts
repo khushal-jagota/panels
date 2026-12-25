@@ -68,7 +68,13 @@ function own_words({
     const parts = uses.length ? `${what} or an account` : what;
     return {
       title: `Let Regular Staff run the ${what} “${card.name}”`,
-      line: [card.place, `If the ${parts} changes, it asks again.`].filter(Boolean).join(' '),
+      line: [
+        card.place,
+        `If the ${parts} changes, it asks again.`,
+        card.counts_later && 'A yes also counts in later Tickets of this agent.',
+      ]
+        .filter(Boolean)
+        .join(' '),
       detail: ['It runs with full access.', keys && `Its saved keys: ${keys}.`, ...uses]
         .filter(Boolean)
         .join(' '),

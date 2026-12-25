@@ -27,7 +27,7 @@ import {
 import type { LifecycleFact } from '../record/lifecycle.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 import type { ConversationCoreOptions, RuntimeMutation } from './contracts.ts';
-import { change_access_of_running_agents } from './access.ts';
+import { agent_has_full_access, change_access_of_running_agents } from './access.ts';
 import { field_mutation } from './save_attempt.ts';
 import type { ConversationState } from './state.ts';
 import { same_turn } from './state.ts';
@@ -215,10 +215,6 @@ async function answer_request(
     return fate;
   });
 }
-export const has_full_access = (
-  host: { readonly options: Pick<ConversationCoreOptions, 'program_access'> },
-  state: ConversationState,
-): boolean => host.options.program_access?.(state.record.backend_key) === 'full';
 export function answer_permission_ask(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -234,7 +230,7 @@ export function answer_permission_ask(
     answer_request(host, state, (running, child) =>
       // Read here, under the conversation lock, just before the child is told. An automatic answer
       // never starts after the choice changed.
-      answered_by === 'full_access' && !has_full_access(host, state)
+      answered_by === 'full_access' && !agent_has_full_access(host, state)
         ? null
         : select(running, child),
     ),
@@ -337,15 +333,14 @@ async function settle_within(work: readonly Promise<void>[], seconds: number): P
  * Let answers already on their way finish first; an answer that misses the time bound counts as
  * sent and is never given back.
  */
-export async function settle_permission_asks_for_full_access(
+export async function apply_program_access(
   host: SqliteProcessConversationSystem,
   seconds = FULL_ACCESS_SETTLE_SECONDS,
-): Promise<void> {
+): Promise<Readonly<Record<string, number>>> {
   await settle_within([...host.full_access_answers], seconds);
-  await settle_within(
-    [...change_access_of_running_agents(host), ...settle_waiting_asks(host)],
-    seconds,
-  );
+  const { work, waits_for_next_message } = change_access_of_running_agents(host);
+  await settle_within([...work, ...settle_waiting_asks(host)], seconds);
+  return waits_for_next_message();
 }
 /** The choice can change, and a time limit can pass, while the home is off. */
 export async function settle_permission_asks_after_restart(
@@ -370,7 +365,7 @@ function settle_waiting_asks(host: SqliteProcessConversationSystem): Promise<voi
   const work: Promise<void>[] = [];
   for (const conversation_id of host.options.store.conversations_with_waiting_permission_asks()) {
     const state = host.conversation_state(conversation_id);
-    const on = state !== null && has_full_access(host, state);
+    const on = state !== null && agent_has_full_access(host, state);
     for (const ask_id of [...(state?.running_turn?.pending_permission_ask_ids ?? [])]) {
       if (!on) {
         work.push(host.release_full_access_ask(conversation_id, ask_id));

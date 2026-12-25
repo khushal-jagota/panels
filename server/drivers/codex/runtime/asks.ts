@@ -32,6 +32,8 @@ export function plain_command(command: string): string {
 export function permission_ask(
   method: string,
   params: P.HandledServerRequest,
+  /** The changes that Codex named when this step started. */
+  changed_files: (item_id: string) => string | null,
 ): { turn_id: string; title: string; detail: string | null; reason: string | null } | null {
   if (method === 'item/commandExecution/requestApproval') {
     const given = params as P.CommandExecutionRequestApprovalParams;
@@ -48,7 +50,13 @@ export function permission_ask(
     return {
       turn_id: given.turnId,
       title: 'Change files',
-      detail: given.grantRoot,
+      detail:
+        [
+          changed_files(given.itemId),
+          given.grantRoot && `From now on, every file in ${given.grantRoot}`,
+        ]
+          .filter(Boolean)
+          .join('\n') || null,
       reason: given.reason,
     };
   }

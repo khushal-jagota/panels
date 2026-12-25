@@ -1,5 +1,6 @@
 import { lstat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
+import { OWNERSHIP_FILE } from '../ticket_workspaces/contracts.ts';
 
 /**
  * The settings of agent programs in the folder where they start. An agent that asks first needs a
@@ -37,13 +38,16 @@ export const PROGRAM_SETTINGS: readonly string[] = [
   'opencode.jsonc',
 ];
 
+/** What an agent that asks first reads and does not write in its folder. */
+export const READ_ONLY_NAMES: readonly string[] = [...PROGRAM_SETTINGS, OWNERSHIP_FILE];
+
 /**
  * While a command runs, a sandbox puts an empty read-only file in place of each name that is not
  * there. Codex leaves these files behind when it stops in the middle of a command.
  */
 export async function remove_sandbox_placeholders(folder: string): Promise<void> {
   await Promise.all(
-    PROGRAM_SETTINGS.map(async (name) => {
+    READ_ONLY_NAMES.map(async (name) => {
       const path = join(folder, name);
       try {
         const file = await lstat(path);

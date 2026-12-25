@@ -1054,17 +1054,21 @@ test('a watch script asks once, with the account that it uses', async () => {
     detail: `It runs with full access. It uses ${second.card.accounts[0].service_name}${name ? ` with ${name}` : ''}.`,
   });
   // A press on the screen that did not show the account.
-  await answer(first.card_id, 'once');
+  await answer(first.card_id, 'allow_command');
   expect(state()).toEqual({ state: 'waiting' });
   // The next login can be another person's.
   await connect({ account_id: account });
-  await answer(second.card_id, 'once');
+  await answer(second.card_id, 'allow_command');
   expect(state()).toEqual({ state: 'waiting' });
   expect(approved()).toEqual([]);
 
-  await answer((await only_card()).card_id, 'once');
+  const third = await only_card();
+  // The card of a command has its own answer.
+  expect((await answer(third.card_id, 'once')).statusCode).toBe(400);
+  expect(state()).toEqual({ state: 'waiting' });
+  await answer(third.card_id, 'allow_command');
   expect(state()).toEqual({ state: 'allowed' });
-  expect(approved()).toMatchObject([{ name: 'notes', covers: 'everything' }]);
+  expect(approved()).toMatchObject([{ name: 'notes', covers: 'reading' }]);
   expect(await read_by(id, text)).toBe('done');
 
   // A changed text asks with one card, also when the earlier text still asks for the account.
@@ -1115,11 +1119,29 @@ test('a watch script asks once, with the account that it uses', async () => {
   await vi.waitFor(() => expect(shown()).toEqual([0, 0]), { timeout: 5_000 });
   await vi.waitFor(() => expect(looks.mock.calls.length).toBeGreaterThan(1), { timeout: 5_000 });
   expect(lists).toHaveBeenCalledTimes(1);
+  // The late answer starts a new look by itself.
   answers([]);
-  await delay(0);
-  changes.emit();
   await vi.waitFor(() => expect(shown()).toEqual([0, 1]), { timeout: 5_000 });
   approvals.stop();
+
+  // One card that fails does not hold up the next one.
+  for (const { card_id } of cards().filter(({ state }) => state === 'pending'))
+    await answer(card_id, 'decline');
+  save(`${text} // last`);
+  const more = { ...checks, label: 'Lint', command: { ...command, text: 'npm run lint' } };
+  f.database.write((tx) =>
+    edit_ticket(tx, ticket_id, {
+      edit: { add_stages: [more] },
+      title_max_chars: 200,
+      principal: ctx.principal,
+      now: 100,
+    }),
+  );
+  vi.spyOn(operations.cards, 'record').mockRejectedValueOnce(new Error('not now'));
+  await approvals.settle();
+  expect(shown()).toEqual([1]);
+  await approvals.settle();
+  expect(shown()).toEqual([1, 0]);
 });
 
 test('a refused login and a lost key show signed out, and a new sign-in continues the agent', async () => {

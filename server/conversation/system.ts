@@ -720,8 +720,8 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   settle_permission_asks_after_restart(): Promise<void> {
     return answers.settle_permission_asks_after_restart(this);
   }
-  settle_permission_asks_for_full_access(seconds?: number): Promise<void> {
-    return answers.settle_permission_asks_for_full_access(this, seconds);
+  apply_program_access(seconds?: number): Promise<Readonly<Record<string, number>>> {
+    return answers.apply_program_access(this, seconds);
   }
   async release_full_access_ask(conversation_id: string, ask_id: string): Promise<void> {
     const state = this.conversation_state(conversation_id);

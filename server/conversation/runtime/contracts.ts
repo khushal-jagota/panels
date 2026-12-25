@@ -121,7 +121,7 @@ export interface ConversationCoreOptions {
   readonly publish_frame?: (conversation_id: string, frame: ConversationLiveTailFrame) => void;
   readonly publish_status_changed?: (conversation_id: string) => void;
   /** What the User lets this agent program do now. Absent means a question first. */
-  readonly program_access?: (program: string) => ProgramAccess;
+  readonly has_full_access?: (program: string) => boolean;
   /** What the memory brings for the message that goes now. It reads the talk only if it can. */
   readonly bring_memories?: (read_talk: () => Talk | null) => Promise<BroughtPages | null>;
   readonly emit_change?: () => void;
