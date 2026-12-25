@@ -141,6 +141,7 @@ export async function check_machine_without_home(): Promise<void> {
   const options = {
     folder,
     child_processes: null as never,
+    programs: {},
     now: () => now,
     start: (settings: () => ConnectorSettings) => (connector = in_this_process(settings)),
   };
@@ -178,6 +179,7 @@ export async function check_machine_without_home(): Promise<void> {
     state: 'active',
     permissions: { permission: 'changes', custom_base: null, choices: {} },
     scripts: [],
+    program_login: null,
     login: {
       id: `login-${service}`,
       service,
@@ -190,6 +192,7 @@ export async function check_machine_without_home(): Promise<void> {
   const replica: Replica = {
     connector_version: connector_version(),
     dangerous_mode: false,
+    programs: {},
     accounts: [
       account('airtable', HOUR),
       account('linear', -HOUR, { permissions: none }),
@@ -264,7 +267,8 @@ export async function check_machine_without_home(): Promise<void> {
     expect(await works.run(direct('airtable'))).toMatchObject({ state: 'done' });
     expect(await works.run(direct('airtable'), true)).toBeNull();
     expect(sent).toEqual(['api.airtable.com Bearer access']);
-    expect(connector.starts).toBe(2);
+    // A new choice is not in the store, so the connector goes on.
+    expect(connector.starts).toBe(1);
 
     await works.stop();
     await check_door(options, replica, sent);

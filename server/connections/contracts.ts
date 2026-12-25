@@ -1,4 +1,5 @@
 import type { RequestContext } from '../core/contracts.ts';
+import type { ReadSql } from '../core/database/contracts.ts';
 import type { ToolEffect } from '../shared/connections.ts';
 import type { ConnectorOutcome, ConnectorTool } from './connector/client.ts';
 
@@ -84,6 +85,8 @@ export type ProgramAnswer<T> =
 export interface ServiceProgram {
   /** Lines in the list of tools that only the program can use. One of them only reads. */
   readonly tools: readonly ConnectorTool[];
+  /** What the program must know beside the login to work on a machine whose home is away. */
+  facts_for_machine(sql: ReadSql, machine_id: string): unknown;
   /** What to use in place of `panels service run` for these tools. */
   readonly use_instead: string;
   /** Does one request that a person allowed after the question. */

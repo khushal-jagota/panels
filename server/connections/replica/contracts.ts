@@ -18,11 +18,14 @@ export interface CopiedAccount extends AccountFacts {
   is_mcp: boolean;
   /** Null: this login stays on the home, so its actions wait for the home. */
   login: CopiedLogin | null;
+  /** The login that a program of ours adds itself, such as the one for `git`. */
+  program_login: string | null;
 }
 /** One action of an agent on a machine whose home was away. It has no input and no result. */
 export interface DoneAlone {
   at: number;
-  conversation_id: string;
+  /** Null for a command run. */
+  conversation_id: string | null;
   account_id: string;
   /** Null for a request outside the list of tools. */
   tool: string | null;
@@ -34,4 +37,6 @@ export interface Replica {
   dangerous_mode: boolean;
   accounts: CopiedAccount[];
   mcp_services: CopiedMcpService[];
+  /** By service: what its program must know beside the login. */
+  programs: Record<string, unknown>;
 }

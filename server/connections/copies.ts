@@ -26,9 +26,9 @@ export class ConnectionCopies {
     this.runtime = runtime;
   }
   /** Goes out with each accepted lease, so a fault here must not refuse the lease. */
-  hash(): string | null {
+  hash(machine_id: string): string | null {
     try {
-      const replica = make_replica(this.runtime);
+      const replica = make_replica(this.runtime, machine_id);
       return replica && replica_hash(replica);
     } catch (error) {
       console.warn('the copy of the connections was not made', String(error));
@@ -36,13 +36,13 @@ export class ConnectionCopies {
     }
   }
   take(machine_id: string): Replica {
-    const replica = make_replica(this.runtime);
+    const replica = make_replica(this.runtime, machine_id);
     if (!replica) throw new PlannerError('retry_later', 'The logins are not on this computer.');
     const { database, now } = this.runtime;
     database.write((tx) => {
       forget_copies(tx, machine_id);
-      for (const { account_id, service_name, name, login } of replica.accounts)
-        if (login)
+      for (const { account_id, service_name, name, login, program_login } of replica.accounts)
+        if (login || program_login)
           tx.run(
             'INSERT INTO connection_copies(machine_id,account_id,service_name,account_name,sent_at) VALUES(?,?,?,?,?)',
             [machine_id, account_id, service_name, name, now()],

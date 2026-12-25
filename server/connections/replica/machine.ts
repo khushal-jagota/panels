@@ -18,7 +18,14 @@ import type { ConnectorTool } from '../connector/client.ts';
 import { ConnectorProcess } from '../connector/process.ts';
 import type { Connector, ConnectorSettings } from '../connector/process.ts';
 import { failed } from '../contracts.ts';
-import type { ActionRequest, ActionResult } from '../contracts.ts';
+import type {
+  Acted,
+  ActionRequest,
+  ActionResult,
+  FailedAction,
+  ProgramAction,
+  ProgramAnswer,
+} from '../contracts.ts';
 import { CONNECTOR_FILE_LINK, takes_a_file } from '../files/logic/links.ts';
 import { tool_choice } from '../permissions/logic/choices.ts';
 import { decide } from '../permissions/logic/decide.ts';
@@ -28,6 +35,7 @@ import { connector_version, replica_hash } from './home.ts';
 import { SavedReplica } from './saved.ts';
 import { RENEWED_ON_MACHINES } from './what_travels.ts';
 
+const USE_THE_PROGRAM = 'Use the program of this service for this, such as git or gh.';
 export const WAITS_FOR_HOME = 'waits_for_home';
 /** The connector needs about 220 MB, and an agent uses it a few times and then not for long. */
 const IDLE_MILLISECONDS = 10 * 60_000;
@@ -36,6 +44,8 @@ export interface MachineConnectionsOptions {
   readonly folder: string;
   readonly child_processes: OwnedChildProcesses;
   readonly now?: () => number;
+  /** The tools of each program of ours, such as `git`. */
+  readonly programs: Readonly<Record<string, readonly ConnectorTool[]>>;
   readonly start?: (settings: () => ConnectorSettings) => Connector;
 }
 export class MachineConnections {
@@ -43,11 +53,13 @@ export class MachineConnections {
   private readonly connector: Connector;
   private readonly client: ConnectorClient;
   private readonly store: string;
+  private readonly programs: MachineConnectionsOptions['programs'];
   private changing: Promise<void> = Promise.resolve();
   private idle: NodeJS.Timeout | undefined;
   constructor(options: MachineConnectionsOptions) {
     this.saved = new SavedReplica(options.folder, options.now ?? Date.now);
     this.store = options.folder + '-store';
+    this.programs = options.programs;
     const settings = () => this.settings();
     this.connector =
       options.start?.(settings) ?? new ConnectorProcess(options.child_processes, settings);
@@ -79,8 +91,10 @@ export class MachineConnections {
     return replica && replica_hash(replica);
   }
   async keep(replica: Replica): Promise<void> {
+    const before = this.saved.read();
     this.saved.write(replica);
-    await this.rest();
+    // A new Ticket or a new choice is not in the store, so a running connector stays.
+    if (!before || in_store(before) !== in_store(replica)) await this.rest();
   }
   in_contact(): void {
     this.saved.in_contact();
@@ -145,6 +159,8 @@ export class MachineConnections {
         : (await this.all_tools(account)).find(({ tool }) => tool === request.tool);
     if (tool === undefined) throw this.no_tool(account, request.tool!);
     if (only_reads && tool?.effect !== 'read') return null;
+    if (tool && this.programs[account.service]?.some((own) => own.tool === tool.tool))
+      throw new PlannerError('validation', USE_THE_PROGRAM);
     const decision = decide(
       { account, dangerous_mode: replica.dangerous_mode },
       {
@@ -165,8 +181,49 @@ export class MachineConnections {
       return waits(account, 'the login of this machine ended');
     return await this.with_files(result);
   }
+  /** What a program of ours must know beside its login. */
+  facts_of(service: string): unknown {
+    return this.saved.read()?.programs[service] ?? null;
+  }
+  accounts_of(service: string): readonly CopiedAccount[] {
+    return this.saved.read()?.accounts.filter((account) => account.service === service) ?? [];
+  }
+  /** As `use` of the home. `itself` is Regular Staff in its own work, which only reads. */
+  async use_program<T>(
+    itself: boolean,
+    { account_id, tools, input }: ProgramAction,
+    act: (login: string) => Promise<Acted<T>>,
+  ): Promise<Extract<ProgramAnswer<T>, { state: 'done' | 'blocked' }> | FailedAction> {
+    const replica = this.copy();
+    const account = named_account(replica.accounts, account_id);
+    const own = this.programs[account.service] ?? [];
+    const named = (from: readonly ConnectorTool[]) =>
+      from.filter(({ tool }) => tools.includes(tool));
+    let actions = named(own);
+    // Git works also when the connector does not.
+    if (actions.length !== new Set(tools).size) actions = named(await this.all_tools(account));
+    if (actions.length !== new Set(tools).size)
+      return waits(account, 'this machine does not know what this does');
+    if (!itself || account.state !== 'active') {
+      const decision = decide(
+        { account, dangerous_mode: replica.dangerous_mode },
+        { actions, input, script: null },
+      );
+      if (decision.state === 'blocked') return decision;
+      if (decision.state === 'ask') return waits(account, 'the User must allow this');
+    } else if (actions.some(({ effect }) => effect !== 'read'))
+      throw new Error('Regular Staff only reads by itself.');
+    if (account.program_login === null) return waits(account, 'its login is only there');
+    const acted = await act(account.program_login);
+    return acted.signed_in
+      ? { state: 'done', value: acted.value }
+      : waits(account, 'the login of this machine ended');
+  }
   private async all_tools(account: CopiedAccount): Promise<readonly ConnectorTool[]> {
-    return await this.use(() => this.client.tools(account.connector_service, account.is_mcp));
+    const listed = await this.use(() =>
+      this.client.tools(account.connector_service, account.is_mcp),
+    );
+    return [...listed, ...(this.programs[account.service] ?? [])];
   }
   private no_tool({ service, service_name }: CopiedAccount, tool: string): PlannerError {
     return new PlannerError(
@@ -214,7 +271,10 @@ export class MachineConnections {
   }
 }
 
-function waits({ service_name }: CopiedAccount, why: string): ActionResult {
+/** Only this part of the copy is in the store of the connector. */
+const in_store = ({ connector_version, accounts, mcp_services }: Replica): string =>
+  JSON.stringify([connector_version, accounts.map(({ login }) => login), mcp_services]);
+function waits({ service_name }: CopiedAccount, why: string): FailedAction {
   return failed(
     WAITS_FOR_HOME,
     `Nothing was done. The home of Regular Staff is away, and ${service_name} needs it: ${why}. You get a message when the home is back. Then do this again. Do your other work until then, and end your turn after it.`,

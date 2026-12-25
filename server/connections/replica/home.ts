@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Database } from '../../core/database/contracts.ts';
 import { list_accounts } from '../accounts/data.ts';
+import type { ServiceProgram } from '../contracts.ts';
 import type { Permissions } from '../permissions/index.ts';
 import type { Vault } from '../vault.ts';
 import type { Replica } from './contracts.ts';
@@ -17,13 +18,17 @@ export function connector_version(): string {
 export interface ReplicaSource {
   readonly database: Database;
   readonly permissions: Pick<Permissions, 'facts' | 'dangerous_mode'>;
-  readonly vault: Pick<Vault, 'saved_logins'>;
+  readonly vault: Pick<Vault, 'saved_logins' | 'unseal'>;
+  readonly programs: Readonly<Record<string, Pick<ServiceProgram, 'facts_for_machine'>>>;
 }
 /**
  * Null if there are accounts but no logins at all. The old home is so after a move, and a copy of
  * that would take the logins from every machine.
  */
-export function make_replica({ database, permissions, vault }: ReplicaSource): Replica | null {
+export function make_replica(
+  { database, permissions, vault, programs }: ReplicaSource,
+  machine_id: string,
+): Replica | null {
   const { logins, mcp_services } = vault.saved_logins();
   const dangerous_mode = permissions.dangerous_mode().enabled;
   return database.read((sql) => {
@@ -49,6 +54,10 @@ export function make_replica({ database, permissions, vault }: ReplicaSource): R
           connector_service: row.connector_service,
           is_mcp: row.mcp_address !== null,
           login: saved && value !== null ? { ...saved, value } : null,
+          program_login:
+            account.state === 'active' && row.sealed_login && Object.hasOwn(programs, row.service)
+              ? vault.unseal(row.sealed_login)
+              : null,
         },
       ];
     });
@@ -58,6 +67,12 @@ export function make_replica({ database, permissions, vault }: ReplicaSource): R
       dangerous_mode,
       accounts,
       mcp_services: mcp_services.filter(({ service }) => used.has(String(service))),
+      programs: Object.fromEntries(
+        Object.entries(programs).map(([service, program]) => [
+          service,
+          program.facts_for_machine(sql, machine_id),
+        ]),
+      ),
     };
   });
 }

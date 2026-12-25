@@ -22,7 +22,7 @@ import type {
 } from '../../wire.generated.ts';
 import { NO_ANSWER_MESSAGE } from '../../../connections/contracts.ts';
 import { answer_from_copy, HomeIsAway } from '../../../connections/replica/door.ts';
-import type { WaitingAgent } from '../../../connections/replica/door.ts';
+import { waiting_agent } from './outbox.ts';
 import { action_request } from '../../../connections/request.ts';
 import { PlannerError } from '../../../core/contracts.ts';
 import { SERVICE_CALL_OPERATION, SERVICE_RUN_PATH } from '../../service_calls.ts';
@@ -380,29 +380,19 @@ export class AgentGateway {
     return { request_id: request.request_id, result: { value }, error: null };
   }
   private async service_call(
-    { reference, owner, active_turn }: MachineRunningChild,
+    child: MachineRunningChild,
     path: string,
     body: JsonObject,
   ): Promise<JsonObject> {
     const { client, connections, runner, outbox } = this.options;
-    const at_home = async () => {
+    const at_home = async (signal: AbortSignal) => {
       if (!client?.service_call) throw connection('The home is not available. Nothing was sent.');
-      return await client.service_call({ child: reference, path, body }, this.controller.signal);
+      return await client.service_call(
+        { child: child.reference, path, body },
+        AbortSignal.any([this.controller.signal, signal]),
+      );
     };
-    const agent: WaitingAgent = {
-      conversation_id: reference.conversation_id,
-      write_later: async (path, body, id) => {
-        const write = {
-          operation: 'cli.request',
-          arguments: { method: 'POST', path, body },
-          child: reference,
-          turn: active_turn,
-        };
-        await runner.source_work(reference, () =>
-          outbox.add(write, id, child_ticket_id(owner), true),
-        );
-      },
-    };
+    const agent = waiting_agent(child, runner, outbox);
     try {
       return (await (path === SERVICE_RUN_PATH
         ? connections.run(agent, action_request(body), at_home)

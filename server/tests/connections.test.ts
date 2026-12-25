@@ -395,6 +395,7 @@ test('a program signs in with a short code, and acts only through one allowed us
         return { signed_in: true, value };
       },
       login_works: async (login) => !dead.has(login),
+      facts_for_machine: () => null,
       sign_in: {
         start: async () => ({
           user_code: 'ABCD-1234',

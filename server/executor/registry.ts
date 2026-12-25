@@ -84,7 +84,7 @@ export class HomeExecutorRegistry {
     | undefined;
   private updates: MachineUpdateServiceContract | undefined;
   private server_move_notice: ((machine_id: string) => ServerMoveNotice | null) | undefined;
-  private connections_copy: (() => string | null) | undefined;
+  private connections_copy: ((machine_id: string) => string | null) | undefined;
   private server_move: { is_running(): boolean } | undefined;
   private started = false;
   private starting: Promise<void> | undefined;
@@ -119,7 +119,7 @@ export class HomeExecutorRegistry {
       owner.configure(configuration.core, configuration.app, configuration.admission);
     if (this.updates) this.bind_owner_updates(owner, this.updates);
     if (this.server_move_notice) this.bind_owner_server_move(owner, this.server_move_notice);
-    if (this.connections_copy) owner.presence.connections_copy = this.connections_copy;
+    if (this.connections_copy) this.bind_owner_connections(owner, this.connections_copy);
     return owner;
   }
 
@@ -419,10 +419,17 @@ export class HomeExecutorRegistry {
   }
 
   /** Each lease reply names the connections that the home has now. */
-  bind_connections(hash: () => string | null): void {
+  bind_connections(hash: (machine_id: string) => string | null): void {
     this.admit();
     this.connections_copy = hash;
-    for (const owner of this.owned) owner.presence.connections_copy = hash;
+    for (const owner of this.owned) this.bind_owner_connections(owner, hash);
+  }
+
+  private bind_owner_connections(
+    owner: HomeExecutor,
+    hash: (machine_id: string) => string | null,
+  ): void {
+    owner.presence.connections_copy = () => hash(owner.machine_id);
   }
 
   private bind_owner_server_move(

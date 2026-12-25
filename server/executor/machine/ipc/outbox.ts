@@ -2,6 +2,28 @@ import { as_object } from '../../protocol.ts';
 import type { AcceptanceReceipt, CliWrite, QueuedEnvelope } from '../../wire.generated.ts';
 import type { OutboxStore } from '../storage/outbox.ts';
 import { row_envelope, row_receipt } from '../storage/envelopes.ts';
+import type { WaitingAgent } from '../../../connections/replica/door.ts';
+import { child_ticket_id } from '../runner/logic/child_owner.ts';
+import type { MachineRunningChild } from '../runner/contracts.ts';
+import type { MachineSourceWorkContract } from '../runner/retirement_contracts.ts';
+
+/** The agent of this child, for a message when the home is back. */
+export const waiting_agent = (
+  { reference, owner, active_turn }: MachineRunningChild,
+  runner: Pick<MachineSourceWorkContract, 'source_work'>,
+  outbox: Pick<GatewayOutbox, 'add'>,
+): WaitingAgent => ({
+  conversation_id: reference.conversation_id,
+  async write_later(path, body, id) {
+    const write = {
+      operation: 'cli.request',
+      arguments: { method: 'POST', path, body },
+      child: reference,
+      turn: active_turn,
+    };
+    await runner.source_work(reference, () => outbox.add(write, id, child_ticket_id(owner), true));
+  },
+});
 
 export class GatewayOutbox {
   readonly store: OutboxStore;

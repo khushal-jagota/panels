@@ -418,7 +418,7 @@ export class ServerServices {
         throw new Error('Configured executor requires the invocation Mac update service.');
       executor.bind_updates(environments.machine_updates);
       const copies = this.connections.value?.copies;
-      if (copies) executor.bind_connections(() => copies.hash());
+      if (copies) executor.bind_connections((machine_id) => copies.hash(machine_id));
       if (environments.server_move_notice)
         executor.bind_server_move(environments.server_move_notice);
       if (environments.exclude_home_moves)

@@ -6,6 +6,7 @@ import {
   EXECUTOR_MESSAGE_ATTACHMENT_PATH,
 } from '../message_delivery/attachment_transport.ts';
 import { receive_message_attachment } from '../message_delivery/message_attachments.ts';
+import { reply_over_http } from '../github/relay/home.ts';
 import type { HomeGitHubAccess } from '../github/access.ts';
 import {
   GITHUB_RELAY_PATH,
@@ -802,10 +803,15 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
               caller,
               wanted,
               source(request),
-              reply.raw,
-              reply.getHeaders() as OutgoingHttpHeaders,
+              reply_over_http(reply.raw, reply.getHeaders() as OutgoingHttpHeaders),
             );
           } catch (error) {
+            if (error instanceof NotTaken && !reply.raw.headersSent) {
+              const { code, message } = error;
+              reply.raw.writeHead(503, { ...NOT_TAKEN, 'content-type': 'application/json' });
+              reply.raw.end(JSON.stringify({ error: { code, message } }));
+              return reply;
+            }
             // The machine has no answer yet, or only a part of one, so only a break is honest.
             if (!reply.raw.destroyed) console.warn('A GitHub request broke off:', String(error));
             reply.raw.destroy();

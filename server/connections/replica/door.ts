@@ -7,8 +7,14 @@ import { appendFileSync, existsSync, readFileSync, renameSync, rmSync } from 'no
 import { PlannerError } from '../../core/contracts.ts';
 import { CONNECTION_WAITS_PATH } from '../configuration.ts';
 import { NO_ANSWER } from '../contracts.ts';
-import type { ActionRequest, ActionResult } from '../contracts.ts';
-import type { DoneAlone, Replica } from './contracts.ts';
+import type {
+  Acted,
+  ActionRequest,
+  ActionResult,
+  ProgramAction,
+  ProgramAnswer,
+} from '../contracts.ts';
+import type { CopiedAccount, DoneAlone, Replica } from './contracts.ts';
 import type { MachineConnectionsOptions } from './machine.ts';
 import { MachineConnections, WAITS_FOR_HOME } from './machine.ts';
 
@@ -35,9 +41,24 @@ export interface WaitingAgent {
    */
   write_later(path: string, body: Record<string, string>, id: string): Promise<void>;
 }
-type AtHome<T> = () => Promise<T>;
+type AtHome<T> = (signal: AbortSignal) => Promise<T>;
+/** One request of a program of ours, such as `git push`. */
+export interface Passage<T> {
+  readonly at_home: AtHome<T>;
+  /** Grows while bytes move. A slow push goes on for as long as it does. */
+  moved(): number;
+  /** The program did not get a part of an answer, and its whole request can go out again. */
+  can_start_again(): boolean;
+  readonly only_reads: boolean;
+  /** With the copy. */
+  readonly alone: () => Promise<T>;
+}
+/** How long nothing moves before this asks if the home is still there. */
+const QUIET_MILLISECONDS = 10_000;
 type CopiedAnswer = (copy: Pick<MachineConnections, 'list' | 'tools'>) => unknown;
 const DONE_AT_ONCE = 500;
+const SIGN_IN_WAITS =
+  'This needs a sign-in, and the home of Regular Staff is away. You get a message when it is back. Then do this again.';
 
 /** No copy can help. */
 export class HomeIsAway extends PlannerError {
@@ -84,7 +105,7 @@ export class MachineDoor {
     if (!near && !copy.has_copy()) throw new HomeIsAway();
     if (near) {
       try {
-        return await at_home();
+        return await this.while_home_answers(at_home);
       } catch (error) {
         if (!copy.has_copy()) throw error;
         const kind = home.fault(error);
@@ -110,6 +131,79 @@ export class MachineDoor {
       });
     return answer;
   }
+  /** As `run`, for a request whose bytes this only passes on. */
+  async pass<T>({ at_home, moved, can_start_again, only_reads, alone }: Passage<T>): Promise<T> {
+    const { copy, home } = this;
+    if (await home.near()) {
+      try {
+        return await this.while_home_answers(at_home, moved);
+      } catch (error) {
+        const kind = home.fault(error);
+        const harmless = kind === 'not_taken' || (kind === 'no_answer' && only_reads);
+        if (!copy.has_copy() || !harmless || !can_start_again()) throw error;
+      }
+    }
+    if (!copy.has_copy()) throw new HomeIsAway();
+    return await alone();
+  }
+  /** The accounts and the facts that a program of ours needs, from the copy. */
+  copied(service: string): { accounts: readonly CopiedAccount[]; facts: unknown } {
+    return { accounts: this.copy.accounts_of(service), facts: this.copy.facts_of(service) };
+  }
+  /** What the home gives such a program, for one agent. Null is Regular Staff in its own work. */
+  for_program(agent: { conversation_id: string | null; waits: WaitingAgent | null } | null): {
+    use<T>(
+      caller: unknown,
+      action: ProgramAction,
+      act: (login: string) => Promise<Acted<T>>,
+    ): Promise<ProgramAnswer<T>>;
+    ask_for_sign_in(
+      caller: unknown,
+      service: string,
+      reason: string,
+      account_id: string | null,
+    ): Promise<string>;
+  } {
+    return {
+      use: async (caller, action, act) => {
+        const answer = await this.copy.use_program(caller === null, action, act);
+        if (answer.state === 'failed') {
+          if (agent?.waits) await this.wait(agent.waits, action.account_id);
+          throw new PlannerError('validation', answer.message);
+        }
+        if (answer.state === 'done' && caller !== null)
+          for (const tool of action.tools)
+            this.note({
+              at: this.now(),
+              conversation_id: agent?.conversation_id ?? null,
+              account_id: action.account_id,
+              tool,
+            });
+        return answer;
+      },
+      ask_for_sign_in: async (_caller, _service, _reason, account_id) => {
+        if (agent?.waits) await this.wait(agent.waits, account_id);
+        return SIGN_IN_WAITS;
+      },
+    };
+  }
+  /** A home that went to sleep keeps its connections open, so silence alone tells nothing. */
+  private async while_home_answers<T>(work: AtHome<T>, moved: () => number = () => 0): Promise<T> {
+    const stopped = new AbortController();
+    let last = moved();
+    const watch = setInterval(() => {
+      const now = moved();
+      if (now !== last) return void (last = now);
+      void this.home.near().then((near) => {
+        if (!near && moved() === last) stopped.abort(new Error('The home stopped to answer.'));
+      });
+    }, QUIET_MILLISECONDS);
+    try {
+      return await work(stopped.signal);
+    } finally {
+      clearInterval(watch);
+    }
+  }
   /** Without a copy, only patience helps. */
   async look<T>(
     from_copy: CopiedAnswer,
@@ -131,7 +225,7 @@ export class MachineDoor {
     const { copy, home } = this;
     if (await home.near()) {
       try {
-        return await at_home();
+        return await this.while_home_answers(at_home);
       } catch (error) {
         if (!copy.has_copy() || home.fault(error) !== 'not_taken') throw error;
       }
