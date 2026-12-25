@@ -7,9 +7,6 @@ enum TextLink {
     /// --link-ink and --link-underline.
     static let ink = Color(dark: 0xde90ab, light: 0xaa3463)
     static let underline = Color(dark: Color(hex: 0xde90ab).opacity(0.6), light: Color(hex: 0xaa3463).opacity(0.45))
-    /// --link-hover-block and --link-hover-ink, which HTML in a sealed page shows under a pointer.
-    static let hoverBlock = Color(hex: 0x1c48ff)
-    static let hoverInk = Color(hex: 0xffffff)
 
     /// For a UIKit text view.
     static var attributes: [NSAttributedString.Key: Any] {
