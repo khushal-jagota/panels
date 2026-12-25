@@ -45,6 +45,10 @@ import { bind_model_source } from '../conversation/backend_state.ts';
 import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
 import { CredentialRequestOperations } from '../connections/keys/requests/service.ts';
 import { ConnectionOperations } from '../connections/service.ts';
+import { CONNECTIONS_DIRECTORY } from '../connections/configuration.ts';
+import { unsettled_restore } from '../connections/restored.ts';
+import { BossChat } from '../boss_chat/index.ts';
+import type { ConversationSystem } from '../conversation/contracts.ts';
 import { SavedKeys } from '../connections/keys/index.ts';
 import { move_voice_key } from '../conversation/voice_transcription/key.ts';
 import { create_connections } from '../connections/compose.ts';
@@ -427,6 +431,7 @@ export class ServerServices {
 
   create_background(context: TestCompositionContext, environments: EnvironmentRuntime | undefined) {
     const { options } = this;
+    const conversations = context.conversationSystem;
     const ownedContext: OwnedAreaContext = {
       database: context.database,
       saved_keys: context.saved_keys,
@@ -452,9 +457,25 @@ export class ServerServices {
       areaLoops: options.areaLoops,
       notificationDelivery: options.notificationDelivery,
       stallChecker: options.stallChecker,
+      boss_chat: conversations && (() => this.create_boss_chat(context, conversations)),
     });
     this.background.own(background);
     return background;
+  }
+
+  private create_boss_chat(
+    { database, clock, changes, config }: TestCompositionContext,
+    conversations: ConversationSystem,
+  ): ComposedBackgroundService {
+    const origin = config.trusted_ingress_canonical_origin;
+    const chat = new BossChat({ database, conversations, clock, changes, origin }, []);
+    return {
+      // Connections clears the mark of a restore at the end of its first check, which starts later.
+      start: () =>
+        chat.start(unsettled_restore(join(dirname(config.db_path), CONNECTIONS_DIRECTORY))),
+      close: () => chat.close(),
+      settled: () => chat.settled(),
+    };
   }
 
   async create_http(

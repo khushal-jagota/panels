@@ -118,6 +118,8 @@ export interface SendMessageOptions {
   reconciles_sequence?: number | null;
   retain_created_conversation?: boolean;
   system_message?: boolean;
+  /** Where outside the app the User wrote this, such as Slack. */
+  from_place?: string;
   /** Only a message to the User can be urgent. */
   urgent?: boolean;
   admission?: MessageAdmission | null;
@@ -164,6 +166,7 @@ async function send_message_owned(
     : recipient.kind === 'owner'
       ? sender_label(ctx)
       : database.read((sql) => sender_label(ctx, sql));
+  const shown_label = options.from_place ? `${label}, from ${options.from_place}` : label;
   const content = typeof message === 'string' ? text_message_content(message) : message;
   const named = options.named_choice ?? {};
   const pick_against = async (
@@ -231,7 +234,7 @@ async function send_message_owned(
       .run(record);
   }
   const metadata = {
-    sender_label: label,
+    sender_label: shown_label,
     mode,
     owner_read_through_sequence: options.owner_read_through_sequence ?? null,
     sender_message_id: options.sender_message_id ?? null,

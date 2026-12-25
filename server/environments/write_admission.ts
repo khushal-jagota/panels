@@ -75,6 +75,7 @@ export class WriteAdmission {
   private machine_leases = 0;
   private waiters = new Set<() => void>();
   private readonly open_listeners: (() => void)[] = [];
+  private readonly close_listeners: (() => void)[] = [];
   private readonly send_scope = new AsyncLocalStorage<{ active: boolean }>();
   constructor(path: string | null) {
     this.path = path;
@@ -122,10 +123,13 @@ export class WriteAdmission {
     if (this._reason === 'move' && reason !== 'move')
       throw new Error('A server move holds writes paused.');
     this.prepared_home_attempt = null;
+    const was_open = this._state === 'open';
     if (STEP[state] > STEP[this._state]) this._state = state;
     this._reason = reason;
     this.move_id = reason === 'move' ? (move_id ?? null) : null;
-    return ++this.current_generation;
+    const generation = ++this.current_generation;
+    if (was_open) this.announce_close();
+    return generation;
   }
   reopen(reason: WritePauseReason, move_id?: string): number | null {
     if (this._reason !== reason || (reason === 'move' && this.move_id !== move_id)) return null;
@@ -141,6 +145,18 @@ export class WriteAdmission {
   on_open(listener: () => void): void {
     this.open_listeners.push(listener);
     if (this.writes_admitted) listener();
+  }
+  /** Runs at once when a pause starts. Work that waits lets its lease go here. */
+  on_close(listener: () => void): void {
+    this.close_listeners.push(listener);
+  }
+  private announce_close(): void {
+    for (const listener of this.close_listeners)
+      try {
+        listener();
+      } catch (error) {
+        console.error('Work did not stop for a pause', error);
+      }
   }
   private announce_open(): void {
     // The caller finishes its own state first.
@@ -210,6 +226,7 @@ export class WriteAdmission {
       if (this._state === 'open') {
         this._state = 'writes_closed';
         this._reason = 'update';
+        this.announce_close();
       }
     } else if (this._reason === 'update') {
       this._state = 'open';
