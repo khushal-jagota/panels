@@ -452,7 +452,7 @@ With "Ask first", Claude Code and Codex work freely in the folder of the agent a
 
 An agent in a sandbox still needs `panels`, for example for a proposal. `server/agent_access/allowed_commands.ts` lists the `panels` commands that run outside the sandbox with no question. A command is on the list only if it writes nothing outside the folder of the agent and starts no program. Each other `panels` command asks. A command counts only if it stands alone on its line, and the agent is told so.
 
-A change to the settings of an agent program asks. `server/agent_access/program_settings.ts` lists the names of these files in the folder of the agent, for all programs. While a command runs, an empty read-only file stands in place of each name that is not there.
+A change to the settings of an agent program asks. `server/agent_access/program_settings.ts` lists the names of these files in the folder of the agent, for all programs. While a command runs, an empty read-only file stands in place of each name that is not there. When you add an agent program, add the names of its settings to this list.
 
 The person's own settings of a program still count. For example, a command that their own Codex rules allow runs with no question.
 

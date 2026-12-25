@@ -69,7 +69,7 @@ export async function missing_sandbox_tools(
 /** Claude Code matches each command from its start, and only if it stands alone. */
 const COMMANDS = ALLOWED_PANELS_COMMANDS.map((command) => `panels ${command}:*`);
 
-/** Claude Code asks for its own settings by itself, and leaves its skills to the agent. */
+/** Claude Code asks for its own settings by itself, and for its skills, agents and commands. */
 const SETTINGS_OF_OTHERS = PROGRAM_SETTINGS.filter(
   (name) => name !== '.claude' && name !== '.mcp.json',
 );
