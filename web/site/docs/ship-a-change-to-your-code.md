@@ -3,7 +3,7 @@ description: Take one change from a sentence to merged code, with two decisions 
 ---
 When you give a change to an AI agent, you can watch it work. Or you can leave it, and find too late that it built something else.
 
-With Regular Staff you can hand over the change and look only twice: at the plan, before the code changes, and at the result, before it is merged. In this guide you take one real change from a sentence to merged code. You say what you want, agree to a plan, and look at the result. The agents do the rest.
+With Regular Staff you can hand over the change and look only twice: at the plan, before the code changes, and at the result, before it is merged. In this guide you take one real change from a sentence to merged code.
 
 Choose a change that you can describe in a few sentences and check yourself. As an example, we add a button that copies the link of a page.
 
