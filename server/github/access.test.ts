@@ -232,7 +232,7 @@ test('a Ticket waits for the GitHub sign-in or a machine update, and goes on aft
   expect(read).toMatchObject({ state: 'run', authorization: null });
   expect(blocker()).toBeNull();
   expect(read.state === 'run' && (await read.explain!(401))).toContain('GitHub is not connected.');
-  expect(blocker()).toContain('Waiting for GitHub');
+  expect(blocker()).toContain('Waiting for a sign-in to GitHub');
   expect(await login(agent, api('POST', '/repos/acorn-books/shop/issues', {}))).toContain(
     'request in the chat',
   );
@@ -244,5 +244,5 @@ test('a Ticket waits for the GitHub sign-in or a machine update, and goes on aft
   expect(ended.state === 'run' && (await ended.explain!(401))).toContain(
     'GitHub is not connected.',
   );
-  expect(blocker()).toContain('Waiting for GitHub');
+  expect(blocker()).toContain('Waiting for a sign-in to GitHub');
 });

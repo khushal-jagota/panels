@@ -1572,10 +1572,15 @@ const assertions: Record<string, UpgradeAssertion> = {
   ts_20270213_github_connection(tx) {
     // A home with code on GitHub asks once for the sign-in. The Project keeps its address.
     const address = 'git@github.com:invented/garden.git';
-    tx.run(
-      "INSERT INTO projects(id,name,summary,folder_path,repository_url,default_branch,created_at,updated_at) VALUES('github_garden','GitHub garden','',NULL,?,'main',1,1)",
-      [address],
+    // It is the newest Project, because the colour step numbers the Projects by age.
+    const has_address = tx.get(
+      "SELECT 1 FROM pragma_table_info('projects') WHERE name='repository_url'",
     );
+    if (has_address)
+      tx.run(
+        "INSERT INTO projects(id,name,summary,folder_path,repository_url,default_branch,created_at,updated_at) VALUES('github_garden','GitHub garden','',NULL,?,'main',4000000000,4000000000)",
+        [address],
+      );
     return {
       read: (sql) => ({
         accounts: sql.all(
@@ -1585,18 +1590,20 @@ const assertions: Record<string, UpgradeAssertion> = {
         repositories: sql.all('SELECT * FROM github_repositories'),
       }),
       expected: {
-        accounts: [
-          {
-            service: 'github',
-            service_name: 'GitHub',
-            permission: 'none',
-            state: 'signed_out',
-            connector_id: null,
-            sealed_login: null,
-            checked_at: null,
-          },
-        ],
-        address: { repository_url: address },
+        accounts: has_address
+          ? [
+              {
+                service: 'github',
+                service_name: 'GitHub',
+                permission: 'none',
+                state: 'signed_out',
+                connector_id: null,
+                sealed_login: null,
+                checked_at: null,
+              },
+            ]
+          : [],
+        address: has_address && { repository_url: address },
         repositories: [],
       },
     };

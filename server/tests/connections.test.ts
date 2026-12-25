@@ -483,6 +483,25 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   const saved = f.database.read((sql) => sql.all('SELECT * FROM connection_accounts'));
   expect(JSON.stringify(saved)).not.toContain(KEY);
 
+  // Risk: a restored database names an older login than the home has, and the good one is deleted.
+  const rows = () =>
+    f.database.read((sql) =>
+      sql.all<{ account_id: string; connector_id: string; state: string }>(
+        'SELECT account_id,connector_id,state FROM connection_accounts',
+      ),
+    );
+  const newest = rows().find((row) => row.account_id === ada)!.connector_id;
+  f.database.write((tx) =>
+    tx.run("UPDATE connection_accounts SET connector_id='replaced' WHERE account_id=?", [ada]),
+  );
+  connector.logins.set('of-nobody', { ...connector.logins.get(newest)!, person: 'eve@invented' });
+  await operations.accounts.check();
+  expect(rows().find((row) => row.account_id === ada)).toMatchObject({
+    connector_id: newest,
+    state: 'active',
+  });
+  expect(connector.logins.has('of-nobody')).toBe(false);
+
   // A tool that only reads never asks. An update of the connector can bring a wrong mark, so a
   // person looks at each doubtful one: see tools/doubtful_reads.ts.
   expect(reads_that_nobody_looked_at()).toEqual([]);

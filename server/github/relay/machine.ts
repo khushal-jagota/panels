@@ -135,7 +135,7 @@ export class MachineGitHubRelay {
       return refuse(
         response,
         401,
-        'Only a running agent of Regular Staff can use this GitHub access.',
+        'Only a running agent of Regular Staff can use this GitHub access. If GH_TOKEN or GITHUB_TOKEN is set, unset it.',
       );
     }
     const stop = new AbortController();
