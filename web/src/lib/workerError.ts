@@ -4,7 +4,7 @@ import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
  * stored reason is for the record and the Boss's alert; the page never shows it as it is.
  */
 import type { UnresolvedDecisionFeedback } from "./ticketWorkspace/contracts";
-import { turnFailureSentence } from "./conversation/transcript";
+import { turnFailureSentence, usageLimit } from "./conversation/transcript";
 
 /** The body of the restart request. */
 export type RestartRequest = { rerun_command?: true };
@@ -13,7 +13,7 @@ export type WorkerErrorWords = {
   line: string;
   body: string[];
   warn: string | null;
-  action?: { kind: "connect_github" | "use_for_git"; words: string };
+  action?: string;
   /** The button that tries again: a Worker restarts, and a command reruns. The request says which
    *  one the button named, so a late press of Rerun cannot restart the Worker of the next stage. */
   retry: { label: string; busyLabel: string; request: RestartRequest };
@@ -45,16 +45,14 @@ function startCure(cause: string, detail: string): Pick<WorkerErrorWords, "line"
   if (cause === "output_line_limit" || cause === "resume_option_unsupported")
     return { line: "This task couldn’t start.", body: [detail] };
   // A machine's own name can hold a full stop.
-  const [, line = detail, rest = ""] = /^(.*?\.)(?: ((?:The Worker could not get|Git there uses) .*))?$/s.exec(detail) ?? [];
+  const [, line = detail, rest = ""] = /^(.*?\.)(?: (The Worker could not get .*))?$/s.exec(detail) ?? [];
   if (cause === "git_missing")
     return { line, body: ["This task couldn’t start. Install Git there, then press Restart and retry."] };
   if (cause === "github_not_connected")
-    return { line, body: [rest.replace("The Worker", "This task")], action: { kind: "connect_github", words: "Connect GitHub" } };
+    return { line, body: [rest.replace("The Worker", "This task")], action: "Connect GitHub" };
   if (cause === "github_no_access")
     return { line, body: ["Get access to it on GitHub, then press Restart and retry."] };
-  const accounts = /^Git there uses (the account \S+), not (\S+)\.$/.exec(rest);
-  if (cause !== "github_other_account" || accounts === null) return null;
-  return { line, body: [`Git there uses ${accounts[1]}.`], action: { kind: "use_for_git", words: `Use ${accounts[2]} instead` } };
+  return null;
 }
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -100,5 +98,9 @@ export function workerErrorWords(
   const why = cutOff !== undefined ? `Its work was cut off ${cutOff} times in a row, so Regular Staff stopped trying.`
     : reason.startsWith("the resume opener was refused") ? "It was interrupted, and it could not pick up its work again."
     : turnFailureSentence(reason);
-  return { line: "This task is stuck.", body: [why, ...(resumeDetail ? [resumeDetail] : []), ...(reached ? [reached] : [])], warn: null, retry: RESTART };
+  const limit = usageLimit(reason);
+  const next = limit === null ? null
+    : limit.thisModelOnly ? "Choose another model in the conversation, or press Restart and retry after the limit resets."
+    : `Press Restart and retry after the limit resets. Another ${limit.tool} model does not help, but another backend can, in a new conversation.`;
+  return { line: "This task is stuck.", body: [why, ...(next ? [next] : []), ...(resumeDetail ? [resumeDetail] : []), ...(reached ? [reached] : [])], warn: null, retry: RESTART };
 }

@@ -2,8 +2,8 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../../../core/authority/register.ts';
 import { PlannerError } from '../../../core/contracts.ts';
 import { HttpError } from '../../../core/http/errors.ts';
-import { connection_paths } from '../../configuration.ts';
-import { open_key, private_body, read_private_body } from '../routes.ts';
+import { Vault } from '../../vault.ts';
+import { private_body, read_private_body } from '../routes.ts';
 import * as actions from './actions.ts';
 import { connection_key_requests } from './data.ts';
 import type { CredentialRequestOperations } from './service.ts';
@@ -17,6 +17,9 @@ export function createCredentialRequestRoutes(
     app.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, raw, done) => {
       done(null, raw);
     });
+    const vault = new Vault(services.database, services.config.db_path, () =>
+      services.clock.nowUnix(),
+    );
     const active = (): CredentialRequestOperations => {
       if (operations === null) throw new HttpError(503, 'the conversation system is unavailable');
       return operations;
@@ -37,11 +40,10 @@ export function createCredentialRequestRoutes(
           'credential requests require the employee conversation identity',
         );
       const { database, core } = current.runtime;
-      const key_path = connection_paths(services.config.db_path).key;
       database.read((sql) => actions.origin_conversation(sql, ctx));
       return await current.shield_operation(async () => {
         const [body, attempt] = await core.record_events_transaction(origin, (tx) =>
-          actions.create(tx, raw, { ctx, now: current.runtime.now(), key_path }),
+          actions.create(tx, raw, { ctx, now: current.runtime.now(), vault }),
         );
         return await current.dispatch(body.request_id, attempt);
       });
@@ -62,7 +64,6 @@ export function createCredentialRequestRoutes(
         const request_id = request.params.request_id;
         const origin = origin_for(current, request_id);
         return await current.shield_operation(async () => {
-          const key_path = open_key(services);
           const [, attempt] = await current.runtime.core.record_events_transaction(origin, (tx) =>
             actions.save(tx, request_id, {
               name: raw.name,
@@ -70,7 +71,7 @@ export function createCredentialRequestRoutes(
               expected_revision: raw.expected_revision,
               principal: ctx.principal,
               now: current.runtime.now(),
-              key_path,
+              vault,
             }),
           );
           return await current.dispatch(request_id, attempt);

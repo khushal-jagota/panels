@@ -22,6 +22,8 @@ export interface AccountRow {
   auth_type: string;
   /** The ID and secret that the person made at the service, sealed. */
   sealed_setup: string | null;
+  /** The login that a program of the service uses, sealed. The connector keeps every other one. */
+  sealed_login: string | null;
   state: AccountState;
   stopped_at: number | null;
   checked_at: number | null;
@@ -29,7 +31,7 @@ export interface AccountRow {
   updated_at: number;
 }
 const COLUMNS =
-  'account_id,service,service_name,connector_service,mcp_address,connector_id,provider_account_id,name,auth_type,sealed_setup,state,stopped_at,checked_at,created_at,updated_at';
+  'account_id,service,service_name,connector_service,mcp_address,connector_id,provider_account_id,name,auth_type,sealed_setup,sealed_login,state,stopped_at,checked_at,created_at,updated_at';
 export function list_accounts(sql: ReadSql): AccountRow[] {
   return sql.all<AccountRow>(
     `SELECT ${COLUMNS} FROM connection_accounts ORDER BY service_name COLLATE NOCASE, created_at, account_id`,
@@ -110,12 +112,13 @@ export function use_login(
     | 'name'
     | 'auth_type'
     | 'sealed_setup'
+    | 'sealed_login'
   >,
   now: number,
 ): void {
   tx.run(
     `UPDATE connection_accounts SET connector_service=?,mcp_address=?,connector_id=?,provider_account_id=?,name=?,
-      auth_type=?,sealed_setup=?,state='active',stopped_at=NULL,checked_at=?,updated_at=? WHERE account_id=?`,
+      auth_type=?,sealed_setup=?,sealed_login=?,state='active',stopped_at=NULL,checked_at=?,updated_at=? WHERE account_id=?`,
     [
       login.connector_service,
       login.mcp_address,
@@ -124,6 +127,7 @@ export function use_login(
       login.name,
       login.auth_type,
       login.sealed_setup,
+      login.sealed_login,
       now,
       now,
       account_id,
@@ -142,9 +146,9 @@ export function mark_checked(tx: TransactionSql, account_id: string, now: number
 export function forget_check(tx: TransactionSql, account_id: string): void {
   tx.run('UPDATE connection_accounts SET checked_at=NULL WHERE account_id=?', [account_id]);
 }
-/** The next check then asks the service about each account. */
-export function forget_checks(tx: TransactionSql): void {
-  tx.run('UPDATE connection_accounts SET checked_at=NULL');
+/** The next check then asks the service about each account that had its last check before this time. */
+export function forget_checks(tx: TransactionSql, before: number): void {
+  tx.run('UPDATE connection_accounts SET checked_at=NULL WHERE checked_at<=?', [before]);
 }
 export function delete_account(tx: TransactionSql, account_id: string): void {
   tx.run('DELETE FROM connection_accounts WHERE account_id=?', [account_id]);

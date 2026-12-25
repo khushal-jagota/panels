@@ -1,3 +1,4 @@
+import type { SavedKeys } from '../connections/keys/index.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { Config } from '../core/config.ts';
 import type { Clock } from '../core/clock.ts';
@@ -68,6 +69,7 @@ export interface OwnedOneShotChildren {
 }
 export interface BackgroundCompositionContext {
   database: Database;
+  saved_keys: SavedKeys;
   config: Config;
   clock: Clock;
   changes: ChangeSignal;

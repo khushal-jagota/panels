@@ -55,6 +55,8 @@ export async function run(
           await import('../measure_sources/cli/index.ts')
         ).run_measure_source_command(invocation);
       case 'service':
+        if (parsed.command.path[1] === 'as')
+          return await (await import('../github/cli.ts')).run_as_account(invocation);
         return await (await import('../connections/cli/index.ts')).run_service_command(invocation);
       case 'connection':
         return await (
@@ -72,6 +74,8 @@ export async function run(
         return await (await import('../previews/cli/index.ts')).run_preview_command(invocation);
       case 'file':
         return await (await import('../files/cli/index.ts')).run_file_command(invocation);
+      case 'iphone-code':
+        return await (await import('../machines/iphone_code_cli.ts')).run_iphone_code(invocation);
       case 'dataset':
         return await (await import('../datasets/cli/index.ts')).run_dataset_command(invocation);
     }

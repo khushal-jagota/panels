@@ -1,4 +1,4 @@
-import { connection_paths } from '../connections/configuration.ts';
+import { connection_paths } from '../connections/vault.ts';
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

@@ -9,9 +9,11 @@ Connections holds every login and key that Regular Staff keeps for outside servi
 
 - **The connector.** The package `@oomol-lab/open-connector` in its own process. It opens no port. The home sends it each call as a message, and it starts at the first call. A screen never shows its name. The code is in `server/connections/connector/`.
 - **The permissions.** `server/connections/permissions/` is the one rule. A caller asks `ask` one question: can this agent or script do this on this account? The caller gives the account, the names of the tools or "request", and the input. The module looks up what each tool does. The answer is run, blocked with a reason, or wait for this card. The choices, the switch, script approvals and Undo stay inside. "Run" comes with a permit for one action, one time. The permit carries the account, the tools and the input, and whoever acts takes them from there.
-- **The accounts.** `server/connections/accounts/` connects, signs in, checks and disconnects. It gives a login only for a permit, so nothing can reach a service without the question. `native_style.ts` refuses code that goes around this.
+- **The accounts.** `server/connections/accounts/` connects, signs in, checks and disconnects. It gives a login only for a permit, so no action or read of an account can reach a service without the question. The daily check asks too, with `for_regular_staff`, which allows only reads. Only the steps of a sign-in come before a permit: the service confirms the new login, says whose it is and lists its tools. `native_style.ts` refuses code that goes around this.
 - **The way in.** Agents and scripts call `run` in `server/connections/service.ts`. It asks, acts and gives the result, the refusal or the card. A program of a service, such as `git`, asks `permissions.ask` itself. Its tools and its way to act come in as a `ServiceProgram`.
-- **The saved keys.** Names, fields and sealed values in the database of the home. `server/connections/keys/` holds them, with the requests for a key. They do not go through the connector.
+- **The saved keys.** Names, fields and sealed values in the database of the home. They do not go through the connector. The home makes one `SavedKeys` (`server/connections/keys/index.ts`) at its start, and each part that needs a key gets it: `get`, `resolve`, `list`, `save`, `replace_value`, `rename`, `remove`. `move_in` takes over an old setting one time. The requests for a key are in `keys/requests/`.
+- **The vault.** `server/connections/vault.ts` holds the one key that seals the logins and the saved keys. It opens itself at each use, and only it decides that the logins are lost. Nothing outside gets the key or its place. A backup and a move of the server use `home_files.ts`.
+- **Who waits.** Other areas ask `server/connections/waiting.ts` if a card waits for a person. They do not read the tables. `native_style.ts` refuses such SQL, and an import of an inside part.
 - **The cards.** An action that must ask, a sign-in that an agent needs and a permission change by The Boss each make a card in the chat of that agent. The code that delivers the answer is shared with key requests, in `server/request_cards/`.
 - **The list of services.** `server/connections/catalog/services.json` ships with Regular Staff. `server/connections/tools/build_catalog.ts` writes it. `suggested.ts` beside it holds the order that a person sees first. The icons are two pictures in `assets/connections/`, one for each theme, and the list says where each icon is in them.
 - **The screens.** Settings, Connections is `ConnectionSettings.svelte`. `connections/SavedKeys.svelte` is its "Keys" part. It shows names, and never a saved value. `connections/ConnectSheet.svelte` is the one sheet that connects a service or signs an account in again, from any screen.
@@ -56,31 +58,35 @@ A chart script calls `service(account, tool, input)` ([Project measures](measure
 
 Each card brings its own words from `server/connections/cards/logic/card_words.ts`, so the web and the iPhone app say the same. "Needs a sign-in" and "Needs a key" share one shape, `connections/NeedCard.svelte`. A connection ask counts in Review, alerts and shows on the Lock Screen like a permission ask, and a sign-in request does so like a key request.
 
-A card stays open after the turn of the agent ends. After "Allow once", the home checks again that the account is there and the tool is not Off. Then it does exactly that action one time and tells the agent the result. A `git push` is different, because the home does not have the files. The agent hears that it can do the same again, and that fits only the same request, one time. If the connector stops in the middle, the card says that the outcome is not known, and the home does not try again.
+A card stays open after the turn of the agent ends. After "Allow once", the home checks again that the account is there and the tool is not Off. Then it does exactly that action one time and tells the agent the result. A `git push` is different, because the home does not have the files. The agent hears that it can do the same again, and that fits only the same request, one time. If the connector stops in the middle, or the home has a fault after the action began, the card says that the outcome is not known, and the home does not try again. If the fault came before, the card says that nothing was done.
 
 ## Sign-in and renewal
 
 The connector renews a login when it uses it. The home checks each account after a start and then once each day with a small read that needs no input. If the service refuses the login, the account shows "Signed out". Some services have no such read. Their next real use shows the fault.
 
+The home can also renew a login early, when less than half of its time is left (`renew_early` in `accounts/index.ts`). This keeps the copy of a login on another machine useful for long after the home goes away. Some services, such as Airtable, end the old login at once. So a renewal waits for the running calls of that login, and new calls wait for the renewal. This lock is in the connector process (`connector/login_turns.ts`), because a call can go on there after the home stopped waiting for it. If the calls do not end in 30 seconds, nothing is renewed that time.
+
 One refusal does not stop an account. A service also refuses one calendar or one page that the person cannot open. So if the code can mean both, the home first does the small read, and stops the account only if the service refuses that too. A service without such a read stops its account only with a 401.
 
 The caller gets the refusal back: the status of the service, its message, `Retry-After`, and for a direct request also `Link`. A direct request of a service can need another way to connect than the account has. For example, Slack takes one only from a sign-in, not from a key. The answer then says so.
 
-Some services want an ID and a secret that the person makes there. Google calls this its setup for personal use. The connector keeps one such setup for each service, so the home keeps its own encrypted copy on each account. A new account can use the setup of another account. A Google setup works only for the Google account that made it, so another Google account needs its own, and Calendar and Drive of the same account do not.
+Some services want an ID and a secret that the person makes there. Google calls this its setup for personal use. The connector keeps one such setup for each service, so the home keeps its own encrypted copy on each account. A new account can use the setup of another account, or bring its own with "Use another ID and secret". A Google setup works only for the Google account that made it, so another Google account needs its own, and Calendar and Drive of the same account do not.
 
 The connector takes the address of the home only when it starts. If a sign-in brings another address, the home waits for the calls that run and then starts the connector again.
 
-A sign-in ends at `/connections/oauth/callback` of the home. A sign-in that began in the iPhone app then goes to `panels://`, with no login, code or key in that address. If the service says that a new sign-in is the same person, the account keeps its permissions. If the service does not say who it is, the account keeps its permission choice and loses each tool that was on Allow.
+A sign-in ends at `/connections/oauth/callback` of the home. A sign-in that began in the iPhone app then goes to `panels://`, with no login, code or key in that address. If the service says that a new sign-in is the same person, the account keeps its permissions. If the service does not say who it is, the account keeps its permission choice and loses each tool that was on Allow. Its approved scripts ask again. Its waiting cards and each "Allow once" that no agent used yet end, and the agents hear it.
 
 ## From another machine
 
 A service can take minutes, so a call from a joined machine does not go through the ordered writes of its chat. It has its own way to the home (`server/executor/service_calls.ts`). The chat continues, and two calls run at the same time. The machine sends a call one time only. If the link breaks after that, or if the service does not answer in time, the agent hears "No answer came back. It can have happened."
 
+One part of the machine knows if the home is near: `near()` in `server/executor/machine/transport/presence.ts`. "Away" starts when a lease fails or when a ping of 2 seconds before a call fails. It ends at the next accepted lease. So a silent home costs 2 seconds one time. When the home refuses a request before it does anything, such as in a pause, an update or a move, its answer has one mark (`server/core/http/not_taken.ts`). Only that mark, or a connection that never opened, tells the agent "Nothing was sent" or "Nothing was done". A status such as 502 does not.
+
 ## Files of a tool
 
 A tool can give a file, such as a mail attachment. Its result then has a link `/files/connections/<file>`, and `panels file get <link>` copies the file on each machine. A result above 768 KB comes as such a file too, because a machine carries 1 MB at most. Only the agent that asked and the User can get the file. The User gets a download, never a page.
 
-To give a file to a tool, an agent runs `panels service file <path>` and puts the printed object in the input of the tool. The card then shows the name of the file. An agent can send only its own files. The connector keeps each file for one day, 100 MB at most. The code is in `server/connections/files/`.
+To give a file to a tool, an agent runs `panels service file <path>` and puts the printed object in the input of the tool. The home looks up each ID of a stored file in the input, in any field, at any depth and inside a link. It refuses the file of another agent, and it puts its own name of the file in place of the text of the agent, so the card shows what goes out. The connector keeps each file for one day, 100 MB at most. The code is in `server/connections/files/`.
 
 ## An update of the connector
 
@@ -97,6 +103,10 @@ A key is a bearer token, a named header, basic authentication or a set of named 
 An agent asks with `panels credential request`, and a card appears in its chat. The User or The Boss can save the value. Anyone above the requesting work can decline. The request does not stop the agent, and it learns the result through an ordinary prompt. A saved value does not prove that the service accepts it. The User can also replace one value of a key and keep the others.
 
 Regular Staff does not know the token rules of a service. A script that needs a signed or exchanged token makes it from the saved values.
+
+### The voice key
+
+Voice input sends a recording to Groq. The home uses the saved key with the name `Voice transcription`. If that key is missing, the voice button says so. Before this release the key was the variable `PLAN_GROQ_API_KEY`, or a file after a server move. The first start saves it as a key one time, so a key that the User removes later stays removed. The file goes together with the old key file. A transcription service on the home itself (`voice_transcription_base_url` at a loopback address) is not an outside service, and it still uses the variable. The code is `server/conversation/voice_transcription/key.ts`.
 
 ### Keys for command runs
 
@@ -143,6 +153,16 @@ Before this release, saved keys had their own table and their own key file, `cre
 The old file stays after the move, because a backup from before the update can only be read with it. Each hour the home looks at its backups. When no backup from before the update is left, and no value still waits to move, it deletes the old file. If it cannot read a backup, it keeps the file. Nothing saves or reads a key through the old file after the move. `PLAN_CREDENTIAL_KEY_PATH` only says where that file is.
 
 `server/connections/keys/fixtures/python-cipher.json` checks that the move can open old values. An earlier server made it, and nothing makes it again. Its key and values are public invented test data.
+
+## What does not go through Connections
+
+- **Tools that an agent program brings.** If a person connected a service in their Claude or ChatGPT account, or set up an MCP server on a machine, the agents of that program have those tools too. Such a call does not come to the home, so no permission here covers it, and "Off" does not stop it. See [plugins and MCP connections](conversations.md).
+- **The sign-ins of agent programs**, with their own files, and the model keys `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`. The agent program itself uses them.
+- **The product's own services.** The updates, with an optional token for the release repository. Apple push and web push. The package list, with a key that the home makes. The desktop setup, with the SSH login of a server.
+- **What the machines of Regular Staff use between themselves**, and the login of Tailscale.
+- **Git at a host that is not GitHub.** It uses the Git login of each machine. `npm` uses the settings of each machine in the same way.
+- **A command stage, or a script that a person or an agent writes.** It runs as an ordinary program. Nothing stops it if it brings its own login. The rule is to use a connection or a saved key.
+- **A voice service on the home itself.** It is no outside service.
 
 ## Code outside `server/connections/`
 

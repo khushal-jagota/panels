@@ -2,38 +2,44 @@ import type { Config } from '../core/config.ts';
 import type { RequestCardRuntime } from '../request_cards/service.ts';
 import type { OwnedChildProcesses } from '../lifecycle/contracts.ts';
 import { describe_service } from './catalog/index.ts';
-import { connection_paths } from './configuration.ts';
 import { ConnectorClient } from './connector/client.ts';
-import { open_connector_key, seal, unseal } from './connector/key.ts';
 import { ConnectorProcess } from './connector/process.ts';
 import type { Connector, ConnectorSettings } from './connector/process.ts';
-import { remove_old_key_file } from './keys/old_store.ts';
-import { take_restored_mark } from './restored.ts';
+import type { SavedKeys } from './keys/index.ts';
+import { restore_is_settled, unsettled_restore } from './restored.ts';
 import { ConnectionOperations } from './service.ts';
 import type { ConnectionRuntime } from './service.ts';
+import { connection_paths, Vault } from './vault.ts';
 
 export function create_connections(
-  runtime: RequestCardRuntime & { config: Config; child_processes: OwnedChildProcesses },
+  runtime: RequestCardRuntime & {
+    config: Config;
+    child_processes: OwnedChildProcesses;
+    saved_keys: SavedKeys;
+  },
   programs: ConnectionRuntime['programs'] = {},
   start: (settings: () => ConnectorSettings) => Connector = (settings) =>
     new ConnectorProcess(runtime.child_processes, settings),
 ): ConnectionOperations {
-  const { config, database } = runtime;
-  const paths = connection_paths(config.db_path);
+  const { config, database, saved_keys } = runtime;
+  const { directory } = connection_paths(config.db_path);
+  const vault = new Vault(database, config.db_path, runtime.now);
   const connector = start(() => ({
-    directory: paths.directory,
-    encryption_key: open_connector_key(database, paths, runtime.now()),
+    directory,
+    encryption_key: vault.open_for_connector(),
   }));
   return new ConnectionOperations({
     ...runtime,
     connector,
     programs,
     client: new ConnectorClient(connector),
-    directory: paths.directory,
+    directory,
     service: describe_service,
-    remove_old_key_file: () => remove_old_key_file(database, config),
-    was_restored: () => take_restored_mark(paths.directory),
-    seal: (text) => seal(paths.key, text),
-    unseal: (sealed) => unseal(paths.key, sealed),
+    remove_old_key_files: () => saved_keys.remove_old_key_files(),
+    unsettled_restore: () => unsettled_restore(directory),
+    restore_is_settled: () => restore_is_settled(directory),
+    renewable_logins: () => vault.renewable_logins(),
+    seal: (text) => database.write((tx) => vault.seal(tx, text)),
+    unseal: (sealed) => vault.unseal(sealed),
   });
 }

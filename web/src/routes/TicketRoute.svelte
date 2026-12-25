@@ -7,6 +7,7 @@
   import { postOwnerSend } from "../lib/conversation/ownerSend";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
   import { EXTERNAL_LOCALE } from "../lib/ticketMachines";
+  import ConnectGitHubLink from "../components/connections/ConnectGitHubLink.svelte";
   import MachineStatus from "../components/machines/MachineStatus.svelte";
   import MachineIdentity from "../components/machines/MachineIdentity.svelte";
 
@@ -419,6 +420,7 @@
             </div>
           {/if}
           <WorkerErrorLine ticket={detail} restart={workerRestartAction} />
+          {#if detail.github_wait}<p class="github-wait" role="status" data-github-wait>{detail.github_wait}. {#if detail.github_wait.includes("sign-in to GitHub")}<ConnectGitHubLink />{:else}It starts by itself after that.{/if}</p>{/if}
           {#if headerError}<ErrorLine error={headerError} />{/if}
           </div>
           {:else if ticket.error && !whole}<ErrorLine error={ticket.error} />{/if}
@@ -458,7 +460,7 @@
             {/each}
           </div>
           <div class="page-list worker-bands">
-            <CodeBand ticketId={detail.id} />
+            <CodeBand ticketId={stableId} ticketReadAt={ticket.dataUpdatedAt} />
             <ArtifactsBand owner={{ kind: "ticket", id: detail.id }} />
           </div>
         </div>
@@ -529,6 +531,7 @@
 <style>
   .ticket-col { padding-top:0; }
   .command-running { margin:0; color:var(--tone-secondary); }
+  .github-wait { margin:var(--space-3) 0 0; color:var(--tone-secondary); }
   .ticket-doc { scrollbar-gutter:auto; isolation:isolate; }
   .ticket-head { padding-top:var(--page-top); }
   .ticket-title-row { display:block; }

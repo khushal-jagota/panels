@@ -12,6 +12,7 @@ export type AcceptanceReceipt = {
   sender_id: string;
   submission_id: string;
 };
+export type AccountLimit = { resets_at: string | null; this_model_only: boolean };
 export type AgentMessageCompleted = { content: MessageContent };
 export type AgentMessageDelta = { text_delta: string };
 export type AgentTurnStarted = { native_timer?: boolean; reason: string };
@@ -418,6 +419,7 @@ export type LeaseRequest = {
   command_runs?: boolean;
   driver_kinds?: ConversationBackendKey[];
   github?: boolean;
+  github_relay?: boolean;
   going_to_sleep?: boolean;
   holds_old_server?: boolean;
   identity: ExecutorIdentity;
@@ -675,6 +677,7 @@ export type ToolCallStarted = {
 };
 export type ToolCallStatus = 'completed' | 'failed';
 export type TurnEnded = {
+  account_limit?: AccountLimit | null;
   ending: ConversationTurnEnding;
   error_summary?: string | null;
   model_not_found?: boolean;

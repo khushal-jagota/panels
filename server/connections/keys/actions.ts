@@ -3,6 +3,7 @@ import type { TransactionSql } from '../../core/database/contracts.ts';
 import { newId } from '../../core/ids.ts';
 import { MAX_NAME_LENGTH } from './configuration.ts';
 import type { CredentialMetadata, CredentialSecret, CredentialWrite } from './contracts.ts';
+import type { Vault } from '../vault.ts';
 import * as data from './data.ts';
 import {
   invalid,
@@ -21,15 +22,14 @@ function require_unused_name(tx: TransactionSql, name: string, except_id = ''): 
   if (tx.get('SELECT 1 FROM connection_keys WHERE name=? AND key_id!=? LIMIT 1', [name, except_id]))
     throw invalid('credential reference already exists');
 }
-/** `key_path` is the file of the connections key, which the caller opened before. */
 export interface CredentialWriteOptions {
   now: number;
-  key_path: string;
+  vault: Vault;
 }
-export function create_credential_in_transaction(
+export function create_credential(
   tx: TransactionSql,
   write: CredentialWrite,
-  { now, key_path }: CredentialWriteOptions,
+  { now, vault }: CredentialWriteOptions,
 ): CredentialMetadata {
   write = { ...write, secret: pasted_secret(write.secret) };
   validate_write(write);
@@ -40,21 +40,21 @@ export function create_credential_in_transaction(
     VALUES(?,?,?,1,?,?)`,
     [id, write.reference.name, write.auth_kind, now, now],
   );
-  data.write_values(tx, id, write.secret, key_path);
+  data.write_values(tx, id, write.secret, vault);
   return data.read_metadata(tx, id);
 }
-export function replace_credential_in_transaction(
+export function replace_credential(
   tx: TransactionSql,
   id: string,
   secret: CredentialSecret,
   expected_revision: number,
-  { now, key_path }: CredentialWriteOptions,
+  { now, vault }: CredentialWriteOptions,
 ): CredentialMetadata {
   const current = data.read_metadata(tx, id);
   check_revision(current, expected_revision);
   secret = pasted_secret(secret);
   validate_secret(secret, current.auth_kind);
-  data.write_values(tx, id, secret, key_path);
+  data.write_values(tx, id, secret, vault);
   return next_revision(tx, id, now);
 }
 /** The person sees one line for each value. The other values stay, also when they need theirs. */
@@ -63,7 +63,7 @@ export function replace_value(
   id: string,
   { name, value }: { name: string; value: string },
   expected_revision: number,
-  { now, key_path }: CredentialWriteOptions,
+  { now, vault }: CredentialWriteOptions,
 ): CredentialMetadata {
   const current = data.read_metadata(tx, id);
   check_revision(current, expected_revision);
@@ -73,7 +73,7 @@ export function replace_value(
     secret_of(current.auth_kind, data.read_header_name(tx, id), { [name]: value }),
   );
   validate_secret(secret, current.auth_kind);
-  data.write_value(tx, id, name, secret_values(secret)[name]!, key_path);
+  data.write_value(tx, id, name, secret_values(secret)[name]!, vault);
   return next_revision(tx, id, now);
 }
 export function rename_credential(

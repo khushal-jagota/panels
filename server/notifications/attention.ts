@@ -2,7 +2,7 @@ import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import type { ConversationAttention } from '../conversation/contracts.ts';
 import { shown_question } from '../conversation/activity.ts';
 import { current_attention } from '../conversation/publication/attention.ts';
-import { has_connection_permission_ask } from '../connections/cards/data.ts';
+import { has_connection_permission_ask, waits_for_a_person } from '../connections/waiting.ts';
 import { conversation_awaiting_answer } from '../conversation/publication/coordinator.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { notice_after_commit } from '../core/database/index.ts';
@@ -95,10 +95,7 @@ export function forget_notification_subject(
 }
 export const TICKET_ATTENTION_ROWS = `SELECT tickets.*,
   (SELECT m.settled FROM managers m WHERE m.id=tickets.manager_id) parent_settled,
-  EXISTS(SELECT 1 FROM connection_key_requests r WHERE r.conversation_id=tickets.conversation_id
-    AND json_extract(r.body,'$.state')='pending')
-  OR EXISTS(SELECT 1 FROM connection_cards c WHERE c.conversation_id=tickets.conversation_id
-    AND json_extract(c.body,'$.state')='pending') pending_key,
+  ${waits_for_a_person('tickets.conversation_id')} pending_key,
   (SELECT a.state FROM ticket_step_attempts a WHERE a.ticket_id=tickets.id AND a.state!='closed') step_attempt_state,
   EXISTS(SELECT 1 FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id
     WHERE b.blocked_ticket_id=tickets.id AND blocker.stage != 'done') has_live_blocker

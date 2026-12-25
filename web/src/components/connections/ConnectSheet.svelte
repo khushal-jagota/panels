@@ -29,6 +29,8 @@
   let way = $state<Way>("sign_in");
   let setup = $state.raw<ServiceSetup | null>(null);
   let phase = $state<"reading" | "form" | "busy" | "waiting" | "done">("form");
+  /** GitHub shows no page of ours. The person types this there. */
+  let userCode = $state<string | null>(null);
   let error = $state<string | null>(null);
   /** The read of the service failed, so there is no form yet. */
   let unread = $state(false);
@@ -52,7 +54,9 @@
   const keyWay = $derived(added ? { auth_type: "api_key" as const, fields: [{ key: "apiKey", label: "Key", input_type: "password", required: true, secret: true, placeholder: null, description: null }] }
     : setup?.key_ways[0]);
   const keyPage = $derived(keyWay?.fields.map(field => field.description?.match(/https:\/\/[^\s"'<>)]+[^\s"'<>).,;:]/)?.[0]).find(Boolean));
-  const other = $derived(ways.find(item => item !== way && (item === ways[0] || item === ways[1])));
+  /** A saved setup signs in, and a new account can still bring its own. */
+  const usesSavedSetup = $derived(way === "sign_in" && !again && !!setup?.saved_setups.length && ways.includes("service_setup"));
+  const other = $derived(ways.filter(item => !usesSavedSetup || item !== "service_setup").slice(0, 2).find(item => item !== way));
   const ready = (fields: readonly SetupField[]) => fields.every(field => !field.required || entered[field.key]?.trim());
 
   /** Changes what the sheet shows. Its height moves from the old size to the new one. */
@@ -69,7 +73,7 @@
     turn += 1;
     clearTimeout(timer);
     request = next;
-    step = 0; newGoogle = false; address = ""; entered = {}; error = null; setup = null; ways = []; unread = false;
+    step = 0; newGoogle = false; address = ""; entered = {}; error = null; setup = null; ways = []; unread = false; userCode = null;
     openDialog(dialog);
     dialog.focus({ preventScroll: true });
     void read();
@@ -89,13 +93,16 @@
     try {
       const [catalog, found] = await Promise.all([queryClient.ensureQueryData(queries.connectionCatalog()), readSetup(service)]);
       if (mine !== turn) return;
-      const listed: Way[] = (catalog.byId.get(service)?.ways ?? []).filter(item => item !== "github");
+      const listed: Way[] = [...catalog.byId.get(service)?.ways ?? []];
       // An account keeps the setup that it started with. Panels also uses a saved one for the next account, except at Google.
       if (account?.auth_type === "oauth2" || (found.saved_setups.length && listed.includes("service_setup"))) listed.unshift("sign_in");
+      const byKey = account && !["oauth2", "short_code"].includes(account.auth_type);
+      const first = byKey ? "key" : listed[0] ?? "key";
+      if (first === "github") { setup = found; ways = [...new Set(listed)]; way = first; void showCode(); return; }
       void change(() => {
         setup = found;
         ways = [...new Set(listed)];
-        way = account && account.auth_type !== "oauth2" ? "key" : ways[0] ?? "key";
+        way = first;
         phase = "form";
       });
     } catch (problem) {
@@ -110,7 +117,7 @@
   }
   function finish(): void {
     if (request?.service === null) connectedHost = new URL(address.trim()).host;
-    phase = "done"; entered = {}; pageUrl = "";
+    phase = "done"; entered = {}; pageUrl = ""; userCode = null;
   }
 
   const target = () => ({
@@ -143,6 +150,27 @@
       void change(() => { phase = "form"; error = errorMessage(problem); if (again && way === "sign_in" && setupWay) way = setupWay; });
     }
   }
+  /** The code is the first thing on the sheet, and its page opens on the press of the person. */
+  async function showCode(): Promise<void> {
+    const mine = ++turn;
+    clearTimeout(timer);
+    phase = "reading";
+    error = null;
+    try {
+      const started = await startSignIn(target());
+      if (mine !== turn) return;
+      void change(() => { userCode = started.user_code ?? null; pageUrl = started.sign_in_url; phase = "waiting"; });
+      timer = setTimeout(() => void follow(started.attempt_id, mine), POLL_MS);
+    } catch (problem) {
+      if (mine === turn) void change(() => { phase = "form"; error = errorMessage(problem); });
+    }
+  }
+  function useWay(next: Way): void {
+    turn += 1;
+    clearTimeout(timer);
+    void change(() => { way = next; phase = "form"; error = null; entered = {}; userCode = null; });
+    if (next === "github") void showCode();
+  }
   async function follow(attemptId: string, mine: number): Promise<void> {
     const attempt = await readAttempt(attemptId).catch(() => null);
     if (mine !== turn) return;
@@ -150,7 +178,7 @@
     void change(() => {
       if (attempt.state === "connected") finish(); else phase = "form";
       error = attempt.state === "not_approved" ? "You did not approve. Nothing changed." : attempt.state === "timed_out" ? "The sign-in ran out of time."
-        : attempt.state === "failed" ? "The service did not finish the sign-in." : null;
+        : attempt.state === "failed" ? attempt.message ?? "The service did not finish the sign-in." : null;
     });
   }
   async function saveKey(event: SubmitEvent): Promise<void> {
@@ -211,6 +239,10 @@
         <RowSkeletons rows={1} label="Loading…" />
       {:else if unread}
         <Button class="wide" onclick={() => void read()}>Try again</Button>
+      {:else if phase === "waiting" && userCode}
+        <p class="code-line">Type this code on GitHub</p>
+        <CopyLine text={userCode} label="Code" large />
+        <Button variant="primary" class="wide code-page" href={pageUrl} target="_blank" rel="noopener noreferrer">Open GitHub ↗</Button>
       {:else if phase === "waiting"}
         <p class="waiting" role="status"><span class="spin" aria-hidden="true"></span>Approve on the page of the service.</p>
         <Button class="wide" href={pageUrl} target="_blank" rel="noopener noreferrer">Open the page again ↗</Button>
@@ -234,6 +266,8 @@
             {:else}<Button variant="primary" disabled={phase === "busy" || !ready(setup?.client_fields ?? [])} onclick={() => void signIn({ client: filled(setup?.client_fields ?? []) })}>{phase === "busy" ? "Opening…" : error ? "Try again" : "Sign in with Google"}</Button>{/if}
           </div>
         {/if}
+      {:else if way === "github"}
+        <Button variant="primary" class="wide" onclick={() => void showCode()}>{error ? "Try again" : "Get a code"}</Button>
       {:else if way === "service_setup"}
         <div class="form">
           <p>Make an ID and a secret at {name}. Paste this return address there.</p>
@@ -254,10 +288,13 @@
           <button type="submit" class="button button--primary wide" disabled={phase === "busy" || !address.trim()}>{phase === "busy" ? "Opening…" : error ? "Try again" : "Continue"}</button>
         </form>
       {:else}
-        {@render signInKey(`Sign in with ${name}`, {})}
+        <div class="form">
+          {@render signInKey(`Sign in with ${name}`, {})}
+          {#if usesSavedSetup}<Button class="wide" disabled={phase === "busy"} onclick={() => useWay("service_setup")}>Use another ID and secret</Button>{/if}
+        </div>
       {/if}
-      {#if other && phase === "form" && !unread}
-        <button type="button" class="other" onclick={() => void change(() => { way = other; error = null; entered = {}; })}>{other === "key" ? "Use a key instead" : "Sign in instead"}</button>
+      {#if other && (phase === "form" || userCode) && !unread}
+        <button type="button" class="other" onclick={() => useWay(other)}>{other === "key" ? "Use a key instead" : way === "sign_in" ? "Use your own ID and secret" : "Sign in instead"}</button>
       {/if}
     {/if}
   </div>
@@ -280,6 +317,8 @@
   .form p { margin:0; }
   .body :global(.wide) { width:100%; justify-content:center; min-height:36px; }
   .body .settings-input { background:var(--surface-recessed); font-style:normal; }
+  .code-line { text-align:center; }
+  .body :global(.code-page) { margin-top:var(--space-3); }
   .dots { display:flex; justify-content:center; gap:5px; margin-bottom:var(--space-4); }
   .dots i { width:22px; height:3px; border-radius:2px; background:var(--surface-input); transition:background-color var(--motion-base) var(--motion-ease); }
   .dots i.on { background:var(--tone-strong); }

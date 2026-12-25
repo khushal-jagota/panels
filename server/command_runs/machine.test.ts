@@ -530,6 +530,7 @@ test(
     const reads: CommandRunCredentialRead[] = [];
     const service_calls: ServiceCall[] = [];
     const gateway = new AgentGateway({
+      home: { near: async () => true },
       runner: {
         admission_stopped: false,
         authenticate: () => {

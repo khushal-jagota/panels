@@ -1,3 +1,4 @@
+import { account_of_repository } from '../github/data.ts';
 import { dirname } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { configure_conversation_start, worker_resolve } from '../runtime/conversation_start.ts';
@@ -65,7 +66,12 @@ test('Project stores repository_url and default_branch with branch-requires-url 
     { full_name: 'Khushal-Jagota/Panels', default_branch: 'staging' },
     { full_name: 'acorn-books/shop', default_branch: 'main' },
     { full_name: 'mira/shop', default_branch: 'trunk' },
-  ];
+  ].map((repository) => ({ ...repository, account_id: 'one' }));
+  database.write((tx) =>
+    tx.run(
+      "INSERT INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,state,created_at,updated_at) VALUES('one','github','GitHub','github','short_code','none','active',0,0)",
+    ),
+  );
   database.write((tx) =>
     updateProject(tx, created.id, { repository_url: 'git@github.com:khushal-jagota/panels' }, now),
   );
@@ -79,6 +85,8 @@ test('Project stores repository_url and default_branch with branch-requires-url 
     },
   ]);
   expect(database.write((tx) => create_chosen_projects(tx, chosen, now))).toEqual([]);
+
+  expect(database.read((sql) => account_of_repository(sql, 'acorn-books/shop'))).toBe('one');
 
   expect(cleared).not.toHaveProperty('colour');
   const before = database.read(projectsRevision);
@@ -214,6 +222,22 @@ test('A Project holds several repositories, one of them its main one, each with 
   add('https://github.com/mira/Shop-App');
   add('https://example.com/tools/logs.git/');
   expect(() => add('git@github.com:ACME/shop-server')).toThrow('has this repository already');
+  // Each agent reads the address, so it must not hold a login. A name alone is no secret.
+  expect(() => add('https://sam:invented@git.example/shop.git')).toThrow('a password or a token');
+  expect(() => add('https://invented@github.com/acme/other')).toThrow('a password or a token');
+  // An address from before this check stays, also when it comes back with another change.
+  const old = 'https://sam:invented@git.example/old.git';
+  const kept = database.write((tx) => {
+    const { repository_url, default_branch } = readProject(tx, id);
+    tx.run(
+      "UPDATE project_repositories SET repository_url=? WHERE project_id=? AND ticket_use='main'",
+      [old, id],
+    );
+    const saved = updateProject(tx, id, { repository_url: old, default_branch: 'main' }, now);
+    updateProject(tx, id, { repository_url, default_branch }, now);
+    return saved.repository_url;
+  });
+  expect(kept).toBe(old);
   const read = () => database.read((sql) => readProject(sql, id));
   const shape = () => read().repositories.map(({ name, ticket_use }) => [name, ticket_use]);
   expect(shape()).toEqual([

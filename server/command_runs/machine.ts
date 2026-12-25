@@ -6,6 +6,7 @@
  * The journal owes each run one result. A run that this process does not hold when the journal
  * replays its owed outputs belonged to an earlier process, so it reports "interrupted".
  */
+import type { MachineGitHubAccess } from '../github/relay/machine_access.ts';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
@@ -70,6 +71,7 @@ export interface MachineCommandRunsOptions {
   readonly mirror_root: string;
   readonly workspace_lock: FifoLock;
   readonly workspace_git: NonNullable<WorkspaceOptions['git_execution']>;
+  readonly github?: Pick<MachineGitHubAccess, 'environment_for' | 'forget'>;
   readonly supervision: WorkerSupervisionRuntime;
   readonly child_processes: OwnedChildProcesses;
   readonly publication: MachineOutputPublication;
@@ -553,7 +555,10 @@ export class MachineCommandRuns {
         [exit_status, signal, cleanup, halted_by] = await this.supervise(
           run,
           worktree,
-          this.environment(run, context_file),
+          {
+            ...this.environment(run, context_file),
+            ...(await this.options.github?.environment_for(run.run_id, run.capability)),
+          },
           stdout,
           stderr,
         );
@@ -561,6 +566,7 @@ export class MachineCommandRuns {
     } finally {
       stdout.end();
       stderr.end();
+      await this.options.github?.forget(run.run_id).catch(() => {});
       saved = await Promise.allSettled([output.close(), log.close()]);
     }
     // Output that is not whole must not become the proposal.

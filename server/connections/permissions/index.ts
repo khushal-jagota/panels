@@ -416,26 +416,48 @@ export class Permissions {
     const { requester_kind, requester_id } = database.read((sql) =>
       connection_cards.row(sql, card_id),
     );
-    // The account can be gone, signed out, or a tool Off since the question.
-    const input = JSON.parse(card.input) as Record<string, unknown>;
-    const decision = database.read((sql) =>
-      this.decide(sql, card.account_id, card.tool === null ? 'request' : card.tools, input, null),
-    );
-    const result =
-      decision.state === 'blocked'
-        ? failed('blocked', decision.reason)
-        : await this.runtime.perform(
-            this.valid(
-              this.permit(
-                card.account_id,
-                card.tool === null ? 'request' : card.tools.map(({ tool }) => tool),
-                input,
-              ),
-            ),
-            card.done_by === 'program',
-            { kind: requester_kind, id: requester_id } as RequestContext['principal'],
-          );
-    await cards.change(card_id, (tx, body) => this.tell_result(tx, body, result));
+    const result = await this.result_of(card, {
+      kind: requester_kind,
+      id: requester_id,
+    } as RequestContext['principal']);
+    const tell = (told: ActionResult) =>
+      cards.change(card_id, (tx, body) => this.tell_result(tx, body, told));
+    await tell(result).catch(async (error: unknown) => {
+      console.error('the result of an allowed action could not be saved', card_id, error);
+      await tell(result.state === 'done' ? failed(NO_ANSWER, NO_ANSWER_MESSAGE) : result);
+    });
+  }
+  /** Never throws, because the card must end and its agent must hear what happened. */
+  private async result_of(
+    card: ActionCard,
+    asker: RequestContext['principal'],
+  ): Promise<ActionResult> {
+    let permit: Permit | null = null;
+    try {
+      // The account can be gone, signed out, or a tool Off since the question.
+      const input = JSON.parse(card.input) as Record<string, unknown>;
+      const decision = this.runtime.database.read((sql) =>
+        this.decide(sql, card.account_id, card.tool === null ? 'request' : card.tools, input, null),
+      );
+      if (decision.state === 'blocked') return failed('blocked', decision.reason);
+      permit = this.valid(
+        this.permit(
+          card.account_id,
+          card.tool === null ? 'request' : card.tools.map(({ tool }) => tool),
+          input,
+        ),
+      );
+      return await this.runtime.perform(permit, card.done_by === 'program', asker);
+    } catch (error) {
+      console.error('an allowed connection action did not finish', error);
+      // A used permit says that the login was in use, so the action can have happened.
+      if (permit !== null && !this.permits.delete(permit))
+        return failed(NO_ANSWER, NO_ANSWER_MESSAGE);
+      return failed(
+        'not_done',
+        error instanceof PlannerError ? error.message : 'Regular Staff could not start this.',
+      );
+    }
   }
   private tell_result(
     tx: TransactionSql,
@@ -444,6 +466,7 @@ export class Permissions {
   ): CardMutation {
     const { cards } = this.runtime;
     const card = body.card as ActionCard;
+    if (card.outcome !== 'running') return { value: null, payloads: [] };
     if (answer.state === 'done') {
       const result = JSON.stringify(answer.result, null, 2) ?? 'null';
       save_result(tx, body.card_id, result);

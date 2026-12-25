@@ -3,9 +3,7 @@ import fs from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { verifyDatabaseIntegrity } from '../../core/database/index.ts';
 import { assert_test_database_path } from '../../core/test_paths.ts';
-import { connection_paths } from '../../connections/configuration.ts';
-import { saved_logins_open } from '../../connections/connector/key.ts';
-import { mark_restored } from '../../connections/restored.ts';
+import { live_logins_work, mark_restored } from '../../connections/home_files.ts';
 import type { ManagedFilesEvidence, ManagedRootName, RestoreOptions } from './contracts.ts';
 import { copy_managed_tree, managed_file_roots } from './capture.ts';
 import {
@@ -136,8 +134,7 @@ export async function restore_database_snapshot(
     for (const path of [temporary, temporary + '-wal', temporary + '-shm'])
       await fs.rm(path, { force: true });
   }
-  const logins = connection_paths(destination);
-  const keep_logins = options.keep_live_logins === true && saved_logins_open(logins);
+  const keep_logins = options.keep_live_logins === true && live_logins_work(destination);
   if (managed != null)
     await restore_managed_files(
       join(snapshot, 'files'),
@@ -146,5 +143,5 @@ export async function restore_database_snapshot(
       ),
       destination,
     );
-  if (keep_logins) await mark_restored(logins.directory);
+  if (keep_logins) await mark_restored((await managed_file_roots(destination)).connections);
 }

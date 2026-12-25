@@ -36,6 +36,8 @@ import {
 import { createConversationSearchRoutes } from '../conversation/search/routes.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { create_github_routes } from '../github/routes.ts';
+import { HomeGitHub } from '../github/compose.ts';
+import { home_machine_id } from '../machines/home.ts';
 import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
 import { createDriverRoutes } from '../drivers/http/routes.ts';
 import type { BackendHttpRuntime } from '../conversation/snapshot/contracts.ts';
@@ -43,7 +45,8 @@ import { bind_model_source } from '../conversation/backend_state.ts';
 import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
 import { CredentialRequestOperations } from '../connections/keys/requests/service.ts';
 import { ConnectionOperations } from '../connections/service.ts';
-import { move_old_values } from '../connections/keys/old_store.ts';
+import { SavedKeys } from '../connections/keys/index.ts';
+import { move_voice_key } from '../conversation/voice_transcription/key.ts';
 import { create_connections } from '../connections/compose.ts';
 import {
   createConnectionRoutes,
@@ -163,6 +166,11 @@ export class ServerServices {
     (value, stop) => value.close(stop),
     (value) => value.cards.settled(),
   );
+  readonly github = this.resources.service<HomeGitHub>(
+    'GitHub access',
+    (value, stop) => value.close(stop),
+    (value) => value.settled(),
+  );
   database: ReturnType<typeof createDatabase> | undefined;
   readers: DatabaseReaders | undefined;
   #readers_ready: Promise<void> | undefined;
@@ -274,8 +282,10 @@ export class ServerServices {
     database.read((sql) => executor?.load(sql));
     // The Ticket core takes every machine's command results.
     executor?.bind_command_run_receiver(command_run_receiver(() => clock.nowUnix()));
+    const saved_keys = new SavedKeys(database, config, () => clock.nowUnix());
     const before_record: Omit<ConversationCompositionContext, 'record'> = {
       database,
+      saved_keys,
       config,
       clock,
       changes,
@@ -289,7 +299,8 @@ export class ServerServices {
     };
     const open_runs = options.readOpenRuns?.(before_record) ?? new Map();
     areas.initialize(database, config, clock, open_runs);
-    move_old_values(database, config, clock.nowUnix());
+    saved_keys.move_old_values();
+    move_voice_key(saved_keys, config);
     const context: ConversationCompositionContext = {
       ...before_record,
       record: areas.getRuntime(),
@@ -313,17 +324,29 @@ export class ServerServices {
         })
       : undefined;
     this.credentials.own(credentials);
-    const connections = core
-      ? create_connections({
-          database,
-          core,
-          config,
-          writes: conversationWrites,
-          child_processes: context.child_processes,
-          now: () => clock.nowUnix(),
+    const { child_processes } = context;
+    const github = core
+      ? new HomeGitHub({
+          child_processes,
+          home_machine: () =>
+            this.executor.value?.backend_controls_for(database.read(home_machine_id)) ?? null,
         })
       : undefined;
+    this.github.own(github);
+    const connections =
+      core && github
+        ? create_connections(
+            {
+              ...{ database, core, config, child_processes },
+              saved_keys: context.saved_keys,
+              writes: conversationWrites,
+              now: () => clock.nowUnix(),
+            },
+            { github: github.program },
+          )
+        : undefined;
     this.connections.own(connections);
+    const github_access = github && connections ? github.connect(database, connections) : undefined;
     const uploads = new AttachmentUploadService(database, config.db_path, {
       signal: media_lifetime.signal,
     });
@@ -374,6 +397,7 @@ export class ServerServices {
       core,
       credentials,
       connections,
+      github_access,
       uploads,
       conversation_http,
       backendServices,
@@ -404,6 +428,7 @@ export class ServerServices {
     const { options } = this;
     const ownedContext: OwnedAreaContext = {
       database: context.database,
+      saved_keys: context.saved_keys,
       config: context.config,
       clock: context.clock,
       changes: context.changes,
@@ -442,6 +467,7 @@ export class ServerServices {
       core,
       credentials,
       connections,
+      github_access,
       uploads,
       conversation_http,
       backendServices,
@@ -465,6 +491,7 @@ export class ServerServices {
       },
       request_lifetime,
       database,
+      saved_keys: context.saved_keys,
       readers: this.readers,
       changes,
       previews: areas.previews,
@@ -514,6 +541,7 @@ export class ServerServices {
           prefix: '/api',
           routes: create_github_routes({
             machine_controls: (id) => backendServices.machine_backends?.(id) ?? null,
+            access: github_access ?? null,
           }),
         },
         {
@@ -541,6 +569,7 @@ export class ServerServices {
       waitingScreensRoot: environments?.waiting_screens_root,
       streamCloseSink: environments?.stream_close_sink,
       executor,
+      github: github_access,
       executorRoutes: environments?.executor_routes,
       httpExposure: options.httpExposure,
     });

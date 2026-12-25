@@ -22,42 +22,18 @@ import type {
 import type { SaveAttempt } from '../runtime/contracts.ts';
 import { save_attempt } from '../runtime/save_attempt.ts';
 import type { RuntimeMutation } from '../runtime/contracts.ts';
+import { conversations_that_wait } from '../../connections/waiting.ts';
 import { readAllDurableFacts } from './durable.ts';
 import { read_durable_facts } from './reader.ts';
 import * as persistence from './persistence.ts';
 import { open_questions, type PendingTurn } from './questions.ts';
-
-export function pendingCredentialConversations(sql: ReadSql, ids: Set<string>): Set<string> {
-  if (
-    ids.size === 0 ||
-    sql.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='connection_key_requests'") ===
-      undefined
-  )
-    return new Set();
-  return new Set(
-    sql
-      .all<{ conversation_id: string }>(
-        // One parameter: server start names every conversation, past SQLite's parameter limit.
-        'SELECT conversation_id FROM connection_key_requests ' +
-          'WHERE conversation_id IN (SELECT value FROM json_each(?)) ' +
-          "AND json_extract(body,'$.state')='pending' " +
-          'UNION SELECT conversation_id FROM connection_cards ' +
-          'WHERE conversation_id IN (SELECT value FROM json_each(?)) ' +
-          "AND json_extract(body,'$.state')='pending'",
-        [JSON.stringify([...ids]), JSON.stringify([...ids])],
-      )
-      .map((row) => row.conversation_id),
-  );
-}
 
 export function conversation_awaiting_answer(
   sql: ReadSql,
   conversation_id: string,
   open_ask: boolean,
 ): boolean {
-  return (
-    open_ask || pendingCredentialConversations(sql, new Set([conversation_id])).has(conversation_id)
-  );
+  return open_ask || conversations_that_wait(sql, new Set([conversation_id])).has(conversation_id);
 }
 
 const identity = () => randomUUID().replaceAll('-', '');
@@ -154,7 +130,7 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
   ): ConversationAttention | null {
     const durable = batch?.durable ?? read_durable_facts(tx, id);
     if (!durable) return null;
-    const pending_keys = batch?.pending_keys ?? pendingCredentialConversations(tx, new Set([id]));
+    const pending_keys = batch?.pending_keys ?? conversations_that_wait(tx, new Set([id]));
     if (!this.turn) throw new Error('Signal runtime is not bound');
     const turn = this.turn(id);
     const questions = open_questions(tx, id, turn);
@@ -193,7 +169,7 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
         tx.run('DELETE FROM signal_publication_dirty');
         tx.run('DELETE FROM signal_publication_associations');
         const facts = readAllDurableFacts(tx);
-        const pending_keys = pendingCredentialConversations(
+        const pending_keys = conversations_that_wait(
           tx,
           new Set(facts.map((row) => row.conversation_id)),
         );

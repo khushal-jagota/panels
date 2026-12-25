@@ -58,24 +58,13 @@ export function pending_cards(
     [conversation_id],
   );
 }
-export function pending_connection_card(
-  sql: ReadSql,
-  conversation_id: string,
-): { card: ConnectionCardRowBody; created_at: number } | null {
-  const row = pending_cards(sql, conversation_id)[0];
-  return row
-    ? { card: connection_cards.tables.decode(JSON.parse(row.body)), created_at: row.created_at }
-    : null;
-}
-/** An action that waits for a person. It alerts like the permission ask of an agent program. */
-export function has_connection_permission_ask(sql: ReadSql, conversation_id: string): boolean {
-  return (
-    sql.get(
-      `SELECT 1 FROM connection_cards WHERE conversation_id=?
-        AND json_extract(body,'$.state')='pending'
-        AND json_extract(body,'$.card.type') IN ('action','script')`,
-      [conversation_id],
-    ) !== undefined
+/** Cards that wait, or whose agent can still use its "Allow once". */
+export function open_cards(sql: ReadSql): ConnectionCardRow[] {
+  return sql.all<ConnectionCardRow>(
+    `SELECT * FROM connection_cards WHERE json_extract(body,'$.state')='pending'
+      OR (json_extract(body,'$.state')='allowed_once'
+        AND json_extract(body,'$.card.done_by')='agent' AND json_extract(body,'$.card.used')=0)
+      ORDER BY created_at,card_id`,
   );
 }
 export function cards_in_state(

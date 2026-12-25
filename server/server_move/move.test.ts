@@ -16,7 +16,7 @@ import {
   symlinkSync,
 } from 'node:fs';
 import type { SpawnOptions } from 'node:child_process';
-import { connection_paths } from '../connections/configuration.ts';
+import { connection_paths } from '../connections/vault.ts';
 import { request as http_request } from 'node:http';
 import type { IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -152,7 +152,6 @@ function coordinator(
     state_paths: () => ({
       server_root: folder.root,
       database_path: folder.database_path,
-      connections_key_path: connection_paths(folder.database_path).key,
     }),
     revision,
     trusted_ingress: null,
@@ -203,7 +202,7 @@ test('the pause holds the server and lists the database copy with every earlier 
   const folder = await server_folder();
   let answer: unknown = { ...folder.location, server_url: 'https://new.example' };
   let held_answers = true;
-  // The Apple key of an old service can be anywhere on its machine, and the voice key is a variable.
+  // The Apple key of an old service can be anywhere on its machine.
   const apple_key = join(folder.root, '../', `${basename(folder.root)}.p8`);
   folders.push(apple_key);
   const states: (string | undefined)[] = [];
@@ -217,8 +216,6 @@ test('the pause holds the server and lists the database copy with every earlier 
           {
             db_path: folder.database_path,
             apns: { key_path: apple_key, key_id: 'KEY1', team_id: 'T', bundle_ids: ['b'] },
-            voice_transcription_base_url: 'https://voice.example',
-            voice_transcription_api_key: 'voice secret',
           },
           null,
         ),
@@ -296,13 +293,11 @@ test('the pause holds the server and lists the database copy with every earlier 
     'files/tickets/t_1/artifacts/plan.md',
     'planner.db',
     'secrets/apns-key.p8',
-    'secrets/voice-transcription-key',
     'skills/example/SKILL.md',
   ]);
   for (const [path, text] of [
     ['connection-secrets/key', 'key'],
     ['secrets/apns-key.p8', 'apple key'],
-    ['secrets/voice-transcription-key', 'voice secret\n'],
   ] as const) {
     const secret = move.file(folder.target.machine_id, view.move_id, path);
     expect(readFileSync(secret.path, 'utf8')).toBe(text);

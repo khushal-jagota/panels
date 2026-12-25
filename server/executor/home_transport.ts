@@ -34,9 +34,16 @@ import { MachinePresenceService } from './home_presence.ts';
 import { MachineRuns } from './home_runs.ts';
 import { MachineInbox } from './home_inbox.ts';
 import { is_service_call, is_service_read } from './service_calls.ts';
+import { NotTaken, says_not_taken } from '../core/http/not_taken.ts';
 import { COMMAND_RUN_STREAM_PREFIX } from '../command_runs/contracts.ts';
-import { read_command_run_credential, require_open_command_run } from '../command_runs/home.ts';
-import { saved_key_resolver } from '../connections/keys/resolver.ts';
+import {
+  admit_command_run_credential,
+  command_run_credential_value,
+  require_open_command_run,
+} from '../command_runs/home.ts';
+import type { GitHubCaller } from '../github/access.ts';
+import type { RelayRequest } from '../github/relay/contracts.ts';
+import type { SavedKeys } from '../connections/keys/index.ts';
 import {
   agent_request_context,
   agent_response_json,
@@ -349,25 +356,19 @@ export class HomeExecutor {
   command_run_credential(
     identity: ExecutorIdentity,
     read: WireValue<'CommandRunCredentialRead'>,
-    key_path: string,
+    saved_keys: SavedKeys,
   ): Promise<WireValue<'CommandRunCredentialValue'>> {
-    return this.owned_work(
-      async () =>
-        this.database.read((sql) => {
-          require_current_incarnation_in_transaction(
-            sql,
-            identity.executor_incarnation,
-            this.machine_id,
-          );
-          return read_command_run_credential(
-            sql,
-            this.machine_id,
-            read,
-            saved_key_resolver(sql, key_path),
-          );
-        }),
-      LIVE_READ_SERVER_LIMIT_SECONDS,
-    );
+    return this.owned_work(async () => {
+      this.database.read((sql) => {
+        require_current_incarnation_in_transaction(
+          sql,
+          identity.executor_incarnation,
+          this.machine_id,
+        );
+        admit_command_run_credential(sql, this.machine_id, read);
+      });
+      return command_run_credential_value(read, saved_keys);
+    }, LIVE_READ_SERVER_LIMIT_SECONDS);
   }
   register_workspace(
     identity: ExecutorIdentity,
@@ -794,13 +795,12 @@ export class HomeExecutor {
     const principal = this.database.read((sql) => current_agent_owner(sql, child));
     return agent_request_context(principal, child.conversation_id);
   }
-  /** A command has no conversation, so an action that needs an approval is blocked for it. */
-  private service_caller(
+  /** A running agent, the Ticket of a running command, or null for a program that names neither. */
+  private caller(
     identity: ExecutorIdentity,
-    { child, command_run }: WireValue<'ServiceCall'>,
-  ): RequestContext {
+    { child, command_run }: Pick<WireValue<'ServiceCall'>, 'child' | 'command_run'>,
+  ): RequestContext | null {
     if (child !== null) return this.attachment_sender(identity, child);
-    if (command_run === null) throw new PlannerError('validation', 'A service call names nobody.');
     this.admit();
     return this.database.read((sql) => {
       require_current_incarnation_in_transaction(
@@ -808,16 +808,27 @@ export class HomeExecutor {
         identity.executor_incarnation,
         this.machine_id,
       );
+      if (command_run === null) return null;
       const { ticket_id } = require_open_command_run(sql, this.machine_id, command_run);
+      // It has no conversation, so an action that needs an approval is blocked for it.
       return { principal: { kind: 'ticket', id: ticket_id }, conversationId: null };
     });
+  }
+  /** Who sent a request of `git` or `gh` from this machine. */
+  github_caller(
+    identity: ExecutorIdentity,
+    from: Pick<RelayRequest, 'child' | 'command_run'>,
+  ): GitHubCaller {
+    const ctx = this.caller(identity, from);
+    return { ctx, ticket_id: ctx?.principal.kind === 'ticket' ? ctx.principal.id : null };
   }
   /** The connector sets the time limit. A second call does not wait for the first. */
   async service_call(
     identity: ExecutorIdentity,
     call: WireValue<'ServiceCall'>,
   ): Promise<WireValue<'JsonObject'>> {
-    const context = this.service_caller(identity, call);
+    const context = this.caller(identity, call);
+    if (context === null) throw new PlannerError('validation', 'A service call names nobody.');
     const { pathname, search } = new URL(call.path, 'http://home');
     if (call.body === null ? !is_service_read(pathname) : !is_service_call('POST', pathname))
       throw new PlannerError('validation', 'This is not a service call.');
@@ -826,7 +837,12 @@ export class HomeExecutor {
       url: pathname + search,
       body: call.body,
     });
-    return agent_response_json(answer.statusCode, answer.body, answer.headers);
+    const told = agent_response_json(answer.statusCode, answer.body, answer.headers);
+    if (says_not_taken(answer.headers)) {
+      const { message } = told.error as { message?: unknown };
+      throw new NotTaken(String(message));
+    }
+    return told;
   }
   async read(
     identity: ExecutorIdentity,

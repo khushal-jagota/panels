@@ -17,6 +17,7 @@ export const connection_keys_step: SchemaStepBody = {
     tx.run(
       'CREATE TABLE connection_keys_to_move (key_id TEXT PRIMARY KEY REFERENCES connection_keys(key_id) ON DELETE CASCADE, encryption_context BLOB NOT NULL, nonce BLOB NOT NULL, ciphertext BLOB NOT NULL)',
     );
+    tx.run('CREATE TABLE connection_keys_moved_in (name TEXT PRIMARY KEY)');
     tx.run(
       'INSERT INTO connection_keys (key_id,name,auth_kind,revision,created_at,updated_at) SELECT id,name,auth_kind,revision,created_at,updated_at FROM credentials',
     );

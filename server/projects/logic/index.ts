@@ -1,4 +1,5 @@
 import { PlannerError } from '../../core/contracts.ts';
+import { address_holds_a_login } from '../../shared/repositoryAddress.ts';
 
 export function projectIdForName(name: string): string {
   const slug = name
@@ -26,6 +27,12 @@ export function normalizeRepositoryUrl(raw: string | null): string | null {
   if (!value) throw new PlannerError('validation', 'repository_url cannot be empty');
   if (value.startsWith('-') || /[\s\x00-\x1f\x7f]/.test(value))
     throw new PlannerError('validation', 'invalid repository_url', { repository_url: raw });
+  // The address is ordinary Project data, which each agent reads.
+  if (address_holds_a_login(value))
+    throw new PlannerError(
+      'validation',
+      'This address holds a password or a token, and each agent reads it. Take it out. For GitHub, connect GitHub in Settings. For another host, save a Git login on each machine, or use an SSH address.',
+    );
   return value;
 }
 export function normalizeDefaultBranch(raw: string | null): string | null {
@@ -50,7 +57,7 @@ export function resolveProjectRepository(
   patch: { repository_url?: string | null; default_branch?: string | null },
 ): { repository_url: string | null; default_branch: string | null } {
   const repository_url =
-    patch.repository_url !== undefined
+    patch.repository_url !== undefined && patch.repository_url !== current.repository_url
       ? normalizeRepositoryUrl(patch.repository_url)
       : current.repository_url;
   const default_branch =

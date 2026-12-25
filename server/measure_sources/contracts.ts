@@ -1,7 +1,7 @@
 import type { Principal } from '../core/contracts.ts';
 import type { Observation, OutputMeasure } from '../measures/contracts.ts';
 import type { CandidateDatasetResult, OutputDataset } from '../datasets/contracts.ts';
-import type { CredentialResolver } from '../connections/keys/contracts.ts';
+import type { CredentialResolver } from '../connections/keys/index.ts';
 import type { ActionAnswer, ActionRequest } from '../connections/contracts.ts';
 import type { NumericJSON } from '../core/http/numeric_json.ts';
 export interface SourceScope {

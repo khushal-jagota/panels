@@ -47,8 +47,9 @@ import {
   ContextCompacted,
   TurnEnded,
 } from '../../conversation/backends/contracts.ts';
-import type { BackendChild } from '../../conversation/backends/contracts.ts';
+import type { AccountLimit, BackendChild } from '../../conversation/backends/contracts.ts';
 import { run as run_cli } from '../../cli/main.ts';
+import { decode_event_arguments, encode_backend_event } from '../../executor/backend_events.ts';
 import type { CommandResult } from '../../cli/contracts.ts';
 import type { SentPiece } from '../../conversation/http.ts';
 import { AutomaticStartAdmission } from '../../conversation/start_admission/index.ts';
@@ -68,17 +69,15 @@ import type {
 import {
   CommandRunReceiverSlot,
   end_command_run,
-  read_command_run_credential,
+  admit_command_run_credential,
+  command_run_credential_value,
   record_command_run,
 } from '../../command_runs/home.ts';
 import { OWNER } from '../../core/contracts.ts';
 import * as ticket_data from '../../tickets/data/index.ts';
 import type { ProposalStructure } from '../../tickets/logic/proposal_parts/contracts.ts';
-import type { CredentialSecret } from '../../connections/keys/contracts.ts';
-import { create_credential_in_transaction } from '../../connections/keys/actions.ts';
-import { connection_paths } from '../../connections/configuration.ts';
-import { open_connector_key } from '../../connections/connector/key.ts';
-import { saved_key_resolver } from '../../connections/keys/resolver.ts';
+import type { CredentialSecret } from '../../connections/keys/index.ts';
+import { saved_keys_at } from '../../testing/saved_keys.ts';
 import {
   command_run_receiver,
   type CommandRunTransport,
@@ -257,6 +256,8 @@ export interface World {
   end_turn(ticket: string, ending?: 'completed' | 'failed'): Promise<void>;
   /** The Worker's tool says that it cannot use the model. The machine lists only these. */
   refuse_model(ticket: string, listed: string[]): Promise<void>;
+  /** The Worker's tool fails the turn with its own words, and says that they mean this limit. */
+  reach_limit(ticket: string, limit: AccountLimit): Promise<void>;
   /** End the running turn of a supervisor. */
   end_supervisor_turn(supervisor: Supervisor): Promise<void>;
   turn_running(ticket: string): Promise<boolean>;
@@ -483,7 +484,7 @@ export async function open_world(): Promise<World> {
   // case: `end_command` reports a run's ending as machine code's outbox would.
   const command_runs: CommandRunRequest[] = [];
   // Each world's database is a file in one shared folder, so its saved keys get their own.
-  const key_paths = connection_paths(path + '.home/db.sqlite');
+  const saved_keys = () => saved_keys_at(current.context.database, path + '.home/db.sqlite');
   const command_stops: CommandRunStopRequest[] = [];
   const transport: CommandRunTransport = {
     async send_command_run(machine_id, request, options = {}) {
@@ -816,31 +817,21 @@ export async function open_world(): Promise<World> {
       });
     },
     save_credential(name, secret) {
-      open_connector_key(current.context.database, key_paths, 1);
-      current.context.database.write((tx) =>
-        create_credential_in_transaction(
-          tx,
-          { reference: { scheme: 'local', name }, auth_kind: secret.kind, secret },
-          { now: current.context.clock.nowUnix(), key_path: key_paths.key },
-        ),
-      );
+      saved_keys().save({ reference: { scheme: 'local', name }, auth_kind: secret.kind, secret });
     },
     read_command_credential(ticket, name, options = {}) {
       const request = command_runs.filter((run) => run.ticket_id === ticket).at(-1);
       if (!request) throw new Error(`${ticket} has no command run`);
-      return current.context.database.read((sql) =>
-        read_command_run_credential(
-          sql,
-          options.machine_id ?? HOME_MACHINE_ID,
-          {
-            attempt_id: request.attempt_id,
-            ticket_id: ticket,
-            name,
-            field: options.field ?? null,
-          },
-          saved_key_resolver(sql, key_paths.key),
-        ),
+      const read = {
+        attempt_id: request.attempt_id,
+        ticket_id: ticket,
+        name,
+        field: options.field ?? null,
+      };
+      current.context.database.read((sql) =>
+        admit_command_run_credential(sql, options.machine_id ?? HOME_MACHINE_ID, read),
       );
+      return command_run_credential_value(read, saved_keys());
     },
     refused_notice_starts: () => refused_notice_starts,
     take() {
@@ -995,6 +986,17 @@ export async function open_world(): Promise<World> {
       current.context.database.write((tx) => save_machine_model_list(tx, HOME_MACHINE_ID, card));
       const child = current.registry.child(ticket_conversation(ticket)!);
       await child.emit(new TurnEnded({ ending: 'failed', model_not_found: true }));
+      await child.flush_events();
+    },
+    async reach_limit(ticket, account_limit) {
+      const child = current.registry.child(ticket_conversation(ticket)!);
+      // The tool runs on a machine, so its event crosses to the home as JSON.
+      const [method, sent] = encode_backend_event(
+        new TurnEnded({ ending: 'failed', error_summary: 'own words', account_limit }),
+      );
+      await child.emit(
+        decode_event_arguments({ method, arguments: JSON.parse(JSON.stringify(sent)) }),
+      );
       await child.flush_events();
     },
     end_supervisor_turn: (supervisor) => end(supervisor_conversation(supervisor), 'completed'),
