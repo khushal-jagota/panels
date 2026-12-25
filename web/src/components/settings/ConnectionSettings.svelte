@@ -44,7 +44,7 @@
   const found = $derived(catalog.data ? findServices(catalog.data, { search, category, connected }) : []);
   const chips = $derived([{ label: "Popular", value: null }, ...(catalog.data?.groups ?? []).map(({ name }) => ({ label: name, value: name }))]);
 
-  onDestroy(() => loginNotEnded.set(false));
+  onDestroy(() => loginNotEnded.set(null));
   let page: HTMLElement;
   let flash = $state(false);
   $effect(() => {
@@ -64,7 +64,7 @@
     <section>
       <h2>Connected</h2>
       {#if $loginNotEnded}
-        <p class="not-ended" role="alert">GitHub is disconnected here, but GitHub did not confirm that the login ended. Remove "GitHub CLI" <a href="https://github.com/settings/applications" target="_blank" rel="noreferrer">on GitHub ↗</a>.</p>
+        <p class="not-ended" role="alert">{$loginNotEnded.name} is disconnected here, but {$loginNotEnded.name} did not confirm that the login ended. Remove "{$loginNotEnded.login}" <a href={$loginNotEnded.page} target="_blank" rel="noreferrer">on {$loginNotEnded.name} ↗</a>.</p>
       {/if}
       {#if connections.isError && !connections.data}
         <div class="note" role="alert"><span>Could not load your connections.</span><Button disabled={connections.isFetching} onclick={() => void connections.refetch()}>Try again</Button></div>

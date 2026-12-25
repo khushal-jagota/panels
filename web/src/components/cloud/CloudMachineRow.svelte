@@ -20,10 +20,10 @@
 </script>
 
 {#snippet lead()}<span class="cloud-mark" data-machine-color={CLOUD.color}><MachineSymbol icon={CLOUD.icon} /></span>{/snippet}
-{#if agent !== null && computers.data}
+{#if computers.data && (computers.data.on || all.length > 0)}
   {#if ready || all.length > 0}
     <SettingsRow label={CLOUD.name} {lead} description={cloudComputersLine(all)} href={settingsHref("machines", "cloud")} rowId="machines:cloud" />
-  {:else}
+  {:else if agent !== null}
     <SettingsRow label={CLOUD.name} {lead} description="Not set up" rowId="machines:cloud">
       {#snippet control()}<Button variant="secondary" onclick={() => setUpCloud({ agent })}>Set up</Button>{/snippet}
     </SettingsRow>

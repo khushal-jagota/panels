@@ -50,7 +50,7 @@
   const manager = createQuery(() => ({ ...queries.managerConversationStartValues(owner?.kind === "manager" ? owner.id : ""), enabled: dialogOpen && owner?.kind === "manager" }));
   const agent = $derived(owner?.kind === "ticket" ? (ticket.data && "employee_backend" in ticket.data ? ticket.data.employee_backend : null) : manager.data?.backend_key ?? null);
   const setup = readSetupFacts(() => dialogOpen && (owner?.kind === "ticket" || owner?.kind === "manager"));
-  const offersCloud = $derived(agent !== null && !targetMachineId && !known.list.find(machine => machine.machine_id === currentMachineId)?.cloud && Boolean(setup.facts?.signIns.some(item => item.backend_key === agent)));
+  const offersCloud = $derived(known.cloudIsOn && agent !== null && !targetMachineId && !known.list.find(machine => machine.machine_id === currentMachineId)?.cloud && Boolean(setup.facts?.signIns.some(item => item.backend_key === agent)));
   const machineChoices = $derived(allMachines.filter(machine => machine.machine_id !== currentMachineId));
   const choices = $derived<(KnownMachine & { available: boolean })[]>([...machineChoices, ...(offersCloud ? [{ ...CLOUD, available: true }] : [])]);
   const destination = $derived(chosen || (choices.find(machine => machine.available) ?? choices[0])?.machine_id || "");

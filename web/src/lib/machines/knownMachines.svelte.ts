@@ -13,5 +13,9 @@ export function readKnownMachines(enabled: () => boolean = () => true, client?: 
   const computers = createQuery(() => ({ ...queries.cloudComputers(), enabled: enabled(), notifyOnChangeProps: "all" as const }), client);
   const known = $derived<readonly KnownMachine[]>([
     ...(computers.data?.computers ?? []).map(({ machine_id }) => ({ ...CLOUD, machine_id })), ...(machines.data?.machines ?? [])]);
-  return { get list() { return known; } };
+  return {
+    get list() { return known; },
+    /** False until the home answered, and while its switch for the cloud is off. */
+    get cloudIsOn() { return computers.data?.on === true; },
+  };
 }

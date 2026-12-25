@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ConnectionAccount, ConnectionPermission } from "../../../../server/shared/connections";
   import { changePermissions, disconnect, PERMISSION_LABEL } from "../../lib/connections/connect";
-  import { loginNotEnded } from "../../lib/connections/loginNotEnded";
+  import { sayLoginNotEnded } from "../../lib/connections/loginNotEnded";
   import { nextChoice } from "../../lib/connections/nextChoice";
   import { errorMessage } from "../../lib/ui";
   import type { Snippet } from "svelte";
@@ -42,7 +42,7 @@
   async function leave(): Promise<void> {
     leaving = true;
     error = null;
-    try { if ((await disconnect(account.account_id)).ended === false) loginNotEnded.set(true); }
+    try { if ((await disconnect(account.account_id)).ended === false) sayLoginNotEnded(account.service); }
     catch (problem) { error = errorMessage(problem); leaving = false; }
   }
 </script>
