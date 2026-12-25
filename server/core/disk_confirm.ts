@@ -4,6 +4,8 @@ import { libc, native_errno } from './locks/flock.ts';
 
 const darwin = process.platform === 'darwin';
 const F_FULLFSYNC = 51;
+// Some file systems, such as network folders, have no full flush. Then fsync is the strongest one.
+const NO_FULL_FLUSH = [constants.errno.ENOTSUP, constants.errno.ENOTTY, constants.errno.EINVAL];
 const [fsync, fcntl, syncfs] = darwin
   ? [libc.func('int fsync(int)'), libc.func('int fcntl(int, int, ...)'), null]
   : [null, null, libc.func('int syncfs(int)')];
@@ -31,6 +33,11 @@ export function written(descriptor: number): void {
  * first write. It must be on the file system of the files.
  */
 export function confirm_disk(descriptor: number): void {
-  if (fcntl) checked('fcntl(F_FULLFSYNC)', () => fcntl(descriptor, F_FULLFSYNC, 'int', 0));
-  else checked('syncfs', () => syncfs(descriptor));
+  if (syncfs) return checked('syncfs', () => syncfs(descriptor));
+  try {
+    checked('fcntl(F_FULLFSYNC)', () => fcntl(descriptor, F_FULLFSYNC, 'int', 0));
+  } catch (error) {
+    if (!NO_FULL_FLUSH.includes(-(error as NodeJS.ErrnoException).errno!)) throw error;
+    checked('fsync', () => fsync(descriptor));
+  }
 }

@@ -1,17 +1,24 @@
-import { closeSync, lstatSync, openSync, readFileSync, readlinkSync } from 'node:fs';
-import { mkdtemp, open, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import fs, { closeSync, lstatSync, openSync, readFileSync, readlinkSync } from 'node:fs';
+import { mkdir, mkdtemp, open, readdir, rm, writeFile } from 'node:fs/promises';
+import { constants, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough, Writable } from 'node:stream';
 import { gzipSync } from 'node:zlib';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { Header, Pax } from 'tar';
 import type { HeaderData } from 'tar';
 import { confirm_disk, written } from '../../core/disk_confirm.ts';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { extract_app_archive, extract_git_export, hash_archive } from './archive.ts';
+import { unpack_archive_child } from './archive_unpack.ts';
 import { ARCHIVE_MAX_COMPRESSED_BYTES, ARCHIVE_MAX_MEMBER_BYTES } from './configuration.ts';
 import { LINUX_EXECUTOR } from './contracts.ts';
 import { ArchiveMembers } from './logic/archive_members.ts';
+
+vi.mock('../../core/disk_confirm.ts', async (original) => {
+  const real = await original<typeof import('../../core/disk_confirm.ts')>();
+  return { written: vi.fn(real.written), confirm_disk: vi.fn(real.confirm_disk) };
+});
 
 const revision = 'a'.repeat(40);
 const owner = new ChildProcesses();
@@ -103,6 +110,41 @@ test('the unpacker refuses each bad archive and leaves nothing', async () => {
   }
 });
 
+/** The unpacker in this process, so that a test sees its calls and can break the disk. */
+async function unpack_here(name: string, members: Member[]): Promise<string[]> {
+  const folder = join(root, name);
+  const output = join(folder, 'app');
+  await mkdir(output, { recursive: true });
+  await writeFile(join(folder, 'source.tar'), tar(members));
+  const steps: string[] = [];
+  vi.mocked(written).mockImplementation(() => void steps.push('written'));
+  vi.mocked(confirm_disk).mockImplementation(() => void steps.push('confirmed'));
+  const input = new PassThrough();
+  const messages = new Writable({
+    write(chunk: Buffer, _encoding, done) {
+      const { type } = JSON.parse(chunk.toString()) as { type: string };
+      if (['space', 'validated'].includes(type)) input.write('{"ok":true}\n');
+      else steps.push(type);
+      done();
+    },
+  });
+  const archive = await open(join(folder, 'source.tar'));
+  try {
+    await unpack_archive_child(
+      { purpose: 'source-export', spool_root: folder, destination: output },
+      input,
+      messages,
+      0o077,
+      archive.fd,
+    );
+    return steps;
+  } finally {
+    await archive.close();
+    vi.mocked(written).mockReset();
+    vi.mocked(confirm_disk).mockReset();
+  }
+}
+
 // Risk: a file that did not reach the disk whole counts as unpacked, or a flush that fails counts as
 // one that succeeded.
 test('a fault on the disk is an error, and a failed write leaves nothing', async () => {
@@ -116,6 +158,60 @@ test('a fault on the disk is an error, and a failed write leaves nothing', async
   await writeFile(archive, gzipSync(tar([{ path: 'n'.repeat(300), body: 'x' }])));
   await expect.soft(unpack('long', archive), 'write').rejects.toThrow('ENAMETOOLONG');
   expect.soft(await readdir(join(root, 'long')), 'write').toEqual([]);
+
+  const members = [
+    { path: 'folder/one', body: 'one' },
+    { path: 'two', body: 'x'.repeat(5000) },
+  ];
+  // Two files, their folder and the release folder.
+  expect
+    .soft(await unpack_here('whole', members), 'order')
+    .toEqual([...Array<string>(4).fill('written'), 'confirmed', 'source-export-result']);
+  // A disk that becomes full takes a part of the write and gives no error. The tar library does not
+  // look at the count.
+  const write = fs.writeSync;
+  const full = vi
+    .spyOn(fs, 'writeSync')
+    .mockImplementation(((file: number, bytes: Buffer) =>
+      write(file, bytes.subarray(0, 4096))) as typeof fs.writeSync);
+  try {
+    await expect.soft(unpack_here('short', members), 'short').rejects.toThrow('not written whole');
+    expect.soft(full, 'short').toHaveBeenCalled();
+  } finally {
+    full.mockRestore();
+  }
+
+  // A Mac disk without the full flush gets the normal one, and a real error still stops.
+  const { platform } = process;
+  const calls: string[] = [];
+  let errno = 0;
+  vi.resetModules();
+  vi.doMock('../../core/locks/flock.ts', () => ({
+    native_errno: () => errno,
+    libc: {
+      func: (declaration: string) => () => {
+        const name = /int (\w+)\(/.exec(declaration)![1]!;
+        calls.push(name);
+        return name === 'fcntl' && errno ? -1 : 0;
+      },
+    },
+  }));
+  Object.defineProperty(process, 'platform', { value: 'darwin' });
+  try {
+    const mac = await vi.importActual<typeof import('../../core/disk_confirm.ts')>(
+      '../../core/disk_confirm.ts',
+    );
+    mac.confirm_disk(1);
+    errno = constants.errno.ENOTSUP;
+    mac.confirm_disk(1);
+    expect.soft(calls, 'mac').toEqual(['fcntl', 'fcntl', 'fsync']);
+    errno = constants.errno.EIO;
+    expect.soft(() => mac.confirm_disk(1), 'mac').toThrow('EIO');
+    expect.soft(calls, 'mac').toHaveLength(4);
+  } finally {
+    Object.defineProperty(process, 'platform', { value: platform });
+    vi.doUnmock('../../core/locks/flock.ts');
+  }
 });
 
 test('the unpacker refuses an archive over the compressed size limit', async () => {
