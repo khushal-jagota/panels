@@ -15,7 +15,7 @@
   import { sentByPanels } from './items/principalName.svelte';
   import MessageState from "./MessageState.svelte";
   import { TRANSCRIPT_SEND_ACTIONS, uploadPresentation, type TranscriptSendActions } from '../../lib/conversation/sentMessages/display';
-  import { agentNotInstalledStatus, isOwnMessage, promptOutcomeStatus, statusReason, type PromptRow, type TranscriptStatus } from '../../lib/conversation/transcript';
+  import { agentNotInstalledStatus, isOwnMessage, outsidePlace, promptOutcomeStatus, statusReason, type PromptRow, type TranscriptStatus } from '../../lib/conversation/transcript';
   import { openComposerModelPicker } from '../../lib/conversation/modelPicker';
   import { homeHasTheSend, isSending, cannotGoAgain, sentMessageNote, type SentMessage } from '../../lib/conversation/sentMessages/fate';
   import { conversationHeight } from '../../lib/conversation/surfaceMotion';
@@ -36,6 +36,7 @@
   let busy = $state(false);
   const senderLabel = $derived(row?.senderLabel ?? local?.senderLabel ?? '');
   const label = $derived(isOwnMessage(row?.sender, senderLabel, ownSenderLabel) ? null : senderLabel);
+  const place = $derived(outsidePlace(senderLabel, ownSenderLabel));
   const fromPanels = $derived(label !== null && sentByPanels(row?.sender, senderLabel));
   const content = $derived(row?.content ?? local?.content.filter(part => !part.transfer || part.stored).map(part => part.stored ?? part) ?? []);
   const actions = getContext<TranscriptSendActions | undefined>(TRANSCRIPT_SEND_ACTIONS);
@@ -220,6 +221,7 @@
   {:else}
     <MessagePieces {presentationRowKey} content={displayedContent} {backdrops} {conversationId} bubble footer={uploadLines.length || pendingNames.length ? bubbleFooter : undefined}/>
   {/if}
+  {#if place}<small class="message-place">{place}</small>{/if}
   <div class="message-status-window" use:statusHeight><div class="message-status">
     {#if label === null && !resent && (!row || row.kind === 'prompt_uncertain')}
       <MessageState message={local} uncertain={row?.kind === 'prompt_uncertain'} {busy}
@@ -269,6 +271,7 @@
 
   .c2-undelivered-note { margin: var(--cv-s1) 0 0; color: var(--cv-system-ink); font-size: var(--cv-type-meta); line-height: var(--cv-leading-meta); text-align: end; }
 
+  .message-place { color:var(--cv-t3); font-size:var(--cv-type-caption); line-height:var(--cv-leading-caption); }
   .message-status-window { align-self: stretch; margin-block-start: calc(var(--cv-gap-bubble-stack) * -1); }
   .message-status { display: flex; flex-direction: column; }
   .message-switch {

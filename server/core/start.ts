@@ -103,6 +103,8 @@ export interface ServerOptions {
     signal: AbortSignal,
   ) => Promise<void>;
   notificationDelivery?: BackgroundServiceFactory;
+  /** Only a test gives an address, that of its stand-in for Slack. */
+  slack_address?: string;
   stallChecker?: BackgroundServiceFactory;
   conversationSystem?: ConversationSystem;
   beforePublication?: (database: Database) => void;

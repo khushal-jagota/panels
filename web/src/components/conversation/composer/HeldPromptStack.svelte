@@ -3,7 +3,7 @@
   import { conversationHeight } from "../../../lib/conversation/surfaceMotion";
   import { getContext } from "svelte";
   import { MACHINE_WAITING_REASON, queuedMessageLabel, type MachineWaitingReason } from "../../../lib/conversation/heldPrompts";
-  import { promptLabelFor } from "../../../lib/conversation/transcript";
+  import { outsidePlace, promptLabelFor } from "../../../lib/conversation/transcript";
   import { uploadPresentation, type TranscriptSendActions } from "../../../lib/conversation/sentMessages/display";
   import type { SentMessage } from "../../../lib/conversation/sentMessages/fate";
 
@@ -43,7 +43,7 @@
     {#each messages as message (message.messageId)}
       {@const heldPromptId = message.fate.kind === "held" ? message.fate.heldPromptId : null}
       {@const upload = uploadPresentation(message)}
-      {@const from = promptLabelFor(message.senderLabel, ownSenderLabel)}
+      {@const from = promptLabelFor(message.senderLabel, ownSenderLabel) ?? outsidePlace(message.senderLabel, ownSenderLabel)}
       {@const idle = actionInFlight === null}
       {@const actionable = heldPromptId !== null}
       <li class="chat-qrow" data-conversation-held-row={message.messageId} data-open={openLine === message.messageId || undefined}>

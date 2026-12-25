@@ -541,7 +541,13 @@ export function promptLabelFor(
   senderLabel: string,
   ownSenderLabel: string | null
 ): string | null {
-  return ownSenderLabel !== null && senderLabel === ownSenderLabel ? null : senderLabel;
+  if (ownSenderLabel === null) return senderLabel;
+  return senderLabel === ownSenderLabel || outsidePlace(senderLabel, ownSenderLabel) !== null ? null : senderLabel;
+}
+
+/** "from Slack" for a message that the User wrote outside the app. */
+export function outsidePlace(senderLabel: string, ownSenderLabel: string | null): string | null {
+  return ownSenderLabel !== null && senderLabel.startsWith(`${ownSenderLabel}, from `) ? senderLabel.slice(ownSenderLabel.length + 2) : null;
 }
 
 export function isOwnMessage(
