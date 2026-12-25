@@ -561,14 +561,22 @@ exit 1
   writeFileSync(own_login, 'of the person');
   mkdirSync(join(paths.root, 'agent-accounts/claude/acc_linked'));
   symlinkSync(own_login, join(paths.root, 'agent-accounts/claude/acc_linked/.credentials.json'));
-  // Codex ends a login at the provider, so a copy of the login of the person does not sign out.
-  const codex_login = (folder: string, token: string) => {
+  // Codex ends each saved login at the provider, so only a login that nobody else has signs out.
+  const codex_login = (folder: string, token: string, other?: string) => {
     mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, 'auth.json'), JSON.stringify({ tokens: { refresh_token: token } }));
+    const [login, saved] = [token, other].map((value) => ({ tokens: { refresh_token: value } }));
+    writeFileSync(
+      join(folder, 'auth.json'),
+      JSON.stringify(other === undefined ? login : { ...login, other_sessions: [saved] }),
+    );
   };
   codex_login(join(home, '.codex'), 'invented-person');
-  codex_login(join(paths.root, 'agent-accounts/codex/acc_copy'), 'invented-person');
-  const own_codex = join(paths.root, 'agent-accounts/codex/acc_own');
+  const added_codex = join(paths.root, 'agent-accounts/codex');
+  codex_login(join(added_codex, 'acc_copy'), 'invented-person');
+  codex_login(join(added_codex, 'acc_saved'), 'invented-saved', 'invented-person');
+  for (const twin of ['acc_twin', 'acc_twin_too'])
+    codex_login(join(added_codex, twin), 'invented-twin');
+  const own_codex = join(added_codex, 'acc_own');
   codex_login(own_codex, 'invented-own');
   writeFileSync(
     join(programs, 'codex'),

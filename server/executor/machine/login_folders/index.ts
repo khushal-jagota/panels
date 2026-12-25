@@ -35,6 +35,8 @@ export interface LoginFolders {
    * sign-out has no proof or can reach another account. It throws if a link is in the path above.
    */
   open_for_sign_out(account: AddedAccount): LoginFolder | null;
+  /** The folders of the other added accounts of the program, also of one that is a link. */
+  other_added_folders(account: AddedAccount): string[];
   /** Every folder with recorded usage of an added account, also of a removed one. */
   usage_folders(): UsageFolder[];
 }
@@ -217,6 +219,10 @@ export function create_login_folders(options: LoginFolderOptions): LoginFolders 
         return null;
       return in_folder(manifest, folder, { program, account_id });
     },
+    other_added_folders: ({ program, account_id }) =>
+      account_folders(root)
+        .filter((other) => other.program === program && other.account_id !== account_id)
+        .map(({ folder }) => folder),
     usage_folders: () =>
       [root, join(options.executor_root, KEPT_FOLDERS)]
         .flatMap(account_folders)

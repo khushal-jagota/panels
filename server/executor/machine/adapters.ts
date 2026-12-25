@@ -155,7 +155,10 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
       const folder = login_folders.open_for_sign_out(account);
       if (folder === null) return null;
       const driver = driver_of(account.program)!;
-      if (driver.executor.can_share_a_login?.(folder.home!, driver.host.home!)) return null;
+      const { can_share_a_login } = driver.executor;
+      const others = [driver.host.home!, ...login_folders.other_added_folders(account)];
+      if (can_share_a_login && others.some((other) => can_share_a_login(folder.home!, other)))
+        return null;
       return in_folder(driver, folder);
     },
     factory(start, launch) {

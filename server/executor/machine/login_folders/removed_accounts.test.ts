@@ -32,6 +32,7 @@ const LOGIN_FILES: Record<string, readonly string[]> = {
   maki: ['.local/state/maki/auth/openai.json', '.local/state'],
   kimi_code: ['credentials/kimi-code.json', 'credentials'],
 };
+const OF_THE_PERSON = '{"of":"the person"}';
 const real_now = performance.now.bind(performance);
 
 /** A machine with fake programs, and a home that answers from `removed`. */
@@ -392,7 +393,7 @@ test('a sign-out that fails for one hour ends with a deleted login, and home hea
       const login = names.find((other) => other.startsWith(`${name}/`));
       const file = login === undefined ? target : join(target, login.slice(name.length + 1));
       for (const path of [file, join(at, name)]) mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(file, 'of the person');
+      writeFileSync(file, OF_THE_PERSON);
       symlinkSync(target, join(at, name));
       with_link.push(at, file);
       files.removed.add(`${program}/acc_${index}`);
@@ -407,31 +408,13 @@ test('a sign-out that fails for one hour ends with a deleted login, and home hea
   const second_name = files.login('codex', 'acc_name', false);
   linkSync(join(of_the_person, 'codex/0'), join(second_name, 'auth.json'));
   files.removed.add('codex/acc_name');
-  // Codex ends the login at the provider, so it must not sign out a copy of the login of the
-  // person, or a login that nobody can compare with it.
-  const codex_login = (token: string) =>
-    JSON.stringify({ tokens: { refresh_token: `invented-${token}` } });
-  mkdirSync(join(files.root, 'codex'));
-  writeFileSync(join(files.root, 'codex/auth.json'), codex_login('person'));
-  const with_codex_login = (account_id: string, content: string) => {
-    const at = files.login('codex', account_id, false);
-    writeFileSync(join(at, 'auth.json'), content);
-    files.removed.add(`codex/${account_id}`);
-    return at;
-  };
-  const same_login = [
-    with_codex_login('acc_copy', codex_login('person')),
-    with_codex_login('acc_unreadable', '{'),
-  ];
-  without_link.push(with_codex_login('acc_own', codex_login('own')));
   await files.minute();
   expect([...new Set(files.signed_out())].sort()).toEqual(without_link.sort());
   for (let index = 0; index < with_link.length; index += 2) {
     expect(existsSync(with_link[index]!), with_link[index]).toBe(false);
-    expect(readFileSync(with_link[index + 1]!, 'utf8')).toBe('of the person');
+    expect(readFileSync(with_link[index + 1]!, 'utf8')).toBe(OF_THE_PERSON);
   }
-  for (const at of [second_name, ...same_login]) expect(existsSync(at), at).toBe(false);
-  expect(readFileSync(join(files.root, 'codex/auth.json'), 'utf8')).toBe(codex_login('person'));
+  expect(existsSync(second_name)).toBe(false);
   await files.minute();
   expect(
     files.asked
@@ -439,10 +422,58 @@ test('a sign-out that fails for one hour ends with a deleted login, and home hea
       .filter(({ outcome }) => outcome === 'sign_out_failed')
       .map(({ program, account_id }) => files.folder(program, account_id)),
   ).toEqual(
-    expect.arrayContaining([
-      ...with_link.filter((_, index) => index % 2 === 0),
-      second_name,
-      ...same_login,
-    ]),
+    expect.arrayContaining([...with_link.filter((_, index) => index % 2 === 0), second_name]),
   );
+
+  // Codex ends each saved login at the provider, so none of them may be in use somewhere else.
+  const login = (token: string) => ({ tokens: { refresh_token: `invented-${token}` } });
+  const saved = (token: string, other: string) => ({
+    ...login(token),
+    other_sessions: [login(other)],
+  });
+  for (const [what, person, leaving, team, signs_out] of [
+    ['a login of its own', saved('P', 'P2'), saved('W', 'W2'), saved('T', 'T2'), true],
+    ['a first account without a login', null, login('W'), login('T'), true],
+    ['a copy of the first account', login('P'), login('P'), login('T'), false],
+    ['a copy of another added account', login('P'), login('T'), login('T'), false],
+    ['a copy of a saved login of the first', saved('P', 'P2'), login('P2'), login('T'), false],
+    ['a copy of a saved login of another', login('P'), login('T2'), saved('T', 'T2'), false],
+    ['the first account as a saved login', login('P'), saved('W', 'P'), login('T'), false],
+    ['another account as a saved login', login('P'), saved('W', 'T'), login('T'), false],
+    ['an unreadable login', login('P'), '{', login('T'), false],
+    ['an unreadable first account', '{', login('W'), login('T'), false],
+    ['an unreadable other account', login('P'), login('W'), '{', false],
+    [
+      'unreadable saved logins',
+      login('P'),
+      { ...login('W'), other_sessions: 'x' },
+      login('T'),
+      false,
+    ],
+  ] as const) {
+    const codex = machine();
+    const leaving_folder = codex.login('codex', 'acc_work', false);
+    const stay = [
+      [join(codex.root, 'codex'), person],
+      [codex.login('codex', 'acc_team', false), team],
+    ] as const;
+    const content = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value));
+    for (const [folder, value] of [...stay, [leaving_folder, leaving] as const]) {
+      mkdirSync(folder, { recursive: true });
+      if (value !== null) writeFileSync(join(folder, 'auth.json'), content(value));
+    }
+    codex.removed.add('codex/acc_work');
+    await codex.minute();
+    expect(codex.signed_out(), what).toEqual(signs_out ? [leaving_folder] : []);
+    expect(existsSync(leaving_folder), what).toBe(false);
+    for (const [folder, value] of stay)
+      if (value !== null)
+        expect(readFileSync(join(folder, 'auth.json'), 'utf8'), what).toBe(content(value));
+    await codex.minute();
+    expect(codex.asked.at(-1), what).toContainEqual({
+      program: 'codex',
+      account_id: 'acc_work',
+      outcome: signs_out ? 'deleted' : 'sign_out_failed',
+    });
+  }
 }, 120_000);

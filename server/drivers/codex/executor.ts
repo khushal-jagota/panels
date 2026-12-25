@@ -6,14 +6,13 @@ import {
   codex_app_server_child_launch,
   create_codex_backend_child_factory,
 } from './runtime/adapter.ts';
-import { logins_hold_the_same_credential, RememberedCodexLoginRejection } from './runtime/login.ts';
+import { a_logout_can_end_a_login_of, RememberedCodexLoginRejection } from './runtime/login.ts';
 import { probe_codex_model_catalog } from './runtime/model_catalog.ts';
 import { read_codex_login_standing } from './runtime/providers.ts';
 import { create_codex_status } from './runtime/status.ts';
 
 export const codex_executor: ExecutorDriver = {
-  can_share_a_login: (folder, other_folder) =>
-    logins_hold_the_same_credential(folder, other_folder) !== false,
+  can_share_a_login: a_logout_can_end_a_login_of,
   child_factory(host) {
     return create_codex_backend_child_factory(
       codex_app_server_child_launch({

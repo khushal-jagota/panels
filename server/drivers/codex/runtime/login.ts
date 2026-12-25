@@ -124,9 +124,50 @@ function credentials(home: string): readonly string[] | null {
   );
 }
 
+/**
+ * Every credential that `codex logout` can end for the login folder: also the logins that Codex
+ * keeps under `other_sessions`, and an access token, which it ends if there is no refresh token.
+ * Null if a part cannot be read.
+ */
+function credentials_of_every_login(home: string): readonly string[] | null {
+  let document: unknown;
+  try {
+    document = read_document(home);
+  } catch (error) {
+    return missing(error) ? [] : null;
+  }
+  if (!object(document)) return null;
+  const others = document.other_sessions ?? [];
+  if (!Array.isArray(others)) return null;
+  const found: string[] = [];
+  for (const login of [document, ...(others as unknown[])]) {
+    if (!object(login)) return null;
+    const tokens = login.tokens ?? {};
+    if (!object(tokens)) return null;
+    for (const value of [tokens.refresh_token, tokens.access_token, login.OPENAI_API_KEY]) {
+      if (value != null && typeof value !== 'string') return null;
+      if (value) found.push(value);
+    }
+  }
+  return found;
+}
+
 export function logins_hold_the_same_credential(one: string, other: string): boolean | null {
-  const first = credentials(one);
-  const second = credentials(other);
+  return share_a_credential(credentials(one), credentials(other));
+}
+
+/** True also if one of the folders cannot be read. */
+export function a_logout_can_end_a_login_of(leaving: string, other: string): boolean {
+  return (
+    share_a_credential(credentials_of_every_login(leaving), credentials_of_every_login(other)) !==
+    false
+  );
+}
+
+function share_a_credential(
+  first: readonly string[] | null,
+  second: readonly string[] | null,
+): boolean | null {
   if (first === null || second === null) return null;
   if (first.length === 0 || second.length === 0) return false;
   const key = randomBytes(32);

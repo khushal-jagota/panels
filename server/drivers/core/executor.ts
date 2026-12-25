@@ -38,7 +38,7 @@ export interface ExecutorDriver {
   ) => readonly (readonly [string, string])[];
   /**
    * For a program whose sign-out ends the login at the provider, also for each copy of it. False
-   * only if the logins in the two folders are surely different.
+   * only if no login in one folder can also be in the other.
    */
   readonly can_share_a_login?: (folder: string, other_folder: string) => boolean;
   child_factory(host: ExecutorDriverHost): BackendChildFactory;
