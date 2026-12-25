@@ -10,8 +10,11 @@ const QUESTION_INTERVAL_SECONDS = 60;
 
 export interface DeletedManagerFoldersOptions {
   readonly paths: Pick<ExecutorPaths, 'managers' | 'former_manager_root' | 'manager_workspaces'>;
-  /** The delete itself removes the folders that the home serves. */
-  readonly folders_are_served: () => boolean;
+  /**
+   * The delete itself removes the folders that the home serves. A cloud computer goes as a whole,
+   * after the home asked for code that only it has.
+   */
+  readonly keeps_folders: () => boolean;
   readonly client: {
     deleted_manager_ids(
       ids: readonly string[],
@@ -67,7 +70,7 @@ export class DeletedManagerFolders {
   }
   /** It asks again after a folder went, because a last process can write the folder again. */
   async cleanup(signal: AbortSignal): Promise<void> {
-    if (this.options.folders_are_served() || performance.now() / 1000 < this.next_question) return;
+    if (this.options.keeps_folders() || performance.now() / 1000 < this.next_question) return;
     this.next_question = performance.now() / 1000 + QUESTION_INTERVAL_SECONDS;
     const folders = await this.folders();
     for (let offset = 0; offset < folders.length; offset += MAX_WORKSPACE_STATE_IDS) {
@@ -87,7 +90,7 @@ export class DeletedManagerFolders {
       const runs_here = this.options
         .children()
         .some(({ owner }) => owner.kind === 'manager' && owner.id === manager_id);
-      if (runs_here || this.options.folders_are_served()) return;
+      if (runs_here || this.options.keeps_folders()) return;
       await remove_anchored(path, signal, identity);
       this.warned.delete(path);
     } catch (error) {
