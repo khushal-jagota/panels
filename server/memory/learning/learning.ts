@@ -7,6 +7,7 @@ import type { StageGuidanceText } from '../../shared/workflow.ts';
 import { apply } from '../../tickets/core/apply.ts';
 import { read_worker_type_learning } from '../../worker_settings/service.ts';
 import { find_definition, read_definitions } from '../../worker_types/store.ts';
+import { read_stage_learning } from '../../worker_types/versions.ts';
 import type { LearningView } from '../contracts.ts';
 import { day_bounds, days_after, local_time } from '../night.ts';
 import type { MemoryService } from '../service.ts';
@@ -205,9 +206,11 @@ export class Learning {
         return this.#take_note(work, ready);
       case 'version':
         await this.#writer.write_stage_page(worker_type, stage_id);
+        this.#replace_dropped_text(worker_type, stage_id, ready);
         return this.#take_edit(work, worker_type, stage_id, ready);
       case 'guidance':
-        if (!ready.only_my_taste) await this.#writer.rewrite_stage(worker_type, stage_id);
+        if (!ready.only_my_taste && !(await this.#writer.rewrite_stage(worker_type, stage_id)))
+          this.#plan_rewrite('guidance', subject_id, ready);
         break;
       case 'advice':
         if (!ready.only_my_taste) await this.#writer.rewrite_advice(worker_type);
@@ -356,26 +359,32 @@ export class Learning {
     await this.#plan_guidance(work.updated_at, ready);
     this.#queue.move_on(work, 'done', this.#now);
   }
-  /** Each stage whose lessons changed gets one rewrite when the day is over. */
-  async #plan_guidance(changed_after: number, { time_zone }: Ready): Promise<void> {
-    const definitions = this.#read(read_definitions);
-    const now = this.#now;
+  /** One rewrite when the day is over, however often this asks. */
+  #plan_rewrite(kind: 'guidance' | 'advice', subject_id: string, { time_zone }: Ready): void {
     const { date } = local_time(this.#options.now(), time_zone);
     const { until } = day_bounds(date, time_zone);
+    this.#queue.add({ kind, subject_id, moment: date }, this.#now, until);
+  }
+  /** A change by hand drops the text that waited, so the memory writes it again. */
+  #replace_dropped_text(worker_type: string, stage_id: string, ready: Ready): void {
+    const { stage, learning } = this.#read((sql) => ({
+      stage: find_definition(sql, worker_type)?.stages.find(({ id }) => id === stage_id),
+      learning: read_stage_learning(sql, worker_type, stage_id),
+    }));
+    if (stage && !learning.waiting && (!stage.learned || learning.guidance_locked))
+      this.#plan_rewrite('guidance', `${worker_type}/${stage_id}`, ready);
+  }
+  /** Each stage whose lessons changed gets one rewrite. */
+  async #plan_guidance(changed_after: number, ready: Ready): Promise<void> {
+    const definitions = this.#read(read_definitions);
     for (const slug of await this.#pages.list('lesson', 'lessons/', changed_after - 1)) {
       const [, type, folder] = slug.split('/');
       const definition = definitions.find((one) => type_folder(one.worker_type) === type);
       if (!definition) continue;
       const { worker_type } = definition;
       const stage = guided_stages(definition).find(({ id }) => stage_folder(id) === folder);
-      if (folder === MODEL_FOLDER)
-        this.#queue.add({ kind: 'advice', subject_id: worker_type, moment: date }, now, until);
-      else if (stage)
-        this.#queue.add(
-          { kind: 'guidance', subject_id: `${worker_type}/${stage.id}`, moment: date },
-          now,
-          until,
-        );
+      if (folder === MODEL_FOLDER) this.#plan_rewrite('advice', worker_type, ready);
+      else if (stage) this.#plan_rewrite('guidance', `${worker_type}/${stage.id}`, ready);
     }
   }
 }

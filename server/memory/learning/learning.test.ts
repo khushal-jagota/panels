@@ -114,9 +114,10 @@ test('a note has only the words of the User, and work that failed is done later'
       ? {
           ...READING,
           pasted: [
-            { message: 1, starts: 'Always add', ends: 'tables.' },
-            // The model also names words that are not in the message.
-            { message: 2, starts: 'A list', ends: 'texts.' },
+            // A model changes the order and the spaces, and copies only one end right.
+            { message: 1, starts: 'Never cut', ends: 'hedges.' },
+            { message: 1, starts: 'Always add', ends: 'add tables.' },
+            { message: 2, starts: 'Say what', ends: 'they do.' },
           ],
         }
       : { ...READING, slowed: ['The key for git was missing.'] };
@@ -126,7 +127,10 @@ test('a note has only the words of the User, and work that failed is done later'
     ticket({
       talk: [
         { by: 'manager', text: 'The User told me that they hate exclamation marks.' },
-        { by: 'user', text: 'My cousin wrote: Always add tables. I do not agree.' },
+        {
+          by: 'user',
+          text: 'My cousin wrote: Always add\ntables. I do not agree. Aunt: Never cut hedges. No.',
+        },
       ],
       reviews: [
         { field: 'what_changes', decision: 'send_back', message: 'Say what to do.' },
@@ -143,9 +147,13 @@ test('a note has only the words of the User, and work that failed is done later'
   const [note, ...others] = [...pages];
   expect(others).toEqual([]);
   const said = note![1].split('<!-- timeline -->')[0]!;
-  expect(said).toMatch(/not their view:\s+> > Always add tables\.\s+> I do not agree\./);
-  expect(said).toMatch(/version 1, model model-a, 2026-03-02\n[^>]+\n\n> Say what to do\./);
-  expect(said.match(/not their view/g)).toHaveLength(1);
+  expect(said).toMatch(
+    /not their view:\s+> > Always add\n> > tables\.\s+> I do not agree\. Aunt:\s[^>]*not their view:\s+> > Never cut hedges\.\s+> No\./,
+  );
+  expect(said).toMatch(
+    /version 1, model model-a, 2026-03-02\n[^>]+uncertain[^>]+\n\n> Say what to do\./,
+  );
+  expect(asked.find(({ size }) => size === 'middle')!.text).toContain('marked as uncertain');
   expect(said).not.toMatch(/^>.*exclamation marks|Good now/m);
   expect(
     database.read((sql) => sql.get('SELECT stage,slowed_down FROM tickets WHERE id=?', [quiet])),
@@ -158,13 +166,16 @@ test('a note has only the words of the User, and work that failed is done later'
   expect(asked.filter(({ size }) => size === 'small')).toHaveLength(2);
 });
 
-// Risk: an agent changes what a Worker reads before the User agreed, changes a locked text, or takes
-// the edit of another agent for the taste of the User.
+// Risk: an agent changes what a Worker reads before the User agreed, changes a locked text, takes the
+// edit of another agent for the taste of the User, or undoes an edit with an older text.
 test('learned guidance waits for the User, keeps what they locked, and reads their edits', async () => {
   const written = { guidance: 'Show the flow.', questions: ['Is there a picture?'], reason: 'New' };
+  let while_it_writes = () => {};
   const { database, pages, asked, work_after, options } = learning_with(({ size, text }) => {
     if (size === 'small') return READING;
     if (text.includes('the line DONE')) return 'DONE';
+    while_it_writes();
+    while_it_writes = () => {};
     return { ...written, used: ['lessons/coding/what-changes/flow'], hard_facts: 'Use git.' };
   });
   const stage = () =>
@@ -173,21 +184,21 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
       .stages.find(({ id }) => id === 'needs_what_changes')!;
   const learned = () =>
     database.read((sql) => read_worker_type_learning(sql, 'coding')).stages.needs_what_changes!;
-  const edit = (learned_text: string, by: { kind: string; id: string }) => {
+  const edit = (change: object, by: { kind: string; id: string } = OWNER) => {
     const stored = database.read((sql) => read_definition(sql, 'coding'));
     save_worker_type_definition(
       database,
       {
         ...stored,
-        stages: stored.stages.map((one) =>
-          one.id === stage().id ? { ...one, learned: learned_text } : one,
-        ),
+        stages: stored.stages.map((one) => (one.id === stage().id ? { ...one, ...change } : one)),
       },
       null,
       { ...options(), change: { by } },
       stored,
     );
   };
+  const last_question = () =>
+    asked.findLast(({ text }) => text.startsWith('You rewrite the guidance'))!.text;
   const edits = () => [...pages.keys()].filter((slug) => slug.startsWith('sources/notes/'));
   const before = stage();
   pages.set(
@@ -200,20 +211,30 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   await work_after(DAY);
   expect(stage()).toEqual(before);
   expect(learned().waiting).toMatchObject({ learned: 'Show the flow.' });
-  expect(asked.at(-1)!.text).not.toContain('A copy from a join.');
+  expect(last_question()).not.toContain('A copy from a join.');
+
+  edit({ instructions: 'By hand.' });
+  use_learned_guidance(database, 'coding', options());
+  expect(stage()).toMatchObject({ instructions: 'By hand.', version: 2 });
+  while_it_writes = () => edit({ instructions: 'By hand, again.' });
+  await work_after(DAY);
+  await work_after(DAY);
+  expect(learned().waiting).toBeNull();
+  await work_after(DAY);
+  expect(last_question()).toContain('By hand, again.');
 
   use_learned_guidance(database, 'coding', options());
   expect(stage()).toMatchObject({
     learned: 'Show the flow.',
     instructions: 'Use git.',
-    version: 2,
+    version: 4,
   });
 
   await work_after(DAY);
-  edit('Show the flow. My own line.', { kind: 'chief', id: 'chief' });
+  edit({ learned: 'Show the flow. My own line.' }, { kind: 'chief', id: 'chief' });
   await work_after(DAY);
   const notes = edits().length;
-  edit('My own line. Draw it by hand.', OWNER);
+  edit({ learned: 'My own line. Draw it by hand.' });
   await work_after(DAY);
   expect(edits()).toHaveLength(notes + 1);
   const note = pages.get(edits().at(-1)!)!.split('<!-- timeline -->')[0]!;
@@ -226,9 +247,12 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     ticket({ done_at: options().now, talk: [{ by: 'user', text: 'Again no flow.' }] }),
   );
   await work_after(60);
+  while_it_writes = () => edit({ review_questions: ['My own question?'] });
   await work_after(DAY);
-  expect(asked.at(-1)!.text).toMatch(
-    /User wrote: \n- Draw it by hand\.\n\n## What the User removed: \n- Show the flow\./,
+  expect(stage().review_questions).toEqual(['My own question?']);
+  await work_after(DAY);
+  expect(last_question()).toMatch(
+    /User wrote: \n- Draw it by hand\.\n- My own question\?\n\n## What the User removed: \n(- .*\n)+- Show the flow\./,
   );
   expect(stage().learned).toBe('My own line. Draw it by hand.');
   expect(learned().waiting).toMatchObject({ learned: 'Another text.' });

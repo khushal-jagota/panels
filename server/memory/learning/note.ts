@@ -139,30 +139,61 @@ export function read_reading(answers: readonly string[]): Reading {
 }
 
 const PASTED = 'Somebody else wrote this. The User pasted it, and it is not their view:';
+const UNCERTAIN =
+  'This message is uncertain. Somebody else wrote a part of it, and it is not known which part:';
+type Part = Reading['pasted'][number];
+/** A model writes other spaces and line ends than the message has. */
+function places_of(words_of_part: string, text: string): { from: number; to: number }[] {
+  const pattern = words_of_part
+    .split(/\s+/)
+    .map((word) => word.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'))
+    .join('\\s+');
+  if (!pattern) return [];
+  return [...text.matchAll(new RegExp(pattern, 'g'))].map(({ index, 0: found }) => ({
+    from: index,
+    to: index + found.length,
+  }));
+}
+/** Null when the words of an end are not there, or are there twice, so that nobody knows the part. */
+function find_part({ starts, ends }: Part, text: string): { from: number; to: number } | null {
+  const [start, second_start] = places_of(starts, text);
+  if (!start || second_start) return null;
+  const [end, second_end] = places_of(ends, text).filter(
+    ({ from, to }) => from >= start.from && to >= start.to,
+  );
+  return end && !second_end ? { from: start.from, to: end.to } : null;
+}
 /** The words stay exact. A part from somebody else gets a mark around it. */
-function with_marks(text: string, pasted: Reading['pasted']): string {
-  let rest = text;
+function with_marks(text: string, parts: readonly Part[]): string {
+  const found = parts.map((part) => find_part(part, text));
+  if (found.includes(null)) return `${UNCERTAIN}\n\n${quoted(text.trim())}`;
   const pieces: string[] = [];
-  for (const { starts, ends } of pasted) {
-    const from = starts ? rest.indexOf(starts) : -1;
-    const end = from < 0 ? -1 : rest.indexOf(ends, from);
-    if (end < 0) {
-      // A model also names text from around the message. Words that are not in it mark nothing.
-      if (from < 0 && !(ends && rest.includes(ends))) continue;
-      // The model copied only one end, so the reader must find the part.
-      pieces.push(
-        '(A part of this message is text from somebody else, and not the view of the User.)',
-      );
-      continue;
-    }
-    pieces.push(
-      quoted(rest.slice(0, from).trim()),
-      `${PASTED}\n\n${quoted(quoted(rest.slice(from, end + ends.length)))}`,
-    );
-    rest = rest.slice(end + ends.length);
+  let at = 0;
+  const own = (to: number) => {
+    const words_of_the_user = text.slice(at, to).trim();
+    if (words_of_the_user) pieces.push(quoted(words_of_the_user));
+  };
+  for (const { from, to } of found.flatMap((part) => part ?? []).sort((a, b) => a.from - b.from)) {
+    if (to <= at) continue;
+    own(from);
+    pieces.push(`${PASTED}\n\n${quoted(quoted(text.slice(Math.max(at, from), to)))}`);
+    at = to;
   }
-  if (rest.trim()) pieces.push(quoted(rest.trim()));
-  return pieces.filter((piece) => piece.replaceAll('>', '').trim()).join('\n\n');
+  own(text.length);
+  return pieces.join('\n\n');
+}
+/**
+ * A model can name the wrong message, so a part also belongs to each message that has all of it. A
+ * part that no message has, with no message to blame, makes each one uncertain.
+ */
+function parts_of(said: Said, number: number, { pasted }: Reading, all: readonly Said[]): Part[] {
+  return pasted.filter((part) => {
+    const named = all[part.message - 1];
+    if (part.message === number) return true;
+    if (named && find_part(part, named.text)) return false;
+    if (find_part(part, said.text)) return true;
+    return !named && !all.some(({ text }) => find_part(part, text));
+  });
 }
 
 const TITLES = {
@@ -212,10 +243,7 @@ export function note_page(work: Work, reading: Reading, time_zone: string): stri
     return [
       `### ${index + 1}. ${where.filter(Boolean).join(', ')}`,
       answers,
-      with_marks(
-        one.text,
-        reading.pasted.filter(({ message }) => message === index + 1),
-      ),
+      with_marks(one.text, parts_of(one, index + 1, reading, work.said)),
     ]
       .filter(Boolean)
       .join('\n\n');

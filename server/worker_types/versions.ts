@@ -20,7 +20,7 @@ export interface GuidanceChange {
 /** The page saves each edit by itself, so edits that follow each other are one version. */
 const ONE_EDIT_SECONDS = 600;
 
-const text_of = (stage: StageDefinition): StageGuidanceText => ({
+export const text_of = (stage: StageDefinition): StageGuidanceText => ({
   learned: stage.learned ?? '',
   instructions: stage.instructions,
   review_questions: [...(stage.review_questions ?? [])],
@@ -132,6 +132,9 @@ export function keep_versions(
       );
     else add_version(tx, worker_type, stage.id, version, now, text_of(stage), change);
     follow_locks(tx, worker_type, before, stage);
+    // The memory wrote the waiting text from the old one, so using it would undo this change.
+    if (change?.by.kind !== 'memory' && read_stage_learning(tx, worker_type, stage.id).waiting)
+      write_waiting_guidance(tx, worker_type, stage.id, null);
   }
 }
 /** The lock of a question stays on it when somebody changes its words. */

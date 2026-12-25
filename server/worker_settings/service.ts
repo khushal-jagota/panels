@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { read_supervisor, update_supervisor } from '../managers/data.ts';
 import { CHIEF_ID } from '../managers/supervisors.ts';
 import { is_new_skill_name } from '../skills/new_name.ts';
@@ -32,7 +33,9 @@ import {
 } from '../worker_types/store.ts';
 import {
   read_type_learning,
+  read_stage_learning,
   set_lock,
+  text_of,
   write_advice,
   write_waiting_guidance,
   type GuidanceChange,
@@ -287,25 +290,39 @@ export function save_worker_type_definition(
 export function read_worker_type_learning(sql: ReadSql, worker_type: string): WorkerTypeLearning {
   return read_type_learning(sql, read_definition(sql, worker_type));
 }
+/** What the memory read before its model wrote. */
+export interface SeenStage {
+  readonly stage: StageDefinition;
+  readonly guidance_locked: boolean;
+  readonly locked_questions: readonly string[];
+}
 /**
  * The memory wrote this text for a stage. The first one waits until the User lets the stage use it.
- * A later one is a version at once, and the answer is its number.
+ * A later one is a version at once, and the answer is its number. Nothing is saved when somebody
+ * changed the stage or a lock while the model wrote.
  */
 export function save_learned_guidance(
   database: Database,
   worker_type: string,
   stage_id: string,
   written: WaitingGuidance,
+  seen: SeenStage,
   options: SaveOptions,
-): number | null {
-  const stage = database
-    .read((sql) => read_definition(sql, worker_type))
-    .stages.find(({ id }) => id === stage_id);
-  // Somebody can remove a stage while the memory writes.
-  if (stage === undefined || stage.is_terminal) return null;
+): number | 'waits' | 'changed_meanwhile' {
+  const { stage, locks } = database.read((sql) => ({
+    stage: find_definition(sql, worker_type)?.stages.find(({ id }) => id === stage_id),
+    locks: read_stage_learning(sql, worker_type, stage_id),
+  }));
+  if (
+    stage === undefined ||
+    !isDeepStrictEqual(text_of(stage), text_of(seen.stage)) ||
+    locks.guidance_locked !== seen.guidance_locked ||
+    !isDeepStrictEqual(locks.locked_questions, seen.locked_questions)
+  )
+    return 'changed_meanwhile';
   if (stage.learned) return put_into_use(database, worker_type, stage_id, written, options);
   database.write((tx) => write_waiting_guidance(tx, worker_type, stage_id, written));
-  return null;
+  return 'waits';
 }
 /** What the User locked stays, and a newer text that does not fit a lock waits next to it. */
 function put_into_use(
