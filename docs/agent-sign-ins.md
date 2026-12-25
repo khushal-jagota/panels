@@ -1,6 +1,6 @@
 # Agent sign-ins of the home
 
-An agent normally uses the sign-in that a person made on its machine. A machine that the home marks has none. Its agents use one lasting sign-in or key that the home keeps. Codex takes "Sign in with ChatGPT", and Claude takes a key.
+An agent normally uses the sign-in that a person made on its machine. A machine that the home marks has none. Its agents use one lasting sign-in or key that the home keeps. Codex takes "Sign in with ChatGPT", and Claude and Antigravity take a key.
 
 For ChatGPT, the home keeps the lasting part and renews it, and a machine gets only a token that ends after about one hour. A key is the same on each machine. A machine without the mark works as before.
 
@@ -41,6 +41,8 @@ The person makes the key at the page of the company. The driver says where that 
 
 Claude does not say when a normal key ends, so `ends_at` is null.
 
+Antigravity takes a Gemini key. The person pays Google for each use, and the Antigravity plan does not count. [Google's terms](https://antigravity.google/terms) do not permit its Antigravity sign-in in other software, so the home does not keep that one.
+
 ## On the machine
 
 `MachineSignIns` in `server/agent_sign_ins/machine/index.ts` asks the home for a token when an agent needs one. It keeps the token in memory only. No file, database, log, environment variable or argument of a process holds it.
@@ -48,6 +50,8 @@ Claude does not say when a normal key ends, so `ends_at` is null.
 Codex gets a model provider whose sign-in is a command (`server/drivers/codex/runtime/home_sign_in.ts`). The command is `print_sign_in.ts`. It asks the machine code through a private socket and prints the token. Codex runs it again after one minute, and also when OpenAI refuses a token. So a new token reaches a turn that already runs.
 
 An agent that takes a key only from its environment gets it from `secret()` on `HomeSignInOnMachine`, at its launch. It gets a replaced key at its next launch. Never put the key in `role_materials`, because that goes into the database.
+
+Antigravity gets its key as a message on its own pipe (ACP `authenticate`), so the key is in no file, argument or environment variable. A version of `agy` that does not list this method does not start there. The program lists its models before Google sees the key, so the card asks the home if the key is good.
 
 - **The home is away.** A token stays good until its end. After that the command waits, and so does the turn. It goes on when the home is back. The card still shows the agent as signed in.
 - **The sign-in ended.** The command fails, and the turn says to sign in again at the home. The next turn asks again.
