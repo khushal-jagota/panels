@@ -225,6 +225,8 @@ export class PromptEventPayload {
   readonly reconciles_sequence: number | null;
   readonly system_generated: boolean;
   readonly step_decisions: readonly StepDecision[];
+  /** How many pages the memory brought. Only the prompt that holds them has a number. */
+  readonly memory_pages: number | null;
   constructor(values: {
     content: MessageContent;
     sender_label: string;
@@ -237,6 +239,7 @@ export class PromptEventPayload {
     reconciles_sequence?: number | null;
     system_generated?: boolean;
     step_decisions?: readonly StepDecision[];
+    memory_pages?: number | null;
   }) {
     this.content = values.content;
     this.sender_label = values.sender_label;
@@ -253,6 +256,7 @@ export class PromptEventPayload {
       values.reconciles_sequence === undefined ? null : values.reconciles_sequence;
     this.system_generated = values.system_generated === undefined ? false : values.system_generated;
     this.step_decisions = values.step_decisions ?? [];
+    this.memory_pages = values.memory_pages ?? null;
   }
 }
 

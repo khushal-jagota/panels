@@ -2,7 +2,20 @@
 
 Regular Staff can remember how the owner judges work, so that agents do not make the same mistake twice. The memory is [GBrain](https://github.com/garrytan/gbrain), which ships in the package and runs beside the server. It is off until the owner sets it up. No screen shows the memory itself.
 
-Nothing writes notes yet. An agent can read and save with `panels memory`, but no skill tells it to.
+Nothing writes notes yet. An agent gets pages without a search. It can also read and save with `panels memory`, but no skill tells it to.
+
+## What an agent gets without a search
+
+Regular Staff asks GBrain when a message goes to an agent. The same place does this for each Worker, each Manager and The Boss, for each agent program and each machine.
+
+- **At the start and after a compaction,** GBrain chooses the pages that fit what is said, and its `context_pack` gives a card for each. A compaction in the middle of a turn counts at the next message. Only Claude and Codex report a compaction.
+- **With each message,** GBrain chooses up to three pages with `volunteer_context`. A page comes once, until a compaction takes it away. If GBrain is not sure, nothing comes.
+
+GBrain chooses by names and titles, without a model. It sees the last 4 turns, and after a compaction the last 20. For a Worker step it sees the title, the Brief and the decision notes, but not the guide, whose capital letters hide the names of the work. A notice from Regular Staff and a slash command bring nothing with them.
+
+The text goes beside the message with the mark "From the memory" and says that it is data and that nobody says it. Its row in the chat is from Regular Staff, never from the User, so the notes can leave it out: `memory_pages` in the row holds the number of pages. Full shows the line "The memory added 2 pages", which opens. Focus and Team do not show it.
+
+Settings has one switch for the start and one for each message. Both are on from the start. With both off, agents can still search. If GBrain is off, the server does not even read the conversation. If it is broken or slow, the message goes without the text. The limits are those of GBrain's own hooks: 0.8 seconds for a message and 1.5 seconds for a start. If only the cards are slow, the agent gets the short list of pages.
 
 ## The setup
 
@@ -85,10 +98,10 @@ It shows no card and no page for this yet.
 
 | Part | Its one job | Entry points |
 |---|---|---|
-| `service.ts`, the front | What the owner chose, who can use the memory, when the night runs, what the page says | `view`, `change`, `try_again`, `commands`, `use`, `tokens`, `start`, `close` |
+| `service.ts`, the front | What the owner chose, who can use the memory, when the night runs, what the page says | `view`, `change`, `try_again`, `commands`, `use`, `bring`, `tokens`, `start`, `close` |
 | `search/search.ts` | Holds the key of the search service, and lets only a search go out with it | `check`, `start`, `stop`, `refused` |
-| `brain/brain.ts` | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `night`, `try_again`, `tokens` |
+| `brain/brain.ts` | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `bring`, `night`, `try_again`, `tokens` |
 | `agents/agents.ts` | Knows which agent gives each model, and answers GBrain | `options`, `models`, `check`, `start`, `stop` |
 | `backup.ts` | The one door for a backup, a restore and a move of the home | `memory_backup(database_path)`: `folder`, `refresh`, `restored` |
 
-Only `backup.ts` uses the one function of `brain/` that copies the database from another process. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page, and `web/src/components/memory/MemorySetup.svelte` is the setup.
+Only `backup.ts` uses the one function of `brain/` that copies the database from another process. `server/conversation/runtime/memories.ts` is the one place in a conversation that asks for pages, for a prompt and for a steer. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page, and `web/src/components/memory/MemorySetup.svelte` is the setup.

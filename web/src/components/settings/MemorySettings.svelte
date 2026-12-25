@@ -111,6 +111,10 @@
         <SettingsSwitchRow label="Learn from my work" rowId="memory:on" checked={choices.enabled} save={enabled => save({ enabled })} />
         <SettingsSwitchRow label="Only my taste" description="Learns about you, and not about how jobs are done." rowId="memory:taste" checked={choices.only_my_taste} save={only_my_taste => save({ only_my_taste })} />
       </SettingsSection>
+      <SettingsSection title="What your staff gets without a search">
+        <SettingsSwitchRow label="At the start" description="When a conversation starts, and after it is compacted." rowId="memory:start" checked={choices.brings_at_start} save={brings_at_start => save({ brings_at_start })} />
+        <SettingsSwitchRow label="With each message" description="Up to three pages that fit the message. Each page comes once." rowId="memory:messages" checked={choices.brings_with_messages} save={brings_with_messages => save({ brings_with_messages })} />
+      </SettingsSection>
       <SettingsSection>
         {#each ["notes", "memory"] as const as use (use)}
           <MemoryModelRow {use} {view} error={modelError?.use === use ? modelError.text : null} onchoose={chosen => void chooseModel(use, chosen)} />
