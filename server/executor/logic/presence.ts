@@ -5,6 +5,8 @@ export function judge_presence(record: PresenceRecord | null, now_ms: number): P
   if (record.refusal !== null)
     return { presence: 'refused', since_ms: record.refusal.refused_at_ms };
   if (record.last_lease_at_ms === null) return { presence: 'never', since_ms: null };
+  if (record.asleep_since_ms !== null)
+    return { presence: 'asleep', since_ms: record.asleep_since_ms };
   if (now_ms - record.last_lease_at_ms < MACHINE_AWAY_AFTER_SECONDS * 1000) {
     return { presence: 'present', since_ms: record.continuous_since_ms ?? record.last_lease_at_ms };
   }
@@ -12,7 +14,13 @@ export function judge_presence(record: PresenceRecord | null, now_ms: number): P
 }
 
 export function next_presence_change_ms(record: PresenceRecord | null): number | null {
-  if (record === null || record.refusal !== null || record.last_lease_at_ms === null) return null;
+  if (
+    record === null ||
+    record.refusal !== null ||
+    record.last_lease_at_ms === null ||
+    record.asleep_since_ms !== null
+  )
+    return null;
   return record.last_lease_at_ms + MACHINE_AWAY_AFTER_SECONDS * 1000;
 }
 

@@ -21,6 +21,9 @@ const connections_inside =
 /** Nothing outside knows how a key is saved, or where the key file is. Also a type tells that. */
 const saved_keys_inside =
   /['"][^'"]*\bconnections\/(?:vault|keys\/(?!(?:index|routes)\.ts|cli\/|requests\/(?:service|routes|data)\.ts))/;
+/** Only the sign-ins of the home read its private texts. */
+const private_texts_import = /['"][^'"]*\bprivate_texts\.ts['"]/;
+const private_texts_users = /^server\/(?:agent_sign_ins\/|core\/server_services\.ts$)|\.test\.ts$/;
 const connection_sql =
   /\b(?:FROM|JOIN|INTO|UPDATE|TABLE)\s+"?connection_[a-z_]+|\bname='connection_[a-z_]+/;
 const connection_sql_owners =
@@ -42,6 +45,7 @@ export function goes_around_connections(path: string, text: string, imported: bo
     !path.endsWith('.test.ts')
   )
     return true;
+  if (imported && private_texts_import.test(text) && !private_texts_users.test(path)) return true;
   return passes_permissions(path, text, imported);
 }
 function passes_permissions(path: string, text: string, imported: boolean): boolean {
