@@ -415,10 +415,20 @@ export type ConnectionCard =
       tools: Array<{ tool: string; before: ToolChoice | null; after: ToolChoice }>;
     });
 
+/** The home chooses the words of a card, so that each app says the same. */
+export interface ConnectionCardWords {
+  title: string;
+  line: string | null;
+  /** What a person sees when the row opens, such as the reason of a failure. */
+  detail: string | null;
+  /** Null while the card waits. */
+  settled: string | null;
+}
 export interface ConnectionCardRowBody {
   kind: 'connection_card';
   card_id: string;
   card: ConnectionCard;
+  words: ConnectionCardWords;
   state:
     | 'pending'
     | 'connected'

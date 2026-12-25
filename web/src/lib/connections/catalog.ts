@@ -30,10 +30,3 @@ export function findServices(catalog: Catalog, { search, category, connected }: 
   const at = catalog.categories.indexOf(category);
   return [...first, ...services.filter(item => item.categories.includes(at) && !first.includes(item))];
 }
-
-/** A tool is named for the agent, such as `send_email`. A tool of an added address keeps its name. */
-export function toolLabel(service: string, tool: string): string {
-  if (service.startsWith("mcp:")) return tool;
-  const words = tool.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_\-.]+/g, " ").trim().toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
