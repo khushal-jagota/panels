@@ -15,6 +15,7 @@ import { ARRIVAL_WAIT_MS, GIVE_PX, GIVE_SOFTNESS_PX, PAGES_KEPT, PLACE_WAIT_MS, 
 import { depth } from "./logic/depth";
 import { createSwipeGesture, swipeGoes, type SwipeDirection } from "./logic/gesture";
 import { copyPage, type PageCopy } from "./pageCopies";
+import { layerIsOpen, pageEnters, pageLoads, sidewaysRoom } from "./pageState";
 import { pageCover, pageScroll, placeOf, setReturningPlace, type PagePlace } from "./pagePlace.svelte";
 
 /** The part of the Navigation API that the swipe reads. TypeScript's DOM types lack it. */
@@ -27,30 +28,10 @@ type PageHistory = EventTarget & {
 type PlaceChange = Event & { from: HistoryPlace };
 
 const VIEWER = "[data-ticket-artifact]:not([data-artifact-waiting])";
-/** Every kind of dialog and menu, whatever element draws it. A tooltip or a hover preview is not one. */
-const LAYER = "dialog[open], [role='dialog'], [role='alertdialog'], [aria-modal='true'], [role='menu'], :popover-open:not([role='tooltip'], [data-tooltip], .rail-hover-panel)";
-const layerIsOpen = () => [...document.querySelectorAll(LAYER)].some((layer) => layer.checkVisibility({ visibilityProperty: true }));
-const BUSY = ":is(.skeleton-region, .skeleton, .conversation-transcript-region)[aria-busy='true'], [data-page-body-waiting]";
-
 const PRESSES = ["pointerdown", "mousedown", "mouseup", "click", "contextmenu"];
 const RELEASES = ["pointerup", "pointercancel"];
 
 const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
-
-/** Which ways this element, or one around it, can still scroll sideways. */
-function sidewaysRoom(target: Element | null): { back: boolean; forward: boolean } {
-  const room = { back: false, forward: false };
-  for (let node = target; node; node = node.parentElement) {
-    const most = node.scrollWidth - node.clientWidth;
-    if (most <= 1) continue;
-    const overflow = node.ownerDocument.defaultView?.getComputedStyle(node).overflowX;
-    const scrolls = overflow === "auto" || overflow === "scroll" || node === node.ownerDocument.scrollingElement && overflow !== "hidden";
-    if (!scrolls) continue;
-    room.back ||= node.scrollLeft > 0;
-    room.forward ||= node.scrollLeft < most - 1;
-  }
-  return room;
-}
 
 /** Whether the movement is a whole number of mouse wheel steps. A trackpad scrolls in pixels. */
 function wholeWheelSteps(event: WheelEvent): boolean {
@@ -163,13 +144,6 @@ export function startPageSwipe(parts: {
     if (mine === trip) turning = false;
   }
 
-  /** Whether a part that the reader sees still loads. A conversation at rest says that its hidden
-   *  transcript loads for as long as it stays closed. */
-  const loading = () => [...page.querySelectorAll(BUSY)].some((part) =>
-    !part.closest("[data-conversation-dock-state='rest'] [data-conversation-pane]"));
-  const entering = () => page.getAnimations({ subtree: true }).some((animation) => animation.playState === "running"
-    && Number.isFinite(Number(animation.effect?.getComputedTiming().endTime)));
-
   /** Puts the page where the reader left it. It waits for a page that is still too short, and a page
    *  that has drawn and stayed shorter goes as far as it can. */
   function goToPlace(drawn: boolean): void {
@@ -189,7 +163,7 @@ export function startPageSwipe(parts: {
       if (mine !== arrival) return;
       const waited = performance.now() - start;
       goToPlace(false);
-      quiet = !loading() && !entering() ? quiet + 1 : 0;
+      quiet = !pageLoads(page) && !pageEnters(page) ? quiet + 1 : 0;
       if (quiet >= 2) goToPlace(true);
       // A press can be on a link that leaves this page, so its click lands first.
       if ((quiet >= 2 || waited > PLACE_WAIT_MS) && !pressing) stopReturning(true);

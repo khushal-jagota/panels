@@ -86,6 +86,8 @@ export interface AcpFlavor {
   requires_sign_in?(error: unknown): string | null;
   /** Set on a machine that borrows the sign-in of the home. */
   readonly home_key?: AcpHomeKey;
+  /** The text from `requires_sign_in` already names the only way, so no sign-in is offered. */
+  readonly has_no_sign_in_button?: boolean;
   /** A turn whose agent sends nothing for this long fails, and its child is not reused. */
   readonly prompt_inactivity_timeout_ms?: number;
   /**
@@ -106,5 +108,6 @@ export interface AcpFlavor {
 export function signed_out_text(flavor: AcpFlavor, error: unknown): string | null {
   const signed_out = flavor.requires_sign_in?.(error);
   if (signed_out && flavor.home_key) return flavor.home_key.refused;
-  return signed_out ? `${signed_out} Or sign in from Settings → Backends in Regular Staff.` : null;
+  if (!signed_out || flavor.has_no_sign_in_button) return signed_out ?? null;
+  return `${signed_out} Or sign in from Settings → Backends in Regular Staff.`;
 }

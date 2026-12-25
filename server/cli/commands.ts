@@ -492,6 +492,18 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       option('live_stopped', '--live-stopped', boolean, { required: true }),
     ],
   );
+  command(
+    'environment take-over-machines',
+    'Make this stopped home the one that its machines accept. Stop every other copy of it first.',
+    [
+      option('database', '--database <FILE>', readable_path('file', true), { required: true }),
+      option('live_stopped', '--live-stopped', boolean, { required: true }),
+      option('yes', '--yes', boolean, {
+        default: false,
+        description: 'Confirm that no other copy of this home runs.',
+      }),
+    ],
+  );
   command('environment run', 'Replace this process with panels serve for one prepared instance.', [
     ...environment_inputs(['staging']),
     option('test_mode', '--test-mode', boolean, { default: false, hidden: true }),
@@ -955,6 +967,33 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
+  group(
+    'review-page',
+    'Make the final page of Review as HTML: the page that shows when no card is left.',
+    'data',
+  );
+  command(
+    'review-page guide',
+    'Print how to make the page, and save a copy of the standard page as HTML to start from.',
+    [
+      option('out', '--out <DIR>', text, {
+        description: 'Save review-page.html in this folder. Default: TMPDIR.',
+      }),
+      json_output(),
+    ],
+  );
+  command(
+    'review-page preview',
+    'Draw a page that is not saved yet, from a JSON object {page}, at several window sizes.',
+    [json_input(), out_folder(), json_output()],
+  );
+  command(
+    'review-page save',
+    'Replace the final page of Review from a JSON object {page}. A null page brings the standard page back. Only the User and The Boss can do this.',
+    [json_input(), json_output()],
+  );
+  command('review-page show', 'Read the saved final page of Review.', [json_output()]);
+
   group('simulator', 'Manage disposable simulators for a Mac Ticket.', 'worker');
   command('simulator clone', 'Clone a simulator for this Ticket and print its new UDID.', [
     argument('source', '<SOURCE_UDID>', text),
@@ -1153,6 +1192,11 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         description: "Send to a Ticket's Worker.",
       }),
       option('manager_id', '--manager <MANAGER_ID>', text, { description: 'Send to a Manager.' }),
+      option('urgent', '--urgent', boolean, {
+        default: false,
+        description:
+          'Only with --owner. Use it only when something breaks or is lost while it waits for the User.',
+      }),
       option('mode', '--mode <CHOICE>', choice(['queue', 'steer', 'send_now']), {
         default: 'steer',
         description: 'Steer into the running turn, queue behind it, or interrupt it.',

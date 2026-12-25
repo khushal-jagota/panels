@@ -5,6 +5,7 @@ import { queue_deliveries, register_subscription, pending_deliveries } from './d
 import { reconcile_attention } from './data.ts';
 import * as preview from './logic/preview.ts';
 import { notification_payload } from './apns.ts';
+import { notification_payload as web_payload } from './web_push.ts';
 
 // Optional copy failure must preserve a real canonical proposal and imported edge.
 test('failed context enrichment commits its source and retains generic copy without private logs', () => {
@@ -84,6 +85,12 @@ test('APNs payload retains its original reply category and omits both fields wit
   );
   expect(generic.aps).not.toHaveProperty('category');
   expect(generic).not.toHaveProperty('reply');
+  const urgent = JSON.parse(
+    notification_payload({ ...intent, urgent: true }, 'https://panels.invalid').toString(),
+  );
+  expect(urgent.aps).toEqual({ ...payload.aps, 'interruption-level': 'time-sensitive' });
+  expect(JSON.parse(web_payload({ ...intent, urgent: true })).urgent).toBe(true);
+  expect(JSON.parse(web_payload(intent))).not.toHaveProperty('urgent');
   const manager = JSON.parse(
     notification_payload(
       { ...intent, route: '/#/workspace/manager/m_one' },

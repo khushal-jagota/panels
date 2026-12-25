@@ -6,7 +6,7 @@
   import { move, release } from "../../lib/motion/engine";
   import { closeDialog, dialogClosing, openDialog } from "../../lib/motion/presence";
   import { queries } from "../../lib/queryCatalogue";
-  import { errorMessage } from "../../lib/ui";
+  import { connectionProblem } from "../../lib/connections/problem";
   import Button from "../Button.svelte";
   import CopyLine from "./CopyLine.svelte";
   import RowSkeletons from "./RowSkeletons.svelte";
@@ -107,7 +107,7 @@
       });
     } catch (problem) {
       if (mine !== turn) return;
-      void change(() => { phase = "form"; unread = true; error = errorMessage(problem); });
+      void change(() => { phase = "form"; unread = true; error = connectionProblem(problem); });
     }
   }
   function close(): void {
@@ -147,7 +147,7 @@
       if (mine !== turn) return;
       const setupWay = ways.find(item => item === "google" || item === "service_setup");
       // A restore without its key loses the saved setup, so the person gives it again.
-      void change(() => { phase = "form"; error = errorMessage(problem); if (again && way === "sign_in" && setupWay) way = setupWay; });
+      void change(() => { phase = "form"; error = connectionProblem(problem); if (again && way === "sign_in" && setupWay) way = setupWay; });
     }
   }
   /** The code is the first thing on the sheet, and its page opens on the press of the person. */
@@ -162,7 +162,7 @@
       void change(() => { userCode = started.user_code ?? null; pageUrl = started.sign_in_url; phase = "waiting"; });
       timer = setTimeout(() => void follow(started.attempt_id, mine), POLL_MS);
     } catch (problem) {
-      if (mine === turn) void change(() => { phase = "form"; error = errorMessage(problem); });
+      if (mine === turn) void change(() => { phase = "form"; error = connectionProblem(problem); });
     }
   }
   function useWay(next: Way): void {
@@ -190,7 +190,7 @@
       await connectWithKey({ ...target(), auth_type: keyWay.auth_type, fields: filled(keyWay.fields) });
       if (mine === turn) void change(finish);
     } catch (problem) {
-      if (mine === turn) void change(() => { phase = "form"; error = errorMessage(problem); });
+      if (mine === turn) void change(() => { phase = "form"; error = connectionProblem(problem); });
     }
   }
   $effect(() => {

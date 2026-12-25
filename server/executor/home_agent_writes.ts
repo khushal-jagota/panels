@@ -34,6 +34,7 @@ import {
   principal as message_principal,
   message_text,
   message_delivery_mode,
+  message_urgent,
 } from '../message_delivery/routes.ts';
 import { acceptance_wait_fields } from '../message_delivery/status.ts';
 import { ENTRIES } from '../membership/collections.ts';
@@ -425,6 +426,7 @@ export class AgentWrites {
     if (previous !== null) return previous;
     const message = message_text(body.message);
     const mode = message_delivery_mode(body);
+    message_urgent(body, recipient);
     this.store.database.read((sql) => {
       require_same_agent_owner(sql, write.child, principal);
       admitCommand(sql, principal, 'POST', '/api/messages/send', {}, body);
@@ -636,7 +638,12 @@ export class AgentWrites {
       recipient,
       admission?.content.bind(admission) ?? message,
       mode,
-      { sender_message_id: envelope.submission_id, recording_receipt: operation, admission },
+      {
+        sender_message_id: envelope.submission_id,
+        recording_receipt: operation,
+        admission,
+        urgent: message_urgent(body, recipient),
+      },
     );
     const receipt = this.store.database.read((sql) =>
       repeated_agent_receipt(sql, envelope, this.store.machine_id, principal),
