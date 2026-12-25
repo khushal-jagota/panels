@@ -25,4 +25,6 @@ export interface RestoreOptions {
   readonly keep_live_logins?: boolean;
   /** A return after a failed update, and not a restore that a person asked for. */
   readonly failed_update?: boolean;
+  /** Changes the checked copy before it replaces the database. Without it, the copy is exact. */
+  readonly prepare_copy?: (copy_path: string, database_path: string) => Promise<void>;
 }

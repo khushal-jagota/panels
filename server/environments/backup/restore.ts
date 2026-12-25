@@ -114,10 +114,6 @@ export async function restore_database_snapshot(
   await fs.mkdir(dirname(destination), { recursive: true });
   const temporary = sibling(destination, 'tmp');
   const sidecars: { original: string; old: string }[] = [];
-  for (const suffix of ['-wal', '-shm']) {
-    const original = destination + suffix;
-    if (await exists(original)) sidecars.push({ original, old: sibling(original, 'old') });
-  }
   try {
     await fs.copyFile(image, temporary);
     await fs.chmod(temporary, (await fs.stat(image)).mode | 0o600);
@@ -126,6 +122,19 @@ export async function restore_database_snapshot(
     verifyDatabaseIntegrity(temporary);
     if ((await snapshot_version(snapshot, managed != null)) !== checked.version)
       throw new Error('snapshot changed during restore');
+    if (options.prepare_copy) {
+      await options.prepare_copy(temporary, destination);
+      // A check that only reads leaves an empty WAL. A WAL with data is not part of the copy.
+      const wal = temporary + '-wal';
+      if ((await exists(wal)) && (await fs.stat(wal)).size > 0)
+        throw new Error('the restored copy is not complete');
+      verifyDatabaseIntegrity(temporary);
+    }
+    // The step above can close the last connection to the database, which removes these files.
+    for (const suffix of ['-wal', '-shm']) {
+      const original = destination + suffix;
+      if (await exists(original)) sidecars.push({ original, old: sibling(original, 'old') });
+    }
     try {
       for (const { original, old } of sidecars) await fs.rename(original, old);
       await fs.rename(temporary, destination);
