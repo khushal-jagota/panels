@@ -15,24 +15,38 @@ const SHOWN = [
   'isHtml',
 ];
 
+/**
+ * One address, alone or after a name. The connector and Gmail read stranger forms in their own way,
+ * and then an email goes to other people than the card shows.
+ */
+const PERSON = /^(?:(?:"([^"\\<>@;()\p{C}]+)"|([^"\\<>@;(),\p{C}]+?))\s*<([^<>]+)>|([^<>]+))$/u;
+const ADDRESS = /^[^\s"\\<>@;:(),\p{C}]+@[^\s"\\<>@;:(),\p{C}]+$/u;
 /** Commas split receivers, but not a comma inside quotes: `"Lee, Ann" <ann@example.com>`. */
-const people = (value: unknown): MailPerson[] =>
-  (Array.isArray(value) ? value : [value])
-    .filter((entry): entry is string => typeof entry === 'string')
-    .flatMap((entry) => entry.match(/(?:"[^"]*"|[^,"])+/g) ?? [])
-    .map((entry) => entry.trim())
-    .filter(Boolean)
+function people(value: unknown): MailPerson[] {
+  return (Array.isArray(value) ? value : [value])
+    .filter((entry): entry is string => typeof entry === 'string' && entry.trim() !== '')
+    .flatMap((entry) => entry.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/))
     .map((entry) => {
-      const [, name, address] = /^(.*?)\s*<([^<>]+)>$/.exec(entry) ?? [];
-      return address
-        ? { name: name!.replace(/^"|"$/g, '') || null, address: address.trim() }
-        : { name: null, address: entry };
+      const [, quoted, name, after_name, alone] = PERSON.exec(entry.trim()) ?? [];
+      const address = (after_name ?? alone)?.trim() ?? '';
+      if (!ADDRESS.test(address)) throw new Unclear(entry.trim());
+      return { name: (quoted ?? name)?.trim() || null, address };
     });
+}
+class Unclear extends Error {}
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 const person = ({ name, address }: MailPerson) => (name ? `${name} <${address}>` : address);
 
 /** What the User must read before this can go out, or why the card cannot show it. */
-function read({ tool: { tool }, input, files, account_name }: Draft): EmailDraft | string {
+function read(draft: Draft): EmailDraft | string {
+  try {
+    return read_clear(draft);
+  } catch (error) {
+    if (!(error instanceof Unclear)) throw error;
+    return `The receiver ${JSON.stringify(error.message)} is not clear. Write each one as name@example.com or Name <name@example.com>, with a comma between them.`;
+  }
+}
+function read_clear({ tool: { tool }, input, files, account_name }: Draft): EmailDraft | string {
   const [to, cc, bcc] = [
     [input.to, input.recipientEmail, input.extraRecipients].flatMap(people),
     people(input.cc),
@@ -50,12 +64,16 @@ function read({ tool: { tool }, input, files, account_name }: Draft): EmailDraft
   const attachments = Array.isArray(input.attachments) ? input.attachments : [];
   if (attachments.some((file) => !is_record(file) || !is_record(file.file)))
     return 'Give each file with `panels service file`, and put the printed object in attachments as {"file": …}.';
+  if (attachments.some(({ file, ...rest }) => 'mimeType' in rest || 'mimeType' in file))
+    return 'Leave out mimeType. The name of the file says what it is.';
   if (attachments.some((file) => file.contentId !== undefined || file.disposition === 'inline'))
     return 'A plain text email has no pictures inside the text. Attach them as files.';
-  const from = people(input.fromEmail || account_name)[0];
+  // Gmail quietly puts its own address in place of one that it does not know.
+  if (input.fromEmail !== undefined && input.fromEmail !== account_name)
+    return 'Leave out fromEmail. The email goes out from the address of the account.';
   return {
     kind: 'email',
-    from: from?.address.includes('@') ? from : null,
+    from: account_name ? { name: null, address: account_name } : null,
     ...{ to, cc, bcc, subject, body },
     files: attachments.map((attachment) => {
       const index = files.findIndex(({ file_id }) => file_id === attachment.file.fileId);
@@ -96,7 +114,10 @@ function plain(email: EmailDraft): string {
 /** The newest message of the thread. */
 function earlier(answer: unknown): EarlierMessage | null {
   const messages = is_record(answer) && Array.isArray(answer.messages) ? answer.messages : [];
-  const last = messages.findLast(is_record);
+  // A draft in the thread is not a message that this answers.
+  const last = messages.findLast(
+    (one) => is_record(one) && !(Array.isArray(one.labelIds) && one.labelIds.includes('DRAFT')),
+  );
   if (!last) return null;
   const at = Number(last.internalDate) || Date.parse(text(last.messageTimestamp));
   return {

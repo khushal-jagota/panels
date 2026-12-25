@@ -998,7 +998,8 @@ test('a draft keeps its files until it is sent', async () => {
   const { file } = (
     await agent('/files', { name: 'a.txt', base64: btoa('invented'), last: true })
   ).json();
-  const id = await draft({ text: 'x', attachments: [{ file }] });
+  const text = `See /files/connections/${file.fileId}`;
+  const id = await draft({ text, attachments: [{ file }] });
   rmSync(join(directory, 'files'), { recursive: true });
   await operations.drafts.tidy();
   expect(state(id).files).toMatchObject([{ name: 'a.txt', byte_count: 8 }]);
@@ -1007,7 +1008,7 @@ test('a draft keeps its files until it is sent', async () => {
   expect(() => operations.drafts.file(other, id, 0)).toThrow('Only the agent');
   expect((await send(id)).state).toBe('sent');
   const [{ attachments, ...rest }] = went_out;
-  expect(rest).toEqual({ text: 'x' });
+  expect(rest).toEqual({ text });
   expect(attachments[0].file).toMatchObject({ name: 'a.txt' });
   expect(attachments[0].file.fileId).not.toBe(file.fileId);
   const { path } = operations.drafts.file(user, id, 0);

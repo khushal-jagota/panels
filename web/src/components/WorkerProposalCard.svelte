@@ -261,7 +261,7 @@
   {#if visibleError && !ended}<ErrorLine error={visibleError} />{/if}
 {/snippet}
 
-{#snippet text()}
+{#snippet textPart()}
   {#if !composerOnly && !step}
   <div class="proposal-prose">{#if proposal.draft}<DraftMessage {ticketId} draftId={proposal.draft} />{:else}<ProposalCard card={proposal.card ?? card_of_text(proposal.body)} />{/if}</div>
   {/if}
@@ -275,7 +275,7 @@
   {#if !composerOnly && is_brief_field(proposal.field) && briefDetail?.employee_configuration_editable}<div class="context" inert={!!ended}><BriefConfiguration detail={briefDetail} /></div>{/if}
 {/snippet}
 
-{#snippet deciding()}
+{#snippet decisionPart()}
   {#if made?.command.message?.trim()}<p class="decision-kept">{made.command.message}</p>{/if}
   {#if answers.count && !made}<p class="answers-go" role="status" data-answers-go>{answers.count === 1 ? "1 answer goes" : `${answers.count} answers go`} with your decision</p>{/if}
   {#if sending && !made}<DraftSending {sending} />{/if}
@@ -333,10 +333,10 @@
   </div>
   {/if}
   {#if step}
-    <div class="step-content" class:send-bar={docked}>{@render text()}{@render deciding()}{@render notices()}</div>
+    <div class="step-content" class:send-bar={docked}>{@render textPart()}{@render decisionPart()}{@render notices()}</div>
   {:else}
-    {@render text()}
-    {#if docked}<div class="send-bar">{@render deciding()}{@render notices()}</div>{:else}{@render deciding()}{/if}
+    {@render textPart()}
+    {#if docked}<div class="send-bar">{@render decisionPart()}{@render notices()}</div>{:else}{@render decisionPart()}{/if}
     {@render picker()}
     {#if !docked}{@render notices()}{/if}
   {/if}
@@ -407,8 +407,10 @@
   /* The picker's own trigger is hidden here, so its empty line must not add height. */
   .worker-proposal > :global(div:has(> [data-ceiling-picker])) { display:flex; }
   .worker-proposal.in-step { background:none; box-shadow:none; padding:0; border:0; }
-  /* Send stays on screen below a long message. */
-  .send-bar { position:sticky; z-index:1; bottom:0; background:linear-gradient(var(--page-card-fill), var(--page-card-fill)), var(--surface-1); }
-  .worker-proposal > .send-bar { margin:var(--space-3) calc(-1 * var(--page-card-pad)) calc(-1 * var(--page-card-pad)); padding:0 var(--page-card-pad) var(--page-card-pad); border-radius:0 0 var(--page-card-radius) var(--page-card-radius); }
+  /* Send stays on screen below a long message, and above the message box of the Ticket page. */
+  .worker-proposal:not(.in-step) > .send-bar, .in-step:has(> .send-bar) { position:sticky; z-index:1; bottom:0; }
+  .in-step:has(> .send-bar) { bottom:var(--conversation-layer-height, var(--composer-clear)); }
+  .send-bar { background:linear-gradient(var(--page-card-wash) 0 0), var(--surface-1); border-radius:0 0 var(--page-card-radius) var(--page-card-radius); }
+  .worker-proposal:not(.in-step) > .send-bar { margin:var(--space-3) calc(-1 * var(--page-card-pad)) calc(-1 * var(--page-card-pad)); padding:0 var(--page-card-pad) var(--page-card-pad); }
   .step-content { --control-pad:calc(var(--page-card-pad) + var(--border-hairline)); padding:0 var(--control-pad) var(--cv-s4); }
 </style>

@@ -93,15 +93,15 @@ After each writer, `apply()` hands a change list to its observers, in order, in 
 
 ## An email as a proposal
 
-A stage with the part `draft` takes one email. The Worker saves it with `panels service draft` and files the ID that it prints ([Drafts](connections.md#drafts)). The email is plain text from Gmail, as a new email or as a reply. The home refuses HTML, because the User must read exactly what goes out. The Ticket keeps the readable email as its text, so every other reader sees it in one place.
+A stage with the part `draft` takes one email. The Worker saves it with `panels service draft` and files the ID that it prints ([Drafts](connections.md#drafts)). The email is plain text from Gmail, as a new email or as a reply. The home refuses HTML, a sender other than the account, and a receiver that is not one plain address with an optional name, because the User must read exactly what goes out and to whom. The Ticket keeps the readable email as its text, so every other reader sees it in one place.
 
-The card shows the email with its sender, every receiver, its files and all other fields of the request. A reply shows the message that it answers. **Send** takes the place of Approve. It sends the email through the connection, and only a sent email approves the stage. No keyboard shortcut sends, and a press never waits for a lost connection. **Send back** ends the draft, so that email never goes out.
+The card shows the email with its sender, every receiver, its files and all other fields of the request. A reply shows the message that it answers. **Send** takes the place of Approve. It sends the email through the connection, and only a sent email approves the stage. Send stays on screen below a long email. No keyboard shortcut sends, and a press never waits for a lost connection or for an update. A press names the email and the state that the screen showed, so an old screen sends nothing. **Send back** ends the draft, so that email never goes out.
 
 If Gmail refuses it, the card says that nothing was sent and offers **Send again**. If nobody knows, the User looks in their mail and presses **It went out** or **It did not go out**. The first approves the stage. The second gives the email back, ready for a press. The Worker hears the result and cannot file an email again that went out.
 
 Only the User can review such a stage, on the web and in the desktop app. An older app, the command line and each agent get a refusal that names the web.
 
-`server/draft_proposals/` joins the draft and the Ticket. Each kind of message has one file in `views/` there and one component in `web/src/components/drafts/`. To try it with invented emails and no real Gmail, build the web app and run `scripts/dev npm --prefix tests/e2e run email-trial`.
+`server/draft_proposals/` joins the draft and the Ticket. Each kind of message has one file in `views/` there and one component in `web/src/components/drafts/`. To try it with invented emails and no real Gmail, build the web app and run `scripts/dev npm --prefix tests/e2e run email-trial`. After `--` it takes a port and the host name of a proxy in front of it. The proxy keeps the `Host` header and passes on WebSockets.
 
 ## Reviewers and assignment
 

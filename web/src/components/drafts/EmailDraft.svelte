@@ -18,7 +18,7 @@
 {/snippet}
 
 <article class="email" data-email-draft>
-  <p class="from"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3.5" width="12" height="9" rx="1.5" /><path d="m2.5 4.5 5.5 4 5.5-4" /></svg>{email.is_reply ? "Reply" : "Email"}{#if email.from}{" "}from {email.from.address}{/if}</p>
+  <p class="from"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3.5" width="12" height="9" rx="1.5" /><path d="m2.5 4.5 5.5 4 5.5-4" /></svg>{email.is_reply ? "Reply" : "Email"}{#if email.from}{" "}from {email.from.address}{:else}{" "}from an account without a name{/if}</p>
   <h3>{email.subject}</h3>
   <dl>
     {#each receivers as [label, people] (label)}
@@ -39,6 +39,7 @@
       <summary><span><span class="name">{answered.from.replace(/\s*<.*>$/, "") || answered.from}</span> wrote{#if answered.at}, {dayAndTime(new Date(answered.at))}{/if}</span></summary>
       <div class="body">{answered.text}</div>
     </details>
+  {:else if email.is_reply && earlier.isFetched}<p class="other">The message that this answers cannot be shown now.</p>
   {/if}
 </article>
 

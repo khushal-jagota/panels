@@ -194,6 +194,12 @@ test('only the User sends the email of a proposal, one time, and that approves i
     [{ ...MAIL, isHtml: true }, 'plain text'],
     [{ ...MAIL, messageBody: 'Another text' }, 'one time'],
     [{ ...MAIL, to: undefined }, 'no receiver'],
+    // The connector reads each of these in another way than a person does.
+    [{ ...MAIL, to: 'Zoë <zoe@x.example>; Ann <ann@x.example>' }, 'not clear'],
+    [{ ...MAIL, cc: 'Zoë "Z <zoe@x.example>, Ann <ann@x.example>' }, 'not clear'],
+    [{ ...MAIL, bcc: '"Zoë \\", evil@x.example, \\"" <zoe@x.example>' }, 'not clear'],
+    [{ ...MAIL, to: '(") evil@x.example, (") <zoe@x.example>' }, 'not clear'],
+    [{ ...MAIL, fromEmail: 'work@northlight.example' }, 'Leave out fromEmail'],
     [{ ...MAIL, attachments: [{ contentBase64: 'eA==' }] }, 'panels service file'],
   ] as const) {
     const id = await save(input);

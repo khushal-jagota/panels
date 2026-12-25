@@ -34,17 +34,19 @@ export class DraftFiles {
       }),
     );
   }
-  /** Gives each copy to the connector again. Only the IDs of the files change in the input. */
+  /** Gives each copy to the connector again. An ID inside a longer text stays as the User read it. */
   async hand_out(owner: Owner, { input, files }: Draft): Promise<Input> {
-    let text = JSON.stringify(input);
+    const given = new Map<string, string>();
     for (const file of files) {
       await stat(this.path(file)).catch(() => {
         throw new PlannerError('validation', `The file ${file.name} is gone.`);
       });
-      const given = await this.files.give_to_connector(owner, this.path(file), file.name);
-      text = text.replaceAll(file.file_id, given.fileId);
+      const { fileId } = await this.files.give_to_connector(owner, this.path(file), file.name);
+      given.set(file.file_id, fileId);
     }
-    return JSON.parse(text) as Input;
+    return JSON.parse(JSON.stringify(input), (_key, value: unknown) =>
+      typeof value === 'string' ? (given.get(value) ?? value) : value,
+    ) as Input;
   }
   /** Removes each copy that no draft needs now. */
   async keep_only(needed: ReadonlySet<string>): Promise<void> {
