@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { applicationRootFromEnvironment } from '../core/config.ts';
+import { applicationRootFromEnvironment } from '../../core/config.ts';
 
-/** The release holds these at a fixed version. `release_programs.ts` puts them there. */
+/** The release holds these at a fixed version. `../release_programs.ts` puts them there. */
 export interface MemoryPrograms {
   readonly gbrain: string;
   postgres(
@@ -29,7 +29,7 @@ export function memory_programs(
   return { gbrain, postgres: (name) => join(root, 'postgres/bin', name) };
 }
 export function shipped_gbrain_version(): string {
-  const release = JSON.parse(readFileSync(new URL('./release.json', import.meta.url), 'utf8')) as {
+  const release = JSON.parse(readFileSync(new URL('../release.json', import.meta.url), 'utf8')) as {
     gbrain: { version: string };
   };
   return release.gbrain.version;

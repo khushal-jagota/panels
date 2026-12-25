@@ -5,9 +5,11 @@ import {
   type AgentAnswer,
   type AgentAnswerRefusal,
   type AgentQuestion,
-} from '../drivers/core/question.ts';
-import { ANSWER_LIMIT_SECONDS } from './configuration.ts';
-import { answer_message, question_text, type ChatRequest } from './logic/chat.ts';
+} from '../../drivers/core/question.ts';
+import { answer_message, question_text, type ChatRequest } from './chat.ts';
+
+/** GBrain gives its own Claude call this long too. */
+const ANSWER_LIMIT_SECONDS = 600;
 
 /** GBrain waits and tries again on 429, and stops on 401. Each other failure is a short one. */
 const STATUS: Readonly<Record<AgentAnswerRefusal, { status: number; code: string }>> = {

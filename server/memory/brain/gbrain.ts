@@ -1,8 +1,9 @@
 import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
-import type { OwnedChildProcesses } from '../lifecycle/contracts.ts';
-import type { MemoryFolder } from './folder.ts';
+import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
+import type { AgentModel, ChosenModels, SearchService } from '../contracts.ts';
+import type { MemoryFolder } from '../folder.ts';
 import {
   MemoryCommandFailed,
   run_command,
@@ -22,15 +23,29 @@ export interface GBrainAccess {
   /** The environment of the home, from which only the names below reach GBrain. */
   readonly home_environment: Readonly<Record<string, string | undefined>>;
   readonly answers: { readonly address: string; readonly key: string };
-  readonly search_key: string | null;
-  /** The program of an agent that GBrain starts by itself, with its arguments. */
-  readonly own_agent: OwnAgent | null;
+  readonly search: SearchSettings | null;
+  readonly models: ChosenModels | null;
 }
-export interface OwnAgent {
-  readonly environment_name: string;
-  readonly argv: readonly string[];
-  /** Where the agent keeps its login, when the home names a place for it. */
-  readonly home: readonly [string, string] | null;
+export interface SearchSettings {
+  readonly service: SearchService;
+  readonly key: string;
+}
+export const SEARCH_SERVICES: Readonly<
+  Record<SearchService, { readonly model: string; readonly key_environment_name: string }>
+> = { voyage: { model: 'voyage:voyage-4', key_environment_name: 'VOYAGE_API_KEY' } };
+
+/** The agents that GBrain starts by itself. It asks each other one at the private address. */
+const STARTED_BY_GBRAIN: Readonly<
+  Record<string, { readonly provider: string; readonly program_environment_name: string }>
+> = {
+  claude: { provider: 'claude-cli', program_environment_name: 'GBRAIN_CLAUDE_CLI_BIN' },
+};
+const started_by_gbrain = ({ program }: AgentModel) =>
+  program ? STARTED_BY_GBRAIN[program.driver_kind] : undefined;
+/** As GBrain names it, with the provider. */
+export function model_name(model: AgentModel): string {
+  const own = started_by_gbrain(model);
+  return own ? `${own.provider}:${model.program!.model}` : `litellm:${model.name}`;
 }
 interface Transfer {
   readonly owner_epoch: string;
@@ -45,7 +60,7 @@ export class GBrain {
   readonly #environment: Environment;
   constructor(access: GBrainAccess) {
     this.#access = access;
-    const { folder, home_environment: home, own_agent } = access;
+    const { folder, home_environment: home, search, models } = access;
     const environment: Record<string, string> = {
       TMPDIR: folder.temporary,
       GBRAIN_HOME: folder.brain,
@@ -56,15 +71,18 @@ export class GBrain {
       LITELLM_API_KEY: access.answers.key,
     };
     for (const name of PASSED_NAMES) if (home[name]) environment[name] = home[name];
-    if (access.search_key) environment.VOYAGE_API_KEY = access.search_key;
-    if (own_agent) {
-      environment[own_agent.environment_name] = this.#agent_command(own_agent);
-      if (own_agent.home) environment[own_agent.home[0]] = own_agent.home[1];
+    if (search) environment[SEARCH_SERVICES[search.service].key_environment_name] = search.key;
+    for (const model of models ? [models.small, models.middle] : []) {
+      const own = started_by_gbrain(model);
+      if (!own) continue;
+      const { argv, home: agent_home } = model.program!;
+      environment[own.program_environment_name] = this.#agent_command(argv);
+      if (agent_home) environment[agent_home[0]] = agent_home[1];
     }
     this.#environment = environment;
   }
   /** GBrain takes one path and gives its own arguments, so our arguments go in a file. */
-  #agent_command({ argv }: OwnAgent): string {
+  #agent_command(argv: readonly string[]): string {
     const path = join(this.#access.folder.root, 'agent-command');
     const quoted = argv.map((part) => `'${part.replaceAll("'", `'\\''`)}'`).join(' ');
     writeFileSync(path, `#!/bin/sh\nexec ${quoted} "$@"\n`);

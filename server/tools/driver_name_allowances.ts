@@ -3,6 +3,12 @@ import type { DriverImportAllowance, DriverNameAllowance } from './check_driver_
 
 export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
   {
+    path: 'server/memory/brain/gbrain.ts',
+    driver_kind: 'claude',
+    reason: 'GBrain starts Claude by itself and has its own name and setting for it.',
+    until: 'Permanent',
+  },
+  {
     path: 'server/packages/coding/',
     driver_kind: 'claude',
     reason:

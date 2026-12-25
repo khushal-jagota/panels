@@ -26,7 +26,7 @@ import {
 } from './production_bindings.ts';
 import { driver_transcript_sources } from '../conversation/usage/driverTranscriptSources.ts';
 import type { UsageTranscriptSource } from '../conversation/usage/contracts.ts';
-import { create_memory_runtime } from '../memory/composition.ts';
+import { create_memory } from '../memory/composition.ts';
 import type { ProductionBackendBindings } from './production_bindings.ts';
 import type { ShutdownCompletion } from './contracts.ts';
 import { makeUsageService } from '../conversation/usage/composition.ts';
@@ -95,7 +95,7 @@ export async function start_production_server(
         transcriptSources: transcript_sources,
       }),
     createMemory: (context) =>
-      create_memory_runtime({ ...context, announce: () => context.changes.emit() }),
+      create_memory({ ...context, announce: () => context.changes.emit() }),
     async createEnvironments(context) {
       const operations = await dependencies.environments.factory(context, {
         ...dependencies.environments.dependencies,

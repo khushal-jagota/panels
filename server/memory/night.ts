@@ -1,4 +1,5 @@
-import { NIGHT_BEGINS_HOUR, NIGHT_ENDS_HOUR } from '../configuration.ts';
+const NIGHT_BEGINS_HOUR = 1;
+const NIGHT_ENDS_HOUR = 5;
 
 export interface LocalTime {
   readonly date: string;
