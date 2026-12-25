@@ -22,6 +22,9 @@ export function git_settings(place: RelayPlace, caller: string): Array<[string, 
     [`url.https://${host}/.insteadOf`, `git@${host}:`],
     [`url.https://${host}/.insteadOf`, `ssh://git@${host}/`],
   ]);
+  // Git compares these letter by letter, so each form that a person can copy has its own line.
+  for (const form of ['github.com:', 'ssh://git@github.com:22/', 'ssh://git@ssh.github.com:443/'])
+    settings.push(['url.https://github.com/.insteadOf', form]);
   // Git also saves the login of a proxy, and on a Mac that would go to the Keychain.
   return [...settings, [`credential.http://${proxy}.helper`, '']];
 }

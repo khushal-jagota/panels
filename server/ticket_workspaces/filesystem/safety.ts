@@ -305,6 +305,16 @@ export async function published_checkouts(
   }
   return { ...main, further };
 }
+/** A linked worktree shares its stash with its source repository, so nothing is lost with it. */
+export async function stashed_work(
+  checkout: string,
+  options: WorkspaceOptions,
+): Promise<string | null> {
+  if (!(await entry_stat(join(checkout, '.git')))?.isDirectory()) return null;
+  const stash = await git(checkout, ['stash', 'list'], options);
+  if (stash.returncode) return `Git cannot read the stash of ${checkout}`;
+  return stash.stdout.trim() ? `stashed work in ${checkout}` : null;
+}
 /** GitHub keeps refs/pull/<n>/head after it deletes a merged branch. */
 async function published_checkout(
   checkout: string,
@@ -315,6 +325,8 @@ async function published_checkout(
     if (tracked.returncode) return `Git cannot inspect tracked work in ${checkout}`;
     if (tracked.stdout.split('\n').some((line) => line.startsWith('160000 ')))
       return `submodules require User review before cleanup: ${checkout}`;
+    const stashed = await stashed_work(checkout, options);
+    if (stashed) return stashed;
     const remotes = await git(checkout, ['remote'], options);
     if (remotes.returncode || !remotes.stdout.trim().split('\n').includes('origin'))
       return `no origin copy can be verified for ${checkout}`;

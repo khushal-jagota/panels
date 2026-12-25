@@ -13,12 +13,13 @@ import * as locale_configuration from '../tickets/locale_configuration.ts';
 import { copies_due } from '../tickets/data/sent_back_files.ts';
 import { github_blocker } from '../github/data.ts';
 import { command_run_is_live } from '../command_runs/home.ts';
+interface ReadinessOptions {
+  worker_type_definition: WorkflowDefinition;
+}
 export function worker_step_blocker(
   sql: ReadSql,
   ticket: Ticket,
-  options: {
-    worker_type_definition: WorkflowDefinition;
-  },
+  options: ReadinessOptions,
 ): string | null {
   if (ticket.is_backlogged) return 'the Ticket is backlogged';
   if (!locale_configuration.can_execute_machine(ticket.machine_id, sql)) {
@@ -27,6 +28,24 @@ export function worker_step_blocker(
   if (!locale_configuration.machine_is_present(sql, now_ms(), ticket.machine_id)) {
     return locale_configuration.machine_unavailable_reason(ticket.machine_id, sql);
   }
+  const blocker = due_step_blocker(sql, ticket, options);
+  if (blocker !== null) return blocker;
+  return stage_ownership_mode(ticket.stage, options) === 'command'
+    ? locale_configuration.command_run_blocker(sql, ticket.machine_id)
+    : null;
+}
+/**
+ * A machine that sleeps on purpose wakes for a step that is due, so this never asks if the machine
+ * is there.
+ */
+export function worker_step_is_due(
+  sql: ReadSql,
+  ticket: Ticket,
+  options: ReadinessOptions,
+): boolean {
+  return !ticket.is_backlogged && due_step_blocker(sql, ticket, options) === null;
+}
+function due_step_blocker(sql: ReadSql, ticket: Ticket, options: ReadinessOptions): string | null {
   if (stage_definition(options.worker_type_definition, ticket.stage).is_terminal) {
     return `the Stage ${ticket.stage} is terminal`;
   }
@@ -47,8 +66,7 @@ export function worker_step_blocker(
   const github = github_blocker(sql, ticket.id, ticket.machine_id);
   if (github !== null) return github;
   // A command stage needs no model or backend: machine code runs it.
-  if (stage_ownership_mode(ticket.stage, options) === 'command')
-    return locale_configuration.command_run_blocker(sql, ticket.machine_id);
+  if (stage_ownership_mode(ticket.stage, options) === 'command') return null;
   const model = ticket.employee_launch_model;
   const backend = ticket.employee_backend;
   if (model === null) return 'the Ticket has no saved model';
@@ -66,9 +84,7 @@ export function worker_step_blocker(
 export function is_ready_for_worker_step(
   sql: ReadSql,
   ticket: Ticket,
-  options: {
-    worker_type_definition: WorkflowDefinition;
-  },
+  options: ReadinessOptions,
 ): boolean {
   return worker_step_blocker(sql, ticket, options) === null;
 }

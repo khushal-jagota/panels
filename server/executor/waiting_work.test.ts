@@ -1,0 +1,92 @@
+import { expect, test } from 'vitest';
+import { ChangeSignal } from '../core/changes/index.ts';
+import type { Database } from '../core/database/contracts.ts';
+import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { machine_lease_request } from '../machines/fixture.ts';
+import { is_ready_for_worker_step } from '../runtime/worker_step_readiness.ts';
+import { create, fixture, read } from '../tests/ticket_fixture.ts';
+import { now_ms } from './clock.ts';
+import { SqliteCommandMailbox } from './home_mailbox.ts';
+import { MachinePresenceService } from './home_presence.ts';
+import { waiting_work } from './waiting_work.ts';
+
+const machine_id = HOME_MACHINE_ID;
+const waits = (db: Database) => db.read((sql) => waiting_work(sql, machine_id));
+function sleeping_machine(db: Database): MachinePresenceService {
+  // The fixture's lease is in the far future, and no later lease could replace it.
+  db.write((tx) =>
+    tx.run('UPDATE machine_presence SET last_lease_at_ms=? WHERE machine_id=?', [
+      now_ms(),
+      machine_id,
+    ]),
+  );
+  const mailbox = new SqliteCommandMailbox(db, { machine_id });
+  const presence = new MachinePresenceService(db, mailbox, {
+    changes: new ChangeSignal(),
+    machine_id,
+    clock: now_ms,
+  });
+  presence.fell_asleep();
+  return presence;
+}
+function backlog(db: Database, ticket_id: string, on: boolean) {
+  db.write((tx) =>
+    tx.run('UPDATE tickets SET is_backlogged=? WHERE id=?', [Number(on), ticket_id]),
+  );
+}
+function message(db: Database, conversation_id: string | null, ticket_id: string, payload = '{}') {
+  db.write((tx) =>
+    tx.run(
+      "INSERT INTO messages(message_id,conversation_id,recipient_kind,recipient_id,target,state,queue_order,attempt_id,payload) VALUES('m',?,'ticket',?,'{}','waiting',1,'a',?)",
+      [conversation_id, ticket_id, payload],
+    ),
+  );
+}
+
+test('a step that is due waits for a sleeping machine, and the next lease wakes it', async () => {
+  const db = fixture();
+  const presence = sleeping_machine(db);
+  expect(presence.judgement().presence).toBe('asleep');
+  expect(waits(db)).toBe(false);
+
+  const ticket = create(db);
+  const ready = () => {
+    const current = read(db, ticket.id);
+    return db.read((sql) =>
+      is_ready_for_worker_step(sql, current, { worker_type_definition: current.workflow }),
+    );
+  };
+  expect(ready()).toBe(false);
+  expect(waits(db)).toBe(true);
+  backlog(db, ticket.id, true);
+  expect(waits(db)).toBe(false);
+  backlog(db, ticket.id, false);
+
+  await presence.accept_lease(machine_lease_request());
+  expect(presence.is_present()).toBe(true);
+  expect(ready()).toBe(true);
+});
+
+test('messages and unsent output wait, but not a message that a Stop holds for a person', async () => {
+  const db = fixture();
+  const ticket = create(db);
+  backlog(db, ticket.id, true);
+  const clear = () => db.write((tx) => tx.run('DELETE FROM messages'));
+  message(db, null, ticket.id);
+  expect(waits(db)).toBe(true);
+  clear();
+  db.write((tx) => tx.run("UPDATE tickets SET conversation_id='c' WHERE id=?", [ticket.id]));
+  message(db, 'c', ticket.id);
+  expect(waits(db)).toBe(true);
+  clear();
+  message(db, 'c', ticket.id, '{"stop_unconfirmed":true}');
+  expect(waits(db)).toBe(false);
+
+  db.write((tx) =>
+    tx.run(
+      'UPDATE machine_presence SET lease_json=json_set(lease_json,\'$.waiting_conversations\',json(\'[{"conversation_id":"c","oldest_sequence":1}]\')) WHERE machine_id=?',
+      [machine_id],
+    ),
+  );
+  expect(waits(db)).toBe(true);
+});

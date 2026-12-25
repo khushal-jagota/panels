@@ -1129,6 +1129,12 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     ],
     { audience: 'everyone' },
   );
+  command(
+    'iphone-code',
+    'Make the code that connects the iPhone of the User, as a picture and a link for a message.',
+    [out_folder()],
+    { audience: 'everyone' },
+  );
   command('serve', 'Start the Regular Staff web server and its background work.', [], {
     audience: 'host',
   });

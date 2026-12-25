@@ -1004,7 +1004,7 @@ const assertions: Record<string, UpgradeAssertion> = {
               {
                 project_id: 'fern_logs',
                 name: 'logs-2',
-                repository_url: 'git@github.com:fern/logs',
+                repository_url: 'https://github.com/fern/logs.git',
                 default_branch: null,
                 ticket_use: 'main',
                 created_at: 7,
@@ -1643,6 +1643,37 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270214_urgent_message_preference(tx) {
+    // An earlier fixture can already hold these switches.
+    for (const [subject, type, enabled] of [
+      ['managers', 'awaiting_reply', 0],
+      ['panels', 'stall_alarm', 0],
+      ['tickets', 'assigned', 1],
+    ])
+      tx.run('INSERT OR REPLACE INTO notification_preferences VALUES(?,?,?,214)', [
+        subject,
+        type,
+        enabled,
+      ]);
+    return {
+      read: (sql) => ({
+        switches: sql.all(
+          'SELECT subject_key,notification_type,enabled FROM notification_preferences WHERE updated_at=214 ORDER BY subject_key',
+        ),
+        accepts_urgent: sql.get(
+          "SELECT sql LIKE '%''urgent''%' AND sql LIKE '%''urgent_message''%' AS yes FROM sqlite_schema WHERE name='notification_preferences'",
+        ),
+      }),
+      expected: {
+        switches: [
+          { subject_key: 'managers', notification_type: 'awaiting_reply', enabled: 0 },
+          { subject_key: 'panels', notification_type: 'stall_alarm', enabled: 0 },
+          { subject_key: 'tickets', notification_type: 'assigned', enabled: 1 },
+        ],
+        accepts_urgent: { yes: 1 },
+      },
+    };
+  },
   ts_20270212_connections() {
     // New tables only. A home has no connected account and no switch before this step.
     const tables = [
@@ -1733,16 +1764,27 @@ const assertions: Record<string, UpgradeAssertion> = {
     };
   },
   ts_20270214_github_connection(tx) {
-    // A home with code on GitHub asks once for the sign-in. The Project keeps its address.
-    const address = 'git@github.com:invented/garden.git';
-    // It is the newest Project, because the colour step numbers the Projects by age.
+    // A home with code on GitHub asks once for the sign-in. An SSH address
+    // becomes the HTTPS address. An address with a login and one of another host stay.
+    const garden = 'https://github.com/invented/garden.git';
+    const addresses: [before: string, after: string][] = [
+      ['ssh://git@ssh.github.com:443/invented/garden', garden],
+      ['git@github.com:invented/garden.git', garden],
+      [garden, garden],
+      ...[
+        'https://invented@github.com/invented/garden',
+        'https://mira:invented@git.example/garden.git',
+        'git@github.example.com:invented/garden',
+      ].map((address): [string, string] => [address, address]),
+    ];
+    // They are the newest Projects, because the colour step numbers the Projects by age.
     const has_address = tx.get(
       "SELECT 1 FROM pragma_table_info('projects') WHERE name='repository_url'",
     );
-    if (has_address)
+    for (const [index, [address]] of has_address ? addresses.entries() : [])
       tx.run(
-        "INSERT INTO projects(id,name,summary,folder_path,repository_url,default_branch,created_at,updated_at) VALUES('github_garden','GitHub garden','',NULL,?,'main',4000000000,4000000000)",
-        [address],
+        "INSERT INTO projects(id,name,summary,folder_path,repository_url,default_branch,created_at,updated_at) VALUES(?,?,'',NULL,?,'main',4000000000,4000000000)",
+        [`github_garden_${index}`, `GitHub garden ${index}`, address],
       );
     return {
       read: (sql) => ({
@@ -1750,7 +1792,7 @@ const assertions: Record<string, UpgradeAssertion> = {
           "SELECT service,service_name,permission,state,connector_id,sealed_login,checked_at FROM connection_accounts WHERE service='github'",
         ),
         repositories: sql.all(
-          "SELECT repository_url,ticket_use,github_account_id FROM project_repositories WHERE project_id='github_garden'",
+          "SELECT repository_url,ticket_use,github_account_id FROM project_repositories WHERE project_id LIKE 'github_garden_%' ORDER BY project_id",
         ),
         private_repositories: sql.all('SELECT * FROM private_github_repositories'),
       }),
@@ -1769,7 +1811,11 @@ const assertions: Record<string, UpgradeAssertion> = {
             ]
           : [],
         repositories: has_address
-          ? [{ repository_url: address, ticket_use: 'main', github_account_id: null }]
+          ? addresses.map(([, repository_url]) => ({
+              repository_url,
+              ticket_use: 'main',
+              github_account_id: null,
+            }))
           : [],
         private_repositories: [],
       },
@@ -1795,6 +1841,12 @@ const assertions: Record<string, UpgradeAssertion> = {
         presence: has_presence ? [{ last_lease_at_ms: 5, asleep_since_ms: null }] : [],
         boxes: [],
       },
+    };
+  },
+  ts_20270215_private_texts() {
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS texts FROM connection_private_texts'),
+      expected: { texts: 0 },
     };
   },
 };

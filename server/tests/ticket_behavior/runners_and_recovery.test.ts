@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { account_limit_message } from '../../conversation/logic/account_limit.ts';
 import { open_world, type World } from './driver.ts';
 
 async function working_ticket(world: World, model?: string) {
@@ -14,6 +15,29 @@ async function working_ticket(world: World, model?: string) {
     { to: `ticket:${ticket}`, kind: 'step_opener' },
   ]);
   return { manager, ticket };
+}
+
+// Risk: the limit is lost between the tool and the people who must act on it.
+/** A used-up allowance is named on the Ticket and in the alert to its Manager. */
+async function check_limit_is_named(world: World): Promise<void> {
+  const reset = new Date(Date.now() + 86_400_000);
+  reset.setUTCHours(14, 5, 0, 0);
+  const day = `${reset.getUTCDate()} ${reset.toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' })}`;
+  const text = `Codex is at its usage limit. It resets on ${day} at 14:05 UTC.`;
+  const { manager, ticket } = await working_ticket(world);
+  await world.reach_limit(ticket, { resets_at: reset.toISOString(), this_model_only: false });
+  await world.settle();
+  expect(await world.ticket(ticket)).toMatchObject({
+    needs: 'errored',
+    worker_error_reason: `the turn failed: ${text}`,
+  });
+  const deliveries = world.take();
+  expect(deliveries).toMatchObject([{ to: `manager:${manager}`, kind: 'notice', ticket }]);
+  expect(deliveries[0]!.text).toContain(text);
+  expect(deliveries[0]!.text).not.toContain('own words');
+  expect(
+    account_limit_message('Codex', { resets_at: null, this_model_only: true }, new Date()),
+  ).toBe('Codex is at its usage limit for this model.');
 }
 
 test('a step goes on when its tool drops the model, and a turn that fails for good errors it', async () => {
@@ -36,6 +60,7 @@ test('a step goes on when its tool drops the model, and a turn that fails for go
   expect(rest).toEqual([]);
   expect(notice).toMatchObject({ to: `manager:${manager}`, kind: 'notice', ticket });
   expect(notice!.text).toContain('failed');
+  await check_limit_is_named(world);
 });
 
 test('a failed turn alerts the Chief that supervises the Ticket (incident #11)', async () => {

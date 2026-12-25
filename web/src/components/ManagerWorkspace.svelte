@@ -1,14 +1,17 @@
 <script lang="ts">
+  import { BUTTON_HOLDER, type ButtonHolder } from "../lib/actionButtons/holder";
+  import { standsAboveTickets } from "../lib/actionButtons/place";
   import { linkLabels } from "../lib/markdownLinks";
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
   import { createQuery } from "@tanstack/svelte-query";
-  import { onMount, onDestroy, untrack } from "svelte";
+  import { onMount, onDestroy, setContext, untrack } from "svelte";
   import { readPage } from "../lib/pageReads";
   import { createPageBody } from "../lib/pageBody.svelte";
   import PageBodyPlaceholder from "./PageBodyPlaceholder.svelte";
   import { mutateJson } from "../lib/mutate";
   import { queries } from "../lib/queryCatalogue";
+  import ButtonsAboveTickets from "./actionButtons/ButtonsAboveTickets.svelte";
   import PageTickets from "./pageKit/PageTickets.svelte";
   import HolderDocument from "./pageKit/HolderDocument.svelte";
   import {holderPageQuery} from "../lib/pageKit/holderEditing";
@@ -27,6 +30,7 @@
   import { restoreManager } from "../lib/managers/restore";
   import { archivedDay } from "../lib/settings/statusText";
   import Button from "./Button.svelte";
+  import CloudProblemLine from "./cloud/CloudProblemLine.svelte";
   import ErrorLine from "./ErrorLine.svelte";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import LiveConversation from "./conversation/LiveConversation.svelte";
@@ -74,6 +78,11 @@
   let shared=$derived(displayedView ? navigation.presentationFor(displayedView) : undefined);
   let publicItem=$derived(shared?.managersById.get(itemId));
   let archivedAt=$derived(publicItem?.archived_at ?? null);
+  setContext<ButtonHolder>(BUTTON_HOLDER, {
+    get path() { return `/api/managers/${encodeURIComponent(itemId)}`; },
+    get pressable() { return archivedAt === null; },
+    openChat: () => { conversationState = "opened"; }
+  });
   let restoring=$state(false);
   let restoreError=$state<unknown>(null);
   async function restore(): Promise<void> {
@@ -180,14 +189,16 @@
       {#if whole && workspace.data && page !== "package"}
         {@const item = workspace.data}
           <div class:page-arrives={bodyComesLate}>
+          <CloudProblemLine cloud={item.cloud} owner={{kind:"manager",id:itemId}} machineId={item.machine_id} conversationId={conversationId} agent={startValues.data?.backend_key ?? ""} />
 
           {#snippet tickets()}
             <section class="manager-workers" aria-label="Tasks">
               <PageTickets principal={{ kind: "manager", id: itemId }} />
             </section>
           {/snippet}
+          <ButtonsAboveTickets document={holderPage.data?.page} />
           {@render tickets()}
-          {#if holderPage.data?.page}<div class="manager-content"><HolderDocument holder={{kind:"manager",id:itemId}}/></div>{/if}
+          {#if holderPage.data?.page?.blocks.some((block) => !standsAboveTickets(block))}<div class="manager-content"><HolderDocument holder={{kind:"manager",id:itemId}}/></div>{/if}
           <div class="page-list manager-bands" class:page-waiting={holderPage.isPending}>
             <PageCardRow icon="flag" name="Goal" meta={item.goal.trim() ? undefined : "Not set"} data-goal-band>
               <div class="manager-goal">
@@ -218,6 +229,7 @@
         composerPlaceholder={workspace.data?.title ? `Message ${linkLabels(workspace.data.title)}…` : "Message this manager…"}
         bind:backends
         startValues={startValues.data ?? null}
+        cloud={selectedPastConversationId === null ? workspace.data?.cloud : null}
         senderLabel="owner"
         {sendMessage}
         onNewConversation={newConversation}

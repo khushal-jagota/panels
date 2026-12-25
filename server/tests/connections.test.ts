@@ -30,6 +30,7 @@ import {
 } from '../conversation/contracts.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { loadConfig } from '../core/config.ts';
+import { NotTaken } from '../core/http/not_taken.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { monotonic_seconds } from '../lifecycle/configuration.ts';
 import { setup } from './conversation_core_fixture.ts';
@@ -65,6 +66,9 @@ class InventedConnector implements Connector {
   }
   async stop() {
     this.key = null;
+  }
+  async rest() {
+    await this.stop();
   }
   async call(
     _origin: string | null,
@@ -338,6 +342,15 @@ test('an action reaches the service only as the permissions of its account say',
   expect((await run(null, { script: { ...script, sha256: 'b'.repeat(64) } })).state).toBe(
     'waiting',
   );
+  // The command of a stage has no chat for a card, so it uses only what needs no answer now.
+  const stage_run = (tool: string | null, extra: object = {}) =>
+    operations.run(
+      { principal: { kind: 'ticket', id: ticket_id }, conversationId: null },
+      { account, tool, input: { text: 'x' }, ...extra },
+    );
+  expect((await stage_run('list_notes')).state).toBe('done');
+  expect((await stage_run(null, { script })).state).toBe('done');
+  await expect(stage_run(null)).rejects.toThrow('only an agent in its conversation can ask');
   const [approved] = (await call('GET', '')).json().accounts[0].scripts;
   expect(approved).toMatchObject({ name: 'check.py', covers: 'everything', built_in: false });
   const taken = `/accounts/${account}/scripts/${approved.approval_id}`;
@@ -565,10 +578,14 @@ test('a program signs in with a short code, and acts only through one allowed us
   expect(await sign_in('sam')).toBe(second);
   dead.add(`${KEY}-of-sam`);
   await call('PATCH', `/accounts/${second}/permissions`, { permission: 'none' });
-  expect(await push({}, refuses)).toMatchObject({
-    state: 'signed_out',
-    message: expect.stringContaining('the User has the request in the chat'),
-  });
+  // The answer of the second one comes when the first has stopped the account.
+  const one = push({}, refuses);
+  const two = push({}, async () => (await one, await refuses()));
+  for (const used of await Promise.all([one, two]))
+    expect(used).toMatchObject({
+      state: 'signed_out',
+      message: expect.stringContaining('the User has the request in the chat'),
+    });
 
   const { accounts } = operations;
   expect(await accounts.disconnect(second)).toEqual({ ended: true });
@@ -810,6 +827,12 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   await sign_in('gmail', 'ben@invented.example', client('of-ben'));
   expect(await sign_in('gmail', 'ada@invented.example', { account_id: ada })).toBe(ada);
   expect(connector.client).toBe('of-ada');
+  // Risk: a login that comes back during a move is saved after the copy, and is lost.
+  runtime.core.write_admission.close('move', 'sealed', 'move');
+  await expect(operations.accounts.finish_sign_in('?state=x', 'https://h.example')).rejects.toThrow(
+    NotTaken,
+  );
+  runtime.core.write_admission.reopen('move', 'move');
   expect(
     operations.accounts
       .saved_setups('googlecalendar')
@@ -854,6 +877,12 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   expect(tools.find(({ tool }) => tool === 'send_email')!.effect).toBe('change');
   await check_connector_borders(process, real.files, { github: MATCHED_TOOLS });
   await check_early_renewal();
+  // Risk: the connector changes a login after a move of the home copied it, or never works again.
+  await process.rest();
+  expect(
+    (await process.call(null, { method: 'GET', path: '/v1/connections', headers: {}, body: null }))
+      .status,
+  ).toBe(200);
   expect(tool_effect('okta', 'lifecycle_user', 'read', false)).toBe('change');
   expect(statSync(connection_paths(config.db_path).key).mode & 0o777).toBe(0o600);
 }, 30_000);

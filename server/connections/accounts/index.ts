@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { EventMutation } from '../../conversation/record/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { RequestContext } from '../../core/contracts.ts';
+import { NotTaken } from '../../core/http/not_taken.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import { origin_conversation } from '../../request_cards/origin.ts';
 import type {
@@ -342,10 +343,14 @@ export class Accounts {
       ) ?? [];
     const from_iphone = attempt?.from_iphone ?? false;
     try {
-      await this.runtime.client.finish_sign_in(query, public_origin);
-      const result = attempt_id ? await this.attempt(attempt_id) : null;
-      return { connected: result?.state === 'connected', from_iphone };
+      // A move copies the logins during a pause, so a login that is saved then is lost.
+      return await this.runtime.cards.shield_operation(async () => {
+        await this.runtime.client.finish_sign_in(query, public_origin);
+        const result = attempt_id ? await this.attempt(attempt_id) : null;
+        return { connected: result?.state === 'connected', from_iphone };
+      });
     } catch (error) {
+      if (error instanceof NotTaken) throw error;
       console.warn('a sign-in did not finish', error instanceof Error ? error.name : '');
       return { connected: false, from_iphone };
     }

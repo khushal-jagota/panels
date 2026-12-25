@@ -42,12 +42,51 @@ test('only a new error step fails the turn, with the API message or the quota te
     17,
     'Error 503, Message: The model is overloaded. Please try again later., Status: UNAVAILABLE, Details: []\ngoroutine 1 [running]:',
   );
-  expect(await failed.failure()).toBe('The model is overloaded. Please try again later.');
+  expect(await failed.failure()).toEqual({
+    text: 'The model is overloaded. Please try again later.',
+    account_limit: null,
+  });
 
   const exhausted = watch_antigravity_prompt_outcome(home, SESSION);
   add_step(
     17,
     'Error 429, Message: Quota exhausted for test model., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.ErrorInfo domain:googleapis.com metadata:map[quotaResetDelay:3600s] reason:QUOTA_EXHAUSTED]]',
   );
-  expect(await exhausted.failure()).toBe(QUOTA_EXHAUSTED_TEXT);
+  expect(await exhausted.failure()).toEqual({
+    text: QUOTA_EXHAUSTED_TEXT,
+    account_limit: { resets_at: null, this_model_only: false },
+  });
+
+  // The format of agy 1.6.4, with invented values.
+  for (const [message, this_model_only] of [
+    ['Individual quota reached. Please upgrade your subscription.', false],
+    ['Third-party quota reached. Please switch to Sample models or upgrade.', true],
+  ] as const) {
+    const current = watch_antigravity_prompt_outcome(home, SESSION);
+    const error = {
+      code: 429,
+      details: [
+        {
+          metadata: { quotaResetTimeStamp: '2026-12-26T14:00:00Z' },
+          reason: 'QUOTA_EXHAUSTED',
+        },
+      ],
+      message,
+    };
+    add_step(
+      17,
+      `RESOURCE_EXHAUSTED (code 429): ${message}\n${JSON.stringify({ error }, null, 2)}`,
+    );
+    expect(await current.failure()).toEqual({
+      text: QUOTA_EXHAUSTED_TEXT,
+      account_limit: { resets_at: '2026-12-26T14:00:00.000Z', this_model_only },
+    });
+  }
+
+  const refused = watch_antigravity_prompt_outcome(home, SESSION);
+  add_step(
+    17,
+    'Error 400, Message: API key not valid. Please pass a valid API key., Status: INVALID_ARGUMENT, Details: [map[@type:type.googleapis.com/google.rpc.ErrorInfo domain:googleapis.com reason:API_KEY_INVALID]]',
+  );
+  expect((await refused.failure())?.text).toContain('It needs a new key.');
 });
