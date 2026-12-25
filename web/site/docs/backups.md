@@ -18,6 +18,7 @@ A copy brings back:
 - your [[Tickets]], their [[Stages|stages]] and the text of each result
 - what you and your agents said
 - your [[Managers]] and your settings
+- your [[Schedules|schedules and scripts]]
 - the skills of your agents
 
 A copy does not bring back:

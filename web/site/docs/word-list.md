@@ -56,5 +56,6 @@ Not you, for now:
 - **Project.** Code from GitHub that Workers can copy and change. See [[Projects and code]].
 - **Package.** A ready-made Manager for one kind of work. See [[Packages]].
 - **Schedule.** A time when a job starts, or a Manager wakes, without you. See [[Schedules]].
+- **Script.** A small program of an agent that looks at a connected account on a timer. See [[Schedules]].
 - **Machine.** A computer that your agents work on. See [[More machines]].
 - **Home.** The machine that also keeps your work, so it must be on. See [[Does my computer have to stay on?]]

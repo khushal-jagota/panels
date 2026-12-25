@@ -5,11 +5,11 @@ We do not get your files, because your work stays on your computer. The AI compa
 
 ## Where your work is
 
-It is on the computer that you chose as the home of Regular Staff: your Mac, or a Linux server. Your Tickets, chats and files are kept there. You do not make a Regular Staff account, and no server of ours holds your work.
+It is on the computer that you chose as the home of Regular Staff: your Mac, or a Linux server. Your Tickets, chats and files are kept there. You do not make a Regular Staff account, and no server of ours holds your work. If you add [[More machines|a second machine]], it also keeps a copy of your connection logins, so remove a machine that you lose.
 
 ## What your agents send
 
-To do a job, an agent sends what it reads to its AI company. It does this on your account and under that company's terms, as when you use the agent without Regular Staff. So choose the company and the plan with care.
+To do a job, an agent sends what it reads to its AI company. It does this on your account and under that company's terms, as when you use the agent without Regular Staff. A [[Schedules|script]] that asks a small agent a question sends that text to Anthropic in the same way. So choose the company and the plan with care.
 
 An agent can also use the internet. Claude Code and Codex start with full access and rarely ask before they act. If some data must never leave, keep it, and the keys to it, out of reach of your agents. [[Permissions]] says how.
 

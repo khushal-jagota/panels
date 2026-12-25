@@ -12,6 +12,8 @@ This page is for you after an update. It says first what you must do, and then w
 ### What you can do now
 
 - **Connect your accounts.** Your agents can use your mail, your calendar, your code on GitHub and other services, and you decide what must wait for you. See [[Connections]].
+- **Let a script watch.** Ask an agent to watch a connected account. The script looks without tokens, and wakes the agent or starts a task when it finds something. See [[Schedules]].
+- **Use your accounts on other machines while the home is off.** A machine that you added keeps a copy of your connection logins for seven days at most. Remove a machine that you lose. See [[More machines]].
 - **Speak a message.** To set up voice input in the app, add a Groq key in **Settings**, **Connections**. [[Connections]] shows how. A key that was set up before stays.
 
 ## 23 December 2026
