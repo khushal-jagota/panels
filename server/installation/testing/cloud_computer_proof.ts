@@ -67,7 +67,9 @@ async function in_box(script: string, user: 'root' | 'box' = 'box', input = ''):
   child.stdout.on('data', (chunk) => (output += chunk));
   child.stderr.on('data', (chunk) => (errors += chunk));
   child.stdin.end(input);
+  const limit = setTimeout(() => child.kill(), 180_000);
   const code = await new Promise((resolve) => child.once('close', resolve));
+  clearTimeout(limit);
   assert.equal(code, 0, `In the box: ${script}\n${output}\n${errors}`);
   return output.trim();
 }
@@ -226,7 +228,8 @@ CMD ["/sbin/init"]
     ] as const)
       await docker('cp', from, `${BOX}:/srv/${to}`);
     await in_box(
-      `until systemctl is-system-running | grep -qE 'running|degraded'; do sleep 1; done
+      // A degraded system is ready too, but the command then ends with an error.
+      `until [[ $(systemctl is-system-running) =~ ^(running|degraded)$ ]]; do sleep 1; done
        chmod 755 /usr/local/bin/node; chmod -R a+rX /srv
        loginctl enable-linger box
        until test -S /run/user/1000/bus; do sleep 1; done`,
