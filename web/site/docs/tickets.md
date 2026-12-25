@@ -19,24 +19,24 @@ This example uses the Coding package. You write to the Manager of your app:
 
 > Show on each invoice when it was last changed. People ask us if they have the newest one. Do not change the printed invoice. Show me the plan, and the finished change before you merge it.
 
-The Ticket then goes through four stages.
+The Ticket then goes through four stages. You asked to see two of them.
 
-| Stage | What the Ticket now keeps | Who says yes |
+| Stage | What the Ticket now keeps | Comes to you? |
 | --- | --- | --- |
-| **Brief** | What you want, why, and what must stay as it is. The Manager writes it from your words. | It goes on by itself. |
-| **What Changes** | The plan: where the date will show, and what will not change. | You |
-| **Implementation** | The finished change, how it was checked, and what was not checked. | You |
-| **Consequences** | What happened to the change: it is merged into your code. | It goes on by itself. |
+| **Brief** | What you want, why, and what must stay as it is. The Manager writes it from your words. | No |
+| **What Changes** | The plan: where the date will show, and what will not change. | Yes |
+| **Implementation** | The finished change, how it was checked, and what was not checked. | Yes |
+| **Consequences** | What happened to the change: it is merged into your code. | No |
 
 Suppose that the first plan puts the date in the list of invoices, and you wanted it on the invoice itself. You send it back with a note that says so. The Worker does the stage again, and you approve the new plan. The Ticket now holds the plan that you agreed to.
 
-After Consequences, the Ticket is Done. A week later, somebody asks why the printed invoice has no date. You find the Worker under **Done** on the page of your Manager. The Brief has the answer: you asked for the printed invoice to stay as it was.
+After Consequences, the Ticket is Done. A week later, somebody asks why the printed invoice has no date. You open the Worker and read its Brief. The answer is there: you asked for the printed invoice to stay as it was.
 
 Your own jobs can have other stages, and you choose who decides each one. [[Reviewers]] says how, and [[Ship a change to your code]] follows a code change step by step. A job can also start on a [[Schedules|schedule]].
 
 ## Pause, delete and keep
 
 - **Pause.** On the Worker, choose **Move to backlog**. No new step starts until you press **Resume**. A step that already runs goes on.
-- **Wait.** Ask The Boss or the Manager to make this Ticket wait for another one. The Ticket then shows **Blocked by**.
+- **Wait.** Ask The Boss or the Manager to make this Ticket wait for another one. The Ticket then shows **Blocked by**, and leaves the sidebar until the other one is done.
 - **Delete.** **Delete Worker…** removes the Ticket, its results and its files for good. Code that is already merged stays.
 - **Keep your files.** After Done, you can still read the Brief and the results. The files that the Worker made are removed seven days later, so save the ones that you want.
