@@ -65,6 +65,7 @@ function present(
     last_contact_at_ms: last_lease_ms,
     last_lease_at_ms: last_lease_ms,
     continuous_since_ms: since_ms,
+    asleep_since_ms: null,
     lease: value,
     refusal: null,
   };
@@ -353,6 +354,7 @@ function failing_mac(options: {
       last_contact_at_ms: contact,
       last_lease_at_ms: options.last_accepted_ms,
       continuous_since_ms: options.last_accepted_ms,
+      asleep_since_ms: null,
       lease: null,
       refusal:
         refusal === null
