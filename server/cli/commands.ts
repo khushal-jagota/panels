@@ -299,6 +299,11 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       }),
     ],
   );
+  command(
+    'service file',
+    'Give a file to the home for a tool. Put the printed object in the input of the tool. A file that a tool gives back has a link for `panels file get`.',
+    [argument('path', '<FILE>', readable_path('file', true), {}), json_output()],
+  );
   command('service request', 'Ask the User to connect a service or to sign in again.', [
     argument('service', '<SERVICE>', text, {}),
     option('reason', '--reason <TEXT>', text, {

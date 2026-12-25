@@ -1577,6 +1577,7 @@ const assertions: Record<string, UpgradeAssertion> = {
       'connection_permission_changes',
       'connection_cards',
       'connection_card_delivery_attempts',
+      'connection_files',
       'connection_dangerous_mode',
       'connection_store',
     ];

@@ -1,0 +1,101 @@
+/**
+ * What Regular Staff takes for granted about the connector: its addresses, its error codes, one
+ * English sentence, where it keeps a file, and the list of services. An update can change each of
+ * them without a type error. Nothing here leaves this machine.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { getConnectorAssetDirectory } from '@oomol-lab/open-connector';
+import { expect } from 'vitest';
+import { OWNER } from '../../core/contracts.ts';
+import { service_catalog } from '../catalog/index.ts';
+import {
+  ConnectorClient,
+  login_state,
+  LOGIN_CAN_BE_DEAD,
+  LOGIN_IS_DEAD,
+  OTHER_WAY_IN,
+} from '../connector/client.ts';
+import type { Connector } from '../connector/process.ts';
+import { MAXIMUM_ANSWER_BYTES } from '../configuration.ts';
+import type { ServiceFiles } from '../files/index.ts';
+import { connector_services } from '../tools/connector_services.ts';
+
+const HOME = 'https://home.example/connections';
+const source = (path: string) =>
+  readFileSync(join(getConnectorAssetDirectory(), '../../src', path), 'utf8');
+
+export async function check_connector_borders(
+  connector: Connector,
+  files: ServiceFiles,
+): Promise<void> {
+  const client = new ConnectorClient(connector);
+
+  const missing = await client.run('gmail', 'list_labels', 'missing', {});
+  expect(login_state(missing)).toBe('dead');
+  expect(
+    login_state(await client.direct('gmail', 'missing', { method: 'GET', endpoint: '/x' })),
+  ).toBe('dead');
+  const codes =
+    source('server/api/runtime-api.js') +
+    source('server/actions/run-log-summary.js') +
+    source('core/provider-error-codes.js');
+  for (const code of [...LOGIN_IS_DEAD, ...LOGIN_CAN_BE_DEAD]) expect(codes).toContain(`${code}`);
+  expect(source('connection-service.js')).toContain('credential_verification_failed');
+  expect('Connect slack with OAuth first.').toMatch(OTHER_WAY_IN);
+  expect(source('providers/provider-credentials.js')).toContain('with OAuth first.');
+
+  await client.save_client('gmail', { clientId: 'invented', clientSecret: 'invented' });
+  const begun = await client.start_sign_in('gmail', HOME);
+  const address = new URL(begun.authorizationUrl);
+  expect(address.searchParams.get('state')).toBeTruthy();
+  expect(address.searchParams.get('redirect_uri')).toBe(HOME + '/oauth/callback');
+  expect((await client.sign_in(begun.connectionRequestId)).status).toBe('initiated');
+  expect((await client.setup('gmail')).map(({ type }) => type)).toContain('oauth2');
+
+  const entry = await client.mcp_service('https://invented.example/mcp', { auth: 'headers' });
+  const login = await client.connect_with_mcp_key(entry, 'invented');
+  expect(await client.login(login.id)).toMatchObject({ service: entry, status: 'active' });
+  await client.disconnect(login, false);
+  expect(await client.logins()).toEqual([]);
+
+  // Risk: a file or a large result that nobody can open, or that another agent can.
+  const agent = { kind: 'ticket', id: 't_asks' } as const;
+  const text = 'x'.repeat(MAXIMUM_ANSWER_BYTES);
+  const large = await files.hand_over(agent, { state: 'done', result: text });
+  const file_id = (large as { result: { result_file: string } }).result.result_file
+    .split('/')
+    .at(-1)!;
+  expect(readFileSync(files.open(agent, file_id).path, 'utf8')).toBe(JSON.stringify(text));
+  expect(files.open(OWNER, file_id).name).toBe('result.json');
+  expect(() => files.open({ kind: 'ticket', id: 't_other' }, file_id)).toThrow('Only the agent');
+  const first = await files.receive(agent, {
+    upload_id: null,
+    name: 'a note.txt',
+    base64: 'aGVs',
+    last: false,
+  });
+  const sent = await files.receive(agent, {
+    upload_id: (first as { upload_id: string }).upload_id,
+    name: 'a note.txt',
+    base64: 'bG8=',
+    last: true,
+  });
+  const { fileId } = (sent as { file: { fileId: string } }).file;
+  expect(readFileSync(files.open(agent, fileId).path, 'utf8')).toBe('hello');
+  expect(files.name_files(agent, { file: { fileId } })).toEqual({
+    file: { fileId, name: 'a note.txt' },
+  });
+  const link = { url: `${HOME}/api/files/${fileId}` };
+  expect(await files.hand_over(agent, { state: 'done', result: link })).toEqual({
+    state: 'done',
+    result: { url: '/files/connections/' + fileId },
+  });
+
+  // Our list also has categories and icons, so it is a saved copy.
+  expect(
+    service_catalog()
+      .services.map(({ service, name, ways }) => ({ service, name, ways }))
+      .sort((a, b) => (a.service < b.service ? -1 : 1)),
+  ).toEqual(connector_services().sort((a, b) => (a.service < b.service ? -1 : 1)));
+}

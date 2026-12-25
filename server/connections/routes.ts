@@ -3,7 +3,9 @@ import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { requestOrigin } from '../core/http/origin.ts';
+import { sendFile } from '../core/http/static.ts';
 import { is_record } from '../core/records.ts';
+import { file_part, requested_part } from '../files/routes.ts';
 import type {
   ConnectionPermission,
   ServiceSetup,
@@ -150,6 +152,16 @@ export function createConnectionRoutes(
         script: script(body.script),
       });
     });
+    app.post('/connections/files', async (request) => {
+      const body = body_of(request);
+      if (typeof body.base64 !== 'string') throw invalid('base64 is required.');
+      return await active().files.receive(services.identity(request).principal, {
+        upload_id: optional_text(body, 'upload_id'),
+        name: text(body, 'name'),
+        base64: body.base64,
+        last: body.last === true,
+      });
+    });
     app.post('/connections/sign-in-requests', async (request) => {
       const body = body_of(request);
       return await active().accounts.request_sign_in(
@@ -235,6 +247,32 @@ export function createConnectionRoutes(
     app.get<{ Params: { card_id: string } }>(
       '/connections/cards/:card_id/result',
       async (request) => active().cards.result(services.identity(request), request.params.card_id),
+    );
+  };
+}
+
+/** The files that a tool gave. A service wrote them, so a browser only saves one. */
+export function createServiceFileRoute(
+  operations: ConnectionOperations | null,
+): FastifyPluginAsync<AreaServices> {
+  return async (app, services) => {
+    app.get<{ Params: { file_id: string } }>(
+      '/files/connections/:file_id',
+      async (request, reply) => {
+        if (!operations) throw new PlannerError('not_found', 'This file is gone.');
+        const { principal } = services.identity(request);
+        const { path, name } = operations.files.open(principal, request.params.file_id);
+        const part = requested_part(request);
+        if (part !== undefined) return await file_part(path, part);
+        reply
+          .header('cache-control', 'private, no-store')
+          .header(
+            'content-disposition',
+            `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+          );
+        await sendFile(request, reply, path, { mime: 'application/octet-stream' });
+        return reply;
+      },
     );
   };
 }

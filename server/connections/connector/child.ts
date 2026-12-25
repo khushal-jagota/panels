@@ -4,6 +4,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
+import { openAsBlob } from 'node:fs';
 import { createConnectorRuntime, type ConnectorRuntime } from '@oomol-lab/open-connector';
 import type {
   ConnectorCall,
@@ -21,7 +22,13 @@ let origin = '';
  * connector repeats that word in a direct request, and then the service refuses it.
  */
 const KIND_OF_LOGIN = /^(?:bot|user|User Access Token) (?=\S+$)/;
-const current_call = new AsyncLocalStorage<{ refusal: ServiceRefusal | null }>();
+interface Seen {
+  refusal: ServiceRefusal | null;
+  unanswered: boolean;
+}
+const current_call = new AsyncLocalStorage<Seen>();
+/** With these, no request reached the service. */
+const NOT_SENT = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH']);
 const send = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const headers = new Headers(
@@ -32,8 +39,14 @@ globalThis.fetch = async (input, init) => {
     headers.set('authorization', authorization.replace(KIND_OF_LOGIN, 'Bearer '));
     init = { ...init, headers };
   }
-  const response = await send(input, init);
   const call = current_call.getStore();
+  if (call) call.unanswered = false;
+  const response = await send(input, init).catch((error: unknown) => {
+    const cause = error instanceof Error && error.cause;
+    const code = String((cause as { code?: unknown } | null)?.code);
+    if (call && !NOT_SENT.has(code)) call.unanswered = true;
+    throw error;
+  });
   if (call && response.status >= 400)
     call.refusal = { status: response.status, retry_after: response.headers.get('retry-after') };
   return response;
@@ -42,12 +55,17 @@ globalThis.fetch = async (input, init) => {
 const reply = (message: ConnectorReply): void => void process.send?.(message);
 
 async function call(message: ConnectorCall): Promise<void> {
-  const seen: { refusal: ServiceRefusal | null } = { refusal: null };
+  const seen: Seen = { refusal: null, unanswered: false };
   try {
+    let body: string | FormData | null = message.body;
+    if (message.file) {
+      body = new FormData();
+      body.set('file', await openAsBlob(message.file.path), message.file.name);
+    }
     const request = new Request(origin + message.path, {
       method: message.method,
       headers: { ...message.headers, authorization: `Bearer ${ADMIN}` },
-      body: message.body,
+      body,
     });
     const response = await current_call.run(seen, () => runtime!.fetch(request));
     reply({
@@ -55,7 +73,7 @@ async function call(message: ConnectorCall): Promise<void> {
       id: message.id,
       status: response.status,
       body: await response.text(),
-      refusal: seen.refusal,
+      ...seen,
     });
   } catch {
     reply({ kind: 'broken', id: message.id, message: 'The call did not finish.' });

@@ -20,6 +20,7 @@ import type {
   Caller,
   ProgramSignIn,
 } from './contracts.ts';
+import { ServiceFiles } from './files/index.ts';
 import { Permissions } from './permissions/index.ts';
 import type { Permit } from './permissions/index.ts';
 
@@ -37,6 +38,8 @@ export interface ConnectionRuntime
     RequestCardRuntime,
     Pick<AccountsRuntime, 'client' | 'service' | 'seal' | 'unseal' | 'now'> {
   readonly connector: Connector;
+  /** Where the connector keeps its files. */
+  readonly directory: string;
   /** Removes the key file of the old key store when no backup needs it. */
   remove_old_key_file(): void;
   readonly programs: Readonly<Record<string, ServiceProgram>>;
@@ -49,6 +52,7 @@ export class ConnectionOperations {
   readonly permissions: Permissions;
   readonly accounts: Accounts;
   readonly cards: ConnectionCards;
+  readonly files: ServiceFiles;
   private readonly runtime: ConnectionRuntime;
   private checking: Promise<void> | null = null;
   private timer: NodeJS.Timeout | null = null;
@@ -56,12 +60,16 @@ export class ConnectionOperations {
   constructor(runtime: ConnectionRuntime) {
     this.runtime = runtime;
     this.cards = new ConnectionCards(runtime);
+    this.files = new ServiceFiles(runtime);
     this.permissions = new Permissions({
       database: runtime.database,
       cards: this.cards,
       now: runtime.now,
-      perform: (permit, by_program) =>
-        by_program ? this.perform_by_program(permit) : this.perform(permit),
+      perform: async (permit, by_program, asker) =>
+        await this.files.hand_over(
+          asker,
+          await (by_program ? this.perform_by_program(permit) : this.perform(permit)),
+        ),
       tools: async (account_id, names) => await this.tools_named(account_id, names),
     });
     this.accounts = new Accounts({ ...runtime, cards: this.cards, permissions: this.permissions });
@@ -125,12 +133,14 @@ export class ConnectionOperations {
         ctx,
         account_id: row.account_id,
         actions: tool ? [tool.tool] : 'request',
-        input: request.input,
+        input:
+          'principal' in ctx ? this.files.name_files(ctx.principal, request.input) : request.input,
         script: request.script,
       });
       if (answer.state === 'waiting') return answer;
       if (answer.state === 'blocked') throw new PlannerError('agent_forbidden', answer.reason);
-      return await this.perform(answer.permit);
+      const result = await this.perform(answer.permit);
+      return 'principal' in ctx ? await this.files.hand_over(ctx.principal, result) : result;
     });
   }
   /** Only here does an action go to the connector, and only the action of the permit. */

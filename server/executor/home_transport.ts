@@ -32,6 +32,7 @@ import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { MachineRuns } from './home_runs.ts';
 import { MachineInbox } from './home_inbox.ts';
+import { is_service_call } from './service_calls.ts';
 import { COMMAND_RUN_STREAM_PREFIX } from '../command_runs/contracts.ts';
 import { read_command_run_credential, require_open_command_run } from '../command_runs/home.ts';
 import type { GitHubCaller } from '../github/access.ts';
@@ -817,6 +818,21 @@ export class HomeExecutor {
         ticket_id,
       };
     });
+  }
+  /** The connector sets the time limit. A second call does not wait for the first. */
+  async service_call(
+    identity: ExecutorIdentity,
+    call: WireValue<'ServiceCall'>,
+  ): Promise<WireValue<'JsonObject'>> {
+    const context = this.attachment_sender(identity, call.child);
+    if (!is_service_call('POST', call.path))
+      throw new PlannerError('validation', 'This is not a service call.');
+    const answer = await inject_agent_request(this.app, context, {
+      method: 'POST',
+      url: call.path,
+      body: call.body,
+    });
+    return agent_response_json(answer.statusCode, answer.body, answer.headers);
   }
   async read(
     identity: ExecutorIdentity,

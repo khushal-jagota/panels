@@ -25,11 +25,14 @@ import type {
   KeptWork,
   LeaseRequest,
   LiveReadRequest,
+  ServiceCall,
   JsonObject,
   WorkspaceIdentity,
 } from '../../wire.generated.ts';
 import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import * as settings from '../configuration.ts';
+import { SERVICE_CALL_SECONDS } from '../../../connections/configuration.ts';
+import { SERVICE_CALL_PATH } from '../../service_calls.ts';
 import { validate_server_address } from '../../../server_link/logic.ts';
 import type { Readable } from 'node:stream';
 import {
@@ -51,6 +54,7 @@ export const CONNECTORS = {
   items: settings.MACHINE_ITEMS_CONNECTOR,
   downloads: settings.MACHINE_DOWNLOADS_CONNECTOR,
   reads: settings.MACHINE_READS_CONNECTOR,
+  services: settings.MACHINE_SERVICES_CONNECTOR,
   failures: settings.MACHINE_FAILURES_CONNECTOR,
   github: settings.MACHINE_GITHUB_CONNECTOR,
 };
@@ -362,6 +366,19 @@ export class MachineHttpClient {
         await reply(from_header(answer) as RelayAnswer, response);
       },
     );
+  }
+  /** One try. The service can do an action again if this repeats. */
+  async service_call(call: ServiceCall, signal?: AbortSignal) {
+    const reply = await this.json({
+      loop: 'services',
+      method: 'POST',
+      path: SERVICE_CALL_PATH,
+      body: encode_bounded(call, 'ServiceCall'),
+      timeout: SERVICE_CALL_SECONDS,
+      signal,
+    });
+    if (reply.status !== 200) throw http_error(reply.status, reply.body);
+    return decode_bounded(reply.body, 'JsonObject');
   }
   /** One credential value for a running command. The home decides whether it serves it. */
   async command_run_credential(

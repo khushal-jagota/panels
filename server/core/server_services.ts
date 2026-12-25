@@ -47,7 +47,11 @@ import { CredentialRequestOperations } from '../connections/keys/requests/servic
 import { ConnectionOperations } from '../connections/service.ts';
 import { move_old_values } from '../connections/keys/old_store.ts';
 import { create_connections } from '../connections/compose.ts';
-import { createConnectionRoutes, createSignInReturnRoute } from '../connections/routes.ts';
+import {
+  createConnectionRoutes,
+  createServiceFileRoute,
+  createSignInReturnRoute,
+} from '../connections/routes.ts';
 import { createCredentialRequestRoutes } from '../connections/keys/requests/routes.ts';
 import { makeUsageService } from '../conversation/usage/composition.ts';
 import { createUsageRoutes } from '../conversation/usage/routes.ts';
@@ -495,6 +499,7 @@ export class ServerServices {
         { prefix: '/api', routes: createCredentialRequestRoutes(credentials ?? null) },
         { prefix: '/api', routes: createConnectionRoutes(connections ?? null) },
         { prefix: '', routes: createSignInReturnRoute(connections ?? null) },
+        { prefix: '', routes: createServiceFileRoute(connections ?? null) },
         {
           prefix: '/api/conversation/usage',
           routes: createUsageRoutes({

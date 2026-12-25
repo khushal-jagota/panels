@@ -1,16 +1,19 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, open, rm } from 'node:fs/promises';
 import { constants, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
-import { emit as emit_text, fail_validation, send } from '../../cli/http.ts';
+import { CLI_TRANSPORT_LIMITS, emit as emit_text, fail_validation, send } from '../../cli/http.ts';
 import { emit } from '../../cli/measure_io.ts';
 import { read_json_input } from '../../cli/input.ts';
 import { settings_for_account } from '../../github/relay/agent_settings.ts';
 import type { ConnectionAccount, ConnectionTool } from '../../shared/connections.ts';
+import { MAXIMUM_FILE_BYTES, SERVICE_CALL_SECONDS } from '../configuration.ts';
 import type { ActionAnswer, SignInAsked } from '../contracts.ts';
+import type { FilePartReceived } from '../files/index.ts';
+import { FILE_PART_BYTES } from '../../files/contracts.ts';
 
 const PERMISSION_WORDS = {
   none: 'No permissions',
@@ -46,6 +49,7 @@ async function run(inv: Invocation, tool: string | null): Promise<CommandResult>
   const input = await read_json_input(inv, tool === null ? 'request' : 'tool input');
   const answer = (await send(inv, 'POST', '/api/connections/run', {
     json_body: { account: inv.values.account, tool, input, script: script_of(inv) },
+    transport_limits: { ...CLI_TRANSPORT_LIMITS, read_ms: SERVICE_CALL_SECONDS * 1000 },
   })) as ActionAnswer;
   if (answer.state === 'failed') return { ...emit(answer, inv), exit_code: 1 };
   if (answer.state === 'done') return emit(inv.values.as_json ? answer : answer.result, inv);
@@ -84,6 +88,32 @@ async function run_as(inv: Invocation): Promise<CommandResult> {
     };
   } finally {
     await rm(folder, { recursive: true, force: true });
+  }
+}
+async function send_file(inv: Invocation): Promise<CommandResult> {
+  const name = basename(inv.values.path);
+  const file = await open(inv.values.path, 'r');
+  try {
+    const { size } = await file.stat();
+    if (size > MAXIMUM_FILE_BYTES)
+      fail_validation(inv, 'A file for a service can have at most 100 MB.');
+    let upload_id: string | null = null;
+    for (let sent = 0; ;) {
+      const { buffer, bytesRead } = await file.read({ buffer: Buffer.alloc(FILE_PART_BYTES) });
+      sent += bytesRead;
+      const received = (await send(inv, 'POST', '/api/connections/files', {
+        json_body: {
+          upload_id,
+          name,
+          base64: buffer.toString('base64', 0, bytesRead),
+          last: sent >= size || bytesRead === 0,
+        },
+      })) as FilePartReceived;
+      if ('file' in received) return emit(received.file, inv);
+      ({ upload_id } = received);
+    }
+  } finally {
+    await file.close();
   }
 }
 export async function run_service_command(inv: Invocation): Promise<CommandResult> {
@@ -130,6 +160,8 @@ export async function run_service_command(inv: Invocation): Promise<CommandResul
       return await run(inv, v.tool);
     case 'direct':
       return await run(inv, null);
+    case 'file':
+      return await send_file(inv);
     case 'request': {
       const asked = (await send(inv, 'POST', '/api/connections/sign-in-requests', {
         json_body: { service: v.service, reason: v.reason },

@@ -588,6 +588,7 @@ export type ServerLocation = {
   state: 'active' | 'moved';
 };
 export type ServerMoveNotice = { move_id: string };
+export type ServiceCall = { body: JsonObject; child: ChildReference; path: string };
 export type StartRun = {
   bring_ticket_files?: boolean;
   canonical_skill_snapshot: CanonicalSkillSnapshot;
@@ -800,6 +801,7 @@ export interface WireTypes {
   LeaseRequest: LeaseRequest;
   LiveEventBatch: LiveEventBatch;
   LiveReadRequest: LiveReadRequest;
+  ServiceCall: ServiceCall;
   MacLocalStatus: MacLocalStatus;
   MacRuntimeManifest: MacRuntimeManifest;
   MacRuntimeSelection: MacRuntimeSelection;

@@ -139,16 +139,13 @@ afterEach(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
-it('passes Git with the login of the home, and never uses or changes a login of the person', async () => {
+it('passes Git with the login of the home, stops what may not run, and gives a stranger nothing', async () => {
   expect(await git('-C', 'work', 'push', 'origin', 'main')).toMatchObject({ code: 0 });
   const over_ssh = await git('ls-remote', 'git@github.com:a/b.git');
   expect(over_ssh.text).toContain('refs/heads/main');
   expect(new Set(seen)).toEqual(new Set([HOME_LOGIN]));
   await expect(readFile(join(folder, 'personal'))).rejects.toThrow('ENOENT');
-});
 
-it('stops a push and a delete before GitHub, tells Git why, and still lets it read', async () => {
-  await git('-C', 'work', 'push', 'origin', 'main');
   allow_changes = false;
   await git('-C', 'work', 'commit', '-q', '--allow-empty', '-m', 'two');
   for (const args of [['main'], ['--delete', 'main'], ['HEAD:refs/tags/v1']]) {
@@ -159,9 +156,7 @@ it('stops a push and a delete before GitHub, tells Git why, and still lets it re
   expect(await git('-C', 'work', 'fetch')).toMatchObject({ code: 0 });
   const there = await git('-C', 'hub/a/b.git', 'log', '--all', '--format=%s');
   expect(there.text.trim()).toBe('one');
-});
 
-it('gives nothing to a caller that is no running agent', async () => {
   seen = [];
   for (const [key, value] of Object.entries(environment))
     environment[key] = value.replace('child.secret', 'child.guess');
@@ -187,7 +182,8 @@ it('reads what an API request changes, and calls each unclear one a change', () 
   });
   expect(mutations('mutation { ...Hidden }')).toBeNull();
   expect(
-    graphql('mutation { ...Hidden } fragment Hidden on Mutation { deleteRef { x } }').kind).toBe('api');
+    graphql('mutation { ...Hidden } fragment Hidden on Mutation { deleteRef { x } }').kind,
+  ).toBe('api');
   // A quotation mark in a comment must not hide the change after it.
   expect(
     graphql('mutation { # """\n deleteRef(input:{refId:"x"}) { clientMutationId } # """\n }'),
