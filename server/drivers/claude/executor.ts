@@ -61,6 +61,7 @@ export const claude_executor: ExecutorDriver = {
               throw error;
             }
           }),
+        environment: host.environment,
         read_freshness: auth_paths === null ? null : () => read_claude_auth_freshness(auth_paths),
       }),
     };
