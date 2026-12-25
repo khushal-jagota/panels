@@ -8,6 +8,7 @@
   import { conversationTextPresentations, TextPresentationRegistry } from "../../lib/conversation/view/textPresentation";
   import { openMediaViewer } from "../../lib/mediaViewer.svelte";
   import MarkdownBlock from "../MarkdownBlock.svelte";
+  import ChatPage from "./ChatPage.svelte";
   import MessageCard from "./MessageCard.svelte";
   import MessageMedia from "./MessageMedia.svelte";
 
@@ -76,6 +77,7 @@
         data-conversation-bubble={bubble && part.part === "words" ? "" : undefined}>
         {#if part.part === "words"}{@render words(part)}{#if footer && part === lastWords}{@render footer()}{/if}
         {:else if part.part === "media"}<MessageMedia items={part.items} {backdrops} onOpen={open} />
+        {:else if part.part === "page"}{#if !growing}<ChatPage page={part.page} id={`${conversationId}:${presentationRowKey ?? ""}:${index}`} />{/if}
         {:else if part.part === "card"}<MessageCard card={part.card} />
         {:else}<span data-message-upload-reference>Attached file</span>{/if}
       </div>

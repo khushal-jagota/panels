@@ -1,6 +1,7 @@
 import { line_reference, split_message_lines } from "../../../../server/shared/message_lines";
 import { appPageHash, appPreview, panelsOrigin } from "../appPreview";
 import { base64DecodedByteCount } from "../encoding";
+import { takeWrittenPages, writtenPage, type ChatPage } from "../chatPages/chatPage";
 import { byteSizeText } from "../byteSize";
 import { conversationFileTarget, isManagedFile, previewHashHref, resolvePreview, targetFromHref } from "../filePreview";
 import { friendlyFileType } from "../../../../server/shared/fileTypes.ts";
@@ -38,6 +39,7 @@ export type MessagePart =
   | WordsPart
   | { part: "media"; items: MediaItem[] }
   | { part: "card"; card: CardItem }
+  | { part: "page"; page: ChatPage }
   | { part: "upload" }
   | { part: "unfinished" };
 
@@ -80,6 +82,7 @@ function linkedPart(address: string, written: string, image: boolean, links: Lin
     if (kind === "audio") return null;
     if (kind === "image" || kind === "video") return { part: "media", items: [{ ...media(resolved.href, kind, label || resolved.label, null), downloadName: resolved.label }] };
     const page = kind === "html";
+    if (page && image) return { part: "page", page: { name: label, address: resolved.href } };
     return { part: "card", card: {
       icon: page ? "page" : "file", title: label || resolved.label, detail: page ? "Page" : friendlyFileType(resolved.label),
       open: kind === "download" ? resolved.href : previewHashHref(target), download: null, fileName: null
@@ -98,9 +101,14 @@ function linkedPart(address: string, written: string, image: boolean, links: Lin
   return { part: "card", card: { icon: "web", title: label && label !== href ? label : href, detail: url.hostname, open: href, download: null, fileName: null } };
 }
 
-function linePart(line: string, links: Links): MessagePart | null {
+function linePart(line: string, links: Links, pages: readonly string[]): MessagePart | null {
   if (!CARD_START.test(line)) return null;
   if (line.startsWith("![")) {
+    const only = line_reference(line);
+    const written = only && writtenPage(only.address, plainLabel(only.label), pages);
+    if (written) return { part: "page", page: written };
+    const file = only?.image ? linkedPart(only.address, only.label, true, links) : null;
+    if (file?.part === "page") return file;
     const items: MediaItem[] = [];
     // One line can hold several pictures, and they make one grid.
     for (const written of line.split(/(?<=\))\s*(?=!\[)/)) {
@@ -118,9 +126,14 @@ function linePart(line: string, links: Links): MessagePart | null {
   return /^[^\s<>[\]]+$/.test(bare) ? linkedPart(bare, "", false, links) : null;
 }
 
-function textParts(text: string, at: number, links: Links, growing: boolean): MessagePart[] {
+/** HTML that still arrives is not complete, so it shows only with the whole message. */
+const HTML_LINE = /^ {0,3}<[a-z!]/im;
+function textParts(source: string, at: number, links: Links, growing: boolean, ofAgent: boolean): MessagePart[] {
+  const { text: whole, pages } = ofAgent ? takeWrittenPages(source) : { text: source, pages: [] };
+  const open = growing && ofAgent ? whole.search(HTML_LINE) : -1;
+  const text = open < 0 ? whole : whole.slice(0, open);
   const split = split_message_lines<MessagePart>(text, (line, last) =>
-    growing && last && UNFINISHED.test(line) ? { part: "unfinished" } : linePart(line, links));
+    growing && last && UNFINISHED.test(line) ? { part: "unfinished" } : linePart(line, links, pages));
   if (split.length === 0) return [];
   // The words of a message that does not split keep their exact text, so a saved reading place stays valid.
   if (split.length === 1 && typeof split[0] === "string") return [{ part: "words", texts: [{ at, text }] }];
@@ -182,7 +195,7 @@ export function messageParts(content: readonly DrawnPiece[], { conversationId, l
   const attached: MessagePart[] = [];
   const written: MessagePart[] = [];
   content.forEach((piece, at) => {
-    if (piece.piece === "text") written.push(...textParts(piece.text, at, links, growing && at === content.length - 1));
+    if (piece.piece === "text") written.push(...textParts(piece.text, at, links, growing && at === content.length - 1, !attachmentsFirst));
     else (attachmentsFirst ? attached : written).push(piecePart(piece, at, conversationId));
   });
   const joined: MessagePart[] = [];

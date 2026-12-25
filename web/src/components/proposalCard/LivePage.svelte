@@ -4,14 +4,23 @@
   import FullScreenButton from "./FullScreenButton.svelte";
   import SealedFrame from "./SealedFrame.svelte";
 
-  let { address, name, onPage = false }: { address: string; name: string; onPage?: boolean } = $props();
+  let { address = "", html, id = address, name, onPage = false }: {
+    address?: string;
+    /** HTML that is here already, such as in a chat message. */
+    html?: string;
+    /** Names HTML that has no address of its own. */
+    id?: string;
+    name: string;
+    onPage?: boolean;
+  } = $props();
   let frame = $state<SealedFrame>();
+  export const pressedJustNow = (): boolean => frame?.pressedJustNow() ?? false;
 </script>
 
-<div class="sp-card live-page" class:on-page={onPage} data-live-page={address}>
+<div class="sp-card live-page" class:on-page={onPage} data-live-page={id}>
   <section class="sp-part" data-kind="html">
     <div class="sp-label"><span>{name}</span><FullScreenButton name={name || "HTML"} onclick={() => frame?.openFull()} /></div>
-    <SealedFrame bind:this={frame} id={address} title={name} part inText scrolls={onPage} />
+    <SealedFrame bind:this={frame} {id} {address} {html} title={name} part inText scrolls={onPage} />
   </section>
 </div>
 

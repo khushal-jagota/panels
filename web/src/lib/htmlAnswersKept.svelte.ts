@@ -30,10 +30,10 @@ export function forgetAnswers(scope: string): void {
 }
 
 /** What goes to the agent from one proposal, or from one page of it. */
-export function answersIn(scope: string, page?: string): { text: string; count: number; changed: boolean; sent?: string } {
+export function answersIn(scope: string, page?: string): { text: string; count: number; changed: boolean; asks: boolean; sent?: string } {
   const all = pagesOf(scope);
   const pages = page === undefined ? Object.values(all) : all[page] ? [all[page]] : [];
-  return { text: answersText(pages), count: pages.reduce((sum, one) => sum + answerLines(one).length, 0), changed: pages.some(answersChanged), sent: pages[0]?.sent };
+  return { text: answersText(pages), count: pages.reduce((sum, one) => sum + answerLines(one).length, 0), changed: pages.some(answersChanged), asks: pages.length > 0, sent: pages[0]?.sent };
 }
 export function answersSent(scope: string, page: string, sent: string): void {
   const pages = pagesOf(scope);

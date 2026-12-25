@@ -41,6 +41,17 @@ describe("the parts of a message", () => {
     ]);
   });
 
+  it("shows HTML and HTML files of an agent as pages, and never shows HTML that still arrives", () => {
+    const html = "<title>Pick</title>\n<div><b>One</b></div>";
+    const text = `Look:\n\n${html}\n\nDone.\n![Plan](/files/tickets/t_abcd1234/artifacts/plan.html)`;
+    const pages = parts(text).flatMap((part) => part.part === "page" ? [part.page] : []);
+    expect(read(text)).toEqual(["Look:", "page", "Done.", "page"]);
+    expect(pages).toEqual([{ name: "Pick", html }, { name: "Plan", address: "/files/tickets/t_abcd1234/artifacts/plan.html" }]);
+    expect(read("Look:\n\n<div><b>On", { growing: true })).toEqual(["Look:\n\n"]);
+    expect(read("```html\n<div>One</div>\n```")).toEqual(["```html\n<div>One</div>\n```"]);
+    expect(read(html, { attachmentsFirst: true })).toEqual([html]);
+  });
+
   it("keeps a link in a sentence, a list, a quote, a table and code, and links to places in the app", () => {
     for (const text of [
       "The numbers are in [the file](/files/tickets/t_abcd1234/artifacts/load.csv).",

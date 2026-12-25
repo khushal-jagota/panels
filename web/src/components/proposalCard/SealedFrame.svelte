@@ -6,6 +6,7 @@
   import { panelsOrigin } from "../../lib/appPreview";
   import { registerEscapeCloser } from "../../lib/keyboard/layer.svelte";
   import { FRAME_HEIGHT_LIMIT, FRAME_SEAL, frameDocument, frameFont, frameLink, frameThemeCss, isWholePage, readFrameMessage, type FramePress } from "../../lib/proposalCard/frame";
+  import { guessedHeight } from "../../lib/proposalCard/guessedHeight";
   import { keepHeight, lastHeight } from "../../lib/proposalCard/htmlHeights";
   import { queueHtml } from "../../lib/proposalCard/htmlQueue";
   import { hearAnswers } from "../../lib/htmlAnswersKept.svelte";
@@ -13,10 +14,13 @@
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
 
-  let { id, title: name, read, files = new Set(), part = false, inText = false, scrolls = false, instead }: {
+  let { id, address = id, html, title: name, read, files = new Set(), part = false, inText = false, scrolls = false, instead }: {
     /** Names this HTML. The same HTML always has the same name. For HTML in a part or a text, it is its address. */
     id: string;
     title: string;
+    address?: string;
+    /** HTML that is here already. It still waits for its turn. */
+    html?: string;
     /** The source of a design. Other HTML loads from its address, in its turn. */
     read?: () => Promise<string>;
     /** The files that a link in a design can open. */
@@ -58,8 +62,11 @@
   /** It stays true at the height of the cut, because a page can measure its own window. */
   let tall = $state(false);
   const cut = $derived(part && !scrolls && !whole && tall);
+  const themeCss = (theme: "light" | "dark") => frameThemeCss(theme, wholePage)
+    // Cut HTML would take the wheel from the text around it.
+    + (cut && !full ? "@layer panels{html{overflow:hidden!important}}" : "");
   /** The place before the page has its height. */
-  const expected = untrack(() => (part ? lastHeight(id) ?? PART_HEIGHT : 0));
+  const expected = untrack(() => (part ? lastHeight(id) ?? (html === undefined ? PART_HEIGHT : Math.min(PART_HEIGHT, guessedHeight(html, Math.min(760, innerWidth - 32)))) : 0));
   /** False while the skeleton stands over the page. */
   let shown = $state(untrack(() => !part));
   const frameHeight = $derived(!shown ? expected : height === null ? (part ? expected : null) : cut ? PART_HEIGHT : Math.min(height, scrolls ? PART_HEIGHT : FRAME_HEIGHT_LIMIT));
@@ -128,7 +135,7 @@
     failure = null;
     if (read) void read().then((html) => { if (!gone) return put(html); }).catch(fail);
     else {
-      turn = queueHtml({ address: id, element: () => place, show: put, fail });
+      turn = queueHtml({ address: html === undefined ? address : `data:text/html,${encodeURIComponent(html)}`, element: () => place, show: put, fail });
       if (full) turn.first();
     }
   }
@@ -138,10 +145,10 @@
     await new Promise((resolve) => setTimeout(resolve, MARK_MS));
     if (gone) return;
     const answer = new Promise<void>((resolve) => { settle = resolve; });
-    if (html === null) source = new URL(id, panelsOrigin()).href;
+    if (html === null) source = new URL(address, panelsOrigin()).href;
     else {
       wholePage = inText && isWholePage(html);
-      page = frameDocument(html, frameThemeCss(appearance.theme, wholePage), wholePage ? "page" : part ? "part" : "design");
+      page = frameDocument(html, themeCss(appearance.theme), wholePage ? "page" : part ? "part" : "design");
     }
     // Without this, HTML that does not answer would run on.
     const wait = setTimeout(() => { if (!answered) { stop(); stopped = "did not answer"; } },
@@ -182,7 +189,7 @@
 
   const say = (message: object) => frame?.contentWindow?.postMessage(message, "*");
   $effect(() => {
-    const css = frameThemeCss(appearance.theme, wholePage);
+    const css = themeCss(appearance.theme);
     untrack(() => say({ panels: "theme", css }));
   });
 
@@ -258,6 +265,9 @@
       if (++taken === 5) { taken = 0; stop(); stopped = "took the keyboard"; }
     }, 50);
   }
+
+  /** True when a person pressed in the HTML a moment ago. The writer of the HTML cannot say it. */
+  export const pressedJustNow = (): boolean => within(1000, heardAt);
 
   let stopEscape = () => {};
   export async function openFull(): Promise<void> {
