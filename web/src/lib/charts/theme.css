@@ -49,7 +49,6 @@
   .compact .metric-value { height:28px; }
   .compact .comparison { font-size:var(--type-small); }
   .compact .missing-value { font-size:var(--type-page-title); }
-  .caption a { color:var(--accent-bright); text-decoration:underline; text-underline-offset:0.15em; }
   .compact .caption { font-size:var(--type-small); }
   .integrated-card { border:0; background:transparent; box-shadow:none; border-radius:0; padding:0; }
   .integrated-card.compact { padding:0; --text-3xl:var(--page-reading); }

@@ -36,6 +36,10 @@ describe('Ticket field approval presentation', () => {
     expect(back).toContain('The Boss sent it back');
     expect(back).not.toContain('stage-mark--completed');
     expect(back).not.toContain('approved');
+    // Risk: a command that failed before its repair reads as passed.
+    const failed = field({method: 'failed', principal: null, display_label: 'Failed'});
+    expect(failed).toContain('>Failed<');
+    expect(failed).toContain('stage-mark--errored');
     expect(field()).not.toContain('page-meta');
     expect(field()).not.toContain('Approval unknown');
   });

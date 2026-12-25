@@ -5,6 +5,7 @@ import type { RequestContext } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { is_record } from '../core/records.ts';
+import type { TicketPullRequest } from '../executor/wire.generated.ts';
 import type { ConnectorOutcome } from '../connections/connector/client.ts';
 import type { Accounts } from '../connections/accounts/index.ts';
 import type { Permissions, Permit } from '../connections/permissions/index.ts';
@@ -17,6 +18,7 @@ import type { AccountRepository } from './contracts.ts';
 import { graphql_facts } from './logic/request.ts';
 import type { JudgedRequest } from './logic/request.ts';
 import { PROGRAM_TOOLS, tools_of } from './logic/tools.ts';
+import { ticket_pull_requests, ticket_pull_requests_question } from './pull_requests.ts';
 import type { RelayRequest } from './relay/contracts.ts';
 import { HomeGitHubRelay } from './relay/home.ts';
 import type { RelayDecision } from './relay/home.ts';
@@ -203,14 +205,15 @@ export class HomeGitHubAccess {
         );
       return { account: named, repository };
     }
-    if (accounts.length <= 1 && active.length === 1) return { account: active[0]!, repository };
-    const project_account = database.read((sql) => {
-      const own = caller.ticket_id && data.repository_of_ticket(sql, caller.ticket_id);
-      return own ? by_id(data.account_of_repository(sql, own)) : undefined;
+    const { project_id, project_account } = database.read((sql) => {
+      const project_id = caller.ticket_id && data.project_of_ticket(sql, caller.ticket_id);
+      const [main] = caller.ticket_id ? data.repositories_of_ticket(sql, caller.ticket_id) : [];
+      const kept = main ? data.account_of_repository(sql, main, project_id) : null;
+      return { project_id, project_account: by_id(kept) };
     });
     const usual = project_account?.state === 'active' ? project_account : active[0];
     const order = [...new Set([...(usual ? [usual] : []), ...active])];
-    if (repository === null && facts?.ids.length)
+    if (repository === null && facts?.ids.length && accounts.length > 1)
       for (const account of order) {
         repository = await this.with_login(account, (login) =>
           this.runtime.client.repository_of_nodes(login, facts.ids),
@@ -220,10 +223,17 @@ export class HomeGitHubAccess {
     if (repository !== null) {
       const name = repository;
       // Its own account counts also when it is signed out, so that no other person acts there.
-      const kept = by_id(database.read((sql) => data.account_of_repository(sql, name)));
+      const { kept, in_project } = database.read((sql) => ({
+        kept: by_id(data.account_of_repository(sql, name, project_id)),
+        in_project: data.is_project_repository(sql, name),
+      }));
       if (kept) return { account: kept, repository };
-      const able = order.length > 1 ? await this.account_that_opens(name, order) : undefined;
-      if (able) return { account: able, repository };
+      if (in_project || accounts.length > 1) {
+        const able = await this.account_that_opens(name, order);
+        if (able && in_project)
+          database.write((tx) => data.keep_account_of_repository(tx, name, able.account_id));
+        if (able) return { account: able, repository };
+      }
     }
     return { account: project_account ?? usual ?? accounts[0] ?? null, repository };
   }
@@ -291,17 +301,39 @@ export class HomeGitHubAccess {
     if (accounts.length === 0)
       throw new PlannerError('validation', 'GitHub is not connected. Connect it in Connections.');
     const lists = await Promise.all(
-      accounts.map(async ({ account_id }) => {
-        const found = await this.with_login({ account_id, name: null, state: 'active' }, (login) =>
+      accounts.map(async (account) => {
+        const found = await this.with_login(account, (login) =>
           this.runtime.client.repositories(login),
         );
-        return found.map((repository) => ({ ...repository, account_id }));
+        const { account_id, name } = account;
+        return found.map((repository) => ({ ...repository, account_id, account: name }));
       }),
     );
     const first = new Map<string, AccountRepository>();
     for (const repository of lists.flat())
       if (!first.has(repository.full_name)) first.set(repository.full_name, repository);
     return [...first.values()];
+  }
+  /** What each connected account finds, or null when GitHub did not answer one of them. */
+  async pull_requests(ticket_id: string): Promise<TicketPullRequest[] | null> {
+    const accounts = this.runtime.database
+      .read(data.github_accounts)
+      .filter(({ state }) => state === 'active');
+    if (accounts.length === 0) return null;
+    const body = ticket_pull_requests_question(ticket_id);
+    const answers = await Promise.all(
+      accounts.map((account) =>
+        this.with_login(account, (login) =>
+          this.runtime.client.call(login, { method: 'POST', path: '/graphql', body }),
+        ).catch(() => null),
+      ),
+    );
+    const found = new Map<string, TicketPullRequest>();
+    for (const answer of answers) {
+      if (answer?.status !== 200) return null;
+      for (const item of ticket_pull_requests(ticket_id, answer.text)) found.set(item.url, item);
+    }
+    return [...found.values()];
   }
   /** Sends a change of `gh` that the person allowed after the program ended. */
   perform = async (permit: Permit): Promise<ConnectorOutcome> => {

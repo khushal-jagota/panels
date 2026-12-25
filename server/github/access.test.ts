@@ -9,10 +9,13 @@ import { create as create_ticket, fixture } from '../tests/ticket_fixture.ts';
 import type { RequestContext } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { PermissionAnswer, Permit, Question } from '../connections/permissions/index.ts';
+import type { UpdateProjectBody } from '../projects/contracts.ts';
+import { updateProject } from '../projects/data/index.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { HomeGitHubAccess } from './access.ts';
 import type { GitHubAccessRuntime, GitHubCaller } from './access.ts';
 import * as data from './data.ts';
+import { create_project_together } from './projects.ts';
 import { judge } from './logic/request.ts';
 import type { RelayRequest } from './relay/contracts.ts';
 import type { RelayCheck, RelayDecision } from './relay/home.ts';
@@ -121,7 +124,13 @@ test('the account follows the repository, then access, then the Project, and a n
   // Both can read public code. Only the second can push there.
   opens.set('one acorn-books/site', { push: false }).set('two acorn-books/site', { push: true });
   expect(await login(agent, api('GET', '/repos/acorn-books/site'))).toBe('two');
-  db.write((tx) => data.keep_account_of_repository(tx, 'Acorn-Books/Shop', 'two'));
+  opens.set('one acorn-books/shop', { push: false }).set('two acorn-books/shop', { push: true });
+  const ticket = create_ticket(db);
+  const change_shop = (project_id: string, body: UpdateProjectBody) =>
+    db.write((tx) => updateProject(tx, project_id, body, 1));
+  const repository_url = 'https://github.com/Acorn-Books/Shop.git';
+  change_shop('project_other', { repository_url });
+  db.write((tx) => tx.run("UPDATE tickets SET project_id='project_other' WHERE id=?", [ticket.id]));
   expect(await login(agent, api('POST', '/repos/acorn-books/shop/issues', { title: 'x' }))).toBe(
     'two',
   );
@@ -140,18 +149,22 @@ test('the account follows the repository, then access, then the Project, and a n
     'no GitHub account nobody',
   );
 
-  const ticket = create_ticket(db);
-  db.write((tx) => tx.run("UPDATE tickets SET project_id='project_other' WHERE id=?", [ticket.id]));
-  db.write((tx) =>
-    tx.run(
-      "UPDATE projects SET repository_url='https://github.com/acorn-books/shop.git' WHERE id='project_other'",
-    ),
-  );
   const worker: GitHubCaller = {
     ctx: { principal: { kind: 'ticket', id: ticket.id }, conversationId: 'w' },
     ticket_id: ticket.id,
   };
   expect(await login(worker, api('GET', '/user'))).toBe('two');
+  // The first use saved the account on the row. Another Project can keep another account.
+  const kept = (project_id: string) =>
+    db.read((sql) => data.account_of_repository(sql, 'acorn-books/shop', project_id));
+  change_shop('project_vylo', { repository_url, github_account_id: 'one' });
+  expect(['project_other', 'project_vylo'].map(kept)).toEqual(['two', 'one']);
+  expect(await login(worker, api('GET', '/repos/acorn-books/shop'))).toBe('two');
+  // Another address of the main repository can need another account.
+  change_shop('project_vylo', { repository_url: 'https://github.com/acorn-books/site.git' });
+  expect(
+    db.read((sql) => data.account_of_repository(sql, 'acorn-books/site', 'project_vylo')),
+  ).toBeNull();
   // The account of a repository counts also when it is signed out. No other person acts there.
   db.write((tx) =>
     tx.run("UPDATE connection_accounts SET state='signed_out' WHERE account_id='two'"),
@@ -225,11 +238,8 @@ test('a Ticket waits for the GitHub sign-in or a machine update, and goes on aft
     );
   relay(false);
   expect(blocker()).toBeNull();
-  db.write((tx) =>
-    tx.run(
-      "UPDATE projects SET repository_url='https://github.com/acorn-books/shop.git' WHERE id='project_other'",
-    ),
-  );
+  const repository_url = 'https://github.com/acorn-books/shop.git';
+  db.write((tx) => updateProject(tx, 'project_other', { repository_url }, 1));
   expect(blocker()).toContain('needs an update');
   relay(true);
   expect(blocker()).toBeNull();
@@ -252,4 +262,28 @@ test('a Ticket waits for the GitHub sign-in or a machine update, and goes on aft
     'GitHub is not connected.',
   );
   expect(blocker()).toContain('Waiting for a sign-in to GitHub');
+});
+
+test('each checkout of a Ticket uses the account of its own repository, and the wait names the one that is missing', async () => {
+  const { db, decide, login } = start();
+  account(db, 'one', 'mira', 'active', 1);
+  account(db, 'two', 'sam', 'active', 2);
+  const chosen = [
+    { full_name: 'acorn-books/shop', default_branch: 'main', account_id: 'one' },
+    { full_name: 'sam-lab/engine', default_branch: 'main', account_id: 'two' },
+  ];
+  const { id } = db.write((tx) => create_project_together(tx, 'Shop', chosen, 1));
+  const ticket = create_ticket(db, { project_id: id });
+  const blocker = () => db.read((sql) => data.github_blocker(sql, ticket.id, HOME_MACHINE_ID));
+  const basic = (name: string) => Buffer.from(`x-access-token:${name}`).toString('base64');
+  expect(await login(itself, clone('acorn-books/shop'))).toBe(basic('one'));
+  const second = await decide(itself, clone('sam-lab/engine'));
+  expect(second).toMatchObject({ authorization: `Basic ${basic('two')}` });
+  // The login of Sam ends at GitHub. The account of Mira must not take its place.
+  expect(second.state === 'run' && (await second.explain!(401))).toContain('sam-lab/engine');
+  expect(await login(itself, clone('sam-lab/engine'))).toBeNull();
+  expect(blocker()).toBe('Waiting for a sign-in to GitHub, to get sam-lab/engine');
+  expect(await login(itself, clone('acorn-books/shop'))).toBe(basic('one'));
+  db.write((tx) => tx.run("UPDATE connection_accounts SET state='active'"));
+  expect(blocker()).toBeNull();
 });

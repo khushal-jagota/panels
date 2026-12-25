@@ -215,7 +215,7 @@ test('a source reads daily work starts and a page sees corrected Wednesday activ
       },
     ],
   };
-  database.write((tx) => write_page(tx, supervisor, { page }));
+  database.write((tx) => write_page(tx, supervisor, { page }, (same) => same));
   const owner = {};
   const view = () =>
     database.read((sql) => {

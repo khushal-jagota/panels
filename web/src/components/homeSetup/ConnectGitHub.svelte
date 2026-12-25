@@ -1,7 +1,7 @@
 <script lang="ts">
   /** Connects GitHub in the one connect sheet, and then the setup goes on. Only Coding needs it. */
   import { createQueries, createQuery } from "@tanstack/svelte-query";
-  import { connectService, signInAgain } from "../../lib/connections/connect";
+  import { connectGitHub } from "../../lib/connections/connect";
   import { installGit, programsQuery } from "../../lib/github/github";
   import { queries } from "../../lib/queryCatalogue";
   import { errorMessage } from "../../lib/ui";
@@ -19,7 +19,7 @@
   let connecting = $state(false);
   function connect(): void {
     connecting = true;
-    if (accounts[0]) signInAgain(accounts[0]); else connectService({ service: "github", name: "GitHub" });
+    connectGitHub(accounts);
   }
 
   const machines = createQuery(() => queries.machines());

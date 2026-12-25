@@ -3,6 +3,7 @@ import { PlannerError } from '../core/contracts.ts';
 import { is_record as record } from '../core/records.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type {
+  AfterFail,
   CommandStageDeclaration,
   FieldDefinition,
   StageDefinition,
@@ -73,6 +74,35 @@ function command_declaration(raw: unknown, stage_id: unknown): CommandStageDecla
     safe_to_rerun: p.safe_to_rerun,
   };
 }
+/** The id that a stage gets from its label. */
+export const named_id = (label: unknown) =>
+  'needs_' +
+  String(label ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '');
+/** An author can give a label and instructions only. A saved list has every key. */
+function after_fail_stages(raw: unknown, stage_id: unknown): AfterFail {
+  if (raw === 'repair') return raw;
+  if (!Array.isArray(raw) || !raw.length)
+    return fail('after_fail must be "repair" or a list of stages', { stage: stage_id });
+  return raw.map((given) => {
+    if (!record(given)) return fail('after_fail: a stage must be an object', { stage: stage_id });
+    if ('after_fail' in given)
+      return fail('after_fail: its stages cannot have an after_fail', { stage: stage_id });
+    const id = given.id ?? named_id(given.label);
+    const added = stage({
+      gating_field: String(id).replace(/^needs_/, ''),
+      is_terminal: false,
+      ownership_mode: 'worker',
+      ...given,
+      id,
+    });
+    if (added.is_terminal || !added.gating_field || !added.ownership_mode)
+      return fail('after_fail: each stage needs an owner and a result', { stage: added.id });
+    return added;
+  });
+}
 function stage(raw: unknown): StageDefinition {
   const command_stage = record(raw) && raw.ownership_mode === 'command';
   const payload = exact(
@@ -86,6 +116,7 @@ function stage(raw: unknown): StageDefinition {
       'instructions',
       'review_questions',
       ...(command_stage ? ['command'] : []),
+      ...(command_stage && 'after_fail' in raw ? ['after_fail'] : []),
       ...(record(raw) && 'reviewer' in raw ? ['reviewer'] : []),
     ],
     'stage',
@@ -116,6 +147,9 @@ function stage(raw: unknown): StageDefinition {
     ownership_mode: ownership as StageDefinition['ownership_mode'],
     instructions: payload.instructions,
     ...(command_stage ? { command: command_declaration(payload.command, payload.id) } : {}),
+    ...(payload.after_fail === undefined
+      ? {}
+      : { after_fail: after_fail_stages(payload.after_fail, payload.id) }),
     ...(questions.length ? { review_questions: questions } : {}),
     ...(reviewer === undefined ? {} : { reviewer }),
   };
@@ -210,6 +244,7 @@ export function definition_to_json(definition: WorkerTypeDefinition): string {
       ownership_mode: s.ownership_mode,
       instructions: s.instructions,
       ...(s.command ? { command: s.command } : {}),
+      after_fail: s.after_fail,
       review_questions: s.review_questions,
       reviewer: s.reviewer,
       structure: s.structure,

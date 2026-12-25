@@ -14,6 +14,8 @@ export interface GitHubRepository {
 /** A repository and the account that opens it. A Project from it keeps this account. */
 export interface AccountRepository extends GitHubRepository {
   readonly account_id: string;
+  /** The name of the account at GitHub. */
+  readonly account: string | null;
 }
 /** The key that GitHub has among the machine controls. It is no backend, and no driver has it. */
 export const GITHUB_CONTROL_KEY = 'github';

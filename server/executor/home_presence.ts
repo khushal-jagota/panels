@@ -523,6 +523,10 @@ export class MachinePresenceService {
   supports_ticket_previews(): boolean {
     return this.get_record()?.lease?.ticket_previews === true;
   }
+  /** Machine code from before this cannot get a repository in the middle of the work. */
+  supports_ticket_code(): boolean {
+    return this.get_record()?.lease?.ticket_code === true;
+  }
   /** Machine code from before command runs leaves this out of its lease. */
   supports_command_runs(): boolean {
     return this.get_record()?.lease?.command_runs === true;

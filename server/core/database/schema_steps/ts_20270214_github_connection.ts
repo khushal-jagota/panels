@@ -6,17 +6,19 @@ export const github_connection_step: SchemaStepBody = {
   apply(tx) {
     // The relay adds the login itself, so the home keeps its own sealed copy.
     tx.run('ALTER TABLE connection_accounts ADD COLUMN sealed_login TEXT');
-    // `repository` is `owner/name` in lower case. `needs_sign_in` says that GitHub refused it to a
-    // home without a login, so its work waits.
+    // One Project can have repositories of two accounts.
     tx.run(
-      'CREATE TABLE github_repositories (repository TEXT PRIMARY KEY, account_id TEXT REFERENCES connection_accounts(account_id) ON DELETE SET NULL, needs_sign_in INTEGER NOT NULL DEFAULT 0 CHECK (needs_sign_in IN (0,1)))',
+      'ALTER TABLE project_repositories ADD COLUMN github_account_id TEXT REFERENCES connection_accounts(account_id) ON DELETE SET NULL',
     );
+    // `owner/name` in lower case. GitHub refused each of them to a home without a login, so its work
+    // waits while its account is signed out.
+    tx.run('CREATE TABLE private_github_repositories (repository TEXT PRIMARY KEY)');
     // A home that has code on GitHub shows the sign-in as stopped, so the person connects it once.
     tx.run(
       `INSERT INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,state,stopped_at,created_at,updated_at)
       SELECT lower(hex(randomblob(16))),'github','GitHub','github','short_code','none','signed_out',unixepoch(),unixepoch(),unixepoch()
       WHERE NOT EXISTS (SELECT 1 FROM connection_accounts WHERE service='github')
-        AND EXISTS (SELECT 1 FROM projects WHERE lower(repository_url) LIKE 'https://github.com/%'
+        AND EXISTS (SELECT 1 FROM project_repositories WHERE lower(repository_url) LIKE 'https://github.com/%'
           OR lower(repository_url) LIKE 'https://%@github.com/%'
           OR lower(repository_url) LIKE 'git@github.com:%' OR lower(repository_url) LIKE 'ssh://git@github.com/%')`,
     );

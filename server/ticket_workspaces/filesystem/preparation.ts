@@ -1,4 +1,3 @@
-import { inspect_workspace_safety } from './safety.ts';
 import { readFileSync } from 'node:fs';
 import { mkdir, readdir, realpath, rename, rm, unlink } from 'node:fs/promises';
 import { prepare_agent_home } from '../../agent_homes/agent_home.ts';
@@ -11,13 +10,19 @@ import {
 } from '../../files/logic/ticket_folder.ts';
 import type {
   ProjectRepository,
-  RecoveredMove,
   RetirementRecord,
   WorkspaceMarker,
   WorkspaceOptions,
 } from '../contracts.ts';
 import { checkout_record_path, read_checkout_record } from './checkout_record.ts';
-import { link_mirror_packs, with_mirror } from './mirror.ts';
+import { clone_from_origin } from './clone.ts';
+import {
+  fetch_published_revision,
+  pending_move,
+  recover_published_checkout,
+  validate_clone,
+} from './checkout_recovery.ts';
+import { keep_recorded_further, prepare_further_checkouts } from './further_checkouts.ts';
 import {
   admit,
   entry_stat,
@@ -29,25 +34,6 @@ import {
   write_json_sync,
   read_workspace_identity,
 } from './shared.ts';
-import { read_start_failure } from '../start_failures.ts';
-
-async function validate_clone(
-  destination: string,
-  branch: string | null | undefined,
-  options: WorkspaceOptions,
-): Promise<void> {
-  const metadata = await entry_stat(join(destination, '.git'));
-  if (!metadata?.isDirectory() || metadata.isSymbolicLink())
-    throw new Error('Ticket workspace is not its independent Git checkout');
-  const actual = await git(destination, ['rev-parse', '--show-toplevel'], options);
-  if (actual.returncode || resolve(actual.stdout.trim()) !== destination)
-    throw new Error('Ticket workspace belongs to another repository or path');
-  if (branch != null) {
-    const current = await git(destination, ['symbolic-ref', '--short', 'HEAD'], options);
-    if (current.returncode || current.stdout.trim() !== branch)
-      throw new Error('Interrupted Ticket checkout branch changed; User review required');
-  }
-}
 
 async function registered(
   repository: string,
@@ -176,81 +162,6 @@ async function repair_previous(
   if (removed && (await registered(repository, ticket_worktree(root), null, options)))
     throw new Error('Retired checkout is missing but its former path remains registered');
 }
-async function fetch_published_revision(
-  destination: string,
-  revision: string,
-  options: WorkspaceOptions,
-): Promise<void> {
-  if (!/^[0-9a-f]{40,64}$/.test(revision)) throw new Error('Published Ticket revision is invalid.');
-  const fetched = await git(destination, ['fetch', 'origin', revision], options);
-  const recovered = await git(destination, ['rev-parse', 'FETCH_HEAD^{commit}'], options);
-  if (fetched.returncode || recovered.returncode || recovered.stdout.trim() !== revision)
-    throw new Error('The recorded Ticket revision is unavailable on origin.');
-}
-
-// Compare with the last move, never with the branch or commit the Worker subsequently checked
-// out.
-export function pending_move(
-  repository: ProjectRepository | null,
-  previous: RecoveredMove & { branch?: string | null },
-) {
-  const branch = repository?.published_branch;
-  const revision = repository?.published_revision;
-  if (branch == null && revision == null) return null;
-  if (!branch || !revision || !/^[0-9a-f]{40,64}$/.test(revision))
-    throw new Error('Published Ticket checkout identity is invalid.');
-  if (
-    previous.recovered_published_revision === revision &&
-    (previous.recovered_published_branch ?? previous.branch) === branch
-  )
-    return null;
-  return { branch, revision };
-}
-
-async function recover_published_checkout(
-  root: string,
-  marker: WorkspaceMarker,
-  destination: string,
-  repository: ProjectRepository | null,
-  options: WorkspaceOptions,
-): Promise<void> {
-  const move = pending_move(repository, marker);
-  if (!move) return;
-  const { branch, revision } = move;
-  if ((await git(destination, ['check-ref-format', '--branch', branch], options)).returncode)
-    throw new Error('Published Ticket branch is invalid.');
-  const { reason, advertised_refs } = await inspect_workspace_safety(
-    root,
-    undefined,
-    new Set(),
-    options,
-  );
-  if (reason) throw new Error(`Cannot recover published work: ${reason}`);
-  await fetch_published_revision(destination, revision, options);
-  const local = await git(
-    destination,
-    ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`],
-    options,
-  );
-  if (local.returncode === 0) {
-    const remote_revisions = [...new Set(advertised_refs.get(destination)?.values() ?? [])];
-    if (!remote_revisions.length) throw new Error('Cannot verify the destination Ticket branch.');
-    const unpublished = await git(
-      destination,
-      ['rev-list', '-n', '1', branch, '--not', ...remote_revisions],
-      options,
-    );
-    if (unpublished.returncode || unpublished.stdout.trim())
-      throw new Error('The destination has unpublished work on the Ticket branch.');
-  }
-  if ((await git(destination, ['switch', '-C', branch, revision], options)).returncode)
-    throw new Error('Cannot recover the published Ticket branch.');
-  marker.recovered_published_revision = revision;
-  marker.recovered_published_branch = branch;
-  marker.branch = branch;
-  await write_json(join(root, OWNERSHIP_FILE), marker);
-}
-
 // A backend can fail to start after Git succeeds. Keep the notice through
 // retries until a prompt actually reaches the Worker.
 async function finish_clone(
@@ -273,7 +184,7 @@ async function finish_clone(
   return ticket_worktree(root);
 }
 
-export async function prepare_workspace(
+async function prepare_main_checkout(
   root: string,
   ticket_id: string,
   repository: ProjectRepository | null,
@@ -317,7 +228,8 @@ export async function prepare_workspace(
     if (!(await entry_stat(destination))?.isDirectory())
       throw new Error('The managed Ticket workspace is missing or incomplete');
     await validate_clone(destination, marker.preparing ? marker.branch : null, options);
-    await recover_published_checkout(root, marker, destination, repository, options);
+    if (await recover_published_checkout(root, marker, destination, repository, options))
+      await write_json(marker_path, marker);
     if (marker.preparing) await prove_complete(destination, options);
     return finish_clone(root, marker, options);
   }
@@ -338,7 +250,8 @@ export async function prepare_workspace(
           throw new Error('Cannot restore the original linked Ticket branch');
       } else if (!entry?.isDirectory()) throw new Error('The managed Ticket workspace is missing');
       if (selected) await validate(selected, destination, entry ? null : marker.branch, options);
-      await recover_published_checkout(root, marker, destination, repository, options);
+      if (await recover_published_checkout(root, marker, destination, repository, options))
+        await write_json(marker_path, marker);
       return destination;
     }
   } else {
@@ -374,7 +287,7 @@ export async function prepare_workspace(
         );
         // Only an answer without the branch proves that it is gone. The clone reports the rest.
         if (!found.returncode && !found.stdout.trim()) {
-          await options.on_default_branch?.(
+          await options.tell_worker?.(
             `Branch ${default_branch} is not on origin. The checkout starts from the default branch of origin.`,
           );
           default_branch = null;
@@ -383,54 +296,25 @@ export async function prepare_workspace(
       }
       if (defer_clone && !restore && !missing_checkout && !on_default_branch) {
         defer_clone(async (signal) => {
-          await prepare_workspace(root, ticket_id, repository, { ...immediate, signal });
+          await prepare_main_checkout(root, ticket_id, repository, { ...immediate, signal });
         });
         return destination;
       }
       const temporary = join(root, `.clone-${token()}`);
       let recorded = false;
       try {
-        const clone = (mirror: string | null) => {
-          const args = ['clone', '--filter=blob:none', '--no-local'];
-          if (mirror !== null) args.push('--reference', mirror);
-          if (restore || missing_checkout) args.push('--no-checkout');
-          else if (default_branch !== null) args.push('--branch', default_branch);
-          args.push('--', repository_url, temporary);
-          return git(root, args, options);
-        };
-        const clone_through_mirror = () =>
-          with_mirror(repository_url, options, async (mirror) => {
-            const result = await clone(mirror);
-            if (mirror === null || result.returncode) return result;
-            try {
-              await link_mirror_packs(mirror, temporary, options);
-              return result;
-            } catch (error) {
-              options.signal?.throwIfAborted();
-              // Without the links the clone still borrows from the mirror. Clone again from origin
-              // alone: a slim partial clone that needs no mirror.
-              console.warn(
-                'Ticket clone cannot link the Project mirror; cloning from origin',
-                error,
-              );
-              await rm(temporary, { recursive: true, force: true });
-              return clone(null);
-            }
-          });
-        const cloned = await clone_through_mirror();
-        if (cloned.returncode) {
-          const detail = cloned.stderr.trim();
-          // The home shortens a long text in the middle, which can cut the known sentence.
-          const known = read_start_failure(detail, 'this machine');
-          if (known !== null) throw new Error(known.sentence);
-          const target =
-            default_branch !== null ? `${repository_url} (${default_branch})` : repository_url;
-          throw new Error(
-            detail
-              ? `Cannot clone the Project repository ${target}: ${detail}`
-              : `Cannot clone the Project repository ${target}; check remote access and branch`,
-          );
-        }
+        await clone_from_origin(
+          root,
+          repository_url,
+          temporary,
+          restore || missing_checkout
+            ? ['--no-checkout']
+            : default_branch !== null
+              ? ['--branch', default_branch]
+              : [],
+          default_branch !== null ? `${repository_url} (${default_branch})` : repository_url,
+          options,
+        );
         let start = revision;
         let fresh = false;
         if (revision != null) await fetch_published_revision(temporary, revision, options);
@@ -526,5 +410,36 @@ export async function prepare_workspace(
   }
   marker.preparing = false;
   await write_json(marker_path, marker);
+  return destination;
+}
+
+/** The main checkout, then each further one. Its folder is the answer. */
+export async function prepare_workspace(
+  root: string,
+  ticket_id: string,
+  repository: ProjectRepository | null,
+  options: WorkspaceOptions = {},
+): Promise<string> {
+  const { defer_clone, ...immediate } = options;
+  let deferred = false;
+  await keep_recorded_further(admit(root, options));
+  const destination = await prepare_main_checkout(root, ticket_id, repository, {
+    ...options,
+    ...(defer_clone
+      ? {
+          defer_clone: (finish) => {
+            deferred = true;
+            defer_clone(async (signal) => {
+              await finish(signal);
+              await prepare_further_checkouts(root, ticket_id, repository, {
+                ...immediate,
+                signal,
+              });
+            });
+          },
+        }
+      : {}),
+  });
+  if (!deferred) await prepare_further_checkouts(root, ticket_id, repository, options);
   return destination;
 }

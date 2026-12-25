@@ -8,6 +8,8 @@ import { child_owner_start_key } from './logic/child_owner.ts';
 import type {
   HomeMoveQuestion,
   KeptWork,
+  TicketCodeRequest,
+  TicketCodeResult,
   WorkMoveSourceRequest,
   WorkMoveSourceResult,
 } from '../../wire.generated.ts';
@@ -44,6 +46,7 @@ import { MachineChildState } from './state.ts';
 import { MachineSourceWork } from './source_work.ts';
 import { MachineNativeChildren } from './start_stop.ts';
 import { MachineRunnerEvents } from './events.ts';
+import { answer_ticket_code } from './ticket_code.ts';
 import { MachineRetirement } from './retirement.ts';
 import { MachineCommandService } from './service.ts';
 import { MachineMaintenance } from './maintenance.ts';
@@ -296,6 +299,18 @@ export class MachineRunner implements MachineRunnerContract {
       } catch (error) {
         return { proof: null, error: error instanceof Error ? error.message : String(error) };
       }
+    });
+  }
+  ticket_code(request: TicketCodeRequest, signal: AbortSignal): Promise<TicketCodeResult> {
+    const { native, workspace_git } = this.options;
+    return answer_ticket_code(request, signal, {
+      ticket_folders: native.paths.ticket_folders,
+      workspace_lock: this.workspace_lock,
+      workspace: {
+        git_execution: workspace_git,
+        mirror_root: join(native.paths.root, 'cache', 'git-mirrors'),
+      },
+      tell_worker: (ticket_id, words) => this.native_children.tell_worker(ticket_id, words),
     });
   }
   /** The home stays as it is, so its agent can work during the first pass. */

@@ -2,7 +2,8 @@ import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { pathToFileURL } from 'node:url';
 import * as workspace_git from './filesystem/shared.ts';
 import * as child_git from '../environments/ticket_scratch/collect.ts';
-import { inspect_work_move } from './filesystem/work_move.ts';
+import { inspect_work_move as inspect_every_checkout } from './filesystem/work_move.ts';
+import type { CheckoutProof } from './filesystem/work_move.ts';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
   mkdtempSync,
@@ -47,6 +48,11 @@ import { git, ticket_match } from './filesystem/shared.ts';
 import { github_not_connected } from './start_failures.ts';
 import { RETENTION_SECONDS } from './contracts.ts';
 import type { WorkspaceOptions, WorkspaceCleanupOptions } from './contracts.ts';
+
+/** For Tickets with one repository. The type keeps their proof usable as a repository. */
+const inspect_work_move: (
+  ...args: Parameters<typeof inspect_every_checkout>
+) => Promise<Omit<CheckoutProof, 'further'>> = (...args) => inspect_every_checkout(...args);
 
 const swap = vi.hoisted(() => ({
   mounted: undefined as ((name: string) => boolean) | undefined,
@@ -1503,7 +1509,7 @@ test('a move recovers untouched and published work but refuses unpublished work'
   const on_default_branch = vi.fn(async (_words: string) => {});
   const started = await prepare_workspace(third, ticket, no_start, {
     ...options,
-    on_default_branch,
+    tell_worker: on_default_branch,
   });
   expect(await command(started, ['rev-parse', 'HEAD'])).toBe(main);
   expect(on_default_branch.mock.calls).toEqual([[expect.stringContaining('gone-too is not on')]]);

@@ -110,7 +110,9 @@ export function approvals_from_json(raw: string, values: TicketFieldValues): Tic
         ]),
     );
     require(
-      ['explicit_accept', 'auto_accept', 'sent_back', 'unknown'].includes(String(item.method)),
+      ['explicit_accept', 'auto_accept', 'sent_back', 'failed', 'unknown'].includes(
+        String(item.method),
+      ),
     );
     if (item.method === 'sent_back')
       require(object(item.sent_back) && typeof item.sent_back.operation_id === 'string');

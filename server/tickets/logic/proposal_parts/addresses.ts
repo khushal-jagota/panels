@@ -2,11 +2,12 @@
 export const FILED_FOLDER = 'filed';
 
 /** The stored ID finds the file. The name is only for the reader, and file links refuse a `%`. */
-export function filed_address(ticket_id: string, stored_id: string, path: string): string {
+export const filed_address = (ticket_id: string, stored_id: string, path: string) =>
+  `/files/tickets/${ticket_id}/${FILED_FOLDER}/${stored_id}/${filed_name(path)}`;
+export function filed_name(path: string): string {
   const name = path.split('/').at(-1)!.replaceAll('%', '_');
   // Markdown ends an address at a bracket.
-  const in_markdown = encodeURIComponent(name).replaceAll('(', '%28').replaceAll(')', '%29');
-  return `/files/tickets/${ticket_id}/${FILED_FOLDER}/${stored_id}/${in_markdown}`;
+  return encodeURIComponent(name).replaceAll('(', '%28').replaceAll(')', '%29');
 }
 /** The address of HTML that Panels keeps. An image line with it is a live page. */
 export const FILED_PAGE = String.raw`/files/tickets/[^/\s()?]+/${FILED_FOLDER}/[^/\s()?]+/[^/\s()?]+\.html?`;

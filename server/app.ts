@@ -27,7 +27,7 @@ import { install_live_socket } from './live_updates/socket.ts';
 import { LIVE_SOCKET_PATH } from './live_updates/contracts.ts';
 import { registerArea } from './core/authority/register.ts';
 import { create_executor_routes } from './executor/app_transport.ts';
-import type { ExecutorHttpServices } from './executor/app_transport.ts';
+import type { HomeGitHubAccess } from './github/access.ts';
 import type { HomeExecutorRegistry } from './executor/registry.ts';
 import { home_machine_id } from './machines/home.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from './execution_identity.ts';
@@ -68,7 +68,7 @@ export interface AppServices {
   waitingScreensRoot?: () => string | null;
   streamCloseSink?: StreamCloseSink;
   executor?: HomeExecutorRegistry | null;
-  github?: ExecutorHttpServices['github'];
+  github?: Pick<HomeGitHubAccess, 'serve' | 'pull_requests'>;
   executorRoutes?: readonly FastifyPluginAsync[];
   previews?: PreparedPreviewRoutes;
   httpExposure?: HttpExposure;
@@ -216,6 +216,7 @@ export async function createApp(config: Config, services: AppServices): Promise<
       uploads: services.uploads,
       signalAuthority: services.signalAuthority,
       chatPreviews: services.chatPreviews,
+      github: services.github,
       live_subscriptions,
       changes,
       allowsResourceKey: exposure?.allowsResourceKey,

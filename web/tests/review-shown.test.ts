@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { withArrivals, type Arrivals } from "../src/lib/review/arrivals";
 import { shownAsk } from "../src/lib/review/asks";
 import { chooseShown, reconcileShown, type ReviewShown } from "../src/lib/review/shown";
 
@@ -6,7 +7,7 @@ type Card = { id: string };
 const queue = (ids: string[], lastWindow = true) => ({ waiting: ids.map(id => ({ id })), keyOf: (card: Card) => card.id, lastWindow });
 const holds = (ids: string[]) => (key: string) => ids.includes(key);
 
-it("keeps the card on screen when the queue changes, and chooses again only when it is gone", () => {
+it("keeps the card on screen and its parts in place when the queue changes, and chooses again only when it is gone", () => {
   let shown: ReviewShown = { kind: "choosing" };
   shown = reconcileShown(shown, queue(["A", "B", "C"]), holds(["A", "B", "C"]));
   expect(shown).toEqual({ kind: "card", key: "A" });
@@ -20,6 +21,15 @@ it("keeps the card on screen when the queue changes, and chooses again only when
   expect(shown).toEqual({ kind: "card", key: "M" });
   shown = reconcileShown(shown, queue(["P", "M", "N", "C"]), holds(["P", "M", "N", "C"]));
   expect(shown).toEqual({ kind: "card", key: "M" });
+
+  let card: Arrivals | null = null;
+  const parts = (...ids: string[]) => (card = withArrivals(card, "M", ids)).groups;
+  // The queue names a question first, then the proposal, then the messages.
+  expect(parts("proposal:1", "message:a")).toEqual([["proposal:1", "message:a"]]);
+  expect(parts("ask:1", "proposal:1", "message:b", "message:a")).toEqual([["proposal:1", "message:a"], ["ask:1", "message:b"]]);
+  expect(parts("ask:1", "proposal:2", "message:b", "message:a")).toEqual([["message:a"], ["ask:1", "message:b"], ["proposal:2"]]);
+  expect(parts("ask:2", "proposal:2")).toEqual([["proposal:2"], ["ask:2"]]);
+  expect(withArrivals(card, "N", ["ask:3", "proposal:3"]).groups).toEqual([["ask:3", "proposal:3"]]);
 });
 
 it("never leaves the end screen for a queue change", () => {

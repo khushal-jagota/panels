@@ -5,6 +5,7 @@ import { PlannerError } from '../../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { CreateProjectBody, Project, UpdateProjectBody } from '../contracts.ts';
 import { projectIdForName, resolveProjectRepository } from '../logic/index.ts';
+import { read_project_repositories, write_main_repository } from './repositories.ts';
 
 const libc = koffi.load(process.platform === 'darwin' ? '/usr/lib/libSystem.B.dylib' : 'libc.so.6');
 const passwordEntry = koffi.struct('CatalogPasswordEntry', {
@@ -36,13 +37,26 @@ export function projectsRevision(sql: ReadSql): string {
     digest.update(`${row.id}\u0000${row.name}\u0000`);
   return digest.digest('hex').slice(0, 16);
 }
+type ProjectRow = Omit<Project, 'repository_url' | 'default_branch' | 'repositories'>;
+function with_repositories(sql: ReadSql, project: ProjectRow): Project {
+  const repositories = read_project_repositories(sql, project.id);
+  const main = repositories.find(({ ticket_use }) => ticket_use === 'main');
+  return {
+    ...project,
+    repository_url: main?.repository_url ?? null,
+    default_branch: main?.default_branch ?? null,
+    repositories,
+  };
+}
 export function listProjects(sql: ReadSql): Project[] {
-  return sql.all<Project>(`SELECT * FROM projects ORDER BY lower(name), id`);
+  return sql
+    .all<ProjectRow>(`SELECT * FROM projects ORDER BY lower(name), id`)
+    .map((project) => with_repositories(sql, project));
 }
 export function readProject(sql: ReadSql, id: string): Project {
-  const project = sql.get<Project>(`SELECT * FROM projects WHERE id = ?`, [id]);
+  const project = sql.get<ProjectRow>(`SELECT * FROM projects WHERE id = ?`, [id]);
   if (!project) throw new PlannerError('validation', 'invalid project_id', { project_id: id });
-  return project;
+  return with_repositories(sql, project);
 }
 export function resolveProject(
   sql: ReadSql,
@@ -52,10 +66,11 @@ export function resolveProject(
   const byId = project_id === null ? null : readProject(sql, project_id);
   let byName: Project | null = null;
   if (project !== null) {
-    byName =
-      sql.get<Project>(`SELECT * FROM projects WHERE name = ? COLLATE NOCASE`, [project.trim()]) ??
-      null;
-    if (!byName) throw new PlannerError('validation', 'invalid project', { project });
+    const found = sql.get<{ id: string }>(`SELECT id FROM projects WHERE name = ? COLLATE NOCASE`, [
+      project.trim(),
+    ]);
+    if (!found) throw new PlannerError('validation', 'invalid project', { project });
+    byName = readProject(sql, found.id);
   }
   if (byId && byName && byId.id !== byName.id)
     throw new PlannerError('validation', 'project_id and project do not match', {
@@ -105,8 +120,14 @@ export function createProject(tx: TransactionSql, body: CreateProjectBody, now: 
     suffix = 2;
   while (tx.get('SELECT 1 FROM projects WHERE id = ?', [id])) id = `${base}_${suffix++}`;
   tx.run(
-    'INSERT INTO projects (id, name, summary, folder_path, repository_url, default_branch, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    [id, name, summary, folder_path, repository_url, default_branch, now, now],
+    'INSERT INTO projects (id, name, summary, folder_path, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+    [id, name, summary, folder_path, now, now],
+  );
+  write_main_repository(
+    tx,
+    id,
+    { repository_url, default_branch, github_account_id: body.github_account_id },
+    now,
   );
   return readProject(tx, id);
 }
@@ -126,17 +147,19 @@ export function updateProject(
   if (body.summary !== undefined) updates.summary = body.summary.trim();
   if (body.folder_path !== undefined) updates.folder_path = normalizeFolderPath(body.folder_path);
   const current = readProject(tx, id);
-  if (body.repository_url !== undefined || body.default_branch !== undefined) {
-    const resolved = resolveProjectRepository(current, {
-      ...(body.repository_url !== undefined ? { repository_url: body.repository_url } : {}),
-      ...(body.default_branch !== undefined ? { default_branch: body.default_branch } : {}),
-    });
-    if (body.repository_url !== undefined) updates.repository_url = resolved.repository_url;
-    if (body.default_branch !== undefined || resolved.default_branch !== current.default_branch)
-      updates.default_branch = resolved.default_branch;
-  }
-  if (!Object.keys(updates).length)
+  const changes_repository = body.repository_url !== undefined || body.default_branch !== undefined;
+  if (!Object.keys(updates).length && !changes_repository)
     throw new PlannerError('validation', 'no project fields to update');
+  if (changes_repository)
+    write_main_repository(
+      tx,
+      id,
+      {
+        ...resolveProjectRepository(current, body),
+        ...(body.repository_url ? { github_account_id: body.github_account_id } : {}),
+      },
+      now,
+    );
   if ('name' in updates) {
     const existing = tx.get<{ id: string }>(
       'SELECT id FROM projects WHERE name = ? COLLATE NOCASE',
@@ -146,9 +169,9 @@ export function updateProject(
       throw new PlannerError('validation', 'project already exists', { name: updates.name });
   }
   tx.run(
-    `UPDATE projects SET ${Object.keys(updates)
+    `UPDATE projects SET ${[...Object.keys(updates), 'updated_at']
       .map((key) => `${key} = ?`)
-      .join(', ')}, updated_at = ? WHERE id = ?`,
+      .join(', ')} WHERE id = ?`,
     [...Object.values(updates), now, id],
   );
   return readProject(tx, id);

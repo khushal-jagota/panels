@@ -1,13 +1,20 @@
 import { run_proposal_checks } from './proposal_checks.ts';
 import { OWNER, legacyActor, PlannerError, type Principal } from '../../../core/contracts.ts';
-import type { WorkflowDefinition } from '../../../worker_types/contracts.ts';
+import { MAX_REPAIRS, type WorkflowDefinition } from '../../../worker_types/contracts.ts';
 import type { ProposalCommandRun, Ticket, TicketFieldApproval } from '../../contracts.ts';
 import * as admission from '../admission.ts';
 import { with_review_note } from '../review_questions.ts';
 import { same_principal } from '../review_transfer.ts';
 import * as stages from './stages.ts';
-import { approval_onward } from './review.ts';
-import { add_round, is_sent_back } from './rounds.ts';
+import { approval_onward, stage_reviewer } from './review.ts';
+import {
+  add_round,
+  add_stages_after_fail,
+  is_ended_round,
+  is_failed,
+  is_sent_back,
+  rounds_of,
+} from './rounds.ts';
 import { review_plan, shortcut } from './review_plan.ts';
 export type Decision = Pick<
   Ticket,
@@ -182,10 +189,12 @@ export function decide_edit_settled_field(
     );
   if (!stages.field_is_passed(o.field, ticket.stage, o))
     throw new PlannerError('validation', 'field is not yet passed', { field: o.field });
-  if (is_sent_back(ticket, o.field))
+  if (is_ended_round(ticket, o.field))
     throw new PlannerError(
       'validation',
-      'This proposal was sent back, so its text stays as it was.',
+      is_sent_back(ticket, o.field)
+        ? 'This proposal was sent back, so its text stays as it was.'
+        : 'This is the record of a failed command, so its text stays as it was.',
       { field: o.field },
     );
   if (o.replaced_body === undefined)
@@ -243,6 +252,38 @@ export function decide_reject(
       pending_proposal: null,
       stage: round.stage,
       ...review_plan(workflow, round.stage, { ...ahead, [round.stage]: next_reviewer }),
+    },
+  };
+}
+/** The stages after a failed command, or null when the Ticket must stop. */
+export function decide_after_fail(
+  ticket: Ticket,
+  body: string,
+): { planned: Ticket; decision: Decision } | null {
+  const stage = stages.stage_definition(ticket.workflow, ticket.stage);
+  const fails = rounds_of(ticket.workflow, stage).filter((s) => is_failed(ticket, s.gating_field!));
+  if (!stage.after_fail || fails.length >= MAX_REPAIRS) return null;
+  const { workflow, added, round } = add_stages_after_fail(
+    ticket.workflow,
+    stage.id,
+    stage.after_fail,
+  );
+  const { [stage.id]: reviewer, ...ahead } = ticket.stage_reviewers;
+  const reviewers = Object.fromEntries(
+    added.map((s) => [s.id, stage_reviewer(s.reviewer ?? 'none', ticket.manager_id)]),
+  );
+  const field = stage.gating_field!;
+  return {
+    planned: { ...ticket, workflow },
+    decision: {
+      ...from_ticket(ticket),
+      field_values: { ...ticket.field_values, [field]: body },
+      field_approvals: {
+        ...ticket.field_approvals,
+        [field]: { method: 'failed', principal: null, display_label: 'Failed' },
+      },
+      stage: added[0]!.id,
+      ...review_plan(workflow, added[0]!.id, { ...ahead, ...reviewers, [round]: reviewer! }),
     },
   };
 }

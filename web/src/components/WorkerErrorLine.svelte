@@ -4,8 +4,8 @@
      tries again. */
   import { createQuery } from "@tanstack/svelte-query";
   import Button from "./Button.svelte";
+  import ConnectGitHubLink from "./connections/ConnectGitHubLink.svelte";
   import DetailsChevron from "./conversation/DetailsChevron.svelte";
-  import { settingsHref } from "../lib/settings/address";
   import { queries } from "../lib/queryCatalogue";
   import { machineName } from "../lib/ticketMachines";
   import { isCommandStage } from "../lib/lifecycle";
@@ -33,7 +33,7 @@
     {#if open}
       <div class="worker-error-card" id={`worker-error-${uid}`}>
         {#each words.body as sentence, index}
-          <p>{sentence}{#if words.action && index === 0}{" "}<a class="worker-error-cure" href={settingsHref("connections")}>{words.action}</a>, then press Restart and retry.{/if}</p>
+          <p>{sentence}{#if words.action && index === 0}{" "}<ConnectGitHubLink />, then press Restart and retry.{/if}</p>
         {/each}
         {#if words.ends}<pre class="worker-error-ends">{words.ends}</pre>{/if}
         {#if words.link}<p><a href={words.link.href} target="_blank" rel="noopener" data-worker-error-link>{words.link.label}</a></p>{/if}
@@ -59,7 +59,6 @@
   .worker-error-card p { margin: 0 0 var(--space-1); }
   .worker-error-ends { margin:0 0 var(--space-2); white-space:pre-wrap; overflow-wrap:anywhere; font-family:var(--font-mono); font-size:var(--type-xs); color:var(--tone-primary); }
   .worker-error-card a { color:var(--link-ink); }
-  .worker-error-card .worker-error-cure { color:var(--tone-strong); text-decoration:underline; text-underline-offset:3px; }
   .worker-error-failure { color: var(--accent-error); }
   .worker-error-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
 </style>

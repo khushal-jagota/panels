@@ -13,6 +13,7 @@
     {#if section === "appearance"}<circle cx="12" cy="12" r="7.5" /><path d="M12 4.5a7.5 7.5 0 0 1 0 15z" fill="currentColor" />
     {:else if section === "notifications"}<path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 1.5h-14z" /><path d="M10 20.25h4" />
     {:else if section === "agents"}<circle cx="12" cy="8.5" r="3.25" /><path d="M5.5 19.5a6.5 6.5 0 0 1 13 0" />
+    {:else if section === "projects"}<path d="M4 17.5v-10a1.75 1.75 0 0 1 1.75-1.75h4l2.25 2.5h6.25A1.75 1.75 0 0 1 20 10v7.5a1.75 1.75 0 0 1-1.75 1.75H5.75A1.75 1.75 0 0 1 4 17.5z" />
     {:else if section === "workers"}<path d="M12 4.5l8 4-8 4-8-4z" /><path d="M4 12.75l8 4 8-4" />
     {:else if section === "packages"}<path d="M12 4l7 3.75v8.5L12 20l-7-3.75v-8.5z" /><path d="M5 7.75l7 3.75 7-3.75M12 11.5V20" />
     {:else if section === "schedules"}<circle cx="12" cy="12" r="7.75" /><path d="M12 7.75V12l2.75 1.75" />

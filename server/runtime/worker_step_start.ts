@@ -46,6 +46,7 @@ import * as worker_memory from './worker_memory.ts';
 import * as needs from '../needs/data.ts';
 import { can_execute_machine, machine_was_away_since } from '../tickets/locale_configuration.ts';
 import * as worker_step_readiness from './worker_step_readiness.ts';
+import { ticket_repositories_text } from '../ticket_workspaces/repository_text.ts';
 import { latest_ended_stage_run } from '../command_runs/home.ts';
 import {
   compose_worker_step_prompt,
@@ -497,6 +498,7 @@ export async function tell_a_worker_it_lost_its_memory(
             mid_step_memory_loss_prompt(
               ticket,
               database.read((sql) => has_current_filed_text(sql, ticket)),
+              database.read((sql) => ticket_repositories_text(sql, ticket)),
             ),
           ),
           {

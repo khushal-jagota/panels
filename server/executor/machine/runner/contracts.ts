@@ -118,6 +118,7 @@ export interface MachineNativeChildrenContract {
   get(child_id: string): MachineRunningChild | null;
   retained_children(): readonly MachineRunningChild[];
   is_retiring(child_id: string): boolean;
+  tell_worker(ticket_id: string, words: string): Promise<void>;
   /** Fence new native work first. The command owner joins its commands/source work separately. */
   begin_retirement(reference: ChildReference): void;
   /** Each command invokes its withdrawal callback before native.stop or a retained stop join. */

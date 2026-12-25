@@ -222,7 +222,8 @@ function last_decision(sql: ReadSql, ticket: Ticket): Json | null {
   const before = stage_before(ticket.workflow, ticket.stage);
   const field = before?.gating_field ?? null;
   const approval = field === null ? undefined : ticket.field_approvals[field];
-  if (field === null || approval === undefined || approval.method === 'unknown') return null;
+  if (field === null || approval === undefined || ['unknown', 'failed'].includes(approval.method))
+    return null;
   return {
     decision: approval.method === 'auto_accept' ? 'accepted_automatically' : 'approve',
     field,

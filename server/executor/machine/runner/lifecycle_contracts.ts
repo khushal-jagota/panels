@@ -1,6 +1,6 @@
 /** The complete local runner owns command, native and source work. Storage stays with its host. */
 import type { SimulatorClones } from '../simulators/clones.ts';
-import type { KeptWork, WorkerSetupReport } from '../../wire.generated.ts';
+import type { KeptWork, TicketPullRequest, WorkerSetupReport } from '../../wire.generated.ts';
 import type {
   BackendEventSink,
   BackendEventValue,

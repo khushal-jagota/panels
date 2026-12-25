@@ -129,7 +129,7 @@ function waits_for(sql: ReadSql): FirstTask['waits_for'] {
   const has_coding = packages_here(sql)('coding').added_manager_id !== null;
   // The Boss makes the project himself, from any repository that this account opens.
   const has_code = sql.get(
-    "SELECT 1 FROM projects WHERE repository_url IS NOT NULL UNION ALL SELECT 1 FROM connection_accounts WHERE service='github' AND state='active' LIMIT 1",
+    "SELECT 1 FROM project_repositories UNION ALL SELECT 1 FROM connection_accounts WHERE service='github' AND state='active' LIMIT 1",
   );
   return has_coding && has_code === undefined ? 'code' : null;
 }

@@ -8,7 +8,12 @@ import {
   projectsRevision,
   updateProject,
 } from '../projects/data/index.ts';
-import { create_chosen_projects } from '../github/projects.ts';
+import { create_chosen_projects, create_project_together } from '../github/projects.ts';
+import {
+  add_project_repository,
+  remove_project_repository,
+  update_project_repository,
+} from '../projects/data/repositories.ts';
 import { ConversationStartRequest } from '../conversation/contracts.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { MachinePresenceService } from '../executor/home_presence.ts';
@@ -200,6 +205,57 @@ test('Project stores repository_url and default_branch with branch-requires-url 
   expect(edit(database, named, { project_id: null }).project_id).toBe(null);
   // The Manager has a project again, so its Tickets cannot name another one.
   expect(() => edit(database, waits, { project_id: null })).toThrow('does not match manager');
+});
+
+test('A Project holds several repositories, one of them its main one, each with a folder name of its own', () => {
+  const database = fixture();
+  const chosen = ['shop-app', 'shop-server'].map((name) => ({
+    full_name: `acme/${name}`,
+    default_branch: 'main',
+  }));
+  const { id } = database.write((tx) => create_project_together(tx, 'Shop', chosen, now));
+  const add = (repository_url: string) =>
+    database.write((tx) =>
+      add_project_repository(tx, id, { repository_url, ticket_use: 'when_needed' }, now),
+    );
+  // Another owner, another form of an address, and a name that the Ticket folder uses itself.
+  add('https://github.com/mira/Shop-App');
+  add('https://example.com/tools/logs.git/');
+  expect(() => add('git@github.com:ACME/shop-server')).toThrow('has this repository already');
+  const read = () => database.read((sql) => readProject(sql, id));
+  const shape = () => read().repositories.map(({ name, ticket_use }) => [name, ticket_use]);
+  expect(shape()).toEqual([
+    ['shop-app', 'main'],
+    ['shop-server', 'every_ticket'],
+    ['Shop-App-2', 'when_needed'],
+    ['logs-2', 'when_needed'],
+  ]);
+  expect(read()).toMatchObject({
+    repository_url: 'https://github.com/acme/shop-app.git',
+    default_branch: 'main',
+  });
+  // The list from GitHub knows the ones that are not the main one too.
+  expect(database.write((tx) => create_chosen_projects(tx, chosen, now))).toEqual([]);
+
+  const [main, server] = read().repositories;
+  expect(() =>
+    database.write((tx) =>
+      update_project_repository(tx, id, main!.id, { ticket_use: 'when_needed' }),
+    ),
+  ).toThrow('in every Ticket');
+  expect(() =>
+    database.write((tx) => updateProject(tx, id, { repository_url: null }, now)),
+  ).toThrow('Remove the other repositories');
+  database.write((tx) => {
+    update_project_repository(tx, id, server!.id, { ticket_use: 'when_needed' });
+    updateProject(tx, id, { repository_url: 'https://github.com/acme/shop-web.git' }, now);
+    remove_project_repository(tx, id, server!.id, now);
+  });
+  expect(shape()).toEqual([
+    ['shop-web', 'main'],
+    ['Shop-App-2', 'when_needed'],
+    ['logs-2', 'when_needed'],
+  ]);
 });
 
 test('MachineRuns populates StartRun.workspace_repository from the own Project of a Ticket', async () => {

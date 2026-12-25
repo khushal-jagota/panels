@@ -22,6 +22,11 @@ export function connectService(request: ConnectRequest): void {
 export function signInAgain(account: ConnectionAccount): void {
   connectService({ service: account.service, name: account.service_name, account });
 }
+/** An account that is signed out signs in again. Without one, a new account connects. */
+export function connectGitHub(accounts: readonly ConnectionAccount[]): void {
+  const stopped = accounts.find(({ service, state }) => service === "github" && state !== "active");
+  if (stopped) signInAgain(stopped); else connectService({ service: "github", name: "GitHub" });
+}
 
 export type ConnectTarget = { service: string } | { mcp_address: string };
 export const readSetup = (service: string): Promise<ServiceSetup> =>

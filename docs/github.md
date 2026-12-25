@@ -20,9 +20,10 @@ An agent cannot use GitHub while the home is off.
 A home can have two or more GitHub accounts. The first rule that fits decides:
 
 1. The agent named the account: `panels service as NAME -- gh pr list`.
-2. The repository has an account. A Project keeps the account that it was added with.
+2. The repository has an account. Each repository of a Project keeps its own (`project_repositories.github_account_id`). The Project of the agent goes before another Project with the same repository. That account counts also when it is signed out, so no other person acts there.
+   The sheet "Add repositories" saves the account that listed the repository. For an address without one, the home finds an account at the first use and saves it. One that can push goes first. A new address of the main repository starts again without one.
 3. Another repository takes an account that can open it.
-4. A command without a repository takes the account of the agent's Project, or else the first account.
+4. A command without a repository takes the account of the main repository of the agent's Project, or else the first account.
 
 The permission of the chosen account counts. `panels service` shows the accounts.
 
@@ -46,7 +47,7 @@ A disconnect stops all access at once. The home then asks GitHub to end the logi
 
 ## Work that waits
 
-If GitHub refuses a repository because no account is signed in, the Ticket does not fail. It says what it waits for, and it starts by itself after the sign-in. A machine with code from before this connection gets no new step that needs GitHub until it is updated, because its old code uses the login of the person there. A direct message to a conversation that already runs on such a machine is not held.
+If GitHub refuses a repository because no account is signed in, the Ticket does not fail. It says which repository it could not get, and it starts by itself after the sign-in. This counts for each repository of the Ticket with its own account. A machine with code from before this connection gets no new step that needs GitHub until it is updated, because its old code uses the login of the person there. A direct message to a conversation that already runs on such a machine is not held.
 
 A home that had Projects on GitHub before this connection starts with a stopped GitHub account, so the [sidebar card](sidebar-cards.md#a-stopped-connection) asks for the one sign-in.
 
@@ -64,7 +65,9 @@ A person's own `gh` login on a machine stays for that person's terminal.
 
 ## Projects
 
-`panels project repositories --search WORDS` lists the repositories of the accounts, and `panels project add OWNER/NAME` makes a Project from one. The setup asks for no repositories. The Boss finds the right one with these commands.
+`panels project repositories --search WORDS` lists the repositories that the accounts can change, with the account and the Project of each one. `panels project create` and `panels project repository add` make a Project from them. Nobody names the account there. The setup asks for no repositories. The Boss finds the right one with these commands.
+
+The home asks each connected account for the [pull requests of a Ticket](projects.md) and joins the answers. If one account gets no answer, the last answers stay.
 
 ## Code
 

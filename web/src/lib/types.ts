@@ -66,6 +66,7 @@ export type ProjectSummary = {
   folder_path: string | null;
   repository_url: string | null;
   default_branch: string | null;
+  repositories: import('../../../server/projects/contracts.ts').ProjectRepository[];
   created_at: number;
   updated_at: number;
 };
@@ -170,7 +171,7 @@ export type TicketConversationHistoryEntry = {
 
 /** Backend TicketFieldApproval projection. display_label uses the readable actor title. */
 export type TicketFieldApproval = {
-  method: "explicit_accept" | "auto_accept" | "sent_back" | "unknown";
+  method: "explicit_accept" | "auto_accept" | "sent_back" | "failed" | "unknown";
   principal: Principal | null;
   display_label: string;
   sent_back?: { copies_due?: true; files_without_copy?: string[] };

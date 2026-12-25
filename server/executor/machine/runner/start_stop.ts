@@ -6,7 +6,8 @@ import type { SessionNotice } from '../../../conversation/backends/contracts.ts'
 import type { WorkerSetupReport } from '../../wire.generated.ts';
 import { same_reference } from '../../child_reference.ts';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fill_further_mirrors } from '../../../ticket_workspaces/filesystem/further_checkouts.ts';
 import {
   BackendSpawnFailed,
   BackendInitializationTimeout,
@@ -259,6 +260,21 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         const pending = this.options.workspace_git.pending_mirror?.(repository_url);
         if (pending) await pending;
       }
+      if (workspace_ticket && input.workspace_repository?.further?.length)
+        await this.bring(
+          entry,
+          (signal) =>
+            fill_further_mirrors(
+              ticket_folder(this.options.paths.ticket_folders, workspace_ticket),
+              input.workspace_repository,
+              {
+                signal,
+                git_execution: this.options.workspace_git,
+                mirror_root: join(this.options.paths.root, 'cache', 'git-mirrors'),
+              },
+            ),
+          'The repositories of the Ticket are not ready.',
+        );
       const backend = input.resolved_start.backend_key;
       if (this.options.backend_launch_guard) {
         // Never hold the machine-wide workspace lock while a backend update finishes.
@@ -304,7 +320,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
             on_fresh_copy: (delivered) => {
               fresh_copy_delivered = delivered;
             },
-            on_default_branch: (words) =>
+            tell_worker: (words) =>
               add_arrival_notice(
                 ticket_folder(this.options.paths.ticket_folders, workspace_ticket!),
                 words,
@@ -392,17 +408,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         const notices: StartNotice[] = [];
         if (fresh_copy_delivered)
           notices.push({ text: FRESH_COPY_TEXT, clear: fresh_copy_delivered });
-        if (arrival !== null)
-          notices.push({
-            text: arrival.text,
-            // The Worker has it now, and a person reads the same words in the conversation.
-            clear: async () => {
-              await this.options
-                .event_sink(entry.reference)
-                .report(null, new SystemNoticeReported({ notice_text: arrival.text }));
-              await arrival.told();
-            },
-          });
+        if (arrival !== null) notices.push(this.arrival_notice(entry.reference, arrival));
         if (notices.length) child.notice = start_notice(child, notices);
         if (pending.clone) entry.preparation = new AbortController();
         entry.child = child;
@@ -474,6 +480,36 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     } finally {
       release_launch?.();
     }
+  }
+  private arrival_notice(
+    reference: ChildReference,
+    { text, told }: { text: string; told: () => Promise<void> },
+  ): StartNotice {
+    return {
+      text,
+      // The Worker has it now, and a person reads the same words in the conversation.
+      clear: async () => {
+        await this.options
+          .event_sink(reference)
+          .report(null, new SystemNoticeReported({ notice_text: text }));
+        await told();
+      },
+    };
+  }
+  /** With the next message, also when the Worker runs already or starts again before that. */
+  async tell_worker(ticket_id: string, words: string): Promise<void> {
+    const folder = ticket_folder(this.options.paths.ticket_folders, ticket_id);
+    await add_arrival_notice(folder, words);
+    const child = this.retained_children().find(
+      ({ owner }) => child_ticket_id(owner) === ticket_id,
+    );
+    const saved = child && (await read_arrival_notice(folder));
+    if (!child || !saved) return;
+    const earlier = child.notice;
+    child.notice = start_notice(child, [
+      ...(earlier ? [{ text: earlier.text, clear: () => earlier.delivered() }] : []),
+      this.arrival_notice(child.reference, { text: words, told: saved.told }),
+    ]);
   }
   /** The start has its answer. Its process still holds this owner until the kill is sent. */
   private stop_failed_start(entry: Entry): void {
