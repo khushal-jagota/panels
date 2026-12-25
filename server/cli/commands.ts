@@ -824,6 +824,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
+<<<<<<< HEAD
   group('memory', 'Use the memory of this Regular Staff (GBrain), when it is on.', 'everyone');
   command('memory commands', 'List the commands of GBrain, or show one with its fields.', [
     argument('name', '[NAME]', text, {}),
@@ -834,6 +835,34 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_input(),
     json_output(),
   ]);
+=======
+  group(
+    'review-page',
+    'Make the final page of Review as HTML: the page that shows when no card is left.',
+    'data',
+  );
+  command(
+    'review-page guide',
+    'Print how to make the page, and save a copy of the standard page as HTML to start from.',
+    [
+      option('out', '--out <DIR>', text, {
+        description: 'Save review-page.html in this folder. Default: TMPDIR.',
+      }),
+      json_output(),
+    ],
+  );
+  command(
+    'review-page preview',
+    'Draw a page that is not saved yet, from a JSON object {page}, at several window sizes.',
+    [json_input(), out_folder(), json_output()],
+  );
+  command(
+    'review-page save',
+    'Replace the final page of Review from a JSON object {page}. A null page brings the standard page back. Only the User and The Boss can do this.',
+    [json_input(), json_output()],
+  );
+  command('review-page show', 'Read the saved final page of Review.', [json_output()]);
+>>>>>>> origin/staging
 
   group('simulator', 'Manage disposable simulators for a Mac Ticket.', 'worker');
   command('simulator clone', 'Clone a simulator for this Ticket and print its new UDID.', [
