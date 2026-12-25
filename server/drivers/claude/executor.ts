@@ -14,6 +14,7 @@ import {
   create_claude_status,
   read_claude_auth_freshness,
 } from './runtime/status.ts';
+import { missing_sandbox_tools } from './runtime/access.ts';
 import { read_claude_usage } from './runtime/usage.ts';
 
 export const claude_executor: ExecutorDriver = {
@@ -77,6 +78,8 @@ export const claude_executor: ExecutorDriver = {
             }
           }),
         home_sign_in: () => host.home_sign_in,
+        missing_sandbox_tools: () =>
+          missing_sandbox_tools(host.one_shot_children, host.environment),
         read_freshness: auth_paths === null ? null : () => read_claude_auth_freshness(auth_paths),
       }),
     };

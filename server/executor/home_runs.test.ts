@@ -347,6 +347,8 @@ async function remote_fixture(
       return runs.wait_prompt_result(command, options);
     },
     machine_is_present: () => present,
+    takes_agent_access: () => true,
+    change_access: async () => null,
     deliver_steer(command) {
       return steer(command);
     },

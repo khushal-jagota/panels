@@ -1,7 +1,7 @@
 /** Send the HTML files that a page shows, before the page. */
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { file_address } from '../files/cli/links.ts';
@@ -11,6 +11,7 @@ import { filed_reference } from '../tickets/logic/proposal_parts/addresses.ts';
 import type { Invocation } from './contracts.ts';
 import { upload_message_files } from './message_attachments.ts';
 import { pack_page } from './pack_page.ts';
+import { write_temporary_file } from './temporary_file.ts';
 
 /** A path on this machine. `artifacts/name` stands in this folder or in one above it. */
 function local_file(file: string): string | null {
@@ -96,9 +97,7 @@ export async function send_page_files(
         files[file] = null;
         continue;
       }
-      const folder = await mkdtemp(join(temporary, 'file-'));
-      const path = join(folder, packed.name);
-      await writeFile(path, packed.html);
+      const path = await write_temporary_file(temporary, 'file-', packed.name, packed.html);
       [files[file]] = (await upload_message_files(inv, holder, randomUUID(), [path])) as [string];
     }
   } finally {

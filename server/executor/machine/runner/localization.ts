@@ -157,6 +157,7 @@ async function localize_ticket_folder(
         on_fresh_copy: options.on_fresh_copy,
         tell_worker: options.tell_worker,
         after_move: input.bring_ticket_files === true,
+        checkout_asks_first: input.resolved_start.asks_first === true,
         git_execution: options.workspace_git,
         mirror_root: join(options.paths.root, 'cache', 'git-mirrors'),
       });

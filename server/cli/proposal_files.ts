@@ -2,7 +2,7 @@
 import { constants } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { ARTIFACTS_DIRECTORY } from '../files/logic/ticket_folder.ts';
@@ -20,6 +20,7 @@ import type { Invocation } from './contracts.ts';
 import { send } from './http.ts';
 import { upload_message_files } from './message_attachments.ts';
 import { pack_page, read_page_file } from './pack_page.ts';
+import { write_temporary_file } from './temporary_file.ts';
 
 /** `artifacts/name` in the Worker's own folder, else in this folder or in one above it. */
 function find_artifact(inv: Invocation, path: string): string | null {
@@ -85,9 +86,7 @@ export async function send_proposal_files(
     )) as [string];
   };
   const send_bytes = async (path: string, name: string, content: string | Buffer) => {
-    const folder = await mkdtemp(join(temporary, 'file-'));
-    await writeFile(join(folder, name), content);
-    await send_file(path, join(folder, name));
+    await send_file(path, await write_temporary_file(temporary, 'file-', name, content));
   };
   try {
     if (long) await send_bytes(LONG_TEXT, 'proposal.md', text);

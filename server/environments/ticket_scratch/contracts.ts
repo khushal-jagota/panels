@@ -7,6 +7,8 @@ export interface ScratchLayout {
 export interface ScratchPassOptions {
   signal?: AbortSignal;
   admit_path?: (path: string) => string;
+  /** The checkout belongs to an agent that asks first. */
+  checkout_asks_first?: boolean;
   git_execution?: {
     readonly children: OwnedOneShotChildren;
     readonly environment: Readonly<NodeJS.ProcessEnv>;

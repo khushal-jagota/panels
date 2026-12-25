@@ -23,6 +23,22 @@ export async function entry_stat(path: string, follow = false) {
     throw error;
   }
 }
+const RUNS_HOOKS_OF_A_PERSON = new Set(['clone', 'fetch', 'switch', 'worktree']);
+/** These calls need no program that the settings of a checkout name. */
+const without_checkout_programs = (
+  args: readonly string[],
+  { checkout_asks_first }: ScratchPassOptions,
+): string[] => {
+  const settings = ['core.fsmonitor=false'];
+  if (checkout_asks_first) settings.push('protocol.ext.allow=never');
+  // A person can have a hook in their own repository for each new worktree. Git LFS has one for a
+  // switch.
+  const kept = checkout_asks_first
+    ? args.includes('worktree')
+    : args.some((arg) => RUNS_HOOKS_OF_A_PERSON.has(arg));
+  if (!kept) settings.push('core.hooksPath=/dev/null');
+  return settings.flatMap((setting) => ['-c', setting]);
+};
 export function git(
   directory: string,
   args: readonly string[],
@@ -45,7 +61,7 @@ export function git(
       },
       stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
     };
-    const argv = ['-C', directory, ...args];
+    const argv = ['-C', directory, ...without_checkout_programs(args, options), ...args];
     const child = options.git_execution
       ? options.git_execution.children.spawn('git', argv, launch_options)
       : new ChildProcesses().spawn('git', argv, { ...launch_options, detached: false });

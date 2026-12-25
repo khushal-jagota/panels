@@ -578,6 +578,10 @@ export interface BackendChild {
     cancellation?: ExecutorCancellation,
   ): Promise<void | boolean | CancellationResult | PendingCancellation | UnreadSteers>;
   observe_cancellation?(cancellation: ExecutorCancellation): Promise<CancellationResult>;
+  /** Resolves when the running agent works under the new access. */
+  change_access?(asks_first: boolean): Promise<void>;
+  /** What this process was started with, also after a home restart. */
+  saved_start?(): { readonly asks_first?: boolean; readonly dangerous_mode?: boolean } | null;
   answer_permission_ask(
     ask_id: string,
     option_id: string,

@@ -53,6 +53,8 @@ export interface RemoteChildCommands {
   prepare_steer_files?(
     command: WireTypes['ChildCommand'],
   ): Promise<WireTypes['CommandOutcome'] | null>;
+  takes_agent_access(): boolean;
+  change_access(command: WireTypes['ChildCommand']): Promise<WireTypes['CommandOutcome'] | null>;
   /** A machine that fetched a steer and gave no answer in time can still answer later. */
   deliver_steer(
     command: WireTypes['ChildCommand'],
@@ -470,6 +472,22 @@ export class MachineRemoteChild implements BackendChild {
         ? outcome.result.process_session_identity
         : undefined;
     return 'unconfirmed';
+  }
+  async change_access(asks_first: boolean): Promise<void> {
+    if (!this.commands.takes_agent_access()) {
+      if (asks_first)
+        throw new Error('This machine must finish its update before its agents ask first.');
+      return;
+    }
+    const outcome = await this.commands.change_access(
+      this.command({ kind: 'change_access', asks_first }),
+    );
+    if (outcome === null) throw new Error('The machine did not confirm the new access in time.');
+    raise_for(outcome);
+  }
+  saved_start() {
+    const saved = this.commands.start_command(this.reference)?.arguments;
+    return saved?.kind === 'start' ? saved.resolved_start : null;
   }
   private async save_answer(answer: WireTypes['DurableAnswer']): Promise<AnswerFate> {
     const arguments_: ChildCommandArguments & { kind: ChildOperation } =
