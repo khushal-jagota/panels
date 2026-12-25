@@ -193,7 +193,7 @@ extension APIClient {
             guard !Task.isCancelled else { return }
             error = nil; readLost = false
             // The question that is on screen ended. It stays, and it takes no answer.
-            if confirmed, state?.waiting == true, read.askIdentity != state?.askIdentity { state?.isRunning = false; return }
+            if confirmed, state?.waiting == true, !read.waiting { state?.isRunning = false; return }
             accept(read, knownAt: .now, api: api)
             confirmed = true
         } catch {
