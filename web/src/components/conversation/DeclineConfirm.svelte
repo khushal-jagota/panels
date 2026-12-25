@@ -4,6 +4,7 @@
   import { tick } from "svelte";
   import Button from "../Button.svelte";
   import { closeDialog, openDialog, POP_AWAY } from "../../lib/motion/presence";
+  import { closesWithBack } from "../../lib/phone/travel.svelte";
 
   /** The conversation and the request that the decline is for. */
   let { subject }: { subject: string } = $props();
@@ -36,7 +37,7 @@
      choose an answer. The dialog's own buttons and Escape still work. -->
 <svelte:window onkeydowncapture={(event) => { if (dialog?.open) event.stopPropagation(); }} />
 
-<dialog bind:this={dialog} aria-labelledby={heading} aria-describedby={`${heading}-detail`} data-decline-confirm
+<dialog bind:this={dialog} {@attach closesWithBack} aria-labelledby={heading} aria-describedby={`${heading}-detail`} data-decline-confirm
   oncancel={(event) => { event.preventDefault(); finish(false); }}>
   <h2 id={heading}>Decline this question?</h2>
   <p id={`${heading}-detail`}>The staff member goes on without your answer. What you entered is deleted.</p>

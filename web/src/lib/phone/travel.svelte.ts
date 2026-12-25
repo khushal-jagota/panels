@@ -91,6 +91,8 @@ const stepsExactly = (level: PageLevel) => level.file || level.label !== null;
 
 export function openSidebar(): void { history?.open("sidebar"); }
 export function closeSidebar(): void { history?.close("sidebar"); }
+/** For a page that is gone. */
+export function replacePage(hash: string): void { if (history) history.replacePage(hash); else replaceAddress(hash); }
 export function chooseInSidebar(hash: string): void { history?.choose(hash); }
 
 /** One level out: the layer closes, a page goes to the one before it, and a root opens the sidebar. */
