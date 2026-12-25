@@ -14,6 +14,7 @@ import type { ConversationViewRuntime } from '../conversation/views/routes.ts';
 import type { OpenRunTurn } from '../conversation/record/contracts.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import type { BackendHttpRuntime } from '../conversation/snapshot/contracts.ts';
+import type { UsageHttpRuntime } from '../conversation/usage/contracts.ts';
 import type { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import type { EnvironmentRuntime } from '../environments/contracts.ts';
 import { HttpRequestScope } from './http/lifetime.ts';
@@ -79,6 +80,10 @@ export interface ServerOptions {
   onShutdownComplete?: ShutdownCompletion;
   createExecutor?: (context: ExecutorCompositionContext) => HomeExecutorRegistry | null;
   createBackendServices?: (context: ConversationCompositionContext) => BackendHttpRuntime;
+  /** The test server runs no machine code, so it answers for the usage of its home itself. */
+  createUsageControls?: (
+    context: ConversationCompositionContext,
+  ) => UsageHttpRuntime['machine_backends'];
   enableWorkerReadiness?: boolean;
   beforeWorkerReadinessPoll?: () => boolean;
   /** Construction is side-effect free or cleans up before throwing. */

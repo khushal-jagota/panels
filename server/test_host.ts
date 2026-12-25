@@ -1,3 +1,7 @@
+import { dirname } from 'node:path';
+import { UsageEngine } from './conversation/usage/UsageEngine.ts';
+import { run_backend_request } from './executor/backend_controls.ts';
+import type { BackendRequest } from './executor/wire.generated.ts';
 import { read_dangerous_mode } from './dangerous_mode/data.ts';
 import { HOME_MACHINE_ID } from './execution_identity.ts';
 import { sourceTestArea } from './measure_sources/testing/routes.ts';
@@ -30,6 +34,19 @@ const registry = new ScriptedBackendRegistry();
 const ticket_choice_fault = new ScriptedTicketChoiceFault();
 
 await startServer({
+  // The home's machine code reads its recorded usage. Here one reader without transcripts does it.
+  createUsageControls({ config, clock }) {
+    const usage = new UsageEngine(dirname(config.db_path), [], {
+      ratesFetcher: () => null,
+      now: () => clock.now().getTime(),
+    });
+    const home = {
+      available: true,
+      request: (request: BackendRequest) =>
+        run_backend_request(request, undefined, { recorded_usage: usage }),
+    };
+    return (machine_id) => (machine_id === HOME_MACHINE_ID ? home : null);
+  },
   createEnvironments: create_test_environment_runtime,
   createBackendServices(context) {
     const runtime = create_backend_runtime({

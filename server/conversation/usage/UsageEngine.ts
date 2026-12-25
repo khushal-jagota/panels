@@ -32,7 +32,6 @@ import {
   LITELLM_RATES_URL,
   MAX_HOURLY_WINDOW_MS,
   MTIME_SLACK_MS,
-  RATES_REFRESH_FLOOR_MS,
   RATES_TIMEOUT_MS,
   RATES_TTL_MS,
 } from './configuration.ts';
@@ -168,10 +167,9 @@ export class UsageEngine implements Omit<RecordedUsageService, 'stop' | 'settled
     }
   }
 
-  async loadRates(force: boolean): Promise<void> {
+  async loadRates(): Promise<void> {
     const now = await this.clock();
-    const maximumAge = force ? RATES_REFRESH_FLOOR_MS : RATES_TTL_MS;
-    if (this.ratesFetchedAtMs !== null && now - this.ratesFetchedAtMs < maximumAge) return;
+    if (this.ratesFetchedAtMs !== null && now - this.ratesFetchedAtMs < RATES_TTL_MS) return;
     if (this.ratesFetchedAtMs === null) {
       let document: unknown;
       try {
@@ -187,7 +185,7 @@ export class UsageEngine implements Omit<RecordedUsageService, 'stop' | 'settled
           this.rates = parsed;
           this.ratesFetchedAtMs = document.fetchedAtMs as number;
           this.ratesStatus = 'cached';
-          if (now - this.ratesFetchedAtMs < maximumAge) return;
+          if (now - this.ratesFetchedAtMs < RATES_TTL_MS) return;
         }
       }
     }
@@ -208,17 +206,8 @@ export class UsageEngine implements Omit<RecordedUsageService, 'stop' | 'settled
     }
   }
 
-  async ensureRates(force: boolean): Promise<void> {
-    await this.ratesLock.run(() => this.loadRates(force));
-  }
-
-  refreshRates(): Promise<UsagePricing> {
-    return this.retain(
-      Promise.resolve().then(async () => {
-        await this.ensureRates(true);
-        return this.pricing();
-      }),
-    );
+  async ensureRates(): Promise<void> {
+    await this.ratesLock.run(() => this.loadRates());
   }
 
   async ensureScanCacheLoaded(): Promise<void> {
@@ -450,7 +439,7 @@ export class UsageEngine implements Omit<RecordedUsageService, 'stop' | 'settled
       throw new UsageReadError('invalidWindow', `sinceDay '${input.sinceDay}' is not a valid date`);
     const windowStartMs = (hourlyWindow?.sinceTimeMs ?? windowStart) - MTIME_SLACK_MS;
     const [, scannedDirs] = await Promise.all([
-      this.ensureRates(false),
+      this.ensureRates(),
       this.collectDirs(windowStartMs, settings, directories),
     ]);
     const aggregator = new UsageAggregator({

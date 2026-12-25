@@ -121,7 +121,7 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
       });
       return summary as unknown as UsageSummary;
     };
-    // The home's own totals. The iPhone builds that are installed now read this.
+    // The home's own totals. iPhone builds before 36 read this. No supported app does.
     app.get(
       '/summary',
       async (request) =>

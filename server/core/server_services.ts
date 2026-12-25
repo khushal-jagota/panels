@@ -443,7 +443,8 @@ export class ServerServices {
             conversation_runtime_available: conversationSystem !== undefined,
             backend_state: backendServices.backend_state,
             backend_ids: backendServices.backend_ids,
-            machine_backends: backendServices.machine_backends,
+            machine_backends:
+              options.createUsageControls?.(context) ?? backendServices.machine_backends,
             recorded_windows: this.recorded_usage_windows,
             announce: () => changes.emit(),
             run: async (operation) => await conversationWrites.run(operation),

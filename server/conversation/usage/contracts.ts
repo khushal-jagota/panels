@@ -185,7 +185,6 @@ export interface UsageServiceOptions {
 }
 export interface RecordedUsageService {
   readSummary(input: UsageSummaryInput): Promise<UsageSummary>;
-  refreshRates(): Promise<UsagePricing>;
   finish_operations(options: StopOptions): Promise<void>;
   settled(): Promise<void>;
   stop?(options: { readonly deadline: number }): Promise<void>;

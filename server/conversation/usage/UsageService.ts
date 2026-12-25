@@ -4,7 +4,6 @@ import { UsageReadError, UsageServiceStopped } from './contracts.ts';
 import type {
   RecordedUsageService,
   TranscriptDirectories,
-  UsagePricing,
   UsageServiceOptions,
   UsageSummary,
   UsageSummaryInput,
@@ -44,7 +43,7 @@ export class UsageService implements RecordedUsageService {
   private readonly operations = new Set<Promise<unknown>>();
   private readonly pending = new Map<
     number,
-    { resolve(value: UsageSummary | UsagePricing): void; reject(error: Error): void }
+    { resolve(value: UsageSummary): void; reject(error: Error): void }
   >();
   private readonly callbacks = new Map<number, AbortController>();
   // Abort notification does not settle a provider's asynchronous cleanup.
@@ -148,12 +147,12 @@ export class UsageService implements RecordedUsageService {
     }
     if (this.pending.size === 0) worker.unref();
   }
-  private request<T extends UsageSummary | UsagePricing>(message: UsageWorkerRequest): Promise<T> {
-    const task = new Promise<T>((resolve, reject) => {
+  private request(message: UsageWorkerRequest): Promise<UsageSummary> {
+    const task = new Promise<UsageSummary>((resolve, reject) => {
       try {
         const worker = this.start();
         worker.ref();
-        this.pending.set(message.id, { resolve: (value) => resolve(value as T), reject });
+        this.pending.set(message.id, { resolve, reject });
         worker.postMessage(message);
       } catch (error) {
         this.pending.delete(message.id);
@@ -184,9 +183,6 @@ export class UsageService implements RecordedUsageService {
       });
     }
     return this.request({ kind: 'summary', id: ++this.sequence, input, settings, directories });
-  }
-  refreshRates(): Promise<UsagePricing> {
-    return this.request({ kind: 'refresh', id: ++this.sequence });
   }
   private async finish_current_operations(): Promise<void> {
     while (this.operations.size !== 0) await Promise.allSettled([...this.operations]);
