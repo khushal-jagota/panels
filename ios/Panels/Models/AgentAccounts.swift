@@ -1,0 +1,198 @@
+import Foundation
+
+/// "Add account" stays hidden until the last proof with real accounts. Delete this enum then.
+/// Tests and pictures open it with the launch argument.
+enum AddAccountSwitch {
+    static let argument = "--show-add-account"
+    static let isOn = ProcessInfo.processInfo.arguments.contains(argument)
+}
+
+/// A person's accounts of each agent program. An older home has no such list, and then no screen
+/// names an account.
+struct AgentAccounts: Decodable, Sendable {
+    struct Account: Decodable, Sendable, Equatable, Identifiable {
+        let accountId: String
+        let program: String
+        let name: String
+        let isDefault: Bool
+        var id: String { accountId }
+        /// The login that the program had before accounts. Its ID is the program's own key.
+        var isFirst: Bool { accountId == program }
+    }
+    struct Removed: Decodable, Sendable, Equatable { let accountId: String; let program: String; let name: String }
+    /// A removal that could not finish as planned. The home writes the text.
+    struct RemovalNotice: Decodable, Sendable, Equatable, Identifiable {
+        let noticeId: String
+        let program: String
+        let accountName: String
+        let machineName: String
+        let text: String
+        var id: String { noticeId }
+    }
+    let accounts: [Account]
+    var removedAccounts: [Removed]? = nil
+    var removalNotices: [RemovalNotice]? = nil
+
+    func of(_ program: String) -> [Account] { accounts.filter { $0.program == program } }
+    func several(_ program: String) -> Bool { of(program).count > 1 }
+    var anySeveral: Bool { accounts.contains { several($0.program) } }
+
+    func removedName(_ id: String?) -> String? { id.flatMap { id in removedAccounts?.first { $0.accountId == id }?.name } }
+
+    /// The name that a screen shows. Nil in `id` is a choice that names no account, so the default
+    /// runs. A removed account keeps its name, also when one account is left.
+    func shownName(_ id: String?, of program: String) -> String? {
+        if let removed = removedName(id) { return removed }
+        guard several(program) else { return nil }
+        return of(program).first { id == nil ? $0.isDefault : $0.accountId == id }?.name
+    }
+
+    static let nameLimit = 24
+    /// The server's rule for a name, as a person types it.
+    static func typed(_ text: String) -> String {
+        String(text.filter { $0.isLetter || $0.isNumber || $0 == " " || $0 == "-" }.prefix(nameLimit))
+    }
+    static func trimmed(_ name: String) -> String { name.trimmingCharacters(in: .whitespaces) }
+    func isTaken(_ name: String, in program: String, except id: String? = nil) -> Bool {
+        of(program).contains { $0.accountId != id && $0.name.lowercased() == Self.trimmed(name).lowercased() }
+    }
+}
+
+/// What a removal does, from `GET /api/agent-accounts/ID/use`.
+struct AccountUse: Decodable, Sendable {
+    struct Named: Decodable, Sendable { let title: String }
+    struct Choice: Decodable, Sendable, Equatable, Identifiable { let accountId: String; let name: String; var id: String { accountId } }
+    let runningAgents: [Named]
+    let managers: [Named]
+    let openTicketCount: Int
+    let reviewingAgentCount: Int
+    /// Empty if the account is not the default. A person chooses only when there is more than one.
+    let newDefaultChoices: [Choice]
+    var canSignOut: Bool? = nil
+
+    var needsChoice: Bool { newDefaultChoices.count > 1 }
+    var stops: (bold: String, names: String)? {
+        guard !runningAgents.isEmpty else { return nil }
+        let count = runningAgents.count
+        return (count == 1 ? "Its running agent stops at once:" : "Its \(count) running agents stop at once:", Self.list(runningAgents.map(\.title)) + ".")
+    }
+    var lines: [String] {
+        var named = managers.map(\.title)
+        if openTicketCount > 0 { named.append(openTicketCount == 1 ? "1 task" : "\(openTicketCount) tasks") }
+        if reviewingAgentCount > 0 { named.append(reviewingAgentCount == 1 ? "1 reviewing agent" : "\(reviewingAgentCount) reviewing agents") }
+        let several = named.count > 1 || (managers.isEmpty && openTicketCount + reviewingAgentCount > 1)
+        var lines = named.isEmpty ? [] : ["\(Self.list(named)) \(several ? "use" : "uses") this account and cannot start until you choose another."]
+        lines.append("Old conversations stay readable. Their text stays on the machine.")
+        lines.append("Its login and settings are deleted." + (canSignOut == false ? " The provider can still list the login." : ""))
+        return lines
+    }
+    private static func list(_ names: [String]) -> String {
+        names.count < 2 ? names.first ?? "" : names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+    }
+}
+
+enum AgentAccountResources {
+    static let list = ResourceRegistration<AgentAccounts>(key: "/api/agent-accounts", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
+}
+
+extension APIClient {
+    func agentAccounts() async throws -> AgentAccounts { try await get(AgentAccountResources.list.key) }
+    func accountUse(_ id: String) async throws -> AccountUse { try await get("/api/agent-accounts/\(id)/use") }
+
+    func addAccount(_ program: String, name: String) async throws {
+        try await accountWrite("", body: ["program": program, "name": name])
+    }
+    func renameAccount(_ id: String, name: String) async throws {
+        try await accountWrite("/\(id)", method: "PATCH", body: ["name": name])
+    }
+    func makeDefaultAccount(_ id: String) async throws {
+        try await accountWrite("/\(id)", method: "PATCH", body: ["is_default": true])
+    }
+    /// A second call for a removed account changes nothing and succeeds.
+    func removeAccount(_ id: String, newDefault: String?) async throws {
+        try await accountWrite("/\(id)/remove", body: newDefault.map { ["new_default": $0] } ?? [:])
+    }
+    func closeRemovalNotice(_ id: String) async throws {
+        try await accountWrite("/removal-notices/\(id)/close", body: [String: String]())
+    }
+
+    private func accountWrite<Body: Encodable>(_ path: String, method: String = "POST", body: Body) async throws {
+        var request = try self.request(try url(AgentAccountResources.list.key + path))
+        request.httpMethod = method
+        request.timeoutInterval = RequestLimits.standard
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(body)
+        let (data, response) = try await self.data(for: request)
+        try Self.validate(response, data: data)
+    }
+}
+
+// MARK: - The rows of a model picker
+
+/// The ID of one row: the program, or `PROGRAM@ACCOUNT` while the program has several accounts.
+/// The ID of an agent Reviewer starts with the same text.
+enum PickerRow {
+    static func id(_ program: String, account: String?) -> String { account.map { program + "@" + $0 } ?? program }
+    static func program(_ row: String) -> String { String(row.prefix { $0 != "@" }) }
+    static func account(_ row: String) -> String? {
+        row.firstIndex(of: "@").map { String(row[row.index(after: $0)...]) }
+    }
+}
+
+extension TicketBackend {
+    /// One account's part of a program's card on a machine.
+    struct Account: Decodable, Sendable {
+        /// The windows of the allowance, as on the Usage page.
+        struct Usage: Decodable, Sendable { let windows: [Window] }
+        struct Window: Decodable, Sendable { let usedPercent: Double; let remainingPercent: Int?; let resetsAt: String? }
+        let accountId: String
+        let name: String
+        let isDefault: Bool
+        var identity: Identity? = nil
+        var readiness: BackendReadiness? = nil
+        var availableModels: [Model]? = nil
+        var reasoningEffortOptions: [String]? = nil
+        var defaultModelId: String? = nil
+        var defaultReasoningEffort: String? = nil
+        var cachedUsage: Usage? = nil
+    }
+
+    /// The program's card as one account sees it.
+    func card(for account: Account) -> TicketBackend {
+        TicketBackend(backendKey: backendKey, identity: account.identity, installed: installed,
+                      availableModels: account.availableModels ?? availableModels, reasoningEffortOptions: account.reasoningEffortOptions ?? reasoningEffortOptions,
+                      defaultModelId: account.defaultModelId ?? defaultModelId, defaultReasoningEffort: account.defaultReasoningEffort ?? defaultReasoningEffort,
+                      reportsAllowanceUsage: reportsAllowanceUsage, readiness: account.readiness ?? readiness, modelRead: modelRead,
+                      accounts: accounts, account: account)
+    }
+
+    /// One card for each account while the program has several.
+    var accountCards: [TicketBackend] {
+        guard let accounts, accounts.count > 1 else { return [self] }
+        return accounts.map(card(for:))
+    }
+
+    /// The account that a save names. Nil keeps a choice without an account, so the default runs.
+    func accountToSave(replacing saved: String?, of program: String, in known: AgentAccounts?) -> String? {
+        guard program == backendKey else { return account?.accountId }
+        if let account { return saved == nil && account.isDefault ? nil : account.accountId }
+        // With one account left, a choice of a removed one moves to the first, which nobody can remove.
+        return known?.removedName(saved) == nil ? saved : backendKey
+    }
+
+    /// Why this account cannot be chosen, below its name.
+    func accountRefusal(machine: String) -> String? {
+        guard !selectable else { return nil }
+        guard readiness?.login.state != "signed_out" else { return "Not signed in on \(machine)" }
+        return readiness?.reason ?? "Not signed in on \(machine)"
+    }
+}
+
+extension TicketBackendCatalog {
+    /// The row of a saved choice. A removed account gets a row ID that no row has.
+    func row(_ program: String, account: String?, in known: AgentAccounts?) -> String {
+        let accounts = backends.first { $0.backendKey == program }?.accounts ?? []
+        if accounts.count > 1 { return PickerRow.id(program, account: account ?? accounts.first(where: \.isDefault)?.accountId) }
+        return PickerRow.id(program, account: known?.removedName(account) == nil ? nil : account)
+    }
+}

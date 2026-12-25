@@ -25,6 +25,8 @@ struct SettingsWorkerTypes: Decodable, Sendable {
 struct SettingsModelWords: Equatable {
     let model: String
     let effort: String?
+    /// Said after the reasoning, in a quieter tone.
+    var account: String? = nil
 
     init(_ configuration: EmployeeConfiguration, in backend: TicketBackend?, backendLabel: String) {
         func set(_ value: String?) -> String? { value.flatMap { $0.isEmpty ? nil : $0 } }
@@ -34,7 +36,7 @@ struct SettingsModelWords: Equatable {
         effort = hasLevels ? set(configuration.employeeLaunchReasoningEffort) : nil
     }
 
-    var text: String { [model, effort].compactMap { $0 }.joined(separator: " ") }
+    var text: String { [model, effort, account].compactMap { $0 }.joined(separator: " ") }
 
     /// The web's search: each word must be in the name, the model or the level.
     static func matches(_ search: String, in values: [String]) -> Bool {
@@ -79,13 +81,15 @@ extension APIClient {
             let value: EmployeeConfiguration
             var editedFrom: EmployeeConfiguration?
             enum CodingKeys: String, CodingKey {
-                case backend = "employee_backend", model = "employee_launch_model", effort = "employee_launch_reasoning_effort", editedFrom = "edited_from"
+                case backend = "employee_backend", model = "employee_launch_model", effort = "employee_launch_reasoning_effort", account = "employee_account_id", editedFrom = "edited_from"
             }
             func encode(to encoder: Encoder) throws {
                 var out = encoder.container(keyedBy: CodingKeys.self)
                 try out.encode(value.employeeBackend, forKey: .backend)
                 try out.encode(value.employeeLaunchModel, forKey: .model)
                 try out.encode(value.employeeLaunchReasoningEffort, forKey: .effort)
+                // An older home refuses a key that it does not know, and a home that knows it keeps the saved account.
+                try out.encodeIfPresent(value.employeeAccountId, forKey: .account)
                 if let editedFrom { try out.encode(Setup(value: editedFrom), forKey: .editedFrom) }
             }
         }
@@ -340,11 +344,12 @@ enum LaunchModelOwner: Hashable, Sendable {
 
     /// An edit of the level alone keeps the saved model's own ID. The home needs a named model,
     /// so one that was never set goes with its name.
-    func next(_ picks: ModelChoice, on card: TicketBackend) -> EmployeeConfiguration? {
+    func next(_ picks: ModelChoice, on card: TicketBackend, accounts: AgentAccounts? = nil) -> EmployeeConfiguration? {
         guard let row = picks.picked(in: card) else { return nil }
-        let saved = card.id == opened.employeeBackend ? opened.employeeLaunchModel : nil
+        let saved = card.backendKey == opened.employeeBackend ? opened.employeeLaunchModel : nil
         let model = saved.flatMap { card.keeps($0, picked: row.id) ? $0 : nil } ?? row.id
-        return .init(employeeBackend: card.id, employeeLaunchModel: model, employeeLaunchReasoningEffort: picks.effort.isEmpty ? nil : picks.effort)
+        return .init(employeeBackend: card.backendKey, employeeLaunchModel: model, employeeLaunchReasoningEffort: picks.effort.isEmpty ? nil : picks.effort,
+                     employeeAccountId: card.accountToSave(replacing: opened.employeeAccountId, of: opened.employeeBackend, in: accounts))
     }
 
     func isStored(_ next: EmployeeConfiguration, using client: APIClient) async throws -> Bool {

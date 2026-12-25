@@ -416,7 +416,7 @@ import os
             }
             let nextID = UUID().uuidString
             let next = ConversationSend(conversationId: message.conversationId, content: replacementContent, mode: message.mode,
-                backendKey: message.backendKey, model: message.model, reasoningEffort: message.reasoningEffort, reasoningEffortIsSet: message.reasoningEffortIsSet,
+                backendKey: message.backendKey, accountId: message.accountId, model: message.model, reasoningEffort: message.reasoningEffort, reasoningEffortIsSet: message.reasoningEffortIsSet,
                 senderMessageId: nextID, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000), ownerReadThroughSequence: message.ownerReadThroughSequence)
             let replacement = PendingWork(id: nextID, created: .now, kind: .message, owner: work.owner, message: next, draftID: work.draftID,
                 priorMessageIDs: (work.priorMessageIDs ?? []) + [id],
@@ -694,7 +694,7 @@ import os
                     try await store.writeOutgoing(server: server) { [delivery] in try $0.saveVideoDelivery(delivery, server: server, id: work.id) }
                 }
                 message = ConversationSend(conversationId: message.conversationId, content: content,
-                    senderLabel: message.senderLabel, mode: message.mode, backendKey: message.backendKey,
+                    senderLabel: message.senderLabel, mode: message.mode, backendKey: message.backendKey, accountId: message.accountId,
                     model: message.model, reasoningEffort: message.reasoningEffort, reasoningEffortIsSet: message.reasoningEffortIsSet,
                     senderMessageId: message.senderMessageId, sentAtUnixMilliseconds: message.sentAtUnixMilliseconds,
                     ownerReadThroughSequence: message.ownerReadThroughSequence, reconcilesSequence: message.reconcilesSequence)

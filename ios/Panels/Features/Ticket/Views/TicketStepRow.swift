@@ -147,6 +147,7 @@ struct WorkerSetupLine: View {
     @Environment(AppStore.self) private var store
     private var catalog: ResourceHandle<TicketBackendCatalog> { store.modelCatalog(.ticket(ticket.id), machineID: ticket.machineId) }
     private var backend: TicketBackend? { catalog.value?.backends.first { $0.id == ticket.employeeBackend } }
+    private var accountName: String? { store.agentAccounts?.shownName(ticket.employeeAccountId, of: ticket.employeeBackend) }
     let ticket: TicketDetail
     let refresh: () async -> Void
     @State private var open = false
@@ -154,7 +155,7 @@ struct WorkerSetupLine: View {
         if ticket.employeeConfigurationEditable {
             VStack(alignment: .leading, spacing: 4) {
                 TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId, machineName: ticket.machineName, selectable: true)
-                let setup = [backend?.label(in: store.drivers) ?? store.backendLabel(ticket.employeeBackend),
+                let setup = [(backend?.label(in: store.drivers) ?? store.backendLabel(ticket.employeeBackend)) + (accountName.map { " " + $0 } ?? ""),
                              ModelName.display(ticket.employeeLaunchModel, in: backend),
                              ticket.employeeLaunchReasoningEffort?.capitalized]
                     .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")

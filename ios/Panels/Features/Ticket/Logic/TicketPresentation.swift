@@ -71,7 +71,7 @@ extension TicketDetail {
     /// The first agent on offer runs like the Worker of this Ticket.
     var firstAgentReviewer: Principal? {
         guard takesAgentReviewer else { return nil }
-        return .agent(backend: employeeBackend, model: employeeLaunchModel ?? "", effort: employeeLaunchReasoningEffort ?? "")
+        return .agent(backend: PickerRow.id(employeeBackend, account: employeeAccountId), model: employeeLaunchModel ?? "", effort: employeeLaunchReasoningEffort ?? "")
     }
     var holders: [Principal] {
         [Principal(kind: "owner", id: "owner"), manager] + (firstAgentReviewer.map { [$0] } ?? [])
@@ -120,6 +120,11 @@ struct WorkerErrorPresentation {
 
         let cause: String
         if reason.hasPrefix("could not start (") {
+            if let removed = reason.wholeMatch(of: /could not start \(account_removed\): (The account ".+" was removed\.)/) {
+                line = String(removed.1)
+                explanation = "Choose another account, then press Restart and retry."
+                return
+            }
             line = "The Worker could not start."
             // The server's own sentence about the account of the Worker, from `start_failures.ts`.
             let account = /could not start \((?:account_removed|account_not_signed_in|machine_code_old)\): (.+)/
@@ -133,9 +138,10 @@ struct WorkerErrorPresentation {
                 cause = "It was interrupted, and it could not pick up its work again."
             } else {
                 let why = ConversationItemPresentation.turnFailure(reason, focus: true).reason
-                let next = ConversationItemPresentation.UsageLimit(reason).map {
-                    $0.thisModelOnly ? " Choose another model in the conversation, or restart the Worker after the limit resets."
-                        : " Restart the Worker after the limit resets. Another \($0.tool) model does not help, but another backend can, in a new conversation."
+                let next = ConversationItemPresentation.UsageLimit(reason).map { (limit) -> String in
+                    if limit.namesAccount { return " Choose another account, or restart the Worker after the limit resets." }
+                    return limit.thisModelOnly ? " Choose another model in the conversation, or restart the Worker after the limit resets."
+                        : " Restart the Worker after the limit resets. Another \(limit.tool) model does not help, but another backend can, in a new conversation."
                 } ?? ""
                 cause = why == "An error" ? "The turn stopped because of an error." : why + "." + next
             }

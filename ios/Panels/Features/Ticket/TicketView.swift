@@ -212,6 +212,35 @@ private struct WorkerErrorCard: View {
     @State private var rerunFailure: String?
     /// Lives as long as this error, so a press after Cancel still checks for a lost answer first.
     @State private var action = ConfirmedAction()
+    /// The row that a person took. Nil is the present account.
+    @State private var picked: String?
+    private var catalog: ResourceHandle<TicketBackendCatalog> { store.modelCatalog(.ticket(ticket.id), machineID: ticket.machineId) }
+    private var accountCards: [TicketBackend] {
+        catalog.value?.backends.first { $0.backendKey == ticket.employeeBackend }?.accountCards ?? []
+    }
+    private var removed: Bool { store.agentAccounts?.removedName(ticket.employeeAccountId) != nil }
+    private var choosesAccount: Bool { !ticket.isCommandStage && (removed || store.agentAccounts?.several(ticket.employeeBackend) == true) }
+    private var present: String? { catalog.value?.row(ticket.employeeBackend, account: ticket.employeeAccountId, in: store.agentAccounts) }
+    private var pickedCard: TicketBackend? { accountCards.first { $0.id == picked ?? present } }
+    /// Nil restarts on the saved choice.
+    private var restartChoice: EmployeeConfiguration? {
+        guard let card = pickedCard, card.id != present else { return nil }
+        return EmployeeConfiguration(employeeBackend: ticket.employeeBackend, employeeLaunchModel: ticket.employeeLaunchModel ?? card.defaultModelId,
+                                     employeeLaunchReasoningEffort: ticket.employeeLaunchReasoningEffort, employeeAccountId: card.account?.accountId ?? card.backendKey)
+    }
+
+    private var accountChoice: some View {
+        let machine = store.machineName(ticket.machineId)
+        return LabeledContent("Account") {
+            Picker("Account", selection: Binding(get: { pickedCard?.id ?? "" }, set: { picked = $0; Haptics.play(.selection) })) {
+                if pickedCard == nil { Text("Choose").tag("") }
+                ForEach(accountCards) { card in
+                    let name = card.account?.name ?? store.agentAccounts?.of(card.backendKey).first?.name ?? card.label(in: store.drivers)
+                    Text(name + (card.accountDetail(machine: machine).map { ", " + $0 } ?? "")).tag(card.id).selectionDisabled(!card.selectable)
+                }
+            }.pickerStyle(.menu).labelsHidden()
+        }.accessibilityIdentifier("ticket-restart-account")
+    }
 
     var body: some View {
         let command = ticket.isCommandStage ? CommandErrorPresentation(reason: reason) : nil
@@ -240,6 +269,7 @@ private struct WorkerErrorCard: View {
                 if command == nil, words.uncertain {
                     Text("Restart and retry sends it again, so the Worker may receive it twice.")
                 }
+                if choosesAccount { accountChoice }
                 HStack {
                     Button("Cancel") { expanded = false }
                     Spacer()
@@ -247,20 +277,22 @@ private struct WorkerErrorCard: View {
                         WorkerRestartButton(ticketID: ticket.id, label: "Rerun", cardAction: action, rerunFailure: $rerunFailure)
                             .buttonStyle(.bordered)
                     } else {
-                        WorkerRestartButton(ticketID: ticket.id, label: "Restart and retry", cardAction: action)
-                            .buttonStyle(.bordered)
+                        WorkerRestartButton(ticketID: ticket.id, label: "Restart and retry", choice: restartChoice, cardAction: action)
+                            .buttonStyle(.bordered).disabled(removed && pickedCard == nil)
                     }
                 }
             }
         }
         .padding(expanded ? 16 : 0)
         .panelsCard(expanded ? PanelsTheme.Web.cardFill : .clear, radius: PanelsTheme.Web.cardRadius, edge: expanded ? PanelsTheme.cardEdge : .clear)
+        .resourceDemand(catalog, active: expanded && choosesAccount)
     }
 }
 
 struct WorkerRestartButton: View {
     let ticketID: String
     let label: String
+    var choice: EmployeeConfiguration? = nil
     /// The card's own, which outlives the button.
     var cardAction: ConfirmedAction? = nil
     var rerunFailure: Binding<String?>? = nil
@@ -292,7 +324,7 @@ struct WorkerRestartButton: View {
             // A repeat would end the new Worker's conversation, or run the command twice.
             _ = try await action.run(recorded: {
                 try await store.client.ticket(ticketID).restarted(since: earlier, rerun: rerun)
-            }, send: { try await store.client.restartWorker(ticketID, rerun: rerun) })
+            }, send: { try await store.client.restartWorker(ticketID, rerun: rerun, choice: choice) })
             await resource.refreshNow()
             await store.refresh()
         } catch {

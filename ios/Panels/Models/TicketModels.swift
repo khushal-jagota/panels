@@ -13,6 +13,8 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     let employeeBackend: String
     let employeeLaunchModel: String?
     let employeeLaunchReasoningEffort: String?
+    /// Nil when nobody named an account, and from an older home.
+    var employeeAccountId: String? = nil
     let employeeConfigurationEditable: Bool
     let stage: String
     let ticketStatus: String
@@ -276,6 +278,7 @@ enum ModelListNote: Equatable {
 }
 
 struct ModelChoice: Equatable, Sendable {
+    /// The row of the picker (`PickerRow`): a program, or one account of it.
     var backend = ""
     var model = ""
     var effort = ""
@@ -341,7 +344,10 @@ struct ModelChoice: Equatable, Sendable {
         guard key != backend else { return }
         filled = true
         let card = cards.first { $0.id == key }
+        let sameProgram = PickerRow.program(key) == PickerRow.program(backend)
         backend = key
+        // Another account of the same program keeps the model and the reasoning.
+        if sameProgram, let kept = card?.choice(model) { model = kept.id; return }
         // Back on an agent that cannot be picked, the saved model is still the choice.
         if card?.selectable == false, key == savedBackend {
             model = savedRow; effort = savedEffort
@@ -377,7 +383,11 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
     var readiness: BackendReadiness? = nil
     /// Says what a finished model read lacks.
     var modelRead: String? = nil
-    var id: String { backendKey }
+    /// The accounts of the program on this machine. Older homes omit it.
+    var accounts: [Account]? = nil
+    /// Set only on a card that stands for one of several accounts.
+    var account: Account? = nil
+    var id: String { PickerRow.id(backendKey, account: account?.accountId) }
     /// A home without `readiness` lists only agents that can be picked.
     var selectable: Bool { readiness?.selectable ?? true }
     var offersReasoning: Bool {
@@ -395,8 +405,8 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
     func keeps(_ saved: String?, picked: String) -> Bool { choice(saved ?? defaultModelId)?.id == picked }
 
     func label(in drivers: DriverCatalog?) -> String {
-        if drivers?.driver(id)?.machineNamed == true, let name = availableModels.first?.name { return name }
-        return DriverCatalog.label(id, in: drivers)
+        if drivers?.driver(backendKey)?.machineNamed == true, let name = availableModels.first?.name { return name }
+        return DriverCatalog.label(backendKey, in: drivers)
     }
 }
 
@@ -428,6 +438,8 @@ struct DriverPresentation: Decodable, Sendable, Equatable {
     var accentColor: String? = nil
     var checksForUpdates: Bool? = nil
     var signsOut: Bool? = nil
+    /// Whether Regular Staff can keep several logins of this program apart. Older homes omit it.
+    var severalAccounts: Bool? = nil
 }
 enum DriverResources {
     static let catalog = ResourceRegistration<DriverCatalog>(key: "/api/drivers", versioned: false)

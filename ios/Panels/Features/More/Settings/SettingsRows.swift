@@ -104,7 +104,7 @@ struct SettingsModelValue: View {
         HStack(spacing: PanelsTheme.Space.sm) {
             if let backend { ConversationBackendMark(backend: backend).accessibilityHidden(words.model == store.backendLabel(backend)) }
             (Text(words.model).foregroundStyle(PanelsTheme.muted)
-                + Text(words.effort.map { " " + $0 } ?? "").foregroundStyle(PanelsTheme.faint))
+                + Text([words.effort, words.account].compactMap { $0 }.map { " " + $0 }.joined()).foregroundStyle(PanelsTheme.faint))
                 .font(.subheadline).multilineTextAlignment(.trailing)
         }
     }

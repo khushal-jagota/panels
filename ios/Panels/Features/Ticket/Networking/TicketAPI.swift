@@ -26,16 +26,26 @@ extension APIClient {
         _ = try await ticketWrite("/api/tickets/\(ticketID)", method: "PATCH", body: change)
     }
 
-    func setTicketWorkerConfiguration(_ id: String, backend: String, model: String?, effort: String?) async throws {
+    func setTicketWorkerConfiguration(_ id: String, backend: String, model: String?, effort: String?, account: String? = nil) async throws {
         // An explicit null resets a previous override to the backend default.
         var body: [String: String?] = ["employee_backend": backend]
         body["employee_launch_model"] = .some(model)
         body["employee_launch_reasoning_effort"] = .some(effort)
+        // The home keeps the saved account when the body names none.
+        if let account { body["employee_account_id"] = .some(account) }
         _ = try await ticketWrite("/api/tickets/\(id)/employee-configuration", method: "PUT", body: body)
     }
 
     /// `rerun` names a command, so a late press cannot restart the Worker of the next stage.
-    func restartWorker(_ id: String, rerun: Bool = false) async throws {
+    /// `choice` is the whole choice for the new conversation, when a person took another account.
+    func restartWorker(_ id: String, rerun: Bool = false, choice: EmployeeConfiguration? = nil) async throws {
+        if let choice {
+            var body: [String: String?] = ["employee_backend": choice.employeeBackend, "employee_launch_model": choice.employeeLaunchModel]
+            body["employee_launch_reasoning_effort"] = .some(choice.employeeLaunchReasoningEffort)
+            if let account = choice.employeeAccountId { body["employee_account_id"] = .some(account) }
+            _ = try await ticketWrite("/api/tickets/\(id)/restart-worker", method: "POST", body: body)
+            return
+        }
         _ = try await ticketWrite("/api/tickets/\(id)/restart-worker", method: "POST", body: rerun ? ["rerun_command": true] : [:])
     }
 

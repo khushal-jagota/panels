@@ -128,6 +128,7 @@ struct ConversationControls: View {
     private var controls: some View {
         VStack(spacing: 0) {
             requestForm
+            if isPage { SavedAccountLine(model: model, owner: owner) }
             VStack(spacing: -8) {
                 if isPage, !model.waitingPrompts.isEmpty {
                     let catalog = store.modelCatalog(model.composer.persistenceOwner ?? .chief, machineID: model.presentedMachineId)

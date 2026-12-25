@@ -407,6 +407,8 @@ protocol ConversationServing: Sendable {
 struct ConversationConfiguration: Decodable, Sendable {
     let machineId: String?
     let backendKey: String
+    /// Older servers omit it.
+    let accountId: String?
     /// Older servers omit this field; then Steer stays offered.
     let supportsSteer: Bool
     let model: String?
@@ -441,13 +443,14 @@ struct ConversationConfiguration: Decodable, Sendable {
         let senderMessageId: String
         let body: ConversationBody
     }
-    enum CodingKeys: String, CodingKey { case machineId, backendKey, supportsSteer, model, reasoningEffort, machineWaitingReason, heldPrompts, pendingMessages, latestSequence, ownerReadThroughSequence }
+    enum CodingKeys: String, CodingKey { case machineId, backendKey, accountId, supportsSteer, model, reasoningEffort, machineWaitingReason, heldPrompts, pendingMessages, latestSequence, ownerReadThroughSequence }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         machineId = try values.decodeIfPresent(String.self, forKey: .machineId)
         latestSequence = try values.decodeIfPresent(Int.self, forKey: .latestSequence)
         ownerReadThroughSequence = try values.decodeIfPresent(Int.self, forKey: .ownerReadThroughSequence)
         backendKey = try values.decode(String.self, forKey: .backendKey)
+        accountId = try values.decodeIfPresent(String.self, forKey: .accountId)
         supportsSteer = try values.decodeIfPresent(Bool.self, forKey: .supportsSteer) ?? true
         model = try values.decodeIfPresent(String.self, forKey: .model)
         reasoningEffort = try values.decodeIfPresent(String.self, forKey: .reasoningEffort)

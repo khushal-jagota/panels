@@ -440,6 +440,7 @@ final class OutgoingStore {
             work.message = ConversationSend(conversationId: metadata.conversationID, content: message.content,
                 senderLabel: message.senderLabel, mode: message.mode,
                 backendKey: metadata.omitCreationSettings ? nil : message.backendKey,
+                accountId: metadata.omitCreationSettings ? nil : message.accountId,
                 model: metadata.omitModel ? nil : message.model,
                 reasoningEffort: metadata.omitEffort ? nil : message.reasoningEffort,
                 reasoningEffortIsSet: !metadata.omitEffort && message.reasoningEffortIsSet,

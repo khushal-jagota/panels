@@ -70,6 +70,13 @@ import SwiftUI
     var machines: [MachineCatalog.Machine] { machinesResource.value?.machines ?? [] }
     private var driversResource: ResourceHandle<DriverCatalog> { resources.handle(DriverResources.catalog) }
     var drivers: DriverCatalog? { driversResource.value }
+    private var accountsResource: ResourceHandle<AgentAccounts> { resources.handle(AgentAccountResources.list) }
+    /// Nil on a home that does not know accounts.
+    var agentAccounts: AgentAccounts? { accountsResource.value }
+    func refreshAgentAccounts() async { await accountsResource.refreshNow() }
+    func machineName(_ id: String?) -> String {
+        (id.flatMap { id in machines.first { $0.machineId == id } } ?? machines.first { $0.isHome == true })?.name ?? "this machine"
+    }
     func backendLabel(_ key: String) -> String { DriverCatalog.label(key, in: drivers) }
     var chief: ChiefDetail? { chiefResource.value }
     var chiefSignal: ConversationSignal?
@@ -643,8 +650,8 @@ import SwiftUI
         let generation = runGeneration
         running = true
         serverConnection.begin()
-        let chief = chiefResource, updates = updateResource, drivers = driversResource, machines = machinesResource, reviewQueue = reviewQueueResource
-        chief.acquire(); updates.acquire(); drivers.acquire(); machines.acquire(); reviewQueue.acquire()
+        let chief = chiefResource, updates = updateResource, drivers = driversResource, accounts = accountsResource, machines = machinesResource, reviewQueue = reviewQueueResource
+        chief.acquire(); updates.acquire(); drivers.acquire(); accounts.acquire(); machines.acquire(); reviewQueue.acquire()
         resources.start()
         // Close an earlier run's streams here, so a new run never follows beside them.
         closeStreams()
@@ -656,7 +663,7 @@ import SwiftUI
         hasRun = true
         defer {
             updateReads.cancel()
-            chief.release(); updates.release(); drivers.release(); machines.release(); reviewQueue.release()
+            chief.release(); updates.release(); drivers.release(); accounts.release(); machines.release(); reviewQueue.release()
             if runGeneration == generation {
                 Task { await saveNavigationDisplay() }
                 serverConnection.pause()
