@@ -16,6 +16,12 @@ export const WHAT_IT_LEARNS = "Your staff learns your people, promises and plans
 /** What a person must know before the memory reads this service. */
 export const costOf = (service: string): string | null => service === "twitter" ? "X charges you for each post that is read." : null;
 export const COULD_NOT_READ = "Your staff could not read it the last time.";
+/** One meeting or conversation can fail while the others are read. */
+export function failedItems({ service, failed_items: failed }: MemoryAccount): string | null {
+  if (!failed) return null;
+  const [one, many] = service === "circleback" ? ["meeting", "meetings"] : ["conversation", "conversations"];
+  return `${failed.count === 1 ? `One ${one}` : `${failed.count} ${many}`} could not be read.${failed.tries_again ? " Your staff tries again." : ""}`;
+}
 /** What it learns from now, in a few words. Null for nothing. */
 export function learnsFrom(view: MemorySourcesView | undefined, mac: MemoryView["mac_sources"] | undefined): string | null {
   const services = (view?.accounts ?? []).filter(({ learns }) => learns).map(({ service_name }) => service_name);
