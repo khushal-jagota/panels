@@ -7,6 +7,7 @@
 
   /* The key of an agent for all cloud computers. The home tests it before it keeps it. */
   let { step, change, ondone }: { step: SetupStep & { kind: "key" }; change: (next: () => void) => void; ondone: () => void } = $props();
+  const cost = $derived(whoPays(step));
   let key = $state("");
   let busy = $state(false);
   let error = $state<string | null>(null);
@@ -28,7 +29,7 @@
 
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 {#if step.page}<a class="button button--secondary wide" href={step.page} target="_blank" rel="noopener noreferrer">Get a key from {step.company} ↗</a>{/if}
-<p class="pays">{whoPays(step)}</p>
+{#if cost}<p>{cost}</p>{/if}
 <form onsubmit={event => void connect(event)}>
   <label class="settings-field">Key<input class="settings-input" type="password" autocomplete="off" spellcheck="false" bind:value={key} /></label>
   <button type="submit" class="button button--primary wide" disabled={busy || !key.trim()}>Connect</button>
@@ -36,5 +37,5 @@
 <small>Once, for all your cloud computers.</small>
 
 <style>
-  .pays { margin-top:var(--space-3); }
+  a + p, a + form { margin-top:var(--space-3); }
 </style>

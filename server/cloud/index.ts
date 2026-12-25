@@ -57,7 +57,7 @@ export class CloudComputers {
   }
   /** True until a person connected Fly.io and GitHub and signed this agent in. */
   needs_setup(sql: ReadSql, backend_key: string): boolean {
-    return !accounts_connected(sql) || !this.parts.sign_ins.is_signed_in(sql, backend_key);
+    return !accounts_connected(sql) || this.parts.sign_ins.state(sql, backend_key) !== 'signed_in';
   }
   /** The destination that people and agents can name, or null while cloud computers are off. */
   async destination(): Promise<CloudDestination | null> {

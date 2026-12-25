@@ -4,7 +4,7 @@ import { cloudAccount, CLOUD_SELLER, type Drivers } from "./words";
 /** The sign-in or the key that the home keeps for one agent (server/agent_sign_ins/contracts.ts). */
 export type AgentSignIn = {
   backend_key: string; kind: "address" | "key"; state: "signed_in" | "ended" | "none"; account_label: string | null; task_count: number;
-  company: string; page: string | null; pays: "plan" | "plan_first" | "use"; /** In seconds. */ ends_at: number | null;
+  company: string; page: string | null; pays: "plan" | "plan_first" | "use" | null; /** In seconds. */ ends_at: number | null;
 };
 export type SetupFacts = { accounts: readonly ConnectionAccount[]; cloudAccounts: readonly CloudAccount[]; signIns: readonly AgentSignIn[]; drivers: Drivers };
 

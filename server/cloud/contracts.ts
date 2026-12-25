@@ -1,4 +1,5 @@
 import type { Duplex } from 'node:stream';
+import type { HomeSignInView } from '../agent_sign_ins/contracts.ts';
 import type { ChangeSignal } from '../core/changes/index.ts';
 import type { ReadSql, Database, TransactionSql } from '../core/database/contracts.ts';
 import type { MachinePresenceService } from '../executor/home_presence.ts';
@@ -38,7 +39,7 @@ export interface CloudParts {
   readonly sign_ins: {
     use_on(tx: TransactionSql, machine_id: string): void;
     offers(): Promise<readonly OfferedAgent[]>;
-    is_signed_in(sql: ReadSql, backend_key: string): boolean;
+    state(sql: ReadSql, backend_key: string): HomeSignInView['state'];
   };
   /** Throws when the box did not become a joined machine. */
   set_up(box: EmptyBox): Promise<void>;

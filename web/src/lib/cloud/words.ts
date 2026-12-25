@@ -81,9 +81,10 @@ export function cloudComputersLine(computers: readonly Pick<CloudComputerRow, "s
   const asleep = computers.length - working;
   return [working && `${working} working`, asleep && `${asleep} asleep`].filter(Boolean).join(", ") || "Starts one for each task";
 }
-/** What the work of an agent costs, before a person gives its key. */
-export function whoPays({ company, pays }: Pick<AgentSignIn, "company" | "pays">): string {
+/** What the work of an agent costs, before a person gives its key. Null: no page of the company says it. */
+export function whoPays({ company, pays }: Pick<AgentSignIn, "company" | "pays">): string | null {
   switch (pays) {
+    case null: return null;
     case "use": return `You pay ${company} for what you use. This does not use your ${company} plan.`;
     case "plan": return `This uses your ${company} plan.`;
     case "plan_first": return `This uses your ${company} plan first. After that, you pay for what you use.`;
@@ -96,7 +97,8 @@ export function signInLabel({ account_label, ends_at }: Pick<AgentSignIn, "accou
 /** What the sign-in or the key of an agent does, in the list of connections. */
 export function agentWorksLine(signIn: Pick<AgentSignIn, "company" | "pays" | "kind">): string {
   const works = "Works on cloud computers.";
-  return signIn.kind === "address" ? works : `${works} ${signIn.pays === "use" ? "You pay for what you use." : whoPays(signIn)}`;
+  if (signIn.kind === "address" || signIn.pays === null) return works;
+  return `${works} ${signIn.pays === "use" ? "You pay for what you use." : whoPays(signIn)}`;
 }
 /** Why an account of the cloud stays. */
 export const tasksRunThere = (count: number): string =>

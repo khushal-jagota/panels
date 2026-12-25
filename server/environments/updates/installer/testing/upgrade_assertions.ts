@@ -1841,6 +1841,7 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: {
         presence: has_presence ? [{ last_lease_at_ms: 5, asleep_since_ms: null }] : [],
         boxes: [],
+        on: [],
       },
     };
   },

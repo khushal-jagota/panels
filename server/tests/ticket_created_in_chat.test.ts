@@ -1,5 +1,6 @@
 /** Risk: An agent-created Ticket can leave no chat entry, or an entry for a refused creation. A drafted
- *  package can leave no card or a card for each draft, or an open page can miss the new draft. */
+ *  package can leave no card or a card for each draft, or an open page can miss the new draft. A Ticket
+ *  for the cloud can wait for a setup that nobody asks for, or its card can stay after the setup. */
 import { expect, test } from 'vitest';
 import { issue_launch_token } from '../agent_identity/data.ts';
 import { createApp } from '../app.ts';
@@ -14,6 +15,15 @@ import { read_ticket, read_ticket_by_conversation_id } from '../tickets/data/ind
 import { routes as packages } from '../packages/routes.ts';
 import { routes } from '../tickets/routes.ts';
 import { CHIEF, OWNER } from '../core/contracts.ts';
+import { ChangeSignal } from '../core/changes/index.ts';
+import type { TransactionSql } from '../core/database/contracts.ts';
+import { bind_cloud_computers } from '../cloud/bound.ts';
+import { insert_cloud_computer } from '../cloud/data.ts';
+import { turn_cloud } from '../cloud/switch.ts';
+import { bind_cloud_setup } from '../cloud_setup/bound.ts';
+import { CloudSetup } from '../cloud_setup/index.ts';
+import { ConnectionCards } from '../connections/cards/index.ts';
+import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { setup } from './conversation_core_fixture.ts';
 
 test('an agent creation records the real Ticket in the chat that asked, and only there', async () => {
@@ -203,6 +213,44 @@ test('an agent creation records the real Ticket in the chat that asked, and only
     expect(f.store.read_events_after(author, 0).map((row) => row.payload)).toEqual([
       { kind: 'package_drafted', manager_id: orchard, title: 'Coding' },
     ]);
+
+    f.database.write((tx) => turn_cloud(tx, true));
+    let missing = true;
+    bind_cloud_computers(f.database, {
+      reserve: (tx: TransactionSql) => insert_cloud_computer(tx, null, 1),
+      needs_setup: () => missing,
+    } as never);
+    const now = () => 1;
+    const { core, database } = f;
+    const cards = new ConnectionCards({
+      database,
+      core,
+      writes: new ConversationHttpWriteScope(),
+      now,
+    });
+    const setup_of_cloud = new CloudSetup({ database, changes: new ChangeSignal(), cards, now });
+    bind_cloud_setup(database, setup_of_cloud);
+    const in_cloud = { machine_id: 'cloud', employee_backend: 'codex', employee_launch_model: 'm' };
+    const by_author = { Authorization: `Bearer ${issue_launch_token(database, author)}` };
+    const add = async (title: string) => {
+      const made = await create({ ...ticket, title, ...in_cloud }, by_author);
+      expect(made.statusCode, made.body).toBe(200);
+    };
+    const asked = () =>
+      f.store
+        .read_events_after(author, 0)
+        .map(({ payload }) => payload as unknown as Record<string, any>)
+        .filter(({ kind }) => kind === 'connection_card')
+        .map(({ card, state }) => [card.ticket_title, state]);
+    await add('First');
+    await add('Second');
+    await setup_of_cloud.settle();
+    expect(asked()).toEqual([['First', 'pending']]);
+    missing = false;
+    await setup_of_cloud.settle();
+    await add('Third');
+    expect(asked().at(-1)).toEqual(['First', 'connected']);
+    expect(asked().some(([title]) => title === 'Third')).toBe(false);
 
     f.core.write_admission.close('update', 'sealed');
     const brief = f.database.read((sql) => read_ticket(sql, delegated.json().id));

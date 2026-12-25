@@ -19,7 +19,8 @@ export interface HomeSignInFacts {
   readonly kind: 'address' | 'key';
   readonly company: string;
   readonly page: string | null;
-  readonly pays: 'plan' | 'plan_first' | 'use';
+  /** Null: the company does not say it, so do not guess. */
+  readonly pays: 'plan' | 'plan_first' | 'use' | null;
   /** In seconds. Null: it has no end, or the company does not tell it. */
   readonly ends_at: number | null;
 }
