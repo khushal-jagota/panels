@@ -17,13 +17,15 @@ import {
 } from './contracts.ts';
 import type { RelayAnswer, RelayRequest } from './contracts.ts';
 import { HomeGitHubRelay } from './home.ts';
-import type { RelayCheck } from './home.ts';
+import type { RelayHandler } from './home.ts';
 import { MachineGitHubRelay } from './machine.ts';
 
 const HOME_LOGIN = 'Bearer the-login-of-the-home';
 let folder: string;
 let environment: Record<string, string>;
 let allow_changes: boolean;
+/** Where the way breaks after the push arrived at GitHub. */
+let cut: 'before the answer' | 'in the answer' | null;
 let seen: Array<string | undefined>;
 const closing: Array<() => unknown> = [];
 
@@ -73,25 +75,31 @@ function pretend_github(request: http.IncomingMessage, response: http.ServerResp
       if (name === 'Status') response.statusCode = Number.parseInt(value);
       else response.setHeader(name, value);
     }
-    response.end(answer.subarray(end + 4));
+    if (cut === null || request.method !== 'POST')
+      return void response.end(answer.subarray(end + 4));
+    if (cut === 'in the answer') response.write(answer.subarray(end + 4, end + 20));
+    setTimeout(() => response.destroy(), 50);
   });
 }
 
 beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), 'relay-'));
   allow_changes = true;
+  cut = null;
   seen = [];
   const port = await listen(pretend_github);
   const home = new HomeGitHubRelay({
     outgoing: async () => ({ hostname: '127.0.0.1', port }),
   });
-  const check: RelayCheck = async (judged) =>
-    allow_changes || judged.kind === 'read'
-      ? { state: 'run', authorization: HOME_LOGIN }
-      : { state: 'refused', status: 403, message: 'The User must allow this.' };
+  const handle: RelayHandler = async (judged, _body, send) => {
+    if (!allow_changes && judged.kind !== 'read')
+      return { status: 403, message: 'The User must allow this.' };
+    await (await send(HOME_LOGIN)).pass_on();
+    return null;
+  };
   const home_port = await listen((request, response) => {
     const asked = from_header(String(request.headers[GITHUB_REQUEST_HEADER])) as RelayRequest;
-    void home.serve(asked, request, response, check).catch(() => response.destroy());
+    void home.serve(asked, request, response, handle).catch(() => response.destroy());
   });
   const machine = new MachineGitHubRelay({
     identify: (id, secret) =>
@@ -148,6 +156,17 @@ it('passes Git with the login of the home, stops what may not run, and gives a s
   expect(new Set(seen)).toEqual(new Set([HOME_LOGIN]));
   await expect(readFile(join(folder, 'personal'))).rejects.toThrow('ENOENT');
 
+  // The home stops in the middle. GitHub has the push, and the agent must not think that it failed.
+  for (const place of ['before the answer', 'in the answer'] as const) {
+    cut = place;
+    await git('-C', 'work', 'commit', '-q', '--allow-empty', '-m', place);
+    const push = await git('-C', 'work', 'push', 'origin', 'main:' + place.replaceAll(' ', '-'));
+    expect(push.code).not.toBe(0);
+    expect(push.text).toContain('remote: No answer came back. It can have happened.');
+  }
+  cut = null;
+  expect((await git('-C', 'hub/a/b.git', 'branch')).text).toContain('in-the-answer');
+
   allow_changes = false;
   await git('-C', 'work', 'commit', '-q', '--allow-empty', '-m', 'two');
   for (const args of [['main'], ['--delete', 'main'], ['HEAD:refs/tags/v1']]) {
@@ -156,8 +175,8 @@ it('passes Git with the login of the home, stops what may not run, and gives a s
     expect(push.text).toContain('remote: The User must allow this.');
   }
   expect(await git('-C', 'work', 'fetch')).toMatchObject({ code: 0 });
-  const there = await git('-C', 'hub/a/b.git', 'log', '--all', '--format=%s');
-  expect(there.text.trim()).toBe('one');
+  const there = await git('-C', 'hub/a/b.git', 'log', '--all', '--topo-order', '--format=%s');
+  expect(there.text.trim()).toBe('in the answer\nbefore the answer\none');
 
   seen = [];
   for (const [key, value] of Object.entries(environment))
