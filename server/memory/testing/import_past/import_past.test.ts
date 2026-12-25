@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { createDatabase, type Database } from '../../../core/database/index.ts';
-import { read_ticket_work } from '../../learning/records.ts';
+import { INVENTED_MANAGER } from '../../learning/testing/invented_work.ts';
+import { read_day_work, read_ticket_work } from '../../learning/records.ts';
 import { INVENTED_KEY, make_invented_home, type InventedHome } from './invented_home.ts';
 import { decided_text, filings_in } from './old_records.ts';
 import { past_work } from './past_work.ts';
@@ -50,6 +51,10 @@ test('only words with a known writer count, each refusal has its own text, and n
     ),
   ).toBe('<h1>Beds</h1><p>[a key was here]</p>');
   expect(readFileSync(join(folder, 'copy/planner.db')).includes(INVENTED_KEY)).toBe(false);
+});
+test('an old day does not name the model that the Manager has today', () => {
+  const work = copy.read((sql) => read_day_work(sql, INVENTED_MANAGER.id, '2026-08-21', 'UTC'));
+  expect(work.said.map(({ model }) => model)).toEqual([null]);
 });
 test('the list has the oldest words first, and nothing of a deleted Manager', () => {
   const list = copy.read((sql) => past_work(sql, 'UTC'));

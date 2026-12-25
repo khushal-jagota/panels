@@ -394,6 +394,8 @@ const database = createDatabaseFromSeed(join(folder, 'planner.db'), seed, (tx) =
       goal: '',
       recap: '',
       page: null,
+      // The model of today did not do the work of an old day.
+      manager_model: '',
     });
   for (const row of all('SELECT * FROM worker_types'))
     insert(tx, 'worker_types', same_columns('worker_types', tx), {
