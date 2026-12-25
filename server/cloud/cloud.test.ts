@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ChangeSignal } from '../core/changes/index.ts';
@@ -81,6 +82,13 @@ function home(
     });
   const open = { links: 0 };
   const kept = { count: 0, items: [] as never[], meanwhile: [] as (() => void)[] };
+  const command = (operation: string, machine_id: string, conversation_id: string | null) =>
+    database.write((tx) =>
+      tx.run(
+        "INSERT INTO executor_commands(command_id,executor_incarnation,operation,conversation_id,command_json,state,created_at_ms,machine_id) VALUES(?,'i',?,?,'{}','finished',0,?)",
+        [randomUUID(), operation, conversation_id, machine_id],
+      ),
+    );
   const joins = async (box: EmptyBox) => {
     await box.open_link();
     await lease(box.machine_id, false);
@@ -105,7 +113,8 @@ function home(
       registry: {
         get: () => null,
         server_moves: () => false,
-        kept_work: async () => {
+        kept_work: async (machine_id: string) => {
+          command('read_model_list', machine_id, null);
           for (const come of kept.meanwhile.splice(0)) come();
           return kept;
         },
@@ -181,6 +190,7 @@ function home(
     refuse,
     open,
     kept,
+    command,
     set_up,
     joins,
     lease,
@@ -348,19 +358,12 @@ async function check_kept_work() {
       ),
     ),
   );
-  const command = (state: string) =>
-    at.database.write((tx) =>
-      tx.run(
-        "INSERT INTO executor_commands(command_id,executor_incarnation,operation,command_json,state,created_at_ms,machine_id) VALUES(?,'i','write_prompt','{}',?,0,?)",
-        [state, state, at.machine_id],
-      ),
-    );
   at.cloud.try_again(at.machine_id);
   await at.until(() => expect(at.open.links).toBe(1));
   await at.lease(at.machine_id, true);
   await vi.advanceTimersByTimeAsync(20_000);
   expect([at.kept.meanwhile.length, at.boxes.size, at.open.links]).toEqual([0, 1, 1]);
-  at.kept.meanwhile.push(() => command('finished'));
+  at.kept.meanwhile.push(() => at.command('write_prompt', at.machine_id, 'late'));
   at.database.write((tx) => tx.run("DELETE FROM messages WHERE message_id='late'"));
   await at.lease(at.machine_id, true);
   await at.until(() => expect(at.kept.meanwhile.length).toBe(0));

@@ -402,9 +402,10 @@ export class CloudLife {
   }
   private async remove(machine_id: string): Promise<void> {
     const { removals, database } = this.parts;
+    // The question about its work is also a command, but it names no conversation.
     const newest_command = (sql: ReadSql) =>
       sql.get<{ row: number | null }>(
-        'SELECT MAX(rowid) AS row FROM executor_commands WHERE machine_id=?',
+        'SELECT MAX(rowid) AS row FROM executor_commands WHERE machine_id=? AND conversation_id IS NOT NULL',
         [machine_id],
       )!.row;
     const before = database.read(newest_command);
