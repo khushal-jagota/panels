@@ -471,7 +471,8 @@ export class Accounts {
       // Nothing can use it from now on, also if the connector does not answer.
       this.runtime.database.write((tx) => {
         const task_count = this.runtime.home_only(row.service)?.task_count(tx, account_id) ?? 0;
-        if (task_count > 0)
+        // A person who can never sign in again must still get rid of the account.
+        if (task_count > 0 && data.read_account(tx, account_id).state === 'active')
           throw new PlannerError(
             'validation',
             `${task_count} ${task_count === 1 ? 'Ticket still uses' : 'Tickets still use'} this account. You can disconnect it after their cloud computers are deleted.`,

@@ -28,7 +28,7 @@ import {
   ConversationStartRequest,
   PromptDeliveryStarted,
 } from '../conversation/contracts.ts';
-import { end_cloud_computer, insert_cloud_computer, tasks_on } from '../cloud/data.ts';
+import { insert_cloud_computer, tasks_on } from '../cloud/data.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { loadConfig } from '../core/config.ts';
 import { NotTaken } from '../core/http/not_taken.ts';
@@ -604,7 +604,7 @@ test('a program signs in with a short code, and acts only through one allowed us
   const in_connector = connector.logins.size;
   const rented = await rent();
   expect(connector.logins.size).toBe(in_connector);
-  const computer = f.database.write((tx) => insert_cloud_computer(tx, rented, 0));
+  f.database.write((tx) => insert_cloud_computer(tx, rented, 0));
   expect((await call('GET', '')).json()).toMatchObject({
     accounts: [],
     cloud_accounts: [{ account_id: rented, name: 'mira@example.com', task_count: 1 }],
@@ -654,9 +654,9 @@ test('a program signs in with a short code, and acts only through one allowed us
   // counts also while it sleeps.
   await expect(accounts.disconnect(rented)).rejects.toThrow('1 Ticket still uses');
   expect(await use()).toEqual({ state: 'done', value: 'done' });
+  // A person who can never sign in again can still leave the account.
   dead.add(`${KEY}-rented-5`);
   expect(await check()).toBe('signed_out');
-  f.database.write((tx) => end_cloud_computer(tx, computer));
   expect(await accounts.disconnect(rented)).toEqual({ ended: true });
   expect(ended).toEqual([`${KEY}-rented-5`]);
   expect(accounts.cloud()).toEqual([]);
