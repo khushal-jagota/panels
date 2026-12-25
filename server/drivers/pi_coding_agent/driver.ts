@@ -15,6 +15,7 @@ export const pi_driver: AgentDriver<null> = {
       environment_name: 'PI_CODING_AGENT_DIR',
       default_path: '~/.pi/agent',
       isolated_directory_name: 'pi',
+      skills: { directory: 'skills', form: 'links' },
     },
     launcher_environment_names: ['PLAN_PI_EXECUTABLE'],
     reserved_environment_prefixes: ['PI_'],
