@@ -19,6 +19,8 @@
   import "./focus.css";
   import ConversationDockRow from "./ConversationDockRow.svelte";
   import ConversationLensSwitch from "./ConversationLensSwitch.svelte";
+  import { keepLayer } from "../../lib/phone/travel.svelte";
+  import PhoneTopButton from "../phone/PhoneTopButton.svelte";
   import { stageConversation, wideLayout } from "../../lib/stage/frame.svelte";
   import { conversationMenuRows, newConversationConfirm } from "../../lib/pageHeader/logic/conversationMenu";
   import type { ListboxPickerController } from "./ListboxPicker.svelte";
@@ -359,6 +361,8 @@
     opensIt: conversationState === "rest",
     label: conversationState === "rest" ? "Open the conversation full height" : "Close the conversation"
   });
+  keepLayer("conversation", () => conversationState === null ? null : conversationState === "opened",
+    open => { if (conversationState !== null) conversationState = open ? "opened" : "rest"; });
   let inStage = $derived(wideLayout.current && conversationState !== null);
   $effect(() => {
     if (!inStage || conversationState !== "opened") return;
@@ -608,6 +612,7 @@
 >
   {#if !inStage}
   <div class="chat-head">
+    {#if conversationState === "opened"}<PhoneTopButton back data-conversation-state-control data-conversation-collapse />{/if}
     <div class="chat-head-identity" data-conversation-head-identity>
       <span class="chat-head-name">
         <span class="chat-head-title" data-conversation-title title={headTitle} use:fittedTitle={headTitle}>{headTitle}</span>
@@ -622,20 +627,6 @@
     </div>
     <ConversationLensSwitch bind:lens />
     <div class="chat-head-right">
-      {#if stateControl !== null && conversationState !== "rest"}
-        <button
-          type="button"
-          class="chat-head-collapse"
-          data-conversation-state-control
-          data-conversation-expand={stateControl.opensIt ? true : undefined}
-          data-conversation-collapse={stateControl.opensIt ? undefined : true}
-          aria-label={stateControl.label}
-          title={stateControl.label}
-          onclick={moveThroughTheStates}
-        >
-          <span class="chat-head-collapse-label">{stateControl.opensIt ? "Open" : "Close"}</span>
-        </button>
-      {/if}
       {@render optionsMenu()}
     </div>
   </div>
@@ -848,27 +839,11 @@
     }
     .chat-head-identity:has([data-conversation-head-status="working"]) { display: contents; }
     .cv-state[data-conversation-head-status="working"] { grid-area: 2 / 1 / 3 / -1; }
+    .chat-panel:not([data-conversation-state="rest"]) .chat-head:has(> :global([data-phone-top-button])):has([data-conversation-head-status="working"]) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+    /* Focus does not show the status in the head (focus.css). */
+    .chat-panel[data-conversation-lens="focus"]:not([data-conversation-state="rest"]) .chat-head:has(> :global([data-phone-top-button])):has([data-conversation-head-status="working"]) { grid-template-rows: 56px; }
   }
   .cv-state :global(.cv-system-line-words) { overflow: hidden; text-overflow: ellipsis; }
-
-  .chat-head-collapse {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 32px;
-    padding: 0 14px;
-    border: 0;
-    border-radius: var(--cv-r-pill);
-    background: transparent;
-    color: var(--cv-system-action-ink);
-    font: var(--cv-weight-label) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font);
-    cursor: pointer;
-    transition: color var(--cv-dur-fast) var(--cv-ease-out), background-color var(--cv-dur-fast) var(--cv-ease-out);
-  }
-  .chat-head-collapse:focus-visible { color: var(--cv-ink); background-color: var(--cv-control); }
-  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .chat-head-collapse:hover { color: var(--cv-ink); background-color: var(--cv-control); } }
-  .chat-head-collapse:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: var(--cv-focus-offset); }
 
   .conversation-read-only {
     flex: none;

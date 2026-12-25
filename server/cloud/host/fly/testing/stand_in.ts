@@ -9,7 +9,7 @@ import type { WebSocket } from 'ws';
 interface StandInBox {
   status: string;
   backend: 'sprites_1' | 'sprites_2';
-  link: { command: string[]; starts: number } | null;
+  link: { service: string; command: string[]; starts: number } | null;
 }
 export interface Refusal {
   status: number;
@@ -36,7 +36,10 @@ export class FlyStandIn {
 
   async start(): Promise<string> {
     this.server.on('upgrade', (request, socket, head) => {
-      if (this.link_cuts && request.url!.startsWith('/link/')) return void socket.destroy();
+      if (request.url!.startsWith('/link/')) {
+        const host = request.url!.split('/')[2]!;
+        if (this.link_cuts || !this.linked_box(host)) return void socket.destroy();
+      }
       const refused = this.refused_upgrade(request);
       if (refused) {
         const text = body_text(refused.body);
@@ -64,11 +67,23 @@ export class FlyStandIn {
   private origin(): string {
     return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
   }
+  /** The first part of the host name, in the place of the whole name. */
+  private address(name: string, service = 'http'): string {
+    const host = service === 'http' ? `${name}-x1y2z` : `${service}--${name}--default--acorn-books`;
+    return `${this.origin()}/link/${host}`;
+  }
+  /** No name system knows a part of more than 63 characters. */
+  private linked_box(host: string): string | undefined {
+    if (host.length > 63) return undefined;
+    return [...this.boxes].find(
+      ([name, { link }]) => link && this.address(name, link.service).endsWith(`/${host}`),
+    )?.[0];
+  }
   private refused_upgrade(request: IncomingMessage): Refusal | null {
     const key = key_of(request);
     const [, area, , name] = new URL(request.url!, 'http://fly').pathname.split('/');
     if (area === 'link') {
-      const box = request.url!.split('/')[2]!;
+      const box = this.linked_box(request.url!.split('/')[2]!);
       return this.link_keys.get(key) === box ? null : UNAUTHORIZED;
     }
     if (!this.logins.has(key)) return UNAUTHORIZED;
@@ -115,21 +130,28 @@ export class FlyStandIn {
         .map((name) => ({ name, status: this.boxes.get(name)!.status }));
       return { status: 200, body: { sprites, next_continuation_token: next } };
     }
-    const [, , , name, , , action] = url.pathname.split('/');
+    const [, , , name, , service, action] = url.pathname.split('/');
     const box = this.boxes.get(name!);
     if (!box) return NOT_FOUND;
     if (asked === `GET /sprites/${name}`)
-      return { status: 200, body: { name, status: box.status, backend: box.backend } };
+      return {
+        status: 200,
+        body: { name, status: box.status, backend: box.backend, url: this.address(name!) },
+      };
     if (asked === `DELETE /sprites/${name}`) {
       this.boxes.delete(name!);
       return { status: 204 };
     }
     if (request.method === 'PUT')
-      box.link = { command: body.process.argv as string[], starts: box.link?.starts ?? 0 };
+      box.link = {
+        service: service!,
+        command: body.process.argv as string[],
+        starts: box.link?.starts ?? 0,
+      };
     if (!box.link)
       return { status: 404, body: { error: 'no such service', code: 'service_not_found' } };
     if (action === 'restart') box.link.starts += 1;
-    return { status: 200, body: { data: { public_url: `${this.origin()}/link/${name}` } } };
+    return { status: 200, body: { data: { public_url: this.address(name!, service) } } };
   }
   private exec(socket: WebSocket, command: string[]): void {
     // macOS has no `timeout`, and a test does not wait for ten minutes.

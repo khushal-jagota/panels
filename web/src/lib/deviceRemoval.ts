@@ -54,6 +54,7 @@ async function eraseThisBrowser(): Promise<void> {
   // Remove mostly arrives over the live connection. The rest does not wait for that answer.
   void fetch("/api/meta", { headers: clientIdentityHeaders(), cache: "no-store" }).catch(() => {});
   forgetClientDeviceId();
+  void navigator.clearAppBadge?.().catch(() => {});
   try { localStorage.clear(); } catch { /* storage can be disabled */ }
   try { sessionStorage.clear(); } catch { /* storage can be disabled */ }
   try {

@@ -12,7 +12,7 @@ echo '{"on":true}' | panels api PUT /api/cloud-computers/switch --input-json -
 
 ## Naming it
 
-People and agents name the destination `cloud`. While the switch is on, `panels machine list` shows it in one row, ready or not set up. The boxes are not in that list. A new Ticket with `cloud` waits for a missing setup and shows a card. A move with a missing setup is refused at once, because the work stays on its old machine until the end of the move.
+People and agents name the destination `cloud`. While the switch is on, `panels machine list` shows it in one row, ready or not set up. The boxes are not in that list. A new Ticket with `cloud` waits for a missing setup and shows a card. A move with a missing setup is refused at once, because the work stays on its old machine until the end of the move. An agent that has no kind of [sign-in at the home](agent-sign-ins.md) cannot run in the cloud. Its new Ticket or its move is refused at once, with the agents that can.
 
 ## The setup
 

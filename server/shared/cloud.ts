@@ -46,7 +46,7 @@ export interface OfferedModel {
   readonly reasoning_effort_options: readonly string[];
   readonly default_reasoning_effort: string | null;
 }
-/** An agent that can work on a cloud computer. The list is empty while no agent has a sign-in. */
+/** An agent that can work on a cloud computer with its sign-in at the home. The best model is first. */
 export interface OfferedAgent {
   readonly backend_key: string;
   readonly models: readonly OfferedModel[];

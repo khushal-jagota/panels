@@ -12,7 +12,7 @@ For ChatGPT, the home keeps the lasting part and renews it, and a machine gets o
 - `state(sql, backend_key)` answers from the database only, so it also works inside a write.
 - `signed_in_at_ms(sql, backend_key)` says when a person last signed in. A renewal does not change it.
 - `offers()` lists the agents that have a sign-in, with their models. It leaves out an agent whose service does not answer. If a company gives no list for a key, this is "Auto" and the models that the agent lists on another machine. It fails if no service answers.
-- `material(backend_key, machine_id)` gives a marked machine its token, and says in how many milliseconds it ends and when a newer one exists.
+- `material(backend_key, machine_id)` gives a marked machine the token of an agent that works there, and says in how many milliseconds it ends and when a newer one exists. See [Which agents a machine can ask for](#which-agents-a-machine-can-ask-for).
 - `list()` shows each sign-in without a secret: `signed_in`, `ended` or `none`, the account, and the number of open tasks on marked machines. It also gives what a screen needs to ask for one: the kind (`address` or `key`), the company, the page of the key, who pays, and the end. If no page of the company says who pays, that is null, and no screen guesses it. `agents` names all agents that use the same sign-in, so a screen shows one row for them. `problem` says why nobody can sign in now, for example because the home does not have the program of the agent.
 - `start` gives the page to open. `finish` takes the address where the browser ended. It accepts only an answer to the newest `start`. `sign_out` is refused while tasks use the sign-in.
 - `save_key(backend_key, key)` tests a key and keeps it. If the company refuses the key or does not answer, the home saves nothing.
@@ -20,6 +20,22 @@ For ChatGPT, the home keeps the lasting part and renews it, and a machine gets o
 A person uses `panels agent-sign-in start codex`, and then `panels agent-sign-in finish codex`. For a key, the command is `panels agent-sign-in key claude`, with the key on stdin. Only the User and The Boss can do this. If the browser runs on the home, the answer comes by itself: the home listens on `127.0.0.1:1455` while a sign-in is open, for 10 minutes at most. On another device the browser ends on a page that does not open. Then the person copies the address of that page. The routes are in `server/agent_sign_ins/routes.ts`.
 
 The driver manifest names the kind of sign-in that an agent takes (`home_sign_in`). This is `'chatgpt'`, a `HomeKey` (`server/drivers/core/home_key.ts`), which describes the key of that agent, or an `OwnProgramSignIn` (`server/drivers/core/own_program.ts`), which gives the commands of the agent's own program. A kind is one class that keeps to `HomeSignIn` in `contracts.ts`: `server/agent_sign_ins/chatgpt/`, `server/agent_sign_ins/key/` or `server/agent_sign_ins/own_program/`. It knows no agent.
+
+### Which agents a machine can ask for
+
+`agents_on` in `server/agent_sign_ins/agents_on.ts` is the one rule. It reads the records of the home at each question. These agents work on a machine:
+
+- the chosen agent of its Ticket, its Manager or The Boss
+- the agent that reviews the open proposal of its Ticket
+- each agent whose process the home started there and did not stop
+
+The home refuses each other agent with `agent_sign_in_needed`, and the machine then forgets its secret. So a change of the agent works at the next question, without a restart. The rule is about the agent that asks: three agents share one key of OpenAI, but the machine gets it only for the one that works there.
+
+The home does not ask the machine for the card of another agent. It makes that card from `offers()`, so a person can still choose the agent (`card_from_home` in `server/cloud/offered_cards.ts`). The card does not know if the program of the agent is on the machine. The machine says that after the choice.
+
+### A home that does not run the agents
+
+A trial home, or a second home on the same data, does not renew a sign-in (`may_renew`), because each renewal uses up the last one. It gives the present token until its end.
 
 ### ChatGPT
 

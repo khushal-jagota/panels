@@ -1,4 +1,5 @@
 import { SavedKeys } from '../../connections/keys/index.ts';
+import type { SlotParticipant } from '../../measure_sources/participants.ts';
 import type { ConnectionOperations } from '../../connections/service.ts';
 import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { withWriteAdmission, type Database } from '../database/index.ts';
@@ -34,6 +35,7 @@ export interface AreaServices {
 }
 export interface OwnedAreaContext extends Omit<AreaServices, 'identity'> {
   readonly connections?: Pick<ConnectionOperations, 'run'>;
+  readonly check_waits?: SlotParticipant;
   changes: ChangeSignal;
   assert_database_owned(): void;
 }

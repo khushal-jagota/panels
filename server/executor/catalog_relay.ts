@@ -5,6 +5,8 @@ import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
 import { machine_backend_ids, machine_can_run, machine_driver_kinds } from './machine_drivers.ts';
 import type { Database } from '../core/database/contracts.ts';
+import { home_answers_for } from '../agent_sign_ins/index.ts';
+import { card_from_home } from '../cloud/offered_cards.ts';
 import { is_os_error } from '../core/system_errors.ts';
 import { inspect } from 'node:util';
 import {
@@ -257,6 +259,8 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
     by_ms: number,
     answered: (snapshot: BackendSnapshot) => void,
   ): Promise<BackendSnapshot> {
+    if (this.database.read((sql) => home_answers_for(sql, this.machine_id, backend_key)))
+      return this.read_from_home(backend_key, signal);
     let command_id: string | null = null;
     let timed_out = false;
     let failure = 'The agent did not answer in time, or its model list could not be read.';
@@ -322,6 +326,25 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
     this.admit();
     this.database.write((tx) =>
       keep_backend_card_failure(tx, this.machine_id, backend_key, failure),
+    );
+    return this.answer(backend_key, this.retained(backend_key));
+  }
+  /** The machine cannot ask for the sign-in of an agent that does not work there. */
+  private async read_from_home(
+    backend_key: BackendInstanceId,
+    signal: AbortSignal,
+  ): Promise<BackendSnapshot> {
+    const card = await card_from_home(this.database, backend_key).catch(() => null);
+    aborted(signal);
+    if (card !== null) return this.keep(backend_key, card);
+    this.admit();
+    this.database.write((tx) =>
+      keep_backend_card_failure(
+        tx,
+        this.machine_id,
+        backend_key,
+        'The home could not read the models of this agent.',
+      ),
     );
     return this.answer(backend_key, this.retained(backend_key));
   }

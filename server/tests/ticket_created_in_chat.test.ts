@@ -244,6 +244,15 @@ test('an agent creation records the real Ticket in the chat that asked, and only
         .map(({ payload }) => payload as unknown as Record<string, any>)
         .filter(({ kind }) => kind === 'connection_card')
         .map(({ card }) => [card.card.ticket_title, card.state]);
+    // It would wait for a sign-in that nobody can make.
+    const refused = await create(
+      { ...ticket, title: 'Other', ...in_cloud, employee_backend: 'cline' },
+      by_author,
+    );
+    expect([refused.statusCode, refused.body]).toEqual([
+      400,
+      expect.stringContaining('Cline cannot run in the cloud.'),
+    ]);
     const first = await add('First');
     await add('Second');
     await setup_of_cloud.settle();

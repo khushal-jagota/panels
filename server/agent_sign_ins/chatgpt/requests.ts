@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { is_record } from '../../core/records.ts';
-import type { OfferedModel } from '../contracts.ts';
+import type { OfferedModel } from '../../shared/cloud.ts';
 import { RENEW_BEFORE_END_MS, REQUEST_MS } from './configuration.ts';
 import type { OpenAiAddresses } from './configuration.ts';
 

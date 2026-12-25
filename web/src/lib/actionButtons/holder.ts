@@ -4,5 +4,6 @@ export type ButtonHolder = {
   /** The address of the agent in the API. */
   readonly path: string;
   readonly pressable: boolean;
-  openChat: () => void;
+  /** Absent where no chat stands beside the buttons. */
+  openChat?: () => void;
 };

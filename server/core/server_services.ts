@@ -43,8 +43,10 @@ import { createConversationSearchRoutes } from '../conversation/search/routes.ts
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { create_github_routes } from '../github/routes.ts';
 import { HomeGitHub } from '../github/compose.ts';
-import { FLY_SERVICE, fly_accounts } from '../fly/accounts.ts';
+import { CLOUD_ACCOUNT } from '../cloud/data.ts';
+import { fly_accounts } from '../fly/accounts.ts';
 import { fly_program } from '../fly/compose.ts';
+import { CheckWaits } from '../github/check_waits/index.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
 import { createDriverRoutes } from '../drivers/http/routes.ts';
@@ -183,6 +185,8 @@ export class ServerServices {
     (value, stop) => value.close(stop),
     (value) => value.cards.settled(),
   );
+  /** Its look runs on the clock of the areas, which also stops it. */
+  private check_waits: CheckWaits | undefined;
   readonly github = this.resources.service<HomeGitHub>(
     'GitHub access',
     (value, stop) => value.close(stop),
@@ -328,6 +332,7 @@ export class ServerServices {
           child_processes,
           one_shot_children,
         },
+        { may_renew: () => this.runs_the_agents() },
       ),
     );
     const context: ConversationCompositionContext = {
@@ -335,6 +340,11 @@ export class ServerServices {
       record: areas.getRuntime(),
     };
     return { context, integrity_issues };
+  }
+
+  /** A trial home, or a second home on the same data, must not touch the boxes or renew a sign-in. */
+  private runs_the_agents(): boolean {
+    return dispatcher_admitted(this.config, this.dispatcher !== null);
   }
 
   create_conversation(context: ConversationCompositionContext) {
@@ -373,7 +383,7 @@ export class ServerServices {
             },
             {
               github: github.program,
-              [FLY_SERVICE]: fly_program({
+              [CLOUD_ACCOUNT]: fly_program({
                 task_count: tasks_on,
                 // An account that is connected can still have boxes, so it can always sign in again.
                 can_sign_in: () =>
@@ -384,6 +394,12 @@ export class ServerServices {
         : undefined;
     this.connections.own(connections);
     const github_access = github && connections ? github.connect(database, connections) : undefined;
+    this.check_waits = github_access
+      ? new CheckWaits({
+          ...{ database, clock, github: github_access },
+          write_admission: this.write_admission,
+        })
+      : undefined;
     const uploads = new AttachmentUploadService(database, config.db_path, {
       signal: media_lifetime.signal,
     });
@@ -420,8 +436,7 @@ export class ServerServices {
     this.assert_startup_open();
     publication.initialize();
     // The alerts read what this server just published, not what the last one left.
-    if (dispatcher_admitted(config, this.dispatcher !== null))
-      reconcile_background_attention({ database });
+    if (this.runs_the_agents()) reconcile_background_attention({ database });
     areas.attachNavigation();
     const testContext: TestCompositionContext = {
       ...context,
@@ -473,6 +488,7 @@ export class ServerServices {
       signalAuthority: context.publication,
       conversationSystem: context.conversationSystem,
       connections: this.connections.value,
+      check_waits: this.check_waits,
       assert_database_owned: context.require_runtime_ownership,
     };
     const background = compose_background_services(ownedContext, {
@@ -593,6 +609,7 @@ export class ServerServices {
           routes: create_github_routes({
             machine_controls: (id) => backendServices.machine_backends?.(id) ?? null,
             access: github_access ?? null,
+            check_waits: this.check_waits ?? null,
           }),
         },
         {
@@ -792,9 +809,10 @@ export class ServerServices {
         background_ready();
         this.connections.value?.start_checks();
         this.cloud_setup.value?.start();
-        // A trial home, or a second home on the same data, must not touch the boxes.
-        if (dispatcher_admitted(this.config, this.dispatcher !== null)) this.cloud.value?.start();
-        if (!this.config.test_mode) this.agent_sign_ins.value?.start_keeping();
+        if (this.runs_the_agents()) {
+          this.cloud.value?.start();
+          this.agent_sign_ins.value?.start_keeping();
+        }
         this.assert_startup_open();
         normal_started = true;
       });

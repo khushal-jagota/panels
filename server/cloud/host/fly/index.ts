@@ -8,11 +8,15 @@ import { BoxRefusal } from '../contracts.ts';
 import { box_path, FlyApi, open_socket } from './api.ts';
 import type { UseLogin } from './api.ts';
 import { run_command } from './command.ts';
-import { needs_sprites_2 } from './refusals.ts';
+import { box_is_gone, needs_sprites_2 } from './refusals.ts';
 
 export type { UseLogin } from './api.ts';
 
-const LINK = 'link';
+/**
+ * The box's own address leads to the service of this name. The address of any other service holds
+ * the name of the box and of the organization, and becomes longer than a host name can be.
+ */
+const LINK = 'http';
 const LONGEST_LINK_SECONDS = 24 * 60 * 60;
 /** Fly keeps a command and its box awake when the connection drops, so each command needs an end. */
 const COMMAND_SECONDS = 600;
@@ -128,9 +132,8 @@ class FlyBoxes implements BoxSeller {
   }
   async connect(name: string): Promise<OpenLink> {
     return await this.api.about(name, async () => {
-      const { data } = (await this.api.request('GET', `${box_path(name)}/services/${LINK}`)) as {
-        data: { public_url: string };
-      };
+      const box = await this.api.box(name);
+      if (box === null) throw box_is_gone();
       const login = await read_login(this.api);
       const now = Math.floor(Date.now() / 1000);
       const login_ends = login.expires_at ? Math.floor(Date.parse(login.expires_at) / 1000) : null;
@@ -145,7 +148,7 @@ class FlyBoxes implements BoxSeller {
         ttl,
         sprites: { [name]: ['proxy'] },
       })) as { token: string };
-      const link = data.public_url.replace(/^http/, 'ws');
+      const link = (box.url as string).replace(/^http/, 'ws');
       return { stream: await open_link(link, token), ends_at: now + ttl };
     });
   }

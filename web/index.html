@@ -7,7 +7,7 @@
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <meta name="color-scheme" content="dark light" />
-    <meta name="theme-color" content="#11151f" />
+    <meta name="theme-color" content="#121212" />
     <script>
       (function () {
         if (location.protocol === "panels:" && location.host === "update") document.documentElement.dataset.updatePage = "";
@@ -15,6 +15,7 @@
         try { choice = localStorage.getItem("panels.appearance"); } catch (error) {}
         if (choice !== "light" && choice !== "dark") choice = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
         document.documentElement.dataset.theme = choice;
+        if (choice === "light") document.querySelector('meta[name="theme-color"]').content = "#fbf8f3";
         var colour = null;
         try { colour = localStorage.getItem("panels.colour"); } catch (error) {}
         document.documentElement.dataset.colour = colour === "full" || colour === "still" ? colour : "calm";

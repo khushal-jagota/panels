@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -117,11 +117,13 @@ test('a large file goes in pieces, and a file that breaks off is not there', asy
 });
 
 test('a link carries its first bytes, stays beside a second one and says when it ends', async () => {
-  await seller.make('a');
-  await seller.start_link('a', { command: ['panels', 'link'], port: 7000 });
-  await seller.start_link('a', { command: ['panels', 'link'], port: 7000 });
-  expect(fly.boxes.get('a')!.link).toEqual({ command: ['panels', 'link'], starts: 2 });
-  const links = [await seller.connect('a'), await seller.connect('a')];
+  // As long as the name of a real box.
+  const name = `rs-12345678-${randomUUID()}`;
+  await seller.make(name);
+  await seller.start_link(name, { command: ['panels', 'link'], port: 7000 });
+  await seller.start_link(name, { command: ['panels', 'link'], port: 7000 });
+  expect(fly.boxes.get(name)!.link).toMatchObject({ command: ['panels', 'link'], starts: 2 });
+  const links = [await seller.connect(name), await seller.connect(name)];
   for (const { stream, ends_at } of links) {
     // The login ends in one hour, and the link cannot live longer.
     expect(Math.abs(ends_at - fly.logins.get(key)!)).toBeLessThan(5);

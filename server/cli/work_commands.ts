@@ -922,6 +922,15 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           data.message_id,
         ),
       );
+    case 'wait-for-checks':
+      data = await send(inv, 'POST', '/api/github/check-waits', { json_body: { url: v.url } });
+      return emit(
+        data,
+        as_json,
+        data.result === null
+          ? 'The wait started. You get a message when there is a result, so you can end your turn. A new push needs no new wait.'
+          : `There is a result already, so no wait started. ${data.result}`,
+      );
     case 'send-message': {
       const selected =
         Number(!!v.owner) +
@@ -933,6 +942,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           inv,
           'send-message requires exactly one of --owner, --chief, --ticket, or --manager',
         );
+      if (v.urgent && !v.owner) fail_validation(inv, '--urgent works only with --owner');
       const text = await read_text(inv, { inline: 'message', label: 'message' });
       const target = v.owner
         ? { kind: 'owner', id: 'owner' }
@@ -954,6 +964,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           target,
           message: text,
           mode: v.mode,
+          ...(v.urgent ? { urgent: true } : {}),
           ...(attachment_upload_ids.length ? { attachment_upload_ids } : {}),
           ...(executor_client_settings(inv.environment).root ? {} : { message_id }),
         },

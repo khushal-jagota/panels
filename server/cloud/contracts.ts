@@ -38,7 +38,7 @@ export interface CloudParts {
   replace(ticket_id: string): Promise<void>;
   readonly sign_ins: {
     use_on(tx: TransactionSql, machine_id: string): void;
-    offers(): Promise<readonly OfferedAgent[]>;
+    offers(only?: string): Promise<readonly OfferedAgent[]>;
     state(sql: ReadSql, backend_key: string): HomeSignInView['state'];
     signed_in_at_ms(sql: ReadSql, backend_key: string): number;
   };

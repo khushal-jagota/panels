@@ -81,12 +81,14 @@ export function cloudComputerState({ state, problem }: Pick<CloudComputerRow, "s
     case "working": return "Working";
     case "waking": return "Waking";
     case "asleep": return problem?.kind === "work_not_pushed" ? "Asleep, holds work that is not pushed" : waitsForReview ? "Asleep, waits for your review" : "Asleep";
-    default: return "Stopped";
+    default: return cloudStatusLine({ state, since_ms: 0, problem })?.words ?? "Stopped";
   }
 }
 export function cloudComputersLine(computers: readonly Pick<CloudComputerRow, "state">[]): string {
-  const working = computers.filter(({ state }) => state === "starting" || state === "working" || state === "waking").length;
-  const asleep = computers.length - working;
+  // A task that waits has no computer yet.
+  const made = computers.filter(({ state }) => state !== "waits_for_setup" && state !== "waits_for_computer");
+  const working = made.filter(({ state }) => state === "starting" || state === "working" || state === "waking").length;
+  const asleep = made.length - working;
   return [working && `${working} working`, asleep && `${asleep} asleep`].filter(Boolean).join(", ") || "Starts one for each task";
 }
 /** What a person must know before a signed-out account of the seller goes. */

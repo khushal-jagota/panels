@@ -10,14 +10,14 @@
   /* A direct request names no tool, so its content is the only thing that says what it does. */
   let open = $state(untrack(() => settled === null && body.card.type === "action" && body.card.tool === null));
   const service = $derived(body.card as Exclude<ConnectionCard, { type: "cloud_setup" }>);
-  const request = $derived(body.card.type === "action" ? requestLines(body.card.input) : null);
+  const lines = $derived(body.card.type === "action" ? requestLines(body.card.input) : null);
 </script>
 
 {#snippet icon()}<ServiceIcon service={service.service} name={service.service_name} />{/snippet}
-{#if request}
-  <CardRow {icon} label={settled ?? request.label} preview={settled ? body.words.title : request.preview} bind:open>
+{#if lines}
+  <CardRow {icon} label={settled ?? body.words.about ?? "The request"} preview={settled ? body.words.title : body.words.recipients} wholePreview={!settled} bind:open>
     {#if settled && body.words.detail}<p class="detail">{body.words.detail}</p>{/if}
-    <div class="lines">{#each request.lines as line (line.name)}<div><span>{line.name}</span>{line.value}</div>{:else}<div>This tool gets no data.</div>{/each}</div>
+    <div class="lines">{#each lines as line (line.name)}<div><span>{line.name}</span>{line.value}</div>{:else}<div>This tool gets no data.</div>{/each}</div>
   </CardRow>
 {:else if settled}<CardRow {icon} label={settled} preview={body.words.title} />{/if}
 
