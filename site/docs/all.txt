@@ -1774,7 +1774,7 @@ Keep the copy as safe as the computer itself, because it holds your keys. Your c
 
 ## Move to a new Linux server
 
-These steps bring back your Tickets and their files, your Managers and their notes, your saved keys and your joined machines. Your AI and GitHub sign-ins are not in the folder, so sign in again on the new server. Use your copy of the whole folder, because a nightly copy alone is not enough for a new computer. These steps are tested on Linux, not on a Mac.
+These steps bring back your Tickets and their files, your Managers and their notes, your saved keys and your joined machines. Sign in again if an account asks for it. Use your copy of the whole folder, because a nightly copy alone is not enough for a new computer. These steps are tested on Linux, not on a Mac.
 
 1. Make sure that you have your copy, and that the old server is off.
 2. In Tailscale, remove the old server.
