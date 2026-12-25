@@ -6,8 +6,7 @@ import { CLAUDE, GPT } from "./logos";
 
 const COPY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.8"/><path d="M15.5 8.5V6.8A2.8 2.8 0 0 0 12.700 4H6.800A2.800 2.800 0 0 0 4 6.800v5.900a2.800 2.800 0 0 0 2.800 2.800h1.700"/></svg>';
 const TICK = '<svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.500 4.500 5L19 7"/></svg>';
-/** This address holds every page of the docs in one text. */
-const MESSAGE = "Read https://regularstaff.com/docs/all.txt and answer my questions about Regular Staff. Start by asking me what I want to know.";
+const DOCS = "https://regularstaff.com/docs/";
 const COPIED_MS = 1900, FACE_PX = 120;
 const looking = (eyes: Avatar["eyes"]): Avatar => ({ character: "terminal", eyes });
 
@@ -15,9 +14,15 @@ async function copy(text: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
 }
 
+/** Names the docs page that the reader is on, or the start of the docs. The canonical link is the public address, also in a preview. */
+function question(): string {
+  const page = document.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.href;
+  return `Read ${page?.startsWith(DOCS) ? page : DOCS} and open other pages from its menu when you need them. Then answer my questions about Regular Staff.`;
+}
+
 /** Adds the one Ask AI button. */
 export function add_ask_button(): void {
-  const query = encodeURIComponent(MESSAGE), float = document.createElement("div");
+  const message = question(), query = encodeURIComponent(message), float = document.createElement("div");
   float.className = "float";
   float.innerHTML = `<div class="ask up right"><span class="peek"><canvas aria-hidden="true"></canvas></span><span class="coins"><span class="coin">${CLAUDE}</span><span class="coin">${GPT}</span></span>${TICK}
 <button class="ask-b" type="button" aria-haspopup="menu" aria-expanded="false"><span class="ask-l" aria-live="polite"><span>Ask AI</span><span aria-hidden="true">Copied</span></span></button>
@@ -51,7 +56,7 @@ export function add_ask_button(): void {
   items[1]!.addEventListener("click", () => set_open(false));
   items[2]!.addEventListener("click", async () => {
     set_open(false);
-    const copied = await copy(MESSAGE);
+    const copied = await copy(message);
     root.querySelector(".ask-l>span+span")!.textContent = copied ? "Copied" : "Not copied";
     root.classList.add("done");
     button.focus({ preventScroll: true });
