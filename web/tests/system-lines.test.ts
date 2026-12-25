@@ -33,6 +33,7 @@ describe("what a status says", () => {
       brief: "The model's rate limit was reached. It resets in 41m."
     });
     expect(turnFailureSentence("codex app-server exited with code 1")).toBe("The turn stopped because the backend process exited.");
+    expect(turnFailureSentence("The Cline account has ended. Run `cline local`.")).toBe("The turn stopped because the account has ended.");
     expect(turnFailureSentence("something nobody has seen")).toBe("The turn stopped because of an error.");
     expect(turnEndingStatus("failed", "429 Too Many Requests")?.next).toBe("Send a message once the limit resets, or choose another model.");
     // The server's sentence for a used-up allowance is shown itself, and its next step is true.

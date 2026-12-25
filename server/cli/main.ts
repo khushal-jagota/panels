@@ -38,6 +38,10 @@ export async function run(
         return await (await import('../tickets/card_cli/index.ts')).run_card_command(invocation);
       case 'page':
         return await (await import('../managers/page_cli/index.ts')).run_page_command(invocation);
+      case 'review-page':
+        return await (
+          await import('../managers/review_page_cli/index.ts')
+        ).run_review_page_command(invocation);
       case 'credential':
         return await (
           await import('../credentials/cli/index.ts')

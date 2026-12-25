@@ -55,5 +55,12 @@ test('test_agent_text_reads_as_written_in_focus_and_full', async ({ signalServer
       await captureSuccess(page, `agent-text-${lens}-${width}.png`);
     }
   }
+
+  // A chart has no width of its own, so alone in a message it must still get the full bubble.
+  const chart = JSON.stringify({ kind: 'bar', series: [{ name: 'Panels', points: [{ label: 'Week 1', value: 4 }] }] });
+  await post(signalServer, `/api/test/signals/${conversationId}/message`, { kind: 'ticket', id: ticketId, label: 'Proof Worker', text: '```panels-chart\n' + chart + '\n```' });
+  const context = await newContext({ viewport: { width: 390, height: 900 } });
+  const page = await openTicketConversation(signalServer, ticketId, context, '.chat-chart');
+  await expect.poll(async () => (await page.locator('.chat-chart').boundingBox())?.width, { timeout: WAIT_MS }).toBeGreaterThan(200);
   await post(signalServer, `/api/test/signals/${conversationId}/finish`);
 });

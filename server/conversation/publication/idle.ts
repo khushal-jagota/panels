@@ -9,5 +9,6 @@ export function idle_attention(durable: SignalDurableFacts): ConversationAttenti
     awaiting_answer: false,
     open_questions: [],
     last_turn_failed: durable.last_turn_failed,
+    unread_urgent_message: durable.unread_urgent_message,
   };
 }

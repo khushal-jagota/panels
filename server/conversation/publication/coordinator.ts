@@ -172,6 +172,7 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
       awaiting_answer: open_ask || pending_keys.has(id),
       open_questions: questions,
       last_turn_failed: durable.last_turn_failed,
+      unread_urgent_message: durable.unread_urgent_message,
     };
   }
 

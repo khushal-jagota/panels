@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { run_release_command } from '../../../environments/release/process.ts';
 import { mac_launcher_bundle } from '../platform.ts';
-import { macho_arm64 } from './build.ts';
+import { macho_arm64 } from './native_files.ts';
 
 const LAUNCHER_COMMAND_SECONDS = 120;
 

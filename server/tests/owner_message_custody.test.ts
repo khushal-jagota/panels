@@ -189,7 +189,7 @@ test('owner event, acceptance, and sender advance commit or roll back together',
     payload: {
       child,
       operation: 'message.send',
-      arguments: { body: { target: recipient, message: 'Complete' } },
+      arguments: { body: { target: recipient, message: 'Complete', urgent: true } },
       turn: null,
     },
   };
@@ -225,6 +225,7 @@ test('owner event, acceptance, and sender advance commit or roll back together',
     expect(JSON.parse(acceptance()!.receipt!)).toEqual(receipt);
     expect(await send()).toEqual(receipt);
     expect(f.store.read_events_after('core', 0)).toHaveLength(1);
+    expect(f.store.read_events_after('core', 0)[0].payload).toMatchObject({ urgent: true });
     expect(published).toHaveLength(1);
     expect(
       f.database.read(

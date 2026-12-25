@@ -108,7 +108,7 @@ export function snapshot_json(
   const reason = !snapshot.installed
     ? `${name} is not installed.`
     : state === 'signed_out'
-      ? `${name} is not signed in.`
+      ? (identity?.detail ?? `${name} is not signed in.`)
       : !models.some(enabled)
         ? `${name} has no available models on this machine.`
         : null;
@@ -123,7 +123,9 @@ export function snapshot_json(
     failure ??
     (snapshot.login_failed || state === 'unconfirmed'
       ? `Regular Staff could not read who ${name} is signed in as.`
-      : null);
+      : state === 'signed_out'
+        ? (identity?.detail ?? null)
+        : null);
   const model_reason =
     failure ??
     (snapshot.models_failed ||
