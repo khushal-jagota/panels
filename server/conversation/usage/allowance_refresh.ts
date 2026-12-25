@@ -1,5 +1,5 @@
 /** The one refresh of how much is left. The Usage page and the list of accounts both start it. */
-import { list_accounts } from '../../agent_accounts/index.ts';
+import { accounts_on_machine } from '../../agent_accounts/index.ts';
 import type { Database } from '../../core/database/index.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { HttpError } from '../../core/http/errors.ts';
@@ -12,11 +12,7 @@ import type { UsageHttpRuntime } from './contracts.ts';
 
 /** The first account and each added one that has usage to read on this machine. */
 export function covered_accounts(sql: ReadSql, machine_id: string, backend_key: BackendInstanceId) {
-  const accounts = new Set<string>([
-    backend_key,
-    ...list_accounts(sql, backend_key).map((account) => account.account_id),
-  ]);
-  return [...accounts]
+  return accounts_on_machine(sql, machine_id, backend_key)
     .filter((account_id) => usage_covers_backend(sql, machine_id, backend_key, account_id))
     .map((account_id) => ({ machine_id, backend_key, account_id }));
 }
@@ -68,8 +64,6 @@ export function start_allowance_refresh(
                 windows: [],
               },
               machine_id,
-              undefined,
-              undefined,
               account_id,
             );
             throw error;

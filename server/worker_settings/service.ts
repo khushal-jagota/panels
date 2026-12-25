@@ -66,6 +66,7 @@ export function resolve_launch_defaults(sql: ReadSql, raw: unknown): ManagedWork
     require_conversation_backend_key(defaults.employee_backend),
     defaults.employee_launch_model,
     home_machine_id(sql),
+    null,
   );
   return defaults;
 }
@@ -234,6 +235,7 @@ export function save_worker_type_definition(
         require_conversation_backend_key(profile.default_backend),
         profile.default_model,
         home_machine_id(tx),
+        null,
       );
       const name = profile.specialist_skill;
       if (stored?.worker_profile.specialist_skill !== name) {

@@ -7,6 +7,7 @@ import {
   BackendPickerResources,
   account_cards,
 } from '../conversation/snapshot/resource_versions.ts';
+import { backend_card_state } from '../conversation/backend_state.ts';
 import type { BackendCard } from '../conversation/snapshot/presentation.ts';
 import { start_allowance_refresh } from '../conversation/usage/allowance_refresh.ts';
 import type { UsageHttpRuntime } from '../conversation/usage/contracts.ts';
@@ -26,6 +27,7 @@ function read_list(
 ): AccountList {
   const backends = runtime.allowance_refresh!.backends;
   const cards = new BackendPickerResources(backends);
+  const state = backend_card_state(sql, runtime.backend_state?.usage_refresh.view() ?? null);
   const pending = runtime.backend_state?.usage_refresh.view().pending ?? new Set<string>();
   const machines = list_machines(sql).map((machine) => {
     const { machine_id } = machine;
@@ -39,7 +41,7 @@ function read_list(
           .filter((card) => card.installed)
           .map((card) => [
             card.backend_key as string,
-            account_cards(backends, sql, machine_id, card),
+            account_cards(backends, sql, machine_id, card, state),
           ]),
       ),
       available: backends.machine_backends?.(machine_id)?.available ?? machine.is_home,

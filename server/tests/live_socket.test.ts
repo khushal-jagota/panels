@@ -366,7 +366,7 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
       withdraw_waiting: vi.fn(),
     },
   );
-  await relay.snapshot(key);
+  await relay.snapshot(key, { account_id: key });
   const good = saved();
   const body = async (resource: typeof good) =>
     JSON.parse(JSON.stringify(await resource.read())).backends[0];
@@ -378,7 +378,7 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
   });
   expect(initial.readiness.models.last_good_at).toBeTruthy();
   observing = true;
-  await relay.snapshot(key, { refresh: true });
+  await relay.snapshot(key, { account_id: key, refresh: true });
   expect(await client.next(3)).toMatchObject({ seq: 4, sub: null, kind: 'change' });
   observing = false;
   const updated = saved();

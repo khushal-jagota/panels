@@ -76,8 +76,8 @@ export function snapshot_json(
   snapshot: BackendSnapshot,
   backend_state: CardState | null,
   facts: CardFacts,
-  machine_id?: string,
-  account_id?: string,
+  machine_id: string | undefined,
+  account_id: string,
 ) {
   const identity = snapshot.identity;
   const advisory = snapshot.update_advisory;

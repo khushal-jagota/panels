@@ -37,6 +37,14 @@ test('each program has one default account, and only a program that keeps logins
   expect(shown()).toBe('Personal');
   for (const taken of ['work', 'PERSONAL'])
     expect(() => add('claude', taken)).toThrow('Another account has this name.');
+  // The command takes a name or an ID, and "claude" is the ID of the first account.
+  for (const id of ['claude', 'Claude', 'CODEX']) {
+    expect(() => add('claude', id)).toThrow('This name is the ID of another account.');
+    expect(() => database.write((tx) => change_account(tx, work.account_id, { name: id }))).toThrow(
+      'This name is the ID of another account.',
+    );
+  }
+  database.write((tx) => change_account(tx, 'claude', { name: 'Claude' }));
   for (const wrong of ['', ' Work', 'a"b', 'W'.repeat(25)])
     expect(() => add('claude', wrong)).toThrow('A name of an account has letters');
   database.write((tx) => change_account(tx, 'claude', { name: 'Home' }));

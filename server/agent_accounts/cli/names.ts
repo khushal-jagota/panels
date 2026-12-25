@@ -18,10 +18,10 @@ export async function account_id_for(
 ): Promise<string> {
   const accounts = (await read_accounts(inv)).filter((account) => account.program === program);
   const wanted = name.trim().toLowerCase();
-  const account = accounts.find(
-    (candidate) =>
-      candidate.name.toLowerCase() === wanted || candidate.account_id.toLowerCase() === wanted,
-  );
+  // An older name can be the ID of the first account.
+  const account =
+    accounts.find((candidate) => candidate.name.toLowerCase() === wanted) ??
+    accounts.find((candidate) => candidate.account_id.toLowerCase() === wanted);
   if (account === undefined)
     return fail_validation(
       inv,
