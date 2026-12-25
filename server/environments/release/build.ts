@@ -21,7 +21,7 @@ import type {
 import { AppValidationError } from './contracts.ts';
 import {
   APP_FORMAT,
-  PRODUCTION_PACKAGE_BUILD_SCRATCH_FILES,
+  PRODUCTION_PACKAGE_EXCLUDED_PATHS,
   unused_in_packages,
 } from './configuration.ts';
 import {
@@ -134,10 +134,9 @@ async function install_app_dependencies(
     await run('web', ['npm', 'ci', '--prefix', join(root, 'web')]);
   if (await exists(join(root, 'web/package.json')))
     await run('web', ['npm', 'run', 'build', '--prefix', join(root, 'web')]);
-  for (const name of PRODUCTION_PACKAGE_BUILD_SCRATCH_FILES) {
-    const scratch_file = join(root, 'server/node_modules', name);
+  for (const name of PRODUCTION_PACKAGE_EXCLUDED_PATHS) {
     assert_release_execution(execution);
-    if (await exists(scratch_file)) await unlink(scratch_file);
+    await rm(join(root, 'server/node_modules', name), { recursive: true, force: true });
   }
   for (const name of [
     'web/node_modules',

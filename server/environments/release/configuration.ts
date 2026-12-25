@@ -12,10 +12,15 @@ export function unused_in_packages(path: string): boolean {
   const parts = path.split('/');
   return parts[0] === 'ios' || parts.includes('tests') || /\.test\.[cm]?[jt]s$/.test(path);
 }
-/** node-gyp writes installation paths here. These build inputs are not runtime files. */
-export const PRODUCTION_PACKAGE_BUILD_SCRATCH_FILES: readonly string[] = [
+/**
+ * In node_modules. node-gyp writes installation paths into the first two. ssh2 goes on without its
+ * compiled files, which differ in each build.
+ */
+export const PRODUCTION_PACKAGE_EXCLUDED_PATHS: readonly string[] = [
   'better-sqlite3/build/Makefile',
   'better-sqlite3/build/config.gypi',
+  'ssh2/lib/protocol/crypto/build',
+  'cpu-features/build',
 ];
 export const APP_FORMAT = 'panels-app-v1' as const;
 export const APP_ARCHIVE_NAME = 'panels-app.tar.gz';
