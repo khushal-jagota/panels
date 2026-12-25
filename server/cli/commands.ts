@@ -288,6 +288,18 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     [SERVICE_ACCOUNT(), json_input(), SCRIPT(), json_output()],
   );
   command(
+    'service as',
+    'Run git or gh with one GitHub account. Use it only if the wrong account was used.',
+    [
+      argument('account', '<ACCOUNT>', text, {
+        description: 'The name or the ID of the account in `panels service list`.',
+      }),
+      argument('program', '<PROGRAM...>', text, {
+        description: 'The command after --, for example: -- git push origin fix',
+      }),
+    ],
+  );
+  command(
     'service file',
     'Give a file to the home for a tool. Put the printed object in the input of the tool. A file that a tool gives back has a link for `panels file get`.',
     [argument('path', '<FILE>', readable_path('file', true), {}), json_output()],
@@ -484,6 +496,14 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   command('executor server-address', 'Check and save the HTTPS address of this machine’s server.', [
     option('url', '--url <URL>', text, { required: true }),
   ]);
+  command(
+    'executor link',
+    'Carry the requests of this machine over the link that its home opens.',
+    [
+      option('listen', '--listen <ADDRESS:PORT>', text, { required: true }),
+      option('socket', '--socket <PATH>', text, { required: true }),
+    ],
+  );
   command('executor run', 'Run the executor service for one registered machine.', [
     option('executor_id', '--executor-id <TEXT>', text, { required: true }),
     option('application_revision', '--application-revision <TEXT>', text, { required: true }),
@@ -945,6 +965,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     option('default_branch', '--default-branch <TEXT>', text, {
       description: 'Default Git branch for Ticket checkouts.',
     }),
+    json_output(),
+  ]);
+  command('project repositories', 'List the repositories of the connected GitHub accounts.', [
+    option('search', '--search <TEXT>', text, { description: 'Only names with these words.' }),
     json_output(),
   ]);
   command('project list', 'List projects with their repositories.', [

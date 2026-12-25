@@ -2,6 +2,7 @@ import { expect, test, vi } from 'vitest';
 import { TestClock } from '../core/clock.ts';
 import type { TicketCodeRequest, TicketCodeResult } from '../executor/wire.generated.ts';
 import { create_project_together } from '../github/projects.ts';
+import { ticket_pull_requests } from '../github/pull_requests.ts';
 import { readProject } from '../projects/data/index.ts';
 import {
   add_project_repository,
@@ -11,7 +12,6 @@ import {
 import { create, edit, fixture, now, start_step } from '../tests/ticket_fixture.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { read_ticket_repositories } from '../tickets/data/repositories.ts';
-import { ticket_pull_requests } from '../github/machine.ts';
 import { ticket_repositories_text } from './repository_text.ts';
 import { read_ticket_workspace_repository } from './repository.ts';
 import { TicketCodeService } from './ticket_code.ts';
@@ -130,16 +130,21 @@ test('the Code of a Ticket shows each repository, and one that cannot come leave
         { name: 'shop-app', unpushed_files: 2 },
         { name: 'shop-server', unpushed_files: 0 },
       ],
-      pull_requests: ticket_pull_requests(
-        ticket.id,
-        JSON.stringify({ data: { search: { nodes } } }),
-      ),
+      pull_requests: null,
     },
   };
   const ask_ticket_code = vi.fn(
     async (_machine: string, request: TicketCodeRequest) => answers[request.operation],
   );
-  const code = new TicketCodeService(database, clock, { ask_ticket_code });
+  const code = new TicketCodeService(
+    database,
+    clock,
+    { ask_ticket_code },
+    {
+      pull_requests: async (id) =>
+        ticket_pull_requests(id, JSON.stringify({ data: { search: { nodes } } })),
+    },
+  );
   code.read(ticket.id);
   await vi.waitFor(() => expect(code.read(ticket.id).repositories).toHaveLength(4));
   const shape = () =>

@@ -1,6 +1,7 @@
 /** Boxes at Fly. Nothing outside this folder knows how Fly makes, reaches or removes one. */
 import { randomUUID } from 'node:crypto';
 import type { Duplex, Readable } from 'node:stream';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createWebSocketStream } from 'ws';
 import type { BoxSeller, OpenLink, ScriptResult } from '../contracts.ts';
 import { BoxRefusal } from '../contracts.ts';
@@ -13,15 +14,28 @@ export type { UseLogin } from './api.ts';
 
 const LINK = 'link';
 const LONGEST_LINK_SECONDS = 24 * 60 * 60;
-const SCRIPT_SECONDS = 600;
-/** In Fly's own tests, 100 MB in one command arrived and 200 MB never did. */
-const PIECE_BYTES = 32 * 1024 * 1024;
+/** Fly keeps a command and its box awake when the connection drops, so each command needs an end. */
+const COMMAND_SECONDS = 600;
+/** A program that just started again can cut the first try. */
+const LINK_TRIES = 3;
+const LINK_TRY_MILLISECONDS = 1000;
+/** One piece must arrive before its command ends, so a slow line needs small ones: 14 KB a second. */
+const PIECE_BYTES = 8 * 1024 * 1024;
 /** The script comes as the input, because an address and an argument have a size limit. */
 const RUN = 'script=$(cat); exec </dev/null; eval "$script"';
 
 export function fly_boxes({ use, address }: { use: UseLogin; address?: string }): BoxSeller {
   return new FlyBoxes(new FlyApi(use, address));
 }
+/** False: this login cannot make the key that each link needs, so `connect` can never work. */
+export async function login_opens_links(use: UseLogin, address?: string): Promise<boolean> {
+  return (await read_login(new FlyApi(use, address))).max_child_ttl > 0;
+}
+const read_login = async (api: FlyApi) =>
+  (await api.request('GET', '/tokens/self')) as {
+    expires_at?: string | null;
+    max_child_ttl: number;
+  };
 
 class FlyBoxes implements BoxSeller {
   /** Fly holds a box awake for a fixed time only, so this asks again before the time ends. */
@@ -39,7 +53,7 @@ class FlyBoxes implements BoxSeller {
     const found = await this.api.box(name);
     if (found) {
       if (found.status === 'deleting')
-        throw new BoxRefusal('busy', 'Fly still deletes the earlier cloud computer.', 5);
+        throw new BoxRefusal('busy', 'Fly.io still deletes the earlier cloud computer.', 5);
       if (found.backend === 'sprites_1') throw needs_sprites_2();
       return;
     }
@@ -57,11 +71,7 @@ class FlyBoxes implements BoxSeller {
     throw needs_sprites_2();
   }
   async run(name: string, script: string): Promise<ScriptResult> {
-    return await this.command(
-      name,
-      ['timeout', String(SCRIPT_SECONDS), '/bin/sh', '-lc', RUN],
-      [Buffer.from(script)],
-    );
+    return await this.command(name, ['/bin/sh', '-lc', RUN], [Buffer.from(script)]);
   }
   async write(name: string, path: string, source: Readable): Promise<void> {
     const partial = `${path}.${randomUUID()}.part`;
@@ -98,7 +108,8 @@ class FlyBoxes implements BoxSeller {
     command: readonly string[],
     input: AsyncIterable<Buffer> | Iterable<Buffer>,
   ): Promise<ScriptResult> {
-    return await this.api.about(name, () => run_command(this.api, name, command, input));
+    const limited = ['timeout', String(COMMAND_SECONDS), ...command];
+    return await this.api.about(name, () => run_command(this.api, name, limited, input));
   }
   async start_link(
     name: string,
@@ -120,10 +131,7 @@ class FlyBoxes implements BoxSeller {
       const { data } = (await this.api.request('GET', `${box_path(name)}/services/${LINK}`)) as {
         data: { public_url: string };
       };
-      const login = (await this.api.request('GET', '/tokens/self')) as {
-        expires_at?: string | null;
-        max_child_ttl: number;
-      };
+      const login = await read_login(this.api);
       const now = Math.floor(Date.now() / 1000);
       const login_ends = login.expires_at ? Math.floor(Date.parse(login.expires_at) / 1000) : null;
       // Fly cuts the link when this key or the login above it ends, and it does not say the earlier one.
@@ -137,21 +145,8 @@ class FlyBoxes implements BoxSeller {
         ttl,
         sprites: { [name]: ['proxy'] },
       })) as { token: string };
-      let stream: Duplex;
-      const ignore = (): void => undefined;
-      try {
-        await open_socket(data.public_url.replace(/^http/, 'ws'), token, (socket) => {
-          stream = createWebSocketStream(socket);
-          stream.on('error', ignore);
-        });
-      } catch (error) {
-        // This key is a minute old at most, so its refusal says nothing about the sign-in.
-        if (error instanceof BoxRefusal && error.kind === 'login_ended')
-          throw new BoxRefusal('other', 'Fly did not open the link to the cloud computer.');
-        throw error;
-      }
-      stream!.off('error', ignore);
-      return { stream: stream!, ends_at: now + ttl };
+      const link = data.public_url.replace(/^http/, 'ws');
+      return { stream: await open_link(link, token), ends_at: now + ttl };
     });
   }
   async remove(name: string): Promise<void> {
@@ -175,5 +170,32 @@ class FlyBoxes implements BoxSeller {
       next = page.next_continuation_token;
     } while (next);
     return names;
+  }
+}
+
+async function open_link(address: string, key: string): Promise<Duplex> {
+  const ignore = (): void => undefined;
+  for (let left = LINK_TRIES - 1; ; left -= 1) {
+    let stream: Duplex;
+    try {
+      await open_socket(address, key, (socket) => {
+        stream = createWebSocketStream(socket);
+        stream.on('error', ignore);
+      });
+      stream!.off('error', ignore);
+      return stream!;
+    } catch (error) {
+      if (!(error instanceof BoxRefusal) || !['busy', 'login_ended'].includes(error.kind))
+        throw error;
+      // Fly answered a moment ago and gave this key. So this is about the program, not about Fly.
+      if (left === 0)
+        throw new BoxRefusal(
+          'other',
+          'The cloud computer runs, but its link program does not answer.',
+          null,
+          { cause: error },
+        );
+    }
+    await delay(LINK_TRY_MILLISECONDS);
   }
 }

@@ -6,11 +6,17 @@ import {
   EXECUTOR_MESSAGE_ATTACHMENT_PATH,
 } from '../message_delivery/attachment_transport.ts';
 import { receive_message_attachment } from '../message_delivery/message_attachments.ts';
+import type { HomeGitHubAccess } from '../github/access.ts';
+import {
+  GITHUB_RELAY_PATH,
+  GITHUB_REQUEST_HEADER,
+  read_request,
+} from '../github/relay/contracts.ts';
 import { SERVICE_CALL_PATH } from './service_calls.ts';
 import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 /** Machine credentials select an executor owner before work-incarnation admission. */
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { Readable } from 'node:stream';
 import type { PreparedPreviewRoutes } from '../previews/routes.ts';
@@ -22,9 +28,10 @@ import type { Config } from '../core/config.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
+import { NOT_TAKEN, NotTaken } from '../core/http/not_taken.ts';
 import { sendFile } from '../core/http/static.ts';
 import { trusted_ingress_login } from '../core/http/middleware.ts';
-import { is_executor_link_connection } from '../core/http/executor_link.ts';
+import { machine_code_connection } from '../core/http/machine_code_connection.ts';
 import { is_os_error } from '../core/system_errors.ts';
 import { integer_text, decimal_digit } from '../core/python_integer.ts';
 import { strip_unicode_space } from '../core/whitespace.ts';
@@ -84,6 +91,7 @@ export interface ExecutorHttpServices {
   readonly registry: HomeExecutorRegistry | null;
   readonly previews?: PreparedPreviewRoutes;
   readonly uploads?: AttachmentUploadService;
+  readonly github?: Pick<HomeGitHubAccess, 'serve'>;
 }
 function header_map(request: IncomingMessage): Map<string, string[]> {
   const headers = new Map<string, string[]>();
@@ -95,15 +103,15 @@ function header_map(request: IncomingMessage): Map<string, string[]> {
 }
 /**
  * Credentials bind this claim to a destination after trusted ingress admission. Trusted
- * ingress is the Tailscale login, or the local executor link in its place.
+ * ingress is the Tailscale login, or a machine link in its place. The link of another computer
+ * accepts only the machine of that computer.
  */
 export function executor_ingress_claim(raw: IncomingMessage, trusted_login: string | null): string {
   const headers = header_map(raw);
-  if (is_executor_link_connection(raw.socket)) {
+  const link = machine_code_connection(raw.socket);
+  if (link !== null) {
     if (headers.has('tailscale-user-login'))
-      throw new ExecutorValidationError(
-        'the local executor link does not accept a Tailscale login',
-      );
+      throw new ExecutorValidationError('a machine link does not accept a Tailscale login');
   } else if (!trusted_login)
     throw new ExecutorValidationError('trusted executor ingress is required');
   for (const [name, values] of headers)
@@ -114,6 +122,8 @@ export function executor_ingress_claim(raw: IncomingMessage, trusted_login: stri
   const claimed_id = headers.get(EXECUTOR_ID)?.[0];
   if (!claimed_id || claimed_id.length > 128)
     throw new ExecutorValidationError('executor identity is required');
+  if (link !== null && link !== 'home computer' && link.machine_id !== claimed_id)
+    throw new ExecutorValidationError('this link belongs to another machine');
   return claimed_id;
 }
 function authenticated_machine(
@@ -160,6 +170,7 @@ class BodyTooLarge extends PlannerError {
   }
 }
 function error_reply(reply: FastifyReply, error: PlannerError): FastifyReply {
+  if (error instanceof NotTaken) reply.headers(NOT_TAKEN);
   const status =
     error instanceof BodyTooLarge
       ? 413
@@ -352,10 +363,11 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       if (
         services.trial?.active &&
         (request.routeOptions.url !== '/api/executor/lease' ||
-          !is_executor_link_connection(request.raw.socket))
+          machine_code_connection(request.raw.socket) !== 'home computer')
       ) {
         return reply
           .code(503)
+          .headers(NOT_TAKEN)
           .send({ detail: 'The home update has not admitted machine work yet.' });
       }
     });
@@ -369,8 +381,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       );
     const endpoint_for = async (request: FastifyRequest) => {
       const machine_id = authenticate(request);
-      if (services.registry === null)
-        throw new PlannerError('retry_later', 'executor endpoint unavailable');
+      if (services.registry === null) throw new NotTaken('executor endpoint unavailable');
       return services.registry.ensure(machine_id);
     };
     const current_for = async (request: FastifyRequest) => {
@@ -391,8 +402,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         if (!(error instanceof PlannerError) || error.code === MACHINE_REMOVED_CODE) throw error;
         throw new HttpError(403, error.message);
       }
-      if (services.registry === null)
-        throw new PlannerError('retry_later', 'executor endpoint unavailable');
+      if (services.registry === null) throw new NotTaken('executor endpoint unavailable');
       const endpoint = await services.registry.ensure(machine_id);
       endpoint.record_contact();
       const updates = services.registry.update_service_for(machine_id);
@@ -466,7 +476,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
           );
           validate_identity(lease.identity);
           const incarnation = lease.identity.executor_incarnation;
-          if (machine === home && is_executor_link_connection(request.raw.socket)) {
+          if (machine === home && machine_code_connection(request.raw.socket) === 'home computer') {
             trial.observed(incarnation);
             reply.raw.once('finish', () => trial.replied(incarnation));
           }
@@ -506,7 +516,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
             reply,
             await endpoint.poll(identity, after, wait, {
               signal: cancellation.signal,
-              local: is_executor_link_connection(request.raw.socket),
+              local: machine_code_connection(request.raw.socket) === 'home computer',
             }),
             'MailboxPollReply',
             MAX_MAILBOX_POLL_BYTES,
@@ -775,6 +785,33 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         return typed_reply(reply, value, 'CommandRunCredentialValue');
       }),
     );
+    if (services.github !== undefined) {
+      const github = services.github;
+      app.post(
+        GITHUB_RELAY_PATH,
+        { config: { uncompressed: true } },
+        work(async (request, reply) => {
+          const { endpoint, identity } = await current_for(request);
+          const wanted = read_request(String(request.headers[GITHUB_REQUEST_HEADER] ?? ''));
+          const caller = endpoint.github_caller(identity, wanted);
+          reply.hijack();
+          try {
+            await github.serve(
+              caller,
+              wanted,
+              source(request),
+              reply.raw,
+              reply.getHeaders() as OutgoingHttpHeaders,
+            );
+          } catch (error) {
+            // The machine has no answer yet, or only a part of one, so only a break is honest.
+            if (!reply.raw.destroyed) console.warn('A GitHub request broke off:', String(error));
+            reply.raw.destroy();
+          }
+          return reply;
+        }),
+      );
+    }
     app.post(
       '/api/executor/reads',
       work(async (request, reply) => {
@@ -871,9 +908,10 @@ function install_preview_websocket(app: FastifyInstance, services: ExecutorHttpS
     if (!match) return;
     const operation = async () => {
       const headers = header_map(request);
-      const trusted = is_executor_link_connection(request.socket)
-        ? null
-        : trusted_ingress_login(services.config, headers, 'websocket');
+      const trusted =
+        machine_code_connection(request.socket) === null
+          ? trusted_ingress_login(services.config, headers, 'websocket')
+          : null;
       const machine_id = authenticated_machine(request, trusted, services);
       const location = services.database.read((sql) => read_server_location(sql)!);
       if (
