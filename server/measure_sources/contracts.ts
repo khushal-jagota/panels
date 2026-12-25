@@ -3,7 +3,13 @@ import type { Observation, OutputMeasure } from '../measures/contracts.ts';
 import type { CandidateDatasetResult, OutputDataset } from '../datasets/contracts.ts';
 import type { CredentialResolver } from '../connections/keys/index.ts';
 import type { ActionAnswer, ActionRequest } from '../connections/contracts.ts';
+import type {
+  ScriptFault,
+  ScriptLimits as RuntimeLimits,
+  ScriptMetrics as RunMetrics,
+} from '../script_runner/contracts.ts';
 import type { NumericJSON } from '../core/http/numeric_json.ts';
+export type { RunMetrics, RuntimeLimits };
 export interface SourceScope {
   project_id: string;
   account: string;
@@ -57,23 +63,9 @@ export type FailureCode =
   | 'stale_definition'
   | 'budget_exhausted'
   | 'interrupted';
-export type RuntimeBudget = 'wall_seconds' | 'output_bytes' | 'response_bytes' | 'heap_bytes';
-export interface RunFailure {
-  code: FailureCode;
-  budget: RuntimeBudget | null;
-  http_status: number | null;
+export interface RunFailure extends ScriptFault<FailureCode> {
   measure_id: string | null;
   date: string | null;
-  exception_type: string | null;
-  source_line: number | null;
-  response_body: string | null;
-}
-export interface RunMetrics {
-  request_count: number;
-  response_bytes: number;
-  child_output_bytes: number;
-  elapsed_milliseconds: number;
-  script_cpu_milliseconds: number;
 }
 export interface HistoryWindow {
   first_date: string;
@@ -116,12 +108,6 @@ export interface SourceRunDetail {
   run: SourceRun;
   test_candidates: NumericJSON<CandidateObservation[]> | null;
   test_dataset_results: NumericJSON<CandidateDatasetResult[]> | null;
-}
-export interface RuntimeLimits {
-  wall_seconds: number;
-  output_bytes: number;
-  response_bytes: number;
-  heap_megabytes: number;
 }
 export interface RunAdmission {
   run: SourceRun;
