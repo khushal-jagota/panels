@@ -43,11 +43,13 @@ function agents(
 }
 
 // Risk: a question goes to the wrong one of two agents, or its limit counts for the other one.
+// Risk: the setup names the wrong agent when one does not answer.
 test('each of two agents answers for its own model, also when both models have one name', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'memory-agents-'));
   const { memory, asked } = agents(folder, {
     first: { models: ['shared-1'], answers: true },
     second: { models: ['shared-1'], signed_out: true },
+    third: { models: ['other-1'] },
   });
   try {
     const { models, problem } = await memory.models({
@@ -72,6 +74,16 @@ test('each of two agents answers for its own model, also when both models have o
       ['first', 'shared-1'],
       ['second', 'shared-1'],
     ]);
+    const checked = (middle: string, model_id: string) =>
+      memory.check({
+        small: { backend_key: key('first'), model_id: 'shared-1' },
+        middle: { backend_key: key(middle), model_id },
+      });
+    expect(await checked('first', 'shared-1')).toBe(null);
+    expect(await checked('third', 'other-1')).toEqual({
+      kind: 'did_not_answer',
+      agent_label: 'THIRD',
+    });
   } finally {
     await memory.stop();
     rmSync(folder, { recursive: true, force: true });

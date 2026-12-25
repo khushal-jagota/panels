@@ -10,6 +10,7 @@ const new_state = (): MemoryState => ({
   gbrain_version: null,
   applied_settings: {},
   search_key: null,
+  applied_search_service: null,
   applied_search_key: null,
   database_is_changing: false,
   next_night: null,

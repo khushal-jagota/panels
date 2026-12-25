@@ -4289,11 +4289,11 @@ details:not([open]) > summary > .manager-workspace-chevron {
   /* A Ticket's or a Manager's reading area starts under the line, so its open conversation can still
    * reach the top; anything else in the panel (a destination, a loading or failed page) starts under it. */
   :is(.ticket-reading, .manager-reading) { margin-top: var(--stage-card-height); }
-  .board-workspace-right:not(:has(.ticket-reading, .manager-reading, [data-review-root])) { padding-top: var(--stage-card-height); }
-  /* A Review card is a whole page under a clear line: it draws its own (ReviewTopLine). */
-  .board-workspace-right:has([data-review-root]) > .stage-top-line { background: none; pointer-events: none; }
-  .board-workspace-right:has([data-review-root]) > .stage-top-line::after { display: none; }
-  .board-workspace-right:has([data-review-root]) > .stage-top-line .page-line-controls { pointer-events: auto; }
+  .board-workspace-right:not(:has(.ticket-reading, .manager-reading, [data-review-root], [data-memory-setup])) { padding-top: var(--stage-card-height); }
+  /* A Review card is a whole page under a clear line: it draws its own (ReviewTopLine). The setup of the memory is one too. */
+  .board-workspace-right:has([data-review-root], [data-memory-setup]) > .stage-top-line { background: none; pointer-events: none; }
+  .board-workspace-right:has([data-review-root], [data-memory-setup]) > .stage-top-line::after { display: none; }
+  .board-workspace-right:has([data-review-root], [data-memory-setup]) > .stage-top-line .page-line-controls { pointer-events: auto; }
   .destination-pane--document { padding-top: 0; }
   :is(.page-title, .ticket-head > .ticket-title-row, .manager-workspace-head .manager-workspace-title, .review-screen .review-ticket-title),
   .manager-page .manager-column .manager-workspace-head .manager-workspace-title { margin-top: 0; }
