@@ -19,8 +19,26 @@ export const GROUPS = [
       "How do I stop an agent?", "Does it release things without asking me?", "Is it free?",
     ],
   },
+  {
+    title: "Compare",
+    pages: ["Regular Staff and AI bots", "Regular Staff and coding apps"],
+    // Pages that are not in the menu. The menu marks the page that they stand under.
+    under: {
+      "Regular Staff and AI bots": [
+        "Regular Staff and OpenClaw", "Regular Staff and Hermes Agent", "Regular Staff and Dots", "Regular Staff and Claude Duet", "Regular Staff and Muse",
+        "Regular Staff and Manus", "Regular Staff and Lindy", "Regular Staff and Grok Bot", "Regular Staff and Paperclip",
+      ],
+      "Regular Staff and coding apps": [
+        "Regular Staff and Claude desktop", "Regular Staff and ChatGPT with Codex", "Regular Staff and Conductor", "Regular Staff and T3 Code",
+        "Regular Staff and Orca", "Regular Staff and Herdr", "Regular Staff and Warp", "Regular Staff and Paradev",
+      ],
+    },
+  },
   { title: "Help", pages: ["When something goes wrong", "What is new", "Word list"] },
 ];
+
+/** A shorter title for the menu. */
+export const MENU_TITLES = { "Regular Staff and AI bots": "AI bots", "Regular Staff and coding apps": "Coding apps" };
 
 /**
  * These pages describe features that are not released. The website leaves them out, and a link to one is
