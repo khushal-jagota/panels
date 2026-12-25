@@ -69,6 +69,7 @@ One switch, Urgent messages, covers Tickets, Managers and the Chief. It works wh
 ## Code
 
 - `server/notifications/`: flags and edges (`attention.ts`), the policy (`logic/policy.ts`), deliveries, preferences, Web Push, APNs, the Live Activity (`live_activity.ts`), and the desktop streams (`desktop_streams.ts`).
+- `push_service/`: the service that passes locked notifications from other homes to Apple, and its runbook. It is not live yet.
 - `ios/PanelsLiveActivity/`: the widget extension that draws the Lock Screen card and the Island.
 - `server/notifications/service-worker.js`: the browser service worker.
 - `web/src/components/settings/NotificationSettings.svelte`: the settings section.
