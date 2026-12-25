@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { ConnectionOperations } from '../connections/service.ts';
 import { boxes_of_accounts } from './compose.ts';
 import { boxes_key, FlySignIn } from './sign_in.ts';
@@ -59,7 +59,9 @@ beforeEach(async () => {
         : [400, { error: 'invalid_request' }];
     if (path === '/oauth2/revoke') return [live.delete(form.get('token')!) ? 200 : 400, {}];
     if (form.get('claim_token') === 'claim')
-      return approved ? [200, login()] : [400, { error: 'authorization_pending' }];
+      return approved
+        ? [200, { ...login(), assertion_expires: '2027-03-25' }]
+        : [400, { error: 'authorization_pending' }];
     return form.get('assertion') === 'identity' && !revoked_by_person
       ? [200, login()]
       : [400, { error: 'invalid_grant' }];
@@ -83,6 +85,7 @@ afterEach(async () => {
 });
 
 test('a sign-in waits for the person, renews, and leaves no login at Fly when it ends', async () => {
+  const told = vi.spyOn(console, 'info').mockImplementation(() => {});
   await expect(sign_in.start('no address')).rejects.toThrow('did not accept this email address');
   const attempt = await sign_in.start('mira@example.com');
   expect(attempt).toMatchObject({ user_code: '123456', sign_in_url: 'https://fly.io/claim' });
@@ -100,6 +103,10 @@ test('a sign-in waits for the person, renews, and leaves no login at Fly when it
   const next = await sign_in.renew(first.login);
   if (next.state !== 'renewed') throw new Error(next.state);
   expect(boxes_key(next.login)).toBe('boxes-3');
+  // Fly says one time when the person must sign in again. The log keeps it, without the login.
+  expect(told.mock.calls.flat().at(-1)).toBe(
+    'Fly.io login renewed: assertion_expires "2027-03-25"',
+  );
   expect(await sign_in.login_works(next.login)).toBe(true);
   expect(await sign_in.end_login(next.login)).toBe(true);
   expect(live.size).toBe(0);

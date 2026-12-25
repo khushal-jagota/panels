@@ -190,6 +190,9 @@ export class ConnectionOperations {
     act: (login: string) => Promise<Acted<T>>,
   ): Promise<ProgramAnswer<T>> {
     const { account_id, tools, input, after_allow, sign_in_reason } = action;
+    const { service, service_name } = this.accounts.read(account_id);
+    if (caller !== null && 'principal' in caller && this.home_only(service))
+      throw new PlannerError('agent_forbidden', `Only Regular Staff itself uses ${service_name}.`);
     // A lease of the cards still saves in a pause, and no new work can start there.
     const { write_admission } = this.runtime.core;
     if (!write_admission.admits('write')) throw write_admission.refusal();
@@ -325,6 +328,10 @@ export class ConnectionOperations {
       .catch((error: unknown) =>
         console.error('interrupted connection actions could not be told', error),
       );
+  }
+  /** For a move of the home: nothing changes a login between this and the next action. */
+  async rest(): Promise<void> {
+    await this.runtime.connector.rest();
   }
   async close(options: StopOptions): Promise<void> {
     if (this.timer) clearInterval(this.timer);

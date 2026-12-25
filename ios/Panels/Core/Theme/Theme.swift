@@ -6,11 +6,15 @@ extension PanelsTheme {
     static let surface = Color(dark: 0x151515, light: Paper.page)
     /// Focus mirrors the conversation tokens without changing Full's surfaces.
     enum Focus {
-        static let bubbleOwn = Color(dark: 0x2a55c9, light: 0x254fc3) // --cv-bubble-own
-        static let bubbleOwnInk = Color(hex: 0xffffff) // --cv-bubble-own-ink
-        static let queuedInk = Color(dark: 0xc6d3f6, light: 0x254fc3) // --cv-queued-ink
+        static let bubbleOwn = Color(dark: 0x3b3b3b, light: 0xe6e1d7) // --cv-bubble-own
+        static let bubbleOwnInk = Color(dark: 0xf2f2f2, light: 0x1b1812) // --cv-bubble-own-ink
+        /// Code in the User's bubble.
+        static let ownCodeSurface = PanelsTheme.lift.opacity(0.10)
         static let bubble = Color(dark: 0x242424, light: Paper.card) // --cv-bubble
         static let codeSurface = Color(dark: 0x1a1a1a, light: Paper.well) // --cv-code-surface
+        static let shadowNear = Color(dark: .clear, light: PanelsTheme.lift.opacity(0.10))
+        static let shadowFar = Color(dark: .clear, light: PanelsTheme.lift.opacity(0.08))
+        static let failureOutline = Item.failure
         static let radius: CGFloat = 18
         static let spinnerTrack = Item.ringTrack
         static let pictureWidth: CGFloat = 220

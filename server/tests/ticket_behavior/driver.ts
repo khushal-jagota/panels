@@ -47,8 +47,9 @@ import {
   ContextCompacted,
   TurnEnded,
 } from '../../conversation/backends/contracts.ts';
-import type { BackendChild } from '../../conversation/backends/contracts.ts';
+import type { AccountLimit, BackendChild } from '../../conversation/backends/contracts.ts';
 import { run as run_cli } from '../../cli/main.ts';
+import { decode_event_arguments, encode_backend_event } from '../../executor/backend_events.ts';
 import type { CommandResult } from '../../cli/contracts.ts';
 import type { SentPiece } from '../../conversation/http.ts';
 import { AutomaticStartAdmission } from '../../conversation/start_admission/index.ts';
@@ -255,6 +256,8 @@ export interface World {
   end_turn(ticket: string, ending?: 'completed' | 'failed'): Promise<void>;
   /** The Worker's tool says that it cannot use the model. The machine lists only these. */
   refuse_model(ticket: string, listed: string[]): Promise<void>;
+  /** The Worker's tool fails the turn with its own words, and says that they mean this limit. */
+  reach_limit(ticket: string, limit: AccountLimit): Promise<void>;
   /** End the running turn of a supervisor. */
   end_supervisor_turn(supervisor: Supervisor): Promise<void>;
   turn_running(ticket: string): Promise<boolean>;
@@ -983,6 +986,17 @@ export async function open_world(): Promise<World> {
       current.context.database.write((tx) => save_machine_model_list(tx, HOME_MACHINE_ID, card));
       const child = current.registry.child(ticket_conversation(ticket)!);
       await child.emit(new TurnEnded({ ending: 'failed', model_not_found: true }));
+      await child.flush_events();
+    },
+    async reach_limit(ticket, account_limit) {
+      const child = current.registry.child(ticket_conversation(ticket)!);
+      // The tool runs on a machine, so its event crosses to the home as JSON.
+      const [method, sent] = encode_backend_event(
+        new TurnEnded({ ending: 'failed', error_summary: 'own words', account_limit }),
+      );
+      await child.emit(
+        decode_event_arguments({ method, arguments: JSON.parse(JSON.stringify(sent)) }),
+      );
       await child.flush_events();
     },
     end_supervisor_turn: (supervisor) => end(supervisor_conversation(supervisor), 'completed'),

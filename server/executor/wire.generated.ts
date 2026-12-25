@@ -12,6 +12,7 @@ export type AcceptanceReceipt = {
   sender_id: string;
   submission_id: string;
 };
+export type AccountLimit = { resets_at: string | null; this_model_only: boolean };
 export type AgentMessageCompleted = { content: MessageContent };
 export type AgentMessageDelta = { text_delta: string };
 export type AgentTurnStarted = { native_timer?: boolean; reason: string };
@@ -247,6 +248,7 @@ export type CommandRunEnded = {
 };
 export type CommandRunEnding =
   'exited' | 'timed_out' | 'interrupted' | 'stopped' | 'not_started' | 'failed';
+export type CommandRunIdentity = { attempt_id: string; ticket_id: string };
 export type CommandRunRequest = {
   attempt_id: string;
   bring_ticket_files?: boolean;
@@ -402,6 +404,7 @@ export type LeaseReply = {
   accepted_at_vps_ms: number;
   agent_started_turns?: boolean;
   away_after_seconds: number;
+  home_sign_ins?: boolean;
   mailbox_high_sequence: number;
   native_timers?: boolean;
   server_move?: ServerMoveNotice | null;
@@ -602,7 +605,12 @@ export type ServerLocation = {
   state: 'active' | 'moved';
 };
 export type ServerMoveNotice = { move_id: string };
-export type ServiceCall = { body: JsonObject; child: ChildReference; path: string };
+export type ServiceCall = {
+  body: JsonObject | null;
+  child: ChildReference | null;
+  command_run: CommandRunIdentity | null;
+  path: string;
+};
 export type StartRun = {
   bring_ticket_files?: boolean;
   canonical_skill_snapshot: CanonicalSkillSnapshot;
@@ -670,6 +678,7 @@ export type ToolCallStarted = {
 };
 export type ToolCallStatus = 'completed' | 'failed';
 export type TurnEnded = {
+  account_limit?: AccountLimit | null;
   ending: ConversationTurnEnding;
   error_summary?: string | null;
   model_not_found?: boolean;

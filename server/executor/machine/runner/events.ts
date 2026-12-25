@@ -22,6 +22,7 @@ import type {
 } from './lifecycle_contracts.ts';
 import { bounded_detail, same_wire } from './logic/outcomes.ts';
 import { event_without_keys } from './logic/key_redaction.ts';
+import type { MachineSecrets } from './logic/key_redaction.ts';
 import { randomUUID } from 'node:crypto';
 import { decode_value } from '../../protocol.ts';
 import { same_reference } from '../../child_reference.ts';
@@ -30,10 +31,10 @@ import { same_reference } from '../../child_reference.ts';
 function clean_arguments(
   event: BackendEventValue,
   capability: string,
-  machine_credential: string | null,
+  machine_secrets: MachineSecrets,
 ) {
   const [method, encoded] = encode_backend_event(event);
-  const arguments_ = event_without_keys(encoded, capability, machine_credential);
+  const arguments_ = event_without_keys(encoded, capability, machine_secrets);
   return [
     method,
     typeof arguments_.detail === 'string'
@@ -75,7 +76,7 @@ export class MachineRunnerEvents implements MachineRunnerEventsContract {
             const [method, arguments_] = clean_arguments(
               new AgentTurnStarted({ reason, native_timer }),
               child.capability,
-              this.dependencies.machine_credential(),
+              this.dependencies.secrets(),
             );
             await this.dependencies.publication.add({
               submission_id,
@@ -178,7 +179,7 @@ export class MachineRunnerEvents implements MachineRunnerEventsContract {
     const [method, arguments_] = clean_arguments(
       event,
       child.capability,
-      this.dependencies.machine_credential(),
+      this.dependencies.secrets(),
     );
     const files_can_differ =
       method === 'agent_message_completed' ||
