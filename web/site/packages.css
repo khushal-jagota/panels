@@ -19,6 +19,9 @@
 .ihead .btn{height:46px;padding:0 22px}
 .iline{margin-top:6px;font-size:19px;line-height:1.45;color:var(--ink-soft)}
 .have{margin-top:12px;font-size:14px;color:var(--ink-3)}
+.have a{text-decoration:underline;text-underline-offset:3px}
+.bar .short{display:none}
+@media (max-width:479px){.bar .long{display:none}.bar .short{display:inline}}
 .have b{font-weight:600;color:var(--ink-soft)}
 .failed{margin-top:28px;font-size:17px;color:var(--ink-soft)}
 .facts{display:grid;gap:12px;margin:28px 0 0}

@@ -457,6 +457,8 @@ interface FetchPresence {
   refusal_json: string | null;
 }
 export interface FetchRows {
+  /** Work that was never sent has a number that the machine already passed. */
+  passed: boolean;
   replaced: readonly FetchRow[];
   candidates: readonly FetchRow[];
   presence: FetchPresence | null;
@@ -843,7 +845,37 @@ export function read_fetch_rows(
       "WHERE machine_id=? AND executor_incarnation=? AND command_sequence>? AND state IN ('waiting','delivered') ORDER BY command_sequence LIMIT ?",
     [machine_id, incarnation, after, MAX_MAILBOX_POLL_COMMANDS],
   );
-  return { replaced, candidates, presence };
+  const passed =
+    sql.get(
+      "SELECT 1 FROM executor_commands WHERE machine_id=? AND executor_incarnation=? AND command_sequence<=? AND state IN ('waiting','delivered') AND state='waiting' LIMIT 1",
+      [machine_id, incarnation, after],
+    ) !== undefined;
+  return { passed, replaced, candidates, presence };
+}
+/**
+ * A restored home counts on from the backup, so it can give new work a number that the machine
+ * already passed. All waiting work moves past that number, because its order must stay.
+ */
+export function renumber_waiting_commands(
+  tx: TransactionSql,
+  incarnation: string,
+  after: number,
+  machine_id: string,
+): void {
+  const rows = tx.all<{ sequence: string }>(
+    "SELECT CAST(command_sequence AS TEXT) AS sequence FROM executor_commands WHERE machine_id=? AND executor_incarnation=? AND state IN ('waiting','delivered') AND state='waiting' ORDER BY command_sequence",
+    [machine_id, incarnation],
+  );
+  const last = tx.get<{ value: string }>(
+    "SELECT CAST(seq AS TEXT) AS value FROM sqlite_sequence WHERE name='executor_commands'",
+  )!.value;
+  let sequence = Math.max(counter(last), after);
+  for (const row of rows)
+    tx.run(
+      "UPDATE executor_commands SET command_sequence=?,command_json=json_set(command_json,'$.command_sequence',?) WHERE command_sequence=?",
+      [counter(++sequence), sequence, counter(row.sequence)],
+    );
+  tx.run("UPDATE sqlite_sequence SET seq=? WHERE name='executor_commands'", [sequence]);
 }
 /** The machine sent no lease while this poll was held, so its answer can reach nobody. */
 function held_poll_is_dead(
