@@ -3,6 +3,10 @@ description: Choose what your agents ask you, and what they can reach.
 ---
 Regular Staff runs the agents that you already use, such as Claude Code and Codex, on your own computer. You choose what they ask you and what they can reach.
 
+## Choose what your accounts ask
+
+In **Settings**, [[Connections]], you choose for each account what your agents must ask you. A new account, such as your mail, starts on **Ask before changes**: reading goes ahead, and a change asks first. GitHub starts on **No permissions**, which means that nothing asks. You can set it to **Ask before changes** too.
+
 ## Make Claude Code ask
 
 One line in Claude Code's own settings makes it ask you before it changes a file or runs most commands. The question waits for you in [[Review]]. Simple steps, such as listing files, need no question.
