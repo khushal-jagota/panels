@@ -546,6 +546,11 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
             'MailboxPollReply',
             MAX_MAILBOX_POLL_BYTES,
           );
+        } catch (error) {
+          // The machine left while it waited, as each computer does that goes to sleep.
+          if (cancellation.signal.aborted && (error as Error).name === 'AbortError')
+            return reply.code(400).send();
+          throw error;
         } finally {
           reply.raw.off('close', disconnected);
         }
