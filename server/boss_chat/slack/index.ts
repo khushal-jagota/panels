@@ -72,7 +72,8 @@ export class SlackPlace implements Place {
   private down_since: number | null;
   /** Null until Slack says that the saved key is for the linked workspace and bot. */
   private bot_token: string | null = null;
-  private key_in_use = '';
+  /** Null while nothing is linked, so that a home without Slack does not open a key at each write. */
+  private key_in_use: string | null = null;
   private again = new AbortController();
   private readonly access_changed = new Signal();
 
@@ -196,8 +197,8 @@ export class SlackPlace implements Place {
     return bot_token && app_token ? { bot_token, app_token } : null;
   }
   private follow_the_key(): void {
-    if (!this.pending && JSON.stringify(this.saved_tokens()) !== this.key_in_use)
-      this.connect_again();
+    if (this.pending || this.key_in_use === null) return;
+    if (JSON.stringify(this.saved_tokens()) !== this.key_in_use) this.connect_again();
   }
   private connect_again(): void {
     this.problem = null;
@@ -218,9 +219,10 @@ export class SlackPlace implements Place {
     while (!session.stop.signal.aborted) {
       this.again = new AbortController();
       const signal = AbortSignal.any([session.stop.signal, this.again.signal]);
-      const saved = this.saved_tokens();
-      this.key_in_use = JSON.stringify(saved);
-      const tokens = this.pending?.tokens ?? (this.link() && !this.problem ? saved : null);
+      const linked = this.link() !== null;
+      const saved = linked ? this.saved_tokens() : null;
+      this.key_in_use = linked ? JSON.stringify(saved) : null;
+      const tokens = this.pending?.tokens ?? (this.problem ? null : saved);
       if (!tokens) {
         await aborted(signal);
         continue;
@@ -299,9 +301,9 @@ export class SlackPlace implements Place {
       answer: null,
     };
     this.key_in_use = JSON.stringify(tokens);
-    clearTimeout(pending.timer);
     this.setup.saved_keys.set(SLACK_KEY, { kind: 'fields', fields: { ...tokens } });
     this.setup.saved.write(JSON.stringify(link));
+    clearTimeout(pending.timer);
     this.pending = null;
     this.bot_token = tokens.bot_token;
     this.access_changed.emit();

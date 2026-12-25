@@ -104,7 +104,7 @@ async function home() {
 const last = (slack: SlackStandIn) => slack.chat.at(-1)!;
 
 // Risk: a stranger, or a program, becomes the person whose words The Boss follows.
-test('only a typed code from a direct chat links Slack, and the code ends', async () => {
+test('only the newest code, typed in a direct chat, links Slack', async () => {
   const { place, slack, connect, open, saved_keys, kept, texts } = await home();
   open();
   await expect(place.connect({ ...STAND_IN_TOKENS, bot_token: 'xoxp-invented' })).rejects.toThrow(
