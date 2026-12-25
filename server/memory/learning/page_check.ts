@@ -4,27 +4,22 @@
  */
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { atomic_write_json } from '../../environments/updates/attempts.ts';
-import { own_words, TIMELINE } from './note.ts';
+import { one_line, TIMELINE, with_marks_again } from './page_parts.ts';
 import { above_timeline, IS_JOINED, type LearnedPages } from './pages.ts';
 
 type Pages = ReadonlyMap<string, string>;
 export type AllowedChange =
   /** New remarks from the words of the User in this one note. */
-  | { readonly kind: 'filing'; readonly note: string }
+  | { readonly kind: 'filing'; readonly note: string; readonly own_words: readonly string[] }
   /** The same remarks in fewer pages. */
   | { readonly kind: 'join' }
   /** Lines that name another page. */
   | { readonly kind: 'links' };
 
-const one_line = (text: string) => text.replace(/\s+/g, ' ').trim();
 /** What a model writes in another way, although the words are the same. */
 const plain = (text: string) =>
   one_line(
-    text
-      .replace(/[“”„]/g, '"')
-      .replace(/[‘’]/g, "'")
-      .replaceAll('\\"', '"')
-      .replaceAll('[ [', '[['),
+    with_marks_again(text).replace(/[“”„]/g, '"').replace(/[‘’]/g, "'").replaceAll('\\"', '"'),
   );
 /** GBrain adds such a block to a page by itself, at any time, when another page names it. */
 const BLOCK_OF_GBRAIN =
@@ -100,8 +95,7 @@ const folder_of = (slug: string) => slug.slice(0, slug.lastIndexOf('/'));
 /** What is wrong with the changes. Empty when each one is allowed. */
 export function wrong_changes(old_pages: Pages, pages: Pages, allowed: AllowedChange): string[] {
   const [before, after] = [text_of(old_pages), text_of(pages)];
-  const messages =
-    allowed.kind === 'filing' ? own_words(before.get(allowed.note) ?? '').map(plain) : [];
+  const messages = allowed.kind === 'filing' ? allowed.own_words.map(plain) : [];
   const in_folder = (pages: Pages, folder: string) =>
     [...pages].flatMap(([slug, page]) =>
       folder_of(slug) === folder && !slug.includes(IS_JOINED) ? remarks_of(page) : [],

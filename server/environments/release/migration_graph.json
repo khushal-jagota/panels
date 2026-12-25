@@ -387,8 +387,11 @@
     "ts_20270216_learning": [
       "ts_20270215_memory_sources"
     ],
-    "ts_20270217_waiting_claims": [
+    "ts_20270217_learning_notes": [
       "ts_20270216_learning"
+    ],
+    "ts_20270218_waiting_claims": [
+      "ts_20270217_learning_notes"
     ],
     "worker_cleanup_recheck": [
       "worker_supervision"

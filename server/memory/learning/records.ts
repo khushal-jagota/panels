@@ -322,19 +322,57 @@ export interface Supervisor {
   readonly id: string;
   readonly title: string;
 }
-/** The Boss and each Manager that is not settled and that the User talked to on this day. */
+/** The Boss and each Manager that the User talked to on this day, also one that is settled now. */
 export function supervisors_of_day(sql: ReadSql, date: string, time_zone: string): Supervisor[] {
   const { from, until } = day_bounds(date, time_zone);
+  const at_work = conversations_at_work(sql, from, until);
   return sql
-    .all<Supervisor>('SELECT id,title FROM managers WHERE settled=0 AND archived_at IS NULL')
+    .all<Supervisor>('SELECT id,title FROM managers')
     .filter(({ id }) =>
-      supervisor_conversations(sql, id).some((conversation_id) =>
-        conversation_lines(sql, conversation_id, 'manager', from, until).some(
-          ({ by, text }) => by === 'user' && text.trim(),
-        ),
+      supervisor_conversations(sql, id).some(
+        (conversation_id) =>
+          at_work.has(conversation_id) && user_spoke(sql, conversation_id, 'manager', from, until),
       ),
     );
 }
+/**
+ * The finished Tickets that the memory knows and that the User wrote in on this day, after the end.
+ * A word in the second of the end is the approval itself.
+ */
+export function tickets_with_later_words(sql: ReadSql, date: string, time_zone: string): string[] {
+  const { from, until } = day_bounds(date, time_zone);
+  const ids = [...conversations_at_work(sql, from, until)].flatMap((conversation_id) => {
+    const ticket = sql.get<{ id: string; done_at: number }>(
+      `SELECT t.id,t.done_at FROM tickets t JOIN ticket_conversations c ON c.ticket_id=t.id
+       WHERE c.conversation_id=? AND t.done_at<? AND EXISTS
+         (SELECT 1 FROM learning_work WHERE kind='ticket' AND subject_id=t.id)`,
+      [conversation_id, until],
+    );
+    if (!ticket) return [];
+    const after = Math.max(ticket.done_at + 1, from);
+    return user_spoke(sql, conversation_id, 'worker', after, until) ? [ticket.id] : [];
+  });
+  return [...new Set(ids)];
+}
+/** A question of an agent gets its answer in a turn, so a turn or a prompt shows each one. */
+function conversations_at_work(sql: ReadSql, from: number, until: number): ReadonlySet<string> {
+  const rows = sql.all<{ conversation_id: string }>(
+    `SELECT DISTINCT conversation_id FROM conversation_events
+     WHERE kind IN ('prompt','agent_turn_started') AND created_at>=? AND created_at<?`,
+    [from, until],
+  );
+  return new Set(rows.map(({ conversation_id }) => conversation_id));
+}
+const user_spoke = (
+  sql: ReadSql,
+  conversation_id: string,
+  own: Speaker,
+  from: number,
+  until: number,
+): boolean =>
+  conversation_lines(sql, conversation_id, own, from, until).some(
+    ({ by, text }) => by === 'user' && text.trim(),
+  );
 export function read_day_work(
   sql: ReadSql,
   manager_id: string,
