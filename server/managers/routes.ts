@@ -57,6 +57,12 @@ import { AttachmentUploadService } from '../conversation/attachment_uploads/serv
 import { check_page_actions } from '../action_buttons/check.ts';
 import { keep_page_html } from './page_html.ts';
 import {
+  read_review_final_page,
+  review_page_readings_snapshot,
+  unsaved_chart_readings,
+  write_review_final_page,
+} from './review_final_page.ts';
+import {
   named_choice,
   parse_owner_send_body,
   conversation_message_content,
@@ -597,6 +603,45 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     pageApp.addContentTypeParser('*', { parseAs: 'string' }, (request, body, done) => {
       if (!request.headers['content-type']) pageParser(request, body, done);
       else done(null, body);
+    });
+    pageApp.get('/managers/chief/review-page', async () => database.read(read_review_final_page));
+    pageApp.patch('/managers/chief/review-page', async (request, reply) => {
+      if (!dictionaryBody(request.body, reply)) return;
+      const body = request.body;
+      return database.write((tx) =>
+        write_review_final_page(
+          tx,
+          () => new AttachmentUploadService(database, services.config.db_path),
+          body,
+          clock.nowUnix(),
+        ),
+      );
+    });
+    pageApp.get<{ Querystring: { part?: string; ranges?: string; chart_ranges?: string } }>(
+      '/managers/chief/review-page/readings',
+      async (request) =>
+        database.read((sql) =>
+          review_page_readings_snapshot(
+            sql,
+            calendar_now(clock),
+            clock instanceof TestClock ? clock.isoformat() : undefined,
+            request.server.server,
+            scalarQueries(request.query),
+          ).read(),
+        ),
+    );
+    // It saves nothing. The preview draws a page with it before a save.
+    pageApp.post('/managers/chief/review-page/readings', async (request, reply) => {
+      if (!dictionaryBody(request.body, reply)) return;
+      const body = request.body;
+      return database.read((sql) =>
+        unsaved_chart_readings(
+          sql,
+          body,
+          calendar_now(clock),
+          clock instanceof TestClock ? clock.isoformat() : undefined,
+        ),
+      );
     });
     for (const path of ['/managers/:item_id/page', '/managers/chief/page']) {
       pageApp.get<{ Params: { item_id?: string } }>(path, async (request) =>

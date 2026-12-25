@@ -7,7 +7,7 @@
   import MachineSymbol from "../machines/MachineSymbol.svelte";
 
   /* The card that asks for the one setup of the cloud, in the chat and in the open step of the task that waits. */
-  let { task, agent, settled = null, ...answer }: {
+  let { task, agent, settled = null, onanswer, ...answer }: {
     /** The title of the task that waits. */
     task: string;
     agent: string;
@@ -18,6 +18,7 @@
     busy?: boolean;
     error?: string | null;
     onDecline?: () => void;
+    onanswer?: () => void;
     onRetry?: () => void;
   } = $props();
   const read = readSetupFacts(() => settled === null);
@@ -28,4 +29,4 @@
 {#snippet icon()}<MachineSymbol icon="cloud" />{/snippet}
 <NeedCard {icon} label="Needs a setup" name="Cloud computers" {settled} {...answer}
   reason={done > 0 ? `${done} of ${steps.length} done. “${task}” starts by itself after the last one.` : `“${task}” waits for this. You do it once, for all tasks.`}
-  action={{ label: done > 0 ? "Continue" : "Set up", press: () => setUpCloud({ agent, waiting: task }) }} />
+  action={{ label: done > 0 ? "Continue" : "Set up", press: () => { onanswer?.(); setUpCloud({ agent, waiting: task }); } }} />

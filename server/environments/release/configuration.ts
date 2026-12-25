@@ -7,6 +7,11 @@ const DRIVER_RELEASE_FILES = BUILT_IN_MANIFESTS.flatMap(
 export const DRIVER_SOURCE_FILES = DRIVER_RELEASE_FILES.filter(
   (path) => !path.startsWith('server/'),
 );
+/** The iPhone app and the tests. No package reads them. */
+export function unused_in_packages(path: string): boolean {
+  const parts = path.split('/');
+  return parts[0] === 'ios' || parts.includes('tests') || /\.test\.[cm]?[jt]s$/.test(path);
+}
 /**
  * In node_modules. node-gyp writes installation paths into the first two. ssh2 goes on without its
  * compiled files, which differ in each build.
@@ -17,6 +22,8 @@ export const PRODUCTION_PACKAGE_EXCLUDED_PATHS: readonly string[] = [
   'ssh2/lib/protocol/crypto/build',
   'cpu-features/build',
 ];
+/** In node_modules. Node refuses TypeScript there, and reads source maps only with a flag that we do not set. */
+export const NEVER_LOADED_PACKAGE_FILE = /\.(?:[cm]?ts|map)$/;
 export const APP_FORMAT = 'panels-app-v1' as const;
 export const APP_ARCHIVE_NAME = 'panels-app.tar.gz';
 export const PUBLICATION_RECEIPT_NAME = 'publication.json';
@@ -24,6 +31,9 @@ export const RUNTIME_CONTRACT_PATH = 'runtime/contract.json';
 export const RUNTIME_INVENTORY_PATH = 'runtime/inventory.json';
 export const BUNDLED_NODE_PATH = 'node/bin/node';
 export const FILE_CHUNK_BYTES = 1024 * 1024;
+/** Together they hold at most 4 MB in memory while a package is hashed. */
+export const DIGEST_FILES_AT_ONCE = 16;
+export const DIGEST_WHOLE_FILE_BYTES = 256 * 1024;
 export const ARCHIVE_GZIP_LEVEL = 1;
 export const NODE_RUNTIME_EXECUTABLES = ['bin/panels', 'bin/panels-launcher'] as const;
 /** Files the Mac home build checks for in its own tree. An update never checks a new release against this list. */

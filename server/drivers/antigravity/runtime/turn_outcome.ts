@@ -15,6 +15,7 @@ import {
   ERROR_STEP_PAYLOAD_READ_LIMIT_BYTES,
   SESSION_DATABASE_BUSY_TIMEOUT_MS,
 } from './configuration.ts';
+import { nested, protobuf_fields, text_at } from './transcript_parser.ts';
 
 const ERROR_STEP_TYPE = 17;
 const API_ERROR = /Error (\d{3}), Message: (.+?), Status: ([A-Z_]+)/s;
@@ -60,9 +61,18 @@ function newest_step_after(
     .get(ERROR_STEP_PAYLOAD_READ_LIMIT_BYTES, index) as
     { type: unknown; payload: unknown } | undefined;
 }
+/** agy 1.6 saves its error line in field 24.3.2 of the step; '' when the step has another shape. */
+function error_line(payload: Uint8Array): string {
+  try {
+    return text_at(nested(nested(protobuf_fields(payload), 24), 3), 2);
+  } catch {
+    return '';
+  }
+}
 function error_step_failure(type: unknown, payload: unknown): AcpPromptFailure | null {
   if (type !== ERROR_STEP_TYPE) return null;
-  const text = new TextDecoder().decode(payload instanceof Uint8Array ? payload : undefined);
+  const bytes = payload instanceof Uint8Array ? payload : new Uint8Array();
+  const text = new TextDecoder().decode(bytes);
   if (QUOTA_EXHAUSTED.test(text))
     return {
       text: QUOTA_EXHAUSTED_TEXT,
@@ -73,9 +83,9 @@ function error_step_failure(type: unknown, payload: unknown): AcpPromptFailure |
     };
   if (KEY_REFUSED.test(text))
     return { text: KEY_REFUSED_TEXT, account_limit: null, sign_in_refused: true };
-  const api_error = API_ERROR.exec(text);
+  const reason = API_ERROR.exec(text)?.[2]!.trim() || error_line(bytes);
   return {
-    text: api_error === null ? UNEXPLAINED_ERROR_TEXT : api_error[2]!.trim(),
+    text: reason || UNEXPLAINED_ERROR_TEXT,
     account_limit: null,
   };
 }

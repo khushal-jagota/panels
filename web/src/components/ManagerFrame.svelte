@@ -7,6 +7,7 @@
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
   import type { ViewerTarget } from "../lib/filePreview";
   import type { SendOwner } from "../lib/conversation/ownerSend";
+  import { keepLayer } from "../lib/phone/travel.svelte";
   import type { ConversationState } from "../lib/conversation/conversationState";
 
   let {
@@ -40,6 +41,7 @@
     dismissConversation: () => { conversationState = "rest"; },
     root: () => paneRoot
   });
+  keepLayer("file", () => onOpenFile ? null : heldFile !== null, open => { if (!open) void artifact.close(); });
 </script>
 
 <svelte:window onkeydown={artifact.closeOnEscape} />

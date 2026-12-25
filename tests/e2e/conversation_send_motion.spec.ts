@@ -40,7 +40,7 @@ test('a sent message moves the thread once (390 px, slow answer)', async ({ sign
   await post(signalServer, `/api/test/signals/${id}/finish`);
   const page = await openPage(context, signalServer, `#/workspace/${ticket}`, `[data-screen="ticket"][data-ticket-id="${ticket}"]`);
   await openConversationLayer(page);
-  const field = page.locator('[data-conversation-input]');
+  const field = page.locator('[data-conversation-input]:not([data-page-copy] *)');
   const send = async (text: string) => { await field.click(); await field.fill(text); await page.keyboard.press('Enter'); };
   for (let turn = 1; turn <= 5; turn++) {
     await send(`History message number ${turn}`);
@@ -461,8 +461,8 @@ test('a message taller than the thread settles once at its top (390 px)', async 
   const page = await openPage(context, signalServer, `#/workspace/${ticket}`, `[data-screen="ticket"][data-ticket-id="${ticket}"]`);
   // The phone layout ends at 720 px. Beside it the message box is written in where it rests. In it,
   // focus on the box opens the conversation, which then stands above the keyboard (#656).
-  const pane = page.locator('[data-conversation-pane]');
-  const field = page.locator('[data-conversation-input]');
+  const pane = page.locator('[data-conversation-pane]:not([data-page-copy] *)');
+  const field = page.locator('[data-conversation-input]:not([data-page-copy] *)');
   await page.setViewportSize({ width: 721, height: 844 });
   await field.click();
   await expect(field).toBeFocused();
