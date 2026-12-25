@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createConnectorRuntime } from '@oomol-lab/open-connector';
 import { expect, vi } from 'vitest';
 import { Accounts } from '../accounts/index.ts';
+import { NotTaken } from '../../core/http/not_taken.ts';
 import { EarlyClock } from '../connector/early_clock.ts';
 import { LOGIN_HEADER } from '../connector/messages.ts';
 import { LoginTurns } from '../login_turns.ts';
@@ -138,6 +139,7 @@ async function renew_only_what_a_machine_needs(): Promise<void> {
   const hour = 60 * 60_000;
   const left = { fresh: 0.6 * hour, half_gone: 0.4 * hour, at_home_only: 0.1 * hour };
   const renewed: string[] = [];
+  let closed = true;
   const rows = Object.keys(left).map((id) => ({
     account_id: id,
     connector_id: id,
@@ -150,7 +152,17 @@ async function renew_only_what_a_machine_needs(): Promise<void> {
       new Map(Object.entries(left).map(([id, ends_at]) => [id, { ends_at, lifetime: hour }])),
     client: { renew: async (_service: string, login: string) => void renewed.push(login) },
     logins: { heard: async () => {} },
+    cards: {
+      shield_operation: async (work: () => Promise<unknown>) => {
+        if (closed) throw new NotTaken('closed', 'update_in_progress');
+        return await work();
+      },
+    },
   } as never);
+  // Risk: the home renews a login that a move already copied, and the new home has a dead one.
+  await accounts.renew_early(new Set(['fresh', 'half_gone']));
+  expect(renewed).toEqual([]);
+  closed = false;
   await accounts.renew_early(new Set(['fresh', 'half_gone']));
   expect(renewed).toEqual(['half_gone']);
 }

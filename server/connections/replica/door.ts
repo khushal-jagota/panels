@@ -2,7 +2,7 @@
  * The one way from an agent of a machine to its connections. The home answers while it is near. The
  * copy answers if the home is away or did not take the request, and the agent does not see which.
  */
-import { createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { PlannerError } from '../../core/contracts.ts';
 import { CONNECTION_WAITS_PATH } from '../configuration.ts';
@@ -36,10 +36,12 @@ export interface MachineDoorOptions extends MachineConnectionsOptions {
 }
 export interface WaitingAgent {
   readonly conversation_id: string;
+  readonly turn: number | null;
   /**
-   * A write to the home that keeps its order and has no last time. The same ID is one write.
+   * A write to the home that keeps its order and has no last time. The same ID is one write. False
+   * if the write with this ID already arrived, so nothing goes out again.
    */
-  write_later(path: string, body: Record<string, string>, id: string): Promise<void>;
+  write_later(path: string, body: Record<string, string>, id: string): Promise<boolean>;
 }
 type AtHome<T> = (signal: AbortSignal) => Promise<T>;
 /** One request of a program of ours, such as `git push`. */
@@ -89,6 +91,8 @@ export class MachineDoor {
   private stopped: Promise<void> | null = null;
   private following: Promise<void> | null = null;
   private last_fault = '';
+  /** The last message that each agent asked for, for each account. */
+  private readonly waits = new Map<string, string>();
   constructor(options: MachineDoorOptions) {
     this.home = options.home;
     this.copy = new MachineConnections(options);
@@ -244,19 +248,22 @@ export class MachineDoor {
     );
   }
   /**
-   * What the caller does next. An agent gets one message for each account, because the time of the
-   * last contact stands still until then.
+   * What the caller does next. An agent gets one message for each account in one absence. After a
+   * message arrived the home was back, so the next wait gets a message of its own. No clock and no
+   * lease shows that: a home can come and go in seconds, and it takes leases while it is closed.
    */
   private async wait(agent: WaitingAgent | null, account_id: string | null): Promise<string> {
     if (!agent) return 'Run this again when the home is back.';
-    const wait_id = createHash('sha256')
-      .update(JSON.stringify([agent.conversation_id, account_id, this.copy.works_until()]))
-      .digest('hex');
-    await agent.write_later(
-      '/api' + CONNECTION_WAITS_PATH,
-      { wait_id, ...(account_id === null ? {} : { account: account_id }) },
-      `connection-wait-${wait_id}`,
-    );
+    const key = JSON.stringify([agent.conversation_id, agent.turn, account_id]);
+    const send = async (wait_id: string): Promise<boolean> => {
+      this.waits.set(key, wait_id);
+      return await agent.write_later(
+        '/api' + CONNECTION_WAITS_PATH,
+        { wait_id, ...(account_id === null ? {} : { account: account_id }) },
+        `connection-wait-${wait_id}`,
+      );
+    };
+    if (!(await send(this.waits.get(key) ?? randomUUID()))) await send(randomUUID());
     return 'You get a message when the home is back. Then do this again. Do your other work until then, and end your turn after it.';
   }
 

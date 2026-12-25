@@ -426,7 +426,7 @@ export function loadConfig(
       'PLAN_VOICE_TRANSCRIPTION_MODEL',
       'whisper-large-v3-turbo',
     ),
-    voice_transcription_api_key: env.PLAN_GROQ_API_KEY || saved_voice_key(state_root),
+    voice_transcription_api_key: env.PLAN_GROQ_API_KEY?.trim() || saved_voice_key(state_root),
     test_mode,
     fake_now: test_mode ? env.PLAN_FAKE_NOW || null : null,
     app_sha,
