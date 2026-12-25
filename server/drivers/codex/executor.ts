@@ -9,9 +9,11 @@ import {
 import { RememberedCodexLoginRejection } from './runtime/login.ts';
 import { probe_codex_model_catalog } from './runtime/model_catalog.ts';
 import { read_codex_login_standing } from './runtime/providers.ts';
+import { answer_codex_question } from './runtime/question.ts';
 import { create_codex_status } from './runtime/status.ts';
 
 export const codex_executor: ExecutorDriver = {
+  answer_question: answer_codex_question,
   child_factory(host) {
     return create_codex_backend_child_factory(
       codex_app_server_child_launch({

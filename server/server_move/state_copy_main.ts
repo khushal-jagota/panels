@@ -4,6 +4,8 @@
  */
 import { onlineBackup, verifyDatabaseIntegrity } from '../core/database/index.ts';
 import { server_state_manifest } from '../environments/server_state/inventory.ts';
+import { refresh_memory_copy } from '../memory/copy.ts';
+import { MemoryFolder } from '../memory/folder.ts';
 import { left_out_list } from './logic/run.ts';
 import type { StateCopyRequest, StateCopyResponse } from './state_copy.ts';
 
@@ -12,6 +14,7 @@ let response: StateCopyResponse;
 try {
   await onlineBackup(paths.database_path, copy);
   verifyDatabaseIntegrity(copy);
+  await refresh_memory_copy(new MemoryFolder(paths.database_path));
   const left_out: string[] = [];
   const manifest = await server_state_manifest(paths, {
     database_copy: copy,

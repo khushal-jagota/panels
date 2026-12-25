@@ -1,0 +1,36 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { applicationRootFromEnvironment } from '../core/config.ts';
+
+/** The release holds these at a fixed version. `release_programs.ts` puts them there. */
+export interface MemoryPrograms {
+  readonly gbrain: string;
+  postgres(
+    name:
+      | 'initdb'
+      | 'postgres'
+      | 'pg_ctl'
+      | 'pg_isready'
+      | 'createdb'
+      | 'dropdb'
+      | 'pg_dump'
+      | 'pg_restore',
+  ): string;
+}
+export const MEMORY_PROGRAMS_DIRECTORY = 'memory_programs';
+
+/** Null in a checkout, and in a package without the programs. */
+export function memory_programs(
+  environment: NodeJS.ProcessEnv = process.env,
+): MemoryPrograms | null {
+  const root = join(applicationRootFromEnvironment(environment), MEMORY_PROGRAMS_DIRECTORY);
+  const gbrain = join(root, 'gbrain/gbrain');
+  if (!existsSync(gbrain)) return null;
+  return { gbrain, postgres: (name) => join(root, 'postgres/bin', name) };
+}
+export function shipped_gbrain_version(): string {
+  const release = JSON.parse(readFileSync(new URL('./release.json', import.meta.url), 'utf8')) as {
+    gbrain: { version: string };
+  };
+  return release.gbrain.version;
+}

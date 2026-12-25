@@ -52,6 +52,8 @@ import type { RecordedUsageService } from '../conversation/usage/contracts.ts';
 import { run_automatic_recovery } from '../conversation/deploy_interruptions/coordinator.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
+import type { MemoryRuntime } from '../memory/composition.ts';
+import { create_memory_routes } from '../memory/routes.ts';
 import { createVoiceRoutes } from '../conversation/voice_transcription/routes.ts';
 import { remove_unused_stage_designs } from '../worker_types/stage_designs.ts';
 import { remove_unnamed_proposal_files, stored_proposal_files } from '../tickets/proposal_files.ts';
@@ -138,6 +140,11 @@ export class ServerServices {
     'conversation core',
     (value, stop) => value.shutdown(stop),
     (value) => value.settled(),
+  );
+  readonly memory = this.resources.service<MemoryRuntime>(
+    'memory',
+    ({ service }, stop) => service.close(stop),
+    ({ service }) => service.settled(),
   );
   readonly uploads = this.resources.service<AttachmentUploadService>(
     'attachment transfers',
@@ -327,6 +334,9 @@ export class ServerServices {
       options.createUsageService?.(context) ?? makeUsageService(config, { now: () => clock.now() });
     this.recorded_usage.own(usage);
     this.assert_startup_open();
+    const memory = options.createMemory?.({ ...context, core, backends: backendServices });
+    this.memory.own(memory);
+    this.assert_startup_open();
     if (core)
       areas.bindRuntimeFacts(async (conversation_id) => ({
         running: await core.is_running(conversation_id),
@@ -478,6 +488,9 @@ export class ServerServices {
           prefix: '/api/conversation',
           routes: createVoiceRoutes({ signal: media_lifetime.signal, writes: conversationWrites }),
         },
+        ...(this.memory.value
+          ? [{ prefix: '/api', routes: create_memory_routes(this.memory.value) }]
+          : []),
         ...(environments?.areas ?? []),
         { prefix: '/api', routes: createDriverRoutes(backendServices) },
         {
@@ -673,6 +686,7 @@ export class ServerServices {
         await background.start();
         background_ready();
         this.assert_startup_open();
+        this.memory.value?.service.start();
         normal_started = true;
       });
       return normal_starting;

@@ -13,6 +13,7 @@ import { assert_release_execution } from './process.ts';
 import { complete_mac_home_runtime } from './mac_home_native.ts';
 import { APP_FORMAT, APP_ARCHIVE_NAME } from './configuration.ts';
 import { MAC_HOME_REQUIRED_FILES } from './mac_home_configuration.ts';
+import { add_memory_programs } from '../../memory/release_programs.ts';
 import { resolved_path, expand_path } from '../paths.ts';
 import { compose_mac_home_payload } from './mac_home_payload.ts';
 import { parse_mac_home_inventory } from './mac_home_inventory.ts';
@@ -75,6 +76,7 @@ export async function build_mac_home(
     await mkdir(join(app, 'node/bin'), { recursive: true });
     await cp(host_node, join(app, 'node/bin/node'));
     await cp(join(dirname(dirname(host_node)), 'LICENSE'), join(app, 'node/LICENSE'));
+    await add_memory_programs(app, MAC_HOME, execution);
     await validate_app_tree(app);
     await write_app_entrypoints(app, options.requested_sha, dependencies, execution, MAC_HOME);
     await writeFile(

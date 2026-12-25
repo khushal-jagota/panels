@@ -1,0 +1,136 @@
+import { chmodSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { ChildProcess } from 'node:child_process';
+import type { OwnedChildProcesses } from '../lifecycle/contracts.ts';
+import type { MemoryFolder } from './folder.ts';
+import {
+  MemoryCommandFailed,
+  run_command,
+  start_program,
+  type CommandResult,
+  type Environment,
+  type RecordedProcesses,
+} from './processes.ts';
+
+export interface GBrainAccess {
+  readonly program: string;
+  readonly folder: MemoryFolder;
+  readonly children: OwnedChildProcesses;
+  /** Ends a command when the server stops. */
+  readonly signal: AbortSignal;
+  readonly database_url: string;
+  /** The environment of the home, from which only the names below reach GBrain. */
+  readonly home_environment: Readonly<Record<string, string | undefined>>;
+  readonly answers: { readonly address: string; readonly key: string };
+  readonly search_key: string | null;
+  /** The program of an agent that GBrain starts by itself, with its arguments. */
+  readonly own_agent: OwnAgent | null;
+}
+export interface OwnAgent {
+  readonly environment_name: string;
+  readonly argv: readonly string[];
+  /** Where the agent keeps its login, when the home names a place for it. */
+  readonly home: readonly [string, string] | null;
+}
+/** A login of an agent needs the home folder and the name of the account. */
+const PASSED_NAMES = ['PATH', 'HOME', 'USER', 'LOGNAME', 'LANG'] as const;
+
+/** The only place that starts GBrain, so that each of its processes gets the same environment. */
+export class GBrain {
+  readonly #access: GBrainAccess;
+  readonly #environment: Environment;
+  constructor(access: GBrainAccess) {
+    this.#access = access;
+    const { folder, home_environment: home, own_agent } = access;
+    const environment: Record<string, string> = {
+      TMPDIR: folder.temporary,
+      GBRAIN_HOME: folder.brain,
+      GBRAIN_AUDIT_DIR: folder.audit,
+      GBRAIN_SELF_UPGRADE_MODE: 'off',
+      GBRAIN_DATABASE_URL: access.database_url,
+      LITELLM_BASE_URL: access.answers.address,
+      LITELLM_API_KEY: access.answers.key,
+    };
+    for (const name of PASSED_NAMES) if (home[name]) environment[name] = home[name];
+    if (access.search_key) environment.VOYAGE_API_KEY = access.search_key;
+    if (own_agent) {
+      environment[own_agent.environment_name] = this.#agent_command(own_agent);
+      if (own_agent.home) environment[own_agent.home[0]] = own_agent.home[1];
+    }
+    this.#environment = environment;
+  }
+  /** GBrain takes one path and gives its own arguments, so our arguments go in a file. */
+  #agent_command({ argv }: OwnAgent): string {
+    const path = join(this.#access.folder.root, 'agent-command');
+    const quoted = argv.map((part) => `'${part.replaceAll("'", `'\\''`)}'`).join(' ');
+    writeFileSync(path, `#!/bin/sh\nexec ${quoted} "$@"\n`);
+    chmodSync(path, 0o700);
+    return path;
+  }
+  run(
+    args: readonly string[],
+    options?: Parameters<typeof run_command>[3],
+  ): Promise<CommandResult> {
+    const { children, program, signal } = this.#access;
+    return run_command(children, [program, ...args], this.#environment, { signal, ...options });
+  }
+  async must(args: readonly string[]): Promise<string> {
+    const result = await this.run(args);
+    if (result.code !== 0) throw new MemoryCommandFailed(`gbrain ${args[0]}`, result);
+    return result.out;
+  }
+  /**
+   * The steps of GBrain for a database whose page folder was in another place: "Deliberate topology
+   * changes" in docs/architecture/topologies.md. Nothing else of the memory can run now.
+   */
+  async take_over_pages(): Promise<void> {
+    const { pages } = this.#access.folder;
+    const writer = async (intent: string, args: readonly string[]) => {
+      const status = await this.must(['sources', 'writer', 'status', 'default', '--json']);
+      const { admin_state } = JSON.parse(status) as { admin_state: string };
+      const reviewed = ['--admin-intent', `writer_${intent}`, '--expected-state', admin_state];
+      await this.must(['sources', 'writer', intent, ...args, ...reviewed, '--json']);
+    };
+    await this.must(['auth', 'local-writer', 'register', 'cli', '--json']);
+    await writer('deactivate', []);
+    await this.must(['sources', 'set-path', 'default', pages]);
+    await writer('claim', ['default', '--path', pages]);
+    await writer('activate', ['--confirm-quiesced']);
+  }
+  #start(
+    args: readonly string[],
+    log: string,
+    recorded: RecordedProcesses,
+    extra: Environment = {},
+  ): ChildProcess {
+    const { children, program, folder } = this.#access;
+    const child = start_program(
+      children,
+      [program, ...args],
+      { ...this.#environment, ...extra },
+      join(folder.logs, log),
+    );
+    recorded.add(child, program);
+    return child;
+  }
+  start_server(port: number, owner_token: string, recorded: RecordedProcesses): ChildProcess {
+    return this.#start(
+      [
+        'serve',
+        '--http',
+        '--port',
+        String(port),
+        '--surface',
+        'full',
+        '--suppress-bootstrap-token',
+        '--fail-fast',
+      ],
+      'server.log',
+      recorded,
+      { GBRAIN_ADMIN_BOOTSTRAP_TOKEN: owner_token },
+    );
+  }
+  start_job_worker(recorded: RecordedProcesses): ChildProcess {
+    return this.#start(['jobs', 'supervisor', '--json'], 'job-worker.log', recorded);
+  }
+}
