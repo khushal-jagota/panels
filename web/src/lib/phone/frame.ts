@@ -2,7 +2,7 @@ import { layerIsOpen, sidewaysRoom } from "../pageSwipe/pageState";
 import { BROWSER_EDGE_PX } from "./config";
 import { followDrag, type Moved } from "./drag";
 import { leftDrag } from "./leftDrag";
-import { installed } from "./installedApp.svelte";
+import { installed } from "./isInstalled";
 import { createPhonePages } from "./pages";
 import { createPhoneSidebar } from "./sidebar";
 import { closeSidebar, goOut, onPhoneMove, openSidebar, phonePageLevel, phonePlace, phoneWayOut } from "./travel.svelte";

@@ -26,7 +26,9 @@
   import { addIPhone, continueAddIPhone, offerIPhone } from "./lib/iphone/addIPhone.svelte";
   import { offerStickers, stickerOfferShown } from "./lib/stickers/offer";
   import { sidebarQueue, sidebarRequests, type SidebarCard } from "./lib/sidebarCards";
+  import ConnectionLine from "./components/phone/ConnectionLine.svelte";
   import InstallSteps from "./components/phone/InstallSteps.svelte";
+  import { keepStart } from "./lib/phone/savedStart";
   import { inviteToInstall, installSteps, offerNotifications, showWaiting } from "./lib/phone/installedApp.svelte";
   import { pushIsOn } from "./lib/pushSubscription";
   import ShellStatus from "./components/ShellStatus.svelte";
@@ -276,6 +278,8 @@
   });
   $effect(() => stickerOfferShown($sidebar));
   $effect(() => { if (phonePlace.on) { inviteToInstall(closeSidebar); offerNotifications($pushIsOn); } });
+  // The page and the sidebar come first.
+  $effect(() => { if (startRead) void keepStart().catch((error) => console.warn("The app was not saved for a start with no connection:", error)); });
   // A count from a saved session can be old.
   $effect(() => { if (phonePlace.on && navigation.selectors.effective?.runtimeCurrent) showWaiting(reviewCount); });
   onDestroy(startPhoneTravel());
@@ -433,6 +437,7 @@
 <svelte:window onpointerdown={onWindowPointerDown} onfocusin={onWindowFocusIn} />
 
 <div class="shell" inert={shellBlocked || officeOpen} aria-busy={shellBlocked}>
+  <ConnectionLine />
   <main class="shell-content">
     <BoardRoute address={workspaceRouteAddress} place={route.hash} externalPane={route.name === "workspace" ? undefined : destinationPane} {railStatus}
       {reviewCount} unreachable={update.state === "unreachable" || update.state === "offline"} onReview={route.name === "review"} {selectReview} {settingsSection} />
