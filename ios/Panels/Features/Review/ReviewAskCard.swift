@@ -316,6 +316,8 @@ struct AgentAskForm: View {
 
     @State private var showsData = false
     @State private var connecting: ConnectRequest?
+    /// The home drops the request while the sheet still shows the end of the sign-in.
+    @State private var connected = false
 
     @ViewBuilder private func connectionView(_ permission: ReviewAskState.Permission, _ card: ConnectionCard) -> some View {
         if card.type == "sign_in" {
@@ -332,7 +334,10 @@ struct AgentAskForm: View {
                 Button("Connect") { Haptics.play(.tap); connecting = store.connectRequest(card) }
                     .buttonStyle(ReviewButtonStyle(primary: true)).accessibilityIdentifier("review.ask.connect")
             }
-            .sheet(item: $connecting) { ConnectSheet($0, store: store) }
+            .sheet(item: $connecting, onDismiss: { if connected { resolved() } }) {
+                // The card behind the sheet takes no answer any more, but the sheet still does.
+                ConnectSheet($0, store: store, onConnected: { connected = true }).environment(\.isEnabled, true)
+            }
         } else {
             requestText {
                 Text(permission.title).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
@@ -341,7 +346,7 @@ struct AgentAskForm: View {
                     Text(line).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if card.type == "action" { connectionData(card) }
+                if card.type == "action" { connectionData(card, permission.connection?.words) }
             }
             VStack(spacing: 6) { answers(permission) }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { optionsMeasured?($0) }
@@ -350,16 +355,17 @@ struct AgentAskForm: View {
 
     /// The mail or the data, in a row that opens. A request outside the tool list has no other
     /// words, so it shows whole.
-    @ViewBuilder private func connectionData(_ card: ConnectionCard) -> some View {
-        let data = ConnectionRequestData(card)
+    @ViewBuilder private func connectionData(_ card: ConnectionCard, _ words: ConnectionCardWords?) -> some View {
+        let text = ConnectionRequestData(card).text
         let isWhole = card.tool == nil
-        let opens = !isWhole && !data.text.isEmpty
+        let opens = !isWhole && !text.isEmpty
         let row = HStack(spacing: 8) {
             ConnectionIcon(service: card.service, name: card.serviceName, size: 16)
             VStack(alignment: .leading, spacing: 1) {
-                Text(data.headline ?? "The request")
+                Text(words?.about ?? "The request")
                     .fontWeight(.medium).foregroundStyle(PanelsTheme.Item.label).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                if let to = data.to { Text("To \(to)").foregroundStyle(PanelsTheme.Item.system).lineLimit(typeSize.isAccessibilitySize ? nil : 2) }
+                // A bcc is at the end, so nothing is cut.
+                if let recipients = words?.recipients { Text(recipients).foregroundStyle(PanelsTheme.Item.system).fixedSize(horizontal: false, vertical: true) }
             }.multilineTextAlignment(.leading)
             Spacer(minLength: 0)
             if opens {
@@ -374,7 +380,7 @@ struct AgentAskForm: View {
                 .buttonStyle(.plain).accessibilityValue(showsData ? "Expanded" : "Collapsed").accessibilityIdentifier("review.ask.data")
         } else { row }
         if isWhole || (opens && showsData) {
-            Text(data.text).font(.system(size: codeSize, design: .monospaced)).textSelection(.enabled)
+            Text(text).font(.system(size: codeSize, design: .monospaced)).textSelection(.enabled)
                 .foregroundStyle(PanelsTheme.Item.quiet).fixedSize(horizontal: false, vertical: true)
                 .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                 .background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: 8))

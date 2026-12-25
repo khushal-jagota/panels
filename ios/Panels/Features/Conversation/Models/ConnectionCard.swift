@@ -48,17 +48,18 @@ struct ConnectionCardWords: Equatable, Codable, Sendable {
     let detail: String?
     /// Nil while the card waits.
     let settled: String?
+    /// What the request is about, and who gets it: "To ada@example.com, bcc eve@example.com".
+    var about: String? = nil
+    var recipients: String? = nil
 }
 
 /// The whole request in plain lines. The names of its fields stay, so nothing in it is hidden.
 struct ConnectionRequestData: Equatable {
-    let headline: String?
-    let to: String?
     let text: String
 
     init(_ card: ConnectionCard) {
         guard let input = card.input, let object = (try? JSONSerialization.jsonObject(with: Data(input.utf8))) as? [String: Any] else {
-            headline = nil; to = nil; text = card.input ?? ""; return
+            text = card.input ?? ""; return
         }
         func rank(_ key: String) -> Int {
             let name = key.lowercased()
@@ -68,9 +69,6 @@ struct ConnectionRequestData: Equatable {
             return Self.bodies.contains(name) ? 4 : 3
         }
         let keys = object.keys.sorted { (rank($0), $0) < (rank($1), $1) }
-        headline = keys.first { rank($0) == 2 && (object[$0] as? String)?.isEmpty == false }.flatMap { object[$0] as? String }
-            ?? (card.tool == nil ? [object["method"] as? String, (object["path"] ?? object["endpoint"] ?? object["url"]) as? String].compactMap { $0 }.joined(separator: " ").nonEmpty : nil)
-        to = keys.first { rank($0) == 0 }.map { Self.words(object[$0]!) }
         text = keys.map { key in
             let value = Self.words(object[key]!)
             let gap = rank(key) == 4 && key != keys.first ? "\n" : ""
@@ -87,4 +85,3 @@ struct ConnectionRequestData: Equatable {
         return String(decoding: data, as: UTF8.self)
     }
 }
-private extension String { var nonEmpty: String? { isEmpty ? nil : self } }

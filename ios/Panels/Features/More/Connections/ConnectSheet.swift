@@ -6,6 +6,7 @@ import UIKit
 struct ConnectSheet: View {
     let request: ConnectRequest
     let store: AppStore
+    let onConnected: () -> Void
     @State private var run: ConnectRun
     @State private var height: CGFloat = 320
     @Environment(\.dismiss) private var dismiss
@@ -14,8 +15,8 @@ struct ConnectSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    init(_ request: ConnectRequest, store: AppStore) {
-        self.request = request; self.store = store
+    init(_ request: ConnectRequest, store: AppStore, onConnected: @escaping () -> Void = {}) {
+        self.request = request; self.store = store; self.onConnected = onConnected
         _run = State(initialValue: ConnectRun(request, server: LocalStore.server(store.baseURL), home: .init(store.client) { [catalog = store.connectionCatalog, client = store.client] in try await catalog.ways($0, using: client) }))
     }
 
@@ -56,7 +57,7 @@ struct ConnectSheet: View {
         }
         .onChange(of: run.phase) { _, phase in
             guard phase == .done else { return }
-            Haptics.play(.success)
+            Haptics.play(.success); onConnected()
             let accounts = store.resources.handle(ConnectionResources.accounts)
             Task { await accounts.refreshNow() }
         }

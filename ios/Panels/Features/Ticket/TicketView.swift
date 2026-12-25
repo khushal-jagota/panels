@@ -128,7 +128,7 @@ struct TicketView: View {
             }
             if let wait = detail.githubWait {
                 VStack(alignment: .leading, spacing: 0) {
-                    let signIn = wait.hasSuffix("sign-in to GitHub")
+                    let signIn = wait.contains("sign-in to GitHub")
                     Text(signIn ? wait + "." : wait + ". It starts by itself after that.").textSelection(.enabled).foregroundStyle(PanelsTheme.muted)
                     if signIn {
                         NavigationLink("Open Connections", value: AppRoute.settingsPage(.connections)).frame(minHeight: 44)

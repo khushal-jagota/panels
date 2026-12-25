@@ -350,6 +350,8 @@ Dismiss removes it (`ReviewLateAnswerCard`).
 
 An ask card leaves when its own answer closes the ask. When the ask ends elsewhere, the question stays
 on screen and takes no answer.
+A sign-in that the User finishes in the connect sheet is an answer too: the card leaves when the sheet
+closes, not before, so the sheet can show its end.
 If the queue cannot fit a key request and the conversation read has no open ask,
 the card opens the conversation so the owner can answer there.
 
