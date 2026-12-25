@@ -14,7 +14,7 @@ const MINUTE_MS = 60_000;
 const SIGN_IN_MS = 50 * MINUTE_MS;
 const SIGN_IN_LEAST_MS = 20 * MINUTE_MS;
 /** A home waits ten seconds for the whole answer. */
-const ANSWER_MS = 7_000;
+export const ANSWER_MS = 7_000;
 const HEALTH_HOLD_MS = 5 * MINUTE_MS;
 const WINDOW_MINUTES = 15;
 /** Proofs on their way. Anyone can ask for one with a false token. */
@@ -65,9 +65,11 @@ class Connection {
   private session: ClientHttp2Session | undefined;
   private readonly origin: string;
   private readonly sign_in: SignIn;
-  constructor(origin: string, sign_in: SignIn) {
+  private readonly answer_ms: number;
+  constructor(origin: string, sign_in: SignIn, answer_ms: number) {
     this.origin = origin;
     this.sign_in = sign_in;
+    this.answer_ms = answer_ms;
   }
   private open(): ClientHttp2Session {
     if (this.session && !this.session.closed && !this.session.destroyed) return this.session;
@@ -81,14 +83,14 @@ class Connection {
   check(): void {
     const session = this.session;
     if (!session || session.connecting || session.closed || session.destroyed) return;
-    const timer = setTimeout(() => this.replace(session), ANSWER_MS);
+    const timer = setTimeout(() => this.replace(session), this.answer_ms);
     session.ping(() => clearTimeout(timer));
   }
   /** New messages get a new connection. Messages on the old one can still get their answer. */
   private replace(session: ClientHttp2Session): void {
     if (this.session === session) this.session = undefined;
     session.close();
-    setTimeout(() => session.destroy(), ANSWER_MS).unref();
+    setTimeout(() => session.destroy(), this.answer_ms).unref();
   }
   close(): void {
     this.session?.close();
@@ -112,7 +114,7 @@ class Connection {
         none('Timeout');
         stream.close();
         this.replace(session);
-      }, ANSWER_MS);
+      }, this.answer_ms);
       let status = 0;
       let text = '';
       stream.setEncoding('utf8');
@@ -175,14 +177,14 @@ class Sender {
   private open_proofs = 0;
   private readonly clock: () => number;
   private held: { at: number; answers: Promise<Record<string, string>> } | undefined;
-  constructor(key: string, apple: string, clock: () => number) {
+  constructor(key: string, apple: string, clock: () => number, answer_ms: number) {
     this.clock = clock;
     try {
       const sign_in = new SignIn(JSON.parse(key));
       sign_in.current(clock());
-      this.messages = new Connection(apple, sign_in);
-      this.tests = new Connection(apple, sign_in);
-      this.proofs = new Connection(apple, sign_in);
+      this.messages = new Connection(apple, sign_in, answer_ms);
+      this.tests = new Connection(apple, sign_in, answer_ms);
+      this.proofs = new Connection(apple, sign_in, answer_ms);
     } catch {
       // Say nothing about the content. Health shows NoKey.
       console.warn('The Apple key is missing or has the wrong form.');
@@ -253,9 +255,14 @@ async function json_of(request: IncomingMessage) {
 export function serve(
   port: number,
   key: string,
-  options: { apple?: string; clock?: () => number } = {},
+  options: { apple?: string; clock?: () => number; answer_ms?: number } = {},
 ): Server {
-  const sender = new Sender(key, options.apple ?? APPLE, options.clock ?? Date.now);
+  const sender = new Sender(
+    key,
+    options.apple ?? APPLE,
+    options.clock ?? Date.now,
+    options.answer_ms ?? ANSWER_MS,
+  );
   const checks = setInterval(() => sender.check(), MINUTE_MS);
   const server = createServer(async (request, response) => {
     try {

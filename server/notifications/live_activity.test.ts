@@ -143,7 +143,7 @@ test('a skip or a newer part updates the activity though the same cards wait', (
   ).toEqual({ count: 2, skipped: 1 });
 });
 
-test('a card waits as long as the service says, but its end does not', () => {
+test('after a refusal a card waits as long as the answer says, but its end does not', () => {
   const waiting = { ...running(['a']), last_attempt_at: 1000, next_attempt_at: 5000 };
   expect(plan_live_activity(waiting, [card('b')], 1100)).toBeNull();
   expect(plan_live_activity(waiting, [card('b')], 5000)).toMatchObject({ kind: 'update' });
@@ -158,6 +158,22 @@ test('a card waits as long as the service says, but its end does not', () => {
   // The limit belongs to one token, so a new token does not wait.
   f.report({ observed_generation: refused.generation, push_to_start_token: 'c1' }, 1200);
   expect(f.reserve([card('a')], 1200)).toMatchObject({ plan: { kind: 'start', token: 'c1' } });
+
+  // The service can never accept a malformed push. An update waits for a change of Review.
+  const g = setup();
+  const malformed = { delivered: false, malformed: true };
+  g.active(5);
+  g.finish(g.reserve([card('a')], 1100)!, malformed, 1100);
+  expect(g.reserve([card('a')], 1200), 'malformed, no change').toBeNull();
+  const changed = g.reserve([card('a'), card('b')], 1200)!;
+  expect(changed, 'malformed, a change').toMatchObject({ plan: { kind: 'update' } });
+  g.finish(changed, { delivered: true, status: 200 }, 1200);
+  const end = g.reserve([], 1300)!;
+  expect(end.plan.kind).toBe('end');
+  g.finish(end, malformed, 1300);
+  expect(g.reserve([], 1400), 'malformed end').toBeNull();
+  // Only the token of that card is gone, so a later card can start.
+  expect(g.row()).toMatchObject({ update_token: null, push_to_start_token: 'cc' });
 });
 
 test('empty Review ends, aging ends before replacement, and an unreported phone never starts', () => {

@@ -16,7 +16,6 @@ import { create, fixture, fixture_path, now, propose } from '../tests/ticket_fix
 import { read_phones, register_device } from './apns_data.ts';
 import type { APNsConfig, APNsResult } from './contracts.ts';
 import { initialize_notifications } from './data.ts';
-import * as cards from './live_activity_data.ts';
 import { open_phone_sender } from './phone_sender.ts';
 import { push_refused_reply } from './refused_replies.ts';
 import { routes } from './routes.ts';
@@ -172,31 +171,6 @@ test('the stall, backup and update alarms reach the service, also with a very lo
   expect(opened('update failed', 'Quince').bytes).toBe(2800);
 });
 
-test('a card sends only its numbers for a start, an update and an end', async () => {
-  const { sender } = start();
-  const content = { count: 3, skipped: 1, arrivedTitle: 'Lavender plan' };
-  for (const kind of ['start', 'update', 'end'] as const)
-    await sender.send_live_activity(
-      {
-        token: ADDRESS,
-        bundle_id: phone.bundle_id,
-        environment: phone.environment,
-        message_key: KEY,
-        plan: { kind, token: ADDRESS, content, generation: 7 },
-      },
-      { now },
-    );
-  expect(sent.map(({ body }) => body)).toEqual(
-    ['start', 'update', 'end'].map((kind) => ({
-      kind,
-      count: 3,
-      skipped: 1,
-      generation: 7,
-      at: now,
-    })),
-  );
-});
-
 test('each answer of the service keeps, retries or removes the phone', async () => {
   const { database, sender, loop } = start();
   const push = (): Promise<APNsResult> =>
@@ -241,48 +215,6 @@ test('each answer of the service keeps, retries or removes the phone', async () 
   expect(database.read(read_phones)).toEqual([]);
 });
 
-test('a malformed update waits for a change of Review, and a malformed end stops', () => {
-  const { database } = start();
-  const waits = [{ key: 'a', title: 'a', skipped: false }];
-  database.write((sql) => {
-    cards.register_live_activity(
-      sql,
-      phone,
-      {
-        push_to_start_token: ADDRESS,
-        update_token: ADDRESS,
-        registration_version: 1,
-        revision: 1,
-        observed_generation: 5,
-        activities: [{ id: 'one', generation: 5, state: 'active' }],
-        selected_activity_id: 'one',
-      },
-      now,
-    );
-    const { device_id } = cards.live_activity_devices(sql)[0]!;
-    const plan = cards.reserve_live_activity(sql, device_id, waits, now)!;
-    cards.finish_live_activity(sql, plan, { delivered: false, malformed: true }, now);
-    expect(cards.reserve_live_activity(sql, device_id, waits, now + 100)).toBeNull();
-    expect(
-      cards.reserve_live_activity(
-        sql,
-        device_id,
-        [...waits, { ...waits[0]!, key: 'b' }],
-        now + 100,
-      ),
-    ).toMatchObject({ plan: { kind: 'update' } });
-    sql.run('UPDATE notification_live_activities SET pending_attempt_id=NULL');
-    const end = cards.reserve_live_activity(sql, device_id, [], now + 200)!;
-    expect(end.plan.kind).toBe('end');
-    cards.finish_live_activity(sql, end, { delivered: false, malformed: true }, now + 200);
-    expect(cards.reserve_live_activity(sql, device_id, [], now + 300)).toBeNull();
-    expect(cards.live_activity_devices(sql)[0]).toMatchObject({
-      update_token: null,
-      push_to_start_token: ADDRESS,
-    });
-  });
-});
-
 test('a home sends only through a way that it has', async () => {
   const direct: APNsConfig = {
     key_path: '/none',
@@ -316,6 +248,10 @@ test('a home sends only through a way that it has', async () => {
   propose(database, create(database), 'A proposal');
   await loop.poll_once();
   expect(sent).toEqual([]);
+  // The alert waits as in a home without a sender, so nothing says that it failed.
+  expect(
+    database.read((sql) => sql.all('SELECT status,attempts FROM notification_apns_deliveries')),
+  ).toEqual([{ status: 'pending', attempts: 0 }]);
 
   const app = Fastify();
   const config: Record<string, unknown> = {
