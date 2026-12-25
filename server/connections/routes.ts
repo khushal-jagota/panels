@@ -113,6 +113,9 @@ export function createConnectionRoutes(
       async (request): Promise<ServiceSetup> => {
         const service = find_service(request.params.service);
         const ways = await active().runtime.client.setup(service);
+        const client_fields = (
+          ways.find((way) => way.type === 'oauth2')?.clientFields ?? []
+        ).map(setup_field);
         return {
           service,
           key_ways: ways.flatMap((way) =>
@@ -120,10 +123,15 @@ export function createConnectionRoutes(
               ? [{ auth_type: way.type, fields: (way.fields ?? []).map(setup_field) }]
               : [],
           ),
-          client_fields: (ways.find((way) => way.type === 'oauth2')?.clientFields ?? []).map(
-            setup_field,
-          ),
+          client_fields,
           return_address: home_origin(request) + SIGN_IN_RETURN_PATH,
+          // Google Ads asks for more than Gmail, so they cannot share a setup.
+          saved_setups: active().saved_setups(
+            service,
+            (setup) =>
+              client_fields.every(({ key, required }) => !required || key in setup) &&
+              Object.keys(setup).every((name) => client_fields.some(({ key }) => key === name)),
+          ),
         };
       },
     );
@@ -155,6 +163,7 @@ export function createConnectionRoutes(
         {
           ...wanted(body),
           client: body.client == null ? null : fields(body.client),
+          setup_of: optional_text(body, 'setup_of'),
           from_iphone: body.return_to === 'iphone_app',
         },
         public_origin(request),

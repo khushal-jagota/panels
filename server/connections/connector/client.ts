@@ -155,17 +155,15 @@ export class ConnectorClient {
     )) as { auth: ConnectorAuth[] };
     return setup.auth;
   }
-  /** Each saved setup keeps its own name, because a Google setup works for one Google account. */
-  async save_client(
-    service: string,
-    client_name: string,
-    fields: Record<string, string>,
-  ): Promise<void> {
+  /**
+   * The connector keeps one setup for each service, and the next one replaces it. Each login takes
+   * a copy of the setup that it started with. A client name turns that copy off, so none goes here.
+   */
+  async save_client(service: string, fields: Record<string, string>): Promise<void> {
     const { clientId, clientSecret, ...extra } = fields;
     await this.read('PUT', '/api/oauth/configs/' + encodeURIComponent(service), {
       clientId,
       clientSecret,
-      clientName: client_name,
       ...(Object.keys(extra).length ? { extra } : {}),
     });
   }

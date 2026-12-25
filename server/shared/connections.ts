@@ -53,6 +53,8 @@ export interface ServiceSetup {
   key_ways: Array<{ auth_type: 'api_key' | 'custom_credential'; fields: SetupField[] }>;
   client_fields: SetupField[];
   return_address: string;
+  /** Accounts whose setup a new account of this service can use. */
+  saved_setups: Array<{ account_id: string; name: string | null }>;
 }
 export interface ConnectStarted {
   attempt_id: string;

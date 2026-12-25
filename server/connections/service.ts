@@ -50,7 +50,9 @@ export interface ConnectionRuntime extends RequestCardRuntime {
   readonly connector: Connector;
   readonly client: ConnectorClient;
   /** What a service is called, and its MCP address when it signs in through one. */
-  service(service: string): { name: string; mcp_address: string | null };
+  service(service: string): { name: string; mcp_address: string | null; google: boolean };
+  seal(text: string): string;
+  unseal(sealed: string): string | null;
 }
 export interface ConnectionScript {
   script_id: string;
@@ -85,6 +87,8 @@ interface Attempt {
   connector_service: string;
   mcp_address: string | null;
   target: string | null;
+  /** The ID and secret that the person made at the service. */
+  setup: Record<string, string> | null;
   result: ConnectAttempt | null;
   finishing: Promise<void> | null;
 }
@@ -574,6 +578,8 @@ export class ConnectionOperations extends RequestCardOperations<
       account_id: string | null;
       mcp_address: string | null;
       client: Record<string, string> | null;
+      /** Uses the setup of this account again. */
+      setup_of: string | null;
       from_iphone: boolean;
     },
     public_origin: string,
@@ -582,7 +588,16 @@ export class ConnectionOperations extends RequestCardOperations<
     const now = this.runtime.now();
     for (const [id, attempt] of this.attempts)
       if (attempt.started.expires_at + CONNECT_ATTEMPT_SECONDS < now) this.attempts.delete(id);
-    const mcp_address = request.client
+    const setup =
+      request.client ??
+      this.saved_setup(
+        request.setup_of ??
+          request.account_id ??
+          (this.runtime.service(request.service).google
+            ? undefined
+            : this.saved_setups(request.service)[0]?.account_id),
+      );
+    const mcp_address = setup
       ? null
       : (request.mcp_address ??
         this.saved_address(request.account_id) ??
@@ -590,7 +605,7 @@ export class ConnectionOperations extends RequestCardOperations<
     const connector_service = mcp_address
       ? await client.mcp_service(mcp_address, { auth: 'oauth2', public_origin })
       : request.service;
-    if (request.client) await client.save_client(connector_service, randomUUID(), request.client);
+    if (setup) await client.save_client(connector_service, setup);
     const begun = await client.start_sign_in(connector_service, public_origin);
     const started: ConnectStarted = {
       attempt_id: begun.connectionRequestId,
@@ -605,6 +620,7 @@ export class ConnectionOperations extends RequestCardOperations<
       connector_service,
       mcp_address,
       target: request.account_id,
+      setup,
       result: null,
       finishing: null,
     });
@@ -630,7 +646,7 @@ export class ConnectionOperations extends RequestCardOperations<
           ? await client.connect_with_key(connector_service, request.fields)
           : await client.connect_with_fields(connector_service, request.fields);
       return await this.adopt(
-        { ...request, connector_service, mcp_address, target: request.account_id },
+        { ...request, connector_service, mcp_address, target: request.account_id, setup: null },
         login.id,
       );
     });
@@ -639,6 +655,39 @@ export class ConnectionOperations extends RequestCardOperations<
     if (account_id === null) return null;
     const row = this.runtime.database.read((sql) => data.read_account(sql, account_id));
     return row.service.startsWith('mcp:') ? row.mcp_address : null;
+  }
+  private saved_setup(account_id: string | undefined): Record<string, string> | null {
+    if (account_id === undefined) return null;
+    const { sealed_setup } = this.runtime.database.read((sql) =>
+      data.read_account(sql, account_id),
+    );
+    const text = sealed_setup && this.runtime.unseal(sealed_setup);
+    return text ? (JSON.parse(text) as Record<string, string>) : null;
+  }
+  /**
+   * The accounts whose setup a new account of this service can use. A Google setup works for one
+   * Google account, and for each of its services.
+   */
+  saved_setups(
+    service: string,
+    fits: (setup: Record<string, string>) => boolean = () => true,
+  ): Array<{ account_id: string; name: string | null }> {
+    const { database } = this.runtime;
+    const { google } = this.runtime.service(service);
+    const rows = database.read((sql) => data.list_accounts(sql));
+    const taken = new Set(
+      google ? rows.filter((row) => row.service === service).map(({ name }) => name) : [],
+    );
+    const found: Array<{ account_id: string; name: string | null }> = [];
+    for (const row of rows) {
+      if (row.sealed_setup === null || taken.has(row.name)) continue;
+      if (google ? !this.runtime.service(row.service).google : row.service !== service) continue;
+      const setup = this.saved_setup(row.account_id);
+      if (!setup || !fits(setup)) continue;
+      taken.add(row.name);
+      found.push({ account_id: row.account_id, name: row.name });
+    }
+    return google ? found : found.slice(0, 1);
   }
   async attempt(attempt_id: string): Promise<ConnectAttempt> {
     const attempt = this.attempts.get(attempt_id);
@@ -694,7 +743,8 @@ export class ConnectionOperations extends RequestCardOperations<
       connector_service,
       mcp_address,
       target,
-    }: Pick<Attempt, 'service' | 'connector_service' | 'mcp_address' | 'target'>,
+      setup,
+    }: Pick<Attempt, 'service' | 'connector_service' | 'mcp_address' | 'target' | 'setup'>,
     login_id: string,
   ): Promise<ConnectionAccount> {
     const { client, database, now } = this.runtime;
@@ -709,6 +759,7 @@ export class ConnectionOperations extends RequestCardOperations<
       provider_account_id,
       name: provider_account_id === null ? null : login.displayName,
       auth_type: login.authType,
+      sealed_setup: setup && this.runtime.seal(JSON.stringify(setup)),
     };
     const { row, replaced } = database.write((tx) => {
       const rows = data.list_accounts(tx).filter((row) => row.service === service);

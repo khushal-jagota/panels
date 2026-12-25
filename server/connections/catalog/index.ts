@@ -29,12 +29,20 @@ export function service_of_address(address: string): string {
     throw new PlannerError('validation', 'Enter the full address. It starts with https://.');
   return MCP_PREFIX + url.host;
 }
-export function describe_service(service: string): { name: string; mcp_address: string | null } {
+export function describe_service(service: string): {
+  name: string;
+  mcp_address: string | null;
+  google: boolean;
+} {
   if (service.startsWith(MCP_PREFIX))
-    return { name: service.slice(MCP_PREFIX.length), mcp_address: null };
+    return { name: service.slice(MCP_PREFIX.length), mcp_address: null, google: false };
   const known = load().by_service.get(service);
   if (!known) throw new PlannerError('not_found', `There is no service ${service}.`);
-  return { name: known.name, mcp_address: SIGN_IN_ADDRESSES[service] ?? null };
+  return {
+    name: known.name,
+    mcp_address: SIGN_IN_ADDRESSES[service] ?? null,
+    google: known.ways.includes('google'),
+  };
 }
 /** An agent can write "Google Calendar" or "googlecalendar". */
 export function find_service(named: string): string {

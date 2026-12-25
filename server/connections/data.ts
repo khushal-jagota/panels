@@ -20,6 +20,8 @@ export interface AccountRow {
   provider_account_id: string | null;
   name: string | null;
   auth_type: string;
+  /** The ID and secret that the person made at the service, sealed. */
+  sealed_setup: string | null;
   permission: ConnectionPermission;
   custom_base: PermissionSnapshot['custom_base'];
   state: AccountState;
@@ -88,12 +90,13 @@ export function use_login(
     | 'provider_account_id'
     | 'name'
     | 'auth_type'
+    | 'sealed_setup'
   >,
   now: number,
 ): void {
   tx.run(
     `UPDATE connection_accounts SET connector_service=?,mcp_address=?,connector_id=?,provider_account_id=?,name=?,
-      auth_type=?,state='active',stopped_at=NULL,checked_at=?,updated_at=? WHERE account_id=?`,
+      auth_type=?,sealed_setup=?,state='active',stopped_at=NULL,checked_at=?,updated_at=? WHERE account_id=?`,
     [
       login.connector_service,
       login.mcp_address,
@@ -101,6 +104,7 @@ export function use_login(
       login.provider_account_id,
       login.name,
       login.auth_type,
+      login.sealed_setup,
       now,
       now,
       account_id,

@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Database } from '../../core/database/contracts.ts';
@@ -50,4 +50,27 @@ export function open_connector_key(
 }
 function fingerprint(key: Buffer): string {
   return createHash('sha256').update('connections:').update(key).digest('hex');
+}
+
+const SEAL = 'aes-256-gcm';
+const SEAL_IV_BYTES = 12;
+const SEAL_TAG_BYTES = 16;
+/** Seals a secret that Regular Staff itself must read again, with the key of the saved logins. */
+export function seal(key_path: string, text: string): string {
+  const iv = randomBytes(SEAL_IV_BYTES);
+  const cipher = createCipheriv(SEAL, readFileSync(key_path), iv);
+  const sealed = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), sealed]).toString('base64');
+}
+/** Null when the key changed since. The person then gives the secret again. */
+export function unseal(key_path: string, sealed: string): string | null {
+  const bytes = Buffer.from(sealed, 'base64');
+  const text = SEAL_IV_BYTES + SEAL_TAG_BYTES;
+  try {
+    const decipher = createDecipheriv(SEAL, readFileSync(key_path), bytes.subarray(0, SEAL_IV_BYTES));
+    decipher.setAuthTag(bytes.subarray(SEAL_IV_BYTES, text));
+    return decipher.update(bytes.subarray(text), undefined, 'utf8') + decipher.final('utf8');
+  } catch {
+    return null;
+  }
 }

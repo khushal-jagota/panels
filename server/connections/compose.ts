@@ -4,7 +4,7 @@ import type { OwnedChildProcesses } from '../lifecycle/contracts.ts';
 import { describe_service } from './catalog/index.ts';
 import { connection_paths } from './configuration.ts';
 import { ConnectorClient } from './connector/client.ts';
-import { open_connector_key } from './connector/key.ts';
+import { open_connector_key, seal, unseal } from './connector/key.ts';
 import { ConnectorProcess } from './connector/process.ts';
 import type { Connector, ConnectorSettings } from './connector/process.ts';
 import { ConnectionOperations } from './service.ts';
@@ -36,5 +36,7 @@ export function create_connections(
     connector,
     client: new ConnectorClient(connector),
     service: describe_service,
+    seal: (text) => seal(paths.key, text),
+    unseal: (sealed) => unseal(paths.key, sealed),
   });
 }
