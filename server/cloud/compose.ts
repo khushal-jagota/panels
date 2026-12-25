@@ -84,12 +84,15 @@ export function create_cloud_computers(home: CloudHome, accounts: CloudAccounts)
         { system_message: true, conversation_id, sender_message_id },
       );
     },
-    set_up: async (box) =>
-      set_up_box(box, await machine_package(box.signal), async () => {
-        const { credential } = database.write((tx) => replace_credential(tx, box.machine_id));
-        await registry.ensure(box.machine_id);
-        return credential;
-      }),
+    prepare_set_up: async (signal) => {
+      const machine = await machine_package(signal);
+      return (box) =>
+        set_up_box(box, machine, async () => {
+          const { credential } = database.write((tx) => replace_credential(tx, box.machine_id));
+          await registry.ensure(box.machine_id);
+          return credential;
+        });
+    },
   });
   bind_cloud_computers(database, computers);
   return computers;

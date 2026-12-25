@@ -4,7 +4,7 @@
  */
 import { Readable } from 'node:stream';
 import type { ServerResponse } from 'node:http';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { create as create_ticket, fixture } from '../tests/ticket_fixture.ts';
 import type { RequestContext } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
@@ -14,6 +14,8 @@ import { updateProject } from '../projects/data/index.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { HomeGitHubAccess } from './access.ts';
 import type { GitHubAccessRuntime, GitHubCaller } from './access.ts';
+import { branch_heads } from './branches.ts';
+import { HomeGitHub } from './compose.ts';
 import * as data from './data.ts';
 import { create_project_together } from './projects.ts';
 import { judge } from './logic/request.ts';
@@ -193,6 +195,15 @@ test('the account follows the repository, then access, then the Project, and a n
   // The home reads the branches of a lost machine in the same way, and never with another login.
   const heads = () => access.branch_heads('acorn-books/shop', ['ticket/']);
   expect(await heads()).toEqual(new Map([['ticket/one', 'two']]));
+  // The parts that have only the database reach the same reader.
+  new HomeGitHub({ child_processes: {} as never, home_machine: () => null }).connect(
+    db,
+    {} as never,
+  );
+  const reader = vi.spyOn(HomeGitHubAccess.prototype, 'branch_heads');
+  await branch_heads(db, 'acorn-books/shop', ['ticket/']);
+  expect(reader).toHaveBeenCalledOnce();
+  reader.mockRestore();
   // The account of a repository counts also when it is signed out. No other person acts there.
   db.write((tx) =>
     tx.run("UPDATE connection_accounts SET state='signed_out' WHERE account_id='two'"),

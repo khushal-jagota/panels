@@ -368,15 +368,23 @@ test('source unavailability, unproven cleanup and unpublished work never change 
   expect(await move()).toMatchObject({ moved: false, error: null });
   expect(registry.work_move_source).not.toHaveBeenCalled();
   // A cloud computer that never started gives no answer, and it has nothing to lose.
-  database.write((tx) =>
-    tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [
-      insert_cloud_computer(tx, null, 0),
-      ticket.id,
-    ]),
-  );
+  const cloud_id = database.write((tx) => {
+    const id = insert_cloud_computer(tx, null, 0);
+    tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [id, ticket.id]);
+    return id;
+  });
   expect(
     await restart_worker(system, database, OWNER, ticket.id, { now: () => now }),
   ).toMatchObject({ step_queued: true });
+  // It joins during the move, so it can hold work now.
+  const joins = (phase: string) => {
+    if (phase === 'recording') database.write((tx) => seed_machine_lease(tx, cloud_id));
+  };
+  expect(
+    await move_work(services, { owner: target, machine_id: ORIGINAL_MAC_MACHINE_ID }, joins),
+  ).toMatchObject({ moved: false, error: expect.stringContaining('started a moment ago') });
+  expect(read(database, ticket.id).machine_id).toBe(cloud_id);
+  database.write((tx) => tx.run('DELETE FROM machine_presence WHERE machine_id=?', [cloud_id]));
   expect(await move()).toMatchObject({ moved: true, error: null });
   expect(read(database, ticket.id).machine_id).toBe(ORIGINAL_MAC_MACHINE_ID);
   expect(database.read((sql) => awaited_ticket_files(sql, ticket.id))?.move_note).toContain(

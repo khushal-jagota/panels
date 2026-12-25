@@ -1,7 +1,7 @@
 /** The machine code for a box: the Linux package of the release that this home runs. */
 import { mkdir, mkdtemp, readdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { UntrustedRelease } from '../../environments/release/source.ts';
+import { ReleaseHostBusy } from '../../environments/release/source.ts';
 import { sha256_file } from '../../environments/server_state/checksums.ts';
 import { BoxRefusal } from '../host/contracts.ts';
 
@@ -50,7 +50,8 @@ export class MachinePackages {
       const { archive_sha256 } = await this.source
         .download_linux_machine(this.revision, archive, signal)
         .catch((error: unknown) => {
-          if (error instanceof UntrustedRelease) throw error;
+          const timed_out = error instanceof Error && error.name === 'TimeoutError';
+          if (!timed_out && !(error instanceof ReleaseHostBusy)) throw error;
           throw new BoxRefusal('busy', 'The machine code did not arrive from GitHub.', null, {
             cause: error,
           });

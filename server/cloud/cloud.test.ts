@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ChangeSignal } from '../core/changes/index.ts';
@@ -22,6 +25,9 @@ import { OWNER } from '../core/contracts.ts';
 import { bind_cloud_computers } from './bound.ts';
 import { CLOUD_ACCOUNT, read_cloud_computer } from './data.ts';
 import { CloudComputers } from './index.ts';
+import { RELEASE_REPOSITORY } from '../environments/release/source.ts';
+import { GitHubReleaseServerPackages } from '../server_move/packages/github_releases.ts';
+import { MachinePackages } from './setup/package.ts';
 import { turn_cloud } from './switch.ts';
 
 const DONE =
@@ -74,12 +80,15 @@ function home(
     }
     return kept;
   };
-  const lease = (machine_id: string, can_sleep: boolean) =>
-    presence(machine_id).accept_lease({
-      ...machine_lease_request(),
+  const lease = (machine_id: string, can_sleep: boolean, protocol_version?: number) => {
+    const request = machine_lease_request();
+    if (protocol_version !== undefined) request.identity.protocol_version = protocol_version;
+    return presence(machine_id).accept_lease({
+      ...request,
       removes_itself: true,
       can_sleep,
     });
+  };
   const open = { links: 0 };
   const kept = { count: 0, items: [] as never[], meanwhile: [] as (() => void)[] };
   const command = (operation: string, machine_id: string, conversation_id: string | null) =>
@@ -94,6 +103,7 @@ function home(
     await lease(box.machine_id, false);
   };
   const set_up = vi.fn(joins);
+  const get_machine_code = vi.fn(async () => {});
   const cloud = new CloudComputers({
     database,
     changes,
@@ -131,7 +141,10 @@ function home(
     start_moved: () => {},
     replace: (ticket_id) =>
       replace_cloud_computer(database, { leave_removed_machine: async () => {} }, ticket_id, 1),
-    set_up,
+    prepare_set_up: async () => {
+      await get_machine_code();
+      return set_up;
+    },
   });
   bind_cloud_computers(database, cloud);
   const connect = (service: string) =>
@@ -192,6 +205,7 @@ function home(
     kept,
     command,
     set_up,
+    get_machine_code,
     joins,
     lease,
     edit,
@@ -336,6 +350,8 @@ async function check_kept_work() {
   expect(at.boxes.size).toBe(1);
   const seen = { kept: [], count: 1 };
   at.kept.count = 2;
+  // A deletion also wakes the box while the switch is off.
+  at.database.write((tx) => turn_cloud(tx, false));
   const refused = expect(at.cloud.delete_with_work(at.machine_id, seen)).rejects.toMatchObject({
     code: 'revision_conflict',
     detail: { count: 2 },
@@ -344,6 +360,7 @@ async function check_kept_work() {
   await at.lease(at.machine_id, true);
   await vi.advanceTimersByTimeAsync(1_000);
   await refused;
+  at.database.write((tx) => turn_cloud(tx, true));
   expect(at.boxes.size).toBe(1);
   await vi.advanceTimersByTimeAsync(80_000);
   await at.lease(at.machine_id, true);
@@ -363,12 +380,16 @@ async function check_kept_work() {
   await at.lease(at.machine_id, true);
   await vi.advanceTimersByTimeAsync(20_000);
   expect([at.kept.meanwhile.length, at.boxes.size, at.open.links]).toEqual([0, 1, 1]);
-  at.kept.meanwhile.push(() => at.command('write_prompt', at.machine_id, 'late'));
+  let commands = 0;
+  const come = () => {
+    at.command('write_prompt', at.machine_id, 'late');
+    if (++commands < 5) at.kept.meanwhile.push(come);
+  };
+  at.kept.meanwhile.push(come);
   at.database.write((tx) => tx.run("DELETE FROM messages WHERE message_id='late'"));
   await at.lease(at.machine_id, true);
-  await at.until(() => expect(at.kept.meanwhile.length).toBe(0));
-  expect(at.boxes.size).toBe(1);
   await at.until(() => expect(at.boxes.size).toBe(0));
+  expect(commands).toBe(5);
 }
 
 test('three failed tries stop with the reason, a refusal of the seller is no failed try, and only its word makes a box lost', async () => {
@@ -379,6 +400,9 @@ test('three failed tries stop with the reason, a refusal of the seller is no fai
   await at.until(() =>
     expect(at.view()?.problem).toEqual({ kind: 'sign_in', account: at.ticket.employee_backend }),
   );
+  at.edit("employee_backend='claude'");
+  await at.until(() => expect(at.view()?.problem).toEqual({ kind: 'sign_in', account: 'claude' }));
+  at.edit(`employee_backend='${at.ticket.employee_backend}'`);
   const move = () =>
     create_operation({ database: at.database, principal: OWNER } as never, 'cloud', {
       kind: 'ticket',
@@ -392,7 +416,20 @@ test('three failed tries stop with the reason, a refusal of the seller is no fai
   await vi.advanceTimersByTimeAsync(120_000);
   expect(at.view()?.state).toBe('waits_for_computer');
   delete at.refuse.make;
+  // GitHub does not give the machine code. No box is made for that, and the person hears it after an hour.
+  const makes = () => at.calls.filter((call) => call === 'make').length;
+  at.get_machine_code.mockRejectedValue(new BoxRefusal('busy', 'Not from GitHub.'));
+  at.cloud.try_again(at.machine_id);
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  const before = makes();
+  await vi.advanceTimersByTimeAsync(40 * 60_000);
+  expect(at.view()?.problem).toBeNull();
+  await vi.advanceTimersByTimeAsync(30 * 60_000);
+  expect(at.view()?.problem).toEqual({ kind: 'setup_failed', reason: 'Not from GitHub.' });
+  expect(makes()).toBe(before);
+  at.get_machine_code.mockResolvedValue(undefined);
   at.set_up.mockRejectedValue(new Error('No disk.'));
+  at.cloud.try_again(at.machine_id);
   await vi.advanceTimersByTimeAsync(30 * 60_000);
   expect(at.view()?.problem).toEqual({ kind: 'setup_failed', reason: 'No disk.' });
   expect([at.set_up.mock.calls.length, at.boxes.size]).toEqual([3, 0]);
@@ -421,7 +458,36 @@ test('three failed tries stop with the reason, a refusal of the seller is no fai
   );
   await check_silent_box();
   await check_cut_link();
+  vi.useRealTimers();
+  await check_download();
 }, 30_000);
+
+/** Only an answer that can change by itself is no failed try. */
+async function check_download() {
+  const root = await mkdtemp(join(tmpdir(), 'cloud-package-'));
+  const failure = (answer: () => Response) =>
+    new MachinePackages(
+      root,
+      'a'.repeat(40),
+      new GitHubReleaseServerPackages(RELEASE_REPOSITORY, null, async () => answer()),
+    )
+      .get(new AbortController().signal)
+      .catch((error: unknown) => (error instanceof BoxRefusal ? error.kind : 'failed_try'));
+  const status = (code: number, headers = {}) => new Response(null, { status: code, headers });
+  try {
+    const cut = () => {
+      throw new TypeError('fetch failed');
+    };
+    const half = () => new Response(new ReadableStream({ start: (body) => body.error('cut') }));
+    const limit = () => status(403, { 'x-ratelimit-remaining': '0' });
+    for (const answer of [cut, half, limit, () => status(429), () => status(503)])
+      expect(await failure(answer)).toBe('busy');
+    for (const answer of [401, 403, 404])
+      expect(await failure(() => status(answer))).toBe('failed_try');
+  } finally {
+    await rm(root, { recursive: true });
+  }
+}
 
 /** Three links without an answer stop with the reason, also after Done, and the box stays. */
 async function check_silent_box() {
@@ -434,9 +500,25 @@ async function check_silent_box() {
   await vi.advanceTimersByTimeAsync(9 * 60_000);
   expect(at.view()?.problem).toEqual(stopped);
   expect([at.boxes.size, at.open.links]).toEqual([1, 0]);
+  // The home refuses its machine code, and no update repairs that.
   at.cloud.try_again(at.machine_id);
+  for (let minutes = 0; minutes < 50; minutes++) {
+    if (at.open.links) await at.lease(at.machine_id, true, 1);
+    await vi.advanceTimersByTimeAsync(60_000);
+  }
+  expect(at.view()?.problem).toEqual({
+    kind: 'setup_failed',
+    reason: expect.stringContaining('update did not work'),
+  });
+  expect([at.boxes.size, at.open.links]).toEqual([1, 0]);
+  // A person deletes it, so the home asks the box one more time.
+  at.kept.count = 1;
+  const seen = { kept: [], count: 1 };
+  const deleted = at.cloud.delete_with_work(at.machine_id, seen);
   await at.until(() => expect(at.open.links).toBe(1));
   await at.lease(at.machine_id, true);
+  await vi.advanceTimersByTimeAsync(1_000);
+  await deleted;
   await at.until(() => expect(at.boxes.size).toBe(0));
 }
 
