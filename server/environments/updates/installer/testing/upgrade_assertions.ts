@@ -937,6 +937,38 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { pages: 0 },
     };
   },
+  ts_20270216_learning(tx) {
+    // A finished Ticket and a Worker type from before the update stay as they were.
+    tx.run(
+      `INSERT INTO worker_types VALUES('orchard',90,'{"worker_type":"orchard","stages":[]}',30)`,
+    );
+    tx.run(`INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json,worker_type)
+      VALUES ('t_orchard','Prune the pear tree','codex','done','none','{}',1,30,'{"stages":[{"id":"done"}]}','orchard')`);
+    return {
+      read: (sql) => ({
+        ticket: sql.get(
+          "SELECT title,stage,updated_at,without_memory,slowed_down FROM tickets WHERE id='t_orchard'",
+        ),
+        worker_type: sql.get(
+          "SELECT definition_json,updated_at FROM worker_types WHERE worker_type='orchard'",
+        ),
+        // Work from before the memory is another Ticket, so the update puts nothing in the queue.
+        rows: sql.get(`SELECT (SELECT count(*) FROM stage_versions)+(SELECT count(*) FROM stage_learning)
+          +(SELECT count(*) FROM worker_type_learning)+(SELECT count(*) FROM learning_work) AS n`),
+      }),
+      expected: {
+        ticket: {
+          title: 'Prune the pear tree',
+          stage: 'done',
+          updated_at: 30,
+          without_memory: 0,
+          slowed_down: null,
+        },
+        worker_type: { definition_json: '{"worker_type":"orchard","stages":[]}', updated_at: 30 },
+        rows: { n: 0 },
+      },
+    };
+  },
   ts_20270213_project_repositories(tx) {
     // The code of each project from before the update becomes its main repository.
     const has_columns = tx.get(
