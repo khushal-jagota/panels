@@ -55,18 +55,19 @@ export class FlyApi {
       return last;
     });
   }
-  /** For a request about one box. Fly also answers 404 for a missing service of a box that exists. */
+  /**
+   * For a request about one box. Fly also answers 404 for a missing service of a box that exists, and
+   * it refuses a box that it still deletes in more than one way. So the box itself must say it.
+   */
   async about<T>(name: string, act: () => Promise<T>): Promise<T> {
     try {
       return await act();
     } catch (error) {
-      if (error instanceof BoxRefusal && error.kind === 'other' && !(await this.exists(name)))
-        throw box_is_gone();
+      if (!(error instanceof BoxRefusal) || !['other', 'busy'].includes(error.kind)) throw error;
+      const box = await this.box(name);
+      if (box === null || box.status === 'deleting') throw box_is_gone();
       throw error;
     }
-  }
-  private async exists(name: string): Promise<boolean> {
-    return (await this.box(name)) !== null;
   }
   async box(name: string): Promise<Record<string, unknown> | null> {
     return await this.use(async (key) => {
