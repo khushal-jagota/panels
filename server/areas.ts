@@ -1,3 +1,4 @@
+import { routes as action_buttons } from './action_buttons/routes.ts';
 import { routes as schedules } from './schedules/routes.ts';
 import { routes as packages } from './packages/routes.ts';
 import { schedule_clock } from './schedules/clock.ts';
@@ -196,6 +197,7 @@ export function createAreasRuntime(
         { prefix: '', routes: files },
         { prefix: '/api', routes: credentials },
         { prefix: '/api', routes: managers },
+        { prefix: '/api', routes: action_buttons },
         { prefix: '/api', routes: schedules },
         { prefix: '/api', routes: packages },
         { prefix: '/api', routes: machines },

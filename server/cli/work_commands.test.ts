@@ -314,6 +314,8 @@ test('text input takes --message, --body-file, or stdin, and refuses two sources
     expect(message()).toBe('From a file.');
     await run(['send-message', '--owner'], SERVER, stdin);
     expect(message()).toBe('From stdin.\n');
+    await run(['send-message', '--owner', '--urgent', '--message', 'Now.'], SERVER, stdin);
+    expect(request.mock.lastCall?.[3]).toMatchObject({ json_body: { urgent: true } });
     request.mockClear();
     const both = await run(
       ['send-message', '--owner', '--message', 'one', '--body-file', file],
@@ -322,6 +324,12 @@ test('text input takes --message, --body-file, or stdin, and refuses two sources
     );
     expect(both.exit_code).toBe(1);
     expect(both.stderr).toContain('one way only');
+    const urgent_to_agent = await run(
+      ['send-message', '--chief', '--urgent', '--message', 'Now.'],
+      SERVER,
+      stdin,
+    );
+    expect(urgent_to_agent.stderr).toContain('--urgent works only with --owner');
     const empty = await run(['send-message', '--owner'], SERVER, async () => Buffer.from(' \n'));
     expect(empty.exit_code).toBe(1);
     expect(request).not.toHaveBeenCalled();

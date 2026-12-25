@@ -29,6 +29,10 @@ export interface OperatorPathInputs {
   expand_path(path: string): string;
   admit_path(path: string): string;
 }
+export interface TakeOverCommandDependencies extends OperatorPathInputs {
+  readonly home: string;
+  readonly environment: Readonly<NodeJS.ProcessEnv>;
+}
 export interface EnvironmentCommandArguments {
   status: { readonly json: boolean };
   cleanup: { readonly apply: boolean; readonly json: boolean };
@@ -46,6 +50,11 @@ export interface EnvironmentCommandArguments {
     readonly snapshot: string;
     readonly destination_db: string;
     readonly live_stopped: boolean;
+  };
+  'take-over-machines': {
+    readonly database: string;
+    readonly live_stopped: boolean;
+    readonly yes: boolean;
   };
   prepare: EnvironmentRequest & { readonly json: boolean };
   inspect: EnvironmentRequest & { readonly json: boolean };
@@ -83,9 +92,11 @@ export type EnvironmentCommandDependencies<Name extends EnvironmentCommandName> 
   ? HostEnvironmentCommandDependencies
   : Name extends 'backup-current'
     ? CurrentAppCommandDependencies
-    : Name extends 'backup' | 'restore' | 'prepare' | 'reset' | 'remove'
-      ? OperatorPathInputs
-      : undefined;
+    : Name extends 'take-over-machines'
+      ? TakeOverCommandDependencies
+      : Name extends 'backup' | 'restore' | 'prepare' | 'reset' | 'remove'
+        ? OperatorPathInputs
+        : undefined;
 export type EnvironmentCommandHandler<Name extends EnvironmentCommandName> = (
   arguments_: EnvironmentCommandArguments[Name],
   dependencies: EnvironmentCommandDependencies<Name>,

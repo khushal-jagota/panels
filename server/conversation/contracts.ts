@@ -379,6 +379,7 @@ export interface SendOptions {
   quoted_messages?: readonly QuotedMessage[];
 }
 export interface RecordMessageToOwnerOptions {
+  urgent?: boolean;
   sender_label: string;
   sender: Principal;
   recipient: Principal;
@@ -519,6 +520,8 @@ export interface ConversationAttention {
   readonly open_questions: readonly OpenQuestion[];
   /** Work that started again clears it, also when the agent started that work itself. */
   readonly last_turn_failed: boolean;
+  /** The newest unread message to the User that its sender marked as urgent. */
+  readonly unread_urgent_message: string | null;
 }
 export class ConversationSignalPublicationV1 {
   readonly conversation_id: string;
@@ -601,6 +604,7 @@ export interface SignalInvalidation {
   readonly reason: 'initializing' | 'authority_lost' | 'detached' | 'shutdown';
 }
 export interface SignalDurableFacts {
+  readonly unread_urgent_message: string | null;
   readonly message_for_owner: boolean;
   readonly last_turn_failed: boolean;
   readonly has_live_background_task: boolean;

@@ -23,12 +23,12 @@ function local_file(file: string): string | null {
   }
 }
 
-/** The files of the html blocks, also of those in sections, grids and views. */
+/** The files of the html and buttons blocks, also of those in sections, grids and views. */
 function html_files(holder: unknown, found = new Set<string>()): Set<string> {
   if (Array.isArray(holder)) for (const item of holder) html_files(item, found);
   else if (holder && typeof holder === 'object') {
     const { type, file, blocks, views } = holder as Record<string, unknown>;
-    if (type === 'html' && typeof file === 'string') found.add(file);
+    if ((type === 'html' || type === 'buttons') && typeof file === 'string') found.add(file);
     html_files(blocks, found);
     html_files(views, found);
   }
@@ -41,42 +41,65 @@ export interface SentPageFiles {
   /** Files that the HTML names and that did not go into it. */
   readonly missing: readonly string[];
 }
+type Holder = { kind: 'chief' | 'manager'; id: string };
+const files_prefix = (holder: Holder) =>
+  holder.kind === 'chief' ? '/files/chief/' : `/files/managers/${holder.id}/`;
+
+/** The HTML with the pictures, styles and scripts that it names, or null for no such file. */
+export async function packed_page(
+  inv: Invocation,
+  holder: Holder,
+  file: string,
+  missing: Set<string>,
+): Promise<{ name: string; html: string } | null> {
+  const local = local_file(file);
+  const address = address_of(holder, file, local);
+  if (!address) return null;
+  /** A file beside the page comes from this machine, because the home can have an older one. */
+  const read = async (needed: string): Promise<Buffer | null> => {
+    const beside = address.slice(0, address.lastIndexOf('/') + 1);
+    if (local && needed.startsWith(beside)) {
+      const names = needed.slice(beside.length).split('/').map(decodeURIComponent);
+      const path = join(dirname(local), ...names);
+      if (existsSync(path)) return readFile(path);
+    }
+    return read_served_file(inv, needed).catch(() => null);
+  };
+  const html = await (local ? readFile(local) : read(address));
+  if (!html) return null;
+  return {
+    name: basename(local ?? decodeURIComponent(address)),
+    html: await pack_page(read, address, html.toString('utf8'), missing),
+  };
+}
+
+const address_of = (holder: Holder, file: string, local: string | null) =>
+  file_address(local ? resolve(local) : file) ??
+  (local && files_prefix(holder) + `${ARTIFACTS_DIRECTORY}/${encodeURIComponent(basename(local))}`);
+
 export async function send_page_files(
   inv: Invocation,
-  holder: { kind: 'chief' | 'manager'; id: string },
+  holder: Holder,
   page: unknown,
 ): Promise<SentPageFiles> {
-  const prefix = holder.kind === 'chief' ? '/files/chief/' : `/files/managers/${holder.id}/`;
+  const prefix = files_prefix(holder);
   const files: Record<string, string | null> = {};
   const missing = new Set<string>();
   const temporary = await mkdtemp(join(inv.environment.TMPDIR || tmpdir(), 'panels-page-'));
   try {
     for (const file of html_files(page)) {
-      const local = local_file(file);
-      const address =
-        file_address(local ? resolve(local) : file) ??
-        (local && prefix + `${ARTIFACTS_DIRECTORY}/${encodeURIComponent(basename(local))}`);
+      const address = address_of(holder, file, local_file(file));
       // The home has this copy already.
       if (address?.startsWith(prefix) && filed_reference(address.slice(prefix.length))) continue;
-      /** A file beside the page comes from this machine, because the home can have an older one. */
-      const read = async (needed: string): Promise<Buffer | null> => {
-        const beside = address!.slice(0, address!.lastIndexOf('/') + 1);
-        if (local && needed.startsWith(beside)) {
-          const names = needed.slice(beside.length).split('/').map(decodeURIComponent);
-          const path = join(dirname(local), ...names);
-          if (existsSync(path)) return readFile(path);
-        }
-        return read_served_file(inv, needed).catch(() => null);
-      };
-      const html = address && (local ? await readFile(local) : await read(address));
-      if (!html) {
+      const packed = await packed_page(inv, holder, file, missing);
+      if (!packed) {
         files[file] = null;
         continue;
       }
       const folder = await mkdtemp(join(temporary, 'file-'));
-      const packed = join(folder, basename(local ?? decodeURIComponent(address)));
-      await writeFile(packed, await pack_page(read, address, html.toString('utf8'), missing));
-      [files[file]] = (await upload_message_files(inv, holder, randomUUID(), [packed])) as [string];
+      const path = join(folder, packed.name);
+      await writeFile(path, packed.html);
+      [files[file]] = (await upload_message_files(inv, holder, randomUUID(), [path])) as [string];
     }
   } finally {
     await rm(temporary, { recursive: true, force: true });

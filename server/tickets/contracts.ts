@@ -1,5 +1,6 @@
 import { NEED_BY_GROUP } from './logic/status_presentation.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
+import type { ReviewerKind } from '../shared/identity.ts';
 import type { NumericJSON } from '../core/http/numeric_json.ts';
 import type { AccountLaunchConfiguration } from '../drivers/core/launch_configuration.ts';
 import type { TicketWorkflowDefinition, StageOwnershipMode } from '../worker_types/contracts.ts';
@@ -11,7 +12,7 @@ export class StoredTicketIntegrityError extends PlannerError {
   }
 }
 export type ProposalId = number | bigint;
-export type DecisionHolder = Principal & { kind: 'owner' | 'chief' | 'manager' | 'agent' };
+export type DecisionHolder = Principal & { kind: ReviewerKind };
 export type StageReviewers = Record<string, Principal | null>;
 export interface DecisionCommand {
   expected_stage_reviewers?: StageReviewers;
