@@ -1,0 +1,51 @@
+name: Proof of the first Linux walk
+on:
+  push:
+    branches: [proof/linux-first-walk]
+permissions: {contents: read}
+concurrency: {group: linux-first-walk, cancel-in-progress: true}
+jobs:
+  person:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: {WALK_OUT: "${{ github.workspace }}/out", DISPLAY: ":99"}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: "22"}
+      - run: PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-save --prefix walk playwright@1.56.1
+      - run: bash walk/display.sh
+      - run: |
+          SAM_PASSWORD=$(head -c 9 /dev/urandom | base64 | tr -dc a-z0-9A-Z)
+          echo "::add-mask::$SAM_PASSWORD"; echo "SAM_PASSWORD=$SAM_PASSWORD" >> "$GITHUB_ENV"
+          bash walk/person_prepare.sh "$SAM_PASSWORD"
+      - run: node walk/person.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with: {name: person, path: out, retention-days: 5}
+  others:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: {WALK_OUT: "${{ github.workspace }}/out", DISPLAY: ":99"}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - run: bash walk/display.sh
+      - run: node walk/others.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with: {name: others, path: out, retention-days: 5}
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    env: {WALK_OUT: "${{ github.workspace }}/out", DISPLAY: ":99"}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - run: bash walk/display.sh
+      - run: sudo useradd --create-home --shell /bin/bash sam && sudo touch /home/sam/.hushlogin
+      - run: node walk/arm.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with: {name: arm, path: out, retention-days: 5}
