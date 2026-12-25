@@ -1,11 +1,12 @@
 import { attachment_cases, attachment_inputs } from '../../testing/attachment_inputs.ts';
 import { parse_backend_instance_id } from '../../core/identity.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { ALLOWED_PANELS_COMMANDS } from '../../../agent_access/allowed_commands.ts';
+import { write_allowed_command_rules } from './access.ts';
 import { plain_command } from './asks.ts';
 import { JsonNumber } from '../../../core/http/numeric_json.ts';
 import { decode_notification } from './protocol.ts';
@@ -214,6 +215,18 @@ test.each(attachment_cases)('Codex sends %s in both a new turn and a steer', asy
   }
 });
 
+test('Codex that asks first does not start where its folder of rules is a link', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'codex-rules-link-'));
+  try {
+    await mkdir(join(folder, 'agent/.codex'), { recursive: true });
+    await mkdir(join(folder, 'other'));
+    await symlink(join(folder, 'other'), join(folder, 'agent/.codex/rules'));
+    await expect(write_allowed_command_rules(join(folder, 'agent'))).rejects.toThrow('is a link');
+    expect(await readdir(join(folder, 'other'))).toEqual([]);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
 test('Codex that asks first starts in its sandbox with the allowed commands, and its questions name the plain command', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'codex-asks-first-'));
   const state = await setup(undefined, undefined, { asks_first_in: folder });

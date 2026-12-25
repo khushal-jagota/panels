@@ -1,6 +1,8 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, realpath, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ALLOWED_PANELS_COMMANDS } from '../../../agent_access/allowed_commands.ts';
+import { BackendSpawnFailed } from '../../../conversation/backends/contracts.ts';
 import type { ThreadStartParams, TurnStartParams } from './protocol.ts';
 
 type ThreadAccess = Pick<ThreadStartParams, 'approvalPolicy' | 'approvalsReviewer' | 'sandbox'>;
@@ -46,7 +48,18 @@ const allowed_command_rules = (): string =>
   ).join('');
 /** The sandbox of Codex keeps `.codex` read-only for the agent. */
 export async function write_allowed_command_rules(workspace_folder: string): Promise<void> {
-  const folder = join(workspace_folder, '.codex', 'rules');
-  await mkdir(folder, { recursive: true });
-  await writeFile(join(folder, 'panels.rules'), allowed_command_rules());
+  let folder = await realpath(workspace_folder);
+  for (const name of ['.codex', 'rules']) {
+    folder = join(folder, name);
+    await mkdir(folder, { recursive: true });
+    if ((await realpath(folder)) !== folder)
+      throw new BackendSpawnFailed(
+        `Codex cannot ask first here, because ${folder} is a link to another folder. Remove the link.`,
+      );
+  }
+  // A new file takes the place of a link with this name.
+  const file = join(folder, 'panels.rules');
+  const next = `${file}.${randomUUID()}`;
+  await writeFile(next, allowed_command_rules(), { flag: 'wx' });
+  await rename(next, file);
 }

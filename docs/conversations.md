@@ -452,6 +452,8 @@ With "Ask first", Claude Code and Codex work freely in the folder of the agent a
 
 An agent in a sandbox still needs `panels`, for example for a proposal. `server/agent_access/allowed_commands.ts` lists the `panels` commands that run outside the sandbox with no question. A command is on the list only if it writes nothing outside the folder of the agent and starts no program. Each other `panels` command asks. A command counts only if it stands alone on its line, and the agent is told so.
 
+The person's own settings of a program still count. For example, a command that their own Codex rules allow runs with no question.
+
 Letta Code and MastraCode fix their approval mode when they start. In full-access mode, they approve tools themselves, so their approvals do not reach the notebook. A Letta Code or MastraCode agent restarts with the new setting before its next message after its access changes, and it resumes its session. These agents take no steer, so a turn in progress is never cut short. It keeps its old setting until it ends.
 
 ## The workspace for an agent
