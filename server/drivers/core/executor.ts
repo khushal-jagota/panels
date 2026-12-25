@@ -17,6 +17,8 @@ export interface HomeSignInOnMachine {
   readonly args: readonly string[];
   /** The last answer of the home. `unknown`: it did not answer yet. */
   readonly state: 'signed_in' | 'signed_out' | 'unknown';
+  /** The secret itself, only for the environment of the agent at its launch. It waits while the home is away. Null: only a person at the home can help. */
+  secret(): Promise<string | null>;
   /** Asks the home first if this machine holds no secret now. */
   check(): Promise<HomeSignInOnMachine['state']>;
 }

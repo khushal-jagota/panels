@@ -67,15 +67,17 @@ export class MachineSignIns {
       get state() {
         return agent.state;
       },
+      secret: () => this.secret(backend_key, this.stopping.signal),
       check: async () => {
         if (current(agent) === null) await this.ask(backend_key, agent);
         return agent.state;
       },
     };
   }
-  /** The newest secrets, so that nothing that an agent prints keeps them. */
+  /** The secrets in use and the last ones, so that nothing that an agent prints keeps them. */
   secrets(): readonly string[] {
-    return this.recent;
+    const in_use = [...this.agents.values()].flatMap(({ kept }) => (kept ? [kept.secret] : []));
+    return [...new Set([...in_use, ...this.recent])];
   }
   async start(): Promise<void> {
     mkdirSync(this.options.folder, { recursive: true, mode: 0o700 });
