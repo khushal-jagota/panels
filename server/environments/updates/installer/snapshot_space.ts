@@ -1,7 +1,7 @@
 /** Check the actual backup filesystem before we stop the home. The writer can still run out later. */
 import { lstat, mkdir, readdir, realpath, statfs } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { MEMORY_COPY } from '../../../memory/configuration.ts';
+import { memory_backup } from '../../../memory/backup.ts';
 
 export class SnapshotSpaceShortage extends Error {}
 export async function require_snapshot_space(
@@ -29,7 +29,7 @@ export async function require_snapshot_space(
     database + '-wal',
     join(dirname(database), 'skills'),
     join(dirname(database), 'worker-settings'),
-    join(dirname(database), MEMORY_COPY),
+    memory_backup(database).folder,
   ]) {
     let root: string;
     try {

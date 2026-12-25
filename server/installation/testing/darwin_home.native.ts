@@ -98,10 +98,8 @@ async function wait<T>(read: () => Promise<T | undefined>, seconds = 30): Promis
   throw new Error('Native retained installer observation timed out');
 }
 export async function build_native_mini_homes(base: string, execution: ReleaseExecution) {
-  const inputs = process.env.MAC_HOME_PRODUCTION_INPUTS,
-    metadata = process.env.MAC_HOME_BUILD_METADATA;
-  if (!inputs || !metadata)
-    throw new Error('Prepared Mac production inputs and build metadata are required');
+  const metadata = process.env.MAC_HOME_BUILD_METADATA;
+  if (!metadata) throw new Error('Mac home build metadata is required');
   const production = JSON.parse(await readFile(metadata, 'utf8')) as MacHomeBuildResult;
   assert.equal(production.manifest.runtime_contract?.system, 'darwin');
   const repository = fileURLToPath(new URL('../../../', import.meta.url)),
@@ -173,8 +171,6 @@ export async function build_native_mini_homes(base: string, execution: ReleaseEx
         source_root: source,
         requested_sha: sha,
         output_directory: output,
-        production_node_modules: join(inputs, 'server/node_modules'),
-        web_dist: join(inputs, 'web/dist'),
       },
       { public_cli_entrypoint: 'server/native_probe_cli.mjs' },
       execution,

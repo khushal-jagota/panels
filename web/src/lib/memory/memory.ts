@@ -1,16 +1,9 @@
-import type { MemoryActivity, MemoryAgentOption, MemoryChoices, MemoryProblem, MemoryTokens } from "../../../../server/memory/contracts";
+import type { MemoryActivity, MemoryAgentOption, MemoryChoices, MemoryTokens, MemoryView } from "../../../../server/memory/contracts";
 import { mutateJson } from "../mutate";
 import { settingsHref } from "../settings/address";
 import { sidebarRequests, type SidebarCard } from "../sidebarCards";
 
-export type MemoryView = {
-  available: boolean;
-  choices: MemoryChoices | null;
-  search_key_saved: boolean;
-  activity: MemoryActivity;
-  problem: MemoryProblem | null;
-  agents: readonly MemoryAgentOption[];
-};
+export type { MemoryView };
 export type MemoryTokensView = { tokens: MemoryTokens | null };
 export type MemorySize = "small" | "middle";
 /** The two models are of one agent. Null follows the newest model of its family. */

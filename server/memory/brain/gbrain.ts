@@ -1,0 +1,167 @@
+import { chmodSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { ChildProcess } from 'node:child_process';
+import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
+import type { AgentModel, ChosenModels, SearchService } from '../contracts.ts';
+import type { MemoryFolder } from '../folder.ts';
+import {
+  MemoryCommandFailed,
+  run_command,
+  start_program,
+  type CommandResult,
+  type Environment,
+  type RecordedProcesses,
+} from './processes.ts';
+
+export interface GBrainAccess {
+  readonly program: string;
+  readonly folder: MemoryFolder;
+  readonly children: OwnedChildProcesses;
+  /** Ends a command when the server stops. */
+  readonly signal: AbortSignal;
+  readonly database_url: string;
+  /** The environment of the home, from which only the names below reach GBrain. */
+  readonly home_environment: Readonly<Record<string, string | undefined>>;
+  readonly answers: { readonly address: string; readonly key: string };
+  readonly search: SearchSettings | null;
+  readonly models: ChosenModels | null;
+}
+export interface SearchSettings {
+  readonly service: SearchService;
+  readonly key: string;
+}
+export const SEARCH_SERVICES: Readonly<
+  Record<SearchService, { readonly model: string; readonly key_environment_name: string }>
+> = { voyage: { model: 'voyage:voyage-4', key_environment_name: 'VOYAGE_API_KEY' } };
+
+/** The agents that GBrain starts by itself. It asks each other one at the private address. */
+const STARTED_BY_GBRAIN: Readonly<
+  Record<string, { readonly provider: string; readonly program_environment_name: string }>
+> = {
+  claude: { provider: 'claude-cli', program_environment_name: 'GBRAIN_CLAUDE_CLI_BIN' },
+};
+const started_by_gbrain = ({ program }: AgentModel) =>
+  program ? STARTED_BY_GBRAIN[program.driver_kind] : undefined;
+/** As GBrain names it, with the provider. */
+export function model_name(model: AgentModel): string {
+  const own = started_by_gbrain(model);
+  return own ? `${own.provider}:${model.program!.model}` : `litellm:${model.name}`;
+}
+interface Transfer {
+  readonly owner_epoch: string;
+  readonly manifest: { readonly digest: string };
+}
+/** A login of an agent needs the home folder and the name of the account. */
+const PASSED_NAMES = ['PATH', 'HOME', 'USER', 'LOGNAME', 'LANG'] as const;
+
+/** The only place that starts GBrain, so that each of its processes gets the same environment. */
+export class GBrain {
+  readonly #access: GBrainAccess;
+  readonly #environment: Environment;
+  constructor(access: GBrainAccess) {
+    this.#access = access;
+    const { folder, home_environment: home, search, models } = access;
+    const environment: Record<string, string> = {
+      TMPDIR: folder.temporary,
+      GBRAIN_HOME: folder.brain,
+      GBRAIN_AUDIT_DIR: folder.audit,
+      GBRAIN_SELF_UPGRADE_MODE: 'off',
+      GBRAIN_DATABASE_URL: access.database_url,
+      LITELLM_BASE_URL: access.answers.address,
+      LITELLM_API_KEY: access.answers.key,
+    };
+    for (const name of PASSED_NAMES) if (home[name]) environment[name] = home[name];
+    if (search) environment[SEARCH_SERVICES[search.service].key_environment_name] = search.key;
+    for (const model of models ? [models.small, models.middle] : []) {
+      const own = started_by_gbrain(model);
+      if (!own) continue;
+      const { argv, home: agent_home } = model.program!;
+      environment[own.program_environment_name] = this.#agent_command(argv);
+      if (agent_home) environment[agent_home[0]] = agent_home[1];
+    }
+    this.#environment = environment;
+  }
+  /** GBrain takes one path and gives its own arguments, so our arguments go in a file. */
+  #agent_command(argv: readonly string[]): string {
+    const path = join(this.#access.folder.root, 'agent-command');
+    const quoted = argv.map((part) => `'${part.replaceAll("'", `'\\''`)}'`).join(' ');
+    writeFileSync(path, `#!/bin/sh\nexec ${quoted} "$@"\n`);
+    chmodSync(path, 0o700);
+    return path;
+  }
+  run(
+    args: readonly string[],
+    options?: Parameters<typeof run_command>[3],
+  ): Promise<CommandResult> {
+    const { children, program, signal } = this.#access;
+    return run_command(children, [program, ...args], this.#environment, { signal, ...options });
+  }
+  async must(args: readonly string[]): Promise<string> {
+    const result = await this.run(args);
+    if (result.code !== 0) throw new MemoryCommandFailed(`gbrain ${args[0]}`, result);
+    return result.out;
+  }
+  /**
+   * The steps of GBrain for a database whose page folder was in another place: "Deliberate topology
+   * changes" in docs/architecture/topologies.md. Nothing else of the memory can run now.
+   */
+  async take_over_pages(): Promise<void> {
+    const { pages } = this.#access.folder;
+    const writer = async (intent: string, args: readonly string[]) => {
+      const status = await this.must(['sources', 'writer', 'status', 'default', '--json']);
+      const { admin_state } = JSON.parse(status) as { admin_state: string };
+      const reviewed = ['--admin-intent', `writer_${intent}`, '--expected-state', admin_state];
+      const command = ['sources', 'writer', ...intent.split('_'), ...args, ...reviewed, '--json'];
+      return this.must(command);
+    };
+    await this.must(['auth', 'local-writer', 'register', 'cli', '--json']);
+    await writer('deactivate', []);
+    await this.must(['sources', 'set-path', 'default', pages]);
+    await writer('claim', ['default', '--path', pages]);
+    await writer('activate', ['--confirm-quiesced']);
+    // The record of the first setup still names the old folder, and a transfer to itself corrects it.
+    const prepared = await writer('transfer_prepare', ['default', '--self-transfer']);
+    const { owner_epoch, manifest } = JSON.parse(prepared) as Transfer;
+    const accepted = ['--expected-epoch', owner_epoch, '--manifest', manifest.digest];
+    await writer('transfer_accept', ['default', '--path', pages, ...accepted, '--self-transfer']);
+    await writer('activate', ['--confirm-quiesced', '--shared-skills']);
+    // The setup of a new database turns this on, but not the setup of a restored one.
+    await this.must(['config', 'set', 'mcp.publish_skills', 'true']);
+  }
+  #start(
+    args: readonly string[],
+    log: string,
+    recorded: RecordedProcesses,
+    extra: Environment = {},
+  ): ChildProcess {
+    const { children, program, folder } = this.#access;
+    const child = start_program(
+      children,
+      [program, ...args],
+      { ...this.#environment, ...extra },
+      join(folder.logs, log),
+    );
+    recorded.add(child, program);
+    return child;
+  }
+  start_server(port: number, owner_token: string, recorded: RecordedProcesses): ChildProcess {
+    return this.#start(
+      [
+        'serve',
+        '--http',
+        '--port',
+        String(port),
+        '--surface',
+        'full',
+        '--suppress-bootstrap-token',
+        '--fail-fast',
+      ],
+      'server.log',
+      recorded,
+      { GBRAIN_ADMIN_BOOTSTRAP_TOKEN: owner_token },
+    );
+  }
+  start_job_worker(recorded: RecordedProcesses): ChildProcess {
+    return this.#start(['jobs', 'supervisor', '--json'], 'job-worker.log', recorded);
+  }
+}

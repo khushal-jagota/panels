@@ -1,16 +1,20 @@
 // The finished package with its memory, in one new folder of its own. Invented text only.
-// It installs nothing, opens no window, and uses free ports. It stops only the programs that it starts.
+// It starts the real server of the package with private folders, and uses the memory with the pass of a
+// Worker. It installs nothing, opens no window, and uses free ports. It stops only what it starts.
 // Use: <package>/node/bin/node package-proof.ts <package> <new work folder> [path of a signed-in claude]
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import {
+  closeSync,
   cpSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
   readdirSync,
   realpathSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 const [app, work, claude] = [
   realpathSync(process.argv[2]!),
@@ -21,12 +25,9 @@ if (existsSync(work)) throw new Error('The work folder must not exist.');
 mkdirSync(work, { recursive: true });
 process.env.PLAN_APP_ROOT = app;
 const at = (path: string) => import(join(app, 'server', path));
-const { MemoryService } = await at('memory/service.ts');
-const { memory_programs } = await at('memory/programs.ts');
-const { refresh_memory_copy } = await at('memory/copy.ts');
-const { ChildProcesses } = await at('lifecycle/owned_processes.ts');
-const version = JSON.parse(readFileSync(join(app, 'server/memory/release.json'), 'utf8')).gbrain
-  .version;
+const { memory_backup } = await at('memory/backup.ts');
+const { createDatabase } = await at('core/database/index.ts');
+const { issue_launch_token } = await at('agent_identity/data.ts');
 const t0 = Date.now();
 let passed = 0,
   count = 0;
@@ -86,52 +87,110 @@ if (process.platform === 'darwin') {
   note('No file has the mark of a browser download', !marks.includes('quarantine'));
 }
 
-let night_time: Date | null = null;
-let has_models = true;
-const agent = claude && {
-  small_model: 'claude-haiku-5-5',
-  middle_model: 'claude-sonnet-5-6',
-  gbrain_small_model: 'claude-cli:claude-haiku-5-5',
-  gbrain_middle_model: 'claude-cli:claude-sonnet-5-6',
-  small_model_takes_facts: true,
-  own_agent: {
-    environment_name: 'GBRAIN_CLAUDE_CLI_BIN',
-    argv: [claude, '--no-session-persistence'],
-    home: null,
-  },
+interface Home {
+  readonly root: string;
+  readonly memory: string;
+  url: string;
+  server: ChildProcess | null;
+  worker_pass: string;
+}
+const homes: Home[] = [];
+const make = (name: string): Home => {
+  const root = join(work, name);
+  for (const folder of ['home', 'tmp', 'data/logs', 'workspace', 'scratch', 's'])
+    mkdirSync(join(root, folder), { recursive: true, mode: 0o700 });
+  writeFileSync(join(root, 'config.yaml'), '{}\n');
+  const made = { root, memory: join(root, 'data/memory'), url: '', server: null, worker_pass: '' };
+  homes.push(made);
+  return made;
 };
-const make = (home: string) => {
-  mkdirSync(home, { recursive: true });
-  homes.push(home);
-  return new MemoryService({
-    database_path: join(home, 'planner.db'),
-    gbrain_version: version,
-    programs: memory_programs(),
-    children: new ChildProcesses(),
-    home_environment: {
-      ...process.env,
-      DATABASE_URL: 'postgres://false',
-      OPENAI_API_KEY: 'false-key',
+const database_of = ({ root }: Home) => join(root, 'data/planner.db');
+const environment = ({ root }: Home, port: number) => ({
+  HOME: join(root, 'home'),
+  USER: process.env.USER,
+  LOGNAME: process.env.LOGNAME,
+  SHELL: '/bin/sh',
+  LANG: 'en_US.UTF-8',
+  PATH: '/usr/bin:/bin',
+  TMPDIR: join(root, 'tmp'),
+  // GBrain must get none of these.
+  DATABASE_URL: 'postgres://false',
+  OPENAI_API_KEY: 'false-key',
+  PLAN_APP_ROOT: app,
+  PLAN_CONFIG_PATH: join(root, 'config.yaml'),
+  PLAN_DB_PATH: database_of({ root } as Home),
+  PLAN_PORT: String(port),
+  PLAN_DISPATCH_ENABLED: 'false',
+  PLAN_NOTIFICATIONS_ENABLED: 'false',
+  PLAN_LOGS_DIR: join(root, 'data/logs'),
+  PLAN_BACKUP_DIR: join(root, 'data/backups'),
+  PLAN_DISPATCHER_LOCK_PATH: join(root, 'data/dispatcher.lock'),
+  PLAN_SERVER_CONTROL_SOCKET: join(root, 's/c.sock'),
+  PLAN_SERVER_LIFECYCLE_LEASE_PATH: join(root, 's/lease.lock'),
+  PLAN_WORKSPACE_ROOT: join(root, 'workspace'),
+  PLAN_TICKET_SCRATCH_ROOT: join(root, 'scratch'),
+  PLAN_TICKET_SCRATCH_DATABASE: database_of({ root } as Home),
+  PLAN_CREDENTIAL_KEY_PATH: join(root, 'data/credential-secrets/key'),
+});
+const send = async (h: Home, method: string, path: string, body?: unknown, pass?: string) => {
+  const response = await fetch(`${h.url}/api${path}`, {
+    method,
+    headers: {
+      'content-type': 'application/json',
+      ...(pass ? { authorization: `Bearer ${pass}` } : {}),
     },
-    chosen_agent: async () => {
-      if (!has_models) return null;
-      return (
-        agent || {
-          small_model: 's',
-          middle_model: 'm',
-          gbrain_small_model: 'litellm:s',
-          gbrain_middle_model: 'litellm:m',
-          small_model_takes_facts: false,
-          own_agent: null,
-        }
-      );
-    },
-    ask: async () => ({ text: 'none', input_tokens: 1, output_tokens: 1 }),
-    agents_work: () => false,
-    now: () => night_time ?? new Date(),
-    announce: () => {},
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
+  const answer: any = await response.json();
+  if (!response.ok) throw new Error(`${method} ${path}: ${JSON.stringify(answer)}`);
+  return answer;
 };
+const start = async (h: Home) => {
+  const listener = createServer().listen(0, '127.0.0.1');
+  await new Promise((r) => listener.once('listening', r));
+  const { port } = listener.address() as AddressInfo;
+  await new Promise((r) => listener.close(r));
+  const log = openSync(join(h.root, 'server.log'), 'a');
+  h.url = `http://127.0.0.1:${port}`;
+  h.server = spawn(join(app, 'node/bin/node'), [join(app, 'server/main.ts')], {
+    cwd: app,
+    env: environment(h, port),
+    stdio: ['ignore', log, log],
+  });
+  closeSync(log);
+  if (!(await until(() => send(h, 'GET', '/memory'), 60)))
+    throw new Error(readFileSync(join(h.root, 'server.log'), 'utf8').slice(-3000));
+};
+const stop = async (h: Home) => {
+  const { server } = h;
+  h.server = null;
+  if (server === null || server.exitCode !== null) return;
+  const ended = new Promise((r) => server.once('exit', r));
+  server.kill('SIGTERM');
+  await ended;
+};
+/** An invented Worker with its own pass, as Panels gives one to each agent. */
+const add_worker = (h: Home) => {
+  const database = createDatabase(database_of(h));
+  try {
+    database.write((sql: any) => {
+      sql.run(
+        `INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at,machine_id)
+         SELECT 'c_proof','claude','/','full',0,machine_id FROM machines LIMIT 1`,
+      );
+      sql.run(
+        `INSERT INTO tickets(id,title,employee_backend,ceiling,conversation_id,field_values,created_at,updated_at,workflow_json,is_backlogged)
+         VALUES ('t_proof','Invented','claude','done','c_proof','{}',0,0,'{}',1)`,
+      );
+    });
+    h.worker_pass = issue_launch_token(database, 'c_proof');
+  } finally {
+    database.close();
+  }
+};
+const view = (h: Home) => send(h, 'GET', '/memory');
+const use = (h: Home, name: string, input: unknown) =>
+  send(h, 'POST', `/memory/commands/${name}`, input, h.worker_pass);
 const choices = {
   enabled: true,
   only_my_taste: false,
@@ -157,10 +216,10 @@ const page = (n: number) => ({
   content: `---\ntype: source\ntitle: Invented note ${n}\ndate: ${day(n % 8)}\n---\n\nThe invented reviewer Mara Vell said: "${said[n % 8]}"\n`,
   request_id: crypto.randomUUID(),
 });
-const can_read = async (m: any, n: number) =>
-  (await m.use('get_page', { slug: `sources/notes/note-${n}` })).text.includes('Mara Vell');
-const save = async (m: any, n: number) =>
-  !(await m.use('put_page', page(n))).is_error && (await can_read(m, n));
+const can_read = async (h: Home, n: number) =>
+  (await use(h, 'get_page', { slug: `sources/notes/note-${n}` })).text.includes('Mara Vell');
+const save = async (h: Home, n: number) =>
+  !(await use(h, 'put_page', page(n))).is_error && (await can_read(h, n));
 const left = () =>
   execFileSync('ps', ['-axo', 'pid,args'])
     .toString()
@@ -172,105 +231,205 @@ const left = () =>
     )
     .filter((l) => !l.includes('package-proof'));
 
-const homes: string[] = [];
 /** Only the programs that this test wrote down in its own folder. It also runs when the test fails. */
-const stop_all = () => {
-  for (const folder of homes)
+const stop_programs = () => {
+  for (const { memory } of homes)
     try {
-      for (const [pid] of JSON.parse(readFileSync(join(folder, 'memory/processes.json'), 'utf8'))
+      for (const [pid] of JSON.parse(readFileSync(join(memory, 'processes.json'), 'utf8'))
         .processes)
         try {
           process.kill(-pid, 'SIGKILL');
         } catch {}
     } catch {}
 };
-process.on('exit', stop_all);
-const home = join(work, 'home');
-const m = make(home);
-m.start();
-m.change(choices);
-const on = await until(() => m.activity === 'on' || m.problem, 90);
-note('The memory turns on in a new home', on && m.activity === 'on', m.problem ?? '');
-if (m.activity !== 'on') process.exit(1);
+process.on('exit', () => {
+  for (const { server } of homes) server?.kill('SIGKILL');
+  stop_programs();
+});
+/** The same home with the real parts and the real Claude. Only the list of models is given. */
+const night_with = async (program: string) => {
+  const { create_memory } = await at('memory/composition.ts');
+  const { ChildProcesses } = await at('lifecycle/owned_processes.ts');
+  const { OneShotChildren } = await at('lifecycle/one_shot_children.ts');
+  const { BUILT_IN_DRIVERS } = await at('drivers/built_in.ts');
+  const { OWNER } = await at('core/contracts.ts');
+  process.env.PLAN_CLAUDE_EXECUTABLE = program;
+  const driver = BUILT_IN_DRIVERS.find((one: any) => one.driver_kind === 'claude');
+  let has_models = true;
+  let gbrain_starts_claude = true;
+  const snapshot = () => ({
+    backend_key: 'claude',
+    installed: true,
+    identity: null,
+    available_models: has_models
+      ? [{ model_id: 'claude-haiku-5-5' }, { model_id: 'claude-sonnet-5-6' }]
+      : [],
+  });
+  const database = createDatabase(database_of(m));
+  const one_shot_children = new OneShotChildren();
+  const memory = create_memory({
+    config: { db_path: database_of(m), port: 0 },
+    database,
+    core: undefined,
+    backends: {
+      backend_ids: ['claude'],
+      machine_catalog: () => null,
+      backend_snapshots: { retained: snapshot },
+      driver_of: () =>
+        gbrain_starts_claude
+          ? driver
+          : {
+              ...driver,
+              manifest: {
+                ...driver.manifest,
+                memory: { ...driver.manifest.memory, one_question_arguments: undefined },
+              },
+            },
+    },
+    child_processes: new ChildProcesses(),
+    one_shot_children,
+    announce: () => {},
+  });
+  const direct = (name: string, input: unknown) => memory.use(OWNER, name, input);
+  const state = join(m.memory, 'state.json');
+  writeFileSync(
+    state,
+    JSON.stringify({ ...JSON.parse(readFileSync(state, 'utf8')), next_night: day(1) }),
+  );
+  try {
+    memory.start();
+    const night_runs = async () => (await memory.view()).night_runs;
+    note('A night with the real Claude starts by itself', await until(night_runs, 150));
+    // The night goes on when the model list goes away, also after a change of the person.
+    has_models = false;
+    await memory.change({ ...choices, only_my_taste: true });
+    let ok = 0,
+      all = 0;
+    while (await night_runs()) {
+      all++;
+      const { slug, ...rest } = page(100 + all);
+      const saved = await direct('put_page', { slug, ...rest }).catch(() => ({ is_error: true }));
+      if (!saved.is_error) ok++;
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+    const patterns =
+      (await direct('list_pages', {})).text.match(/wiki\/personal\/patterns\/[\w-]+/g) ?? [];
+    const { last_night, next_night } = await memory.view();
+    note(
+      'The night ends well without the model list and writes theme pages',
+      last_night?.completed === true && patterns.length > 0,
+      [...new Set(patterns)],
+    );
+    note('The next night has a plan', next_night > day(0), next_night);
+    note('Saves work during the night', ok === all && all > 0, `${ok} of ${all}`);
+    const tokens = await memory.tokens();
+    note('The token count', (tokens?.day ?? 0) > 0, tokens);
+    has_models = true;
+    gbrain_starts_claude = false;
+    await memory.change({ ...choices, only_my_taste: false });
+    await memory.settled();
+    await direct('put_page', page(300));
+    note(
+      'GBrain also gets an answer at the private address',
+      await until(async () => ((await memory.tokens())?.day ?? 0) > tokens.day, 120),
+      await memory.tokens(),
+    );
+  } finally {
+    await memory.close({ deadline: performance.now() / 1000 + 40 });
+    await memory.settled();
+    database.close();
+  }
+};
+const is_on = async (h: Home) => (await view(h)).activity === 'on';
+
+const m = make('home');
+execFileSync(
+  join(app, 'node/bin/node'),
+  [join(app, 'server/installation/database_main.ts'), database_of(m)],
+  {
+    cwd: app,
+    env: environment(m, 0) as NodeJS.ProcessEnv,
+  },
+);
+add_worker(m);
+// This server has no machine code beside it, so it knows no agent. Searches and saves need none.
+mkdirSync(m.memory);
+writeFileSync(join(m.memory, 'choices.json'), JSON.stringify(choices));
+await start(m);
+const on = await until(() => is_on(m), 90);
+note('The memory turns on in a new home', on, (await view(m)).problem ?? '');
+if (!on) process.exit(1);
 note(
-  'Save and read eight notes',
+  'A Worker cannot change the settings',
+  await send(m, 'PUT', '/memory', { ...choices, enabled: false }, m.worker_pass).then(
+    () => false,
+    (error: Error) => error.message.includes('agent_forbidden'),
+  ),
+);
+note(
+  'A Worker saves and reads eight notes',
   (await Promise.all([0, 1, 2, 3].map((n) => save(m, n)))).every(Boolean) &&
     (await Promise.all([4, 5, 6, 7].map((n) => save(m, n)))).every(Boolean),
 );
-note('Search', (await m.use('search', { query: 'result first' })).text.includes('note-'));
+note('Search', (await use(m, 'search', { query: 'result first' })).text.includes('note-'));
+const { commands } = await send(m, 'GET', '/memory/commands', undefined, m.worker_pass);
 note(
   'The commands and skills of GBrain',
-  (await m.commands()).length > 100 &&
-    (await m.use('list_skills', { schema_version: 2 })).text.includes('memory-care'),
-  `${(await m.commands()).length} commands`,
+  commands.length > 100 &&
+    (await use(m, 'list_skills', { schema_version: 2 })).text.includes('memory-care'),
+  `${commands.length} commands`,
 );
 if (claude) {
-  const folder = m.folder;
-  folder.write_state({ ...m.state, next_night: day(0) });
-  night_time = new Date(`${day(0)}T06:00:00Z`);
-  note('A night with the real Claude starts by itself', await until(() => m.night_runs, 70));
-  // The night goes on when the model list goes away, also after a change of the person.
-  has_models = false;
-  m.change(choices);
-  let ok = 0,
-    all = 0;
-  while (m.night_runs) {
-    all++;
-    if (await save(m, 100 + all).catch(() => false)) ok++;
-    await new Promise((r) => setTimeout(r, 5000));
-  }
-  has_models = true;
-  const patterns =
-    (await m.use('list_pages', {})).text.match(/wiki\/personal\/patterns\/[\w-]+/g) ?? [];
-  note(
-    'The night ends well without the model list and writes theme pages',
-    m.state.last_night?.completed === true && patterns.length > 0,
-    [...new Set(patterns)],
-  );
-  note('Saves work during the night', ok === all && all > 0, `${ok} of ${all}`);
-  note('The token count', ((await m.tokens())?.day ?? 0) > 0, await m.tokens());
-  // A machine that stops in a night: all programs die at once, and a new Panels takes over.
+  await stop(m);
+  note('A stop of the server leaves no program', left().length === 0, left());
+  await night_with(claude);
+  await start(m);
+  await until(() => is_on(m), 90);
 }
-stop_all();
+stop_programs();
 note(
   'All programs are back after a sudden stop',
-  await until(async () => (await m.use('search', { query: 'result' })).text.includes('note-'), 60),
+  await until(async () => (await use(m, 'search', { query: 'result' })).text.includes('note-'), 60),
 );
 note('Save after the sudden stop', await until(() => save(m, 20), 20));
-await refresh_memory_copy(m.folder);
+// GBrain does not take over a copy that was made while it still worked on a save.
+await new Promise((done) => setTimeout(done, 15_000));
+const backup = memory_backup(database_of(m));
+await backup.refresh();
 note(
   'The copy for the backup',
-  existsSync(join(home, 'memory/copy/database.dump')) &&
-    existsSync(join(home, 'memory/copy/pages')),
+  backup.folder === join(m.memory, 'copy') &&
+    existsSync(join(backup.folder, 'database.dump')) &&
+    existsSync(join(backup.folder, 'pages')),
 );
-m.change({ ...choices, enabled: false });
-note('Off', await until(() => m.activity === 'off', 60));
-await new Promise((r) => setTimeout(r, 1000));
+// A restored home, whose agent is not there.
+const r = make('restored');
+execFileSync(
+  join(app, 'node/bin/node'),
+  [join(app, 'server/installation/database_main.ts'), database_of(r)],
+  {
+    cwd: app,
+    env: environment(r, 0) as NodeJS.ProcessEnv,
+  },
+);
+add_worker(r);
+const restored = memory_backup(database_of(r));
+mkdirSync(r.memory);
+cpSync(backup.folder, restored.folder, { recursive: true });
+await restored.restored();
+await send(m, 'PUT', '/memory', { ...choices, enabled: false });
+note('Off, also without an agent', await until(async () => (await view(m)).activity === 'off', 60));
+await new Promise((done) => setTimeout(done, 1000));
 note('Off leaves no program', left().length === 0, left());
-const two = join(work, 'restored');
-mkdirSync(join(two, 'memory'), { recursive: true });
-cpSync(join(home, 'memory/copy'), join(two, 'memory/copy'), { recursive: true });
-writeFileSync(join(two, 'memory/copy/choices.json'), JSON.stringify(choices));
-night_time = null;
-const r = make(two);
-has_models = false;
-r.start();
-note(
-  'A restored home turns on without a model',
-  await until(() => r.activity === 'on', 90),
-  r.problem ?? '',
-);
+await start(r);
+note('A restored home turns on', await until(() => is_on(r), 90), (await view(r)).problem ?? '');
 note('It has the notes and takes a new one', (await can_read(r, 20)) && (await save(r, 21)));
-has_models = true;
 note(
   'It has the shared skills too',
-  (await r.use('list_skills', { schema_version: 2 })).text.includes('memory-care'),
+  (await use(r, 'list_skills', { schema_version: 2 })).text.includes('memory-care'),
 );
-for (const s of [r, m]) {
-  await s.close({ deadline: performance.now() / 1000 + 40 });
-  await s.settled();
-}
-await new Promise((r) => setTimeout(r, 1000));
+for (const h of [r, m]) await stop(h);
+await new Promise((done) => setTimeout(done, 1000));
 note('Nothing of the test runs any more', left().length === 0, left());
 console.log(`${passed} of ${count} passed, ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 process.exit();

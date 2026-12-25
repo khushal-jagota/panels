@@ -6,13 +6,16 @@ import { decisionIdentity, decisions, identityOf } from "./decision";
 import type { WebReviewCard } from "./queue";
 import type { ReviewShown } from "./shown";
 
+/** All new cards, the skipped ones, or the cards of one agent: a Manager, or "chief". */
+export type ReviewPass = "new" | "skipped" | { readonly staff: string };
+
 /** Where the owner left Review. It lasts as long as the window. */
 export type ReviewPlace = {
   shown: ReviewShown;
   /** The card on screen, or null on the summary. */
   card: WebReviewCard | null;
   scroll: number;
-  pass: "new" | "skipped";
+  pass: ReviewPass;
   passKeys: ReadonlySet<string>;
   skippedInVisit: Record<string, boolean>;
   arrivals: Arrivals | null;

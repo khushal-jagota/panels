@@ -80,7 +80,11 @@ Charts read the shared, dated [measures](measures.md) and datasets. The server d
 
 A table can hold authored rows or bind to a dataset. The binding selects a date, dimensions, or numeric fields for its columns and specifies how many recent periods to display. The table refreshes with the page readings after the source publishes results. A note reports unavailable data and incomplete coverage.
 
-An `html` block shows an HTML file live, in the same sealed frame as a proposal. `panels page edit` packs the pictures, styles and scripts of the file into it and sends it first. The home keeps its own copy (`manager_page_html`), and the block then names that copy. So the page stays as it was saved when the file changes or goes, and an agent saves the page again to show a new version. A copy leaves with the page that last named it. Everyone who can read the page can read its copies. Tall HTML scrolls in a window of at most 640 pixels or 70% of the screen height, and it never opens to its whole length on the page, because a side panel inside it would then be as tall as the whole HTML. Full screen shows more. A form in it cannot send answers.
+An `html` block shows an HTML file live, in the same sealed frame as a proposal. `panels page edit` packs the pictures, styles and scripts of the file into it and sends it first. The home keeps its own copy (`manager_page_html`), and the block then names that copy. So the page stays as it was saved when the file changes or goes, and an agent saves the page again to show a new version. A copy leaves with the page that last named it. The final page of Review that The Boss saves keeps its copy in the same place. Everyone who can read the page can read its copies. Tall HTML scrolls in a window of at most 640 pixels or 70% of the screen height, and it never opens to its whole length on the page, because a side panel inside it would then be as tall as the whole HTML. Full screen shows more. A form in it cannot send answers.
+
+A `buttons` block and the `actions` of a section hold **action buttons**, for things that the owner asks for again and again. Each action has a name, a label and one step: create a Ticket, now or at the next 9:00, or send a message to the agent. It can ask for an answer first, or ask before a serious step. A press sends only the name, and the server reads what to do from the saved page. The agent creates the Ticket, so a button can do only what the agent can do, and the usual reviews stay. A Ticket for a later time is a one-time schedule of the agent. A message ends with `(Button: LABEL)`, because the agent wrote its words. Only the owner can press. The same press within three seconds does its work once, also from two windows. Buttons can stand above the Tickets, at most a third of the window high. The iPhone app does not show buttons yet, and it keeps them when it saves a tick.
+
+An agent can draw its buttons in HTML, as `<button data-panels="NAME">LABEL</button>`. The script that runs first in the sealed frame (`insideFrame.js`) reports a press only for an event that the browser marks as trusted, on its own channel, and with its own copies of the browser functions. The screen then finds the name in the saved actions and checks that the button shows the saved label. A press without a pointer on the button itself, for example with Enter or on a label, always opens the box first, because HTML can move the focus. HTML can still put wrong words around a button, so the box and the button say what was done.
 
 The page can name one chart or checklist block as its **headline**: `page.headline = {block_id, deadline?}`. Regular Staff computes its status: a chart from its own target, and a checklist from whether every item is done by the optional deadline. The web and desktop sidebars show the status on hover.
 
@@ -161,10 +165,11 @@ Chief and Manager recaps keep the time of their latest nonempty recap. Manager l
 - `server/managers/supervisors.ts`: the agent key and the ID of the Chief and of each Manager, and `ORDINARY_MANAGERS`, the read that leaves The Boss out. Every list of Managers uses it.
 - `server/pages/`: page charts, readings, and headlines.
 - `server/managers/page_html.ts`: the copies of the HTML on a page. `server/cli/page_files.ts` sends them.
+- `server/action_buttons/`: the press on a button. `kinds/` holds what a button can do, one file for each kind. `web/src/components/actionButtons/` draws the buttons and the box.
 - `server/packages/`: the format, Add, drafts and Publish. `package_list/`: the list service and its runbook.
 - `server/schedules/`: the clock, saved Ticket definitions, commands and API.
 - `server/needs/`: notices and the mover that delivers them.
 - `server/worker_settings/`: the settings routes of the Chief.
 - `web/src/components/ManagerWorkspace.svelte` and `web/src/components/ChiefConversation.svelte`: the screens.
 
-_Last verified: 2026-12-22._
+_Last verified: 2026-12-25._

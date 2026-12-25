@@ -52,8 +52,8 @@ import type { RecordedUsageService } from '../conversation/usage/contracts.ts';
 import { run_automatic_recovery } from '../conversation/deploy_interruptions/coordinator.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
-import type { MemoryRuntime } from '../memory/composition.ts';
 import { create_memory_routes } from '../memory/routes.ts';
+import type { MemoryService } from '../memory/service.ts';
 import { createVoiceRoutes } from '../conversation/voice_transcription/routes.ts';
 import { remove_unused_stage_designs } from '../worker_types/stage_designs.ts';
 import { remove_unnamed_proposal_files, stored_proposal_files } from '../tickets/proposal_files.ts';
@@ -141,10 +141,10 @@ export class ServerServices {
     (value, stop) => value.shutdown(stop),
     (value) => value.settled(),
   );
-  readonly memory = this.resources.service<MemoryRuntime>(
+  readonly memory = this.resources.service<MemoryService>(
     'memory',
-    ({ service }, stop) => service.close(stop),
-    ({ service }) => service.settled(),
+    (value, stop) => value.close(stop),
+    (value) => value.settled(),
   );
   readonly uploads = this.resources.service<AttachmentUploadService>(
     'attachment transfers',
@@ -686,7 +686,7 @@ export class ServerServices {
         await background.start();
         background_ready();
         this.assert_startup_open();
-        this.memory.value?.service.start();
+        this.memory.value?.start();
         normal_started = true;
       });
       return normal_starting;

@@ -242,11 +242,30 @@ enum ConversationItemPresentation {
         var reason: String
         var detail: String?
         var offersAnotherModel: Bool
+        /// Said under the line when no control can take the step.
+        var next: String? = nil
+    }
+    struct UsageLimit: Equatable {
+        let sentence: String
+        let tool: String
+        let thisModelOnly: Bool
+        /// The server's own sentence for a used-up allowance (`account_limit_message`).
+        init?(_ said: String?) {
+            let form = /(?:the turn failed: )?(([\w .\-]+?) is at its usage limit( for this model)?\.(?: It resets on \d{1,2} [A-Z][a-z]+ at \d{2}:\d{2} UTC\.)?)/
+            guard let match = said?.trimmingCharacters(in: .whitespacesAndNewlines).wholeMatch(of: form) else { return nil }
+            sentence = String(match.1)
+            tool = String(match.2)
+            thisModelOnly = match.3 != nil
+        }
     }
     static func turnFailure(_ errorSummary: String?, focus: Bool = false, savedSessionMissing: Bool = false) -> TurnFailure {
         let said = errorSummary?.trimmingCharacters(in: .whitespacesAndNewlines)
         if savedSessionMissing {
             return TurnFailure(reason: ConversationDelivery.savedSessionMissing, detail: said?.isEmpty == false ? said : nil, offersAnotherModel: false)
+        }
+        if let limit = UsageLimit(said) {
+            return TurnFailure(reason: String(limit.sentence.dropLast()), detail: nil, offersAnotherModel: limit.thisModelOnly,
+                               next: limit.thisModelOnly ? nil : "Send a message after the limit resets. Another \(limit.tool) model does not help, but another backend can, in a new conversation.")
         }
         let causes: [(String, String, Bool)] = [
             (#"(?i)rate[ _-]?limit|usage limit|quota|too many requests|\b429\b"#, "The model's rate limit was reached", true),

@@ -49,7 +49,7 @@ function failure_message(error: unknown): string {
   }
 }
 
-class Reads {
+export class Reads {
   open = 0;
   last = Date.now();
   readonly failed = new Map<string, string>();
@@ -86,7 +86,7 @@ class Reads {
   }
 }
 
-async function serve(
+export async function serve(
   invocation: Invocation,
   preview: WebPreview,
   reads: Reads,
@@ -122,7 +122,7 @@ async function serve(
   return preview.serve_app(route);
 }
 
-function answer_live(reads: Reads, socket: WebSocketRoute): void {
+export function answer_live(reads: Reads, socket: WebSocketRoute): void {
   let seq = 0;
   const send_frame = (sub: string | null, kind: string, data?: unknown) =>
     socket.send(JSON.stringify({ seq: ++seq, sub, kind, data }));

@@ -7,9 +7,7 @@ import {
   readStoppedDatabaseFile,
   verifyDatabaseIntegrity,
 } from '../../core/database/index.ts';
-import { MEMORY_COPY } from '../../memory/configuration.ts';
-import { refresh_memory_copy } from '../../memory/copy.ts';
-import { MemoryFolder } from '../../memory/folder.ts';
+import { memory_backup } from '../../memory/backup.ts';
 import { parseIsoDatetime } from '../../core/clock.ts';
 import {
   alarm_backup_integrity_failure,
@@ -55,7 +53,7 @@ export async function managed_file_roots(
     files: join(parent, 'files'),
     'worker-settings': join(parent, 'worker-settings'),
     skills: join(parent, 'skills'),
-    memory: join(parent, MEMORY_COPY),
+    memory: memory_backup(databasePath).folder,
   };
 }
 
@@ -71,7 +69,7 @@ export async function copy_managed_tree(source: string, destination: string): Pr
 /** Without a new copy, the backup of the home goes on with the last one. */
 async function refresh_memory(source: string): Promise<void> {
   try {
-    await refresh_memory_copy(new MemoryFolder(source));
+    await memory_backup(source).refresh();
   } catch (error) {
     console.error('The backup has an older copy of the memory', error);
   }

@@ -11,11 +11,28 @@ A sent answer hides a question in the saved list only when the conversation and 
 
 The queue comes directly from the server-owned `GET /api/review/queue` resource (`ReviewResources.queue`), which `ResourceOwner` caches offline in `LocalStore` and refreshes via version probing on every change signal; desktop and web read the exact same endpoint. The server admits one entry per Ticket (its proposal, unread conversations, and ask) and one per Manager or Chief conversation (its unread run and ask), with per-part `skipped` flags and stamped `skip_mark`s already evaluated on the server. The phone flattens each entry into atomic cards in server order: the proposal, then each unread run, then the ask. The Sidebar badge uses `counts.review` from the navigation view (falling back to the queue's entry total) minus Ticket entries whose only wait is a proposal with a waiting outbox decision. When the server returns `available: false`, Review fails closed and displays "Unavailable." instead of "All clear."
 
-The shell owns Review's session and keeps it current wherever the owner is. The card on
-screen is always in the latest queue: when the server drops it, because it was
-read, decided, answered, or settled elsewhere, the next card shows. A later refresh that adds
-older work leaves the shown card in place. Only four things keep a card the queue
-no longer holds:
+The shell owns Review's session and keeps it current wherever the owner is. Only the owner leaves the
+card on screen. A later refresh that adds older work leaves the card in place, and so does a queue that
+is missing or unavailable. When the server drops the card, because it was read, decided, answered,
+filed again or settled elsewhere, the card stays where it is with its decision off:
+
+- A line and one button take the exact place of the decision buttons (`ReviewDecisionRow`), so no text
+  moves. The hidden buttons keep the height.
+- The line says what happened: "The Boss reviews this now.", "You approved this on another device.",
+  "You read this on another device.". For a proposal the phone reads the Ticket once and uses its last
+  decision only when the proposal number is the same. Without a sure reason the line says "This no
+  longer waits for you."
+- **Next card**, Skip or the swipe moves on. The same card becomes live again if it returns to the queue.
+- For a proposal that the Worker filed again, the button is **See the new version**. The press opens the
+  newest version at its top. Until then the phone does not load that version ahead.
+- A half-typed note, its files and changed answers go to the new version as it opens. With no new
+  version, they go below the words in the message box of that Worker, unsent, when the owner leaves the
+  card. A half-typed reply or answer goes there too.
+- An act of the owner on this phone still moves on at once: a decision or a key saved on any page,
+  Delete, Backlog, or Archive of the Manager.
+- A title or recap that changes while the owner reads waits until the card is at its top again.
+
+These also hold a card that the queue no longer has:
 
 - its own exit, while the card fades after the owner handled it here;
 - a refused decision, which comes back as the next card with its reason and
@@ -29,12 +46,10 @@ no longer holds:
   dismissed. It says "already decided" only when
   the phone knows it, and shows the saved reason otherwise. Only the phone knows this card, so
   its skip ends with the app;
-- a proposal that moved to another reviewer while on screen. It stays as a notice
-  that says who reviews it now, its actions are off, and Skip or the swipe moves on.
-  A move gives the proposal a new number, so the phone knows it by Ticket, field and filing time.
-  A move the owner makes from the card's own Reviewer sheet takes the card away;
 - a proposal that the queue dropped while the live view still shows it with the owner. The card
-  waits for that view, which says if it moved, was decided, or is blocked or in the backlog.
+  waits for that view, which says if it moved, was decided, or is blocked or in the backlog. A move
+  gives the proposal a new number, so the phone knows it by Ticket, field and filing time. A move the
+  owner makes from the card's own Reviewer sheet takes the card away.
 
 A card handled here stays hidden until its saved work or the server queue hides it, so it
 never shows again before then; a refusal brings it back. A saved mark read or reply hides a
@@ -79,10 +94,8 @@ cards that were skipped when the pass began.
 At launch and when Sidebar Review, a Review notification or the Live Activity opens Review,
 the summary shows. Select Review new or Review skipped to start a pass.
 A Sidebar selection clears Review’s pushed page path. Ticket-specific links still open the Ticket. The summary also shows after
-the last card and when a card left the queue while the app was away. Otherwise leaving
-and returning to the app keeps the same card, and a page or artifact opened from a card
-returns to it. Only a queue read after the return decides that a card left. Offline, nothing
-fresh arrives, so the card stays in place.
+the last card. Leaving and returning to the app keeps the same card, also when it ended
+meanwhile, and a page or artifact opened from a card returns to it.
 
 Its counts come directly from the server-evaluated cards (minus any handled outbox work and with
 any unsent local skips applied). It reads, in two tones at one upper-centre baseline:
@@ -212,7 +225,8 @@ decision row, or a message's reply and Mark read, on the card's decision, so a n
 typed there is the card's draft. A decision, Send back, Skip, reply or Mark read there
 follows the card's order: the card is held at the save, a sheet closes first, every
 stacked viewer closes, then the queue moves on. When the card stops being the shown
-one, as when the queue drops it, the viewers close.
+one, the viewers close. A card that ends elsewhere stays the shown one, and its line and button
+stand in the same dock.
 
 The first Approve tap reserves the action and captures the displayed proposal and
 note. The tap approves at once if no later stage has a Reviewer. The phone must hold the
@@ -330,7 +344,8 @@ form Chat shows (see [README](README.md)) and "From" with the card's title. It d
 only Skip, because the form has Save and Decline. Both go straight to the server, so
 they need the connection. A key request larger than 4 KB is not on the record.
 
-An ask card leaves when its own answer closes the ask, or when the queue drops it.
+An ask card leaves when its own answer closes the ask. When the ask ends elsewhere, the question stays
+on screen and takes no answer.
 If the queue cannot fit a key request and the conversation read has no open ask,
 the card opens the conversation so the owner can answer there.
 
@@ -352,13 +367,12 @@ progress becomes Reconnecting. A failed or rolled-back deployment stays Problem.
 Host tests run with `ios/scripts/test-offline.sh` and use no server, browser or
 Simulator.
 
-- `ReviewQueueTests` checks the queue model: the shown card follows the queue and
-  only its exit holds it until an explicit summary selection; the summary after a
-  selection and after the open card left while away, but not on a plain return or offline;
+- `ReviewQueueTests` checks the queue model: only the owner leaves the open card, a new
+  version waits for its press, and a missing queue ends nothing; the summary after a selection;
   late callbacks after a summary selection, including a reopened card with the same
   identity; server-marked and pending skips, the four summary states, and the two passes;
   a refusal as the next card once, including one that lands during an exit; the
-  reviewer-move notice; and refusal cards built from each proposal's latest saved decision.
+  reviewer-move line; and refusal cards built from each proposal's latest saved decision.
 - `ReviewSkipsTests` checks the unsent offline skip buffer and session: a pending skip ends
   when its card gains a newer part, wire round-tripping with underscore conversation IDs,
   offline persistence across relaunch, the take-over by `scope`, flushing when online,

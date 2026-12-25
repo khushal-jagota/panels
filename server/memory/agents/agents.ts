@@ -1,0 +1,171 @@
+import { mkdirSync } from 'node:fs';
+import type { BackendHttpRuntime, BackendSnapshot } from '../../conversation/snapshot/contracts.ts';
+import type { BackendInstanceId } from '../../drivers/core/identity.ts';
+import type { AgentAnswer, AgentQuestion } from '../../drivers/core/question.ts';
+import type { MachineAdapterHost } from '../../executor/machine/adapters.ts';
+import type {
+  AgentModel,
+  ChosenModels,
+  MemoryAgentOption,
+  MemoryProblem,
+  ModelChoice,
+  ModelChoices,
+} from '../contracts.ts';
+import { MemoryAnswers } from './answers.ts';
+import { ask_agent } from './ask.ts';
+import { full_model_id, newest_of_family } from './models.ts';
+
+export interface MemoryAgentsOptions {
+  readonly backend_ids: readonly BackendInstanceId[];
+  readonly driver_of: BackendHttpRuntime['driver_of'];
+  /** The agent on the home machine with the models that the person left on. */
+  snapshot(key: BackendInstanceId): Promise<BackendSnapshot | null>;
+  machine(): Promise<MachineAdapterHost>;
+  /** The agents answer in this empty folder. */
+  readonly question_folder: string;
+}
+interface FoundModel {
+  readonly option: MemoryAgentOption;
+  readonly model_id: string | null;
+  readonly full_id: string | null;
+}
+
+/** Knows which agent gives each model, and answers GBrain. */
+export class MemoryAgents {
+  readonly #options: MemoryAgentsOptions;
+  /** GBrain names only a model, so this holds the agent of each name that it got. */
+  readonly #asked = new Map<string, { backend_key: string; model_id: string }>();
+  #small_agent: string | null = null;
+  #answers: MemoryAnswers | null = null;
+  constructor(options: MemoryAgentsOptions) {
+    this.#options = options;
+  }
+
+  /** The agents with a program on the home machine. An agent elsewhere cannot answer. */
+  async options(): Promise<readonly MemoryAgentOption[]> {
+    const { backend_ids, driver_of } = this.#options;
+    const found = await Promise.all(backend_ids.map((key) => this.#option(key)));
+    const takes_one_question = ({ backend_key }: MemoryAgentOption) =>
+      driver_of(backend_key)?.manifest.memory?.one_question_arguments ? 0 : 1;
+    // The page fills in the first agent, and such an agent answers GBrain directly.
+    return found
+      .flatMap((item) => (item === null ? [] : [item.option]))
+      .sort((a, b) => takes_one_question(a) - takes_one_question(b));
+  }
+
+  /** A signed-out agent keeps its models, because GBrain gets the refusal of the agent itself. */
+  async models(
+    choices: ModelChoices,
+  ): Promise<{ readonly models: ChosenModels | null; readonly problem: MemoryProblem | null }> {
+    const [small, middle] = await Promise.all([
+      this.#find(choices.small, 'newest_small_model'),
+      this.#find(choices.middle, 'newest_middle_model'),
+    ]);
+    const signed_out = [small, middle].find((found) => found?.option.signed_out)?.option;
+    const problem: MemoryProblem | null = signed_out
+      ? { kind: 'signed_out', agent_label: signed_out.label }
+      : null;
+    // After a start without a list of models, GBrain asks with a name that is not known here.
+    if (this.#asked.size === 0) this.#small_agent = choices.small.backend_key;
+    if (!small?.model_id || !middle?.model_id)
+      return { models: null, problem: problem ?? { kind: 'no_model' } };
+    const same_name =
+      small.model_id === middle.model_id && small.option.backend_key !== middle.option.backend_key;
+    const middle_name = same_name
+      ? `${middle.model_id}@${middle.option.backend_key}`
+      : middle.model_id;
+    const takes_facts = this.#options.driver_of(small.option.backend_key)?.manifest.memory
+      ?.small_model_takes_facts;
+    return {
+      models: {
+        small: await this.#model(small, small.model_id),
+        middle: await this.#model(middle, middle_name),
+        small_model_takes_facts:
+          takes_facts === true && small.model_id === small.option.newest_small_model,
+      },
+      problem,
+    };
+  }
+
+  /** Opens the private address on this machine where GBrain asks. */
+  async start(): Promise<{ readonly address: string; readonly key: string }> {
+    if (this.#answers === null) {
+      const answers = new MemoryAnswers((question) => this.#ask(question));
+      await answers.start();
+      this.#answers = answers;
+    }
+    const { address, key } = this.#answers;
+    return { address, key };
+  }
+  async stop(): Promise<void> {
+    const answers = this.#answers;
+    this.#answers = null;
+    await answers?.stop();
+  }
+
+  async #option(
+    key: BackendInstanceId,
+  ): Promise<{ option: MemoryAgentOption; snapshot: BackendSnapshot } | null> {
+    const snapshot = await this.#options.snapshot(key);
+    if (!snapshot?.installed || snapshot.available_models.length === 0) return null;
+    const driver = this.#options.driver_of(key);
+    const families = driver?.manifest.memory;
+    const { available_models: models } = snapshot;
+    const option = {
+      backend_key: snapshot.backend_key,
+      label: driver?.client.label ?? snapshot.backend_key,
+      signed_out: snapshot.identity?.status === 'unauthenticated',
+      models: models.map(({ model_id, display_name }) => ({
+        model_id,
+        display_name: display_name ?? model_id,
+      })),
+      newest_small_model: newest_of_family(models, families?.small_model_family),
+      newest_middle_model: newest_of_family(models, families?.middle_model_family),
+    };
+    return { option, snapshot };
+  }
+  async #find(
+    { backend_key, model_id: chosen }: ModelChoice,
+    newest: 'newest_small_model' | 'newest_middle_model',
+  ): Promise<FoundModel | null> {
+    const found = backend_key === null ? null : await this.#option(backend_key);
+    if (found === null) return null;
+    const { option, snapshot } = found;
+    const model_id = chosen ?? option[newest];
+    const model = snapshot.available_models.find((item) => item.model_id === model_id);
+    return { option, model_id, full_id: model ? full_model_id(model) : model_id };
+  }
+  async #model({ option, model_id, full_id }: FoundModel, name: string): Promise<AgentModel> {
+    const { backend_key } = option;
+    this.#asked.set(name, { backend_key, model_id: model_id! });
+    const one_question =
+      this.#options.driver_of(backend_key)?.manifest.memory?.one_question_arguments;
+    if (one_question === undefined) return { name, program: null };
+    const { drivers } = await this.#options.machine();
+    const driver = drivers.find(({ instance_id }) => instance_id === backend_key)!;
+    const home = driver.manifest.home?.environment_name;
+    const home_path = home === undefined ? undefined : driver.host.environment[home];
+    return {
+      name,
+      program: {
+        driver_kind: driver.driver_kind,
+        model: full_id!,
+        argv: [driver.host.executable, ...one_question],
+        home: home !== undefined && home_path ? [home, home_path] : null,
+      },
+    };
+  }
+  async #ask(question: Omit<AgentQuestion, 'folder'>): Promise<AgentAnswer> {
+    const { question_folder: folder } = this.#options;
+    const { backend_key, model_id } = this.#asked.get(question.model) ?? {
+      backend_key: this.#small_agent ?? '',
+      model_id: question.model,
+    };
+    mkdirSync(folder, { recursive: true });
+    return ask_agent(await this.#options.machine(), backend_key, {
+      ...question,
+      model: model_id,
+      folder,
+    });
+  }
+}

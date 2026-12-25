@@ -89,7 +89,55 @@ struct ReviewButtonRow<Content: View>: View {
     }
 }
 
-/// A note on the card itself, never a banner: a refusal, or a proposal that moved.
+/// The open card no longer waits. The line and the button take the place of its decision buttons.
+struct ReviewEnded {
+    /// Empty while the home is asked what happened.
+    let line: String?
+    let button: String
+    let act: () -> Void
+}
+
+extension ReviewSession {
+    /// What stands in place of the card's buttons once it no longer waits.
+    func ended(_ item: ReviewItem, leave: @escaping (_ opensNewVersion: Bool) -> Void) -> ReviewEnded? {
+        guard let notice, notice.item.id == item.id else { return nil }
+        return ReviewEnded(line: noticeLine, button: notice.button) { leave(notice.newVersion != nil) }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var reviewEnded: ReviewEnded? = nil
+}
+
+/// The decision buttons keep their place when the card ends, so nothing on the card moves.
+struct ReviewDecisionRow<Buttons: View>: View {
+    /// A voice note still runs.
+    var held = false
+    @ViewBuilder let buttons: Buttons
+    @Environment(\.reviewEnded) private var ended
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var body: some View {
+        ZStack {
+            ReviewButtonRow { buttons }
+                .opacity(ended == nil ? 1 : 0).allowsHitTesting(ended == nil).accessibilityHidden(ended != nil)
+            if let ended {
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: PanelsTheme.Space.sm))
+                    : AnyLayout(HStackLayout(spacing: PanelsTheme.Space.md))
+                layout {
+                    Text(ended.line ?? "").panelsScaledFont(size: 14).foregroundStyle(PanelsTheme.Web.secondary)
+                        .lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("review.ended")
+                    Button(ended.button) { Haptics.play(.tap); ended.act() }
+                        .buttonStyle(ReviewButtonStyle()).fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
+                        .disabled(held).accessibilityIdentifier("review.ended.next")
+                }
+            }
+        }
+    }
+}
+
+/// A note on the card itself, never a banner: a refusal, or an older home.
 struct ReviewInlineNote: View {
     enum Tone { case refused, info }
     let tone: Tone
@@ -362,7 +410,7 @@ struct DecisionNoteActions: View {
             }.padding(.leading, attachments == nil || isCommandStage ? 12 : 2).padding(.trailing, 4).padding(.vertical, 1)
                 .background(PanelsTheme.Web.composer, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(focused || (requestedNote && empty) ? PanelsTheme.Web.accent.opacity(0.6) : PanelsTheme.cardEdge, lineWidth: 1))
-            ReviewButtonRow {
+            ReviewDecisionRow(held: !noteEnabled) {
                 if showsSendBack {
                     Button {
                         if empty { requestedNote = true; textEntry?.requestFocus(inputID) }
