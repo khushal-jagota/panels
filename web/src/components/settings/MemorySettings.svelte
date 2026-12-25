@@ -81,7 +81,7 @@
     switch (problem.kind) {
       case "signed_out": return [`Learning has stopped: ${problem.agent_label} is signed out.`, ""];
       case "did_not_start": return [problem.copied_at === null ? "Learning has stopped: it could not start." : `Learning has stopped: the copy of the memory from ${day(problem.copied_at)} did not load.`, "Regular Staff tries again each minute."];
-      case "old_copy": return [problem.copied_at === null ? "The backup has no copy of the memory yet." : `The backup has an older copy of the memory, from ${day(problem.copied_at)}.`, "The memory itself works. The next backup tries again."];
+      case "old_copy": return [problem.copied_at === null ? "The backup has no copy of the memory yet." : `The backup has an older copy of the memory, from ${day(problem.copied_at)}.`, choices?.enabled ? "The memory itself works. The next backup tries again." : "A new copy needs the memory on."];
       default: return [`Learning has stopped: ${PROBLEMS[problem.kind][0]}`, PROBLEMS[problem.kind][1]];
     }
   }

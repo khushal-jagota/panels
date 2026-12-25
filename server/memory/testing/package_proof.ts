@@ -443,6 +443,7 @@ note('Off, also without an agent', await until(async () => (await view(m)).activ
 await new Promise((done) => setTimeout(done, 1000));
 note('Off leaves no program', left().length === 0, left());
 // A new machine does not have the old home. Its database still names the old page folder.
+await stop(m);
 renameSync(m.root, `${m.root}-away`);
 await start(r);
 note('A restored home turns on', await until(() => is_on(r), 90), (await view(r)).problem ?? '');
