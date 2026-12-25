@@ -15,13 +15,19 @@ export function cardAnswers({ card }: ConnectionCardRowBody): Answer[] {
   return [once, { value: "always", label: "Always allow" }, { value: "everything", label: `Always allow everything in ${card.service_name}` }, no];
 }
 
+/* Emoji use two of these characters, and there they hide nothing. */
+const HIDDEN = /(?<!\p{Extended_Pictographic})\uFE0F|(?<!\p{Extended_Pictographic}[\uFE0F\u{1F3FB}-\u{1F3FF}]?)\u200D|(?![\n\t\uFE0F\u200D]|\r\n)[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
+/** A character that the screen does not show can make one address read as another, so its code stands there. */
+const visible = (text: string): string =>
+  text.replace(HIDDEN, found => `[U+${found.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`);
+
 /** What a tool gets, as lines to read. */
 export function requestLines(input: string): Array<{ name: string; value: string }> {
   let parsed: unknown;
   try { parsed = JSON.parse(input); } catch { parsed = null; }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return [{ name: "Request", value: input }];
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return [{ name: "Request", value: visible(input) }];
   return Object.entries(parsed).map(([key, value]) => ({
-    name: key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/^./, first => first.toUpperCase()),
-    value: typeof value === "string" ? value : JSON.stringify(value, null, 2),
+    name: visible(key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/^./, first => first.toUpperCase())),
+    value: visible(typeof value === "string" ? value : JSON.stringify(value, null, 2)),
   }));
 }

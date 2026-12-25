@@ -114,10 +114,6 @@ export class MachineConnections {
   in_contact(): void {
     this.saved.in_contact();
   }
-  /** Until when it works without the home. Null without a copy. */
-  works_until(): number | null {
-    return this.saved.until();
-  }
   has_copy(): boolean {
     return this.saved.read() !== null;
   }

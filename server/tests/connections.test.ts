@@ -14,6 +14,7 @@ import { create_connections } from '../connections/compose.ts';
 import { connection_paths } from '../connections/vault.ts';
 import { ConnectorProcess } from '../connections/connector/process.ts';
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
+import { check_sign_in_faults } from '../connections/testing/sign_in_faults.ts';
 import { check_early_renewal } from '../connections/testing/early_renewal.ts';
 import { check_machine_without_home, check_what_travels } from '../connections/testing/replica.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
@@ -62,6 +63,8 @@ class InventedConnector implements Connector {
   /** The person who signs in next, and the ID that the last sign-in used. */
   person = '';
   client = '';
+  /** Runs one time, after the connector made the list of its logins and before the home gets it. */
+  after_list: (() => Promise<unknown>) | null = null;
   private made = 0;
   private key: string | null = null;
   readonly settings: () => ConnectorSettings;
@@ -127,10 +130,15 @@ class InventedConnector implements Connector {
       return data(login(id));
     }
     if (path.startsWith('/v1/connections/by-id/')) return data(login(path.split('/').at(-1)!));
-    if (path === '/v1/connections')
-      return data(
-        [...this.logins].filter(([, saved]) => saved.key === this.key).map(([id]) => login(id)),
-      );
+    if (path === '/v1/connections') {
+      const list = [...this.logins]
+        .filter(([, saved]) => saved.key === this.key)
+        .map(([id]) => login(id));
+      const { after_list } = this;
+      this.after_list = null;
+      await after_list?.();
+      return data(list);
+    }
     if (path.startsWith('/api/providers/') || path.startsWith('/v1/actions?')) {
       const actions = [
         ['list_notes', 'read'],
@@ -763,6 +771,11 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   for (const { card_id } of [waits, allowed]) expect((await card(card_id)).state).toBe('canceled');
   expect(JSON.stringify(sent.mock.calls.at(-1))).toContain('it can be another account');
 
+  // Risk: the check signs out an account that the User signed in again after its list was made.
+  connector.after_list = () => connect({ account_id: account });
+  await operations.accounts.check();
+  expect(operations.accounts.list()[0]!.state).toBe('active');
+
   // After a restore, an old ask ends and each account waits for its own check.
   const old = (await agent('/run', { account, tool: 'add_note', input: {} })).json();
   await mark_restored(connection_paths(config.db_path).directory);
@@ -776,6 +789,19 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   stopped.mockRestore();
   operations.start_checks();
   await vi.waitFor(async () => expect((await card(old.card_id)).state).toBe('canceled'));
+  // A program of ours waits too, so it hears that the login is dead and does not send it.
+  const program = operations.use(
+    null,
+    {
+      account_id: account,
+      tools: ['list_notes'],
+      input: {},
+      after_allow: 'agent_repeats_it',
+      sign_in_reason: 'Read notes',
+    },
+    async () => ({ signed_in: true, value: 'sent' }),
+  );
+  await expect(program).rejects.toThrow('is signed out');
   expect((await agent('/run', { account, tool: 'list_notes', input: {} })).json().code).toBe(
     'signed_out',
   );
@@ -845,6 +871,7 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   expect(tools.find(({ tool }) => tool === 'send_email')!.effect).toBe('change');
   await check_connector_borders(process, real.files, { github: MATCHED_TOOLS });
   await check_early_renewal();
+  await check_sign_in_faults();
   check_what_travels();
   await check_machine_without_home();
   // Risk: the connector changes a login after a move of the home copied it, or never works again.

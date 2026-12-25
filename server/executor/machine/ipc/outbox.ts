@@ -11,9 +11,10 @@ import type { MachineSourceWorkContract } from '../runner/retirement_contracts.t
 export const waiting_agent = (
   { reference, owner, active_turn }: MachineRunningChild,
   runner: Pick<MachineSourceWorkContract, 'source_work'>,
-  outbox: Pick<GatewayOutbox, 'add'>,
+  outbox: Pick<GatewayOutbox, 'add' | 'lookup'>,
 ): WaitingAgent => ({
   conversation_id: reference.conversation_id,
+  turn: active_turn && active_turn.turn_number,
   async write_later(path, body, id) {
     const write = {
       operation: 'cli.request',
@@ -21,7 +22,9 @@ export const waiting_agent = (
       child: reference,
       turn: active_turn,
     };
+    if (outbox.lookup(id)?.receipt) return false;
     await runner.source_work(reference, () => outbox.add(write, id, child_ticket_id(owner), true));
+    return true;
   },
 });
 

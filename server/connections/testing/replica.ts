@@ -113,9 +113,12 @@ async function check_door(
       log_done: async (done) => void logged.push(...done),
     },
   });
+  const arrived = new Set<string>();
   const agent = {
     conversation_id: 'agent',
-    write_later: async (_path: string, _body: object, id: string) => void later.push(id),
+    turn: 1,
+    write_later: async (_path: string, _body: object, id: string) =>
+      !arrived.has(id) && later.push(id) > 0,
   };
   const never = async () => Promise.reject(new Error('The home is away.'));
   const read = { account: 'gmail', tool: 'list_labels', input: {} };
@@ -143,6 +146,10 @@ async function check_door(
     for (const _try of [1, 2])
       expect(await door.run(agent, change, never)).toMatchObject({ code: WAITS_FOR_HOME });
     expect(new Set(later).size).toBe(1);
+    // Risk: the home comes back for some seconds, and the next wait asks for no message.
+    arrived.add(later[0]!);
+    expect(await door.run(agent, change, never)).toMatchObject({ code: WAITS_FOR_HOME });
+    expect(new Set(later).size).toBe(2);
     // Risk: an agent that must wait is not told what to do, and nobody wakes it.
     near = true;
     const no_login = { account: 'linear', tool: 'get_all_linear_teams', input: {} };
@@ -150,7 +157,7 @@ async function check_door(
       code: WAITS_FOR_HOME,
       message: expect.stringContaining('You get a message when the home is back.'),
     });
-    expect(new Set(later).size).toBe(2);
+    expect(new Set(later).size).toBe(3);
   } finally {
     await door.stop();
   }
