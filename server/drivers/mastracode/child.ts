@@ -94,6 +94,7 @@ export class MastraChild implements BackendChild {
   private readonly ready = new Deferred<void>();
   private readonly marker: string;
   private readonly binding: string;
+  private readonly skills: string;
   private identity = '';
   private stderr = '';
   private secrets: readonly string[] = [];
@@ -109,6 +110,7 @@ export class MastraChild implements BackendChild {
       this.environment.MASTRA_APP_DATA_DIR ||
       join(this.environment.HOME ?? homedir(), '.local', 'share', 'mastracode');
     const key = createHash('sha256').update(options.resolved_start.conversation_id).digest('hex');
+    this.skills = join(home, driver.manifest.home!.skills.directory);
     this.marker = join(home, 'panels-unresolved', key);
     this.binding = join(home, 'panels-sessions', key);
     const records = root ?? host.environment[RECORD_ROOT_ENV];
@@ -168,6 +170,7 @@ export class MastraChild implements BackendChild {
         start.model,
         thread ?? '',
         start.dangerous_mode ? 'dangerous_mode' : 'approval_required',
+        this.skills,
       ];
       const supervisor = await WorkerSupervisor.create(
         { ...this.environment, ...Object.fromEntries(home_key) },
@@ -275,6 +278,10 @@ export class MastraChild implements BackendChild {
       this.identity = JSON.stringify({ resource: msg.resource, thread: msg.thread });
       if (cursor !== null && cursor !== this.identity)
         throw new Error('MastraCode loaded a different thread.');
+      if (typeof msg.skills_problem === 'string')
+        console.warn(
+          `MastraCode runs without skills of Regular Staff in conversation ${this.options.resolved_start.conversation_id}: ${msg.skills_problem}`,
+        );
       this.ready.resolve();
       return;
     }

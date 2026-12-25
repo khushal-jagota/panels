@@ -42,6 +42,8 @@ export interface AcpCatalog extends Partial<ModelListRecipe> {
   /** For an agent that does not give its models as session options. */
   read_models?(session: NewSessionResponse): Promise<CatalogAnswer>;
   sign_in_error?(error: unknown): string | null;
+  /** The reason when the agent opens a session that it will not answer, else null. */
+  unusable_session?(agent: InitializeResponse, session: NewSessionResponse): string | null;
   /** On a machine that uses the sign-ins of the home. */
   readonly home_sign_in?: {
     /** Such as `ChatGPT sign-in`. */
@@ -204,6 +206,8 @@ async function probe(
       { cwd, mcpServers: [] },
       { signal },
     );
+    const unusable = catalog.unusable_session?.(initialized, session);
+    if (unusable) return answer({ identity: identity('unauthenticated', null, unusable) });
     if (catalog.read_models) return await catalog.read_models(session);
     const { no_models = `${catalog.driver.client.label} offered no models.` } = catalog;
     return await read_model_list(

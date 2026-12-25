@@ -6,6 +6,7 @@ export const codex_manifest: DriverManifest = {
     environment_name: 'CODEX_HOME',
     default_path: '~/.codex',
     isolated_directory_name: 'codex',
+    skills: { directory: 'skills', form: 'links' },
   },
   launcher_environment_names: ['OPENAI_API_KEY'],
   install: { release_check: true, darwin_path_executable: true },

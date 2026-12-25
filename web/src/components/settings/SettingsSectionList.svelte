@@ -1,6 +1,7 @@
 <script lang="ts">
   import { SETTINGS_GROUPS, settingsHref, settingsSectionLabel, type SettingsSection } from "../../lib/settings/address";
   import { openAddIPhone } from "../../lib/iphone/addIPhone.svelte";
+  import PageLine from "../pageHeader/PageLine.svelte";
   import SettingsSectionIcon from "./SettingsSectionIcon.svelte";
 
   /* The Settings sections, each with its icon, in three groups that space separates. In the
@@ -10,7 +11,7 @@
 </script>
 
 <nav class="settings-sections" class:settings-sections--page={page} aria-label="Settings" data-settings-sections>
-  {#if page}<h1 class="settings-sections-title">Settings</h1>{/if}
+  {#if page}<PageLine facts={["Settings"]} /><h1 class="settings-sections-title">Settings</h1>{/if}
   {#each SETTINGS_GROUPS as group (group[0].key)}
     <div class="settings-sections-group">
       {#each group as item (item.key)}
@@ -44,8 +45,8 @@
   .settings-sections-item[aria-current="page"] { background:var(--wash-selected); color:var(--tone-strong); }
   .settings-sections-item:is(:hover, [aria-current="page"]) :global(svg) { color:currentColor; }
   .settings-sections-item .settings-sections-end { width:12px; height:12px; margin-left:auto; color:var(--tone-faint); }
-  .settings-sections--page { padding:var(--space-4) 0 var(--space-page-tail); }
-  .settings-sections-title { margin:var(--space-3) 0 var(--space-4); font-size:var(--type-page-title); font-weight:var(--weight-page-title); letter-spacing:var(--tracking-page-title); color:var(--tone-strong); }
+  .settings-sections--page { padding:var(--page-top) 0 var(--space-page-tail); }
+  .settings-sections-title { margin:0 0 var(--space-4); font-size:var(--type-page-title); font-weight:var(--weight-page-title); letter-spacing:var(--tracking-page-title); color:var(--tone-strong); }
   .settings-sections--page .settings-sections-group { overflow:clip; background:var(--page-card-fill); box-shadow:var(--page-card-lift); border-radius:var(--page-card-radius); }
   .settings-sections--page .settings-sections-group + .settings-sections-group { margin-top:var(--space-5); }
   .settings-sections--page .settings-sections-item { gap:var(--space-3); min-height:54px; padding:0 var(--page-card-pad); border-radius:0; color:var(--tone-primary); font-size:var(--type-body); }

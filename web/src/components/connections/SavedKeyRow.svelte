@@ -1,6 +1,6 @@
 <script lang="ts">
   import { removeSavedKey, replaceSavedValue, valueLabel, type SavedKey } from "../../lib/connections/savedKeys";
-  import { errorMessage } from "../../lib/ui";
+  import { connectionProblem } from "../../lib/connections/problem";
   import Button from "../Button.svelte";
   import DangerButton from "./DangerButton.svelte";
   import ExpandingRow from "./ExpandingRow.svelte";
@@ -21,14 +21,14 @@
     busy = true;
     error = null;
     try { await replaceSavedValue(saved, name, entered); edit(null); }
-    catch (problem) { error = errorMessage(problem); }
+    catch (problem) { error = connectionProblem(problem); }
     finally { busy = false; }
   }
   async function remove(): Promise<void> {
     removing = true;
     error = null;
     try { await removeSavedKey(saved); }
-    catch (problem) { error = errorMessage(problem); removing = false; }
+    catch (problem) { error = connectionProblem(problem); removing = false; }
   }
 </script>
 

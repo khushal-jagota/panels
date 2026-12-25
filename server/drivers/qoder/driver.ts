@@ -17,6 +17,7 @@ export const qoder_driver: AgentDriver<null> = {
       environment_name: 'QODER_CONFIG_DIR',
       default_path: '~/.qoder',
       isolated_directory_name: 'qoder',
+      skills: { directory: 'skills', form: 'links' },
     },
     launcher_environment_names: ['PLAN_QODER_EXECUTABLE'],
     reserved_environment_prefixes: ['QODER_'],

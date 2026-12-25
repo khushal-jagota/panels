@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { artifactForPressOnThePage, type RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
-  import { resolvePreview, targetFromPreviewHref, type ViewerTarget } from "../lib/filePreview";
+  import { opensSealed, resolvePreview, targetFromPreviewHref, type ViewerTarget } from "../lib/filePreview";
   import { appPageHash, appPreview, panelsOrigin } from "../lib/appPreview";
   import { parseShellDestination } from "../lib/shellDestination";
   import { connectDesktopPreview } from "../lib/desktopPreview";
@@ -14,6 +14,7 @@
     VIEWER_SWITCH_WAIT_MS,
     frameBack,
     frameForward,
+    hearFileLinks,
     framePageLabel,
     isEditableTarget,
     viewerKeyAction,
@@ -159,7 +160,10 @@
     const watch = target.kind === "app-preview" ? null
       : watchFileAnswers(element, () => answersScope, (page) => { if (frame === element) answersPage = page; });
     answersWatch = watch;
+    const stopLinks = opensSealed(target) && !containedHref
+      ? hearFileLinks(element, (hash) => openInApp(new URL(hash, window.location.href))) : null;
     return () => {
+      stopLinks?.();
       stopWatching();
       stopShared?.();
       watch?.stop();

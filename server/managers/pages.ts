@@ -72,19 +72,36 @@ export function page_readings_snapshot(
       read: () => body,
     };
   }
+  return document_readings_snapshot(
+    sql,
+    { id: manager_id, page: saved.page, revision: saved.page_revision },
+    String(saved.page_revision),
+    now,
+    calendar_iso,
+    owner,
+    part,
+  );
+}
+/** `version` moves with the document. The rest of the revision moves with its data and the day. */
+export function document_readings_snapshot(
+  sql: ReadSql,
+  subject: { id: string; page: PageDocument; revision: number },
+  version: string,
+  now: Date,
+  calendar_iso: string | undefined,
+  owner: object,
+  part: PageReadingsPart,
+): { revision: string; read(): Record<string, unknown> } {
   const dependencies = manager_document_dependencies(),
-    subject = { id: manager_id, page: saved.page, revision: saved.page_revision },
     revision =
-      saved.page_revision +
-      ':' +
-      dependencies.document_readings_revision(sql, subject, now, calendar_iso);
+      version + ':' + dependencies.document_readings_revision(sql, subject, now, calendar_iso);
   return {
     revision,
     read: () => {
       let pages = kept.get(owner);
       if (!pages) kept.set(owner, (pages = new Map()));
       const key = JSON.stringify([
-          manager_id,
+          subject.id,
           part.part ?? null,
           part.ranges ?? null,
           part.chart_ranges ?? null,

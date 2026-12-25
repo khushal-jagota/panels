@@ -16,8 +16,10 @@
   import { queries } from "../lib/queryCatalogue";
   import { queryClient } from "../lib/queryClient";
   import { TICKET_DELETION_READ_LIMIT_MS, WORKER_CLEANUP_RECHECK_LIMIT_MS } from "../lib/requestLimit/config";
+  import { takeFromReview } from "../lib/review/ownActs";
   import { leaveDeletedTicket } from "../lib/settings/returnPlace";
   import { openDialog, closeDialog, POP_AWAY } from "../lib/motion/presence";
+  import { closesWithBack } from "../lib/phone/travel.svelte";
   import Button from "./Button.svelte";
   import KeptWorkList from "./settings/KeptWorkList.svelte";
 
@@ -112,9 +114,9 @@
     deleting = stop_required ? "Stopping and deleting task…" : "Deleting task…";
     const query = new URLSearchParams({ confirmation });
     try {
-      const result = await mutateJson<TicketDeletion & { ok: true }>(path() + "?" + query, {
+      const result = await takeFromReview(`ticket:${ticketId}`, () => mutateJson<TicketDeletion & { ok: true }>(path() + "?" + query, {
         method: "DELETE", transport: "http", limitMs: WORKER_CLEANUP_RECHECK_LIMIT_MS
-      });
+      }));
       if (result.ok && result.ticket_id === ticketId) return finish();
     } catch (error) {
       if (absent(error)) return finish();
@@ -128,7 +130,7 @@
   }
 </script>
 
-<dialog bind:this={dialog} aria-labelledby={heading} aria-describedby={view.kind === "pending" ? undefined : heading + "-detail"}
+<dialog bind:this={dialog} {@attach closesWithBack} aria-labelledby={heading} aria-describedby={view.kind === "pending" ? undefined : heading + "-detail"}
   oncancel={event => { event.preventDefault(); cancel(); }} data-ticket-deletion>
   {#if view.kind === "pending"}
     <h2 id={heading} role="status">{view.label}</h2>

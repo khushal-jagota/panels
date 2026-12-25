@@ -437,6 +437,10 @@ export interface ConnectionCardWords {
   detail: string | null;
   /** Null while the card waits. */
   settled: string | null;
+  /** What a request is about, such as the subject of a mail. */
+  about: string | null;
+  /** Who gets it, with each cc and bcc. It starts with "To", or with "Cc" or "Bcc". */
+  recipients: string | null;
 }
 export interface ConnectionCardRowBody {
   kind: 'connection_card';

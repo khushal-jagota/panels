@@ -10,7 +10,12 @@
   import NeedCard from "./NeedCard.svelte";
 
   /* "Needs a key": a program needs the key itself. In the chat, or in Review with `requester`. */
-  let { request, requester = null }: { request: CredentialRequestRowBody; requester?: string | null } = $props();
+  let { request, requester = null, onanswer }: {
+    request: CredentialRequestRowBody;
+    requester?: string | null;
+    /** The owner saves the key or declines. The queue can drop the request before the answer comes back. */
+    onanswer?: () => void;
+  } = $props();
   const MOST_CHARACTERS = 16_384;
   const MOST_FILE_BYTES = 65_536;
   const paneReadOnly = getContext<(() => boolean) | undefined>(CREDENTIAL_REQUEST_READ_ONLY);
@@ -65,6 +70,7 @@
     target.error = "";
     target.saveFailed = false;
     try {
+      if (action === "save" || action === "reject") onanswer?.();
       target.local = await mutateCredentialRequest(current.request_id, action, body);
       target.clearSecret();
       target.stale = false;

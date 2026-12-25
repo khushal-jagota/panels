@@ -16,6 +16,7 @@ export const kilo_driver: AgentDriver<null> = {
       environment_name: 'KILO_CONFIG_DIR',
       default_path: '~/.config/kilo',
       isolated_directory_name: 'kilo',
+      skills: { directory: 'skills', form: 'links' },
     },
     launcher_environment_names: ['PLAN_KILO_EXECUTABLE', 'KILO_CONFIG'],
     reserved_environment_prefixes: ['KILO_'],
