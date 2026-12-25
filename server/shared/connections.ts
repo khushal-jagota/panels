@@ -42,7 +42,7 @@ export interface ConnectionAccount {
   auth_type: string;
   permission: ConnectionPermission;
   /** The scripts that a person approved, and that ask again without the approval. */
-  scripts: ApprovedScript[];
+  scripts: readonly ApprovedScript[];
   state: AccountState;
   stopped_at: number | null;
   updated_at: number;

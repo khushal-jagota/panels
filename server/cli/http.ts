@@ -98,7 +98,7 @@ function fail_response(inv: Invocation, status: number, data: any, text: string)
     );
   if (error.code === 'agent_forbidden')
     throw new CliFailure(
-      human_error(inv.command, 'This actor cannot perform this operation.', 1, {
+      human_error(inv.command, String(error.message), 1, {
         no_route: 'No panels call can perform it as this actor.',
       }),
       { refusal: error },
