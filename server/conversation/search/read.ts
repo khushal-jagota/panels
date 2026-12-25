@@ -1,5 +1,5 @@
 import { CHIEF_LABEL } from '../../shared/identity.ts';
-import { CHIEF_AGENT_KEY, ORDINARY_MANAGERS } from '../../managers/supervisors.ts';
+import { CHIEF_CONVERSATIONS, ORDINARY_MANAGERS } from '../../managers/supervisors.ts';
 import { senderName } from '../logic/sender_name.ts';
 import { searchScope } from '../../core/authority/logic.ts';
 import BetterSqlite3 from 'better-sqlite3';
@@ -26,16 +26,8 @@ interface IndexedHit extends Hit {
   index: SearchIndex;
 }
 
-const CHIEF_CONVERSATIONS = `
-  SELECT conversation_id, 'chief', 'chief', '${CHIEF_LABEL}' FROM agents
-    WHERE agent_key='${CHIEF_AGENT_KEY}' AND conversation_id IS NOT NULL
-  UNION
-  SELECT conversation_id, 'chief', 'chief', '${CHIEF_LABEL}' FROM conversations
-    WHERE EXISTS (
-      SELECT 1 FROM json_each(CASE WHEN json_valid(identity_environment_variables)
-                                  THEN identity_environment_variables ELSE '[]' END)
-      WHERE json_extract(value,'$[0]')='PLAN_ACTOR' AND json_extract(value,'$[1]')='chief'
-    )`;
+const CHIEF_SCOPE = `
+  SELECT conversation_id, 'chief', 'chief', '${CHIEF_LABEL}' FROM ${CHIEF_CONVERSATIONS}`;
 const MANAGER_CONVERSATIONS = `
   SELECT a.conversation_id, 'manager', m.id, m.title FROM ${ORDINARY_MANAGERS} m
     JOIN agents a ON a.agent_key='manager_' || m.id
@@ -47,7 +39,7 @@ const MANAGER_CONVERSATIONS = `
 
 function scope_sql(scope: ReturnType<typeof searchScope>): string {
   const personal = scope.chief
-    ? [CHIEF_CONVERSATIONS, MANAGER_CONVERSATIONS].join(' UNION ')
+    ? [CHIEF_SCOPE, MANAGER_CONVERSATIONS].join(' UNION ')
     : scope.managers
       ? MANAGER_CONVERSATIONS
       : '';
