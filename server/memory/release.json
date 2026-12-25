@@ -1,5 +1,5 @@
 {
-  "address": "https://github.com/khushal-jagota/gbrain/releases/download/build-0.60.886.0-2",
+  "address": "https://github.com/khushal-jagota/gbrain/releases/download/build-0.60.886.0-3",
   "gbrain": {
     "version": "0.60.886.0",
     "commit": "95ac71fc894dd18ce35a1fd6c1d9b020b140b111",
@@ -16,6 +16,10 @@
       "darwin": {
         "name": "gbrain-darwin-arm64.tar.xz",
         "sha256": "18bfe33ca032a2882efad76d941d7ec27de25beb6f5650c0bd4c0708ecd28a91"
+      },
+      "helper": {
+        "name": "gbrain-helper-darwin-arm64.zip",
+        "sha256": "cae92bba6a4ef1a5d326b6af94bc53c0ce0afa579737507be640be4a784c3d07"
       }
     }
   },
