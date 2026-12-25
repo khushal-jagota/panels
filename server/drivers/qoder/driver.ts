@@ -45,7 +45,7 @@ export const qoder_driver: AgentDriver<null> = {
     home_sign_in: {
       company: 'Qoder',
       page: 'https://qoder.com/account/integrations',
-      pays: 'plan',
+      pays: null,
       environment_name: 'QODER_PERSONAL_ACCESS_TOKEN',
       test: {
         address: 'https://openapi.qoder.sh/api/v1/jobToken/exchange',

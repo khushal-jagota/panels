@@ -48,7 +48,7 @@ export const factory_droid_driver: AgentDriver<null> = {
     home_sign_in: {
       company: 'Factory',
       page: 'https://app.factory.ai/settings/api-keys',
-      pays: 'plan',
+      pays: null,
       environment_name: 'FACTORY_API_KEY',
       test: {
         address: 'https://api.factory.ai/api/cli/whoami',
