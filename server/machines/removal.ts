@@ -216,7 +216,13 @@ export class MachineRemovals {
       });
     return { finished };
   }
-  private async finish(machine_id: string): Promise<void> {
+  /** The work that only this machine has. The machine must answer. */
+  async kept_work(machine_id: string): Promise<{ kept: KeptWorkView[]; count: number }> {
+    const kept = await this.services.registry.kept_work(machine_id);
+    return this.services.database.read((sql) => named_kept_work(sql, kept));
+  }
+  /** The caller asked the person about the work that only this machine has. */
+  async finish(machine_id: string): Promise<void> {
     const { database } = this.services;
     const settled = database.write((tx) => {
       // Work can come to the machine while it checks.

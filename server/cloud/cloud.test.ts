@@ -8,9 +8,13 @@ import { MachinePresenceService } from '../executor/home_presence.ts';
 import { machine_lease_request } from '../machines/fixture.ts';
 import { MachineRemovals } from '../machines/removal.ts';
 import { create, fixture } from '../tests/ticket_fixture.ts';
+import { read_ticket } from '../tickets/data/index.ts';
 import type { EmptyBox } from './contracts.ts';
 import { BoxRefusal } from './host/contracts.ts';
 import type { BoxSeller } from './host/contracts.ts';
+import { replace_cloud_computer } from '../work_moves/removed_machine.ts';
+import { bind_cloud_computers } from './bound.ts';
+import { CLOUD_ACCOUNT } from './data.ts';
 import { CloudComputers } from './index.ts';
 
 const DONE =
@@ -22,7 +26,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 /** One Ticket on a cloud computer. The seller and the machine code are false, and all else is real. */
-function home() {
+function home(signed_in = { agent: true }) {
   const changes = new ChangeSignal();
   const database: Database = fixture({ onChange: () => changes.emit() });
   initialize_server_location(database);
@@ -77,7 +81,6 @@ function home() {
     database,
     changes,
     writes_open: () => true,
-    account: () => 'account',
     seller: () => seller,
     accept_link(stream) {
       open.links++;
@@ -97,9 +100,19 @@ function home() {
       } as never,
       now: () => Date.now() / 1000,
     }),
-    sign_ins: { use_on: () => {}, offers: async () => [] },
+    sign_ins: { use_on: () => {}, offers: async () => [], is_signed_in: () => signed_in.agent },
+    start_moved: () => {},
+    replace: (ticket_id) =>
+      replace_cloud_computer(database, { leave_removed_machine: async () => {} }, ticket_id, 1),
     set_up,
   });
+  bind_cloud_computers(database, cloud);
+  database.write((tx) =>
+    tx.run(
+      "INSERT INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,state,created_at,updated_at) VALUES('account',?,'Fly.io','fly','sign_in','none','active',0,0)",
+      [CLOUD_ACCOUNT],
+    ),
+  );
   const ticket = create(database);
   const machine_id = database.write((tx) => {
     const id = cloud.reserve(tx);
@@ -124,6 +137,9 @@ function home() {
   };
   return {
     cloud,
+    database,
+    signed_in,
+    ticket,
     machine_id,
     boxes,
     calls,
@@ -158,9 +174,24 @@ test('a box is made for work, sleeps after it, wakes for the next work, and goes
   await at.lease(at.machine_id, true);
   expect(at.view()?.state).toBe('working');
 
+  const open = at.database.read((sql) =>
+    sql.get<Record<string, string | null>>(
+      'SELECT stage,stage_reviewers,ceiling,ceiling_holder,pending_proposal FROM tickets WHERE id=?',
+      [at.ticket.id],
+    ),
+  )!;
   at.edit(DONE);
   await at.until(() => expect(at.view()).toBeNull());
   expect([at.boxes.size, at.open.links]).toEqual([0, 0]);
+
+  at.edit(
+    Object.entries(open)
+      .map(([name, value]) => `${name}=${value === null ? 'NULL' : `'${value}'`}`)
+      .join(','),
+  );
+  await at.until(() => expect(at.boxes.size).toBe(1));
+  const { machine_id } = at.database.read((sql) => read_ticket(sql, at.ticket.id));
+  expect(machine_id).not.toBe(at.machine_id);
 });
 
 test('work that only the box has keeps the box until a person looks', async () => {
@@ -174,6 +205,20 @@ test('work that only the box has keeps the box until a person looks', async () =
   );
   await at.until(() => expect(at.open.links).toBe(0));
   expect(at.boxes.size).toBe(1);
+  const seen = { kept: [], count: 1 };
+  at.kept.count = 2;
+  const refused = expect(at.cloud.delete_with_work(at.machine_id, seen)).rejects.toMatchObject({
+    code: 'revision_conflict',
+    detail: { count: 2 },
+  });
+  await at.until(() => expect(at.open.links).toBe(1));
+  await at.lease(at.machine_id, true);
+  await vi.advanceTimersByTimeAsync(1_000);
+  await refused;
+  expect(at.boxes.size).toBe(1);
+  await vi.advanceTimersByTimeAsync(80_000);
+  await at.lease(at.machine_id, true);
+  await at.until(() => expect(at.open.links).toBe(0));
   at.kept.count = 0;
   at.cloud.try_again(at.machine_id);
   await at.until(() => expect(at.open.links).toBe(1));
@@ -182,7 +227,11 @@ test('work that only the box has keeps the box until a person looks', async () =
 });
 
 test('three failed tries stop with the reason, and a refusal of the seller is no failed try', async () => {
-  const at = home();
+  const at = home({ agent: false });
+  await at.until(() =>
+    expect(at.view()?.problem).toEqual({ kind: 'sign_in', account: at.ticket.employee_backend }),
+  );
+  at.signed_in.agent = true;
   at.refuse.make = new BoxRefusal('plan_full', 'full');
   await at.until(() => expect(at.view()?.state).toBe('waits_for_computer'));
   await vi.advanceTimersByTimeAsync(120_000);

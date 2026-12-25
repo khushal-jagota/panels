@@ -10,14 +10,19 @@ import { machine_is_removed } from '../../machines/data.ts';
 import { machine_joined } from '../../machines/removal.ts';
 import { read_server_location } from '../../server_link/data.ts';
 import type { CloudProblem } from '../../shared/cloud.ts';
+import type { TrackedWaitHandle } from '../../stalls/contracts.ts';
+import { WAITS } from '../../stalls/registry.ts';
 import { read_work } from '../../work_moves/data.ts';
 import { read_active_operations } from '../../work_moves/operations.ts';
 import { work_on_machine } from '../../work_moves/removed_machine.ts';
 import type { CloudParts, HomeLink } from '../contracts.ts';
 import {
+  CLOUD_ACCOUNT,
+  connected_account,
   end_cloud_computer,
   list_cloud_computers,
   read_cloud_computer,
+  tickets_without_their_computer,
   write_account,
   write_failed_tries,
   write_problem,
@@ -56,6 +61,8 @@ export class CloudLife {
   private readonly retries = new Map<string, { at_ms: number; wait_ms: number }>();
   private readonly held_awake = new Map<string, number>();
   private readonly reserved = new Map<string, number>();
+  private readonly replacing = new Set<string>();
+  private readonly failing = new Map<string, TrackedWaitHandle>();
   private readonly stopping = new AbortController();
   private interval: ReturnType<typeof setInterval> | undefined;
   private soon: ReturnType<typeof setTimeout> | undefined;
@@ -75,6 +82,7 @@ export class CloudLife {
     clearInterval(this.interval);
     clearTimeout(this.soon);
     this.stopping.abort(new Error('The home stops.'));
+    for (const machine_id of [...this.failing.keys()]) this.no_alarm(machine_id);
     for (const links of this.links.values()) for (const { link } of links) link.close();
   }
   async settled(): Promise<void> {
@@ -95,9 +103,8 @@ export class CloudLife {
           this.is_present(sql, machine_id)
         )
           return 'ready';
-        if (computer.problem !== null && computer.problem.kind !== 'work_not_pushed')
-          return 'stopped';
-        return computer.account_id === null && this.parts.account(sql) === null
+        if (stops_the_computer(computer.problem)) return 'stopped';
+        return computer.account_id === null && connected_account(sql) === null
           ? 'stopped'
           : 'waits';
       });
@@ -131,11 +138,13 @@ export class CloudLife {
   private look(): void {
     if (this.stopping.signal.aborted || !this.parts.writes_open()) return;
     const { database } = this.parts;
+    for (const ticket_id of database.read(tickets_without_their_computer)) this.replace(ticket_id);
     for (const computer of database.read(list_cloud_computers)) {
       const { machine_id } = computer;
       if (this.steps.has(machine_id)) continue;
       if ((this.retries.get(machine_id)?.at_ms ?? 0) > now_ms()) continue;
       try {
+        this.check_sign_in(computer);
         const step = next_step(database.read((sql) => this.facts(sql, computer)));
         if (step !== null) this.begin(computer, step);
       } catch (error) {
@@ -144,10 +153,44 @@ export class CloudLife {
       }
     }
   }
+  /** A Ticket that opens again after Done, when its computer is gone. */
+  private replace(ticket_id: string): void {
+    if (this.replacing.has(ticket_id)) return;
+    this.replacing.add(ticket_id);
+    void this.parts
+      .replace(ticket_id)
+      .catch((error: unknown) => {
+        if (!this.stopping.signal.aborted)
+          console.error(`Ticket ${ticket_id} did not get a new cloud computer`, error);
+      })
+      .finally(() => this.replacing.delete(ticket_id));
+  }
+  /** The seller has no part in this problem, so the computer goes on with its other steps. */
+  private check_sign_in({ machine_id, problem }: CloudComputer): void {
+    const missing = this.parts.database.read((sql) => this.missing_sign_in(sql, machine_id));
+    const shown = problem?.kind === 'sign_in' && problem.account !== CLOUD_ACCOUNT;
+    if (missing !== null ? problem !== null : !shown) return;
+    this.parts.database.write((tx) =>
+      write_problem(
+        tx,
+        machine_id,
+        missing === null ? null : { kind: 'sign_in', account: missing },
+        now_ms(),
+      ),
+    );
+  }
+  private missing_sign_in(sql: ReadSql, machine_id: string): string | null {
+    const owner = work_on_machine(sql, machine_id)[0];
+    if (owner === undefined || connected_account(sql) === null || !waiting_work(sql, machine_id))
+      return null;
+    const { backend } = read_work(sql, owner);
+    return this.parts.sign_ins.is_signed_in(sql, backend) ? null : backend;
+  }
   private is_present(sql: ReadSql, machine_id: string): boolean {
     return judge_presence(read_presence(sql, machine_id), now_ms()).presence === 'present';
   }
-  private facts(sql: ReadSql, { machine_id, problem }: CloudComputer): CloudFacts {
+  private facts(sql: ReadSql, computer: CloudComputer): CloudFacts {
+    const { machine_id, problem, problem_since_ms } = computer;
     const now = now_ms();
     const presence = read_presence(sql, machine_id);
     const last_command =
@@ -159,14 +202,16 @@ export class CloudLife {
     const held = (this.held_awake.get(machine_id) ?? 0) > now;
     const moving = move_uses(sql, machine_id);
     const owned = work_on_machine(sql, machine_id).length > 0;
+    // Its agent worked after the last check, so it can have pushed what was missing.
+    const check_again = problem?.kind === 'work_not_pushed' && last_command > problem_since_ms!;
     if (owned) this.reserved.delete(machine_id);
     return {
       removed: machine_is_removed(sql, machine_id),
       has_owner: moving || owned || (this.reserved.get(machine_id) ?? 0) > now,
       joined: machine_joined(sql, machine_id),
-      ready: this.parts.account(sql) !== null,
+      ready: connected_account(sql) !== null && this.missing_sign_in(sql, machine_id) === null,
       waits: held || moving || waiting_work(sql, machine_id),
-      problem: problem?.kind ?? null,
+      problem: check_again ? null : (problem?.kind ?? null),
       link: link === undefined ? 'closed' : link.renew_at_ms <= now ? 'ends_soon' : 'open',
       present: judge_presence(presence, now).presence === 'present',
       asleep: presence?.asleep_since_ms != null,
@@ -180,6 +225,7 @@ export class CloudLife {
     const work = this.do(computer, step)
       .then(() => {
         this.retries.delete(machine_id);
+        this.no_alarm(machine_id);
       })
       .catch((error: unknown) => {
         if (this.stopping.signal.aborted) return;
@@ -254,7 +300,7 @@ export class CloudLife {
     const { database } = this.parts;
     const { machine_id } = computer;
     const account_id = database.write((tx) => {
-      const account = this.parts.account(tx)!;
+      const account = connected_account(tx)!;
       write_account(tx, machine_id, account);
       return account;
     });
@@ -312,8 +358,8 @@ export class CloudLife {
   }
   /** The seller answered, so its refusal is over. Work that only this box has is still there. */
   private reached(tx: Parameters<typeof write_problem>[0], machine_id: string): void {
-    const kind = read_cloud_computer(tx, machine_id)?.problem?.kind;
-    if (kind !== 'work_not_pushed') write_problem(tx, machine_id, null, now_ms());
+    const problem = read_cloud_computer(tx, machine_id)?.problem ?? null;
+    if (stops_the_computer(problem)) write_problem(tx, machine_id, null, now_ms());
   }
   private close_links(machine_id: string): Promise<unknown> {
     const links = this.links.get(machine_id) ?? [];
@@ -349,6 +395,18 @@ export class CloudLife {
       at_ms: now_ms() + (asked == null ? wait_ms : asked * 1000),
     });
     if (problem?.kind === 'setup_failed') this.drop_failed_box(machine_id);
+    // A person sees a problem at the Ticket. Nobody sees tries that fail again and again.
+    if (problem !== null) this.no_alarm(machine_id);
+    else if (this.failing.has(machine_id)) this.failing.get(machine_id)!.set_detail(reason);
+    else
+      this.failing.set(
+        machine_id,
+        WAITS.track('cloud_computer_failing', machine_id, { detail: reason }),
+      );
+  }
+  private no_alarm(machine_id: string): void {
+    this.failing.get(machine_id)?.close();
+    this.failing.delete(machine_id);
   }
   private problem_after(
     computer: CloudComputer,
@@ -361,7 +419,7 @@ export class CloudLife {
       case 'plan_full':
         return { kind: refusal.kind };
       case 'login_ended':
-        return { kind: 'sign_in', account: 'fly' };
+        return { kind: 'sign_in', account: CLOUD_ACCOUNT };
       case 'gone':
         // The seller also says so for a moment after we removed a box ourselves.
         if (step === 'open_link') return { kind: 'lost' };
@@ -398,6 +456,11 @@ function move_uses(sql: ReadSql, machine_id: string): boolean {
         }
       }),
   );
+}
+/** The computer still runs when an agent has no sign-in, or when only it has some work. */
+function stops_the_computer(problem: CloudProblem | null): boolean {
+  if (problem === null || problem.kind === 'work_not_pushed') return false;
+  return problem.kind !== 'sign_in' || problem.account === CLOUD_ACCOUNT;
 }
 /** The other refusals end by themselves or after an act of the person, so they are no failed try. */
 function refusal_is_final(refusal: BoxRefusal | null): boolean {

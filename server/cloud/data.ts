@@ -1,5 +1,6 @@
 /** The stored part of a cloud computer. Its machine row says who it is, and its presence says how it is. */
 import { randomUUID } from 'node:crypto';
+import { connected_accounts } from '../connections/connected.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { KeptWorkView } from '../machines/contracts.ts';
 import type { CloudProblem } from '../shared/cloud.ts';
@@ -71,6 +72,22 @@ export function is_cloud_computer(sql: ReadSql, machine_id: string): boolean {
 export function was_cloud_computer(sql: ReadSql, machine_id: string): boolean {
   return Boolean(sql.get('SELECT 1 FROM cloud_computers WHERE machine_id=?', [machine_id]));
 }
+/** The key of the seller's account in Connections. */
+export const CLOUD_ACCOUNT = 'fly_cloud';
+/** The account that new boxes go to, or null until a person connected one. */
+export function connected_account(sql: ReadSql): string | null {
+  return connected_accounts(sql, CLOUD_ACCOUNT)[0]?.account_id ?? null;
+}
+/** Open Tickets that name a removed cloud computer. One that opens again after Done does. */
+export function tickets_without_their_computer(sql: ReadSql): string[] {
+  return sql
+    .all<{ id: string }>(
+      `SELECT t.id FROM cloud_computers c JOIN machines m USING(machine_id) JOIN tickets t USING(machine_id)
+       WHERE m.removed_at_ms IS NOT NULL AND NOT EXISTS (SELECT 1 FROM json_each(t.workflow_json,'$.stages') s
+         WHERE json_extract(s.value,'$.id')=t.stage AND json_extract(s.value,'$.is_terminal'))`,
+    )
+    .map(({ id }) => id);
+}
 /** The tasks that need this account. A finished one counts until the seller deleted its computer. */
 export function tasks_on(sql: ReadSql, account_id: string): number {
   return sql.get<{ count: number }>(
@@ -128,9 +145,9 @@ export function write_problem(
       ? JSON.stringify({ kept: problem.kept, count: problem.count })
       : null;
   tx.run(
-    // The time stays while the same problem goes on.
+    // The time stays while the same problem goes on. For kept work it is the time of the last check.
     `UPDATE cloud_computers SET
-       problem_since_ms=CASE WHEN ? IS NULL THEN NULL WHEN problem_kind IS ? THEN problem_since_ms ELSE ? END,
+       problem_since_ms=CASE WHEN ? IS NULL THEN NULL WHEN problem_kind IS ? AND problem_kind<>'work_not_pushed' THEN problem_since_ms ELSE ? END,
        problem_kind=?,problem_detail=?,kept_work_json=? WHERE machine_id=?`,
     [
       problem?.kind ?? null,

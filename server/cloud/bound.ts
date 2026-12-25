@@ -1,7 +1,7 @@
 /** The cloud computers of a home, for the parts that have only its database. */
 import type { Database, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import type { CloudComputers } from './index.ts';
+import type { CloudComputers, KeptCloudWork } from './index.ts';
 
 /** The destination that asks for a new cloud computer. */
 export const CLOUD_DESTINATION = 'cloud';
@@ -28,4 +28,18 @@ export function with_machine<T extends Record<string, unknown>>(
   return request.machine_id === CLOUD_DESTINATION
     ? { ...request, machine_id: cloud_computers(database).reserve(tx) }
     : request;
+}
+/** Null for an ordinary machine. */
+export async function cloud_kept_work(
+  database: Database,
+  machine_id: string,
+): Promise<KeptCloudWork | null> {
+  return (await homes.get(database)?.kept_work(machine_id)) ?? null;
+}
+/** After the deletion of its Ticket, when a person agreed to lose what `cloud_kept_work` said. */
+export async function delete_cloud_computer(database: Database, machine_id: string): Promise<void> {
+  await homes
+    .get(database)
+    ?.delete_checked(machine_id)
+    .catch((error: unknown) => console.warn(`Cloud computer ${machine_id} stays`, error));
 }

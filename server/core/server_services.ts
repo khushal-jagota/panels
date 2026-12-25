@@ -3,6 +3,7 @@ import {
   settle_quarantined_manager_files,
 } from '../files/lifecycle.ts';
 import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
+import type { CloudComputers } from '../cloud/index.ts';
 import Fastify from 'fastify';
 import { install_request_lifetime } from './http/lifetime.ts';
 import { initialize_server_location, read_persisted_server_location } from '../server_link/data.ts';
@@ -150,6 +151,11 @@ export class ServerServices {
   readonly uploads = this.resources.service<AttachmentUploadService>(
     'attachment transfers',
     (value, stop) => value.drain(stop),
+    (value) => value.settled(),
+  );
+  readonly cloud = this.resources.service<CloudComputers>(
+    'cloud computers',
+    (value) => value.stop(),
     (value) => value.settled(),
   );
   readonly app = this.resources.service<FastifyInstance>('HTTP server', (value) => value.close());
@@ -577,6 +583,13 @@ export class ServerServices {
       if (!core) throw new Error('Configured executor requires the invocation conversation core.');
       executor.configure(core, app, this.write_admission);
     }
+    if (executor && core) {
+      const { write_admission } = this;
+      const home = { database, changes, config, clock, app, write_admission };
+      this.cloud.own(
+        options.createCloudComputers?.({ ...home, system: core, registry: executor }) ?? undefined,
+      );
+    }
     core?.start_admission.configure_destinations(
       // Scripted test hosts have no executor. Normal production always needs a present machine.
       (destination) => executor?.is_present(destination) ?? config.test_mode,
@@ -729,6 +742,8 @@ export class ServerServices {
         await background.start();
         background_ready();
         this.connections.value?.start_checks();
+        // A trial home, or a second home on the same data, must not touch the boxes.
+        if (dispatcher_admitted(this.config, this.dispatcher !== null)) this.cloud.value?.start();
         this.assert_startup_open();
         normal_started = true;
       });
