@@ -98,6 +98,13 @@ final class WorkerScreenTests: XCTestCase {
     /// Risk: the removal hides an agent that stops, or offers no new default where a person must choose.
     func testRemovalSaysWhatItDoes() throws {
         func use(_ json: String) throws -> AccountUse { try APIClient.decoder().decode(AccountUse.self, from: Data(json.utf8)) }
+        // The examples of the removal contract.
+        let one = try use(#"{"running_agents":[{"title":"Fix the invoice export"}],"managers":[{"title":"Research"}],"open_ticket_count":3,"reviewing_agent_count":1,"new_default_choices":[{"account_id":"claude","name":"Personal"}]}"#)
+        XCTAssertEqual(one.stops?.bold, "Its running agent stops at once:")
+        XCTAssertEqual(one.lines.last, "Its login and settings are deleted.")
+        XCTAssertFalse(one.needsChoice, "The only account left becomes the default")
+        let notices = try APIClient.decoder().decode(AgentAccounts.self, from: Data(#"{"accounts":[],"removal_notices":[{"notice_id":"n1","program":"claude","account_name":"Work","machine_name":"Mac 1","text":"The sign-out failed."}]}"#.utf8)).removalNotices
+        XCTAssertEqual(notices?.map { [$0.noticeId, $0.machineName, $0.text] }, [["n1", "Mac 1", "The sign-out failed."]])
         let busy = try use(#"{"running_agents":[{"title":"Fix login"},{"title":"Write docs"}],"managers":[{"title":"Website"}],"open_ticket_count":3,"reviewing_agent_count":1,"new_default_choices":[{"account_id":"claude","name":"Personal"},{"account_id":"acc_s","name":"Studio"}],"can_sign_out":false}"#)
         XCTAssertEqual(busy.stops?.bold, "Its 2 running agents stop at once:")
         XCTAssertEqual(busy.stops?.names, "Fix login and Write docs.")
@@ -302,6 +309,14 @@ final class WorkerScreenTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         let api = APIClient(baseURL: URL(string: "https://panels.invalid")!, session: session)
         try await api.setManagerSettled("manager", settled: true)
+        // The other account of a Manager waits for its next conversation.
+        try await api.saveNextConversation(.init(employeeBackend: "claude", employeeLaunchModel: "opus", employeeLaunchReasoningEffort: nil, employeeAccountId: "acc_w"), for: "manager")
+        // Risk: a removal names a new default that nobody chose, or closes another notice.
+        try await api.removeAccount("acc_w", newDefault: nil)
+        try await api.removeAccount("acc_d", newDefault: "claude")
+        try await api.closeRemovalNotice("n1")
+        let use = try await api.accountUse("acc_w")
+        XCTAssertEqual(use.openTicketCount, 0)
     }
 
 }
@@ -346,9 +361,19 @@ private final class WorkerScreenMockProtocol: URLProtocol, @unchecked Sendable {
                 let valid: Bool
                 switch (url.path, request.httpMethod) {
                 case ("/api/managers/manager/settled", "PATCH"): valid = object == ["settled": true]
+                case ("/api/managers/manager/launch-defaults", "PUT"):
+                    valid = object == ["employee_backend": "claude", "employee_launch_model": "opus", "employee_launch_reasoning_effort": NSNull(), "employee_account_id": "acc_w"]
                 default: valid = false
                 }
                 guard valid, request.value(forHTTPHeaderField: "Content-Type") == "application/json" else { throw URLError(.badServerResponse) }
+                data = Data("{}".utf8)
+            } else if url.path == "/api/agent-accounts/acc_w/use" {
+                data = Data(#"{"running_agents":[],"managers":[],"open_ticket_count":0,"reviewing_agent_count":0,"new_default_choices":[]}"#.utf8)
+            } else if url.path.hasPrefix("/api/agent-accounts/") {
+                let object = try XCTUnwrap(try bodyObject() as? [String: String])
+                let expected = ["/api/agent-accounts/acc_w/remove": [:], "/api/agent-accounts/acc_d/remove": ["new_default": "claude"],
+                                "/api/agent-accounts/removal-notices/n1/close": [:]] as [String: [String: String]]
+                guard request.httpMethod == "POST", object == expected[url.path] else { throw URLError(.badServerResponse) }
                 data = Data("{}".utf8)
             } else { throw URLError(.badURL) }
             let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
