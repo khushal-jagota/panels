@@ -316,6 +316,7 @@ test('a fail adds the repair and runs the command again, and the third fail tell
   expect(opener).toMatchObject({ to: `ticket:${ticket}`, kind: 'step_opener' });
   expect(opener!.text).toContain("'Checks', failed. How it ended is below.");
   expect(opener!.text).toContain('- 2 checks fail');
+  expect(opener!.text).toContain('Do not weaken the check');
 
   await world.work(ticket, 'The disk was full.');
   await world.settle();
@@ -391,6 +392,17 @@ test('a fail adds the stages that the author wrote, and a run that broke adds no
       needs_checks_2: { kind: 'manager', id: manager },
     },
   });
+  // The supervisor can correct the command that runs again, and it stays a round of the first.
+  const command = { ...CHECKS, text: 'npm run checks' };
+  const corrected = await world.manager(manager).edit(ticket, {
+    remove_stages: ['needs_checks_2'],
+    add_stages: [{ before: 'needs_review', id: 'needs_checks_2', command }],
+  });
+  expect(corrected.status).toBe(200);
+  const { workflow: changed } = await world.ticket(ticket);
+  expect(changed.stages).toContainEqual(
+    expect.objectContaining({ id: 'needs_checks_2', repeats: 'needs_checks', command }),
+  );
   expect((await world.worker(ticket).propose(ticket, 'The disk.')).status).toBe(200);
   await world.settle();
   expect(await world.ticket(ticket)).toMatchObject({ ticket_status: 'awaiting_approval' });

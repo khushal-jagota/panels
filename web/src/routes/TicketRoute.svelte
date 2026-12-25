@@ -24,8 +24,7 @@
 
   import { workspaceAddress } from "../lib/workspaceAddress";
   import { errorCode, labelize, workerTypeName } from "../lib/ui";
-  import { canSendBack, isCommandStage } from "../lib/lifecycle";
-  import { after_fail_words } from "../../../server/shared/workflow";
+  import { afterFailWords, canSendBack, isCommandStage } from "../lib/lifecycle";
   import ConversationSignalMark from "../components/ConversationSignalMark.svelte";
   import { conversationDock } from "../lib/conversation/layout/dock";
   import LiveConversation from "../components/conversation/LiveConversation.svelte";
@@ -441,8 +440,7 @@
                 {#if sectionFacts?.agent_state === "running_command"}<p class="command-running" role="status" data-command-running>Running command</p>{/if}
                 {#if detail.employee_configuration_editable}<BriefConfiguration {detail} />{/if}
               {/snippet}
-              {@const afterFail = detail.workflow?.stages.find(stage => stage.id === lc.gatedStage[name])?.after_fail}
-              <TicketStageSection {name} afterFail={afterFail && after_fail_words(afterFail)} ticketId={stableId} draft={fieldDraft(name)} value={detail.field_values[name]}
+              <TicketStageSection {name} afterFail={afterFailWords(detail, lc.gatedStage[name])} ticketId={stableId} draft={fieldDraft(name)} value={detail.field_values[name]}
                 approval={detail.field_approvals?.[name]} note={detail.sent_back_notes?.[name]} stageState={ticketSectionFieldState(section,sectionFacts ?? {group:"empty"},name)}
                 lifecycle={lc} ticketStage={detail.stage} {work}
                 proposalCard={current && pageProposal ? {

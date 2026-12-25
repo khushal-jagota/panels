@@ -33,6 +33,7 @@ function stage_input(
   const {
     review_note: _note,
     review_note_by: _by,
+    repeats: _repeats,
     ...kept
   }: Partial<StageDefinition> = replaced ?? {
     gating_field: String(id).replace(/^needs_/, ''),
@@ -119,6 +120,8 @@ export function change_stages(
     let stage: StageDefinition;
     try {
       stage = stage_from_author(stage_input(old?.id ?? id, given, old));
+      // A new round after a fail stands ahead, and it stays a round when somebody changes it.
+      if (old?.repeats) stage = { ...stage, repeats: old.repeats };
     } catch (error) {
       problem(words(error));
       continue;

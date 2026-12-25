@@ -908,15 +908,24 @@ export function reject_proposal(
   step_attempts.add_decision_note(tx, id, { operation_id: o.decision_id, text: note });
   return load_ticket_for_write(tx, id);
 }
+/** The stages before a change, so that the Worker hears of it with its next message. */
+function remember_known_stages(tx: TransactionSql, before: Ticket): void {
+  tx.run(
+    'UPDATE ticket_conversations SET known_stages=? WHERE conversation_id=? AND known_stages IS NULL',
+    [stages_for_worker(before.workflow), before.conversation_id],
+  );
+}
 /** False when the Ticket has nothing to do after a fail, or did it often enough. */
 export function continue_after_fail(
   tx: TransactionSql,
   id: string,
   o: { body: string; now: number },
 ): boolean {
-  const next = decisions.decide_after_fail(load_ticket_for_write(tx, id), o.body);
+  const t = load_ticket_for_write(tx, id);
+  const next = decisions.decide_after_fail(t, o.body);
   if (next === null) return false;
   _apply_decision(tx, next.planned, next.decision, o.now);
+  remember_known_stages(tx, t);
   return true;
 }
 /** The copies of a sent back proposal are made, so its next round can start. */
@@ -1071,11 +1080,7 @@ function write_ticket_edit(
       .join(',')},updated_at=? WHERE id=?`,
     [...Object.values(changes), now, t.id],
   );
-  if (planned !== t)
-    tx.run(
-      'UPDATE ticket_conversations SET known_stages=? WHERE conversation_id=? AND known_stages IS NULL',
-      [stages_for_worker(t.workflow), t.conversation_id],
-    );
+  if (planned !== t) remember_known_stages(tx, t);
   return load_ticket_for_write(tx, t.id);
 }
 /** Keep the new text of a settled result. Returns its plain text. */

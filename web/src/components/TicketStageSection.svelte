@@ -42,8 +42,8 @@
     stageState?: FieldStageVisualState;
     live?: WorkItemTicketFacts;
     reviewer: Snippet;
-    /** What the command of this stage does after a fail, until it passed. */
-    afterFail?: string;
+    /** What the command of this stage does after a fail. */
+    afterFail?: string | null;
     proposalCard?: ComponentProps<typeof WorkerProposalCard>;
     work?: Snippet;
     /** The conversations of the agents that reviewed this stage. */
