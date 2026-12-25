@@ -25,7 +25,7 @@ Ticket is Done, or a day ends
 
 The work stands in the table `learning_work`, one row for each piece, and runs one piece at a time. A Ticket does not know about it, so nothing here holds back Done. A failed piece tries again after 1 minute, 10 minutes, 1 hour and 4 hours. Then it is set aside, and Settings shows "Try again". At a usage limit or a login that ended, the work waits and loses nothing. Work that finished before the memory was on is not read.
 
-A Ticket can work without the memory: the switch is in its menu, or `without_memory` in the CLI. Its Worker then gets the guide without the learned paragraph and cannot use the commands, and no pages come to it. The memory still learns from that Ticket.
+A Ticket can work without the memory: the switch is in its menu, or `without_memory` in the CLI. Its Worker cannot use the commands, and no pages come to it. It still gets the guidance of its stages. The memory still learns from that Ticket.
 
 ## What an agent gets without a search
 
