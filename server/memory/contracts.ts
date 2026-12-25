@@ -51,6 +51,8 @@ export interface BrainState {
   readonly gbrain_token: string | null;
   /** The GBrain that last changed the database. */
   readonly gbrain_version: string | null;
+  /** From the first change to the last one. Until then only `copy-before-update` is whole. */
+  readonly database_is_changing: boolean;
   /** The settings that GBrain has now. A difference means that they must be written again. */
   readonly applied_settings: Readonly<Record<string, string>>;
   /** The service whose search data the database can hold now. */
@@ -78,7 +80,10 @@ export type MemoryProblem =
   | { readonly kind: 'did_not_answer'; readonly agent_label: string }
   /** The agent is gone, or a model of it is switched off. Searches and saves still work. */
   | { readonly kind: 'no_model' }
-  | { readonly kind: 'did_not_start' }
+  /** With a time when the copy of that time did not load. */
+  | { readonly kind: 'did_not_start'; readonly copied_at: string | null }
+  /** Null when there is no copy at all. */
+  | { readonly kind: 'old_copy'; readonly copied_at: string | null }
   | { readonly kind: 'night_failed' };
 
 export interface MemoryModelOption {

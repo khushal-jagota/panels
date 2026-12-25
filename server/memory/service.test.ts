@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -210,6 +210,53 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     expect(reads).toBe(0);
   } finally {
     vi.restoreAllMocks();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// Risk: the backup keeps an old copy, or a restored copy does not load, and nobody is told.
+test('the page names the day of a copy that is old or does not load, also when the memory is off', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'memory-front-'));
+  const folder = new MemoryFolder(join(root, 'planner.db'));
+  const copied_at = '2026-03-01T12:00:00.000Z';
+  const memory = new MemoryService({
+    folder,
+    brain: {
+      available: true,
+      activity: 'off',
+      run: () => Promise.reject(new Error('GBrain refuses the copy')),
+      stop: async () => {},
+    },
+    agents: {
+      options: async () => [{ backend_key: 'first' }],
+      models: async () => ({ models: {}, problem: null }),
+      start: async () => ({ address: '', key: '' }),
+      stop: async () => {},
+    },
+    search: { refused: false, stop: async () => {} },
+    agents_work: () => false,
+    now: () => new Date(),
+    announce: () => {},
+  } as unknown as MemoryServiceOptions);
+  const choices = { ...CHOICES, enabled: false };
+  const problem = async () => (await memory.view()).problem;
+  try {
+    await memory.change(choices);
+    expect(await problem()).toBeNull();
+    writeFileSync(folder.copy_failed_mark, '');
+    expect(await problem()).toEqual({ kind: 'old_copy', copied_at: null });
+    mkdirSync(folder.copy);
+    writeFileSync(
+      join(folder.copy, 'version.json'),
+      JSON.stringify({ gbrain_version: '1', copied_at }),
+    );
+    expect(await problem()).toEqual({ kind: 'old_copy', copied_at });
+    writeFileSync(folder.load_copy_mark, '');
+    await memory.change({ ...choices, enabled: true });
+    await memory.settled();
+    expect(await problem()).toEqual({ kind: 'did_not_start', copied_at });
+  } finally {
+    await memory.close({ deadline: 0 });
     rmSync(root, { recursive: true, force: true });
   }
 });

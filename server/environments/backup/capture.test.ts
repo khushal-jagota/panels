@@ -67,6 +67,9 @@ test('a staged copy larger than the stopped database shrinks to it, and the memo
   expect(await check_snapshot(snapshot)).toBeDefined();
   expect(readdirSync(join(snapshot, 'files/memory'))).toEqual(['database.dump']);
   writeFileSync(join(folder, 'memory/copy/database.dump'), 'later');
+  await restore_database_snapshot(snapshot, database, { live_stopped: true, failed_update: true });
+  expect(readFileSync(join(folder, 'memory/copy/database.dump'), 'utf8')).toBe('later');
+  expect(readdirSync(join(folder, 'memory'))).not.toContain('load-copy');
   await restore_database_snapshot(snapshot, database, { live_stopped: true });
   expect(readFileSync(join(folder, 'memory/copy/database.dump'), 'utf8')).toBe('saved');
   expect(readdirSync(join(folder, 'memory'))).toContain('load-copy');

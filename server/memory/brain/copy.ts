@@ -1,54 +1,209 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { cp, mkdir, rename, rm, writeFile } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { closeSync, existsSync, fsyncSync, openSync } from 'node:fs';
+import { cp, lstat, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { dirname, join, relative } from 'node:path';
+import { exchange_names } from '../../core/locks/flock.ts';
+import { acquireLock } from '../../core/locks/index.ts';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import type { MemoryFolder } from '../folder.ts';
+import {
+  COPY_LIMIT_SECONDS,
+  COPY_LOCK_LIMIT_SECONDS,
+  COPY_RETRY_WAIT_SECONDS,
+} from './configuration.ts';
 import { MemoryPostgres } from './postgres.ts';
 import { memory_programs } from './programs.ts';
 
 /** GBrain ties these to one folder on one machine, so they are false in a copy. */
-const OWNER_MARKS: ReadonlySet<string> = new Set(['.gbrain-owner.json', '.gbrain-managed']);
+export const OWNER_MARKS: ReadonlySet<string> = new Set(['.gbrain-owner.json', '.gbrain-managed']);
+/** `gbrain sources writer deactivate` refuses a database with a row in one of these states. */
+const UNFINISHED = new Set(['queued', 'deferred', 'running', 'recovering']);
+const TABLES_OF_WORK = [
+  'persistence_requests',
+  'persistence_effects',
+  'persistence_topology_changes',
+];
 
-/** `gbrain backup create` refuses on Postgres. GBrain names pg_dump and the page files. */
-export async function write_memory_copy(
+type CopySource = Pick<MemoryPostgres, 'dump' | 'read_rows'>;
+/** Each file and folder of the pages, with what changes when it is written. */
+type PageFiles = Map<string, string>;
+const wait = (seconds: number) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+
+/** One lock for each process that writes or reads the copy. A process that ends frees it. */
+export async function with_copy_lock<Result>(
   folder: MemoryFolder,
-  postgres: Pick<MemoryPostgres, 'dump'>,
-  destination = folder.copy,
-): Promise<void> {
-  const next = `${destination}.new`;
-  await rm(next, { recursive: true, force: true });
-  await mkdir(next, { recursive: true, mode: 0o700 });
-  await postgres.dump(join(next, 'database.dump'));
-  await cp(folder.pages, join(next, 'pages'), {
-    recursive: true,
-    preserveTimestamps: true,
-    filter: (path) => !OWNER_MARKS.has(relative(folder.pages, path)),
-  });
+  work: () => Promise<Result>,
+): Promise<Result> {
+  const limit = performance.now() + COPY_LOCK_LIMIT_SECONDS * 1000;
+  let lock = acquireLock(folder.copy_lock);
+  while (lock === null) {
+    if (performance.now() > limit) throw new Error('Another copy of the memory does not end');
+    await wait(COPY_RETRY_WAIT_SECONDS);
+    lock = acquireLock(folder.copy_lock);
+  }
+  try {
+    return await work();
+  } finally {
+    lock.close();
+  }
+}
+
+async function page_files({ pages }: MemoryFolder): Promise<PageFiles> {
+  const files: PageFiles = new Map();
+  for (const entry of await readdir(pages, { recursive: true, withFileTypes: true })) {
+    const path = join(entry.parentPath, entry.name);
+    const name = relative(pages, path);
+    if (OWNER_MARKS.has(name)) continue;
+    const { ino, size, mtimeMs } = await lstat(path);
+    files.set(name, entry.isDirectory() ? 'folder' : [ino, size, mtimeMs].join(' '));
+  }
+  return files;
+}
+const are_equal = (one: PageFiles, other: PageFiles) =>
+  one.size === other.size && [...one].every(([name, state]) => other.get(name) === state);
+/** Copies only what differs from `copied`, so that each new try is short. */
+async function copy_pages(folder: MemoryFolder, next: string, copied: PageFiles): Promise<void> {
+  const files = await page_files(folder);
+  const target = join(next, 'pages');
+  await mkdir(target, { recursive: true });
+  for (const name of copied.keys())
+    if (!files.has(name)) {
+      await rm(join(target, name), { recursive: true, force: true });
+      copied.delete(name);
+    }
+  for (const [name, state] of files) {
+    if (copied.get(name) === state) continue;
+    copied.set(name, 'not whole');
+    if (state === 'folder') await mkdir(join(target, name), { recursive: true });
+    else await cp(join(folder.pages, name), join(target, name), { preserveTimestamps: true });
+    copied.set(name, state);
+  }
+}
+async function write_facts(folder: MemoryFolder, next: string): Promise<void> {
   await cp(folder.choices_file, join(next, 'choices.json'));
   await writeFile(
     join(next, 'version.json'),
-    JSON.stringify({ gbrain_version: folder.read_state()?.gbrain_version ?? null }) + '\n',
+    JSON.stringify({
+      gbrain_version: folder.read_state()?.gbrain_version ?? null,
+      copied_at: new Date().toISOString(),
+    }) + '\n',
   );
-  await rm(destination, { recursive: true, force: true });
-  await rename(next, destination);
 }
-export function copy_version(copy: string): string | null {
-  const path = join(copy, 'version.json');
-  if (!existsSync(path)) return null;
-  return (JSON.parse(readFileSync(path, 'utf8')) as { gbrain_version: string | null })
-    .gbrain_version;
+async function make_empty(next: string): Promise<void> {
+  await rm(next, { recursive: true, force: true });
+  await mkdir(next, { recursive: true, mode: 0o700 });
+}
+/** The old copy is whole at `destination` until the new one is. */
+async function replace(next: string, destination: string): Promise<void> {
+  if (existsSync(destination)) {
+    exchange_names(next, destination);
+    await rm(next, { recursive: true, force: true });
+  } else await rename(next, destination);
+  const parent = openSync(dirname(destination), 'r');
+  try {
+    fsyncSync(parent);
+  } finally {
+    closeSync(parent);
+  }
 }
 
+/** The state before a new GBrain changes the database. It can hold unfinished work: it only goes back in place. */
+export async function write_copy_before_update(
+  folder: MemoryFolder,
+  postgres: CopySource,
+): Promise<void> {
+  const next = `${folder.copy_before_update}.new`;
+  await make_empty(next);
+  await postgres.dump(join(next, 'database.dump'));
+  await copy_pages(folder, next, new Map());
+  await write_facts(folder, next);
+  await replace(next, folder.copy_before_update);
+}
+
+async function unfinished_work(postgres: CopySource, dump: string): Promise<string | null> {
+  let found: string | null = null;
+  let is_known = true;
+  for (const table of TABLES_OF_WORK) {
+    await postgres.read_rows(dump, table, ({ state, recovery }) => {
+      if (state === undefined || recovery === undefined) is_known = false;
+      else if (UNFINISHED.has(state) || recovery !== '\\N') found ??= `${table}: ${state}`;
+    });
+    if (!is_known) throw new Error(`GBrain changed its table ${table}, so no copy can be checked`);
+  }
+  return found;
+}
 /**
- * Only `memory_backup` uses this, from another process. While the memory is off, its
- * last copy is still the present state.
+ * `gbrain backup create` refuses on Postgres. GBrain names pg_dump and the page files, from a moment
+ * without unfinished work. Only the moment that the dump holds must be quiet, so saves can go on
+ * while the rest is written. Gives the reason why the copy cannot load, or null.
  */
+async function try_copy(
+  folder: MemoryFolder,
+  postgres: CopySource,
+  next: string,
+  copied: PageFiles,
+): Promise<string | null> {
+  const dump = join(next, 'database.dump');
+  let same_pages: Promise<boolean> | null = null;
+  try {
+    await copy_pages(folder, next, copied);
+    await postgres.dump(dump, (stop) => {
+      same_pages = page_files(folder).then(
+        (files) => are_equal(files, copied),
+        () => false,
+      );
+      void same_pages.then((same) => same || stop());
+    });
+  } catch (error) {
+    if (same_pages !== null && !(await same_pages)) return 'a page changed';
+    // A save writes each page to a temporary file first.
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return error.message;
+    throw error;
+  }
+  if (!(await same_pages)) return 'a page changed';
+  return unfinished_work(postgres, dump);
+}
+async function write_loadable_copy(folder: MemoryFolder, postgres: CopySource): Promise<void> {
+  const next = `${folder.copy}.new`;
+  const limit = performance.now() + COPY_LIMIT_SECONDS * 1000;
+  const copied: PageFiles = new Map();
+  await make_empty(next);
+  for (;;) {
+    const caught = await try_copy(folder, postgres, next, copied);
+    if (caught === null) {
+      await write_facts(folder, next);
+      return replace(next, folder.copy);
+    }
+    if (performance.now() > limit) {
+      await rm(next, { recursive: true, force: true });
+      throw new Error(`GBrain did not finish its work in time for a copy (${caught})`);
+    }
+    await wait(COPY_RETRY_WAIT_SECONDS);
+  }
+}
+/** The old copy stays when this fails, and the page tells the person until the next good copy. */
+export async function renew_copy(folder: MemoryFolder, postgres: CopySource): Promise<void> {
+  try {
+    await with_copy_lock(folder, () => write_loadable_copy(folder, postgres));
+    await rm(folder.copy_failed_mark, { force: true });
+  } catch (error) {
+    await writeFile(folder.copy_failed_mark, '');
+    throw error;
+  }
+}
+
+/** For `memory_backup`, which is another process. While the memory is off, the last copy stays. */
 export async function copy_running_brain(folder: MemoryFolder): Promise<void> {
   const state = folder.read_state();
   const port = MemoryPostgres.running_port(folder);
   const programs = memory_programs();
-  if (state === null || port === null || programs === null) return;
-  await write_memory_copy(
+  // A database that is not whole yet has its good state in the copy from which it is made.
+  const whole =
+    state !== null &&
+    state.gbrain_version !== null &&
+    !state.database_is_changing &&
+    !existsSync(folder.load_copy_mark);
+  if (!whole || port === null || programs === null) return;
+  await renew_copy(
     folder,
     new MemoryPostgres(
       folder,

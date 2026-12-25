@@ -15,6 +15,7 @@ import { monotonic_seconds } from '../../lifecycle/configuration.ts';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { MemoryFolder } from '../folder.ts';
 import { Brain } from './brain.ts';
+import { renew_copy } from './copy.ts';
 
 /** Stands in for GBrain and for each program of Postgres. It writes down each call. */
 const PROGRAM = `#!/bin/sh
@@ -23,7 +24,9 @@ echo "$name $*" >> "$(dirname "$0")/calls"
 case "$name $1" in
   "initdb "*) mkdir -p "$2" ;;
   "postgres "*) exec sleep 600 ;;
-  "pg_dump "*) while [ "$1" != --file ]; do shift; done; echo dump > "$2" ;;
+  "pg_dump "*) while [ "$1" != --file ]; do shift; done; echo dump > "$2"; echo "pg_dump: reading user-defined tables" >&2 ;;
+  "pg_restore --data-only") printf 'COPY t (intent, state, recovery) FROM stdin;\na\\342\\200\\250page\tcommitted\t\\\\N\n\\\\.\n' ;;
+  "gbrain apply-migrations") [ ! -e "$(dirname "$0")/cut-off" ] || exit 1 ;;
   "gbrain auth") echo gbrain_token ;;
   "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"}}' ;;
   "gbrain jobs") exec sleep 600 ;;
@@ -70,6 +73,7 @@ function home() {
   stops.push(async () => rmSync(root, { recursive: true, force: true }));
   return {
     folder,
+    cut_off_mark: join(programs, 'cut-off'),
     service_is_away: join(programs, 'service-is-away'),
     calls: () => readFileSync(join(programs, 'calls'), 'utf8').split('\n'),
     brain(gbrain_version: string) {
@@ -119,7 +123,7 @@ test('a restored copy loads once, with its notes and a new token', async () => {
   writeFileSync(join(folder.pages, 'note.md'), 'before');
   await make('1').run(SETTINGS);
   expect(readFileSync(join(folder.pages, 'note.md'), 'utf8')).toBe('restored');
-  expect(calls().filter((call) => call.startsWith('pg_restore'))).toEqual([
+  expect(calls().filter((call) => /^pg_restore .*--dbname/.test(call))).toEqual([
     expect.stringContaining(join(folder.copy, 'database.dump')),
   ]);
   expect(folder.read_state()?.gbrain_token).toBe('gbrain_token');
@@ -128,8 +132,9 @@ test('a restored copy loads once, with its notes and a new token', async () => {
 
 // Risk: a new GBrain changes the only database, so the older Panels cannot open it any more.
 test('a new version copies the database first, and the older version gets that copy back', async () => {
-  const { brain: make, folder, calls } = home();
+  const { brain: make, folder, calls, cut_off_mark } = home();
   const note = join(folder.pages, 'note.md');
+  const mark_of_owner = join(folder.pages, '.gbrain-owner.json');
   const run = async (version: string) => {
     const brain = make(version);
     await brain.run(SETTINGS);
@@ -144,9 +149,63 @@ test('a new version copies the database first, and the older version gets that c
   writeFileSync(note, 'changed by the new version');
   await run('1');
   expect(readFileSync(note, 'utf8')).toBe('old');
-  expect(calls().filter((call) => call.startsWith('pg_restore'))).toEqual([
-    expect.stringContaining(join(folder.copy_before_update, 'database.dump')),
-  ]);
+  const loaded = () => calls().filter((call) => /^pg_restore .*--dbname/.test(call));
+  const before_update = expect.stringContaining(join(folder.copy_before_update, 'database.dump'));
+  expect(loaded()).toEqual([before_update]);
+
+  // The next update fails in the middle of the change, and the version in the state is still old.
+  writeFileSync(note, 'saved just before the update');
+  writeFileSync(mark_of_owner, 'this home');
+  writeFileSync(cut_off_mark, '');
+  await expect(make('2').run(SETTINGS)).rejects.toThrow('apply-migrations');
+  rmSync(cut_off_mark);
+  writeFileSync(note, 'half changed');
+  await run('1');
+  expect(loaded()).toEqual([before_update, before_update]);
+  expect(readFileSync(note, 'utf8')).toBe('saved just before the update');
+  expect(readFileSync(mark_of_owner, 'utf8')).toBe('this home');
+  await run('1');
+  expect(loaded()).toHaveLength(2);
+}, 30_000);
+
+// Risk: GBrain refuses a copy that caught a save, two copies mix, or a failed one takes the good one.
+test('a copy waits for unfinished work and for another copy, and a failed one leaves the old one', async () => {
+  const { folder } = home();
+  writeFileSync(join(folder.pages, 'note.md'), 'note');
+  let dumps = 0;
+  let at_once = 0;
+  const postgres = {
+    async dump(file: string, on_moment?: (stop: () => void) => void) {
+      expect(++at_once).toBe(1);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      writeFileSync(file, `dump ${++dumps}`);
+      if (dumps === 2) writeFileSync(join(folder.pages, 'note.md'), 'saved before the moment');
+      const stopped = new Promise<void>((resolve) => on_moment?.(resolve));
+      await (dumps === 2 ? stopped : new Promise((resolve) => setTimeout(resolve, 100)));
+      writeFileSync(join(folder.pages, `later-${dumps}.md`), 'saved after the moment');
+      at_once--;
+    },
+    async read_rows(dump: string, _table: string, read: (row: Record<string, string>) => void) {
+      const caught = readFileSync(dump, 'utf8') === 'dump 1';
+      read({ state: caught ? 'running' : 'committed', recovery: '\\N' });
+    },
+  };
+  await Promise.all([renew_copy(folder, postgres), renew_copy(folder, postgres)]);
+  const copied = () => readFileSync(join(folder.copy, 'database.dump'), 'utf8');
+  expect(dumps).toBe(4);
+  expect(copied()).toBe('dump 4');
+  expect(readFileSync(join(folder.copy, 'pages/note.md'), 'utf8')).toBe('saved before the moment');
+  expect(existsSync(join(folder.copy, 'pages/later-4.md'))).toBe(false);
+  expect(existsSync(folder.copy_failed_mark)).toBe(false);
+  const refused: typeof postgres = {
+    ...postgres,
+    read_rows: async (_dump, _table, read) => read({ new_name: 'running' }),
+  };
+  await expect(renew_copy(folder, refused)).rejects.toThrow('GBrain changed its table');
+  expect(copied()).toBe('dump 4');
+  expect(existsSync(folder.copy_failed_mark)).toBe(true);
+  await renew_copy(folder, postgres);
+  expect(existsSync(folder.copy_failed_mark)).toBe(false);
 });
 
 // Risk: a search service that is away keeps the memory off, or its pages are never sent later.

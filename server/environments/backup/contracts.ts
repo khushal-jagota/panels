@@ -17,4 +17,6 @@ export type ManagedFilesManifest = Record<string, Record<string, string>>;
 
 export interface RestoreOptions {
   readonly live_stopped: boolean;
+  /** A return after a failed update, and not a restore that a person asked for. */
+  readonly failed_update?: boolean;
 }
