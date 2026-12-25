@@ -10,6 +10,15 @@ const isSaved = (page: Page, sha: string) => expect.poll(
   { timeout: WAIT_MS },
 ).toContain(sha);
 
+// The app saves what it read a second later.
+const pageIsSaved = (page: Page, key: string) => expect.poll(() => page.evaluate(() => new Promise<string>((resolve) => {
+  const opening = indexedDB.open('panels-saved-session', 1);
+  opening.onsuccess = () => {
+    const saved = opening.result.transaction('saved').objectStore('saved').get('last');
+    saved.onsuccess = () => { opening.result.close(); resolve(JSON.stringify(saved.result ?? null)); };
+  };
+})), { timeout: WAIT_MS }).toContain(key);
+
 // Risk: a phone keeps an old release after an update, or loses what was typed when the old one leaves.
 test('the app on a phone starts with no server, and an old saved release gives way to the new one', async ({ serverFactory, newContext }) => {
   const server = await serverFactory({ host: 'test_host', environment: { PLAN_APP_SHA: A } });
@@ -25,6 +34,7 @@ test('the app on a phone starts with no server, and an old saved release gives w
   await page.goto(address);
   await expect(field).toBeVisible({ timeout: WAIT_MS });
   await isSaved(page, A);
+  await pageIsSaved(page, `["manager","${manager.id}","workspace-content"]`);
   await expect(line).toHaveCount(0);
 
   await stopServer(server);
