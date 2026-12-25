@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import Button from "../Button.svelte";
   import { closeDialog, openDialog } from "../../lib/motion/presence";
+  import { closesWithBack } from "../../lib/phone/travel.svelte";
 
   let { onclose }: { onclose: () => void } = $props();
   const AWAY = { y: 320 };
@@ -16,7 +17,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (Escape closes it too) -->
-<dialog bind:this={dialog} aria-labelledby={heading} data-install-steps oncancel={close} onclick={(event) => { if (event.target === dialog) close(); }}>
+<dialog bind:this={dialog} {@attach closesWithBack} aria-labelledby={heading} data-install-steps oncancel={close} onclick={(event) => { if (event.target === dialog) close(); }}>
   <div class="sheet">
     <h2 id={heading}>Keep it on your Home Screen</h2>
     <ol>

@@ -1,5 +1,6 @@
-import { sidebarQueue, type SidebarCard } from "../src/lib/sidebarCards";
 import { usedOnAnotherDay } from "../src/lib/phone/installedApp.svelte";
+import { showStoppedCard } from "../src/lib/connections/stopped";
+import { sidebarQueue, sidebarRequests, type SidebarCard } from "../src/lib/sidebarCards";
 import { offerTimeLeft } from "../src/lib/stickers/offer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { get } from "svelte/store";
@@ -104,6 +105,21 @@ describe("the update cover and sidebar", () => {
     const third = open();
     third.show([old, computer]);
     expect(get(third)).toBe(computer);
+
+    // The × hides a stopped connection until another one stops, or the same one stops again.
+    const account = (account_id: string, service_name: string, stopped_at: number | null) => ({ account_id, service: account_id, service_name, name: null,
+      auth_type: "oauth2", permission: "changes", scripts: [], state: stopped_at === null ? "active" : "signed_out", stopped_at, updated_at: 0 }) as const;
+    const stopped = () => Object.values(get(sidebarRequests))[0];
+    showStoppedCard([account("gmail", "Gmail", 5), account("notion", "Notion", null)]);
+    expect(stopped()).toMatchObject({ kind: "problem", title: "Gmail stopped", action: "Sign in again" });
+    stopped()!.close!();
+    expect(stopped()).toBeUndefined();
+    showStoppedCard([account("gmail", "Gmail", 5), account("notion", "Notion", 7)]);
+    expect(stopped()?.title).toBe("Notion stopped");
+    showStoppedCard([account("gmail", "Gmail", 9), account("notion", "Notion", 7)]);
+    expect(stopped()).toMatchObject({ title: "2 services stopped", line: "Gmail and Notion", action: "See them" });
+    showStoppedCard([]);
+    expect(stopped()).toBeUndefined();
 
     // The sticker offer: after two weeks, for one day, and again after two months.
     const day = 86_400_000, start = 100 * day;

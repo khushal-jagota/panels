@@ -24,6 +24,7 @@
   import BoardRoute from "./routes/BoardRoute.svelte";
   import AddIPhone from "./components/AddIPhone.svelte";
   import { addIPhone, continueAddIPhone, offerIPhone } from "./lib/iphone/addIPhone.svelte";
+  import { showStoppedCard } from "./lib/connections/stopped";
   import { offerStickers, stickerOfferShown } from "./lib/stickers/offer";
   import { sidebarQueue, sidebarRequests, type SidebarCard } from "./lib/sidebarCards";
   import InstallSteps from "./components/phone/InstallSteps.svelte";
@@ -35,6 +36,7 @@
   import UpdateConfirm from "./components/UpdateConfirm.svelte";
   import LinkHover from "./components/LinkHover.svelte";
   import { startPagesAhead } from "./lib/pagesAhead";
+  import ConnectSheet from "./components/connections/ConnectSheet.svelte";
   import { queryClient } from "./lib/queryClient";
   import { reviewView } from "./lib/pageReads";
   import ReviewAhead from "./components/ReviewAhead.svelte";
@@ -278,6 +280,8 @@
   $effect(() => { if (phonePlace.on) { inviteToInstall(closeSidebar); offerNotifications($pushIsOn); } });
   // A count from a saved session can be old.
   $effect(() => { if (phonePlace.on && navigation.selectors.effective?.runtimeCurrent) showWaiting(reviewCount); });
+  const connections = createQuery(() => queries.connections());
+  $effect(() => { if (connections.data) showStoppedCard(connections.data.accounts); });
   onDestroy(startPhoneTravel());
   let route = $state<ShellDestination>(parseRoute());
   let reviewTicket = $state<string | null>(null);
@@ -452,6 +456,7 @@
 {#if startRead}<ReviewAhead count={presented?.globalCounts?.review ?? null} />{/if}
 <LinkHover />
 <SignInSheetHost />
+<ConnectSheet />
 <CommandMenu place={route.name === "review" ? "review" : settingsSection !== null ? "settings" : "other"} />
 <ShortcutSheet />
 <Tooltip />

@@ -39,8 +39,9 @@ cat "$SNAPSHOT/metadata.json"
 
 Only snapshots with verified metadata and matching checksums are eligible for restore.
 Successful backups keep only the three newest verified snapshots.
-New snapshots cover the database, `worker-settings/` and `skills/`. They do not
-include the `files/` tree. Legacy snapshots can include captured artifacts, and
+New snapshots cover the database, `worker-settings/`, `skills/` and
+`connections/connect.sqlite`. They do not include the `files/` tree or
+`connection-secrets/key`. Legacy snapshots can include captured artifacts, and
 restore brings them back. The code is in `server/environments/backup/`.
 
 ## Verify recovery on isolated copies
@@ -117,6 +118,11 @@ be your home from now on.
 
 The computer that runs the command is now the home's own machine. If the earlier home machine is lost
 and is still in Settings → Machines, open its page and say that it is gone, to move its Tickets.
+
+The restore keeps the logins in `connections/` if the key in `connection-secrets/key` opens
+them. It takes the copy from the snapshot only if they are missing or cannot be read. If you
+also go back to an older release by hand, move `connections/` aside before the restore, because
+the older release cannot always read what the newer one wrote.
 
 ### A machine that the home refuses after a restore
 

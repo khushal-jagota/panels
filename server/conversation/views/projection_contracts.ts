@@ -5,6 +5,7 @@ export type LookupKind =
   | 'user_input'
   | 'sender_message'
   | 'credential_request'
+  | 'connection_card'
   | 'background_task';
 export interface EventEffect {
   row_kind: ViewRowKind | null;

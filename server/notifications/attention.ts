@@ -2,6 +2,7 @@ import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import type { ConversationAttention } from '../conversation/contracts.ts';
 import { shown_question } from '../conversation/activity.ts';
 import { current_attention } from '../conversation/publication/attention.ts';
+import { has_connection_permission_ask, waits_for_a_person } from '../connections/waiting.ts';
 import { conversation_awaiting_answer } from '../conversation/publication/coordinator.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { notice_after_commit } from '../core/database/index.ts';
@@ -40,6 +41,7 @@ export function record_attention(
   now: number,
   gate = true,
   conversation?: ConversationAttention,
+  connection_permission_ask = false,
 ): void {
   const prior = sql.get<{ active: number; generation: number }>(
     `SELECT active,generation FROM notification_attention_state
@@ -87,8 +89,9 @@ export function record_attention(
         generation,
         now,
         notification_type === 'awaiting_answer' &&
-        conversation &&
-        shown_question(conversation.open_questions)?.kind === 'permission'
+        (conversation?.open_questions.length
+          ? shown_question(conversation.open_questions)?.kind === 'permission'
+          : connection_permission_ask)
           ? JSON.stringify({ permission: true })
           : optional_edge_context_json(
               sql,
@@ -129,8 +132,7 @@ export function forget_notification_subject(
 }
 export const TICKET_ATTENTION_ROWS = `SELECT tickets.*,
   (SELECT m.settled FROM managers m WHERE m.id=tickets.manager_id) parent_settled,
-  EXISTS(SELECT 1 FROM credential_requests r WHERE r.conversation_id=tickets.conversation_id
-    AND json_extract(r.body,'$.state')='pending') pending_key,
+  ${waits_for_a_person('tickets.conversation_id')} pending_key,
   (SELECT a.state FROM ticket_step_attempts a WHERE a.ticket_id=tickets.id AND a.state!='closed') step_attempt_state,
   EXISTS(SELECT 1 FROM ticket_blocks b JOIN tickets blocker ON blocker.id=b.blocking_ticket_id
     WHERE b.blocked_ticket_id=tickets.id AND blocker.stage != 'done') has_live_blocker
@@ -201,8 +203,10 @@ export function capture_ticket_attention(
     (row.conversation_id
       ? current_attention(sql, [row.conversation_id]).get(row.conversation_id)
       : undefined);
+  const connection_ask =
+    row.conversation_id !== null && has_connection_permission_ask(sql, row.conversation_id);
   for (const [kind, active] of Object.entries(ticket_attention_flags(row, conversation)))
-    record_attention(sql, 'ticket', id, kind, active, now, true, conversation);
+    record_attention(sql, 'ticket', id, kind, active, now, true, conversation, connection_ask);
 }
 export function agent_attention_flags(
   sql: ReadSql,
@@ -210,7 +214,9 @@ export function agent_attention_flags(
   conversation_id: string | null,
   attention: ConversationAttention | undefined,
 ) {
-  const open_question = !!attention?.open_questions.length;
+  const open_question =
+    !!attention?.open_questions.length ||
+    (conversation_id !== null && has_connection_permission_ask(sql, conversation_id));
   const awaiting_answer =
     agent_key === CHIEF_AGENT_KEY && conversation_id !== null
       ? conversation_awaiting_answer(sql, conversation_id, open_question)
@@ -239,13 +245,24 @@ export function capture_conversation_attention(
      JOIN managers i ON a.agent_key='manager_' || i.id WHERE a.conversation_id=? ORDER BY i.id`,
     [conversation_id],
   )) {
+    const connection_ask = has_connection_permission_ask(sql, conversation_id);
     for (const [kind, active] of agent_attention_flags(
       sql,
       row.agent_key,
       conversation_id,
       attention,
     ))
-      record_attention(sql, 'manager', row.manager_id, kind, active, now, true, attention);
+      record_attention(
+        sql,
+        'manager',
+        row.manager_id,
+        kind,
+        active,
+        now,
+        true,
+        attention,
+        connection_ask,
+      );
   }
 }
 export function reconcile_attention(

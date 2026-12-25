@@ -16,10 +16,12 @@ import {
   symlinkSync,
 } from 'node:fs';
 import type { SpawnOptions } from 'node:child_process';
+import { connection_paths } from '../connections/vault.ts';
 import { request as http_request } from 'node:http';
 import type { IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import BetterSqlite3 from 'better-sqlite3';
 import Fastify from 'fastify';
 import { afterEach, expect, test, vi } from 'vitest';
 import { create, fixture, fixture_path } from '../tests/ticket_fixture.ts';
@@ -69,7 +71,7 @@ const revision = 'c'.repeat(40);
 const WAIT = { timeout: 60_000, interval: 10 };
 vi.setConfig({ testTimeout: 120_000 });
 const folders: string[] = [];
-const databases: Database[] = [];
+const databases: Pick<Database, 'close'>[] = [];
 afterEach(() => {
   for (const database of databases.splice(0)) database.close();
   for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
@@ -97,10 +99,17 @@ async function server_folder() {
   for (const [path, text] of [
     ['files/tickets/t_1/artifacts/plan.md', 'plan'],
     ['skills/example/SKILL.md', 'skill'],
+    ['connection-secrets/key', 'key'],
   ]) {
     mkdirSync(dirname(join(root, path!)), { recursive: true });
     writeFileSync(join(root, path!), text!);
   }
+  // The connector still has this open during the move.
+  mkdirSync(join(root, 'connections'));
+  const logins = new BetterSqlite3(join(root, 'connections/connect.sqlite'));
+  logins.pragma('journal_mode = WAL');
+  logins.exec("CREATE TABLE logins (sealed TEXT); INSERT INTO logins VALUES ('sealed')");
+  databases.push({ close: () => void logins.close() });
   const admission = new WriteAdmission(join(root, 'update-barrier.json'));
   return {
     root,
@@ -123,6 +132,7 @@ function coordinator(
     now?: () => number;
     secrets?: () => Promise<Record<string, Buffer>>;
     emit_change?: () => void;
+    rest_connections?: () => Promise<void>;
   } = {},
 ) {
   const archive = join(folder.root, 'package.tar.gz');
@@ -143,7 +153,6 @@ function coordinator(
     state_paths: () => ({
       server_root: folder.root,
       database_path: folder.database_path,
-      credential_key_path: join(folder.root, 'credential-secrets/key'),
     }),
     revision,
     trusted_ingress: null,
@@ -154,6 +163,7 @@ function coordinator(
     },
     secrets: options.secrets ?? (async () => ({})),
     write_admission: folder.admission,
+    rest_connections: options.rest_connections ?? (async () => {}),
     update_running: () => false,
     packages,
     copy_state: options.copy_state ?? state_copy_in_child(new OneShotChildren()),
@@ -194,10 +204,13 @@ test('the pause holds the server and lists the database copy with every earlier 
   const folder = await server_folder();
   let answer: unknown = { ...folder.location, server_url: 'https://new.example' };
   let held_answers = true;
-  // The Apple key of an old service can be anywhere on its machine, and the voice key is a variable.
+  // The Apple key of an old service can be anywhere on its machine.
   const apple_key = join(folder.root, '../', `${basename(folder.root)}.p8`);
   folders.push(apple_key);
   const states: (string | undefined)[] = [];
+  let rested_before_copy = false;
+  let saves_in_rest = 0;
+  let sealed_over_work = true;
   const move: ServerMoveCoordinator = coordinator(
     folder,
     async () => answer,
@@ -206,14 +219,24 @@ test('the pause holds the server and lists the database copy with every earlier 
       secrets: () =>
         secrets_to_move(
           {
-            credential_key_path: join(folder.root, 'credential-secrets/key'),
+            db_path: folder.database_path,
             apns: { key_path: apple_key, key_id: 'KEY1', team_id: 'T', bundle_ids: ['b'] },
-            voice_transcription_base_url: 'https://voice.example',
-            voice_transcription_api_key: 'voice secret',
           },
           null,
         ),
       emit_change: () => states.push(folder.database.read(read_server_location)?.state),
+      rest_connections: async () => {
+        const { move_id } = move.view()!;
+        rested_before_copy ||= !existsSync(join(folder.root, SERVER_MOVE_DIRECTORY, move_id));
+        // The first rest: another save comes in, so the pause must look again before it seals.
+        if (saves_in_rest++ === 0) {
+          const late = folder.admission.lease('save');
+          setTimeout(() => {
+            sealed_over_work = folder.admission.sealed;
+            late.release();
+          }, 50);
+        }
+      },
     },
   );
   expect(() =>
@@ -248,6 +271,7 @@ test('the pause holds the server and lists the database copy with every earlier 
   const running = await move.files(folder.target.machine_id, view.move_id);
   expect(running.complete).toBe(false);
   expect(Object.keys(running.manifest)).toEqual([
+    'connection-secrets/key',
     'files/tickets/t_1/artifacts/plan.md',
     'skills/example/SKILL.md',
   ]);
@@ -262,9 +286,22 @@ test('the pause holds the server and lists the database copy with every earlier 
     during_copy = 0,
     paused = false;
   while (count < before_pause) check_in(folder, ++count);
+  // Risk: a sign-in used its code before the pause, and cannot save its account and its card.
+  const { admission } = folder;
+  const sign_in = Promise.withResolvers<void>();
+  const card_saves: boolean[] = [];
+  const save_card = () => admission.lease('save', (admitted) => card_saves.push(admitted));
+  const signed_in = admission.lease('save', async () => {
+    await sign_in.promise;
+    save_card();
+  });
   const pausing = move.pause(folder.target.machine_id, view.move_id).finally(() => {
     paused = true;
   });
+  expect(admission.admits('write')).toBe(false);
+  sign_in.resolve();
+  await signed_in;
+  expect(card_saves).toEqual([true]);
   while (!paused) {
     check_in(folder, ++count);
     if (existsSync(join(folder.root, SERVER_MOVE_DIRECTORY, view.move_id, 'planner.db')))
@@ -272,6 +309,7 @@ test('the pause holds the server and lists the database copy with every earlier 
     await new Promise((resolve) => setImmediate(resolve));
   }
   const files = await pausing;
+  expect(sealed_over_work).toBe(false);
   expect(files.left_out).toEqual({ count: 1, names: ['files/tickets/t_1/artifacts/link.md'] });
   expect(during_copy).toBeGreaterThan(0);
   expect(last_check_in(folder, folder.database)).toBe(count);
@@ -281,15 +319,16 @@ test('the pause holds the server and lists the database copy with every earlier 
   expect(move.update_refusal()).toMatch(/server move is running/);
   expect(files.complete).toBe(true);
   expect(Object.keys(files.manifest).sort()).toEqual([
+    'connection-secrets/key',
+    'connections/connect.sqlite',
     'files/tickets/t_1/artifacts/plan.md',
     'planner.db',
     'secrets/apns-key.p8',
-    'secrets/voice-transcription-key',
     'skills/example/SKILL.md',
   ]);
   for (const [path, text] of [
+    ['connection-secrets/key', 'key'],
     ['secrets/apns-key.p8', 'apple key'],
-    ['secrets/voice-transcription-key', 'voice secret\n'],
   ] as const) {
     const secret = move.file(folder.target.machine_id, view.move_id, path);
     expect(readFileSync(secret.path, 'utf8')).toBe(text);
@@ -301,6 +340,15 @@ test('the pause holds the server and lists the database copy with every earlier 
   expect(database_file.path).not.toBe(folder.database_path);
   expect(await sha256_file(database_file.path)).toBe(files.manifest['planner.db']);
   verifyDatabaseIntegrity(database_file.path);
+  const logins_file = move.file(
+    folder.target.machine_id,
+    view.move_id,
+    'connections/connect.sqlite',
+  );
+  expect(await sha256_file(logins_file.path)).toBe(files.manifest['connections/connect.sqlite']);
+  const copied_logins = new BetterSqlite3(logins_file.path, { readonly: true });
+  expect(copied_logins.prepare('SELECT sealed FROM logins').pluck().get()).toBe('sealed');
+  copied_logins.close();
   const copied = createDatabase(database_file.path);
   expect(last_check_in(folder, copied)).toBeGreaterThanOrEqual(before_pause);
   copied.close();
@@ -358,6 +406,10 @@ test('the pause holds the server and lists the database copy with every earlier 
   expect(folder.admission.writes_closed && move.holds_work()).toBe(true);
   await move.stop();
   expect(existsSync(join(folder.root, SERVER_MOVE_DIRECTORY, second.move_id))).toBe(false);
+  // Risk: a login that changes after its copy is lost, or the old computer keeps the logins.
+  expect(rested_before_copy).toBe(true);
+  expect(existsSync(join(folder.root, 'connections'))).toBe(false);
+  expect(existsSync(join(folder.root, 'connection-secrets'))).toBe(false);
 });
 
 test('a restart fails a paused run and lifts nothing; a committing run stays held and follows the new address', async () => {
