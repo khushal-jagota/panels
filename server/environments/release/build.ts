@@ -159,10 +159,7 @@ async function install_app_dependencies(
   }
 }
 /** Each file of a package is copied, hashed and flushed many times in a build and an update. */
-async function remove_never_loaded_files(
-  root: string,
-  execution: ReleaseExecution,
-): Promise<void> {
+async function remove_never_loaded_files(root: string, execution: ReleaseExecution): Promise<void> {
   for (const path of (await app_tree_paths(root)).reverse()) {
     assert_release_execution(execution);
     const info = await lstat(path);
