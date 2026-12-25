@@ -83,6 +83,8 @@ export interface ValidWorkspaceTicket
   worker_error_detail?: string;
   /** The cloud computer of the Ticket. Null for any other machine. */
   cloud?: CloudView | null;
+  /** Why the Worker waits for GitHub before it starts. */
+  github_wait?: string;
   is_backlogged: boolean;
   blocked: boolean;
   blocker_summary: WorkspaceBlockers;
