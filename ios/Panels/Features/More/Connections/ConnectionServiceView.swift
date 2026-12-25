@@ -87,12 +87,14 @@ struct ConnectionServiceView: View {
 
 struct ConnectionHead: View {
     let service: String
+    /// The name behind the letter of a service without an icon, when `name` says more.
+    var iconName: String?
     let name: String
     let detail: String?
     var compact = false
     var body: some View {
         VStack(spacing: PanelsTheme.Space.xs) {
-            ConnectionIcon(service: service, name: name, size: compact ? 48 : 52).padding(.bottom, PanelsTheme.Space.sm)
+            ConnectionIcon(service: service, name: iconName ?? name, size: compact ? 48 : 52).padding(.bottom, PanelsTheme.Space.sm)
             Text(name).panelsScaledFont(size: compact ? 22 : 28, relativeTo: .title, weight: .semibold).foregroundStyle(PanelsTheme.strong)
             if let detail { Text(detail).font(.subheadline).foregroundStyle(PanelsTheme.faint).textSelection(.enabled) }
         }

@@ -62,18 +62,27 @@ struct ConnectSheet: View {
         }
     }
 
-    private var head: some View {
-        VStack(spacing: PanelsTheme.Space.xs) {
-            if let service = request.service {
-                ConnectionHead(service: service, name: run.phase == .done ? "\(request.name) \(request.account == nil ? "is connected" : "works again")" : request.name,
-                               detail: run.phase == .done ? nil : request.account?.name, compact: true)
-            } else {
-                Text(run.phase == .done ? "It is connected" : request.title).panelsScaledFont(size: 22, relativeTo: .title2, weight: .semibold)
+    @ViewBuilder private var head: some View {
+        let done = run.phase == .done, again = request.account != nil
+        let title = done ? again ? "\(request.name) works again" : request.service == nil ? "It is connected" : "\(request.name) is connected"
+            : again ? "Sign in to \(request.name) again" : request.service == nil ? request.title : "Connect \(request.name)"
+        let line = done ? "All your agents can use it." : again ? request.account?.name
+            : request.service.map { Self.does[$0] ?? "For all your agents" } ?? "By its MCP address"
+        if let service = request.service {
+            ConnectionHead(service: service, iconName: request.name, name: title, detail: line, compact: true)
+        } else {
+            VStack(spacing: PanelsTheme.Space.xs) {
+                Text(title).panelsScaledFont(size: 22, relativeTo: .title2, weight: .semibold)
                     .foregroundStyle(PanelsTheme.strong).accessibilityAddTraits(.isHeader)
-                if run.phase != .done { Text("By its MCP address").font(.subheadline).foregroundStyle(PanelsTheme.faint) }
+                if let line { Text(line).font(.subheadline).foregroundStyle(PanelsTheme.faint) }
             }
         }
     }
+    private static let does = [
+        "gmail": "Read, write and send email", "googlecalendar": "Read and add events", "googledrive": "Read and save files",
+        "notion": "Read and edit pages", "slack": "Read and send messages", "github": "Read and change your code",
+        "posthog": "Read product numbers", "resend": "Send email", "stripe": "Read payments and customers",
+    ]
 
     @ViewBuilder private var content: some View {
         if run.phase == .done {
