@@ -68,19 +68,21 @@ export class Logins {
   }
   /** One refusal can be about one calendar. Without a small read, only a 401 is about the login. */
   private async is_dead(row: AccountRow, status: number | null): Promise<boolean> {
-    if (this.was_replaced(row)) return true;
+    if (this.is_past(row)) return true;
     try {
       const works = await this.runtime.ways(row.service).works(row);
       return works === null ? status === 401 : !works;
     } catch (error) {
+      // Another refusal of the same login can stop the account during this check.
+      if (this.is_past(row)) return true;
       console.warn('one connection check did not finish', row.service, String(error));
       return false;
     }
   }
-  /** A new sign-in can come during the action. */
-  private was_replaced(row: AccountRow): boolean {
+  /** During the action, the account can be stopped or removed, or get a new sign-in. */
+  private is_past(row: AccountRow): boolean {
     const now = this.runtime.database.read((sql) => data.find_account(sql, row.account_id));
-    return now?.connector_id !== row.connector_id;
+    return now?.state !== 'active' || now.connector_id !== row.connector_id;
   }
   /** `use` holds no write permit while its action runs, so this takes one. */
   private async stop(row: AccountRow): Promise<void> {

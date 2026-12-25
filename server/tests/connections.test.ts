@@ -551,10 +551,14 @@ test('a program signs in with a short code, and acts only through one allowed us
   expect(await sign_in('sam')).toBe(second);
   dead.add(`${KEY}-of-sam`);
   await call('PATCH', `/accounts/${second}/permissions`, { permission: 'none' });
-  expect(await push({}, refuses)).toMatchObject({
-    state: 'signed_out',
-    message: expect.stringContaining('the User has the request in the chat'),
-  });
+  // The answer of the second one comes when the first has stopped the account.
+  const one = push({}, refuses);
+  const two = push({}, async () => (await one, await refuses()));
+  for (const used of await Promise.all([one, two]))
+    expect(used).toMatchObject({
+      state: 'signed_out',
+      message: expect.stringContaining('the User has the request in the chat'),
+    });
 
   const { accounts } = operations;
   expect(await accounts.disconnect(second)).toEqual({ ended: true });
