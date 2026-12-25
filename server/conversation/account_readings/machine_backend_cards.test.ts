@@ -36,6 +36,7 @@ import { launch_headers } from '../../testing/launch_identity.ts';
 import { HomeBackendControlRelay } from '../../executor/backend_control_relay.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { add_first_accounts } from '../../agent_accounts/index.ts';
+import { account_list_text } from '../../agent_accounts/cli/list_text.ts';
 import { refresh_route } from '../../agent_accounts/routes.ts';
 import type { AccountList } from '../../agent_accounts/contracts.ts';
 import type { UsageHttpRuntime } from '../usage/contracts.ts';
@@ -1300,7 +1301,8 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       // way, and names the machine that stays silent after 15 seconds.
       database.write((tx) => {
         add_first_accounts(tx, 0);
-        save_machine_model_list(tx, machine_id, cards.get(key)!);
+        for (const program of [key, antigravity_key])
+          save_machine_model_list(tx, machine_id, cards.get(program)!);
       });
       const list_accounts = async () => {
         const answer = await app.inject({ method: 'POST', url: '/api/agent-accounts/refresh' });
@@ -1309,7 +1311,12 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
           (answer.json() as AccountList).accounts
             .find((account) => account.program === program)!
             .machines.find((machine) => machine.machine_id === machine_id)!;
-        return { claude: place(claude_key), codex: place(key) };
+        return {
+          claude: place(claude_key),
+          codex: place(key),
+          list: answer.json() as AccountList,
+          text: account_list_text(answer.json()),
+        };
       };
       usage_asked.length = 0;
       const answered = await list_accounts();
@@ -1327,6 +1334,17 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         },
       });
       expect(answered.codex).toMatchObject({ answered: true, usage: { observed_at: null } });
+      // A full account is the one to choose at a limit, so a limit that nobody used must show.
+      expect(answered.text).toMatch(
+        /5 hours · Claude and GPT: 100% left, not started \(\d+ days old\)/,
+      );
+      expect(answered.text).toMatch(/7 days · Gemini: 62% left, resets 2026-11-30T21:02:00Z/);
+      expect(answered.text.match(/How much is left: not known/g)).toHaveLength(1);
+      const empty = { ...answered.claude, usage: { ...answered.claude.usage!, windows: [] } };
+      const [account] = answered.list.accounts;
+      expect(account_list_text({ accounts: [{ ...account!, machines: [empty] }] })).toMatch(
+        /No figures yet\. A new account can look like this\. \(\d+ days old\)/,
+      );
       const silent = new Deferred<void>();
       codex_answer = silent.promise;
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

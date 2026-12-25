@@ -23,6 +23,10 @@ const SIGN_IN: Record<AccountOnMachine['sign_in'], string> = {
 };
 const WINDOWS: Record<string, string> = { five_hour: '5 hours', seven_day: '7 days' };
 
+function reset_text(resets_at: string | null, remaining_percent: number): string {
+  if (resets_at !== null) return `resets ${resets_at}`;
+  return remaining_percent === 100 ? 'not started' : 'reset time not known';
+}
 function machine_lines({
   machine_name,
   sign_in,
@@ -40,11 +44,14 @@ function machine_lines({
   for (const { kind, model_id, remaining_percent, resets_at } of usage?.windows ?? [])
     lines.push(
       `      ${WINDOWS[kind] ?? kind}${model_id ? ` · ${model_id}` : ''}: ` +
-        `${scalar(remaining_percent)}% left, resets ${resets_at}${age}`,
+        `${scalar(remaining_percent)}% left, ${reset_text(resets_at, number(remaining_percent))}${age}`,
     );
-  // A card leaves out a limit without a reset time, such as one that nobody used yet.
   if (!usage?.windows.length)
-    lines.push(`      ${age ? 'No limit with a reset time' : 'How much is left: not known'}${age}`);
+    lines.push(
+      age && !usage?.failure
+        ? `      No figures yet. A new account can look like this.${age}`
+        : `      How much is left: not known${age}`,
+    );
   if (usage?.failure) lines.push(`      The last refresh failed: ${usage.failure}`);
   return lines;
 }

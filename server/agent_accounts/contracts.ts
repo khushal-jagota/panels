@@ -16,7 +16,8 @@ export interface AccountOnMachine {
       readonly kind: string;
       readonly model_id: string | null;
       readonly remaining_percent: number;
-      readonly resets_at: string;
+      /** Null: the limit has not started, or the program names no time. */
+      readonly resets_at: string | null;
     }[];
   } | null;
   /** False: the machine is away, or it gave no answer in time. */
