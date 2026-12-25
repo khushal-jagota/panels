@@ -82,7 +82,7 @@ test('each program has one default account, and only a program that keeps logins
     expect(there('claude')).toEqual({ account_id: 'claude' });
     expect(there(work.account_id)).toEqual({
       refusal:
-        'A cloud computer cannot use the account "Work". Choose the agent there without an account.',
+        'A cloud computer cannot use the account "Work". Choose the account "Home" (--account "Home").',
     });
   }
   expect([shown(), shown(box)]).toEqual(['Home', null]);

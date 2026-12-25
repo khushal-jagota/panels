@@ -3,13 +3,14 @@ import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { is_record } from '../core/records.ts';
 import type { AccountLaunchConfiguration } from '../drivers/core/launch_configuration.ts';
-import { account_for_start } from './index.ts';
+import { account_for_start, runs_on_first_account } from './index.ts';
 
 type Saved = Pick<AccountLaunchConfiguration, 'employee_backend' | 'employee_account_id'>;
 
 /**
  * A body without the account comes from a client that does not know accounts. It keeps the saved
- * account while the program stays the same.
+ * account while the program stays the same. The menu of a cloud computer shows no account, so a
+ * choice there means the first one.
  */
 export function account_choice(
   sql: ReadSql,
@@ -19,7 +20,10 @@ export function account_choice(
   runs_on?: string,
 ): string | null {
   const kept = saved?.employee_backend === program ? saved.employee_account_id : null;
-  if (named === undefined) return kept;
+  if (named === undefined)
+    return kept !== null && runs_on !== undefined && runs_on_first_account(sql, runs_on)
+      ? program
+      : kept;
   if (named === null) return null;
   if (typeof named !== 'string')
     throw new PlannerError('validation', 'employee_account_id must be an account ID or null');
