@@ -15,6 +15,8 @@ import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { fixture, fixture_path } from './ticket_fixture.ts';
 
 // Reuse the ordinary app and Ticket fixture. No listener, host, or media process is needed.
+import { prove_silence_step } from './voice_silence_step.ts';
+
 test('shutdown waits for upload settlement and a disconnect records Python interruption text', async () => {
   const original = fixture();
   const controller = new AbortController();
@@ -151,6 +153,8 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
     expect(unreadable.statusCode).toBe(400);
     expect(unreadable.json()).toEqual({ detail: 'The recording could not be read.' });
     expect(voice_calls).toHaveLength(1);
+    // The real silence step behind that route. It is here to stay inside the server test limit.
+    await prove_silence_step();
     expect(
       original.read((sql) =>
         sql.get<{ count: number }>('SELECT count(*) AS count FROM conversations'),
@@ -201,4 +205,4 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
     await service.drain({ deadline: performance.now() / 1000 + 1 });
     await app.close();
   }
-});
+}, 60_000);
