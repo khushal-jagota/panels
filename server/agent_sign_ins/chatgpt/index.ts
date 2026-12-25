@@ -6,6 +6,7 @@ import { SIGN_IN_NEEDED_CODE } from '../contracts.ts';
 import type {
   AgentSignInMaterial,
   HomeSignIn,
+  HomeSignInFacts,
   HomeSignInView,
   OfferedModel,
 } from '../contracts.ts';
@@ -53,6 +54,10 @@ export class ChatGptSignIn implements HomeSignIn {
       account_label: saved?.account?.email ?? null,
     };
   }
+  facts(): HomeSignInFacts {
+    return { kind: 'address', company: 'ChatGPT', page: null, pays: 'plan', ends_at: null };
+  }
+  /** Gives the address that the person opens. */
   start({ another_account }: { another_account: boolean }): string {
     let saved = this.read();
     if (saved === null) {
@@ -83,6 +88,7 @@ export class ChatGptSignIn implements HomeSignIn {
     }).toString();
     return address.href;
   }
+  /** Takes the address where the browser of the person ended. */
   async finish(return_address: string): Promise<HomeSignInView> {
     const { attempt } = this;
     if (attempt === null) throw refused('No sign-in is open. Start it again.');

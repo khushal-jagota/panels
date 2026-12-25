@@ -5,8 +5,6 @@ import type {
 } from '../../../conversation/snapshot/contracts.ts';
 import type { CodexLoginStanding, CodexModelCatalogSource } from './contracts.ts';
 import { CodexModelCatalogUnavailable } from './contracts.ts';
-import type { HomeSignInOnMachine } from '../../core/executor.ts';
-import { HOME_SIGN_IN_NEEDED } from './home_sign_in.ts';
 import { answer, model } from '../../../conversation/snapshot/catalogs/readers.ts';
 import { identity } from '../../../conversation/snapshot/identity.ts';
 export function read_codex_identity(
@@ -44,28 +42,6 @@ export function read_codex_identity(
     );
   if (!reported) return identity('unknown', label);
   return identity('authenticated', label, label === null ? cli_line : null);
-}
-/** The models, and who is signed in, when the home keeps the sign-in. */
-export function home_catalog_reader(
-  home_sign_in: HomeSignInOnMachine,
-  read_catalog: CatalogReader,
-): CatalogReader {
-  return async (request) => {
-    const state = await home_sign_in.check();
-    if (state === 'signed_out')
-      return answer({
-        identity: identity('unauthenticated'),
-        diagnoses: [HOME_SIGN_IN_NEEDED],
-      });
-    if (state === 'unknown')
-      return answer({
-        identity: identity('unknown', null, 'The home did not answer for its ChatGPT sign-in yet.'),
-      });
-    return {
-      ...(await read_catalog(request)),
-      identity: identity('authenticated', null, 'With the ChatGPT sign-in of the home.'),
-    };
-  };
 }
 export function codex_catalog_reader(source: CodexModelCatalogSource | null): CatalogReader {
   return async (request) => {

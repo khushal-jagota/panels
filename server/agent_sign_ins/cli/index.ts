@@ -35,6 +35,13 @@ export async function run_agent_sign_in_command(inv: Invocation): Promise<Comman
       })) as HomeSignInView;
       return emit_text(answer, as_json, line(answer));
     }
+    case 'key': {
+      const key = await read_text(inv, { inline: 'value', label: 'key' });
+      const answer = (await send(inv, 'POST', `${path}/key`, {
+        json_body: { key },
+      })) as HomeSignInView;
+      return emit_text(answer, as_json, line(answer));
+    }
     default:
       await send(inv, 'DELETE', path);
       return emit_text({ state: 'none' }, as_json, 'Signed out');

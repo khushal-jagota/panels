@@ -276,6 +276,17 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Finish the sign-in with the address where the browser ended. Give it on stdin.',
     [SIGN_IN_AGENT(), ...text_input('value'), json_output()],
   );
+  command(
+    'agent-sign-in key',
+    'Test and save the key that the User made for one agent. Give it on stdin.',
+    [
+      SIGN_IN_AGENT(),
+      option('body_file', '--body-file <FILE>', readable_file, {
+        description: 'Read the key from this file, or - for stdin. Default: stdin.',
+      }),
+      json_output(),
+    ],
+  );
   command('agent-sign-in sign-out', 'End the sign-in of the home for one agent.', [
     SIGN_IN_AGENT(),
     json_output(),
