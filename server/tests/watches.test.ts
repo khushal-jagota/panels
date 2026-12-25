@@ -255,6 +255,26 @@ test('a broken script tells its agent one time until it works again', async () =
   };
   await look(1);
   expect(h.show().broken!.reason).toContain('Regular Staff itself failed here.');
+
+  // Risk: a look that cannot be saved starts again at each poll and reads the service without end.
+  const refuse_write = (on: string) =>
+    h.database.write((tx) =>
+      tx.run(`CREATE TRIGGER refused BEFORE ${on} BEGIN SELECT RAISE(ABORT, 'ours'); END`),
+    );
+  for (const on of ['UPDATE OF memory ON watch_scripts', 'UPDATE OF fault ON watch_scripts']) {
+    h.service.answer = async () => NEWS([]);
+    refuse_write(on);
+    await look(1);
+    const reads = h.service.calls.length;
+    await h.run();
+    await h.run(h.clock.nowUnix() + 5);
+    expect(h.service.calls).toHaveLength(reads);
+    h.database.write((tx) => tx.run('DROP TRIGGER refused'));
+    expect(h.show()).toMatchObject({
+      memory: '{"looked":true}',
+      broken: { reason: expect.stringContaining('Regular Staff itself failed here.') },
+    });
+  }
 });
 
 // Risk: a script runs after the User stopped it, or after its owner went away.

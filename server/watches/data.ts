@@ -404,6 +404,11 @@ export function finish_failed_look(
     ],
   );
 }
+/** For a look whose end cannot be saved. Without this it would start again at once. */
+export function skip_look(tx: TransactionSql, looked: WatchRow, now: number): void {
+  const row = still_runs(tx, looked);
+  if (row) tx.run('UPDATE watch_scripts SET next_at=? WHERE id=?', [next_look(row, now), row.id]);
+}
 /** A pause that the service asked for is not a fault. */
 export function wait_for_service(tx: TransactionSql, looked: WatchRow, until: number): void {
   const row = still_runs(tx, looked);

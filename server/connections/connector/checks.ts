@@ -26,7 +26,7 @@ export function check_tools(triggers: readonly Trigger[]): ConnectorTool[] {
       const fields = configInputs.filter(({ handle }) => handle !== undefined);
       return {
         tool: PREFIX + key.slice(key.indexOf('.') + 1),
-        description: `Ready-made check. ${description ?? ''} Without a checkpoint it gives only a starting point. Send the checkpoint of the last answer to get what is new since then. If hasMore is true, ask again at once.`,
+        description: `Ready-made check. ${description ?? ''} Without a checkpoint it gives only a starting point. Send the checkpoint of the last answer to get what is new since then. If hasMore is true, more news waits behind the new checkpoint.`,
         effect: 'read',
         input_schema: {
           type: 'object',

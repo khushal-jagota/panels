@@ -13,7 +13,7 @@ import {
   PAUSE_SECONDS,
 } from './configuration.ts';
 import type { GoodLook, Look, LookContext, WatchFaultCode, WatchReads } from './contracts.ts';
-import { HELPER_FAULTS, look_fault } from './logic/faults.ts';
+import { HELPER_FAULTS, look_fault, OUR_FAULT } from './logic/faults.ts';
 
 export type WatchConnections = Pick<ConnectionOperations, 'run'> & {
   readonly accounts: Pick<ConnectionOperations['accounts'], 'find'>;
@@ -83,10 +83,9 @@ export class Looks {
       if (ended?.state !== 'failed') ended = { state: 'paused', until, reason, reads };
       return refuse('slow_down', reason, 429);
     };
-    // An error of ours must not read as a mistake of the script.
     const failed_here = (code: 'service_failed' | 'small_agent_failed', error: unknown) => {
       console.error('a helper of a watching script failed', script.script_id, error);
-      return refuse(code, 'Regular Staff itself failed here. The log of the server has the error.');
+      return refuse(code, OUR_FAULT);
     };
     const refused = (error: unknown): ScriptAnswer => {
       if (!(error instanceof PlannerError)) return failed_here('service_failed', error);
