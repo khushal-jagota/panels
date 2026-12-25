@@ -10,7 +10,8 @@ import type { Principal, RequestContext } from '../core/contracts.ts';
 import { IN_PROCESS_REQUEST_CONTEXT } from '../core/authority/identity.ts';
 import { failure_payload, is_failure_response } from '../cli/http.ts';
 import { PlannerError } from '../core/contracts.ts';
-import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import { with_machine } from '../cloud/bound.ts';
 import { admitCommand, unidentifiedCommandRefusal } from '../core/authority/intake.ts';
 import type { ExecutorIdentity } from '../execution_identity.ts';
 import type { ConversationSystem, NativeMessageOperation } from '../conversation/contracts.ts';
@@ -181,6 +182,7 @@ export function write_ticket_mutation(
   write: WireValue<'CliWrite'>,
   principal: Principal,
   clock: Clock,
+  database: Database,
   /** For the files of a proposal. */
   uploads?: () => AttachmentUploadService,
 ): Json {
@@ -249,7 +251,12 @@ export function write_ticket_mutation(
     return { collection: 'blockers', container_id: ticket_id, member_id: blocker_id, ok: true };
   }
   if (write.operation === 'ticket.create')
-    return write_create_ticket(tx, body, principal, clock.nowUnix()) as Json;
+    return write_create_ticket(
+      tx,
+      with_machine(database, tx, body),
+      principal,
+      clock.nowUnix(),
+    ) as Json;
   const ticket_id = args.ticket_id;
   if (typeof ticket_id !== 'string')
     throw new PlannerError('validation', 'ticket mutation needs ticket_id');
@@ -357,7 +364,7 @@ export class AgentWrites {
       new AttachmentUploadService(this.store.database, this.store.staging.db_path);
     const mutate = (tx: TransactionSql) => {
       require_same_agent_owner(tx, write.child, principal);
-      return write_ticket_mutation(tx, write, principal, this.clock, uploads);
+      return write_ticket_mutation(tx, write, principal, this.clock, this.store.database, uploads);
     };
     const options = { identity };
     const chat = context.conversationId;

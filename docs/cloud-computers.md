@@ -1,0 +1,45 @@
+# Cloud computers
+
+A cloud computer is one [box](cloud-boxes.md) that runs the work of one Ticket or one Manager. It is a machine like any other, with a row in `cloud_computers` besides its row in `machines`. `server/cloud/` owns its life. A person never makes, wakes or removes one directly.
+
+## The switch
+
+Cloud computers are off in a home until the User or The Boss turns them on. While they are off, the home makes no cloud computer, opens no link and offers no agent for them, and the screens do not offer "Cloud". Boxes that exist finish their turn, sleep and keep their work. A person still sees them.
+
+```sh
+echo '{"on":true}' | panels api PUT /api/cloud-computers/switch --input-json -
+```
+
+## Naming it
+
+People and agents name the destination `cloud`. While the switch is on, `panels machine list` shows it in one row, ready or not set up. The boxes are not in that list. A new Ticket with `cloud` waits for a missing setup and shows a card. A move with a missing setup is refused at once, because the work stays on its old machine until the end of the move.
+
+## Its life
+
+- **Reserved.** A new Ticket, or a move, names the destination `cloud`. The same write makes the machine, so the work has its computer from the start. No box exists yet.
+- **Made.** When work waits, and the setup of the person is complete (Fly.io, GitHub and the agent), the home makes the box, installs machine code and joins it. `server/cloud/setup/` does this. Each try starts with an empty box and a new machine credential. After three failed tries the home stops and shows the reason.
+- **Awake.** The home holds one [link](executor.md) to the box. The box runs its own stay awake command while something works in it, also when the home is off.
+- **Asleep.** When nothing waits in the home and the last lease says `can_sleep`, the home closes the link and marks the machine as asleep. A sleeping machine is not away, so nothing gives an alarm.
+- **Removed.** When the Ticket is Done or deleted, the home wakes the box, looks for work that only this box has, and deletes the box. The row stays as a mark that the machine was a cloud computer.
+
+`server/cloud/life/step.ts` decides the next step from facts that it reads again each time. So a restart of the home needs no repair. `executor/waiting_work.ts` answers the one question "what waits for this machine".
+
+A caller that needs the machine now, for example a preview or a move, calls `awake` first.
+
+## When something is wrong
+
+A problem is on the Ticket or the Manager, in the field `cloud`. The kinds are in `server/shared/cloud.ts`.
+
+- **Work that is not pushed** keeps the box. The home looks again after the agent worked. A person can also delete the box with its work, after they saw the list. The home checks again directly before that, and refuses if the list changed.
+- **A lost box** is one that the seller says does not exist. The home makes no new one by itself. A person decides, and the work then starts again from what is pushed.
+- **The link breaks while the box is not marked as asleep.** The home opens it again, because the box can hold a result.
+- **A step fails again and again.** If no problem is shown, the stall checker gives the alarm `cloud_computer_failing` after three minutes.
+
+## Limits
+
+- Work that was not pushed is lost with a lost box. There is no copy after each turn.
+- The home does not compare its list with the list of the seller. After a restore of an older database, a box can stay at the seller that the home does not know. It sleeps and costs its disk, and a person sees it only at the seller.
+- An update of Regular Staff reaches a sleeping box when it wakes. The updates page shows a cloud computer only when its update failed.
+- A preview ends when its cloud computer sleeps.
+- A schedule cannot name `cloud`.
+- Only a home that is allowed to start agents runs this. A trial home does not.

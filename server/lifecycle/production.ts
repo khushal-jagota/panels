@@ -1,3 +1,5 @@
+import { create_cloud_computers } from '../cloud/compose.ts';
+import type { CloudAccounts, CloudHome } from '../cloud/compose.ts';
 import { startServer } from '../core/start.ts';
 import type { ConversationCompositionContext, StartedServer } from '../core/start.ts';
 import { read_dangerous_mode } from '../dangerous_mode/data.ts';
@@ -36,6 +38,8 @@ export interface ProductionServerDependencies {
     readonly factory: ProductionEnvironmentFactory;
     readonly dependencies: Omit<ProductionEnvironmentDependencies, 'executor'>;
   };
+  /** Without it, the home has no cloud computers. */
+  readonly cloud?: (home: CloudHome) => CloudAccounts;
 }
 export async function start_production_server(
   dependencies: ProductionServerDependencies,
@@ -77,6 +81,10 @@ export async function start_production_server(
         application_revision: context.config.app_sha ?? 'unknown',
       });
     },
+    createCloudComputers: (home) =>
+      dependencies.cloud === undefined
+        ? null
+        : create_cloud_computers(home, dependencies.cloud(home)),
     readOpenRuns: (context) => context.executor?.open_runs() ?? new Map(),
     enableWorkerReadiness: true,
     areaLoops: { measureSources: true },

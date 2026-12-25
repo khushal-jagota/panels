@@ -51,3 +51,8 @@ export interface OfferedAgent {
   readonly backend_key: string;
   readonly models: readonly OfferedModel[];
 }
+/** What is lost with a computer. `kept` can be shorter than `count`. */
+export interface KeptCloudWork {
+  readonly kept: readonly KeptWorkView[];
+  readonly count: number;
+}

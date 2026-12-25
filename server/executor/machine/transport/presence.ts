@@ -166,6 +166,7 @@ export interface MachineLeaseOptions {
     cleanup_workspaces(states: readonly WorkspaceState[], now: number): Promise<void>;
     seal(): void;
   };
+  readonly can_sleep: () => boolean;
   readonly deleted_manager_folders: { cleanup(signal: AbortSignal): Promise<void> };
   readonly updates: { offer(update: MacUpdateCheck): void };
   /** Each accepted lease hands its server move notice, or null, to the move runner. */
@@ -267,6 +268,7 @@ export class MachineLeaseLoop {
       manager_workspace_handoff: true,
       brings_ticket_files: true,
       brings_homes: true,
+      can_sleep: this.options.can_sleep(),
       starts_reviewers: true,
       removes_itself: true,
       ...(this.options.holds_old_server ? { holds_old_server: true } : {}),

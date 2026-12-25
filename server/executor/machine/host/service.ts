@@ -68,6 +68,7 @@ import { GitHubMachine } from '../../../github/machine.ts';
 import { MachineGitHubAccess } from '../../../github/relay/machine_access.ts';
 import type { MachineCatalog } from '../catalog/index.ts';
 import { failure_detail } from '../failure_detail.ts';
+import { StayAwake } from './stay_awake.ts';
 import type {
   MachineHostOptions,
   MachineHostBindings,
@@ -114,6 +115,7 @@ export class MachineHostService {
   readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
   readonly lease: MachineLeaseLoop;
+  private readonly stay_awake: StayAwake;
   readonly sender: MachineOutboxSender;
   readonly ticket_file_sync: MachineArtifactSync;
   readonly manager_file_sync: MachineArtifactSync;
@@ -403,7 +405,19 @@ export class MachineHostService {
       saved_folders: configuration.paths.server_folders,
       child_processes: this.child_processes,
     });
+    this.stay_awake = new StayAwake({
+      root: configuration.paths.root,
+      child_processes: this.child_processes,
+      works: () => this.runner.works(),
+      sends: () =>
+        outbox.pending_count() > 0 ||
+        this.ticket_file_sync.sending() ||
+        this.manager_file_sync.sending(),
+      home_answers: () => this.presence.leased(),
+      can_sleep_now: () => this.lease.wake(),
+    });
     this.lease = new MachineLeaseLoop({
+      can_sleep: () => this.stay_awake.can_sleep(),
       simulators,
       client: this.client,
       workspace_root: configuration.paths.ticket_folders,
@@ -613,6 +627,7 @@ export class MachineHostService {
         this.skills.start();
         this.lease.start();
       });
+      await this.stay_awake.start();
     })();
     void this.starting.catch((error) => {
       if (!this.controller.signal.aborted) {
@@ -671,6 +686,7 @@ export class MachineHostService {
         this.agent_sign_ins,
         this.previews,
         this.mailbox,
+        this.stay_awake,
         this.lease,
         this.updates,
         this.server_move,
