@@ -92,6 +92,7 @@ interface Attempt {
   result: ConnectAttempt | null;
   finishing: Promise<void> | null;
 }
+const KEY_REFUSED = 'The service did not accept this key.';
 const invalid = (message: string, detail: Record<string, unknown> = {}): PlannerError =>
   new PlannerError('validation', message, detail);
 
@@ -640,11 +641,25 @@ export class ConnectionOperations extends RequestCardOperations<
       const connector_service = mcp_address
         ? await client.mcp_service(mcp_address, { auth: 'headers' })
         : request.service;
-      const login = mcp_address
-        ? await client.connect_with_mcp_key(connector_service, request.fields.apiKey ?? '')
+      const connecting = mcp_address
+        ? client.connect_with_mcp_key(connector_service, request.fields.apiKey ?? '')
         : request.auth_type === 'api_key'
-          ? await client.connect_with_key(connector_service, request.fields)
-          : await client.connect_with_fields(connector_service, request.fields);
+          ? client.connect_with_key(connector_service, request.fields)
+          : client.connect_with_fields(connector_service, request.fields);
+      const login = await connecting.catch((error: unknown) => {
+        // The service can repeat the key in its own words.
+        if (
+          error instanceof PlannerError &&
+          error.detail.connector_code === 'credential_verification_failed'
+        )
+          throw invalid(KEY_REFUSED);
+        throw error;
+      });
+      // The connector saves a key for an address without a try.
+      if (mcp_address && !(await client.read_mcp_tools(connector_service, login.id))) {
+        await client.disconnect(login);
+        throw invalid(KEY_REFUSED);
+      }
       return await this.adopt(
         { ...request, connector_service, mcp_address, target: request.account_id, setup: null },
         login.id,

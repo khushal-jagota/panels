@@ -255,12 +255,14 @@ export class ConnectorClient {
     )) as { service: string };
     return service;
   }
-  async read_mcp_tools(service: string, login: string | null): Promise<void> {
-    await this.read(
+  /** False if the service did not give its tools to this login. */
+  async read_mcp_tools(service: string, login: string | null): Promise<boolean> {
+    const record = await this.read(
       'POST',
       `/api/custom-mcp/${encodeURIComponent(service)}/sync`,
       login ? { connectionId: login } : {},
     );
+    return !is_record(record) || record.syncError === undefined;
   }
 }
 function outcome({ status, value }: { status: number; value: unknown }): ConnectorOutcome {

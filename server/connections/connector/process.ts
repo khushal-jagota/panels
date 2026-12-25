@@ -1,5 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { HttpError } from '../../core/http/errors.ts';
 import { child_lifetime, signal_child } from '../../lifecycle/owned_processes.ts';
 import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
 import { CONNECTOR_CALL_MILLISECONDS } from '../configuration.ts';
@@ -17,7 +18,11 @@ const CHILD_ENVIRONMENT_KEYS = [
 const START_MILLISECONDS = 60_000;
 
 /** The connector went away or did not answer in time. The service can have done the work. */
-export class ConnectorUnavailable extends Error {}
+export class ConnectorUnavailable extends HttpError {
+  constructor(message: string) {
+    super(503, message);
+  }
+}
 export interface ConnectorAnswer {
   status: number;
   body: string;
@@ -32,6 +37,9 @@ interface Running {
   ready: Promise<void>;
   waiting: Map<number, Waiting>;
   public_origin: string;
+  /** Calls that hold this process, also before it is ready. */
+  calls: number;
+  idle: (() => void) | null;
 }
 export type ConnectorSettings = Omit<ConnectorSetup, 'kind' | 'public_origin'>;
 export interface Connector {
@@ -44,6 +52,7 @@ export interface Connector {
 /** Starts the connector process at the first call, and again at the next call if it stopped. */
 export class ConnectorProcess implements Connector {
   private running: Running | null = null;
+  private changing_address: Promise<void> | null = null;
   private next_id = 1;
   private closed = false;
   private readonly children: OwnedChildProcesses;
@@ -58,17 +67,30 @@ export class ConnectorProcess implements Connector {
     public_origin: string | null,
     call: { method: string; path: string; headers: Record<string, string>; body: string | null },
   ): Promise<ConnectorAnswer> {
-    let running = this.running;
+    while (this.changing_address) await this.changing_address;
     // The connector takes its address only at its start.
-    if (running && public_origin !== null && running.public_origin !== public_origin) {
-      await this.stop_child(running);
-      running = null;
+    if (this.running && public_origin !== null && this.running.public_origin !== public_origin) {
+      this.changing_address = this.stop_after_calls(this.running).finally(() => {
+        this.changing_address = null;
+      });
+      await this.changing_address;
     }
-    running ??= this.start(public_origin ?? 'http://localhost');
-    await running.ready;
-    const { child, waiting } = running;
+    const running = this.running ?? this.start(public_origin ?? 'http://localhost');
+    running.calls += 1;
+    try {
+      await running.ready;
+      return await this.send_call(running, call);
+    } finally {
+      running.calls -= 1;
+      if (running.calls === 0) running.idle?.();
+    }
+  }
+  private send_call(
+    { child, waiting }: Running,
+    call: { method: string; path: string; headers: Record<string, string>; body: string | null },
+  ): Promise<ConnectorAnswer> {
     const id = this.next_id++;
-    return await new Promise((resolve, reject) => {
+    return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         waiting.delete(id);
         reject(new ConnectorUnavailable('The service did not answer in time.'));
@@ -76,6 +98,11 @@ export class ConnectorProcess implements Connector {
       waiting.set(id, { resolve, reject, timer });
       send(child, { kind: 'call', id, ...call });
     });
+  }
+  /** A service can already have an action that runs, so its answer comes first. */
+  private async stop_after_calls(running: Running): Promise<void> {
+    if (running.calls > 0) await new Promise<void>((resolve) => (running.idle = resolve));
+    await this.stop_child(running);
   }
 
   private start(public_origin: string): Running {
@@ -114,7 +141,14 @@ export class ConnectorProcess implements Connector {
       if (message.kind === 'broken') call.reject(new ConnectorUnavailable(message.message));
       else call.resolve(message);
     });
-    const running: Running = { child, ready: ready.promise, waiting, public_origin };
+    const running: Running = {
+      child,
+      ready: ready.promise,
+      waiting,
+      public_origin,
+      calls: 0,
+      idle: null,
+    };
     void child_lifetime(child).exited.then(() => {
       clearTimeout(start_timer);
       if (this.running === running) this.running = null;
