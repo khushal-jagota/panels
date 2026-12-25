@@ -35,6 +35,11 @@ import { built_in_driver_of } from '../../drivers/built_in_manifests.ts';
 import { launch_headers } from '../../testing/launch_identity.ts';
 import { HomeBackendControlRelay } from '../../executor/backend_control_relay.ts';
 import { Deferred } from '../../core/deferred.ts';
+import { add_first_accounts } from '../../agent_accounts/index.ts';
+import { account_list_text } from '../../agent_accounts/cli/list_text.ts';
+import { refresh_route } from '../../agent_accounts/routes.ts';
+import type { AccountList } from '../../agent_accounts/contracts.ts';
+import type { UsageHttpRuntime } from '../usage/contracts.ts';
 import { createUsageRoutes } from '../usage/routes.ts';
 import { RecordedUsageWindows } from '../usage/recorded_windows.ts';
 import { RecordedUsageResources } from '../usage/resource_versions.ts';
@@ -1124,6 +1129,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
     database.write((tx) => seed_machine_lease(tx, machine_id));
     const state = new BackendStateStore(database);
     const backend_ids = [key, claude_key, antigravity_key, silent_key];
+    let codex_answer: Promise<void> | undefined;
     const usage_asked: string[] = [];
     // Older servers saved this for each backend that does not report usage.
     state.keep_usage_result(
@@ -1169,11 +1175,23 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
             };
           if (request.operation !== 'refresh_usage') return {};
           usage_asked.push(request.backend_key);
-          if (request.backend_key === key) throw new Error('Codex did not answer');
+          if (request.backend_key === key) {
+            await codex_answer;
+            throw new Error('Codex did not answer');
+          }
           const allowance_usage = sources.get(request.backend_key)!;
           return run_backend_request(request, { allowance_usage, status: {} as never });
         },
       }),
+    };
+    const usage_runtime: UsageHttpRuntime = {
+      conversation_runtime_available: true,
+      backend_ids,
+      backend_state: state,
+      recorded_windows: new RecordedUsageWindows(),
+      run: (operation) => operation(),
+      announce: () => {},
+      allowance_refresh: { backends: runtime },
     };
     const app = await createApp(
       loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: fixture_path(database) }),
@@ -1187,18 +1205,8 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
               writes: new ConversationHttpWriteScope(),
             }),
           },
-          {
-            prefix: '/api/conversation/usage',
-            routes: createUsageRoutes({
-              conversation_runtime_available: true,
-              backend_ids,
-              backend_state: state,
-              recorded_windows: new RecordedUsageWindows(),
-              run: (operation) => operation(),
-              announce: () => {},
-              allowance_refresh: { backends: runtime },
-            }),
-          },
+          { prefix: '/api/conversation/usage', routes: createUsageRoutes(usage_runtime) },
+          { prefix: '/api', routes: refresh_route(usage_runtime) },
         ],
       },
     );
@@ -1289,6 +1297,68 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         new Set(accounts.map((account: { backend_key: string }) => account.backend_key)),
       ).toEqual(new Set([key, claude_key, antigravity_key]));
       database.write((tx) => save_machine_model_list(tx, machine_id, cards.get(claude_key)!));
+      // Risk: a Manager takes an old figure for a new one. The list asks again, joins the run under
+      // way, and names the machine that stays silent after 15 seconds.
+      database.write((tx) => {
+        add_first_accounts(tx, 0);
+        for (const program of [key, antigravity_key])
+          save_machine_model_list(tx, machine_id, cards.get(program)!);
+      });
+      const list_accounts = async () => {
+        const answer = await app.inject({ method: 'POST', url: '/api/agent-accounts/refresh' });
+        expect(answer.statusCode, answer.body).toBe(200);
+        const place = (program: string) =>
+          (answer.json() as AccountList).accounts
+            .find((account) => account.program === program)!
+            .machines.find((machine) => machine.machine_id === machine_id)!;
+        return {
+          claude: place(claude_key),
+          codex: place(key),
+          list: answer.json() as AccountList,
+          text: account_list_text(answer.json()),
+        };
+      };
+      usage_asked.length = 0;
+      const answered = await list_accounts();
+      expect(usage_asked).toEqual([key, claude_key, antigravity_key]);
+      expect(answered.claude).toMatchObject({
+        sign_in: 'signed_in',
+        answered: true,
+        usage: {
+          observed_at: '2026-11-26T00:30:00Z',
+          age_seconds: expect.any(Number),
+          windows: [
+            { kind: 'seven_day', model_id: null, remaining_percent: 21 },
+            { kind: 'seven_day', model_id: 'Group', remaining_percent: 77 },
+          ],
+        },
+      });
+      expect(answered.codex).toMatchObject({ answered: true, usage: { observed_at: null } });
+      // A full account is the one to choose at a limit, so a limit that nobody used must show.
+      expect(answered.text).toMatch(
+        /5 hours · Claude and GPT: 100% left, not started \(\d+ days old\)/,
+      );
+      expect(answered.text).toMatch(/7 days · Gemini: 62% left, resets 2026-11-30T21:02:00Z/);
+      expect(answered.text.match(/How much is left: not known/g)).toHaveLength(1);
+      const empty = { ...answered.claude, usage: { ...answered.claude.usage!, windows: [] } };
+      const [account] = answered.list.accounts;
+      expect(account_list_text({ accounts: [{ ...account!, machines: [empty] }] })).toMatch(
+        /No figures yet\. A new account can look like this\. \(\d+ days old\)/,
+      );
+      const silent = new Deferred<void>();
+      codex_answer = silent.promise;
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const listed = list_accounts();
+        await vi.waitFor(() => expect(state.usage_refresh.view().pending.size).toBe(1));
+        await vi.advanceTimersByTimeAsync(15_000);
+        const late = await listed;
+        expect([late.claude.answered, late.codex.answered]).toEqual([true, false]);
+      } finally {
+        vi.useRealTimers();
+        silent.resolve();
+      }
+      await vi.waitFor(() => expect(state.usage_refresh.view().members).toEqual([]));
       // A family window covers each model of its family that no window names exactly, and
       // cards leave out a window with no reset time.
       const backends = (
