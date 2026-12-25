@@ -957,6 +957,13 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { pages: 0 },
     };
   },
+  ts_20270216_boss_chat_places() {
+    // The Boss talks with the User only in the app until the User links a place.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS places FROM boss_chat_places'),
+      expected: { places: 0 },
+    };
+  },
   ts_20270213_project_repositories(tx) {
     // The code of each project from before the update becomes its main repository.
     const has_columns = tx.get(
