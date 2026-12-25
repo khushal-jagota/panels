@@ -304,6 +304,10 @@ export class ConnectionOperations {
         console.error('interrupted connection actions could not be told', error),
       );
   }
+  /** For a move of the home: nothing changes a login between this and the next action. */
+  async rest(): Promise<void> {
+    await this.runtime.connector.rest();
+  }
   async close(options: StopOptions): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     try {
