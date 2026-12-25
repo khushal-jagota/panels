@@ -961,7 +961,10 @@ export class SignInEngine implements DriverSignInController {
       );
       return 'confirmed';
     }
-    const reader = new OutputReader({ link: recipe.unconfirmed ?? /$^/, answers: recipe.answers });
+    const reader = new OutputReader({
+      link: recipe.unconfirmed ?? /(?!)/,
+      answers: recipe.answers,
+    });
     const answering = new Answering();
     const run = await start_run(
       [this.host.executable(), ...expand_arguments(recipe.arguments, this.host.home)],
