@@ -8,11 +8,12 @@
   import { FRAME_HEIGHT_LIMIT, FRAME_SEAL, frameDocument, frameFont, frameLink, frameThemeCss, isWholePage, readFrameMessage, type FramePress } from "../../lib/proposalCard/frame";
   import { keepHeight, lastHeight } from "../../lib/proposalCard/htmlHeights";
   import { queueHtml } from "../../lib/proposalCard/htmlQueue";
+  import { hearAnswers } from "../../lib/htmlAnswersKept.svelte";
   import { markRunning, stoppedThePage } from "../../lib/proposalCard/runMark";
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
 
-  let { id, title, read, files = new Set(), part = false, inText = false, instead }: {
+  let { id, title: name, read, files = new Set(), part = false, inText = false, instead }: {
     /** Names this HTML. The same HTML always has the same name. For HTML in a part or a text, it is its address. */
     id: string;
     title: string;
@@ -27,6 +28,7 @@
     /** Shown in place of HTML that cannot run. */
     instead?: Snippet;
   } = $props();
+  const title = $derived(name || "HTML");
 
   /** A part is cut at this height. One that is only a little taller stays whole. */
   const PART_HEIGHT = 640;
@@ -184,6 +186,9 @@
 
   function hear(event: MessageEvent): void {
     if (!frame || event.source !== frame.contentWindow) return;
+    // Only a proposal that waits for a decision has somewhere to send answers.
+    const scope = place?.closest<HTMLElement>("[data-answers-scope]")?.dataset.answersScope;
+    if (scope && hearAnswers(scope, id, name, event.data, say)) return;
     const message = readFrameMessage(event.data);
     if (!message) return;
     if (message.kind === "start") {

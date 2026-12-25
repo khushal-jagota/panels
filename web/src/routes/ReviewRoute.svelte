@@ -4,6 +4,7 @@
   import { createQueries, createQuery } from "@tanstack/svelte-query";
   import type { ViewerTarget } from "../lib/filePreview";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
+  import { proposalAnswers } from "../lib/htmlAnswersKept.svelte";
   import { viewerFades } from "../lib/artifactViewer.svelte";
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
   import { navigationWorkingAgentCount, reviewProposalIdentity } from "../lib/navigation/presentation";
@@ -562,11 +563,22 @@
 
   // A part that arrives behind an open file gets no controls in the bar of the file.
   let partsBeforeFile = $state.raw<ReadonlySet<string>>(new Set());
-  const barPart = $derived.by<Pick<TicketPart, "message" | "proposal"> | null>(() => {
+  const barPart = $derived.by<Pick<TicketPart, "ask" | "message" | "proposal"> | null>(() => {
     if (!artifact.shown) return null;
     if (currentItem?.review_item_type === 'message') return { message: currentItem };
     const parts = ticketParts.filter(({ id }) => partsBeforeFile.has(id));
-    return parts.find(({ origin }) => origin === artifact.origin) ?? parts[0] ?? null;
+    return (artifact.origin ? parts.find(({ origin }) => origin === artifact.origin) : parts[0]) ?? null;
+  });
+  const proposalTicket = createQuery(() => ({ ...queries.workspaceTicket(currentItem?.review_item_type === "ticket" ? currentItem.ticket_id : ""),
+    enabled: currentItem?.review_item_type === "ticket" && currentItem.proposal !== null }));
+  /** Where the answers in an open page go. */
+  const answersTo = $derived.by(() => {
+    const sender = barPart?.message ?? barPart?.ask;
+    if (sender) return { kind: sender.owner_kind, id: sender.owner_kind === "chief" ? "chief" : sender.owner_id };
+    if (!barPart?.proposal) return artifact.origin === "proposal" ? "" : null;
+    const { ticket_id, proposal_id } = barPart.proposal;
+    const proposal = proposalTicket.data && !isBrokenTicket(proposalTicket.data) ? proposalTicket.data.pending_proposal : null;
+    return proposal?.proposal_id === proposal_id ? proposalAnswers(ticket_id, proposal) : "";
   });
 
   // Keys pressed on the page act on the top part, or on the part whose controls a file's bar shows.
@@ -809,7 +821,7 @@
     <div class="review-layer" data-review-artifact data-deck-layer bind:this={layerElement}
       in:deckLayerIn|global={{ deck }} out:deckLayerOut={{ deck }} onclick={artifact.claimPress}>
       <ArtifactPreview target={artifact.shown} reloadSignal={artifact.reloadSignal} bind:element={artifact.element}
-        history={artifact.history} onRefresh={artifact.refresh} onClose={() => void artifact.close()} bar={reviewBar}
+        history={artifact.history} onRefresh={artifact.refresh} onClose={() => void artifact.close()} bar={reviewBar} {answersTo}
         revealed={artifact.revealed} onReveal={artifact.reveal} />
     </div>
   {/if}

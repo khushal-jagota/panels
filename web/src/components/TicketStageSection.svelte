@@ -11,6 +11,7 @@
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import WorkerProposalCard from "./WorkerProposalCard.svelte";
   import ProposalCard from "./proposalCard/ProposalCard.svelte";
+  import { proposalAnswers } from "../lib/htmlAnswersKept.svelte";
   import { proposalContentIdentity } from "../lib/review/proposalState";
   import TicketMark from "./TicketMark.svelte";
   import PageIcon from "./pageKit/PageIcon.svelte";
@@ -103,7 +104,7 @@
     <div class="page-fold" class:open inert={!open} id={bodyId} use:fold={{ open, contentKey: proposalKey }}>
       <div class="step-body">
         {#if proposal}
-          <div class="proposal-prose" data-artifact-origin="proposal" out:keepProse>
+          <div class="proposal-prose" data-artifact-origin="proposal" data-answers-scope={proposalCard && proposalAnswers(proposalCard.ticketId, proposal)} out:keepProse>
             {#key proposalKey}
               <ProposalCard card={proposal.card ?? card_of_text(proposal.body)} />
             {/key}

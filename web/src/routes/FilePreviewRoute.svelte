@@ -80,7 +80,7 @@
   {#if target?.kind === "conversation-file"}
     <FileDocument {target} />
   {:else if target}
-    <ManagerFrame openedFile={shownFile} onOpenFile={changeFile} bind:conversationState>
+    <ManagerFrame owner={owner ? { kind: owner.kind, id: owner.id } : undefined} openedFile={shownFile} onOpenFile={changeFile} bind:conversationState>
       <p>{linkLabels(owner?.title ?? "Artifact")}</p>
       {#snippet conversation()}
         {#if owner && !ownerError}

@@ -1,5 +1,8 @@
 const prefix = '/api/conversation/conversations/';
 
+/** With this in its address, an HTML file of a message opens as a sealed page. */
+export const SEALED_PAGE_QUERY = 'sealed_page';
+
 export function conversationFileHref(conversationId: string, storedFileId: string): string {
   return `${prefix}${encodeURIComponent(conversationId)}/files/${encodeURIComponent(storedFileId)}`;
 }

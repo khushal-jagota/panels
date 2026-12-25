@@ -1,0 +1,95 @@
+import { SvelteMap } from "svelte/reactivity";
+import script from "../../../assets/htmlAnswers.js?raw";
+import type { PendingTicketProposal } from "./types";
+import { watchFrameDocuments } from "./framePage";
+import { answerLines, answersChanged, answersText, readAnswersMessage, type AnswerFields, type PageAnswers } from "./htmlAnswers";
+
+type Pages = Record<string, PageAnswers>;
+const PREFIX = "panels:html-answers:";
+const shown = new SvelteMap<string, Pages>();
+
+/** The answers in all HTML of one proposal. They go with its decision. */
+export const proposalAnswers = (ticketId: string, proposal: Pick<PendingTicketProposal, "field" | "created_at">): string =>
+  `proposal:${ticketId}:${proposal.field}:${proposal.created_at}`;
+
+function pagesOf(scope: string): Pages {
+  const pages = shown.get(scope);
+  if (pages) return pages;
+  try { return JSON.parse(localStorage.getItem(PREFIX + scope) ?? "{}") as Pages; } catch { return {}; }
+}
+function keep(scope: string, pages: Pages): void {
+  shown.set(scope, pages);
+  try {
+    if (Object.values(pages).some(answersChanged)) localStorage.setItem(PREFIX + scope, JSON.stringify(pages));
+    else localStorage.removeItem(PREFIX + scope);
+  } catch { /* The answers stay in this tab. */ }
+}
+export function forgetAnswers(scope: string): void {
+  shown.delete(scope);
+  try { localStorage.removeItem(PREFIX + scope); } catch { /* Nothing was kept. */ }
+}
+
+/** What goes to the agent from one proposal, or from one page of it. */
+export function answersIn(scope: string, page?: string): { text: string; count: number; changed: boolean; sent?: string } {
+  const all = pagesOf(scope);
+  const pages = page === undefined ? Object.values(all) : all[page] ? [all[page]] : [];
+  return { text: answersText(pages), count: pages.reduce((sum, one) => sum + answerLines(one).length, 0), changed: pages.some(answersChanged), sent: pages[0]?.sent };
+}
+export function answersSent(scope: string, page: string, sent: string): void {
+  const pages = pagesOf(scope);
+  if (pages[page]) keep(scope, { ...pages, [page]: { ...pages[page], sent } });
+}
+
+/** Take one message of a page. False when it is about something else. */
+export function hearAnswers(scope: string, page: string, name: string, data: unknown, reply: (message: object) => void): boolean {
+  const message = readAnswersMessage(data);
+  if (!message) return false;
+  const { first, part, title, fields, initial, form, hidden } = message;
+  const key = part === undefined ? page : `${page}#${part}`;
+  const pages = pagesOf(scope);
+  // The agent can write the same file again with other questions. Then the old answers go.
+  const before = pages[key]?.form === form ? pages[key] : undefined;
+  const kept: AnswerFields | null = first ? before?.fields ?? null : null;
+  keep(scope, { ...pages, [key]: { title: title.trim() || name, fields: kept ?? fields, initial, form, hidden, sent: before?.sent } });
+  if (first) reply({ panels: "fill", fields: kept, part });
+  return true;
+}
+
+/** Ask each page that a frame of the file viewer shows. A sealed page brings the script itself.
+ *  `at` hears which page has a form that wants answers. While the scope is empty, the page waits
+ *  for `placed`. */
+export function watchFileAnswers(frame: HTMLIFrameElement, scope: () => string, at: (page: string | null) => void): { stop: () => void; placed: () => void } {
+  let page = "";
+  let name = "";
+  let early: unknown = null;
+  const stop = watchFrameDocuments(frame, () => {
+    const inside = frame.contentDocument;
+    const address = new URL(inside ? inside.URL : frame.src, location.href);
+    if (address.pathname !== page) at(null);
+    early = null;
+    page = address.pathname;
+    name = decodeURIComponent(page.split("/").at(-1) ?? "");
+    if (!inside?.head || address.protocol === "about:" || inside.contentType !== "text/html") return;
+    const run = inside.createElement("script");
+    run.textContent = script;
+    inside.head.append(run);
+    run.remove();
+  });
+  function hear({ source, data }: MessageEvent): void {
+    if (source !== frame.contentWindow || !page) return;
+    if (!scope()) early = data;
+    else take(data);
+  }
+  function take(data: unknown): void {
+    if (hearAnswers(scope(), page, name, data, (message) => frame.contentWindow?.postMessage(message, "*"))) at(page);
+  }
+  addEventListener("message", hear);
+  return {
+    stop() { stop(); removeEventListener("message", hear); },
+    placed() {
+      const data = early;
+      early = null;
+      if (data && scope()) take(data);
+    }
+  };
+}

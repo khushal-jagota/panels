@@ -5,14 +5,13 @@
   import SealedFrame from "./SealedFrame.svelte";
 
   let { address, name }: { address: string; name: string } = $props();
-  const title = $derived(name || "HTML");
   let frame = $state<SealedFrame>();
 </script>
 
 <div class="sp-card live-page" data-live-page={address}>
   <section class="sp-part" data-kind="html">
-    <div class="sp-label"><span>{name}</span><FullScreenButton name={title} onclick={() => frame?.openFull()} /></div>
-    <SealedFrame bind:this={frame} id={address} {title} part inText />
+    <div class="sp-label"><span>{name}</span><FullScreenButton name={name || "HTML"} onclick={() => frame?.openFull()} /></div>
+    <SealedFrame bind:this={frame} id={address} title={name} part inText />
   </section>
 </div>
 

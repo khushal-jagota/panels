@@ -101,6 +101,29 @@ final class ProposalCardTests: XCTestCase {
         XCTAssertNil(web); XCTAssertNil(gone)
     }
 
+    /// Risk: what the User chose in the HTML of a card does not reach the app, or is gone when the card opens again.
+    @MainActor func testKeepsTheAnswersInHTML() async throws {
+        let scope = AnswersScope(server: "https://panels.test", owner: .manager(UUID().uuidString))
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let ours = try ["web/src/lib/proposalCard/insideFrame.js", "assets/htmlAnswers.js"].map { try String(contentsOf: root.appending(path: $0), encoding: .utf8) }.joined()
+        func open(_ script: String, asks: String = "Cards", until text: String) async throws {
+            let frame = SealedFrame(page: SealedPage(baseCSS: "", script: ours), home: URL(string: "https://panels.test")!)
+            frame.answersScope = scope; frame.answersName = "Page"
+            let html = "<form data-answers><button name=\"Layout\" value=\"\(asks)\">\(asks)</button><input name=\"Seen\" type=\"hidden\"></form>"
+                + "<script>const card = document.querySelector('button'); \(script)</script>"
+            let run = Task { try? await frame.run(title: "Test", holds: .part, theme: .init(isDark: false, colors: [:])) { html } }
+            defer { run.cancel() }
+            for _ in 0..<200 where KeptAnswers.shared.summary(scope).text != text { try await Task.sleep(for: .milliseconds(25)) }
+            XCTAssertEqual(KeptAnswers.shared.summary(scope).text, text)
+        }
+        try await open("addEventListener('load', () => setTimeout(() => card.click(), 50));", until: "Answers in “Page”:\n- Layout: Cards")
+        // The page hears its kept answer as a change. It writes later, because the kept answers fill each field in turn.
+        try await open("card.addEventListener('change', () => setTimeout(() => document.querySelector('input').setAttribute('value', card.getAttribute('aria-pressed'))));",
+                       until: "Answers in “Page”:\n- Layout: Cards\n- Seen: true")
+        // The agent wrote the page again with another question, so the old answers go.
+        try await open("", asks: "Rows", until: "")
+    }
+
     /// Risk: a large page delays the small ones, two load at once, or a page that leaves the screen stops the rest.
     @MainActor func testPagesLoadInTurnSmallOnesFirst() async throws {
         let queue = LiveHTMLQueue()

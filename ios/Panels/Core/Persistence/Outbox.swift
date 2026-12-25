@@ -105,7 +105,7 @@ import os
             var frozen = try Self.freezeDecision(work)
             guard let id = work.draftID else { return frozen }
             let captured = try outgoing.captureDraft(server: server, id: id)
-            if let note = work.guidance, let text = captured.text, text.updated <= noteCapturedAt,
+            if let note = work.decisionNoteAlone ?? work.guidance, let text = captured.text, text.updated <= noteCapturedAt,
                text.payload == Data(note.utf8) {
                 frozen.decisionDraftUpdatedAt = text.updated
             }
@@ -960,7 +960,7 @@ import os
         if receipt.outcome == "applied" {
             var draft: (id: String, text: String, updated: Date)?
             let command = try work.decisionIntent ?? work.protectedDecisionBody.map { try APIClient.decoder().decode(DecisionCommand.self, from: $0) }
-            if let draftID = work.draftID, let updated = work.decisionDraftUpdatedAt, let text = command?.message {
+            if let draftID = work.draftID, let updated = work.decisionDraftUpdatedAt, let text = work.decisionNoteAlone ?? command?.message {
                 draft = (id: draftID, text: text, updated: updated)
             }
             let attachments = work.draftID.flatMap { id in command?.attachments.map { (id: id, pieces: $0) } }

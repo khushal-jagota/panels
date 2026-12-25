@@ -1,0 +1,192 @@
+import Foundation
+import Observation
+import SwiftUI
+
+/// What the User chose and wrote in a page of an agent. `assets/htmlAnswers.js` reads the page, and
+/// the web writes the same words in `web/src/lib/htmlAnswers.ts`.
+struct PageAnswers: Codable, Equatable, Sendable {
+    struct Field: Codable, Equatable, Sendable {
+        let name: String
+        let values: [String]
+        fileprivate var written: [String] {
+            values.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        }
+    }
+    let title: String
+    let fields: [Field]
+    /// The state of the page before the User used it.
+    let initial: [Field]
+    /// Tells one version of the questions from the next.
+    let form: Int
+    /// The fields that the User cannot see.
+    let hidden: [String]
+    /// The words that were last sent from this page in a chat.
+    var sent: String? = nil
+
+    var changed: Bool { fields != initial }
+    var lines: [String] {
+        let before = Dictionary(initial.map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
+        return fields.compactMap { field in
+            let words = field.written
+            if hidden.contains(field.name), before[field.name]?.values == field.values { return nil }
+            if words.isEmpty, before[field.name]?.written.isEmpty != false { return nil }
+            return "- \(Self.oneLine(field.name)): " + (words.isEmpty ? "(empty)" : Self.indented(words.joined(separator: ", ")))
+        }
+    }
+    /// The page writes its names, and a line break in one would add a line that reads as the User's own.
+    fileprivate static func oneLine(_ text: String) -> String {
+        text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
+    }
+    private static func indented(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines).joined(separator: "\n  ")
+    }
+
+    struct Message: Equatable, Sendable {
+        /// The page just opened and waits for the answers that were kept.
+        let first: Bool
+        let title: String
+        let fields: [Field]
+        let initial: [Field]
+        let form: Int
+        let hidden: [String]
+        /// Which frame in a design it is.
+        let part: Int?
+
+        /// The writer of a page can send any message.
+        init?(_ body: [String: Any]) {
+            func read(_ value: Any?) -> [Field]? {
+                guard let rows = value as? [[Any]] else { return nil }
+                let fields = rows.compactMap { row -> Field? in
+                    guard row.count == 2, let name = row[0] as? String, let values = row[1] as? [String] else { return nil }
+                    return Field(name: name, values: values)
+                }
+                return fields.count == rows.count ? fields : nil
+            }
+            guard let title = body["title"] as? String, let fields = read(body["fields"]), let initial = read(body["initial"]),
+                  let form = body["form"] as? Int, let hidden = body["hidden"] as? [String] else { return nil }
+            first = body["first"] as? Bool ?? false
+            self.title = title; self.fields = fields; self.initial = initial; self.form = form; self.hidden = hidden
+            part = body["part"] as? Int
+        }
+    }
+}
+
+/// The answers of one proposal, which go with its decision, or of the pages of one agent.
+struct AnswersScope: Hashable, Sendable {
+    let server: String
+    let id: String
+
+    init(server: String, ticketID: String, proposal: TicketProposal) {
+        self.server = server
+        id = "answers:proposal:\(ticketID):\(proposal.field):\(proposal.createdAt)"
+    }
+    init(server: String, owner: ConversationOwner) {
+        self.server = server
+        id = "answers:send:\(owner.savedName)"
+    }
+}
+
+/// Where the answers in an open page go.
+enum AnswersGo: Equatable {
+    case decision(AnswersScope)
+    case agent(ConversationOwner, AnswersScope)
+
+    var scope: AnswersScope { switch self { case .decision(let scope), .agent(_, let scope): scope } }
+
+    @MainActor init?(_ dock: ArtifactDock?, session: ReviewSession?, server: String) {
+        func item(_ id: String) -> ReviewItem? { session?.shown.flatMap { $0.id == id ? $0 : nil } }
+        func agent(_ owner: ConversationOwner) -> Self { .agent(owner, AnswersScope(server: server, owner: owner)) }
+        switch dock {
+        case .conversation(let owner): self = agent(owner)
+        case .ticketProposal(let id, let source): self = .decision(AnswersScope(server: server, ticketID: id, proposal: source))
+        case .reviewProposal(let id):
+            guard let session, let shown = item(id), let proposal = session.decisions.decision(for: shown).proposal else { return nil }
+            self = .decision(AnswersScope(server: server, ticketID: shown.ticketId, proposal: proposal))
+        case .reviewMessage(let id):
+            guard let owner = item(id)?.owner else { return nil }
+            self = agent(owner)
+        case nil: return nil
+        }
+    }
+}
+
+/// The answers stay on the phone until they are sent, and after that in case the decision comes back.
+@MainActor @Observable final class KeptAnswers {
+    static let shared = KeptAnswers()
+    private var revision = 0
+    @ObservationIgnored private var kept: [AnswersScope: [String: PageAnswers]] = [:]
+
+    struct Summary: Equatable {
+        let text: String
+        let count: Int
+        let changed: Bool
+        let sent: String?
+        /// A decision without answers keeps its note as it is.
+        func under(_ note: String) -> String {
+            [note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : note, text].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        }
+    }
+
+    private func saved(_ scope: AnswersScope) -> [String: PageAnswers] {
+        _ = revision
+        if let pages = kept[scope] { return pages }
+        let read = LocalStore.shared.draft(server: scope.server, id: scope.id)
+            .flatMap { try? JSONDecoder().decode([String: PageAnswers].self, from: Data($0.utf8)) } ?? [:]
+        kept[scope] = read
+        return read
+    }
+    private func keep(_ pages: [String: PageAnswers], in scope: AnswersScope) {
+        kept[scope] = pages
+        revision += 1
+        guard let data = try? JSONEncoder().encode(pages) else { return }
+        LocalStore.shared.saveDraft(String(decoding: data, as: UTF8.self), server: scope.server, id: scope.id)
+    }
+
+    /// Everything that goes to the agent from one scope, or from one page of it.
+    func summary(_ scope: AnswersScope, page: String? = nil) -> Summary {
+        let all = saved(scope)
+        let shown: [PageAnswers]
+        if let page { shown = all[page].map { [$0] } ?? [] }
+        else { shown = all.sorted { $0.key < $1.key }.map(\.value) }
+        let texts = shown.compactMap { page -> String? in
+            let lines = page.lines, title = PageAnswers.oneLine(page.title)
+            return lines.isEmpty ? nil : (title.isEmpty ? "Answers" : "Answers in “\(title)”") + ":\n" + lines.joined(separator: "\n")
+        }
+        return Summary(text: texts.joined(separator: "\n\n"), count: shown.reduce(0) { $0 + $1.lines.count },
+                       changed: shown.contains(where: \.changed), sent: shown.first?.sent)
+    }
+
+    /// Hands back what the page showed when it closed. Only its first message asks for that.
+    @discardableResult
+    func hear(_ message: PageAnswers.Message, in scope: AnswersScope, page: String, name: String) -> [PageAnswers.Field]? {
+        let key = message.part.map { "\(page)#\($0)" } ?? page
+        var pages = saved(scope)
+        // The agent can write the same file again with other questions. Then the old answers go.
+        let before = pages[key].flatMap { $0.form == message.form ? $0 : nil }
+        let fields = message.first ? before?.fields : nil
+        let title = message.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        pages[key] = PageAnswers(title: title.isEmpty ? name : title, fields: fields ?? message.fields, initial: message.initial, form: message.form, hidden: message.hidden, sent: before?.sent)
+        keep(pages, in: scope)
+        return fields
+    }
+
+    func sent(_ text: String, in scope: AnswersScope, page: String) {
+        var pages = saved(scope)
+        pages[page]?.sent = text
+        keep(pages, in: scope)
+    }
+}
+
+extension [PageAnswers.Field]? {
+    /// As the page reads it. A page that has no kept answers still waits for this.
+    var forPage: Any {
+        guard let fields = self else { return NSNull() }
+        return fields.map { field -> [Any] in [field.name, field.values] }
+    }
+}
+
+extension EnvironmentValues {
+    /// Set where a proposal waits for a decision of the User.
+    @Entry var answersScope: AnswersScope? = nil
+    @Entry var artifactDock: ArtifactDock? = nil
+}
