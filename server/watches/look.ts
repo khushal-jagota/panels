@@ -83,8 +83,13 @@ export class Looks {
       if (ended?.state !== 'failed') ended = { state: 'paused', until, reason, reads };
       return refuse('slow_down', reason, 429);
     };
+    // An error of ours must not read as a mistake of the script.
+    const failed_here = (code: 'service_failed' | 'small_agent_failed', error: unknown) => {
+      console.error('a helper of a watching script failed', script.script_id, error);
+      return refuse(code, 'Regular Staff itself failed here. The log of the server has the error.');
+    };
     const refused = (error: unknown): ScriptAnswer => {
-      if (!(error instanceof PlannerError)) throw error;
+      if (!(error instanceof PlannerError)) return failed_here('service_failed', error);
       if (error.code === 'update_in_progress') {
         ended ??= { state: 'interrupted', reads };
         return refuse('interrupted', error.message);
@@ -150,7 +155,7 @@ export class Looks {
         };
       } catch (error) {
         if (error instanceof SmallAgentFailed) return refuse('small_agent_failed', error.message);
-        throw error;
+        return failed_here('small_agent_failed', error);
       }
     };
     try {

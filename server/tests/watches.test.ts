@@ -248,6 +248,13 @@ test('a broken script tells its agent one time until it works again', async () =
   await look(3);
   expect(h.service.calls.length).toBeGreaterThan(calls);
   expect(h.notes()).toHaveLength(2);
+
+  // An error of ours does not read as a mistake of the script.
+  h.service.answer = async () => {
+    throw new TypeError('ours');
+  };
+  await look(1);
+  expect(h.show().broken!.reason).toContain('Regular Staff itself failed here.');
 });
 
 // Risk: a script runs after the User stopped it, or after its owner went away.
