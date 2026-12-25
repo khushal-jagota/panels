@@ -2,6 +2,7 @@ import type { Config } from '../../core/config.ts';
 import type { Database } from '../../core/database/contracts.ts';
 import { Vault } from '../vault.ts';
 import * as actions from './actions.ts';
+import { is_home_key, type HomeKeyName } from './logic/home_keys.ts';
 import type {
   CredentialMetadata,
   CredentialReference,
@@ -22,6 +23,7 @@ export type {
   CredentialResolver,
   CredentialSecret,
 } from './contracts.ts';
+export type { HomeKeyName };
 export { secret_values };
 
 type Settings = Pick<Config, 'db_path' | 'old_credential_key_path' | 'backup_dir'>;
@@ -49,6 +51,8 @@ export class SavedKeys implements CredentialResolver {
   }
   /** Like `get`, but says in words why there is no value. */
   resolve(reference: CredentialReference): ResolvedCredential {
+    if (is_home_key(reference.name))
+      throw invalid(`Only the home can use the saved key "${reference.name}".`);
     return this.database.read((sql) => {
       const metadata = data.find_metadata(sql, reference);
       if (!metadata)
@@ -66,6 +70,20 @@ export class SavedKeys implements CredentialResolver {
   }
   save(write: CredentialWrite): CredentialMetadata {
     return this.database.write((tx) => actions.create_credential(tx, write, this.options()));
+  }
+  /** The home finds its own key by name, saves it in place of an old one, or removes it with null. */
+  set(name: HomeKeyName, secret: CredentialSecret | null): void {
+    this.database.write((tx) => {
+      const reference = { scheme: 'local', name } as const;
+      const saved = data.find_metadata(tx, reference);
+      if (saved) actions.delete_credential(tx, saved.id);
+      if (secret)
+        actions.create_credential(
+          tx,
+          { reference, auth_kind: secret.kind, secret },
+          this.options(),
+        );
+    });
   }
   replace_value(
     id: string,

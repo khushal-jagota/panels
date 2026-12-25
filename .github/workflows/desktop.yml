@@ -5,7 +5,7 @@ name: Desktop app
 # publishes it as a GitHub Release. A manual run makes three private proof builds.
 on:
   pull_request:
-    branches: [staging, feature/server-and-machine-code, feature/mac-fixes, feature/connections]
+    branches: [staging, feature/server-and-machine-code, feature/mac-fixes, feature/connections, feature/talk-from-slack]
     paths: ['desktop/**', 'web/**', 'server/**', 'assets/**', 'static/**', 'tests/e2e/**', '.github/workflows/desktop.yml']
   push:
     branches: [staging, main]

@@ -28,6 +28,7 @@ const connection_doors: Readonly<Record<string, RegExp | null>> = {
   'keys/index.ts': null,
   'home_files.ts': /^server\/(?:environments\/(?:backup|server_state)|server_move)\//,
   'compose.ts': /^server\/core\/server_services\.ts$/,
+  'restored.ts': /^server\/core\/server_services\.ts$/,
   'routes.ts': /^server\/core\/server_services\.ts$/,
   'keys/requests/routes.ts': /^server\/core\/server_services\.ts$/,
   'keys/requests/service.ts': /^server\/core\/server_services\.ts$/,

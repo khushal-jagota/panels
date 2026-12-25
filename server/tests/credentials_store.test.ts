@@ -121,7 +121,7 @@ test('the first start moves each old value, and the old key file stays while a b
 
 // Risks: the provider refuses a pasted key that keeps its trailing spaces or its Bearer prefix. The
 // first write of any kind makes the home think that its logins are lost. A key that the User removed
-// comes back from an old setting.
+// comes back from an old setting. A script gets a key that only the home can read.
 test('a saved key loses what a paste brings, and only a real loss counts as one', () => {
   const database = fixture();
   const db_path = join(private_folder(), 'db.sqlite');
@@ -155,6 +155,18 @@ test('a saved key loses what a paste brings, and only a real loss counts as one'
   saved_keys.remove(saved_keys.resolve({ scheme: 'local', name: 'from a setting' }).metadata.id);
   saved_keys.move_in('from a setting', 'old_synthetic', join(directory, 'none'));
   expect(saved_keys.get('from a setting')).toBeNull();
+
+  // A key of the home gives its value to no script, also not under another name.
+  const home_key = 'The Boss in Slack';
+  saved_keys.set(home_key, { kind: 'bearer', token: 'first_synthetic' });
+  const fields = { kind: 'fields', fields: { bot_token: 'a', app_token: 'b' } } as const;
+  saved_keys.set(home_key, fields);
+  expect(saved_keys.get(home_key)).toEqual(fields);
+  expect(() => saved_keys.resolve({ scheme: 'local', name: home_key })).toThrow('Only the home');
+  const listed = saved_keys.list(10, 0).credentials.find((key) => key.reference.name === home_key)!;
+  expect(() => saved_keys.rename(listed.id, 'free', listed.revision)).toThrow('keeps its name');
+  saved_keys.set(home_key, null);
+  expect(saved_keys.get(home_key)).toBeNull();
 
   // The key file is gone. The next write makes a new one, and the logins that nothing opens go aside.
   writeFileSync(join(directory, 'connect.sqlite'), 'logins');

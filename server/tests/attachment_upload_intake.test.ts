@@ -149,18 +149,17 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
       },
     ]);
     expect(voice_key(saved_keys, config)).toBe('synthetic-voice-key');
-    // Under another name it is not the voice key, and the old setting does not come back.
-    const { metadata } = saved_keys.resolve({ scheme: 'local', name: 'Voice transcription' });
-    saved_keys.rename(metadata.id, 'Another name', metadata.revision);
+    // After the User removes it, the old setting does not come back.
+    saved_keys.set('Voice transcription', null);
     move_voice_key(saved_keys, config);
     expect(voice_key(saved_keys, config)).toBeNull();
-    const renamed = await app.inject({
+    const removed = await app.inject({
       method: 'POST',
       url: '/api/conversation/voice-transcriptions',
       payload: { audio: 'aGVsbG8=', media_type: 'audio/webm' },
     });
-    expect(renamed.statusCode).toBe(501);
-    expect(renamed.json()).toEqual(voice.json());
+    expect(removed.statusCode).toBe(501);
+    expect(removed.json()).toEqual(voice.json());
     expect(
       original.read((sql) =>
         sql.get<{ count: number }>('SELECT count(*) AS count FROM conversations'),
