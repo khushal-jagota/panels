@@ -39,7 +39,8 @@ private final class PushStandIn: Sendable {
         let call = Call(method: method, host: host, path: url.path, body: Self.body(request),
                         authorization: request.value(forHTTPHeaderField: "Authorization"))
         return state.withLockUnchecked { state in
-            state.calls.append(call)
+            // The app checks the version of a home before other requests.
+            if url.path != "/api/meta" { state.calls.append(call) }
             if state.down.contains(host) { return .fails(.timedOut) }
             guard host == Self.service else {
                 if url.path == "/api/notifications/settings" {
@@ -362,7 +363,7 @@ private final class PushStandIn: Sendable {
     }
 
     func testEachSharedAlertShowsItsWordsAndKeepsItsTarget() throws {
-        let examples = try examples()
+        let examples = try self.examples()
         XCTAssertEqual(examples.alerts.count, 3)
         for (sealed, open) in examples.alerts {
             let shown = LockedAlert.shown(locked(sealed, pass: examples.pass), storage: examples.storage)
@@ -380,7 +381,7 @@ private final class PushStandIn: Sendable {
     }
 
     func testAnAlertThatDoesNotOpenKeepsTheFixedWords() throws {
-        let examples = try examples()
+        let examples = try self.examples()
         let sealed = try XCTUnwrap(examples.alerts.first?.sealed)
         var changed = try XCTUnwrap(Data(base64Encoded: sealed)), later = changed
         changed[100] ^= 1
