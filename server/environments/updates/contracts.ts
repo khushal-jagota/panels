@@ -138,6 +138,8 @@ export type UpdateExperience = readonly [
   string | null,
   string | null,
 ];
+/** GitHub did not answer, or refused to. It says nothing about a release. */
+export class UpdateProviderUnavailable extends Error {}
 export interface UpdateProvider {
   readonly refresh_interval_seconds?: number;
   available(proof_artifact_id?: number): Promise<PublishedUpdate | null>;

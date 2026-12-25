@@ -26,7 +26,7 @@ import { agent_is_ready } from './ready_agent.ts';
 const TRY_AGAIN_MS = 30_000;
 const MOST_STARTS = 3;
 
-/** Holds the first task until the agent of The Boss can answer and Coding has its code, and sends it once. */
+/** Holds the first task until the agent of The Boss can answer, and sends it once. */
 export class FirstTaskSender {
   private readonly services: AreaServices;
   private note: SetupNote | null;
@@ -41,7 +41,7 @@ export class FirstTaskSender {
     if (!note || note.unfinished_step) return null;
     return this.services.database.read((sql) => ({
       text: note.first_task?.text ?? null,
-      waits_for: waits_for(sql),
+      waits_for: waits_for(sql, note.first_task !== undefined),
       agent: boss_agent(sql),
       any_agent_is_ready: BUILT_IN_DRIVERS.some(({ driver_kind }) => is_ready(sql, driver_kind)),
     }));
@@ -92,7 +92,7 @@ export class FirstTaskSender {
       return this.settle();
     }
     if (recorded === undefined) {
-      if (database.read(waits_for) !== null) return;
+      if (database.read((sql) => waits_for(sql, true)) !== null) return;
       const { fate } = await send_message(
         conversationSystem,
         database,
@@ -123,9 +123,10 @@ export class FirstTaskSender {
 }
 
 /** A task that the page of The Boss no longer shows must not wait, so a conversation ends the wait. */
-function waits_for(sql: ReadSql): FirstTask['waits_for'] {
+function waits_for(sql: ReadSql, has_task: boolean): FirstTask['waits_for'] {
   if (boss_has_conversation(sql)) return null;
   if (!is_ready(sql, boss_agent(sql))) return 'agent';
+  if (has_task) return null;
   const has_coding = packages_here(sql)('coding').added_manager_id !== null;
   const has_code = sql.get('SELECT 1 FROM project_repositories LIMIT 1');
   return has_coding && has_code === undefined ? 'code' : null;
