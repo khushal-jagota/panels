@@ -15,6 +15,7 @@ const CREATE: Record<TicketCreateKey, string> = {
   employee_launch_model:
     'Model on that backend, for example the one that you run on. A workflow without a Worker type needs a backend and a model.',
   employee_launch_reasoning_effort: 'Reasoning effort, for a model that takes one, or null.',
+  employee_account_id: 'Account ID for that backend, or null for its default account.',
   machine_id: 'Destination from panels machine list. Default: the home.',
   title: 'Required. A short title.',
   brief:

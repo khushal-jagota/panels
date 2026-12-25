@@ -25,6 +25,7 @@ import { with_admission_lease } from './admission_locks.ts';
 import { revoke_launch_tokens } from '../agent_identity/data.ts';
 import { read_machine } from '../machines/data.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
+import { account_for_start } from '../agent_accounts/index.ts';
 import { require_usable_model, stored_default_model } from '../conversation/backend_state.ts';
 import { assert_test_database_path } from '../core/test_paths.ts';
 /** No SQL capability survives an await. */
@@ -161,6 +162,8 @@ export function remember_ticket_choice(
   conversation_id: string,
   choice: {
     readonly backend_key?: string;
+    /** Absent keeps the saved account. */
+    readonly account_id?: string | null;
     readonly model: string;
     readonly reasoning_effort: string | null;
   },
@@ -174,6 +177,7 @@ export function remember_ticket_choice(
     apply(tx, 'last_chosen_configuration', ticket.id, {
       expected_conversation_id: conversation_id,
       employee_backend: choice.backend_key ?? null,
+      employee_account_id: choice.account_id,
       model: choice.model,
       reasoning_effort: choice.reasoning_effort,
       now: Math.trunc(now),
@@ -284,7 +288,13 @@ export function worker_resolve(
   });
   if (pick !== null)
     database.read((sql) =>
-      require_usable_model(sql, values.backend_key, values.model, ticket.machine_id),
+      require_usable_model(
+        sql,
+        values.backend_key,
+        values.model,
+        ticket.machine_id,
+        values.account_id,
+      ),
     );
   return values;
 }
@@ -298,7 +308,11 @@ export function reviewer_resolve(
   const values = resolve_reviewer_conversation_start({
     ticket_id: ticket.id,
     project_id: ticket.project_id,
-    choice: { ...choice, backend_key: require_conversation_backend_key(choice.backend_key) },
+    choice: {
+      ...choice,
+      backend_key: require_conversation_backend_key(choice.backend_key),
+      account_id: choice.account_id ?? null,
+    },
     workspace_folder,
     workspace_path_policy,
     machine_id: ticket.machine_id,
@@ -323,13 +337,14 @@ export function agent_resolve_from_sql(
     shared_workspace_folder: '',
     machine_id: agent_machine_id(sql, { kind: 'chief' }),
   });
-  require_usable_model(sql, values.backend_key, values.model, values.machine_id);
+  require_usable_model(sql, values.backend_key, values.model, values.machine_id, values.account_id);
   return values;
 }
 export function chief_run_choice(sql: ReadSql): RunChoice {
   const launch = read_chief_settings(sql).launch_defaults;
   return {
     backend_key: require_conversation_backend_key(launch.employee_backend),
+    account_id: launch.employee_account_id,
     model: launch.employee_launch_model,
     reasoning_effort: launch.employee_launch_reasoning_effort,
   };
@@ -363,6 +378,7 @@ export function manager_run_choice(item: Manager): RunChoice {
   const launch = item.manager_launch_configuration;
   return {
     backend_key: require_conversation_backend_key(launch.employee_backend),
+    account_id: launch.employee_account_id,
     model: launch.employee_launch_model,
     reasoning_effort: launch.employee_launch_reasoning_effort,
   };
@@ -410,11 +426,18 @@ function start_request(
   id: string,
   values: ConversationStartValues,
 ): ConversationStartRequest {
-  const model =
-    values.model ||
-    database.read((sql) => stored_default_model(sql, values.machine_id, values.backend_key));
-  database.read((sql) => require_usable_model(sql, values.backend_key, model, values.machine_id));
-  return new ConversationStartRequest({ conversation_id: id, ...values, model });
+  return database.read((sql) => {
+    const { backend_key, machine_id } = values;
+    // A refused account stays in the record, so the start of the agent says why.
+    const account = account_for_start(sql, {
+      program: backend_key,
+      account_id: values.account_id,
+    });
+    const account_id = 'account_id' in account ? account.account_id : values.account_id;
+    const model = values.model || stored_default_model(sql, machine_id, backend_key, account_id);
+    require_usable_model(sql, backend_key, model, machine_id, account_id);
+    return new ConversationStartRequest({ conversation_id: id, ...values, account_id, model });
+  });
 }
 export async function start_ticket_conversation(
   system: ConversationSystem,
@@ -535,7 +558,12 @@ async function send_existing_ticket(
     options.signal,
   );
   if (fate instanceof PromptDeliveryStarted && options.pick != null)
-    remember_ticket_choice(database, sending_into, options.pick, options.now);
+    remember_ticket_choice(
+      database,
+      sending_into,
+      { ...options.pick, account_id: undefined },
+      options.now,
+    );
   return { conversation_id: sending_into, fate };
 }
 /** Conversations whose first message is on its way, so home can still remove them. */

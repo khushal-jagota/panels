@@ -22,6 +22,7 @@ import {
   type BackendUsageAccount,
   type BackendUsageResult,
 } from '../backend_usage/contracts.ts';
+import { account_for_start } from '../../agent_accounts/index.ts';
 import { usage_covers_backend } from '../backend_state.ts';
 import type { BackendHttpRuntime, BackendSnapshot, BackendSnapshotSource } from './contracts.ts';
 import type { DriverSignInController, SignInSession } from '../../drivers/core/sign_in.ts';
@@ -188,18 +189,39 @@ async function remote_action(
   await refresh_changed_provider(runtime, machine_id, request, result, signal);
   return result;
 }
+/** The account that a sign-in names. Absent: the first one. */
+function selected_account(
+  runtime: BackendHttpRuntime,
+  raw: unknown,
+  machine_id: string,
+  program: BackendInstanceId,
+): Pick<BackendRequest, 'account_id'> {
+  const { account_id } = scalarQueries(object(raw) ? raw : {});
+  if (account_id === undefined) return {};
+  if (typeof account_id !== 'string') throw new HttpError(422, 'account_id must be text');
+  const answer = runtime.database.read((sql) =>
+    account_for_start(sql, { program, account_id, machine_id }),
+  );
+  if ('refusal' in answer) throw new HttpError(409, answer.refusal);
+  return account_id === program ? {} : answer;
+}
 /** A machine that cannot answer for one backend fails that backend's refresh, not the request. */
 async function machine_usage_refresh(
   runtime: BackendHttpRuntime,
   machine_id: string,
   backend_key: BackendInstanceId,
+  account_id: string,
   signal?: AbortSignal,
 ): Promise<BackendUsageResult> {
   try {
     const value = await remote_action(
       runtime,
       machine_id,
-      { backend_key, operation: 'refresh_usage' },
+      {
+        backend_key,
+        operation: 'refresh_usage',
+        ...(account_id === backend_key ? {} : { account_id }),
+      },
       signal,
     );
     return decode_machine_usage(backend_key, value);
@@ -230,6 +252,7 @@ export async function refresh_backend_usage(
   runtime: BackendHttpRuntime,
   machine_id: string,
   backend_key: BackendInstanceId,
+  account_id: string = backend_key,
   signal?: AbortSignal,
 ): Promise<{ result: BackendUsageResult; snapshot: BackendSnapshot | null }> {
   if (runtime.machine_backends === undefined) {
@@ -257,14 +280,16 @@ export async function refresh_backend_usage(
   }
   const source = runtime.machine_catalog(machine_id);
   if (source === null || runtime.machine_backends(machine_id)?.available !== true) {
-    const result = keep_machine_unavailable(runtime, machine_id, backend_key);
+    const result = keep_machine_unavailable(runtime, machine_id, backend_key, account_id);
     const snapshot =
-      source === null ? null : await source.snapshot(backend_key, { refresh: true, signal });
+      source === null
+        ? null
+        : await source.snapshot(backend_key, { refresh: true, account_id, signal });
     return { result, snapshot };
   }
-  const snapshot = await source.snapshot(backend_key, { refresh: true, signal });
+  const snapshot = await source.snapshot(backend_key, { refresh: true, account_id, signal });
   return {
-    result: await refresh_machine_allowance(runtime, machine_id, snapshot, signal),
+    result: await refresh_machine_allowance(runtime, machine_id, snapshot, account_id, signal),
     snapshot,
   };
 }
@@ -272,6 +297,7 @@ function keep_machine_unavailable(
   runtime: BackendHttpRuntime,
   machine_id: string,
   backend_key: BackendInstanceId,
+  account_id?: string,
 ): BackendUsageResult {
   const result: BackendUsageResult = {
     backend_key,
@@ -280,7 +306,7 @@ function keep_machine_unavailable(
     observed_at: null,
     windows: [],
   };
-  runtime.backend_state?.keep_usage_result(result, machine_id);
+  runtime.backend_state?.keep_usage_result(result, machine_id, undefined, account_id);
   return result;
 }
 /** Ask an available machine for the allowance of the account that its fresh card names. */
@@ -288,19 +314,21 @@ async function refresh_machine_allowance(
   runtime: BackendHttpRuntime,
   machine_id: string,
   snapshot: BackendSnapshot,
+  account_id: string = snapshot.backend_key,
   signal?: AbortSignal,
 ): Promise<BackendUsageResult> {
   const { backend_key } = snapshot;
-  const result = await machine_usage_refresh(runtime, machine_id, backend_key, signal);
+  const result = await machine_usage_refresh(runtime, machine_id, backend_key, account_id, signal);
   // A card this refresh could not read names the old account, not the figures' one.
   const card_failed =
-    runtime.backend_state?.read_card(backend_key, machine_id).refresh_failure != null;
+    runtime.backend_state?.read_card(backend_key, machine_id, account_id).refresh_failure != null;
   runtime.backend_state?.keep_usage_result(
     result,
     machine_id,
     card_failed
       ? { account_label: null, account_detail: null }
       : usage_account([snapshot], backend_key),
+    account_id,
   );
   return result;
 }
@@ -326,7 +354,7 @@ async function refresh_machine_backends(
   const results = await Promise.all(
     covered.map((snapshot) =>
       available
-        ? refresh_machine_allowance(runtime, machine_id, snapshot, signal)
+        ? refresh_machine_allowance(runtime, machine_id, snapshot, undefined, signal)
         : keep_machine_unavailable(runtime, machine_id, snapshot.backend_key),
     ),
   );
@@ -337,7 +365,7 @@ async function refresh_machine_backends(
 async function refresh_changed_provider(
   runtime: BackendHttpRuntime,
   machine_id: string,
-  request: Pick<BackendRequest, 'backend_key' | 'operation'>,
+  request: Pick<BackendRequest, 'backend_key' | 'account_id' | 'operation'>,
   result: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<void> {
@@ -348,6 +376,7 @@ async function refresh_changed_provider(
     await runtime.machine_catalog(machine_id)?.snapshot(request.backend_key as BackendInstanceId, {
       refresh: true,
       after_change: true,
+      account_id: request.account_id,
       ...(request.operation === 'sign_out' ? { signed_out: true } : {}),
       signal,
     });
@@ -582,7 +611,9 @@ export function createBackendRoutes(
         return { backends, usage_outcomes: outcomes(results) };
       }
       const refreshed = await Promise.all(
-        runtime.backend_ids.map((key) => refresh_backend_usage(runtime, machine_id, key, signal)),
+        runtime.backend_ids.map((key) =>
+          refresh_backend_usage(runtime, machine_id, key, undefined, signal),
+        ),
       );
       return {
         backends: refreshed.flatMap(({ snapshot }) =>
@@ -686,13 +717,18 @@ export function createBackendRoutes(
         },
       });
     }
+    const sign_in_target = (request: FastifyRequest, machine_id: string) => {
+      const { backend_key: named } = request.params as { backend_key: string };
+      const backend_key = backend(runtime, { backend_key: named });
+      return { backend_key, ...selected_account(runtime, request.query, machine_id, backend_key) };
+    };
     app.post('/backends/:backend_key/sign-in', async (request) => {
       const machine_id = selected_machine(runtime, request.query);
       if (runtime.machine_backends !== undefined)
         return remote_action(
           runtime,
           machine_id,
-          { backend_key: backend(runtime, request.params), operation: 'sign_in_start' },
+          { ...sign_in_target(request, machine_id), operation: 'sign_in_start' },
           signal_of(request),
         );
       const service = sign_in_service(runtime, request.params);
@@ -709,7 +745,7 @@ export function createBackendRoutes(
         return remote_action(
           runtime,
           machine_id,
-          { backend_key: backend(runtime, request.params), operation: 'sign_in_read' },
+          { ...sign_in_target(request, machine_id), operation: 'sign_in_read' },
           signal_of(request),
         );
       const pending = sign_in_service(runtime, request.params).read();
@@ -725,7 +761,7 @@ export function createBackendRoutes(
         return remote_action(
           runtime,
           machine_id,
-          { backend_key: key, operation: 'sign_out' },
+          { ...sign_in_target(request, machine_id), operation: 'sign_out' },
           signal_of(request),
         );
       }
@@ -746,7 +782,7 @@ export function createBackendRoutes(
             runtime,
             machine_id,
             {
-              backend_key: backend(runtime, request.params),
+              ...sign_in_target(request, machine_id),
               operation: 'sign_in_cancel',
               session_id: request.params.session_id,
             },
@@ -767,9 +803,9 @@ export function createBackendRoutes(
           const controls = runtime.machine_backends?.(machine_id);
           if (!controls?.submit_return_url)
             throw new HttpError(503, 'The selected machine is unavailable.');
-          const backend_key = backend(runtime, request.params);
+          const target = sign_in_target(request, machine_id);
           const result = await controls.submit_return_url(
-            backend_key,
+            target,
             request.params.session_id,
             return_url!,
             { signal: signal_of(request) },
@@ -777,7 +813,7 @@ export function createBackendRoutes(
           await refresh_changed_provider(
             runtime,
             machine_id,
-            { backend_key, operation: 'sign_in_return_url' },
+            { ...target, operation: 'sign_in_return_url' },
             result,
             signal_of(request),
           );

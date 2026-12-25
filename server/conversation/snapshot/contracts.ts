@@ -143,6 +143,8 @@ export interface BackendProbeEnvironment {
   ): Promise<string | null>;
 }
 export interface SnapshotOptions {
+  /** Absent: the first account of the program. */
+  readonly account_id?: string;
   readonly signed_out?: boolean;
   /** An earlier read can predate the change, even if it was a forced read. */
   readonly after_change?: boolean;

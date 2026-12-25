@@ -1,0 +1,59 @@
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import type { AreaServices } from '../core/authority/register.ts';
+import { PlannerError } from '../core/contracts.ts';
+import { KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built_in_manifests.ts';
+import { dictionaryBody } from '../list_reads/http.ts';
+import { add_account, change_account, list_accounts, type AgentAccount } from './index.ts';
+
+const account_json = ({ account_id, program, name, is_default }: AgentAccount) => ({
+  account_id,
+  program,
+  name,
+  is_default,
+});
+
+export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
+  const { database, clock } = services;
+  /** An agent can read the names, but it never changes the accounts of a person. */
+  const require_user = (request: FastifyRequest) => {
+    const { kind } = services.identity(request).principal;
+    if (kind !== 'owner')
+      throw new PlannerError('agent_forbidden', 'Only the User can change an account', {
+        principal_kind: kind,
+      });
+  };
+  const text = (body: Record<string, unknown>, key: string) => {
+    const value = body[key];
+    if (typeof value !== 'string') throw new PlannerError('validation', `${key} must be text`);
+    return value;
+  };
+
+  app.get('/agent-accounts', () =>
+    database.read((sql) => ({
+      accounts: KNOWN_BACKEND_INSTANCE_IDS.flatMap((program) =>
+        list_accounts(sql, program).map(account_json),
+      ),
+    })),
+  );
+  app.post('/agent-accounts', (request, reply) => {
+    if (!dictionaryBody(request.body, reply)) return;
+    require_user(request);
+    const program = text(request.body, 'program');
+    const name = text(request.body, 'name');
+    return database.write((tx) =>
+      account_json(add_account(tx, { program, name, now: clock.nowUnix() })),
+    );
+  });
+  app.patch<{ Params: { account_id: string } }>('/agent-accounts/:account_id', (request, reply) => {
+    if (!dictionaryBody(request.body, reply)) return;
+    require_user(request);
+    const { name, is_default, ...more } = request.body;
+    if (Object.keys(more).length > 0 || (name === undefined) === (is_default !== true))
+      throw new PlannerError('validation', 'Send a new name, or is_default true.');
+    const change =
+      name === undefined ? { is_default: true as const } : { name: text(request.body, 'name') };
+    return database.write((tx) =>
+      account_json(change_account(tx, request.params.account_id, change)),
+    );
+  });
+};

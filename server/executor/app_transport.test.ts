@@ -386,7 +386,7 @@ test('a machine reports work and saves files for its own Tickets only', async ()
       return { sign_in: null };
     });
     const submitted = controls.submit_return_url(
-      'antigravity',
+      { backend_key: 'antigravity' },
       'session',
       'http://localhost/?code=private-provider-code',
     );

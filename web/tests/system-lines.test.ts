@@ -39,6 +39,8 @@ describe("what a status says", () => {
     const limit = "Codex is at its usage limit. It resets on 26 December at 14:00 UTC.";
     expect(turnEndingStatus("failed", limit)).toMatchObject({ title: limit, detail: null, action: "wait", next: expect.stringContaining("Another Codex model does not help") });
     expect(turnFailureSentence(limit)).toBe(limit);
+    const named = limit.replace("Codex is", 'Codex account "Work 2" is');
+    expect(turnEndingStatus("failed", named)).toMatchObject({ title: named, action: "wait", next: expect.stringContaining("Another Codex model does not help") });
     const forModel = "Claude is at its usage limit for this model.";
     expect(turnEndingStatus("failed", forModel)).toMatchObject({ title: forModel, action: "choose-model" });
     const spend = "You've hit your monthly spend limit · your weekly limit resets 8pm (UTC)";

@@ -87,6 +87,7 @@ async function check_replaced_model(): Promise<void> {
   });
   await f.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id: 'core',
       // A release date and a variant do not hide the newer model.
       model: 'south-2-3-20260101[1m]',
@@ -129,6 +130,7 @@ async function check_replaced_model(): Promise<void> {
   // An agent that is stopped at that moment does not go on, and its turn does not say so.
   await f.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id: 'stopped',
       model: 'south-2-3',
       workspace_folder: '/workspace',
@@ -173,6 +175,7 @@ test('launch checks switched-off models, and a model that its tool drops gets a 
   });
   await f.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id: 'core',
       backend_key: backend,
       model: 'north',
@@ -280,6 +283,7 @@ test('launch checks switched-off models, and a model that its tool drops gets a 
   db.write((tx) => write_model_enablement(tx, parse_backend_instance_id('codex'), 'alias', false));
   await f.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id: 'disabled-default',
       model: '',
       workspace_folder: '/workspace',

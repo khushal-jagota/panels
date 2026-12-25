@@ -20,6 +20,11 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertEqual(turn.reason + ".", limit)
         XCTAssertFalse(turn.offersAnotherModel)
         XCTAssertNotNil(turn.next)
+        let named = limit.replacingOccurrences(of: "Codex is", with: "Codex account \"Work 2\" is")
+        XCTAssertEqual(ConversationItemPresentation.turnFailure(named).reason + ".", named)
+        let signedOut = "The account \"Work\" is not signed in on Mac 1."
+        XCTAssertEqual(WorkerErrorPresentation(reason: "could not start (account_not_signed_in): " + signedOut, feedback: [], machine: "Mac 1").explanation,
+                       signedOut)
         let forModel = ConversationItemPresentation.turnFailure("Claude is at its usage limit for this model.")
         XCTAssertEqual(forModel.reason, "Claude is at its usage limit for this model")
         XCTAssertTrue(forModel.offersAnotherModel)

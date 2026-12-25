@@ -17,11 +17,12 @@ export function seed_card(
     models_complete?: boolean;
   },
   read_at?: Date,
+  account_id = program,
 ) {
   const backend_key = parse_backend_instance_id(program);
   keep_card(
     tx,
-    { machine_id, backend_key, account_id: backend_key },
+    { machine_id, backend_key, account_id },
     {
       snapshot: {
         ...empty_machine_snapshot(backend_key),

@@ -21,7 +21,12 @@ test('an agent creation records the real Ticket in the chat that asked, and only
   const f = setup({ database: { onChange: () => (changes += 1) } });
   const conversation_id = 'creating-chat';
   await f.core.start_conversation(
-    new ConversationStartRequest({ conversation_id, model: 'model', workspace_folder: '/w' }),
+    new ConversationStartRequest({
+      account_id: null,
+      conversation_id,
+      model: 'model',
+      workspace_folder: '/w',
+    }),
   );
   f.database.write((tx) =>
     tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', [
@@ -70,6 +75,7 @@ test('an agent creation records the real Ticket in the chat that asked, and only
     const chat = 'worker-chat';
     await f.core.start_conversation(
       new ConversationStartRequest({
+        account_id: null,
         conversation_id: chat,
         model: 'model',
         workspace_folder: '/w',
@@ -179,6 +185,7 @@ test('an agent creation records the real Ticket in the chat that asked, and only
     const author = 'author-chat';
     await f.core.start_conversation(
       new ConversationStartRequest({
+        account_id: null,
         conversation_id: author,
         model: 'model',
         workspace_folder: '/w',
