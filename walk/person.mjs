@@ -157,7 +157,9 @@ await term.run('26-project-guide', 'panels project create --name "My project" --
 await term.run('27-project-path', 'export PATH="$HOME/.local/bin:$PATH"; panels project create --name "My project" --repository-url https://github.com/octocat/Hello-World.git; panels project list', { title: 'The same, after the change of PATH' });
 await step('28-boss', async () => {
   await page.goto(HOME + '/#/workspace/chief-of-staff'); await page.reload();
-  const t = await timed(() => page.getByText('This is the test agent.').first().waitFor({ timeout: 90000 }));
+  await sleep(6000); await see('28-boss-closed', 'The page of The Boss after the project');
+  await button('Open').last().click({ timeout: 8000 }).catch((e) => console.log('open', String(e).slice(0, 400)));
+  const t = await timed(() => page.getByText('This is the test agent.').first().waitFor({ timeout: 45000 }));
   await sleep(1500); await see('28-boss-answers', 'The Boss answers (test agent)', { ...t, first_task: redact(await read('/api/home-setup/first-task')) });
 });
 // The Boss makes Tickets for a person. The test agent cannot, so the terminal makes it.
@@ -179,10 +181,26 @@ await step('30-review', async () => {
   const t = await timed(async () => { for (let i = 0; i < 90; i++) { if (sh(`sudo -u sam env HOME=/home/sam ${ROOT}/app/bin/panels ticket show ${id} --json`).includes('awaiting_approval')) return; await sleep(1000); } });
   await page.goto(HOME + '/#/review'); await page.reload(); await sleep(5000);
   await see('30-review', 'The finished work waits for review', { ...t, id });
+  await button('Review new').click({ timeout: 6000 }).catch(() => {}); await sleep(4000);
+  await see('30-review-open', 'The proposal of the Worker');
   const approve = page.getByRole('button', { name: /^Approve/ }).first();
   if (!(await approve.isVisible().catch(() => false))) await term.run('31-approve', `panels ticket approve ${id}`, { title: 'Approve' });
   else await approve.click();
   await sleep(5000); await see('32-done', 'The work is approved', { ticket: redact(sh(`sudo -u sam env HOME=/home/sam ${ROOT}/app/bin/panels ticket show ${id}`)).slice(0, 1500) });
+});
+
+// A person who trusts "Ready" gives work to Claude, which nobody signed in.
+await step('32-claude', async () => {
+  const cards = JSON.parse(await read('/api/conversation/backends')).backends, claude = cards.find((c) => c.backend_key === 'claude');
+  const m = claude.available_models[0];
+  sh(`sed -e 's/"codex"/"claude"/' -e 's/"Test model"/${JSON.stringify(m.display_name ?? m.label ?? m.model_id)}/' -e 's/Change the greeting"/Work for Claude"/' /tmp/ticket.json > /tmp/ticket2.json; sudo install -o sam -m 644 /tmp/ticket2.json /home/sam/ticket2.json`);
+  await term.run('32-claude-ticket', 'panels ticket create < ticket2.json', { title: 'Work for Claude, which shows as Ready', note: JSON.stringify(m).slice(0, 400) });
+  await sleep(35000);
+  const id = (term.text().match(/t_\w{6,}/) ?? [])[0];
+  await page.goto(HOME + '/#/workspace/chief-of-staff'); await page.reload(); await sleep(4000);
+  await see('32-claude-boss', 'The Boss shows the Ticket of Claude');
+  await page.getByText('Work for Claude').first().click({ timeout: 8000 }); await sleep(5000);
+  await see('32-claude-result', 'What the person gets', { ticket: redact(sh(`sudo -u sam env HOME=/home/sam ${ROOT}/app/bin/panels ticket show ${id}`)).slice(0, 2500) });
 });
 
 // 5. Log out, log in, restart
