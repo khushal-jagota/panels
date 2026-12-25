@@ -115,6 +115,7 @@ it('an explicit machine card refresh checks the backend registry and returns the
         return state;
       },
       check: async () => (state = home_says),
+      secret: async () => null,
     };
     expect((await card(true)).identity).toMatchObject({ status: 'authenticated' });
     state = home_says = 'signed_out';
