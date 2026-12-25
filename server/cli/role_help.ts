@@ -5,7 +5,14 @@ type Card = readonly (readonly [job: string, paths: readonly string[]])[];
 const WORKER_CARD: Card = [
   [
     'Your Ticket',
-    ['ticket show', 'ticket propose', 'ticket rerun', 'conversation search', 'recap'],
+    [
+      'ticket show',
+      'ticket propose',
+      'ticket rerun',
+      'ticket repository add',
+      'conversation search',
+      'recap',
+    ],
   ],
   ['Create a Ticket', ['ticket schema', 'ticket create']],
   ['Talk', ['send-message', 'message status', 'file get']],
@@ -52,6 +59,7 @@ const STEER = [
   'ticket delete',
   'ticket restart-worker',
   'ticket rerun',
+  'ticket repository add',
   'ticket request-recap',
 ];
 const MANAGER_CARD: Card = [

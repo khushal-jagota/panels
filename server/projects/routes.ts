@@ -2,6 +2,7 @@ import { home_machine_id } from '../machines/home.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
+import type { TransactionSql } from '../core/database/contracts.ts';
 import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 import {
   checkPage,
@@ -22,9 +23,11 @@ import {
   remove_project_repository,
   update_project_repository,
 } from './data/repositories.ts';
+import { apply } from '../tickets/core/apply.ts';
 import { bodyString, nullableString } from './logic/index.ts';
 import type {
   CreateProjectBody,
+  ProjectRepository,
   RepositoryTicketUse,
   UpdateProjectBody,
   UpdateRepositoryBody,
@@ -40,6 +43,16 @@ function repository_edit(raw: Record<string, unknown>): UpdateRepositoryBody {
     body.ticket_use = raw.ticket_use satisfies RepositoryTicketUse;
   }
   return body;
+}
+
+function give_to_waiting_tickets(
+  tx: TransactionSql,
+  project_id: string,
+  repository: ProjectRepository,
+  now: number,
+): void {
+  if (repository.ticket_use === 'every_ticket')
+    apply(tx, 'project_repository_given', project_id, { repository, now });
 }
 
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
@@ -139,7 +152,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       const body = { ...repository_edit(raw), repository_url: bodyString(raw, 'repository_url') };
       const project = services.database.write((tx) => {
         const { id } = readProject(tx, request.params.project_id);
-        add_project_repository(tx, id, body, services.clock.nowUnix());
+        const now = services.clock.nowUnix();
+        give_to_waiting_tickets(tx, id, add_project_repository(tx, id, body, now), now);
         return readProject(tx, id);
       });
       warm(project.repositories.at(-1)!.repository_url);
@@ -153,7 +167,15 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       if (!dictionaryBody(raw, reply)) return;
       const { project_id, repository_id } = request.params;
       return services.database.write((tx) => {
-        update_project_repository(tx, project_id, repository_id, repository_edit(raw));
+        const before = readProject(tx, project_id).repositories;
+        const repository = update_project_repository(
+          tx,
+          project_id,
+          repository_id,
+          repository_edit(raw),
+        );
+        if (before.find(({ id }) => id === repository_id)!.ticket_use !== repository.ticket_use)
+          give_to_waiting_tickets(tx, project_id, repository, services.clock.nowUnix());
         return readProject(tx, project_id);
       });
     },

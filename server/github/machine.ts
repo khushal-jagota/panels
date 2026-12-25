@@ -22,6 +22,7 @@ import {
   github_not_connected,
   github_other_account,
 } from '../ticket_workspaces/start_failures.ts';
+import type { TicketPullRequest } from '../executor/wire.generated.ts';
 import type { GitHubRepository, GitHubStatus } from './contracts.ts';
 import { github_repository, uses_github_sign_in } from './logic/repository.ts';
 
@@ -31,6 +32,9 @@ const LIST_SECONDS = 100;
 const NO_ANSWER = 'GitHub did not answer, so nothing changed. Try again.';
 const GITHUB_ANSWER_SECONDS = 15;
 /** Git's own words when GitHub wants a sign-in, or hides the repository from the one it got. */
+const TICKET_PULL_REQUESTS = `query($search: String!) { search(query: $search, type: ISSUE, first: 50) {
+  nodes { ... on PullRequest { number title url state isDraft additions deletions baseRefName
+    headRefName repository { nameWithOwner } headRepository { nameWithOwner } } } } }`;
 const REFUSED =
   /could not read (?:Username|Password)|Authentication failed|Invalid username or (?:password|token)|Repository not found|fatal: repository '[^']*' not found|returned error: 40[13]\b|Write access to repository not granted/i;
 
@@ -145,6 +149,20 @@ export class GitHubMachine {
       .map((line) => JSON.parse(line) as GitHubRepository);
     // A push between two pages can put one repository on both.
     return [...new Map(repositories.map((item) => [item.full_name, item])).values()];
+  }
+
+  /** By the branch name that Panels gives each Ticket, in every repository that the account sees. */
+  async pull_requests(ticket_id: string): Promise<TicketPullRequest[] | null> {
+    if (this.options.executable_path('gh') === null) return null;
+    const answer = await this.run_gh(
+      [
+        ...['api', 'graphql', '--hostname', HOST, '-f', `query=${TICKET_PULL_REQUESTS}`],
+        ...['-f', `search=is:pr sort:created-asc head:ticket/${ticket_id}`],
+      ],
+      GITHUB_ANSWER_SECONDS,
+    );
+    if (answer.exit_code !== 0) return null;
+    return ticket_pull_requests(ticket_id, answer.standard_output);
   }
 
   async use_for_git(): Promise<void> {
@@ -406,6 +424,45 @@ export class GitHubMachine {
   }
 }
 
+interface FoundPullRequest {
+  readonly number: number;
+  readonly title: string;
+  readonly url: string;
+  readonly state: 'OPEN' | 'CLOSED' | 'MERGED';
+  readonly isDraft: boolean;
+  readonly additions: number;
+  readonly deletions: number;
+  readonly baseRefName: string;
+  readonly headRefName: string;
+  readonly repository: { readonly nameWithOwner: string };
+  /** Null when the fork is gone. */
+  readonly headRepository: { readonly nameWithOwner: string } | null;
+}
+export function ticket_pull_requests(ticket_id: string, answer: string): TicketPullRequest[] {
+  const found = JSON.parse(answer) as { data: { search: { nodes: FoundPullRequest[] } } };
+  // The search also finds branches that only start with these words.
+  const of_ticket = new RegExp(`^ticket/${ticket_id}(?![0-9a-z])`);
+  return found.data.search.nodes
+    .filter(({ headRefName }) => of_ticket.test(headRefName))
+    .map((item) => ({
+      repository: item.repository.nameWithOwner,
+      head_repository: item.headRepository?.nameWithOwner ?? null,
+      number: item.number,
+      title: item.title,
+      url: item.url,
+      state:
+        item.state === 'MERGED'
+          ? 'merged'
+          : item.state === 'CLOSED'
+            ? 'closed'
+            : item.isDraft
+              ? 'draft'
+              : 'open',
+      base_branch: item.baseRefName,
+      additions: item.additions,
+      deletions: item.deletions,
+    }));
+}
 function shell_quote(path: string): string {
   return `'${path.replaceAll("'", `'"'"'`)}'`;
 }

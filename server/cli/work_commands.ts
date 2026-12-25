@@ -7,6 +7,7 @@ import { model_name } from '../conversation/logic/model_name.ts';
 import { capped_failure_text } from '../conversation/logic/backend_events.ts';
 import type { WorkingAgents } from '../navigation/views/contracts.ts';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
 import { upload_message_files } from './message_attachments.ts';
 import { send_proposal_files } from './proposal_files.ts';
@@ -136,6 +137,7 @@ function caller(inv: Invocation): Caller {
   if (actor === 'manager' && mid) return { kind: 'manager', id: mid };
   return null;
 }
+const REPOSITORY_POLL_MS = 2_000;
 function rerun_text(data: Body): string {
   const id = scalar(data.ticket_id);
   if (!data.step_queued)
@@ -1390,6 +1392,31 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         json_body: { rerun_command: true },
       });
       return emit(data, as_json, rerun_text(data));
+    case 'ticket repository add': {
+      const tid = ticket_id(inv, v.ticket_id);
+      const named = (item: Body) => item.name.toLowerCase() === v.name.toLowerCase();
+      data = await send(inv, 'POST', `/api/tickets/${tid}/repositories`, {
+        json_body: { name: v.name },
+      });
+      // The first copy of a large repository takes minutes.
+      while (data.repositories.find(named)?.state === 'getting') {
+        await delay(REPOSITORY_POLL_MS);
+        data = await send(inv, 'GET', `/api/tickets/${tid}/code`);
+      }
+      const added = data.repositories.find(named);
+      if (!added)
+        fail_validation(
+          inv,
+          `${v.name} was not added. ${data.addable.find(named)?.failure ?? 'Try again.'}`,
+        );
+      return emit(
+        added,
+        as_json,
+        added.state === 'waiting'
+          ? `${added.name} is part of ${tid}. Its machine did not answer, so the next start of the Worker gets the checkout.`
+          : `${added.name} is part of ${tid}. Its folder is ${added.folder}/ in the Ticket folder, beside worktree/.`,
+      );
+    }
     case 'ticket restart-worker': {
       if ((v.backend == null) !== (v.model == null))
         fail_validation(inv, 'restart-worker needs --backend and --model together, or neither');

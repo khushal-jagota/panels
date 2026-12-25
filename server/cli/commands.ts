@@ -1280,6 +1280,19 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     json_output(),
   ]);
+  group('ticket repository', 'The repositories of a Ticket.', 'everyone');
+  command(
+    'ticket repository add',
+    'Add a repository of the project to a Ticket, and wait until its checkout is there.',
+    [
+      argument('name', '<NAME>', text, { description: 'Its name in `panels project show`.' }),
+      option('ticket_id', '--ticket <TICKET_ID>', text, {
+        envNames: ['PLAN_TICKET_ID'],
+        description: 'Default: your own Ticket.',
+      }),
+      json_output(),
+    ],
+  );
   command(
     'ticket move-review',
     'Give the review that waits to someone else. An agent that reviews can add a note for them.',

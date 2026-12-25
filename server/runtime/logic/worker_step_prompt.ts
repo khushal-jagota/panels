@@ -182,7 +182,11 @@ function _render_worker_step_input(item: WorkerStepInput): string {
   return item.quoted ? `[${item.name}]\n${item.text}\n[/${item.name}]` : item.text;
 }
 
-export function worker_step_memory_loss_prompt(ticket: Ticket, has_last_text = false): string {
+export function worker_step_memory_loss_prompt(
+  ticket: Ticket,
+  has_last_text = false,
+  repositories_text = '',
+): string {
   const help = proposal_help(ticket, has_last_text);
   return (
     'Your context was compacted, so the conversation you were working from is gone. ' +
@@ -198,13 +202,18 @@ export function worker_step_memory_loss_prompt(ticket: Ticket, has_last_text = f
     (help ? `\n\n[How to file this proposal]\n${help}\n[/How to file this proposal]` : '') +
     (ticket.starting_branch
       ? `\n\nThe Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`
-      : '')
+      : '') +
+    repositories_text
   );
 }
 
-export function mid_step_memory_loss_prompt(ticket: Ticket, has_last_text = false): string {
+export function mid_step_memory_loss_prompt(
+  ticket: Ticket,
+  has_last_text = false,
+  repositories_text = '',
+): string {
   return (
     `You are part-way through a step on ticket ${ticket.id} — ${ticket.title}, at Stage '${ticket.stage}'. ` +
-    worker_step_memory_loss_prompt(ticket, has_last_text)
+    worker_step_memory_loss_prompt(ticket, has_last_text, repositories_text)
   );
 }

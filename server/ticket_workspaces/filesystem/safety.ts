@@ -11,12 +11,14 @@ import {
 } from '../../files/logic/ticket_folder.ts';
 import type {
   CheckoutHeads,
+  TicketHeads,
   WorkspaceMarker,
   WorkspaceOptions,
   WorkspaceState,
   WorkspaceSafetyInspection,
 } from '../contracts.ts';
 import { remove_darwin_workspace } from './darwin_removal.ts';
+import { further_checkouts } from './further_folders.ts';
 import { LOGS_DIRECTORY } from '../../agent_homes/agent_home.ts';
 import {
   admit,
@@ -198,9 +200,13 @@ async function workspace_safety_problem(
       const refs = ['HEAD'];
       const marker_root = basename(root) === WORKTREE_DIRECTORY ? dirname(root) : root;
       const marker_path = join(marker_root, OWNERSHIP_FILE);
-      if (checkout === ticket_worktree(marker_root) && (await entry_stat(marker_path))?.isFile()) {
+      if (dirname(checkout) === marker_root && (await entry_stat(marker_path))?.isFile()) {
         const marker = await json<WorkspaceMarker>(marker_path);
-        if (marker.branch) refs.push(`refs/heads/${marker.branch}`);
+        const { branch } =
+          checkout === ticket_worktree(marker_root)
+            ? marker
+            : (marker.further?.[basename(checkout)] ?? {});
+        if (branch) refs.push(`refs/heads/${branch}`);
       }
       const unpublished = await git(
         checkout,
@@ -265,15 +271,44 @@ export async function checkout_heads(
   return { branch: ref.slice('refs/heads/'.length), revision, tips };
 }
 
-/** GitHub keeps refs/pull/<n>/head after it deletes a merged branch. */
-export async function published_checkout(
+/** Null when Git cannot tell. */
+export async function ticket_heads(
+  root: string,
+  options: WorkspaceOptions,
+): Promise<TicketHeads | null> {
+  const main = await checkout_heads(ticket_worktree(root), options);
+  if (main === null) return null;
+  const further: Record<string, CheckoutHeads> = {};
+  for (const [name, checkout] of await further_checkouts(root)) {
+    const heads = await checkout_heads(checkout, options);
+    if (heads === null) return null;
+    further[name] = heads;
+  }
+  return { ...main, further };
+}
+/** What cleanup can take: every checkout of the Ticket, or a reason to keep them all. */
+export async function published_checkouts(
   root: string,
   options: WorkspaceOptions = {},
-): Promise<string | CheckoutHeads> {
+): Promise<string | TicketHeads> {
   root = admit(root, options);
   const recorded = await recorded_checkout_problem(root, options);
   if (recorded) return recorded;
-  const checkout = ticket_worktree(root);
+  const main = await published_checkout(ticket_worktree(root), options);
+  if (typeof main === 'string') return main;
+  const further: Record<string, CheckoutHeads> = {};
+  for (const [name, checkout] of await further_checkouts(root)) {
+    const heads = await published_checkout(checkout, options);
+    if (typeof heads === 'string') return heads;
+    further[name] = heads;
+  }
+  return { ...main, further };
+}
+/** GitHub keeps refs/pull/<n>/head after it deletes a merged branch. */
+async function published_checkout(
+  checkout: string,
+  options: WorkspaceOptions,
+): Promise<string | CheckoutHeads> {
   try {
     const tracked = await git(checkout, ['ls-files', '--stage'], options);
     if (tracked.returncode) return `Git cannot inspect tracked work in ${checkout}`;
