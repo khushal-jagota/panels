@@ -4,7 +4,7 @@
   import { changePermissions } from "../../lib/connections/connect";
   import { linkLabels } from "../../lib/markdownLinks";
   import { queries } from "../../lib/queryCatalogue";
-  import { errorMessage } from "../../lib/ui";
+  import { connectionProblem } from "../../lib/connections/problem";
   import Button from "../Button.svelte";
   import RowSkeletons from "./RowSkeletons.svelte";
   import ToolChoiceKeys from "./ToolChoiceKeys.svelte";
@@ -43,7 +43,7 @@
       await changePermissions(account.account_id, { choices });
       await client.invalidateQueries({ queryKey: ["connection-tools", account.account_id] });
     } catch (problem) {
-      error = errorMessage(problem);
+      error = connectionProblem(problem);
     } finally {
       saves -= 1;
       if (saves === 0) pressed = {};

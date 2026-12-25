@@ -8,7 +8,7 @@
   import { cardAnswers } from "../../lib/conversation/connectionCard";
   import { CREDENTIAL_REQUEST_READ_ONLY } from "../../lib/conversation/credentialRequest.svelte";
   import { queries } from "../../lib/queryCatalogue";
-  import { errorMessage } from "../../lib/ui";
+  import { connectionProblem } from "../../lib/connections/problem";
   import Button from "../Button.svelte";
   import AskOptionContent from "../conversation/AskOptionContent.svelte";
   import AskShell from "../conversation/AskShell.svelte";
@@ -48,7 +48,7 @@
       const next = await send(card_id);
       if (body.card_id === card_id) pressed = next;
     } catch (problem) {
-      error = errorMessage(problem);
+      error = connectionProblem(problem);
     } finally {
       busy = false;
     }

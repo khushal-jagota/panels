@@ -6,6 +6,7 @@ import { tool_effect } from './tool_effect.ts';
 import { NO_ANSWER, NO_ANSWER_MESSAGE } from '../contracts.ts';
 import { LOGIN_HEADER } from './messages.ts';
 import type { ServiceRefusal } from './messages.ts';
+import { NOT_ANSWERED } from './process.ts';
 import type { Connector } from './process.ts';
 
 /** What the connector says about one saved login. */
@@ -69,6 +70,19 @@ export const LOGIN_CAN_BE_DEAD = new Set(['authorization_failed', 'oauth_refresh
 export const OTHER_WAY_IN = /^(?:Connect|Configure) .+ first\.$/;
 export const DIRECT_NEEDS_OTHER_WAY = 'direct_not_possible';
 
+/** The words of the connector name its own parts, and can repeat a key. */
+const PLAIN_WORDS: Readonly<Record<string, string>> = {
+  credential_verification_failed: 'The service did not accept this key.',
+  invalid_input: 'The service did not accept what you entered. Check it and try again.',
+  oauth_client_config_required: 'This service needs an ID and a secret that you make there.',
+  mcp_oauth_failed:
+    'Regular Staff found no sign-in at this address. Check the address, or use a key.',
+};
+const ADDRESS_REFUSED = 'Regular Staff cannot use this address. It must be a public address.';
+/** A service with fields of its own, such as an address, can also be away. */
+export const FIELDS_REFUSED =
+  'The service did not answer, or it did not accept this. Check what you entered.';
+
 export function login_state(outcome: ConnectorOutcome): 'works' | 'dead' | 'unsure' {
   if (outcome.ok) return 'works';
   if (LOGIN_IS_DEAD.has(outcome.code)) return 'dead';
@@ -117,17 +131,19 @@ export class ConnectorClient {
     method: string,
     path: string,
     body?: unknown,
-    options?: { login?: string; public_origin?: string },
+    options?: { login?: string; public_origin?: string; words?: Record<string, string> },
   ): Promise<unknown> {
     const { status, value } = await this.request(method, path, body, options);
     const record = is_record(value) ? value : {};
     if (status >= 400) {
       const error = is_record(record.error) ? record.error : record;
       const code = String(error.code ?? error.errorCode ?? 'unknown');
+      console.warn('the connector refused a call', method, path.split('?')[0], status, code);
       throw new PlannerError(
         status === 404 ? 'not_found' : 'validation',
-        String(error.message ?? 'The service refused this request.'),
-        { connector_code: code },
+        status >= 500
+          ? NOT_ANSWERED
+          : (options?.words?.[code] ?? PLAIN_WORDS[code] ?? 'The service refused this request.'),
       );
     }
     return path.startsWith('/v1/') ? record.data : value;
@@ -278,6 +294,7 @@ export class ConnectorClient {
       'POST',
       `/v1/connections/${encodeURIComponent(service)}/connect/custom-credential`,
       { values },
+      { words: { credential_verification_failed: FIELDS_REFUSED } },
     )) as ConnectorLogin;
   }
   /** At a service such as Google, `revoke` ends each login of that person, also a newer one. */
@@ -322,7 +339,7 @@ export class ConnectorClient {
             ? { type: auth }
             : { type: auth, headers: [{ name: 'Authorization', prefix: 'Bearer ' }] },
       },
-      { public_origin },
+      { public_origin, words: { invalid_input: ADDRESS_REFUSED } },
     )) as { service: string };
     return service;
   }
