@@ -2,16 +2,20 @@ import SwiftUI
 
 struct SchedulesView: View {
     @Environment(AppStore.self) private var store
-    private var resource: ResourceHandle<[ScheduleGroup]> { store.resources.handle(ScheduleResources.all) }
+    @State private var editor = WatchSwitchEditor()
+    private var schedules: ResourceHandle<[ScheduleGroup]> { store.resources.handle(ScheduleResources.all) }
+    private var watches: ResourceHandle<WatchList> { store.resources.handle(WatchResources.all) }
 
     var body: some View {
         List {
-            if let groups = resource.value {
+            if let scheduled = schedules.value, let watched = watches.value {
+                let groups = AutomationGroup.all(scheduled, watched.groups)
                 if groups.isEmpty {
-                    MoreSelectableText("No Workers or Manager wakes are scheduled.", color: PanelsTheme.muted).listRowBackground(Color.clear)
+                    MoreSelectableText("No Workers, Manager wakes or scripts are set up.", color: PanelsTheme.muted).listRowBackground(Color.clear)
                 }
                 ForEach(groups) { group in
                     Section {
+                        ForEach(group.scripts, content: script)
                         ForEach(group.schedules, content: row)
                     } header: {
                         HStack(spacing: PanelsTheme.Space.sm) {
@@ -20,11 +24,37 @@ struct SchedulesView: View {
                         }
                     }.listRowBackground(PanelsTheme.raised)
                 }
-            } else { ReadPlaceholder(label: "Reading schedules…", error: resource.error) { await resource.refreshNow() } }
+                if !watched.reads.isEmpty {
+                    Section {
+                        ForEach(watched.reads) { reads in
+                            SettingsRow(reads.name, detail: reads.line) { EmptyView() }.systemCopyText(reads.name + "\n" + reads.line)
+                        }
+                    } header: { SettingsHeading("Reads by scripts") }.listRowBackground(PanelsTheme.raised)
+                }
+            } else { ReadPlaceholder(label: "Reading schedules…", error: schedules.error ?? watches.error) { await load() } }
         }
         .panelsNavigationTitle("Schedules").panelsScreen()
-        .resourceDemand(resource)
-        .panelsRefreshable { await resource.refreshNow() }
+        .resourceDemand(schedules).resourceDemand(watches)
+        .panelsRefreshable { await load() }
+        .onChange(of: store.baseURL) { _, _ in editor.resetError() }
+    }
+
+    @MainActor private func load() async {
+        async let scheduled: Void = schedules.refreshNow()
+        async let watched: Void = watches.refreshNow()
+        _ = await (scheduled, watched)
+    }
+
+    private func script(_ script: WatchScript) -> some View {
+        SettingsSwitchRow(title: script.name, tag: "Script", description: script.line(), problem: script.problem(),
+                          isOn: editor.isOn(script), failure: editor.failure(script.id), isSaving: editor.isSaving,
+                          identifier: "watch-script-\(script.id)") { on in
+            let shown = editor.error
+            Task {
+                await editor.save(script.id, on: on, using: store.client, resources: store.resources)
+                Haptics.playError(shown: shown, now: editor.error)
+            }
+        } retry: { await editor.retry(using: store.client, resources: store.resources) }
     }
 
     private func row(_ schedule: SavedSchedule) -> some View {

@@ -150,7 +150,11 @@ private struct SettingsSwitchDetail: View {
 
 struct SettingsSwitchRow: View {
     let title: String
+    /// What kind of thing the row is, in quiet words after the title.
+    var tag: String?
     let description: String
+    /// What is wrong now, under the description.
+    var problem: String?
     var titleColor = PanelsTheme.text
     var tint = PanelsTheme.accent
     let isOn: Bool
@@ -163,12 +167,16 @@ struct SettingsSwitchRow: View {
     var body: some View {
         Toggle(isOn: Binding(get: { isOn }, set: { save($0) })) {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                Text(title).foregroundStyle(titleColor)
+                HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.sm) {
+                    Text(title).foregroundStyle(titleColor)
+                    if let tag { Text(tag).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted) }
+                }
                 SettingsSwitchDetail(description: description, failure: failure, retryIdentifier: identifier + ".retry", retry: retry)
+                if let problem { Text(problem).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error) }
             }
         }
         .tint(tint)
-        .systemCopyText(title + "\n" + (failure.map { ServerActionFailure.unsaved($0, mark: ": ") } ?? description))
+        .systemCopyText([title, failure.map { ServerActionFailure.unsaved($0, mark: ": ") } ?? description, problem].compactMap { $0 }.joined(separator: "\n"))
         .disabled(isSaving)
         .accessibilityIdentifier(identifier)
     }
