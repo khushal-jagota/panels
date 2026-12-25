@@ -1,11 +1,16 @@
 /** Puts GBrain and its parts in the packages. Only the release builds call it. */
+import { createHash } from 'node:crypto';
 import { chmod, cp, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { constants, zstdCompressSync } from 'node:zlib';
+import { create } from 'tar';
 import type { ReleaseExecution, RuntimeTarget } from '../environments/release/contracts.ts';
 import { MAC_HOME_MINIMUM_OS } from '../environments/release/mac_home_configuration.ts';
+import { collect_mac_home_inventory } from '../environments/release/mac_home_native.ts';
+import { complete_node_runtime } from '../environments/release/native_inventory.ts';
 import { run_release_command } from '../environments/release/process.ts';
-import { MEMORY_PROGRAMS_DIRECTORY } from './brain/programs.ts';
+import { PACKED_PROGRAMS, PACKED_PROGRAMS_CHECKSUM } from './brain/programs.ts';
 import { PACKAGED_HELPER_APP } from './mac/helper_app.ts';
 import {
   PINNED,
@@ -15,7 +20,7 @@ import {
   type PinnedFile,
 } from './release_files.ts';
 
-const POSTGRES_PROGRAMS = [
+export const POSTGRES_PROGRAMS = [
   'createdb',
   'dropdb',
   'initdb',
@@ -36,8 +41,8 @@ export async function add_memory_programs(
 ): Promise<void> {
   const system = target.system === 'linux' ? 'linux' : 'darwin';
   const library_end = system === 'linux' ? '.so' : '.dylib';
-  const root = join(app_root, MEMORY_PROGRAMS_DIRECTORY);
   const work = await mkdtemp(join(dirname(app_root), '.memory-programs-'));
+  const root = join(work, 'packed');
   const run = async (argv: readonly string[], cwd?: string, environment = {}) =>
     (
       await run_release_command(
@@ -126,9 +131,36 @@ export async function add_memory_programs(
     for (const name of ['COPYRIGHT', 'LICENSE', 'dependency-notices'])
       await cp(join(postgres, name), join(kept, name), { recursive: true });
     await cp(join(pgvector, 'LICENSE'), join(root, 'pgvector-LICENSE'));
+    // The release cannot look into the packed file, so this looks at each program and library now.
+    if (system === 'linux')
+      await complete_node_runtime(root, execution, { ...target, role: 'executor' });
+    else await collect_mac_home_inventory(root, execution);
+    await pack_programs(root, app_root, PACK_LEVEL[system]);
   } finally {
     await rm(work, { recursive: true, force: true });
   }
+}
+/**
+ * The strongest level takes about 110 seconds on three processors, and a Mac build has no more.
+ * This level takes half of that, and the file is 7 MB larger. The Linux file has no such room.
+ */
+const PACK_LEVEL = { linux: 19, darwin: 17 };
+/** The normal package is packed for speed, and there the programs take half as much again. */
+export async function pack_programs(root: string, app_root: string, level = 19): Promise<void> {
+  const files = (await create({ cwd: root, portable: true }, ['.']).concat()) as Buffer;
+  const packed = zstdCompressSync(files, {
+    params: {
+      [constants.ZSTD_c_compressionLevel]: level,
+      [constants.ZSTD_c_nbWorkers]: availableParallelism(),
+      [constants.ZSTD_c_enableLongDistanceMatching]: 1,
+      // A home can unpack this without a setting. A larger one is refused there.
+      [constants.ZSTD_c_windowLog]: 27,
+    },
+  });
+  await mkdir(dirname(join(app_root, PACKED_PROGRAMS)));
+  await writeFile(join(app_root, PACKED_PROGRAMS), packed);
+  const sha256 = createHash('sha256').update(packed).digest('hex');
+  await writeFile(join(app_root, PACKED_PROGRAMS_CHECKSUM), `${sha256}\n`);
 }
 /** The home offers a Mac for iMessage and Apple Contacts only if its package has this app. */
 export async function add_mac_helper(app_root: string, execution: ReleaseExecution): Promise<void> {

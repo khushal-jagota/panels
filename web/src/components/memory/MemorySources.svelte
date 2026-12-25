@@ -26,8 +26,9 @@
   const ready = $derived([sources.data, catalog.data].every(data => data !== undefined));
   const accounts = $derived(sources.data?.accounts ?? []);
   const isMissing = (service: string) => !accounts.some(account => account.service === service);
-  const first = OFFERED.slice(0, FIRST_OFFERED);
-  const others = OFFERED.slice(FIRST_OFFERED);
+  const shown = $derived(OFFERED.filter(service => catalog.data?.byId.has(service)));
+  const first = $derived(shown.slice(0, FIRST_OFFERED));
+  const others = $derived(shown.slice(FIRST_OFFERED));
   let more = $state(false);
   let macSheet = $state<MacSourceSheet>();
   const memory = createQuery(() => queries.memory());

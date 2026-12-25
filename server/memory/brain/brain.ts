@@ -45,7 +45,7 @@ import { write_page_types_and_file_store } from './page_types.ts';
 import { MemoryPostgres } from './postgres.ts';
 import { free_port } from '../command.ts';
 import { RecordedProcesses } from './processes.ts';
-import type { MemoryPrograms } from './programs.ts';
+import type { ShippedPrograms } from './programs.ts';
 
 export interface BrainSettings {
   readonly time_zone: string;
@@ -60,7 +60,7 @@ export interface BrainOptions {
   readonly folder: MemoryFolder;
   readonly gbrain_version: string;
   /** Null when the package has none. */
-  readonly programs: MemoryPrograms | null;
+  readonly programs: ShippedPrograms | null;
   readonly children: OwnedChildProcesses;
   readonly home_environment: Readonly<Record<string, string | undefined>>;
   activity_changed(): void;
@@ -293,6 +293,7 @@ export class Brain {
     this.#set_activity('starting');
     folder.make();
     await this.#recorded.end_leftovers();
+    await programs.unpack(this.#closing.signal);
     const postgres = new MemoryPostgres(
       folder,
       programs,

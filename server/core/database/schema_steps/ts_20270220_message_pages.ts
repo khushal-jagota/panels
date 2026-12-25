@@ -2,7 +2,7 @@
 import type { SchemaStepBody } from './contracts.ts';
 
 export const message_pages_step: SchemaStepBody = {
-  revision: 'ts_20270219_message_pages',
+  revision: 'ts_20270220_message_pages',
   apply(tx) {
     // A message from before this step has no rows, so its links to HTML files stay links.
     tx.run(`CREATE TABLE conversation_message_pages (

@@ -2,6 +2,7 @@ import {
   NOTIFICATION_DESTINATIONS,
   ticket_destination,
 } from '../notifications/logic/destinations.ts';
+import { read_phones } from '../notifications/apns_data.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import type {
   APNsAdapter,
@@ -53,11 +54,7 @@ export function read_push_targets(sql: ReadSql): PushTargets {
     SELECT subscription_id,endpoint,p256dh,auth FROM notification_push_subscriptions
     WHERE disabled_at IS NULL ORDER BY created_at,subscription_id
   `);
-  const apns_devices = sql.all<APNsDevice>(`
-    SELECT device_id,device_token,bundle_id,environment,registration_version,updated_at
-    FROM notification_apns_devices ORDER BY created_at,device_id
-  `);
-  return { web_push_identity, subscriptions, apns_devices };
+  return { web_push_identity, subscriptions, apns_devices: read_phones(sql) };
 }
 export function since_utc(at_ms: number): string {
   return new Date(at_ms).toISOString().slice(11, 16);
@@ -121,6 +118,7 @@ export async function send_push(
   }
   if (options.apns && options.origin) {
     for (const device of targets.apns_devices) {
+      if (!options.apns.reaches(device)) continue;
       const delivery: PendingAPNsDelivery = {
         edge: {
           subject_kind: 'panels',

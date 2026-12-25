@@ -50,6 +50,10 @@ export class MemoryFolder {
   get temporary() {
     return join(this.root, 'tmp');
   }
+  /** The programs of the release that ran last, unpacked. */
+  get programs() {
+    return join(this.root, 'programs');
+  }
   get logs() {
     return join(this.root, 'logs');
   }
