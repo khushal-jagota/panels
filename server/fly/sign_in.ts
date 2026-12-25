@@ -11,7 +11,7 @@ const FLY = 'https://fly.io';
 const ANSWER_MILLISECONDS = 30_000;
 /** Fly keeps five logins of one sign-in at most. */
 const LOGINS_AT_FLY = 5;
-const NO_BOXES = 'Fly made the sign-in, but it gave no access to cloud computers. Try again later.';
+const NO_BOXES = 'Fly.io made the sign-in, but it gave no access to cloud computers. Try again later.';
 
 /** What Regular Staff saves, as one sealed text. */
 interface SavedLogin {
@@ -64,10 +64,10 @@ export class FlySignIn {
       typeof expires_in !== 'number'
     ) {
       if (body.error === 'service_auth_not_enabled')
-        throw new PlannerError('validation', 'Fly does not take this email address yet.');
+        throw new PlannerError('validation', 'Fly.io does not take this email address yet.');
       if (status === 400 || status === 422)
-        throw new PlannerError('validation', 'Fly did not accept this email address.');
-      throw new PlannerError('retry_later', 'Fly did not start the sign-in. Try again later.');
+        throw new PlannerError('validation', 'Fly.io did not accept this email address.');
+      throw new PlannerError('retry_later', 'Fly.io did not start the sign-in. Try again later.');
     }
     const claim_token = body.claim_token;
     let wait = typeof interval === 'number' ? interval * 1000 : 5000;
