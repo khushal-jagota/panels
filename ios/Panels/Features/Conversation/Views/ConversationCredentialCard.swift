@@ -114,7 +114,8 @@ struct ConversationCredentialCard: View {
             if draft.reviewed {
                 Text("Current key, updated just now").conversationMetadata().foregroundStyle(PanelsTheme.faint)
             }
-            HStack(spacing: PanelsTheme.Space.sm) {
+            let actions = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: PanelsTheme.Space.sm)) : AnyLayout(HStackLayout(spacing: PanelsTheme.Space.sm))
+            actions {
                 Button("Decline") { keyWrite(draft) { await draft.act(.reject, current, row: request, using: store.client) } }
                     .buttonStyle(ReviewButtonStyle()).disabled(draft.busy)
                     .accessibilityIdentifier("credential-decline")
