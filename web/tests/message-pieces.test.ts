@@ -41,6 +41,19 @@ describe("the parts of a message", () => {
     ]);
   });
 
+  it("shows the live pages of an agent, and a finished page and its text while the reply still arrives", () => {
+    const html = "<title>Pick</title>\n<div><b>One</b></div>";
+    const text = `Look:\n\n${html}\n\nDone.\n![Plan](/files/tickets/t_abcd1234/artifacts/plan.html)`;
+    const pagesOf = (options: Parameters<typeof parts>[1]) => parts(text, options).flatMap((part) => part.part === "page" ? [part.page] : []);
+    expect(read(text, { pages: { kept: [0, 1] } })).toEqual(["Look:", "page", "Done.", "page"]);
+    expect(pagesOf({ pages: { kept: [0, 1] } })).toEqual([{ name: "Pick", place: 0, html }, { name: "Plan", place: 1 }]);
+    // A message from before the kept copies: its link to a file stays a link.
+    expect(read(text, { pages: { kept: [] } })).toEqual(["Look:", "page", "Done.", "page: Plan | Page"]);
+    expect(read(`Look:\n\n${html}\n\nDone.\n\n<div><b>On`, { pages: { kept: [] }, growing: true })).toEqual(["Look:", "page", "Done.", "coming"]);
+    expect(read("```html\n<div>One</div>\n```", { pages: { kept: [] } })).toEqual(["```html\n<div>One</div>\n```"]);
+    expect(read(html)).toEqual([html]);
+  });
+
   it("keeps a link in a sentence, a list, a quote, a table and code, and links to places in the app", () => {
     for (const text of [
       "The numbers are in [the file](/files/tickets/t_abcd1234/artifacts/load.csv).",

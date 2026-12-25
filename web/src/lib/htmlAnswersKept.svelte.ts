@@ -29,6 +29,15 @@ export function forgetAnswers(scope: string): void {
   try { localStorage.removeItem(PREFIX + scope); } catch { /* Nothing was kept. */ }
 }
 
+export const answerFields = (scope: string, page: string): AnswerFields => pagesOf(scope)[page]?.fields ?? [];
+/** A message that was still on its way is now saved, so its pages start again under another scope. */
+export function moveAnswers(from: string, to: string, page: string): void {
+  const { [page]: moved, ...rest } = pagesOf(from);
+  if (!moved) return;
+  keep(from, rest);
+  keep(to, { ...pagesOf(to), [page]: moved });
+}
+
 /** What goes to the agent from one proposal, or from one page of it. */
 export function answersIn(scope: string, page?: string): { text: string; count: number; changed: boolean; sent?: string } {
   const all = pagesOf(scope);

@@ -7,7 +7,7 @@
   import type { ToolRunCounts } from '../../../lib/conversation/toolRunKind';
   import type { ToolCallRow as ToolCallRowType } from '../../../lib/conversation/transcript';
   import ToolRunSummary from '../ToolRunSummary.svelte';
-  import { setContext, untrack } from 'svelte';
+  import { setContext, tick, untrack } from 'svelte';
   import { messageArrival, type MessageArrival } from '../../../lib/conversation/messageArrival';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import type { ConversationViewReader } from '../../../lib/conversation/view/reader.svelte';
@@ -205,6 +205,18 @@
   }
   const endsWithMessage = $derived(layout.endsWithMessage);
   const liveOutputDrawn = $derived(liveOutput !== null);
+  let transcript = $state<HTMLDivElement>();
+  let drawnGeneration: string | null = null;
+  // Safari moves the thread when a streamed reply with a page gives way to its recorded message.
+  $effect.pre(() => {
+      const generation = liveOutput?.generation ?? null;
+      const thread = untrack(() => transcript)?.closest('[data-conversation-thread]');
+      const isLeaving = drawnGeneration !== null && generation !== drawnGeneration;
+      drawnGeneration = generation;
+      if (!isLeaving || !thread?.querySelector('[data-conversation-row="streaming"] iframe')) return;
+      const top = thread.scrollTop;
+      void tick().then(() => { thread.scrollTop = top; });
+  });
   const stoppedLineDrawn = $derived(reader.status?.stopped_without_ending === true);
   const trailing = $derived(liveOutputDrawn ? 'live-output' : stoppedLineDrawn ? 'stopped' : null);
   $effect(() => { reader.discardedBodies; untrack(() => { wholeDetails.clear(); emptyEndings.clear(); }); });
@@ -269,7 +281,7 @@
 {/snippet}
 <!-- A mode switch removes the old page as one subtree, without row-by-row layout. -->
 {#key reader.lens}
-<div class="c2-transcript" data-conversation-transcript data-more-initial-rows={clipped || undefined}>
+<div class="c2-transcript" bind:this={transcript} data-conversation-transcript data-more-initial-rows={clipped || undefined}>
   {#if reader.status?.diagnostics_expired}<SystemLine mark="info" data-conversation-diagnostics-expired="">Some diagnostic history expired.</SystemLine>{/if}
   {#each reader.pages as page (`${page.scope.kind}:${page.scope.key}`)}
     {#if !clipped&&page.scope.kind==='timeline'&&page.older}<HistoryGap failed={reader.failedHistory==='older'} words="Earlier messages could not load." onretry={()=>void reader.load(page.scope,page.older,'older')}/><div use:edge={{scope:page.scope,cursor:page.older,direction:'older'}} data-conversation-history-edge="older" aria-hidden="true"></div>{/if}

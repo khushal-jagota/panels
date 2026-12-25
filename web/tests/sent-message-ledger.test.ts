@@ -43,6 +43,7 @@ describe('one input moves one fate', () => {
     ['home queues a send for a busy agent', { kind: 'sending' }, answer({ fate: 'queued', queue_position: 2 }), held(null, 2, 0)],
     ['the agent takes a send', { kind: 'sending' }, answer({ fate: 'started' }), { kind: 'delivered' }],
     ['the server refuses a send', { kind: 'sending' }, answer({ fate: 'refused', refusal_reason: 'conversation_closed' }), expect.objectContaining({ kind: 'refused' })],
+    ['a page has its answer already', { kind: 'sending' }, answer({ fate: 'refused', refusal_reason: 'page_answered' }), expect.objectContaining({ kind: 'refused', pageAnswered: true })],
     ['nobody confirms a send', { kind: 'sending' }, answer({ fate: 'uncertain' }), { kind: 'uncertain' }],
     ['an accept never moves a held message back', held('h', 1, 2), answer({ fate: 'accepted' }), held('h', 1, 2)],
     ['a settled message stays settled', { kind: 'delivered' }, answer({ fate: 'accepted' }), { kind: 'delivered' }],

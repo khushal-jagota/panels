@@ -8,10 +8,15 @@
   import { conversationTextPresentations, TextPresentationRegistry } from "../../lib/conversation/view/textPresentation";
   import { openMediaViewer } from "../../lib/mediaViewer.svelte";
   import MarkdownBlock from "../MarkdownBlock.svelte";
+  import { messagePages, type MessagePages, type MessagePagesOf } from "../../lib/chatPages/chatPage";
+  import ChatPage from "./ChatPage.svelte";
+  import ChatPageComing from "./ChatPageComing.svelte";
   import MessageCard from "./MessageCard.svelte";
   import MessageMedia from "./MessageMedia.svelte";
 
-  let { content, conversationId, presentationRowKey = null, bubble = false, growing = false, footer, backdrops }: {
+  let { content, conversationId, presentationRowKey = null, bubble = false, growing = false, footer, backdrops, pages: givenPages }: {
+    /** The live pages of a message that no conversation row holds. */
+    pages?: MessagePages;
     presentationRowKey?: string | null;
     /** The User's own message: its words have the User's bubble, and its attachments stand above them. */
     bubble?: boolean;
@@ -45,9 +50,12 @@
     };
   }
   const linkedFile = linkedMedia ? (path: string) => linkedMedia()?.[path] ?? null : askForLinks();
+  const rowPages = getContext<MessagePagesOf | undefined>(messagePages);
+  const pages = $derived(bubble || growing ? null : givenPages ?? rowPages?.() ?? null);
+  const kept = $derived(growing ? [] : pages?.places);
   let drawn: MessagePart[] = [];
   const parts = $derived.by(() => drawn = keepUnchangedParts(drawn,
-    messageParts(content, { conversationId, links: linkedFile, attachmentsFirst: bubble, growing })));
+    messageParts(content, { conversationId, links: linkedFile, attachmentsFirst: bubble, growing, pages: kept && { kept } })));
 
   const lastWords = $derived(parts.findLast(part => part.part === "words"));
   const viewable = $derived(parts.flatMap(part => part.part === "media" ? part.items.filter(item => !item.sending) : []));
@@ -76,6 +84,9 @@
         data-conversation-bubble={bubble && part.part === "words" ? "" : undefined}>
         {#if part.part === "words"}{@render words(part)}{#if footer && part === lastWords}{@render footer()}{/if}
         {:else if part.part === "media"}<MessageMedia items={part.items} {backdrops} onOpen={open} />
+        {:else if part.part === "page" && growing && part.page.html === undefined}<ChatPageComing name={part.page.name} isTall />
+        {:else if part.part === "page"}<ChatPage page={part.page} {conversationId} message={pages} />
+        {:else if part.part === "coming"}<ChatPageComing />
         {:else if part.part === "card"}<MessageCard card={part.card} />
         {:else}<span data-message-upload-reference>Attached file</span>{/if}
       </div>

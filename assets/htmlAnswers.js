@@ -53,6 +53,7 @@
       if (one.type !== "button") one.type = "button";
       if (!one.hasAttribute("aria-pressed")) one.setAttribute("aria-pressed", "false");
     }
+    if (state === "locked") return lock();
     if (!found.length || state === "asked") return;
     if (state === "open") return say(false);
     state = "asked";
@@ -78,10 +79,32 @@
     }
   };
 
+  /** The page has its one answer: its forms show it and take no other. */
+  let answer = [];
+  let shown = 0;
+  const lock = () => {
+    for (const one of document.querySelectorAll("form[data-answers]")) one.inert = true;
+    // The page can make its controls later.
+    if (controls().length === shown) return;
+    shown = controls().length;
+    fill(answer);
+  };
+
   let waiting = 0;
   const later = () => { waiting ||= setTimeout(() => { waiting = 0; look(); }); };
   addEventListener("message", ({ source, data }) => {
-    if (source !== parent || data?.panels !== "fill" || data.part || state !== "asked") return;
+    if (source !== parent || data?.panels !== "fill" || data.part) return;
+    if (data.lock) {
+      state = "locked";
+      answer = data.fields;
+      shown = 0;
+      return look();
+    }
+    if (data.lock === false && state === "locked") {
+      for (const one of document.querySelectorAll("form[data-answers]")) one.inert = false;
+      state = "asked";
+    }
+    if (state !== "asked") return;
     state = "open";
     if (data.fields) fill(data.fields);
     // A kept answer can have no place in the page. What the page holds now is what counts.
