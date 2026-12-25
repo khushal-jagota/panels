@@ -3,6 +3,17 @@ description: What changed in the latest release of Regular Staff.
 ---
 This page is for you after an update. It says first what you must do, and then what you can do now.
 
+## DATE OF THE RELEASE
+
+### What you must do
+
+**If your code is on GitHub**, sign in to GitHub once more. Open **Settings**, **Connections**, and press **Sign in again** at GitHub. If GitHub is not in the list, press **Connect** for it. The GitHub sign-ins on your computers no longer count. Until you sign in, your agents cannot open your private code or push to GitHub.
+
+### What you can do now
+
+- **Connect your accounts.** Your agents can use your mail, your calendar, your code on GitHub and other services, and you decide what must wait for you. See [[Connections]].
+- **Speak a message.** To set up voice input in the app, add a Groq key in **Settings**, **Connections**. [[Connections]] shows how. A key that was set up before stays.
+
 ## 23 December 2026
 
 ### What you must do

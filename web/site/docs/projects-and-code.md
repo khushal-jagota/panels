@@ -13,7 +13,10 @@ Never push secrets. A file that Git ignores, such as `.env` with your keys, is n
 
 ## Say which code
 
-A project is how Regular Staff knows which code to copy. Open Settings, GitHub, and press **Choose code**. Each repository that you choose becomes a project. The ones that you chose in the setup are there already.
+A project is how Regular Staff knows which code to copy.
+
+1. Connect GitHub once, in the setup or later. Open **Settings**, **Connections**, find GitHub and press **Connect**.
+2. Open **Settings**, **Projects**, press **Add repositories** and choose your code. Each repository that you choose becomes a project, unless you choose **One project together**.
 
 A Worker takes the project of its [[Managers|Manager]]. The Manager from the [[Packages|Coding package]] starts without one, so tell it in the chat which project is its job.
 

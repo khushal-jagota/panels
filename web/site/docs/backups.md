@@ -27,6 +27,7 @@ A copy does not bring back:
 - the notes and files that Managers and The Boss keep
 - your code
 - the sign-ins of your AI accounts
+- the key that opens what you saved in [[Connections]]. On a new computer, you connect your accounts and add your keys again
 
 ## If your record is damaged
 

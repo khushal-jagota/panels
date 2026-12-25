@@ -44,10 +44,10 @@ If your home is a Mac that other devices cannot reach yet, start on the home: op
 
 ## Set it up
 
-The new machine does not get your sign-ins or your tools from the home. Set them up once:
+The new machine does not get your AI sign-ins or your tools from the home. It does use the GitHub connection of the home. Set up the rest once:
 
 1. **AI account.** Open Settings, Backends, choose the machine, and sign in. See [[AI accounts]].
-2. **Code.** Open Settings, GitHub, and connect the machine. See [[Projects and code]].
+2. **Code.** Install Git and the GitHub tool `gh`, if they are missing. You do not sign in to GitHub again. See [[Projects and code]].
 3. **Tools.** Install what the job needs on the machine. For the iPhone app, that is Xcode.
 
 ## Send work to it

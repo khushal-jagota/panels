@@ -18,6 +18,8 @@ An agent can also use the internet. Claude Code and Codex start with full access
 These leave when you use them:
 
 - **Code on GitHub.** What your agents push goes to GitHub.
+- **Your connected services.** What an agent sends through [[Connections]] goes to that service.
+- **Voice input.** What you record goes to Groq, with your key, to become text.
 - **Browser notifications.** They go through the notification service of your browser's maker, encrypted on the way.
 - **A package that you publish.** Its text goes to our list, and everyone can read it.
 

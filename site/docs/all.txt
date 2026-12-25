@@ -31,6 +31,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Schedules (https://regularstaff.com/docs/schedules): Ask one time, say when, and the job starts without you.
 - Shortcuts (https://regularstaff.com/docs/shortcuts): The keys, so that you can work without the mouse.
 - AI accounts (https://regularstaff.com/docs/ai-accounts): The AI account that you have is enough. Sign in with it, and choose which model does which job.
+- Connections (https://regularstaff.com/docs/connections): Connect an account once, and decide what your agents must ask you about.
 - Permissions (https://regularstaff.com/docs/permissions): What an agent can reach on your computer, and how to give it less.
 - Privacy and security (https://regularstaff.com/docs/privacy-and-security): Who can see your work, what leaves your computer, and what reaches us.
 - Backups (https://regularstaff.com/docs/backups): What Regular Staff saves each night, and what you must keep yourself.
@@ -205,7 +206,7 @@ A real task matters here. A made-up one gives you a result that you cannot judge
 
 ## The setup asks for it
 
-After you install Regular Staff, the app opens its setup. You choose your agents, then a model and a look for The Boss, the agent that you give work to. You can add the Coding package, the only package that you can add now. It brings a Manager that looks after your code. With Coding, you also connect GitHub and choose your code.
+After you install Regular Staff, the app opens its setup. You choose your agents, then a model and a look for The Boss, the agent that you give work to. You can add the Coding package, the only package that you can add now. It brings a Manager that looks after your code. With Coding, you also connect GitHub. You choose your code later, in Settings, Projects.
 
 The last step says **Give The Boss a first task.** You can change the earlier choices later, so do not spend long on them. You can also skip the task, and The Boss then asks you what you want done.
 
@@ -231,7 +232,7 @@ Ask for the plan even if the task is small. Your agents can check small steps wi
 
 ## The Boss takes it from there
 
-The task goes out when your agent is ready and, with Coding, when your code is there. The Boss gives it to the right Manager, and the Manager starts a Worker to do it. You do not have to watch.
+The task goes out when your agent is ready and, with Coding, when GitHub is connected. The Boss gives it to the right Manager, and the Manager starts a Worker to do it. You do not have to watch.
 
 Without a package, the task can be anything, such as "Find the best week for our summer fair". The Boss works on it itself and answers you in the app.
 
@@ -719,7 +720,10 @@ Never push secrets. A file that Git ignores, such as `.env` with your keys, is n
 
 ## Say which code
 
-A project is how Regular Staff knows which code to copy. Open Settings, GitHub, and press **Choose code**. Each repository that you choose becomes a project. The ones that you chose in the setup are there already.
+A project is how Regular Staff knows which code to copy.
+
+1. Connect GitHub once, in the setup or later. Open **Settings**, **Connections**, find GitHub and press **Connect**.
+2. Open **Settings**, **Projects**, press **Add repositories** and choose your code. Each repository that you choose becomes a project, unless you choose **One project together**.
 
 A Worker takes the project of its Manager. The Manager from the Coding package starts without one, so tell it in the chat which project is its job.
 
@@ -749,11 +753,11 @@ Choose a change that you can describe in a few sentences and check yourself. As 
 
 ## Before you start
 
-You need three things. If you chose them in the setup, you have them already.
+You need three things. If you chose the first two in the setup, you have them already.
 
 1. **The Coding package.** Open Settings, Packages, and add Coding. You get a Manager that knows how to plan, build and check code. It first asks you what the product is, where the code is, and what must always wait for you.
-2. **GitHub.** Open Settings, GitHub, and press **Connect** next to your computer.
-3. **Your code.** Press **Choose code** and pick it from the list. Each one that you choose becomes a project.
+2. **GitHub.** Open Settings, Connections, find GitHub and press **Connect**.
+3. **Your code.** Open Settings, Projects, press **Add repositories** and pick it from the list. Each one that you choose becomes a project.
 
 ## 1. Ask for the change
 
@@ -1376,10 +1380,10 @@ If your home is a Mac that other devices cannot reach yet, start on the home: op
 
 ## Set it up
 
-The new machine does not get your sign-ins or your tools from the home. Set them up once:
+The new machine does not get your AI sign-ins or your tools from the home. It does use the GitHub connection of the home. Set up the rest once:
 
 1. **AI account.** Open Settings, Backends, choose the machine, and sign in. See AI accounts.
-2. **Code.** Open Settings, GitHub, and connect the machine. See Projects and code.
+2. **Code.** Install Git and the GitHub tool `gh`, if they are missing. You do not sign in to GitHub again. See Projects and code.
 3. **Tools.** Install what the job needs on the machine. For the iPhone app, that is Xcode.
 
 ## Send work to it
@@ -1571,6 +1575,70 @@ All agents on one account share its limits, so more agents at once reach them so
 
 ---
 
+# Connections
+
+Address: https://regularstaff.com/docs/connections
+
+Connections lets your agents use your mail, your calendar, your code on GitHub and other services. You connect an account once, every agent can use it without seeing the login, and you decide what must wait for you.
+
+## Why it exists
+
+Say you want to tell Sam that Friday's meeting moved to 3 pm. An agent without your mail can only write the text. You copy it, paste it and send it yourself. With your mail connected, the agent sends it, and you can have it ask you first.
+
+## Connect an account
+
+Open **Settings**, then **Connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You do this once, and every agent on every computer can use the account.
+
+An agent can also ask you. If it needs your mail and no account is connected, a card appears in its chat, and you sign in from there.
+
+- **Google.** The first time, the app takes you through four steps, partly on a Google page. You do them once for each Google account, for Gmail, Calendar and Drive.
+- **GitHub.** The screen shows a code. Press **Open GitHub** and type the code there. `git` and `gh` then work for your agents on every computer. This is for github.com only.
+- **Slack.** Paste a key, or sign in with an app that you make.
+- **Not in the list.** Choose **Something else** and give the address of its MCP server.
+
+## When an agent must ask
+
+A new account starts on **Ask before changes**. The agent reads your mail without a question. Before it sends the email to Sam, a card shows you what goes out and to whom. The card is in the chat and in Review.
+
+| Answer | What happens |
+| --- | --- |
+| **Allow once** | This one email goes out. |
+| **Always allow** | Every agent can now send email with this account without asking. |
+| **Always allow everything in Gmail** | Nothing asks for this account any more. |
+| **No** | The email does not go out. |
+
+**GitHub is different. It starts on "No permissions", which means that nothing asks. It does not mean that agents can do nothing: they can push your code without a question.** If you want to be asked, change it to **Ask before changes**.
+
+## Choose how much asks
+
+Each account has one of three settings:
+
+| Setting | What happens |
+| --- | --- |
+| **No permissions** | Nothing asks. The agent can read, send, change and delete. |
+| **Ask before changes** | Reading goes ahead. A change asks first. A tool that may change something counts as a change. |
+| **Custom** | You set each tool to **Allow**, **Ask first** or **Off**. A tool that is Off is blocked. |
+
+For your mail, this can mean that agents read freely and ask before they send, and the tool that deletes is Off.
+
+The Boss can change what an account allows too. The change applies at once, the chat shows it, and you can press **Undo**. Only you can answer a card.
+
+**Dangerous mode for connections** stops the questions for all accounts at once. A tool that is Off stays blocked. Only you can turn it on, and it is separate from the Dangerous mode in Permissions.
+
+## What these settings do not cover
+
+If you connected your mail inside your own Claude or ChatGPT account, your Claude or Codex agents can use it from there. It does not go through Connections, so no setting here stops it, not even Off. The same is true for an MCP server that you set up in those tools yourself. To put a service under these settings, remove it there and connect it here.
+
+These settings are also only about your services. What an agent can do on the computer itself is in Permissions.
+
+## Keys and voice input
+
+**Keys**, on the same screen, holds keys that agents and scripts use by name. Permissions says what that protects.
+
+Voice input needs one of them, a Groq key. In **Settings**, **Connections**, under **Keys**, press **Add a key** and give it the exact name `Voice transcription`. If the key is missing, the app tells you after you record.
+
+---
+
 # Permissions
 
 Address: https://regularstaff.com/docs/permissions
@@ -1606,7 +1674,9 @@ Some other agents ask before they act, and the request waits for you in Review. 
 
 ## Keys for other services
 
-When an agent needs a key for another service, a card appears in its chat. The key that you type into the card does not become part of the chat. A script that uses the key can still read it.
+When an agent needs a key for another service, a card appears in its chat. The key that you type into the card does not become part of the chat. Regular Staff saves it by its name in **Settings**, **Connections**, under **Keys**, where you can replace or remove it. A script that uses the key can still read it.
+
+For a service such as your mail, connect the account instead. Connections shows how you then decide what must ask you, and it has a Dangerous mode of its own.
 
 For where your work goes and who can see it, read Privacy and security.
 
@@ -1633,6 +1703,8 @@ An agent can also use the internet. Claude Code and Codex start with full access
 These leave when you use them:
 
 - **Code on GitHub.** What your agents push goes to GitHub.
+- **Your connected services.** What an agent sends through Connections goes to that service.
+- **Voice input.** What you record goes to Groq, with your key, to become text.
 - **Browser notifications.** They go through the notification service of your browser's maker, encrypted on the way.
 - **A package that you publish.** Its text goes to our list, and everyone can read it.
 
@@ -1690,6 +1762,7 @@ A copy does not bring back:
 - the notes and files that Managers and The Boss keep
 - your code
 - the sign-ins of your AI accounts
+- the key that opens what you saved in Connections. On a new computer, you connect your accounts and add your keys again
 
 ## If your record is damaged
 
@@ -1978,7 +2051,6 @@ Fix that cause first. Then press **Restart and retry**.
 | The provider would not accept the sign-in | Open Settings, Backends, and sign in again. |
 | The model's rate limit was reached | Wait until the limit resets. Costs and limits shows how to see what is left. |
 | GitHub is not connected | Press **Connect GitHub**, next to the message. |
-| Git uses another account | Press the button next to the message, which starts with **Use**. |
 | GitHub does not let your account open the code | Get access to it on GitHub. |
 | Git is missing | Install Git on that computer. |
 | The connection to the model dropped | Nothing. Restart it. |
@@ -2034,6 +2106,17 @@ If The Boss cannot answer either, [write to us on GitHub](https://github.com/khu
 Address: https://regularstaff.com/docs/what-is-new
 
 This page is for you after an update. It says first what you must do, and then what you can do now.
+
+## DATE OF THE RELEASE
+
+### What you must do
+
+**If your code is on GitHub**, sign in to GitHub once more. Open **Settings**, **Connections**, and press **Sign in again** at GitHub. If GitHub is not in the list, press **Connect** for it. The GitHub sign-ins on your computers no longer count. Until you sign in, your agents cannot open your private code or push to GitHub.
+
+### What you can do now
+
+- **Connect your accounts.** Your agents can use your mail, your calendar, your code on GitHub and other services, and you decide what must wait for you. See Connections.
+- **Speak a message.** To set up voice input in the app, add a Groq key in **Settings**, **Connections**. Connections shows how. A key that was set up before stays.
 
 ## 23 December 2026
 
@@ -2119,6 +2202,7 @@ Not you, for now:
 
 ## What you set up
 
+- **Connection.** An account of yours that your agents can use. See Connections.
 - **Project.** Code from GitHub that Workers can copy and change. See Projects and code.
 - **Package.** A ready-made Manager for one kind of work. See Packages.
 - **Schedule.** A time when a job starts, or a Manager wakes, without you. See Schedules.

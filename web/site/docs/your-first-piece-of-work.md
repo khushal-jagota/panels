@@ -7,7 +7,7 @@ A real task matters here. A made-up one gives you a result that you cannot judge
 
 ## The setup asks for it
 
-After you [[Install it|install Regular Staff]], the app opens its setup. You choose your agents, then a model and a look for [[The Boss]], the agent that you give work to. You can add the Coding package, the only [[Packages|package]] that you can add now. It brings a [[Managers|Manager]] that looks after your code. With Coding, you also connect GitHub and choose your code.
+After you [[Install it|install Regular Staff]], the app opens its setup. You choose your agents, then a model and a look for [[The Boss]], the agent that you give work to. You can add the Coding package, the only [[Packages|package]] that you can add now. It brings a [[Managers|Manager]] that looks after your code. With Coding, you also connect GitHub. You choose your code later, in Settings, Projects.
 
 The last step says **Give The Boss a first task.** You can change the earlier choices later, so do not spend long on them. You can also skip the task, and The Boss then asks you what you want done.
 
@@ -33,7 +33,7 @@ Ask for the plan even if the task is small. Your agents can check small steps wi
 
 ## The Boss takes it from there
 
-The task goes out when your agent is ready and, with Coding, when your code is there. The Boss gives it to the right Manager, and the Manager starts a [[Workers|Worker]] to do it. You do not have to watch.
+The task goes out when your agent is ready and, with Coding, when GitHub is connected. The Boss gives it to the right Manager, and the Manager starts a [[Workers|Worker]] to do it. You do not have to watch.
 
 Without a package, the task can be anything, such as "Find the best week for our summer fair". The Boss works on it itself and answers you in the app.
 
