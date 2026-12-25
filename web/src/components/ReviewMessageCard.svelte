@@ -1,9 +1,7 @@
 <script lang="ts">
-  import { linkLabels } from "../lib/markdownLinks";
   import { isPastUnreachable, shownConnection } from "../lib/connectionSign";
   import Button from "./Button.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
-  import ReviewTopLine from "./ReviewTopLine.svelte";
   import { onMount, untrack, type Snippet } from 'svelte';
   import type { ReviewMessageItem } from '../lib/types';
   import { queryClient } from '../lib/queryClient';
@@ -14,37 +12,48 @@
   import ReviewSentLine from './ReviewSentLine.svelte';
   import { reviewReplyComposer } from '../lib/review/replyComposer.svelte';
   import { reviewMessageHref, draftStorageKey } from '../lib/review/messages';
+  import type { MessageRun } from '../lib/review/arrivals';
+  import { messageDraftKey } from '../lib/conversation/composerDraft';
+  import { lateDraftKey } from '../lib/outbox/drafts';
   import MessagePieces from './conversation/MessagePieces.svelte';
   import SkeletonRegion from './SkeletonRegion.svelte';
   import ErrorLine from './ErrorLine.svelte';
 
-  let { item, onSkip, onResolved, onBusy, onShown, shownThrough, keptFrom, footer, decisionActions, embedded=false, replyOnly=false }: {
+  let { item, partId, run, replyReadsThrough, onResolved, onBusy, onShown, keptFrom, decisionActions, embedded=false, replyOnly=false }: {
     decisionActions?:Snippet;
     embedded?:boolean;
     replyOnly?:boolean;
-    /** The card reports the newest and the first message it shows, or null while it shows none. */
-    onShown?:(through:number|null, from?:number)=>void;
+    partId:string;
+    /** The messages that this card shows. The bar reads nothing itself, so Mark read and a reply
+     *  from under a file never cover a message the card did not show. */
+    run:MessageRun;
+    /** What a reply marks as read. An open card above holds it back. */
+    replyReadsThrough:number;
+    /** The card reports the newest and the first message it shows. */
+    onShown?:(through:number, first:number|null)=>void;
     /** The first message to show, when it was read on its own page. The unread list no longer has it. */
     keptFrom?:number;
-    /** The bar's bound: the newest message the card showed. The bar reads nothing itself, so
-     *  Mark read and a reply from under a file never cover a message the card did not show. */
-    shownThrough?:number;
-    item:ReviewMessageItem; onSkip:()=>void;
-    /** `marked`: Mark read was pressed, and the server does not have it yet. */
-    onResolved:(through:number, marked?:boolean)=>void;
-    onBusy?:(busy:boolean,conversationId:string)=>void; footer?:Snippet;
+    item:ReviewMessageItem;
+    /** What the server already has as read, or null after Mark read. */
+    onResolved:(serverHas:number|null)=>void;
+    onBusy?:(busy:boolean,partId:string)=>void;
   } = $props();
-  // The route keys this component by conversation, never by changing attention facts.
+  // The route keys this component by its run, never by changing attention facts.
   const conversationId = untrack(() => item.conversation_id);
+  const { after } = untrack(() => run);
+  const busyId = untrack(() => partId);
+  const owner = untrack(() => ({ kind: item.owner_kind, id: item.owner_kind === 'chief' ? 'chief' : item.owner_id }));
+  const draftId = after ? `${conversationId}:${after}` : conversationId;
   const composer = reviewReplyComposer({
-    draftKey: draftStorageKey(conversationId),
-    attachmentDraftId: conversationId,
-    owner: untrack(() => ({ kind: item.owner_kind, id: item.owner_kind === 'chief' ? 'chief' : item.owner_id })),
+    draftKey: draftStorageKey(draftId),
+    attachmentDraftId: draftId,
+    owner,
+    ...(after ? { textKey: lateDraftKey(messageDraftKey(owner), after) } : {}),
     destination: () => conversationId,
     legacyConversationId: conversationId
   });
   let cardLoaded = $state(false);
-  let loaded = $derived(replyOnly ? shownThrough !== undefined : cardLoaded);
+  let loaded = $derived(replyOnly ? run.through !== null : cardLoaded);
   let messages = $state.raw<OwnerMessage[]>([]);
   let error = $state<unknown>(null);
   const pending = $derived(!loaded && !error);
@@ -58,20 +67,22 @@
   let busy = $derived(composer.submitting);
   let intakeBusy = $derived(composer.intakeBusy);
   let ownerReadThrough = $state<number | null>(null);
-  let through = $derived(replyOnly ? shownThrough ?? 0 : messages.at(-1)?.sequence ?? ownerReadThrough ?? 0);
+  let through = $derived(run.through ?? messages.at(-1)?.sequence ?? ownerReadThrough ?? 0);
   $effect(() => {
     const active = busy || intakeBusy || voiceActive;
-    untrack(() => onBusy?.(active, conversationId));
+    untrack(() => onBusy?.(active, busyId));
   });
   $effect(() => {
     if (!loaded) return;
     const acceptedThrough = composer.accepted?.through;
     // A replacement card can share the receipt while showing a newer unread message.
-    const accepted = acceptedThrough !== undefined && acceptedThrough >= through;
+    const accepted = acceptedThrough !== undefined && (after > 0 || acceptedThrough >= through);
     const settled = accepted ? acceptedThrough : messages.length === 0 ? ownerReadThrough : null;
     if (settled === null || !composer.ready || busy || intakeBusy || voiceActive || composer.hasDraft || composer.hasUnsettled) return;
     resolve(settled);
   });
+
+  const inRun = ({ sequence }: OwnerMessage) => sequence > after && sequence <= (run.through ?? Infinity);
 
   async function load(): Promise<void> {
     error = null;
@@ -80,36 +91,36 @@
         const { body } = await queryClient.fetchQuery(queries.unansweredMessages(conversationId, keptFrom));
         // With none left, the route takes the card away.
         if (destroyed || !body.messages.length) return;
-        messages = body.messages;
+        messages = body.messages.filter(inRun);
         cardLoaded = true;
-        onShown?.(through, messages[0].sequence);
+        onShown?.(through, messages[0]?.sequence ?? null);
         return;
       }
       const unread = await queryClient.fetchQuery(reviewMessages(item));
       if (destroyed) return;
-      messages = unread.messages;
+      messages = unread.messages.filter(inRun);
       cardLoaded = true;
       ownerReadThrough = unread.owner_read_through_sequence;
-      onShown?.(through, messages[0]?.sequence);
+      onShown?.(through, messages[0]?.sequence ?? null);
     } catch (problem) { if (!destroyed) error = problem; }
   }
 
   onMount(() => {
     const unmount = composer.mount();
-    if (!replyOnly) { onShown?.(null); void load(); }
-    return () => { destroyed = true; unmount(); if (!composer.submitting && !composer.intakeBusy) onBusy?.(false, conversationId); };
+    if (!replyOnly) void load();
+    return () => { destroyed = true; unmount(); if (!composer.submitting && !composer.intakeBusy) onBusy?.(false, busyId); };
   });
 
-  function resolve(bound: number): void {
+  function resolve(serverHas: number): void {
     if (destroyed || leaving || root?.closest('[inert]')) return;
     leaving = true;
-    onResolved(bound);
+    onResolved(serverHas);
   }
 
   function markRead(): void {
     if (busy || leaving || !loaded || !through || voiceActive) return;
     leaving = true;
-    onResolved(through, true);
+    onResolved(null);
   }
 </script>
 
@@ -119,23 +130,16 @@
     </div>{/if}
     {@render decisionActions?.()}
   {/snippet}
-  {#if !embedded}
-  <ReviewTopLine card={{ item, onSkip, skipDisabled: busy || intakeBusy || voiceActive, openDisabled: busy }} />
-  <!-- The top line already names a Manager or the Chief. -->
-  {#if item.owner_kind === 'ticket'}
-    <div class="review-page-head"><h1 class="review-ticket-title" data-page-title>{linkLabels(item.title)}</h1></div>
-  {/if}
-  {/if}
 
 <!-- A discarded render takes its hold with it, even if its read never finishes. -->
 {#if pending && !replyOnly}
   <SkeletonRegion shape="block" loadingText="Loading messages..." />
   <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div></div>
 {/if}
-<div bind:this={root} hidden={pending} data-review-card data-review-item-type="message" data-artifact-origin={`message:${conversationId}`} data-conversation-id={conversationId} data-message-identity={`message:${conversationId}`} data-review-leaving={leaving} data-review-loaded={loaded}>
+<div bind:this={root} hidden={pending} data-review-card data-review-item-type="message" data-artifact-origin={partId} data-conversation-id={conversationId} data-message-identity={`message:${conversationId}`} data-review-leaving={leaving} data-review-loaded={loaded}>
     {#if loaded}
       <div class="review-message-card" class:review-message-card--reply-only={replyOnly}>
-        {#if !replyOnly}<div class="review-message-run">
+        {#if !replyOnly}{#if run.late}<h2 data-review-new-message>New message</h2>{/if}<div class="review-message-run">
           {#each messages as message (message.sequence)}<div class="review-message-said" data-review-message-sequence={message.sequence}><MessagePieces content={messageContentOf(message)} {conversationId}/></div>{/each}
         </div>{/if}
         <ReviewSentLine {composer} />
@@ -143,13 +147,12 @@
           bind:text={composer.text}
           bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.attachmentReady}
           sendDisabled={!composer.ready || !through}
-          sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(through)} onError={problem => composer.error = problem}/>
+          sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(replyReadsThrough)} onError={problem => composer.error = problem}/>
         <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read disabled={busy || intakeBusy || !through || voiceActive} onclick={markRead}>Mark read</Button></div>
         {#if shownProblem}<ErrorLine error={shownProblem}/>{/if}
       </div>
     {:else if error}<ErrorLine {error}/><div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="secondary" class="review-card-main" onclick={()=>void load()}>Retry</Button></div>{/if}
 </div>
-{@render footer?.()}
 
 <style>
   .review-card-utilities{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:var(--space-2);min-width:0}
@@ -158,6 +161,7 @@
   .review-message-card{margin-top:var(--space-5);padding:var(--space-5);background:var(--surface-2);box-shadow:var(--page-card-lift);border-radius:var(--radius-lg)}
   .review-message-card--reply-only{margin-top:0;padding:0;background:none;box-shadow:none;border-radius:0}
   .review-message-card--reply-only :global(.review-reply){margin-top:0}
+  h2{margin:0 0 var(--space-2);color:var(--tone-secondary);font-size:var(--type-small);font-weight:var(--weight-small);line-height:18px;letter-spacing:0}
   .review-message-run{font-family:var(--font-ui);font-size:var(--type-md);line-height:1.68}
   .review-message-said :global(.message-parts){gap:var(--space-2)}
   .review-message-said+.review-message-said{position:relative;margin-top:var(--space-5);padding-top:var(--space-4)}

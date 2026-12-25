@@ -213,12 +213,16 @@ enum ConversationItemPresentation {
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
+    static func runValuesName(model: String?, effort: String?, in backend: TicketBackend?) -> String {
+        var parts = [model.flatMap { ModelName.display($0, in: backend) } ?? "the backend's own model"]
+        if let effort, !effort.isEmpty { parts.append(effort.prefix(1).uppercased() + effort.dropFirst()) }
+        return parts.joined(separator: " ")
+    }
+
     static func statusLine(_ body: ConversationBody, turnDuration: Double?, backend: TicketBackend? = nil) -> ConversationStatusLine? {
         switch body.kind {
         case "model_changed":
-            var parts = [body.model.flatMap { ModelName.display($0, in: backend) } ?? "the backend's own model"]
-            if let effort = body.reasoningEffort, !effort.isEmpty { parts.append(effort.prefix(1).uppercased() + effort.dropFirst()) }
-            return .init(mark: .icon(.model), words: "Model changed to " + parts.joined(separator: " "))
+            return .init(mark: .icon(.model), words: "Model changed to " + runValuesName(model: body.model, effort: body.reasoningEffort, in: backend))
         case "context_compacted": return .init(mark: .icon(.compact), words: "Context compacted")
         case "agent_turn_started": return body.reason.map { .init(mark: .dot, words: $0) }
         case "turn_stopped": return .init(mark: .icon(.stop), words: "Stopped before it finished")
@@ -238,11 +242,30 @@ enum ConversationItemPresentation {
         var reason: String
         var detail: String?
         var offersAnotherModel: Bool
+        /// Said under the line when no control can take the step.
+        var next: String? = nil
+    }
+    struct UsageLimit: Equatable {
+        let sentence: String
+        let tool: String
+        let thisModelOnly: Bool
+        /// The server's own sentence for a used-up allowance (`account_limit_message`).
+        init?(_ said: String?) {
+            let form = /(?:the turn failed: )?(([\w .\-]+?) is at its usage limit( for this model)?\.(?: It resets on \d{1,2} [A-Z][a-z]+ at \d{2}:\d{2} UTC\.)?)/
+            guard let match = said?.trimmingCharacters(in: .whitespacesAndNewlines).wholeMatch(of: form) else { return nil }
+            sentence = String(match.1)
+            tool = String(match.2)
+            thisModelOnly = match.3 != nil
+        }
     }
     static func turnFailure(_ errorSummary: String?, focus: Bool = false, savedSessionMissing: Bool = false) -> TurnFailure {
         let said = errorSummary?.trimmingCharacters(in: .whitespacesAndNewlines)
         if savedSessionMissing {
             return TurnFailure(reason: ConversationDelivery.savedSessionMissing, detail: said?.isEmpty == false ? said : nil, offersAnotherModel: false)
+        }
+        if let limit = UsageLimit(said) {
+            return TurnFailure(reason: String(limit.sentence.dropLast()), detail: nil, offersAnotherModel: limit.thisModelOnly,
+                               next: limit.thisModelOnly ? nil : "Send a message after the limit resets. Another \(limit.tool) model does not help, but another backend can, in a new conversation.")
         }
         let causes: [(String, String, Bool)] = [
             (#"(?i)rate[ _-]?limit|usage limit|quota|too many requests|\b429\b"#, "The model's rate limit was reached", true),

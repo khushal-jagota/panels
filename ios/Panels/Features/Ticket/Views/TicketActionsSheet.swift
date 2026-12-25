@@ -6,6 +6,7 @@ struct TicketActionsSheet: View {
     let manifest: TicketWorkerType?
     let client: APIClient
     var loadError: String? = nil
+    var onBacklogged: () -> Void = {}
     let onDeleted: () -> Void
     let refresh: () async -> Void
     @State private var action = SheetAction()
@@ -133,6 +134,7 @@ struct TicketActionsSheet: View {
     private func setBacklog() async throws {
         guard let ticket else { return }
         try await client.setTicketBacklogged(ticket, backlogged: !ticket.isBacklogged)
+        if !ticket.isBacklogged { onBacklogged() }
         await refresh()
     }
 

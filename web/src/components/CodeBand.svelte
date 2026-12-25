@@ -8,13 +8,13 @@
   import Button from "./Button.svelte";
   import PageCardRow from "./pageKit/PageCardRow.svelte";
 
-  let { ticketId }: { ticketId: string } = $props();
+  let { ticketId, ticketReadAt }: { ticketId: string; ticketReadAt: number } = $props();
   const code = createQuery(() => queries.ticketCode(ticketId));
-  const ticket = createQuery(() => queries.workspaceTicket(ticketId));
-  // The Ticket is read again when it changes, and its code is part of it.
+  // The Ticket is read again when it changes, and its code is part of it. The page hands the time over:
+  // a second reader of the same query here makes Svelte 5.56.4 lose an update, and the page stops drawing.
   let seen: { id: string; at: number } | null = null;
   $effect(() => {
-    const now = { id: ticketId, at: ticket.dataUpdatedAt };
+    const now = { id: ticketId, at: ticketReadAt };
     if (seen?.id === now.id && seen.at !== now.at) untrack(() => void code.refetch());
     seen = now;
   });

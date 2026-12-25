@@ -54,7 +54,7 @@ export class RequestCardOperations<
     const task = this.runtime.writes.run(() =>
       Promise.resolve().then(() =>
         this.runtime.core.write_admission.lease('save', async (admitted) => {
-          if (!admitted) throw new Error('Writes are paused for an owner update.');
+          if (!admitted) throw this.runtime.core.write_admission.refusal();
           return await this.inside.run(true, operation);
         }),
       ),
