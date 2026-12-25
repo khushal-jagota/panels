@@ -1,0 +1,31 @@
+---
+description: What changed in the latest release of Regular Staff.
+---
+This page is for you after an update. It says first what you must do, and then what you can do now.
+
+## 23 December 2026
+
+### What you must do
+
+**If you have the [[iPhone|iPhone app]]**, update it in TestFlight. The new Regular Staff does not accept the old app.
+
+**If you open Regular Staff at your own web address**, through a proxy and without Tailscale, it now refuses that address. To fix this, add your address, without `https://`, inside the `{ }` in the file `config.yaml`. Put a comma between this line and any other line there.
+
+```
+"home_name": "panels.example.com"
+```
+
+The file is on the computer where Regular Staff runs:
+
+- On a Linux server: `~/.local/share/panels-home/data/config.yaml`
+- On a Mac: `~/Library/Application Support/PanelsHome/data/config.yaml`
+
+Then restart that computer.
+
+### What you can do now
+
+- **Your messages wait.** A message that cannot go yet stays saved and goes later, also if you close the page or Regular Staff restarts. See [[Talk to an agent]].
+- **Start work later, or again and again.** Ask [[The Boss]] or a [[Managers|Manager]] to schedule it: once, every day, or on chosen days of the week. **Schedules** in Settings shows each one. See [[Schedules]].
+- **Change the steps of work that already runs.** Ask The Boss or a Manager to add or remove a [[Stages|stage]] that the [[Tickets|Ticket]] has not reached.
+- **Put a Manager away.** Archive one that you do not need now, and restore it later from **Archived** in Settings. You can also delete it.
+- **Set up more in the app.** Settings now shows [[Your other devices|your devices]], [[Projects and code|GitHub]] and [[Packages]]. If an agent is missing, **Sign in** can install it. See [[AI accounts]].
