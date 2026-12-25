@@ -3,7 +3,11 @@ import fs from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { verifyDatabaseIntegrity } from '../../core/database/index.ts';
 import { assert_test_database_path } from '../../core/test_paths.ts';
-import { live_logins_work, mark_restored } from '../../connections/home_files.ts';
+import {
+  live_logins_work,
+  mark_before_restore,
+  mark_restored,
+} from '../../connections/home_files.ts';
 import type { ManagedFilesEvidence, ManagedRootName, RestoreOptions } from './contracts.ts';
 import { copy_managed_tree, managed_file_roots } from './capture.ts';
 import {
@@ -130,12 +134,14 @@ export async function restore_database_snapshot(
       const original = destination + suffix;
       if (await exists(original)) sidecars.push({ original, old: sibling(original, 'old') });
     }
+    const unmark = await mark_before_restore((await managed_file_roots(destination)).connections);
     try {
       for (const { original, old } of sidecars) await fs.rename(original, old);
       await fs.rename(temporary, destination);
     } catch (error) {
       for (const { original, old } of [...sidecars].reverse())
         if ((await exists(old)) && !(await exists(original))) await fs.rename(old, original);
+      unmark();
       throw error;
     }
     for (const { old } of sidecars) await fs.rm(old, { force: true });
@@ -152,5 +158,4 @@ export async function restore_database_snapshot(
       ),
       destination,
     );
-  if (keep_logins) await mark_restored((await managed_file_roots(destination)).connections);
 }

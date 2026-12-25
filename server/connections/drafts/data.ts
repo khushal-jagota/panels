@@ -31,6 +31,9 @@ export interface Draft {
   readonly service_name: string;
   readonly account_id: string;
   readonly account_name: string | null;
+  /** The person at the service, and the login. The same account can later belong to another person. */
+  readonly provider_account_id: string | null;
+  readonly connector_id: string | null;
   readonly tool: AskedTool;
   readonly input: Readonly<Record<string, unknown>>;
   readonly files: readonly DraftFile[];

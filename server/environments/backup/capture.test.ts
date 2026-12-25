@@ -14,10 +14,11 @@ import {
   writeSync,
   closeSync,
 } from 'node:fs';
+import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import {
   create_database_backup,
   stage_database_copy,
@@ -114,7 +115,44 @@ test('a staged copy shrinks to the stopped database, and logins come back withou
   writeFileSync(join(root, 'connection-secrets/key'), Buffer.alloc(32, 7));
   const by_hand = { live_stopped: true, keep_live_logins: true };
   await restore_database_snapshot(real, database, by_hand);
-  expect([count(), existsSync(join(root, 'connections/restored'))]).toEqual([1, true]);
+  const mark = join(root, 'connections/restored');
+  expect([count(), existsSync(mark)]).toEqual([1, true]);
+
+  // Risk: a stop after the new database is in place loses the mark, and an email goes out again.
+  const rows = () => {
+    const opened = new BetterSqlite3(database);
+    const found = opened.prepare('SELECT count(*) FROM rows').pluck().get();
+    opened.close();
+    return found;
+  };
+  const in_backup = rows();
+  const change = () => {
+    rmSync(mark, { force: true });
+    const opened = new BetterSqlite3(database);
+    opened.exec('DELETE FROM rows');
+    opened.close();
+  };
+  const rename = fs.rename;
+  const renamed = vi.spyOn(fs, 'rename');
+  change();
+  renamed.mockImplementation(async (from, to) => {
+    if (to === database) throw new Error('invented fault');
+    await rename(from, to);
+  });
+  await expect(restore_database_snapshot(real, database, by_hand)).rejects.toThrow('invented');
+  expect([rows(), existsSync(mark)]).toEqual([0, false]);
+  const stopped = new Promise<void>((resolve) => {
+    renamed.mockImplementation(async (from, to) => {
+      await rename(from, to);
+      if (to !== database) return;
+      resolve();
+      await new Promise(() => undefined);
+    });
+  });
+  void restore_database_snapshot(real, database, by_hand);
+  await stopped;
+  expect([rows(), existsSync(mark)]).toEqual([in_backup, true]);
+  renamed.mockRestore();
   writeFileSync(join(root, 'connection-secrets/key'), Buffer.alloc(32, 8));
   await restore_database_snapshot(real, database, by_hand);
   expect(count()).toBe(0);

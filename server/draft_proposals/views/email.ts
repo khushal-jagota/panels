@@ -68,6 +68,9 @@ function read_clear({ tool: { tool }, input, files, account_name }: Draft): Emai
     return 'Leave out mimeType. The name of the file says what it is.';
   if (attachments.some((file) => file.contentId !== undefined || file.disposition === 'inline'))
     return 'A plain text email has no pictures inside the text. Attach them as files.';
+  const file_of = ({ file }: any) => files.findIndex(({ file_id }) => file_id === file.fileId);
+  if (attachments.some((attachment) => file_of(attachment) === -1))
+    return 'Regular Staff does not know a file in attachments. Give it again with `panels service file`, and save a new draft with the printed object.';
   // Gmail quietly puts its own address in place of one that it does not know.
   if (input.fromEmail !== undefined && input.fromEmail !== account_name)
     return 'Leave out fromEmail. The email goes out from the address of the account.';
@@ -76,7 +79,7 @@ function read_clear({ tool: { tool }, input, files, account_name }: Draft): Emai
     from: account_name ? { name: null, address: account_name } : null,
     ...{ to, cc, bcc, subject, body },
     files: attachments.map((attachment) => {
-      const index = files.findIndex(({ file_id }) => file_id === attachment.file.fileId);
+      const index = file_of(attachment);
       const { name, byte_count } = files[index]!;
       return {
         index,

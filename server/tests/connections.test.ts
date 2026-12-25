@@ -125,7 +125,8 @@ class InventedConnector implements Connector {
     }
     if (path.endsWith('/connect/custom-credential')) {
       const id = 'login-' + ++this.made;
-      this.logins.set(id, { key: this.key, service: 'invented' });
+      const person = this.person || undefined;
+      this.logins.set(id, { key: this.key, service: 'invented', person });
       return data(login(id));
     }
     if (path.startsWith('/v1/connections/by-id/')) return data(login(path.split('/').at(-1)!));
@@ -932,7 +933,7 @@ test('a draft waits for the User alone, and goes out one time', async () => {
 
 // Gap: a wrong "failed" lets the User send the same email a second time.
 test('a draft without a clear result is unknown, and only a new press sends it again', async () => {
-  const { f, operations, connector, went_out, draft, state, send, config } =
+  const { f, operations, connector, connect, account, user, went_out, draft, state, send, config } =
     await home_for_drafts();
   const refused = await draft();
   connector.refuses = 'add_note';
@@ -964,6 +965,38 @@ test('a draft without a clear result is unknown, and only a new press sends it a
   expect(state(stopped).state).toBe('unknown');
   await expect(send(stopped)).rejects.toThrow('changed');
 
+  // The account stays, but another person can have signed in. The card shows the old one.
+  const sign_in = async (person: string) => {
+    connector.person = person;
+    expect((await connect({ account_id: account })).json().account_id).toBe(account);
+  };
+  const unknown = async () => {
+    const id = await draft();
+    connector.breaks = 'add_note';
+    expect((await send(id)).state).toBe('unknown');
+    connector.breaks = '';
+    return id;
+  };
+  const repeated = async (id: string) =>
+    await send(f.database.write((tx) => operations.drafts.repeat_draft(tx, id)).card_id);
+  const other = { state: 'ended', reason: expect.stringContaining('it can be another account') };
+  for (const person of ['', 'ada@invented.example']) {
+    const id = await unknown();
+    await sign_in(person);
+    expect(await repeated(id)).toMatchObject(other);
+  }
+  const of_ada = await unknown();
+  const during = await draft();
+  await sign_in('ada@invented.example');
+  expect(went_out).toHaveLength(1);
+  expect((await repeated(of_ada)).state).toBe('sent');
+  went_out.pop();
+  // The press is saved, and the sign-in ends before the request leaves.
+  const change = () =>
+    f.database.write((tx) => tx.run("UPDATE connection_accounts SET provider_account_id='ben'"));
+  const press = await operations.drafts.send_draft(user, during, () => queueMicrotask(change));
+  expect(await press.ended).toMatchObject({ ...other, state: 'failed' });
+
   // A backup can be older than a press.
   const waits = await draft();
   const { directory } = connection_paths(config.db_path);
@@ -976,19 +1009,22 @@ test('a draft without a clear result is unknown, and only a new press sends it a
 
 // Gap: the service answers with a fault of its own after it can have done the work.
 test('a fault of the service during a draft is unknown', async () => {
-  const { connector, draft, send } = await home_for_drafts();
-  const id = await draft();
+  const { connector, account, agent, draft, send } = await home_for_drafts();
+  let refused = 503;
   const call = connector.call.bind(connector);
   connector.call = async (origin, request) =>
     request.path.startsWith('/v1/actions/invented.')
       ? {
           status: 502,
           unanswered: false,
-          refusal: { status: 503, retry_after: '30' },
+          refusal: { status: refused, retry_after: '30' },
           body: JSON.stringify({ success: false, errorCode: 'provider_error', message: 'Fault' }),
         }
       : await call(origin, request);
-  expect((await send(id)).state).toBe('unknown');
+  for (refused of [503, 408, 499]) expect((await send(await draft())).state).toBe('unknown');
+  // A read can safely run again, so its agent gets the real answer.
+  const read = (await agent('/run', { account, tool: 'list_notes', input: {} })).json();
+  expect(read).toMatchObject({ state: 'failed', status: 499 });
 });
 
 // Gap: the connector keeps a file for one day, and a draft can wait longer.

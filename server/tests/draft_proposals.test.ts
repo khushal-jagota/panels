@@ -201,6 +201,7 @@ test('only the User sends the email of a proposal, one time, and that approves i
     [{ ...MAIL, to: '(") evil@x.example, (") <zoe@x.example>' }, 'not clear'],
     [{ ...MAIL, fromEmail: 'work@northlight.example' }, 'Leave out fromEmail'],
     [{ ...MAIL, attachments: [{ contentBase64: 'eA==' }] }, 'panels service file'],
+    [{ ...MAIL, attachments: [{ file: { fileId: '0'.repeat(32) } }] }, 'does not know a file'],
   ] as const) {
     const id = await save(input);
     expect(() => file(id)).toThrow(reason);

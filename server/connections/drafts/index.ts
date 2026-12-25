@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { PlannerError } from '../../core/contracts.ts';
 import type { RequestContext } from '../../core/contracts.ts';
-import type { Database, TransactionSql } from '../../core/database/contracts.ts';
+import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { origin_conversation } from '../../request_cards/origin.ts';
 import { read_account } from '../accounts/data.ts';
 import type { ConnectionCards } from '../cards/index.ts';
@@ -40,6 +40,15 @@ export interface DraftsRuntime {
   tool(account_id: string, name: string): Promise<AskedTool>;
   unsettled_restore(): number | null;
 }
+/** Without the name of a person, only the same login surely belongs to the same person. */
+function is_other_person(sql: ReadSql, draft: Draft): boolean {
+  const account = read_account(sql, draft.account_id);
+  return draft.provider_account_id === null
+    ? account.provider_account_id !== null || account.connector_id !== draft.connector_id
+    : account.provider_account_id !== draft.provider_account_id;
+}
+export const other_person = (service_name: string): string =>
+  `${service_name} was connected again, and it can be another account.`;
 const CAN_REPEAT: readonly Draft['state'][] = ['failed', 'unknown'];
 
 export class Drafts {
@@ -80,6 +89,8 @@ export class Drafts {
             service_name: account.service_name,
             account_id,
             account_name: account.name,
+            provider_account_id: account.provider_account_id,
+            connector_id: account.connector_id,
             tool: asked,
             input: named,
             files: kept,
@@ -146,16 +157,20 @@ export class Drafts {
     return await new Promise((resolve, reject) => {
       // One lease from the press to the saved answer, so an update waits for it.
       const ended = cards.shield_operation(async () => {
-        database.write((tx) => {
+        const pressed = database.write((tx) => {
           const draft = read_draft(tx, card_id);
           if (draft.state !== 'waits')
             throw new PlannerError('stale_claim', 'This draft changed. Look at it again.');
           also(tx);
-          draft.state = 'sending';
+          if (is_other_person(tx, draft)) {
+            draft.state = 'ended';
+            draft.reason = other_person(draft.service_name);
+          } else draft.state = 'sending';
           write_draft(tx, draft);
+          return draft;
         });
         resolve({ ended });
-        return await this.perform(ctx, card_id);
+        return pressed.state === 'ended' ? pressed : await this.perform(ctx, card_id);
       });
       // Before "sending" is saved, the press itself failed. After that, `ended` has its own reader.
       ended.catch(reject);
@@ -192,6 +207,9 @@ export class Drafts {
       );
       const asker = { kind: requester_kind, id: requester_id } as RequestContext['principal'];
       const input = await this.files.hand_out(asker, draft);
+      // A sign-in can end while the files are copied.
+      if (database.read((sql) => is_other_person(sql, draft)))
+        return failed('not_done', other_person(draft.service_name));
       permit = permissions.permit_for_draft(ctx, draft.account_id, draft.tool, input);
       return await perform(permit);
     } catch (error) {

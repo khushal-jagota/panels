@@ -14,6 +14,7 @@ import type {
 } from '../../shared/connections.ts';
 import type { ConnectionCard } from '../../shared/conversationView.ts';
 import type { ConnectionCards } from '../cards/index.ts';
+import { other_person } from '../drafts/index.ts';
 import type { Drafts } from '../drafts/index.ts';
 import { CHECK_INTERVAL_SECONDS, CONNECT_ATTEMPT_SECONDS } from '../configuration.ts';
 import type { ConnectorAuth, ConnectorClient, ConnectorLogin } from '../connector/client.ts';
@@ -365,11 +366,7 @@ export class Accounts {
       const { current, is_same } = account_of(of_service(tx));
       if (!current || is_same) return null;
       permissions.end_trust(tx, current.account_id);
-      this.runtime.drafts.end_for_account(
-        tx,
-        current.account_id,
-        `${known.name} was connected again, and it can be another account.`,
-      );
+      this.runtime.drafts.end_for_account(tx, current.account_id, other_person(known.name));
       data.stop_account(tx, current.account_id, now());
       return current.account_id;
     });
@@ -436,7 +433,11 @@ export class Accounts {
       // Nothing can use it from now on, also if the connector does not answer.
       this.runtime.database.write((tx) => {
         data.stop_account(tx, account_id, this.runtime.now());
-        this.runtime.drafts.end_for_account(tx, account_id, `${row.service_name} was disconnected.`);
+        this.runtime.drafts.end_for_account(
+          tx,
+          account_id,
+          `${row.service_name} was disconnected.`,
+        );
       });
       if (row.connector_id) {
         const logins = await this.runtime.client.logins();
