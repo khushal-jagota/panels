@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cardRows, type CardValues, type ProposalPart } from "../src/lib/proposalCard/layout";
 import { fillDesign } from "../src/lib/proposalCard/design";
-import { frameLink } from "../src/lib/proposalCard/frame";
+import { frameLink, pressedAction } from "../src/lib/proposalCard/frame";
 import { drop } from "../src/lib/settings/proposalEdits";
 import { addShape } from "../src/lib/settings/proposalShapes";
 
@@ -50,4 +50,14 @@ describe("a card", () => {
     expect([kinds("text"), kinds("number")]).toEqual([["text"], ["text", "number"]]);
     expect(drop(addShape({}, "text", new Set()).proposal, "text")).toEqual({});
   });
+});
+
+// Risk: a button that says "Show more" creates a Ticket, because HTML of an agent gave it the name of one.
+it("a press on a button of an agent counts only with the saved name and the saved words", () => {
+  const saved = [{ name: "reddit", label: "Reddit replies…" }];
+  const press = (act: string, words: string) => pressedAction(saved, { act, words, value: "", direct: true, at: { left: 0, top: 0, width: 1, height: 1 } });
+  expect(press("reddit", "9:00\n Reddit  REPLIES")).toBe(saved[0]);
+  expect(press("reddit", "Show more")).toBeNull();
+  expect(press("reddit", "")).toBeNull();
+  expect(press("delete", "Reddit replies")).toBeNull();
 });

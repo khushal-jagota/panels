@@ -25,7 +25,7 @@ function page_revisions_are_exact_integers() {
 }
 
 // Risk: one tick in an older iPhone app replaces the HTML on a page for everybody, because the app
-// sends the whole page back. The page can also lose its copy, or keep one that nothing shows.
+// sends the whole page back. The app does not know buttons. The page can also lose its copy, or keep one that nothing shows.
 test('a page save checks its revision and keeps its sealed HTML, also after a tick in an older iPhone app', async () => {
   page_revisions_are_exact_integers();
   const database = fixture();
@@ -69,6 +69,12 @@ test('a page save checks its revision and keeps its sealed HTML, also after a ti
       },
       { type: 'html', id: 'bare', file },
       { type: 'checklist', id: 'calls', items: [{ id: 'a', label: 'Water them', state }] },
+      {
+        type: 'buttons',
+        id: 'go',
+        actions: [{ name: 'tell', label: 'Sum up', do: { kind: 'send_message', text: 'Sum up.' } }],
+        file,
+      },
     ],
   });
   const kept = () =>

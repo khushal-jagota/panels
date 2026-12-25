@@ -1,6 +1,7 @@
 <script lang="ts">
   import { conversationDock } from "../lib/conversation/layout/dock";
-  import type { Snippet } from "svelte";
+  import { setContext, type Snippet } from "svelte";
+  import { BUTTON_HOLDER, type ButtonHolder } from "../lib/actionButtons/holder";
   import type { HTMLAttributes } from "svelte/elements";
   import ArtifactPreview from "./ArtifactPreview.svelte";
   import { createConversationDismissal } from "../lib/conversation/dismissal";
@@ -16,6 +17,7 @@
     openedFile = null,
     onOpenFile,
     owner,
+    pressable = true,
     class: className = "",
     ...attributes
   }: HTMLAttributes<HTMLDivElement> & {
@@ -26,7 +28,16 @@
     onOpenFile?: (file: ViewerTarget | null) => void;
     /** The agent of the conversation. */
     owner?: SendOwner;
+    /** The buttons on the page can be pressed. */
+    pressable?: boolean;
   } = $props();
+
+  // The buttons on the page belong to this agent, and a message from one shows in its chat.
+  setContext<ButtonHolder>(BUTTON_HOLDER, {
+    get path() { return `/api/managers/${encodeURIComponent(owner?.id ?? "")}`; },
+    get pressable() { return owner !== undefined && pressable; },
+    openChat: () => { conversationState = "opened"; }
+  });
 
   const dismissal = createConversationDismissal(() => { conversationState = "rest"; });
   const dismissOutsideConversation = dismissal.surface;

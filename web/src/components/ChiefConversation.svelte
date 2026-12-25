@@ -12,6 +12,7 @@
   import ManagerFrame from "./ManagerFrame.svelte";
   import type { ConversationState } from "../lib/conversation/conversationState";
   import { returningConversationState } from "../lib/pageSwipe/pagePlace.svelte";
+  import ButtonsAboveTickets from "./actionButtons/ButtonsAboveTickets.svelte";
   import PageTickets from "./pageKit/PageTickets.svelte";
   import BossFirstWords from "./homeSetup/BossFirstWords.svelte";
   import { setupJustFinished } from "../lib/homeSetup/justFinished.svelte";
@@ -92,6 +93,7 @@
     recap={chiefSettings.data && {text: chiefSettings.data.recap, updatedAt: chiefSettings.data.recap_updated_at, requestedAt: chiefSettings.data.recap_requested_at}}>
     {#snippet title()}{CHIEF_LABEL}{/snippet}
   </HolderPageHeader>
+  <ButtonsAboveTickets document={chiefPage.data?.page} />
   <section class="manager-workers" aria-label="Tasks">
     <PageTickets principal={{ kind: "chief", id: "chief" }} />
   </section>
