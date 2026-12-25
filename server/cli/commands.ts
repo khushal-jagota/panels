@@ -369,6 +369,18 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       option('live_stopped', '--live-stopped', boolean, { required: true }),
     ],
   );
+  command(
+    'environment take-over-machines',
+    'Make this stopped home the one that its machines accept. Stop every other copy of it first.',
+    [
+      option('database', '--database <FILE>', readable_path('file', true), { required: true }),
+      option('live_stopped', '--live-stopped', boolean, { required: true }),
+      option('yes', '--yes', boolean, {
+        default: false,
+        description: 'Confirm that no other copy of this home runs.',
+      }),
+    ],
+  );
   command('environment run', 'Replace this process with panels serve for one prepared instance.', [
     ...environment_inputs(['staging']),
     option('test_mode', '--test-mode', boolean, { default: false, hidden: true }),
