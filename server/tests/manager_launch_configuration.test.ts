@@ -8,6 +8,7 @@ import { registerArea } from '../core/authority/register.ts';
 import { installCompatibility } from '../core/http/compatibility.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
+import { add_account } from '../agent_accounts/index.ts';
 import { routes } from '../managers/routes.ts';
 import { create_manager } from '../managers/data.ts';
 import { manager_agent_key } from '../managers/supervisors.ts';
@@ -195,6 +196,37 @@ test('Manager configuration updates choices, pins existing backends, and applies
       manager_reasoning_effort: 'high',
       launch_configuration_is_explicit: 1,
     });
+
+    // An app that does not know accounts sends none, and must not take a chosen one away.
+    const work = database.write((tx) => add_account(tx, { program: 'codex', name: 'Work', now }));
+    const save = async (model: string, account: { employee_account_id?: string | null }) => {
+      const saved = await app.inject({
+        method: 'PUT',
+        url: `/api/managers/${target_id}/launch-defaults`,
+        payload: {
+          employee_backend: 'codex',
+          employee_launch_model: model,
+          employee_launch_reasoning_effort: 'high',
+          ...account,
+        },
+      });
+      const kept = database.read((sql) =>
+        sql.get('SELECT manager_model,manager_account_id FROM managers WHERE id=?', [target_id]),
+      );
+      return { status: saved.statusCode, kept };
+    };
+    const saved = (manager_model: string, manager_account_id: string | null) => ({
+      status: 200,
+      kept: { manager_model, manager_account_id },
+    });
+    const named = { employee_account_id: work.account_id };
+    expect(await save('sample-primary', named)).toEqual(saved('sample-primary', work.account_id));
+    expect(await save('sample-secondary', {})).toEqual(saved('sample-secondary', work.account_id));
+    expect((await save('sample-primary', { employee_account_id: 'acc_none' })).status).toBe(400);
+    const default_account = { employee_account_id: null };
+    expect(await save('sample-secondary', default_account)).toEqual(
+      saved('sample-secondary', null),
+    );
 
     const backend_change = await app.inject({
       method: 'PUT',

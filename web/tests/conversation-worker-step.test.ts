@@ -92,6 +92,11 @@ describe("a Worker step opener", () => {
       body: ["Git there uses the account sam."],
       action: { kind: "use_for_git", words: "Use mira instead" },
     });
+    for (const [name, line] of [
+      ["account_not_signed_in", 'The account "Work" is not signed in on Mac no. 2.'],
+      ["account_removed", 'The account "Work" was removed.'],
+      ["machine_code_old", "Update Regular Staff on Mac no. 2 first."],
+    ]) expect(cause(`${name}): ${line}`)).toMatchObject({ line, body: ["This task couldn’t start."] });
     // Any other text of the machine stays in the record.
     expect(cause("backend_did_not_start): spawn claude EACCES")).toMatchObject({
       line: "This task couldn’t start.", body: ["Mac 1 did not start the task."],

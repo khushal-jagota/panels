@@ -4,11 +4,6 @@ import { is_record } from '../../core/records.ts';
 import { parse_avatar_choice, parse_colour } from '../../managers/logic/avatar_choice.ts';
 import { is_new_skill_name } from '../../skills/new_name.ts';
 import type { WorkerTypeDefinition } from '../../worker_types/contracts.ts';
-import {
-  agentReviewer,
-  agentReviewerChoice,
-  type StageReviewerSetting,
-} from '../../shared/agentReviewer.ts';
 import { validate_definition } from '../../worker_types/registry.ts';
 import { definition_from_json, definition_to_json } from '../../worker_types/store.ts';
 import type { Package, PackageText, PackageTicketType, PackageWorkerType } from '../contracts.ts';
@@ -187,14 +182,7 @@ function worker_type(raw: unknown): PackageWorkerType {
         `In ${place}: the result of the stage "${stage.label}" has another label, "${field.label}". A person does not see it. Give both the same label.`,
       );
   }
-  // The accounts of the home that made the package do not exist here.
-  const stages = definition.stages.map((stage) => {
-    const agent = stage.reviewer === undefined ? null : agentReviewerChoice(stage.reviewer);
-    if (agent === null) return stage;
-    const { account_id: _account, ...choice } = agent;
-    return { ...stage, reviewer: agentReviewer(choice).id as StageReviewerSetting };
-  });
-  return JSON.parse(definition_to_json({ ...definition, stages }));
+  return JSON.parse(definition_to_json(definition));
 }
 function ticket_type(raw: unknown, index: number): PackageTicketType {
   const place = `Worker type ${index + 1}`;

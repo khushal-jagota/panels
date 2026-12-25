@@ -132,8 +132,8 @@ export function add_first_accounts(tx: TransactionSql, now: number): void {
   for (const { driver_kind } of BUILT_IN_MANIFESTS)
     tx.run(
       `INSERT INTO agent_accounts(account_id,backend_key,name,owner_kind,owner_id,is_default,created_at)
-       SELECT ?1,?1,?2,?3,?4,1,?5 WHERE NOT EXISTS (SELECT 1 FROM agent_accounts WHERE account_id=?1)`,
-      [driver_kind, FIRST_NAME, ...OWNER, now],
+       SELECT ?,?,?,?,?,1,? WHERE NOT EXISTS (SELECT 1 FROM agent_accounts WHERE account_id=?)`,
+      [driver_kind, driver_kind, FIRST_NAME, ...OWNER, now, driver_kind],
     );
 }
 function check_name(sql: ReadSql, program: string, name: string, account_id: string | null): void {

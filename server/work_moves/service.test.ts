@@ -39,6 +39,9 @@ import {
   authenticate_launch_token,
   canonical_principal,
 } from '../agent_identity/data.ts';
+import { add_account } from '../agent_accounts/index.ts';
+import { seed_card } from '../conversation/account_readings/fixture.ts';
+import { read_machine } from '../machines/data.ts';
 import { move_work } from './service.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import { work_move_status, unfinished_work } from './data.ts';
@@ -218,6 +221,40 @@ test('source unavailability, unproven cleanup and unpublished work never change 
   ).toMatchObject({ moved: false, error: expect.stringContaining('Update the destination') });
   expect(kill).not.toHaveBeenCalled();
   brings(true);
+  // A start there would fail only after the Worker left its machine.
+  const program = ticket.employee_backend;
+  const account_id = database.write((tx) => {
+    const added = add_account(tx, { program, name: 'Work', now }).account_id;
+    tx.run('UPDATE tickets SET employee_account_id=? WHERE id=?', [added, ticket.id]);
+    return added;
+  });
+  const { name } = database.read((sql) => read_machine(sql, ORIGINAL_MAC_MACHINE_ID));
+  const refusal = async () =>
+    (
+      await move_work(services, {
+        owner: { kind: 'ticket', id: ticket.id },
+        machine_id: ORIGINAL_MAC_MACHINE_ID,
+      })
+    ).error;
+  expect(await refusal()).toBe(`Update Regular Staff on ${name} first.`);
+  database.write((tx) =>
+    tx.run(
+      "UPDATE machine_presence SET lease_json=json_set(lease_json,'$.agent_accounts',json('true')) WHERE machine_id=?",
+      [ORIGINAL_MAC_MACHINE_ID],
+    ),
+  );
+  expect(await refusal()).toBe(`The account "Work" is not signed in on ${name}.`);
+  expect(registry.work_move_files_sent).not.toHaveBeenCalled();
+  database.write((tx) =>
+    seed_card(
+      tx,
+      ORIGINAL_MAC_MACHINE_ID,
+      program,
+      { identity: { status: 'authenticated' }, available_models: [] },
+      undefined,
+      account_id,
+    ),
+  );
   // Files that do not go refuse the move before the stop. The Worker runs on and takes messages.
   registry.work_move_files_sent.mockRejectedValueOnce(new Error('a.txt waits'));
   expect(
@@ -227,6 +264,9 @@ test('source unavailability, unproven cleanup and unpublished work never change 
     }),
   ).toMatchObject({ moved: false, error: 'a.txt waits' });
   expect(registry.work_move_files_sent).toHaveBeenCalledExactlyOnceWith(HOME_MACHINE_ID, ticket.id);
+  database.write((tx) =>
+    tx.run('UPDATE tickets SET employee_account_id=NULL WHERE id=?', [ticket.id]),
+  );
   expect(kill).not.toHaveBeenCalled();
   expect(read(database, ticket.id).conversation_id).toBe('conv_source');
   database.read((sql) => require_recipient_available(sql, { kind: 'ticket', id: ticket.id }));
