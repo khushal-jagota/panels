@@ -61,7 +61,8 @@ function recipients_line(found: Record<Copy, Set<string>>): string | null {
   const groups = (['to', 'cc', 'bcc'] as const).flatMap((copy) => {
     const all = [...found[copy]];
     if (all.length === 0) return [];
-    const mark = copy === 'to' ? '' : copy + ' ';
+    // The mark and its address stay on one line.
+    const mark = copy === 'to' ? '' : copy + '\u00a0';
     const more = all.length - MOST_NAMED;
     const named = all.slice(0, MOST_NAMED).map((person) => mark + person);
     return [named.join(', ') + (more > 0 ? ` and ${more} more${mark && ' ' + copy}` : '')];

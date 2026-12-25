@@ -3,7 +3,10 @@ import { request_words } from './request_words.ts';
 
 // Risk: a person allows a message on the closed row and does not see who else gets it.
 test('the closed row names each person who gets a request', () => {
-  const words = (input: object, direct = false) => request_words(JSON.stringify(input), direct);
+  const words = (input: object, direct = false) => {
+    const { about, recipients } = request_words(JSON.stringify(input), direct);
+    return { about, recipients: recipients?.replaceAll('\u00a0', ' ') ?? null };
+  };
   const mail = { to: 'ada@x.example', bcc: 'eve@x.example', subject: 'Thank you' };
   const both = 'To ada@x.example, bcc eve@x.example';
   expect(words(mail)).toEqual({ about: 'Thank you', recipients: both });

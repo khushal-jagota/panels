@@ -19,8 +19,8 @@
 </script>
 
 {#snippet line()}
-  <span class="icon">{@render icon()}</span><span class="label" class:accent>{linkLabels(label)}</span>
-  {#if preview}<span class="preview" class:whole={wholePreview} title={linkLabels(preview)}>{linkLabels(preview)}</span>{/if}
+  <span class="icon">{@render icon()}</span><span class="words" class:whole={wholePreview}><span class="label" class:accent>{linkLabels(label)}</span>
+  {#if preview}<span class="preview" title={linkLabels(preview)}>{linkLabels(preview)}</span>{/if}</span>
   {#if end}<span class="end">{end}</span>{/if}
 {/snippet}
 
@@ -42,7 +42,9 @@
   .label:has(+ .preview) { flex-shrink:0; max-width:70%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .label.accent { color:var(--cv-accent); }
   .preview { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--cv-system-ink); }
-  .preview.whole { flex-shrink:1; padding-block:var(--cv-s1); overflow:visible; white-space:normal; }
+  .words { display:contents; }
+  .words.whole { display:flex; flex-wrap:wrap; gap:0 var(--cv-s2); min-width:0; padding-block:var(--cv-s1); }
+  .whole .preview { overflow:visible; white-space:normal; }
   .end { flex:none; margin-inline-start:auto; color:var(--cv-system-ink); font-size:var(--cv-type-caption); }
   .inside { display:grid; gap:var(--cv-s3); padding:var(--cv-s2) var(--cv-s4) var(--cv-s4) calc(var(--cv-mark-slot) + var(--cv-s4)); color:var(--cv-t3); font:var(--cv-weight-body) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font); white-space:pre-line; }
   @media (max-width:720px) { button.card-line { min-height:40px; } }
