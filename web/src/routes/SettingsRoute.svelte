@@ -14,7 +14,7 @@
   import MachineSettings from "../components/settings/MachineSettings.svelte";
   import DeviceSettings from "../components/settings/DeviceSettings.svelte";
   import BackendSettings from "../components/settings/BackendSettings.svelte";
-  import GitHubSettings from "../components/settings/GitHubSettings.svelte";
+  import ConnectionSettings from "../components/settings/ConnectionSettings.svelte";
   import DiagnosticsSettings from "../components/settings/DiagnosticsSettings.svelte";
   import StickerSettings from "../components/settings/StickerSettings.svelte";
   import { parseUsageSelection } from "../lib/usageAddress";
@@ -38,7 +38,7 @@
   {:else if section === "devices"}<DeviceSettings {detail} />
   {:else if section === "machines"}<MachineSettings {detail} />
   {:else if section === "backends"}<BackendSettings />
-  {:else if section === "github"}<GitHubSettings />
+  {:else if section === "connections"}<ConnectionSettings />
   {:else if section === "stickers"}<StickerSettings />
   {:else}<DiagnosticsSettings />{/if}
 </div>
@@ -46,5 +46,5 @@
 <style>
   /* The scroller clips at its own edge. It takes the pane's side padding, so that a control
      whose label stands on the text line keeps its full background and focus ring. */
-  :global(.destination-pane--document > .resource > .skeleton-content:has(> .settings-screen)) { inset-inline:calc(-1 * var(--space-4)); padding-inline:var(--space-4); }
+  :global(.destination-pane--document > .resource > .skeleton-content:has(> :is(.settings-screen, .settings-sections--page))) { inset-inline:calc(-1 * var(--space-4)); padding-inline:var(--space-4); }
 </style>

@@ -41,7 +41,7 @@ At startup, each conversation publishes its status first, and the flags then fol
 
 The flags are separate because the events are separate. Held as one flag, a message and an ask that arrived second would raise no edge and reach nobody. Questions and permission requests expire with their turn. A pending key request still needs an answer after the turn ends.
 
-[Review](review.md) and “Needs an answer” both check the Chief’s current conversation for pending [key requests](credentials.md). The switch controls only the alert, which contains no request details.
+[Review](review.md) and “Needs an answer” both check the Chief’s current conversation for pending [key requests](connections.md#saved-keys). The switch controls only the alert, which contains no request details.
 
 A message push names its sender and shows a short plain-text preview. An approval push names the Ticket and the stage that waits. Both native and browser push use these words. Notifications and Live Activity titles use link labels before text limits apply. Text limits preserve complete visible characters. The source write saves this context with its edge, so later messages or stage changes do not replace it. If context creation fails, the core write still commits and the alert uses generic text. A push also carries a link and one replacement tag per subject. A newer push replaces the older one on the device. The link opens the Ticket, Chief, or Manager it is about.
 

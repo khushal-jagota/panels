@@ -94,7 +94,11 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
         ...native_fixture_options({
           paths: new ExecutorPaths(join(root, mode)),
           workspace_home: root,
-          native_skill_home: () => ({ path: root, skills_directory: 'skills' }),
+          native_skill_home: () => ({
+            path: root,
+            skills_directory: 'skills',
+            skill_form: 'links',
+          }),
           snapshot_directory: root,
           on_failure: (error) => {
             throw error;
@@ -252,7 +256,7 @@ test('a kill that could not be sent holds only its own Ticket or Manager, and a 
       ...native_fixture_options({
         paths: new ExecutorPaths(join(root, 'executor')),
         workspace_home: root,
-        native_skill_home: () => ({ path: root, skills_directory: 'skills' }),
+        native_skill_home: () => ({ path: root, skills_directory: 'skills', skill_form: 'links' }),
         snapshot_directory: root,
         on_failure: (error) => failures.push(error),
         factory: (resolved) => () => ({
@@ -389,7 +393,7 @@ test('managed Mac launch starts in the Ticket folder and names its prepared chec
     const options = native_fixture_options({
       paths,
       workspace_home: root,
-      native_skill_home: () => ({ path: root, skills_directory: 'skills' }),
+      native_skill_home: () => ({ path: root, skills_directory: 'skills', skill_form: 'links' }),
       snapshot_directory: root,
       factory: () => () => {
         throw new Error('No native process belongs to localization');
@@ -505,7 +509,7 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
       ...native_fixture_options({
         paths,
         workspace_home: root,
-        native_skill_home: () => ({ path: root, skills_directory: 'skills' }),
+        native_skill_home: () => ({ path: root, skills_directory: 'skills', skill_form: 'links' }),
         snapshot_directory: root,
         factory: () => () => {
           throw new Error('No native process belongs to localization');
@@ -781,7 +785,7 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
       const options = native_fixture_options({
         paths,
         workspace_home: root,
-        native_skill_home: () => ({ path: root, skills_directory: 'skills' }),
+        native_skill_home: () => ({ path: root, skills_directory: 'skills', skill_form: 'links' }),
         snapshot_directory: root,
         factory: () => () => {
           throw new Error('No native process belongs to localization');

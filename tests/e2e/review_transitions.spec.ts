@@ -119,10 +119,10 @@ test('the final page of The Boss follows the queue and a real press only, and gi
   const server = signalServer;
   await waitingMessages(server, 1);
   const manager = await api.post(server, '/api/managers', { title: 'Ferns', project_id: (await api.post(server, '/api/projects', { name: 'Garden' })).id });
-  const save = (html: string) => {
+  const save = (html: string, charts: object[] = []) => {
     const file = join(server.root, 'final.html');
     writeFileSync(file, html);
-    return cli(server, ['review-page', 'save'], { actor: 'chief', stdin: JSON.stringify({ page: { file, message_to: ['chief', manager.id] } }) });
+    return cli(server, ['review-page', 'save'], { actor: 'chief', stdin: JSON.stringify({ page: { file, message_to: ['chief', manager.id], charts } }) });
   };
   await save(MADE_PAGE);
   const context = await newContext();
@@ -152,6 +152,28 @@ test('the final page of The Boss follows the queue and a real press only, and gi
   await expect(made.locator('#cards')).toHaveText('Ticket 1, skipped');
   await expect(made.getByText('Review new')).toBeDisabled();
 
+  // A figure stands in its sentence as wide as its number, and the HTML does not learn the number.
+  const measure = await cli(server, ['measure', 'create'], { stdin: JSON.stringify({ project_id: manager.project_id, name: 'Visits', unit: '', origin: 'manual', kind: 'period_count', timezone: 'UTC', period: 'day' }) });
+  const visits = String(measure.id ?? measure.measure?.id);
+  const add = (delta: number) => api.post(server, `/api/measures/${visits}/manual-writes`, { request_id: `visits-${delta}`, date: '2026-07-04', expected_definition_revision: 1, basis: 'date', operation: 'increment', delta });
+  await add(12);
+  await save(MADE_PAGE + '<p>We had <b data-panels="figure" data-chart="visits"></b> visits.</p>', [{ type: 'chart', id: 'visits', kind: 'number', measure_id: visits }]);
+  const figure = page.locator('[data-review-page-charts] [data-chart-id="visits"]');
+  const place = made.locator('[data-chart="visits"]');
+  const right = async () => {
+    const [drawn, kept] = [await figure.boundingBox(), await place.boundingBox()];
+    return drawn && kept ? Math.abs(drawn.x + drawn.width - kept.x - kept.width) : 99;
+  };
+  await expect(figure).toContainText('12');
+  await expect.poll(right).toBeLessThan(2);
+  await add(98_000);
+  await expect(figure).toContainText('98,012');
+  await expect.poll(right).toBeLessThan(2);
+  expect(await made.locator('body').innerText()).not.toMatch(/98|12/);
+
+  // A row that can shrink hides its height, and its content then runs under the next row.
+  await save('<style>body{display:grid;grid-template-rows:minmax(0,1fr) auto}</style><main><button data-panels="review-new">Review new</button><button data-panels="review-skipped">Review skipped</button><div style="height:600px"></div></main><footer style="height:500px"></footer>');
+  await expect(page.locator('[data-review-page-state="is too tall for this window"]')).toBeVisible();
   await save('<button data-panels="review-new">Review new</button>');
   await expect(page.locator('[data-review-page-state="does not show review-skipped"] [data-review-return="skipped"]')).toBeVisible();
 });

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { takeFromReview } from "../lib/review/ownActs";
   import { type MenuPoint } from "../lib/contextMenu";
   import { createQuery } from "@tanstack/svelte-query";
   import type { TicketDetail } from "../lib/types";
@@ -63,7 +64,7 @@
     withoutMemory: Boolean(ticket.without_memory)
   }, {
     setBacklogged: backlogged => void act(() =>
-      mutateJsonAndWaitForScreen(`${path()}/${backlogged ? "backlog" : "resume"}`, { method: "POST", body: {} })),
+      takeFromReview(`ticket:${ticket.id}`, () => mutateJsonAndWaitForScreen(`${path()}/${backlogged ? "backlog" : "resume"}`, { method: "POST", body: {} }))),
     deleteTicket: () => askDelete(ticket.id, ticket.manager_id ?? null),
     moveMachine: () => move?.openDialog(),
     saveStartingBranch: branch => void saveStartingBranch(branch),

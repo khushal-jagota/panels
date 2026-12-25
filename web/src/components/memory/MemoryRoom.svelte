@@ -7,7 +7,7 @@
   import { timingProgress } from "../../lib/motion/timings";
 
   let { scene, lit = false, crowded = false, children }: {
-    scene: "memory" | "learn" | "models" | "search" | "off";
+    scene: "memory" | "learn" | "models" | "accounts" | "search" | "off";
     /** The lamps are on. Only the last scene has both. */
     lit?: boolean;
     /** The step needs the room of the picture on a phone. */
@@ -45,7 +45,7 @@
   .room :global(.memory-card) { --tone-secondary: var(--office-card-secondary); --tone-tertiary: var(--office-card-secondary); --page-card-pad: 14px; border-radius: var(--radius-lg); background: var(--surface-1); overflow: clip; }
   .scene { position: absolute; right: 0; bottom: 0; width: max(108cqw, 178cqh * .82, 900px); aspect-ratio: 16 / 9; mask-image: linear-gradient(transparent, #000 24%), linear-gradient(90deg, transparent 12%, #000 46%); mask-composite: intersect; }
   img { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .lit { opacity: 0; transition: opacity 700ms var(--timing-ease); }
+  .lit { opacity: 0; transition: opacity var(--motion-lamps) var(--timing-ease); }
   .lit.on { opacity: 1; }
   /* In a small window the words reach the picture, so it starts further right. */
   @container (min-width: 701px) and (max-width: 860px) { .scene { mask-image: linear-gradient(transparent, #000 24%), linear-gradient(90deg, transparent 44%, #000 72%); } }

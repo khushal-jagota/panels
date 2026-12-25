@@ -6,6 +6,7 @@
   import { modelDisplayName } from "../../lib/conversation/composer";
   import { agentsFor, chosenModel, modelIdOf, saveMemory, searchKeyFailure, searchService, setupFailure, setupState, SETUP_STEPS, signedOutAgents,
     type MemoryChoices, type MemoryView, type ModelUse, type SearchKey, type SearchServiceId, type SetupStep } from "../../lib/memory/memory";
+  import { learnsFrom, WHAT_IT_LEARNS } from "../../lib/memory/sources";
   import { queries } from "../../lib/queryCatalogue";
   import { settingsHref } from "../../lib/settings/address";
   import { saveFailureText } from "../../lib/settings/saveFailure";
@@ -16,9 +17,12 @@
   import LearnCards from "./LearnCards.svelte";
   import MemoryModelRow from "./MemoryModelRow.svelte";
   import MemoryRoom from "./MemoryRoom.svelte";
+  import MemorySources from "./MemorySources.svelte";
   import SearchKeySteps from "./SearchKeySteps.svelte";
 
   const memory = createQuery(() => queries.memory());
+  const sources = createQuery(() => queries.memorySources());
+  const accounts = $derived(learnsFrom(sources.data));
   const client = useQueryClient();
   /** What the person chose here. It shows at once, before the server has it. */
   let edits = $state<Pick<Partial<MemoryChoices>, "only_my_taste" | "notes_model" | "memory_model">>({});
@@ -104,7 +108,7 @@
     <p class="settings-none">This installation cannot set this up now. <a href={settingsHref("self-improving")}>Self-improving staff</a></p>
   </SettingsRead>
 {:else if setup !== "done" || turnedOnHere}
-  <MemoryRoom scene={step === "on" ? "off" : step} lit={setup === "done"} crowded={step === "search"}>
+  <MemoryRoom scene={step === "on" ? "off" : step} lit={setup === "done"} crowded={step === "accounts" || step === "search"}>
     {#if setup === "done"}
       <OfficeStep name="learning" title="Your staff is learning." lead="Work as usual. It learns from each task that you finish.">
         {#snippet buttons()}<Button variant="primary" href="#/review">Go to Review</Button>{/snippet}
@@ -129,6 +133,11 @@
         {/each}
         {#snippet buttons()}<Button variant="primary" disabled={saving || signedOut.length > 0 || !complete} onclick={keepModels}>Continue</Button>{@render failure()}{/snippet}
       </OfficeStep>
+    {:else if step === "accounts"}
+      <OfficeStep name="accounts" title="Learn from your accounts." lead={WHAT_IT_LEARNS} wide>
+        <MemorySources setup />
+        {#snippet buttons()}<Button variant={accounts ? "primary" : "secondary"} disabled={saving} onclick={() => void next()}>{accounts ? "Continue" : "Skip"}</Button>{@render failure()}{/snippet}
+      </OfficeStep>
     {:else if step === "search"}
       <OfficeStep name="search" title="Help your staff find things." lead="Your staff searches its memory by exact words. With a key from one of these services, it also finds things that mean the same. With Voyage, the first 200 million tokens are free." wide>
         <SearchKeySteps bind:id={service} bind:key problem={keyProblem} onenter={() => void saveKey()} />
@@ -145,6 +154,7 @@
           {#each [
             ["Learns", view.choices?.only_my_taste ? "Only your taste" : "Your taste and your work", "learn"],
             ["Models", `${modelName("notes")} and ${modelName("memory")}`, "models"],
+            ["Accounts", accounts ?? "None", "accounts"],
             ["Search", view.search_service ? `By meaning, with ${searchService(view.search_service).name}` : "By exact words", "search"],
           ] as const as [label, description, to] (to)}
             <SettingsRow {label} {description}>{#snippet control()}<Button variant="ghost" disabled={starting} aria-label={`Change ${label}`} onclick={() => change(to)}>Change</Button>{/snippet}</SettingsRow>

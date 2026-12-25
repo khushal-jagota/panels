@@ -3,7 +3,7 @@ import type { BackendInstanceId } from '../drivers/core/identity.ts';
 export const NIGHT_INTERVALS = [1, 2, 7] as const;
 export type NightInterval = (typeof NIGHT_INTERVALS)[number];
 
-export const SETUP_STEPS = ['memory', 'learn', 'models', 'search', 'on'] as const;
+export const SETUP_STEPS = ['memory', 'learn', 'models', 'accounts', 'search', 'on'] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
 /** The services for search by meaning, with the names that a person sees. */
 export const SEARCH_SERVICES = {
@@ -144,6 +144,36 @@ export interface MemoryCommandDescription {
   readonly name: string;
   readonly description: string;
   readonly input_schema: unknown;
+}
+
+// For the sources outside, such as mail.
+
+/** The same slug again replaces the page. GBrain takes facts only from these types. */
+export interface OutsidePage {
+  readonly slug: string;
+  readonly type: 'note' | 'tweet' | 'meeting';
+  readonly title: string;
+  readonly date: string;
+  readonly text: string;
+}
+/** One place that the memory learns from. GBrain keeps where it stopped, under this ID. */
+export interface OutsideSource {
+  /** At most 32 small letters, digits and hyphens. */
+  readonly id: string;
+  /** GBrain reads it itself, or it gets the new pages. */
+  readonly from:
+    | {
+        /** The options of `gbrain sources add`. */
+        readonly options: readonly string[];
+        /** Only the process of this reading gets it. */
+        readonly environment: Readonly<Record<string, string>>;
+      }
+    | { readonly pages: readonly OutsidePage[] };
+}
+export interface MemoryReading {
+  readonly time_zone: string;
+  /** Ends when GBrain has all that is new. */
+  read(source: OutsideSource): Promise<void>;
 }
 
 /** What is said in a conversation when a message goes to its agent. */

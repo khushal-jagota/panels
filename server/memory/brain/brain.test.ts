@@ -4,12 +4,13 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { monotonic_seconds } from '../../lifecycle/configuration.ts';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
@@ -29,7 +30,8 @@ case "$name $1" in
   "gbrain apply-migrations") [ ! -e "$(dirname "$0")/cut-off" ] || exit 1 ;;
   "gbrain init") mkdir -p "$GBRAIN_HOME/.gbrain"; echo "{}" > "$GBRAIN_HOME/.gbrain/config.json" ;;
   "gbrain auth") echo gbrain_token ;;
-  "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"}}' ;;
+  "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"},"sources":[{"id":"default","local_path":"/old/pages"},{"id":"quo-1","local_path":"/old/outside-pages/quo-1"},{"id":"gmail-1","local_path":"/old/brain/.gbrain/clones/gmail-1"},{"id":"slack-1","local_path":null}]}' ;;
+  "gbrain sync") if [ -e "$(dirname "$0")/reads-for-hours" ]; then exec sleep 600; fi ;;
   "gbrain jobs") exec sleep 600 ;;
   "gbrain migrate")
     [ -e "$(dirname "$0")/service-is-away" ] && exit 1
@@ -76,6 +78,7 @@ function home() {
     folder,
     cut_off_mark: join(programs, 'cut-off'),
     service_is_away: join(programs, 'service-is-away'),
+    reads_for_hours: join(programs, 'reads-for-hours'),
     calls: () => readFileSync(join(programs, 'calls'), 'utf8').split('\n'),
     brain(gbrain_version: string) {
       const brain = new Brain({
@@ -113,7 +116,8 @@ test('a program that ends starts again, and the memory works without a model', a
   await answers();
 });
 
-// Risk: a restored home starts with an empty memory, or saves with the token of the old home.
+// Risk: a restored home starts with an empty memory, saves with the token of the old home, or
+// GBrain does not start because a source outside still has its folder in the old home.
 test('a restored copy loads once, with its notes and a new token', async () => {
   const { brain: make, folder, calls } = home();
   folder.change_state({ gbrain_version: '1', gbrain_token: 'gbrain_old' });
@@ -132,6 +136,41 @@ test('a restored copy loads once, with its notes and a new token', async () => {
   ]);
   expect(folder.read_state()?.gbrain_token).toBe('gbrain_token');
   expect(existsSync(folder.load_copy_mark)).toBe(false);
+  expect(calls().filter((call) => call.includes('set-path'))).toEqual([
+    `gbrain sources set-path default ${folder.pages}`,
+    `gbrain sources set-path quo-1 ${join(folder.outside_pages, 'quo-1')}`,
+    'gbrain sources set-path gmail-1 --clear',
+  ]);
+});
+
+// Risk: agents do not find a page from outside, or a stop waits for the hours of a first reading.
+test('a reading adds its source once, and a stop ends it', async () => {
+  const { brain: make, folder, calls, reads_for_hours } = home();
+  const brain = make('1');
+  await brain.run(SETTINGS);
+  const page = { slug: 'x/7', type: 'tweet', title: 'A "post"', date: '2026-12-24' } as const;
+  const read = (text: string, id = 'x-1') =>
+    brain.read({ id, from: { pages: [{ ...page, text }] } });
+  // Each of them asks GBrain for its sources, and the answer to one must not undo the other.
+  await Promise.all([read('one'), read('one', 'x-2'), read('one', 'x-3')]);
+  for (const id of ['x-1', 'x-2', 'x-3']) await read('two', id);
+  expect(readFileSync(join(folder.outside_pages, 'x-1/x/7.md'), 'utf8')).toBe(
+    '---\ntype: "tweet"\ntitle: "A \\"post\\""\ndate: "2026-12-24"\n---\n\ntwo\n',
+  );
+  const syncs = () => calls().filter((call) => call.startsWith('gbrain sync'));
+  const added = calls().filter((call) => call.startsWith('gbrain sources add'));
+  expect(added.sort()).toEqual(
+    ['x-1', 'x-2', 'x-3'].map((id) =>
+      expect.stringMatching(new RegExp(`^gbrain sources add ${id} .*--federated$`)),
+    ),
+  );
+  expect(syncs()).toHaveLength(6);
+  writeFileSync(reads_for_hours, '');
+  const reading = expect(read('three')).rejects.toThrow();
+  await vi.waitFor(() => expect(syncs()).toHaveLength(7));
+  await brain.stop();
+  await reading;
+  expect(brain.activity).toBe('off');
 });
 
 // Risk: a new GBrain changes the only database, so the older Panels cannot open it any more.
@@ -146,13 +185,28 @@ test('a new version copies the database first, and the older version gets that c
   };
   await run('1');
   writeFileSync(note, 'old');
+  const mail = join(folder.clones, 'gmail-1/mail.md');
+  mkdirSync(dirname(mail), { recursive: true });
+  writeFileSync(mail, 'old');
+  // A full disk, for example: without a whole copy nothing changes, and no half copy stays.
+  renameSync(folder.choices_file, `${folder.choices_file}.away`);
+  await expect(make('2').run(SETTINGS)).rejects.toThrow('ENOENT');
+  expect(existsSync(`${folder.copy_before_update}.new`)).toBe(false);
+  expect(folder.read_state()).toMatchObject({ gbrain_version: '1', database_is_changing: false });
+  expect(calls().join()).not.toContain('apply-migrations');
+  renameSync(`${folder.choices_file}.away`, folder.choices_file);
   await run('2');
   const steps = calls().filter((call) => /copy-before-update|apply-migrations/.test(call));
-  expect(steps[0]).toMatch(/^pg_dump/);
-  expect(steps[1]).toContain('apply-migrations');
+  expect(steps).toEqual([
+    expect.stringMatching(/^pg_dump/),
+    expect.stringMatching(/^pg_dump/),
+    expect.stringContaining('apply-migrations'),
+  ]);
   writeFileSync(note, 'changed by the new version');
+  writeFileSync(mail, 'read by the new version');
   await run('1');
   expect(readFileSync(note, 'utf8')).toBe('old');
+  expect(readFileSync(mail, 'utf8')).toBe('old');
   const loaded = () => calls().filter((call) => /^pg_restore .*--dbname/.test(call));
   const before_update = expect.stringContaining(join(folder.copy_before_update, 'database.dump'));
   expect(loaded()).toEqual([before_update]);

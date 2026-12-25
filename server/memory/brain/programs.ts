@@ -34,9 +34,12 @@ export function memory_programs(
     postgres: (name) => join(root, 'postgres/bin', name),
   };
 }
-export function shipped_gbrain_version(): string {
-  const release = JSON.parse(readFileSync(new URL('../release.json', import.meta.url), 'utf8')) as {
-    gbrain: { version: string };
-  };
-  return release.gbrain.version;
+export const shipped_gbrain_version = (): string =>
+  gbrain_version_in(new URL('../release.json', import.meta.url));
+/** Null for an app without the memory. */
+export function gbrain_version_of_app(app: string): string | null {
+  const release = join(app, 'server/memory/release.json');
+  return existsSync(release) ? gbrain_version_in(release) : null;
 }
+const gbrain_version_in = (release: string | URL): string =>
+  (JSON.parse(readFileSync(release, 'utf8')) as { gbrain: { version: string } }).gbrain.version;

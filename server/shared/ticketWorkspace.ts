@@ -80,6 +80,8 @@ export interface ValidWorkspaceTicket
   ticket_status: string;
   worker_error_reason?: string;
   worker_error_detail?: string;
+  /** Why the Worker waits for GitHub before it starts. */
+  github_wait?: string;
   is_backlogged: boolean;
   blocked: boolean;
   blocker_summary: WorkspaceBlockers;

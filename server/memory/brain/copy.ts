@@ -112,11 +112,19 @@ export async function write_copy_before_update(
   postgres: CopySource,
 ): Promise<void> {
   const next = `${folder.copy_before_update}.new`;
-  await make_empty(next);
-  await postgres.dump(join(next, 'database.dump'));
-  await copy_pages(folder, next, new Map());
-  await write_facts(folder, next);
-  await replace(next, folder.copy_before_update);
+  try {
+    await make_empty(next);
+    await postgres.dump(join(next, 'database.dump'));
+    await copy_pages(folder, next, new Map());
+    if (existsSync(folder.clones))
+      await cp(folder.clones, join(next, 'clones'), { recursive: true, preserveTimestamps: true });
+    await write_facts(folder, next);
+    await replace(next, folder.copy_before_update);
+  } catch (error) {
+    // It can have filled the disk of the whole home.
+    await rm(next, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 async function unfinished_work(postgres: CopySource, dump: string): Promise<string | null> {

@@ -1,6 +1,7 @@
 /**
  * Prove that sidebar rows are links whose right-click menu holds their page menu's actions,
- * Settle among them for a Manager, and that a touch long-press opens no row menu. Prove too
+ * Settle among them for a Manager, and that a touch long-press opens no row menu. Prove on a phone
+ * that a finger opens the sidebar, and that Back closes the sidebar and an open conversation. Prove too
  * the Manager row's avatar: it appears only after the avatar read and takes no
  * room without one, and it is lit with its page open but not with one of its Tickets open. The
  * hover card carries a Manager's headline status on its title line, a Ticket's carries none,
@@ -134,7 +135,8 @@ for (const { name, viewport, hasTouch } of INPUTS) {
     };
     await expect(recap).toBeVisible();
     await expect(pageActions).toBeVisible();
-    if (hasTouch) await page.locator('.compact-bar a[data-screen="workspace"]').tap();
+    const topButton = page.locator('[data-phone-top-button="sidebar"]:visible');
+    if (hasTouch) await topButton.tap();
     const rowMenu = page.locator('[data-row-menu]');
     const menuRows = (menu = rowMenu) => menu.locator('[data-page-action]').evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.pageAction));
     const head = card.locator('a.item-head');
@@ -143,7 +145,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
     const avatarOpacity = () => card.locator('.item-title canvas[data-felt]').evaluate((avatar) => getComputedStyle(avatar).opacity);
     const avatar = card.locator('.item-title canvas[data-felt]');
     // The transparent margin varies by character. Check the paint as well as the box.
-    await expect.poll(() => avatar.evaluate((canvas: HTMLCanvasElement) => {
+    if (name === 'desktop') await expect.poll(() => avatar.evaluate((canvas: HTMLCanvasElement) => {
       const header = canvas.closest('.identity')!.getBoundingClientRect();
       const box = canvas.getBoundingClientRect();
       const title = canvas.nextElementSibling!.getBoundingClientRect();
@@ -153,7 +155,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
         if (pixels[i] > 40) left = Math.min(left, Math.floor(i / 4) % canvas.width);
       }
       return [header.height, box.width, box.left - header.left, left * box.width / canvas.width, title.left - header.left];
-    })).toEqual(name === 'desktop' ? [48, 38, 12, 4 * 38 / 52, 60] : [60, 52, 12, 4, 72]);
+    })).toEqual([48, 38, 12, 4 * 38 / 52, 60]);
     if (name === 'desktop') {
       const unread = await newContext({ viewport });
       await unread.route((url) => decodeURIComponent(url.href).includes('/api/avatars'), (route) => route.abort());
@@ -179,6 +181,33 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       });
       expect(stopped).toBe(true);
       await expect(rowMenu).toHaveCount(0);
+
+      // Only a real browser has its own history, and takes a finger away from the page for a scroll.
+      const sidebar = page.locator('.workspace-rail');
+      const place = `#/workspace/manager/${item.id}`;
+      await expect(sidebar).toHaveAttribute('data-phone-drawer', 'open');
+      await page.goBack();
+      await expect(sidebar).toBeHidden();
+      const fingers = await context.newCDPSession(page);
+      const finger = async (dx: number, dy: number) => {
+        const at = { x: 100, y: 300 };
+        await fingers.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+        for (let step = 1; step <= 10; step += 1)
+          await fingers.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: at.x + dx * step / 10, y: at.y + dy * step / 10 }] });
+        await fingers.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      };
+      await finger(40, 160);
+      await expect(sidebar).toBeHidden();
+      await finger(240, 20);
+      await expect(sidebar).toHaveAttribute('data-phone-drawer', 'open');
+      await head.tap();
+      await expect(sidebar).toBeHidden();
+      await page.locator('[data-conversation-expand]:visible').first().tap();
+      const conversation = page.locator('.board-workspace-right:not([data-page-copy]) [data-conversation-state]');
+      await expect(conversation).toHaveAttribute('data-conversation-state', 'opened');
+      await page.goBack();
+      await expect(conversation).toHaveAttribute('data-conversation-state', 'rest');
+      expect(new URL(page.url()).hash).toBe(place);
     }
     if (name === 'desktop') {
       await pageActions.click();

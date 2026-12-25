@@ -278,6 +278,21 @@ test.each(['socket', 'https'] as const)(
       // On the local socket, observe the first failed replay attempt before reopening.
       if (transport === 'https') await pause(35_000);
       else await vi.waitFor(() => expect(peer_error).toContain('Outbox delivery failed'));
+      // Risk: a service action that waits like another write runs again after a broken link.
+      const service_call = () =>
+        command('ipc', {
+          kind: 'write',
+          payload: {
+            operation: 'service.call',
+            arguments: {
+              path: '/api/connections/run',
+              body: { account: 'nobody', tool: null, input: {} },
+            },
+          },
+        });
+      expect((await service_call()).error).toMatchObject({
+        message: 'The home is not available. Nothing was sent.',
+      });
       const offline_seconds = (performance.now() - stopped_at) / 1000;
       expect(read_finished).toBe(false);
       expect(write_finished).toBe(false);
@@ -301,6 +316,21 @@ test.each(['socket', 'https'] as const)(
       expect((read_result.result as JsonObject).id).toBe(turn.ticket_id);
       expect(write_result.error).toBeNull();
       expect(write_result.unconfirmed ?? null).toBeNull();
+      // The home is near only after the next lease.
+      await vi.waitFor(
+        async () =>
+          expect((await service_call()).result).toMatchObject({
+            error: { message: expect.stringContaining('Nothing is connected as nobody') },
+          }),
+        { timeout: 20_000, interval: 250 },
+      );
+      // Risk: a paused home reads as an action that can have happened.
+      const pause_admission = server.context.write_admission;
+      const generation = pause_admission.close('update', 'writes_closed');
+      expect((await service_call()).error).toMatchObject({
+        message: expect.stringContaining('Nothing was done.'),
+      });
+      pause_admission.reopen_if_current(generation);
       const revision = () =>
         server!.context.database.read(
           (sql) =>

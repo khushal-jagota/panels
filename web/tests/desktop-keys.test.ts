@@ -65,7 +65,7 @@ describe("the desktop key", () => {
     for (const path of sources.filter((path) => path.endsWith(".svelte")))
       for (const [, names] of read(path).matchAll(/class="([^"{]*\bdisclosure-row\b[^"{]*)"/g))
         for (const name of names.split(/\s+/)) rowClasses.add(name);
-    expect([...rowClasses]).toEqual(expect.arrayContaining(["page-line", "cv-item-row", "k-row", "c2-failed-line", "step-title", "group-toggle", "checklist-header"]));
+    expect([...rowClasses]).toEqual(expect.arrayContaining(["page-line", "cv-item-row", "card-line", "c2-failed-line", "step-title", "group-toggle", "checklist-header"]));
     const open = /\.(open|is-open|expanded)\b|\[aria-expanded=["']?true["']?\]|\[open\]/;
     const namesRow = (selector: string) => [...(selector.split(/[\s>+~]+/).at(-1) ?? "").matchAll(/\.([\w-]+)/g)].some(([, name]) => rowClasses.has(name));
     const resting: string[] = [];

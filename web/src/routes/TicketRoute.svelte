@@ -7,6 +7,7 @@
   import { postOwnerSend } from "../lib/conversation/ownerSend";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
   import { EXTERNAL_LOCALE } from "../lib/ticketMachines";
+  import ConnectGitHubLink from "../components/connections/ConnectGitHubLink.svelte";
   import MachineStatus from "../components/machines/MachineStatus.svelte";
   import MachineIdentity from "../components/machines/MachineIdentity.svelte";
 
@@ -420,6 +421,7 @@
             </div>
           {/if}
           <WorkerErrorLine ticket={detail} restart={workerRestartAction} />
+          {#if detail.github_wait}<p class="github-wait" role="status" data-github-wait>{detail.github_wait}. {#if detail.github_wait.includes("sign-in to GitHub")}<ConnectGitHubLink />{:else}It starts by itself after that.{/if}</p>{/if}
           {#if headerError}<ErrorLine error={headerError} />{/if}
           </div>
           {:else if ticket.error && !whole}<ErrorLine error={ticket.error} />{/if}
@@ -539,6 +541,7 @@
   .ticket-col { padding-top:0; }
   .command-running { margin:0; color:var(--tone-secondary); }
   .slowed-down { margin:0; padding:var(--cv-s2) var(--list-pad) var(--cv-s3) calc(var(--list-inset) + var(--cv-s4)); font:var(--list-row); color:var(--cv-t2); }
+  .github-wait { margin:var(--space-3) 0 0; color:var(--tone-secondary); }
   .ticket-doc { scrollbar-gutter:auto; isolation:isolate; }
   .ticket-head { padding-top:var(--page-top); }
   .ticket-title-row { display:block; }

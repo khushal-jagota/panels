@@ -12,7 +12,7 @@ import type {
   TicketWorkflowDefinition,
 } from './contracts.ts';
 import { MAX_COMMAND_TIME_LIMIT_SECONDS } from './contracts.ts';
-import { MAX_NAME_LENGTH as MAX_CREDENTIAL_NAME_LENGTH } from '../credentials/configuration.ts';
+import { MAX_NAME_LENGTH as MAX_CREDENTIAL_NAME_LENGTH } from '../connections/keys/index.ts';
 import { isStageReviewerSetting } from '../shared/agentReviewer.ts';
 import { validate_definition, workflow_manifest } from './registry.ts';
 import { review_questions, require_review_stage } from '../tickets/logic/review_questions.ts';

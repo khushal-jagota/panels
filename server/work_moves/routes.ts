@@ -52,7 +52,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     system.write_admission.on_open(() => {
       for (const operation of resume_moves_with_messages(database))
         runtime.submit(
-          { database, system, registry, now: () => clock.nowUnix(), principal: OWNER },
+          {
+            ...{ database, system, registry },
+            github: services.github,
+            now: () => clock.nowUnix(),
+            principal: OWNER,
+          },
           operation,
         );
     });
@@ -64,6 +69,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       database: services.database,
       system: services.conversationSystem,
       registry: app.executor_registry,
+      github: services.github,
       now: () => services.clock.nowUnix(),
       principal: services.identity(request).principal,
     };
