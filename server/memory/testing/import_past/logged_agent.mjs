@@ -30,6 +30,17 @@ const kept = join(
   readings,
   `${createHash('sha256').update(`${model}\n${text}`).digest('hex')}.json`,
 );
+/** An answer that the learning refuses must be asked again, so it is not kept. */
+const is_whole = (result) => {
+  try {
+    const value = JSON.parse(result.slice(result.indexOf('{'), result.lastIndexOf('}') + 1));
+    return kind === 'reading'
+      ? typeof value.note === 'object' && value.note !== null
+      : value.pasted.every(({ message, starts, ends }) => message >= 1 && starts && ends);
+  } catch {
+    return false;
+  }
+};
 mkdirSync(readings, { recursive: true, mode: 0o700 });
 const began = Date.now();
 const finish = (out, code, paid) => {
@@ -55,7 +66,13 @@ const finish = (out, code, paid) => {
     failed: code !== 0 || answer.is_error === true,
   };
   appendFileSync(log, `${JSON.stringify(row)}\n`, { mode: 0o600 });
-  if (is_kept && paid && !row.failed && typeof answer.result === 'string')
+  if (
+    is_kept &&
+    paid &&
+    !row.failed &&
+    typeof answer.result === 'string' &&
+    is_whole(answer.result)
+  )
     writeFileSync(kept, out, { mode: 0o600 });
   process.stdout.write(out);
   process.exitCode = code;

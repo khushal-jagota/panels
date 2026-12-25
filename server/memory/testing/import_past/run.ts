@@ -245,12 +245,19 @@ try {
             : read_day_work(sql, subject_id, moment, TIME_ZONE),
         );
         try {
-          const answers: string[] = [];
-          for (const text of reading_questions(work))
-            answers.push(
-              (await memory.front.run_agent({ size: 'small', text, uses_memory: false })).text,
-            );
-          const { note } = read_reading(answers);
+          const ask = async () => {
+            const answers: string[] = [];
+            for (const text of reading_questions(work))
+              answers.push(
+                (await memory.front.run_agent({ size: 'small', text, uses_memory: false })).text,
+              );
+            return read_reading(answers);
+          };
+          // A small model sometimes writes JSON with a fault.
+          const { note } = await ask().catch((error: unknown) => {
+            if (error instanceof SyntaxError) return ask();
+            throw error;
+          });
           const views = Object.values(note).flat().length;
           if (views === 0) no_view++;
           appendFileSync(join(home, 'readings.jsonl'), `${JSON.stringify({ ...one, views })}\n`, {
