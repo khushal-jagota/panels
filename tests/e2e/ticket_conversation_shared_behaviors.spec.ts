@@ -29,7 +29,7 @@ import {
   openTicketConversation,
   post,
 } from './support/conversation.ts';
-import { read_encrypted, read_metadata } from '../../server/credentials/data.ts';
+import { read_metadata, read_sealed_values } from '../../server/connections/keys/data.ts';
 
 test('test_agent_questions_survive_reload_submit_as_one_map_and_replay_answers', async ({
   signalServer,
@@ -780,7 +780,7 @@ test('test_private_credential_save_survives_reload_and_reaches_the_actual_wire',
       const metadata = read_metadata(sql, body.credential.id);
       expect(metadata.reference.name).toBe(requestedName + '_edited');
       expect(metadata.revision).toBe(1);
-      expect(read_encrypted(sql, metadata.id).ciphertext.includes(Buffer.from(secret))).toBe(false);
+      expect(read_sealed_values(sql, metadata.id).map(({ sealed }) => sealed.includes(secret))).toEqual([false]);
     }),
   );
   const events = (await getJson(server, `/api/conversation/conversations/${conversationId}/history?limit=100`)).events;
