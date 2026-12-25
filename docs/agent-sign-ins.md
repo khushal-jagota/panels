@@ -48,7 +48,7 @@ OpenAI lets a person use the ChatGPT plan only in the application that the perso
 - The program keeps the lasting sign-in in its own files, in `agent-sign-ins/<agent>` beside the database. Only the account of the home can read this folder. It is apart from the OpenCode or Pi that the person uses.
 - No backup and no move of the home takes this folder. After a move, the person signs in again.
 - The program renews the token. One program at a time works in the folder, so all that ask share one renewal. A renewal uses no model.
-- If the program fails, the home gives the present token until its end, and tries again after 30 seconds. The state is `ended` when OpenCode says that OpenAI refused the sign-in. Pi does not say why it fails. So the home waits 15 minutes, and then checks that OpenAI answers.
+- If the program fails, the home gives the present token until its end, and tries again after 30 seconds. No program says if OpenAI refused the sign-in. So the state is `ended` when a program did not renew for 15 minutes and OpenAI answers.
 - A new sign-in works in `<agent>.next` and replaces the old one only when it is complete.
 - `finish` opens the address where the browser ended, because the program waits there for it.
 - `sign_out` runs the sign-out of the program and then removes the folder.

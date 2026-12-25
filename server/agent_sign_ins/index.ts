@@ -75,9 +75,7 @@ export class AgentSignIns {
         kind === 'chatgpt'
           ? chatgpt
           : 'kind' in kind
-            ? new OwnProgramAtHome(backend_key, agent, kind, programs, now_ms, (secret) =>
-                openai.models(secret),
-              )
+            ? new OwnProgramAtHome(backend_key, agent, kind, programs, now_ms, openai)
             : new KeySignIn(
                 `agent_key:${backend_key}`,
                 kind,

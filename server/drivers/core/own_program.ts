@@ -12,8 +12,11 @@ export interface OwnProgramSignIn {
   readonly minimum_version: string;
   /** The program ends with 0 by itself after the browser came back to it. */
   readonly sign_in: CommandSignInRecipe;
-  /** Renews the token when few minutes are left. Null: the program itself says that it ended. */
-  token(program: HomeProgram): Promise<HomeProgramToken | null>;
+  /**
+   * Renews the token when few minutes are left. No program says if OpenAI refused the renewal: it
+   * fails, or gives the old token again.
+   */
+  token(program: HomeProgram): Promise<HomeProgramToken>;
   sign_out(program: HomeProgram): Promise<unknown>;
   /** A model of the ChatGPT plan, as this agent names it. */
   offered(model: OfferedModel): OfferedModel;

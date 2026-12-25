@@ -6,6 +6,7 @@ import { PlannerError } from '../../core/contracts.ts';
 import { RENEW_BEFORE_END_MS } from '../../drivers/core/own_program.ts';
 import type { HomeProgramToken, OwnProgramSignIn } from '../../drivers/core/own_program.ts';
 import { SignInEngine } from '../../drivers/sign_in/engine.ts';
+import type { OpenAiRequests } from '../chatgpt/requests.ts';
 import { SIGN_IN_NEEDED_CODE } from '../contracts.ts';
 import type {
   AgentSignInMaterial,
@@ -21,7 +22,7 @@ import { make_private, program_environment, program_in, program_path } from './p
 const STATE_FILE = 'panels-state.json';
 /** Many machines can ask again each few seconds while OpenAI does not answer. */
 const TRY_AGAIN_MS = 30_000;
-/** Some programs do not say why they cannot renew. After this time a person is asked. */
+/** No program says why it did not renew. After this time a person must sign in again. */
 const GIVE_UP_MS = 15 * 60_000;
 const FINISH_MS = 60_000;
 
@@ -42,7 +43,7 @@ export class OwnProgramAtHome implements PageSignIn {
   private readonly recipe: OwnProgramSignIn;
   private readonly host: ProgramHost;
   private readonly now_ms: () => number;
-  private readonly plan_models: (secret: string) => Promise<readonly OfferedModel[]>;
+  private readonly openai: OpenAiRequests;
   private readonly folder: string;
   private attempt: Attempt | null = null;
   private token: HomeProgramToken | null = null;
@@ -58,13 +59,13 @@ export class OwnProgramAtHome implements PageSignIn {
     recipe: OwnProgramSignIn,
     host: ProgramHost,
     now_ms: () => number,
-    plan_models: (secret: string) => Promise<readonly OfferedModel[]>,
+    openai: OpenAiRequests,
   ) {
     this.agent = agent;
     this.recipe = recipe;
     this.host = host;
     this.now_ms = now_ms;
-    this.plan_models = plan_models;
+    this.openai = openai;
     this.folder = join(host.folder, backend_key);
   }
   view(): HomeSignInView {
@@ -155,7 +156,7 @@ export class OwnProgramAtHome implements PageSignIn {
   }
   async models(): Promise<readonly OfferedModel[]> {
     const { secret } = await this.current();
-    return (await this.plan_models(secret)).map((model) => this.recipe.offered(model));
+    return (await this.openai.models(secret)).map((model) => this.recipe.offered(model));
   }
   close(): void {
     void this.end_attempt();
@@ -180,7 +181,7 @@ export class OwnProgramAtHome implements PageSignIn {
     if (this.token !== null && this.now_ms() < this.token.ends_at_ms) return this.token;
     const saved = this.read();
     if (saved === null || saved.ended) throw this.needed();
-    if (this.now_ms() - this.failing.since_ms >= GIVE_UP_MS && (await openai_answers())) {
+    if (this.now_ms() - this.failing.since_ms >= GIVE_UP_MS && (await this.openai.answers())) {
       await this.save({ ...saved, ended: true });
       throw this.needed();
     }
@@ -190,11 +191,6 @@ export class OwnProgramAtHome implements PageSignIn {
     const saved = this.read();
     if (saved === null) throw this.needed();
     const token = await this.recipe.token(this.program(this.folder));
-    if (token === null) {
-      this.token = null;
-      await this.save({ ...saved, ended: true });
-      throw this.needed();
-    }
     const left = token.ends_at_ms - this.now_ms();
     if (left <= 0) throw new Error('The program gave an ended token.');
     if (left <= RENEW_BEFORE_END_MS && token.secret === this.token?.secret)
@@ -307,10 +303,3 @@ function is_older(version: string, minimum: string): boolean {
   const part = [0, 1, 2].find((index) => has![index] !== needs![index]);
   return part !== undefined && has![part]! < needs![part]!;
 }
-const openai_answers = (): Promise<boolean> =>
-  fetch('https://auth.openai.com/.well-known/openid-configuration', {
-    signal: AbortSignal.timeout(10_000),
-  }).then(
-    ({ ok }) => ok,
-    () => false,
-  );

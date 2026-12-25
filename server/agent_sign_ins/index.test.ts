@@ -212,6 +212,8 @@ test('a fault of a company keeps the sign-in, and a refused one asks for a perso
   await expect(borrowed()).rejects.toMatchObject({ code: 'retry_later' });
   program.order({ renewal: 'refused' });
   now += 31_000;
+  await expect(borrowed()).rejects.toMatchObject({ code: 'retry_later' });
+  now += 15 * 60_000;
   await expect(borrowed()).rejects.toMatchObject({ code: 'agent_sign_in_needed' });
   expect(sign_ins.list().find(({ backend_key }) => backend_key === 'opencode')).toMatchObject({
     state: 'ended',

@@ -28,8 +28,7 @@ export const opencode_home_program: OwnProgramSignIn = {
   },
   async token(program) {
     const saved = await login(program);
-    // OpenCode empties a login that OpenAI refused.
-    if (!saved?.value.access) return null;
+    if (saved === undefined) throw new Error('OpenCode has no ChatGPT login.');
     const { access, expires, metadata } = saved.value;
     return { secret: access, ends_at_ms: expires, account_label: metadata?.email ?? null };
   },
