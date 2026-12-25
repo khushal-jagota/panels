@@ -40,6 +40,10 @@ import { order_removal, removal_order } from '../executor/machine/removal/order.
 import { copy_folder, store_folder } from '../connections/replica/saved.ts';
 import { COPY_MARKER } from '../skills/native_publication.ts';
 import { remove_once, server_confirms_removal } from '../executor/machine/removal/run.ts';
+import {
+  comeback_line,
+  crontab_with,
+} from '../executor/machine/runtime/service_manager_comeback.ts';
 import { MachineHttpClient } from '../executor/machine/transport/http.ts';
 import { MachineLeaseLoop, MachinePresence } from '../executor/machine/transport/presence.ts';
 import { HomeExecutorRegistry } from '../executor/registry.ts';
@@ -619,6 +623,7 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
 // Risk: a wrong address erased an app before. A machine erases itself only for its own server.
 test('a machine erases itself only for its own server, not for a redirect, another server or an old one', async () => {
   await check_old_server_folders();
+  check_crontab_lines();
   const root = folder();
   const servers: Server[] = [];
   cleanups.push(() => servers.forEach((server) => server.close()));
@@ -686,6 +691,18 @@ function write_server_link(database: DatabaseSync, id: string, number: number, s
   database
     .prepare('INSERT INTO server_link VALUES(1,?,?,?,?)')
     .run(id, number, state === 'moved' ? 'https://new.example' : null, state);
+}
+// Risk: a change of Regular Staff's own crontab line loses or breaks a line of the person.
+function check_crontab_lines() {
+  const user = { username: 'ada', uid: 1000 };
+  const units = ['com.panels.home.machine', '50%'].map((name) => `/home/ada/units/${name}.service`);
+  const own = '# my jobs\nMAILTO=""\n\n0 7 * * * date +\\%F';
+  const lines = units.map((unit) => comeback_line(unit, user));
+  const both = units.reduce((text, unit, index) => crontab_with(text, unit, lines[index]!), own);
+  expect(both).toBe([own, ...lines, ''].join('\n'));
+  expect(both).not.toMatch(/[^\\]%/);
+  expect(crontab_with(both, units[0]!, null)).toBe([own, lines[1], ''].join('\n'));
+  expect(crontab_with(own, units[0]!, null)).toBe(own);
 }
 // Risk: Remove deletes a server that did not move to the present home, or the only copy of a home.
 async function check_old_server_folders() {
