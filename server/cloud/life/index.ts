@@ -227,7 +227,7 @@ export class CloudLife {
     database.write((tx) => {
       if (machine_joined(tx, machine_id) && !machine_is_removed(tx, machine_id))
         write_problem(tx, machine_id, { kind: 'lost' }, now_ms());
-      else end_cloud_computer(tx, machine_id);
+      else end_cloud_computer(tx, machine_id, false);
     });
     return true;
   }
@@ -404,9 +404,11 @@ export class CloudLife {
   private async delete_box({ machine_id, account_id }: CloudComputer): Promise<void> {
     this.close_links(machine_id);
     const { database } = this.parts;
-    if (account_id !== null && database.read((sql) => account_exists(sql, account_id)))
+    const reachable =
+      account_id !== null && database.read((sql) => account_exists(sql, account_id));
+    if (reachable)
       await this.within_life(this.parts.seller(account_id).remove(this.name(machine_id)));
-    database.write((tx) => end_cloud_computer(tx, machine_id));
+    database.write((tx) => end_cloud_computer(tx, machine_id, reachable));
     this.held_awake.delete(machine_id);
     this.reserved.delete(machine_id);
   }

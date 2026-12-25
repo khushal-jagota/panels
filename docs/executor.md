@@ -152,6 +152,17 @@ After a server move, the owner or Chief can separately choose “Move everything
 
 A machine that supports preparation for attachment steers advertises it in its lease. Home asks that machine to verify the files before it sends the steer to the exact active turn. The file transfer uses the existing authenticated input route and runs outside the native command queue. Older machines keep the ordinary held path for attachments.
 
+### Login folders
+
+[Several accounts of one agent](conversations.md#several-accounts-of-one-agent) says what an account is and which one a start uses.
+
+`server/executor/machine/login_folders/` turns a program and an account into the folder and environment that the program starts with. A start, its skills, sign-in and sign-out, model lists, allowance and recorded usage all get the folder there.
+
+- **The first account** is the login that the machine account has itself. A request without `account_id` means this one, never "the default account". It keeps its own folder and environment.
+- **An added account** has the folder `<executor root>/agent-accounts/<program>/<account_id>`. It gets none of the provider keys of the machine, because a key can win over a login. It always gets `HOME`, because an agent without its folder and `HOME` uses the login of the machine. Only a sign-in makes the folder. Each other request for a missing folder is refused with "This account is not signed in on this machine."
+
+A driver manifest must say `accounts: 'several'` or `accounts: 'one'`. `several` needs proof that the whole login stays in the folder on Linux and on a Mac. `every_program.test.ts` then runs each such driver with two accounts and a fake program. The program must get the folder in a variable that it reads itself. A `PLAN_` variable is not enough, because only Panels reads it. If a driver turns such a variable into another one, it must do so for the sign-in and the sign-out too, with `sign_in_environment`. Panels does not open the login files. A lease with `agent_accounts: true` says that the machine supports added accounts. Older machine code ignores the field and starts the first account.
+
 ## Command runs
 
 A command stage runs one shell command for a Ticket on the Ticket's machine. The home puts the run in that machine's mailbox with the command text, a time limit and a context. A machine that is away gets it when it returns. The home refuses a run for a machine whose code does not say that it supports runs, and that machine keeps all its agent work. The home Ticket uses the same path through the home's own machine code.

@@ -12,6 +12,8 @@ import { connector_ways } from './accounts/ways/connector.ts';
 import { program_ways } from './accounts/ways/program.ts';
 import type { WaysToSignIn } from './accounts/ways/contracts.ts';
 import { ConnectionCards } from './cards/index.ts';
+import { ConnectionCopies } from './copies.ts';
+import type { ReplicaSource } from './replica/home.ts';
 import { tool_label } from './cards/logic/card_words.ts';
 import type { ConnectorOutcome, ConnectorTool } from './connector/client.ts';
 import type { Connector } from './connector/process.ts';
@@ -36,6 +38,7 @@ export interface ConnectionRuntime
     RequestCardRuntime,
     Pick<AccountsRuntime, 'client' | 'service' | 'renewable_logins' | 'seal' | 'unseal' | 'now'> {
   readonly connector: Connector;
+  readonly vault: ReplicaSource['vault'];
   /** Where the connector keeps its files. */
   readonly directory: string;
   /** Removes each file that held a key before, when no backup needs it. */
@@ -56,6 +59,7 @@ export class ConnectionOperations {
   readonly accounts: Accounts;
   readonly cards: ConnectionCards;
   readonly files: ServiceFiles;
+  readonly copies: ConnectionCopies;
   private readonly rule: Permissions;
   private readonly logins: Logins;
   private readonly runtime: ConnectionRuntime;
@@ -103,6 +107,7 @@ export class ConnectionOperations {
       ]),
     );
     this.accounts = new Accounts({ ...shared, logins, ways });
+    this.copies = new ConnectionCopies({ ...shared, accounts: this.accounts });
   }
 
   /** Null: any agent can see this service. */
@@ -156,6 +161,24 @@ export class ConnectionOperations {
     return tool;
   }
 
+  /** Only reading can happen two times without harm. False also if nothing says what the call does. */
+  async only_reads({
+    account,
+    tool,
+    input,
+  }: Readonly<Pick<ActionRequest, 'account' | 'tool' | 'input'>>): Promise<boolean> {
+    if (tool === null)
+      return (
+        /^(GET|HEAD)$/i.test(String(input.method)) &&
+        // Some services take another method from a header.
+        !Object.keys(input.headers ?? {}).some((name) => /override/i.test(name))
+      );
+    try {
+      return (await this.find_tool(this.accounts.find(account), tool)).effect === 'read';
+    } catch {
+      return false;
+    }
+  }
   /** Asks the permissions, acts, and gives the result, the refusal of the service or the card. */
   async run(ctx: Caller, request: ActionRequest): Promise<ActionAnswer> {
     const row = this.accounts.find(request.account);
@@ -171,9 +194,13 @@ export class ConnectionOperations {
         input:
           'principal' in ctx ? this.files.name_files(ctx.principal, request.input) : request.input,
         script: request.script,
+        only_reads: request.only_reads,
       });
       if (answer.state === 'waiting') return answer;
-      if (answer.state === 'blocked') throw new PlannerError('agent_forbidden', answer.reason);
+      if (answer.state === 'blocked') {
+        if (answer.signed_out) return failed(SIGNED_OUT, answer.reason);
+        throw new PlannerError('agent_forbidden', answer.reason);
+      }
       const result = await this.perform(answer.permit);
       return 'principal' in ctx ? await this.files.hand_over(ctx.principal, result) : result;
     });
@@ -188,10 +215,11 @@ export class ConnectionOperations {
     action: ProgramAction,
     act: (login: string) => Promise<Acted<T>>,
   ): Promise<ProgramAnswer<T>> {
-    const { account_id, tools, input, after_allow, sign_in_reason } = action;
+    const { account_id, tools, unclear, input, after_allow, sign_in_reason } = action;
     const { service, service_name } = this.accounts.read(account_id);
     if (caller !== null && 'principal' in caller && this.home_only(service))
       throw new PlannerError('agent_forbidden', `Only Regular Staff itself uses ${service_name}.`);
+    await this.checked(account_id);
     // A lease of the cards still saves in a pause, and no new work can start there.
     const { write_admission } = this.runtime.core;
     if (!write_admission.admits('write')) throw write_admission.refusal();
@@ -203,7 +231,10 @@ export class ConnectionOperations {
               state: 'run' as const,
               permit: await this.rule.for_regular_staff(account_id, tools, input),
             }
-          : await this.rule.ask({ ctx: caller, account_id, actions: tools, input, after_allow });
+          : await this.rule.ask({
+              ctx: caller,
+              ...{ account_id, actions: tools, unclear, input, after_allow },
+            });
       return answer.state === 'run'
         ? { state: 'run' as const, ...this.logins.open_own(answer.permit) }
         : answer;
@@ -254,22 +285,29 @@ export class ConnectionOperations {
     const { service } = this.accounts.read(account_id);
     return await this.ask_for_sign_in(asker, service, 'To do what you allowed', account_id);
   }
+  /**
+   * After a restore, an account waits until the check asked its service. The check itself never
+   * comes here: it opens each login with a permit of its own.
+   */
+  private async checked(account_id: string): Promise<void> {
+    if (this.accounts.read(account_id).checked_at === null) await this.checking;
+  }
   /** Only here does an action go to the connector, and only the action of the permit. */
   private async perform(permit: Permit, late: RequestContext | null = null): Promise<ActionResult> {
     const { client } = this.runtime;
     const { actions, input } = permit;
     if (actions !== 'request' && actions.length !== 1)
       throw new Error('The connector does one action at a time.');
-    // After a restore, an account waits until this check asked its service.
-    if (this.accounts.read(permit.account_id).checked_at === null) await this.checking;
+    await this.checked(permit.account_id);
     const row = this.logins.open(permit);
+    const name = actions === 'request' ? null : actions[0]!;
     const { result, outcome } = await act(
       client,
       row,
       row.connector_id!,
-      actions === 'request' ? null : actions[0]!,
-      actions === 'request' ? input : this.files.without_shown_name(input),
-      () => this.only_reads(row, permit),
+      name,
+      name === null ? input : this.files.without_shown_name(input),
+      () => this.only_reads({ account: row.account_id, tool: name, input }),
     );
     if (!outcome) return result;
     // The service already answered, so a fault here must not hide that.
@@ -281,12 +319,8 @@ export class ConnectionOperations {
       ? failed(SIGNED_OUT, await this.ask_again(late, row.account_id))
       : result;
   }
-  private async only_reads(row: AccountRow, { actions, input }: Permit): Promise<boolean> {
-    if (actions === 'request') return /^(GET|HEAD)$/i.test(String(input.method));
-    const tool = await this.find_tool(row, actions[0]!).catch(() => null);
-    return tool?.effect === 'read';
-  }
   private async send_by_program(permit: Permit, asker: RequestContext): Promise<ActionResult> {
+    await this.checked(permit.account_id);
     const { row, login } = this.logins.open_own(permit);
     const acted = await this.program(row)!.send(login, permit.input);
     const answer = await this.judged(asker, row, 'To do what you allowed', acted);
@@ -320,6 +354,7 @@ export class ConnectionOperations {
     };
     this.timer = setInterval(run, 60 * 60 * 1000);
     this.timer.unref();
+    this.copies.start();
     run();
     void cards
       .shield_operation(() => cards.tell_unknown_outcomes())
@@ -333,6 +368,7 @@ export class ConnectionOperations {
   }
   async close(options: StopOptions): Promise<void> {
     if (this.timer) clearInterval(this.timer);
+    this.copies.stop();
     try {
       await this.cards.finish_operations(options);
     } finally {

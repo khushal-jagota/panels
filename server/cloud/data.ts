@@ -1,6 +1,7 @@
 /** The stored part of a cloud computer. Its machine row says who it is, and its presence says how it is. */
 import { randomUUID } from 'node:crypto';
 import { connected_accounts } from '../connections/connected.ts';
+import { forget_copies } from '../connections/copies.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import type { KeptWorkView } from '../machines/contracts.ts';
@@ -139,8 +140,16 @@ export function insert_cloud_computer(
   ]);
   return machine_id;
 }
-/** The seller has no box of it any more. */
-export function end_cloud_computer(tx: TransactionSql, machine_id: string): void {
+/**
+ * `box_is_deleted`: the seller confirmed it, so the copies of the logins went with its disk. Else
+ * Settings, Machines goes on naming them, because the box can still be there.
+ */
+export function end_cloud_computer(
+  tx: TransactionSql,
+  machine_id: string,
+  box_is_deleted: boolean,
+): void {
+  if (box_is_deleted) forget_copies(tx, machine_id);
   write_problem(tx, machine_id, null, 0);
   tx.run('UPDATE cloud_computers SET account_id=NULL WHERE machine_id=?', [machine_id]);
 }

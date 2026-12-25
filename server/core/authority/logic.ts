@@ -106,7 +106,12 @@ export function commandTarget(
   const ticket = (id: string): Target => ({ kind: 'ticket', id });
   const review = (id: string): Target => ({ kind: 'review', id });
   if (route.endsWith('/send') && body.owner_read_through_sequence != null) return panels;
+  // Every agent can ask for fresh figures. It changes nothing that belongs to a person.
+  if (route === '/api/agent-accounts/refresh') return null;
   if (family === 'schedules' && actor.kind === 'manager') return owned(actor);
+  // The route takes only the scripts of the caller itself.
+  if (family === 'watches' && (actor.kind === 'manager' || actor.kind === 'ticket'))
+    return owned(actor);
   // A Manager can save a Worker type. The rule to ask the User first is for the agent.
   if (family === 'worker-types' && method === 'POST' && actor.kind === 'manager')
     return owned(actor);
@@ -189,7 +194,7 @@ export function commandTarget(
   if (family === 'connections') {
     // Each agent acts through the permissions of the account, and it asks in its own name.
     if (read) return section === 'sign-ins' ? panels : null;
-    return ['run', 'files', 'sign-in-requests'].includes(section ?? '') ? null : panels;
+    return ['run', 'files', 'sign-in-requests', 'waits'].includes(section ?? '') ? null : panels;
   }
   if (family === 'conversation') {
     if (section === 'search') return owned(actor);

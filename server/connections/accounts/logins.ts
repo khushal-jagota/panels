@@ -132,8 +132,11 @@ export class Logins {
     const now = this.runtime.database.read((sql) => data.find_account(sql, row.account_id));
     return now?.state !== 'active' || !is_same_login(now, row);
   }
-  /** `use` holds no write permit while its action runs, so this takes one. */
-  private async stop(row: AccountRow): Promise<void> {
+  /**
+   * Stops the account only if it still has this login. `use` holds no write permit while its action
+   * runs, so this takes one.
+   */
+  async stop(row: AccountRow): Promise<void> {
     await this.runtime.cards.shield_operation(async () =>
       this.runtime.database.write((tx) => {
         const now = data.find_account(tx, row.account_id);

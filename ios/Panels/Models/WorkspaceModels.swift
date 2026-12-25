@@ -190,6 +190,12 @@ struct MachineCatalog: Decodable, Sendable {
         var color: String? = nil
         var runningWorkers: Int? = nil
         var waitingTickets: Int? = nil
+        /// Only for a machine that is away and has a copy of the connections.
+        var worksAlone: WorksAlone? = nil
+    }
+    struct WorksAlone: Decodable, Sendable {
+        let sinceMs: Double
+        let untilMs: Double
     }
     let machines: [Machine]
 }

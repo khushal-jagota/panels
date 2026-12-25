@@ -152,7 +152,8 @@ export function ticket_creation_options(
     employee_launch_reasoning_effort =
       'employee_launch_reasoning_effort' in raw
         ? body_opt_str(raw, 'employee_launch_reasoning_effort')
-        : undefined;
+        : undefined,
+    employee_account_id = body_opt_str(raw, 'employee_account_id');
   const manager =
       'manager' in raw
         ? parse_manager(raw.manager)
@@ -175,6 +176,7 @@ export function ticket_creation_options(
     employee_backend,
     employee_launch_model,
     employee_launch_reasoning_effort,
+    employee_account_id,
     blocked_by_ticket_ids,
     stage_review_questions:
       'stage_review_questions' in raw
@@ -350,7 +352,13 @@ export async function discover_ticket_model(database: AreaServices['database'], 
     const destination = database.read((sql) =>
       resolve_destination(sql, body_opt_str(raw, 'machine_id'), backend),
     );
-    const model = await discover_model(database, destination.machine_id, backend, preference);
+    const model = await discover_model(
+      database,
+      destination.machine_id,
+      backend,
+      preference,
+      body_opt_str(raw, 'employee_account_id'),
+    );
     if (!preference && model) body = { ...raw, employee_launch_model: model };
   }
   return body;

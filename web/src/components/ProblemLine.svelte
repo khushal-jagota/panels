@@ -40,6 +40,7 @@
   .is-open .problem-line { border-radius: var(--radius-md) var(--radius-md) 0 0; }
   .card { background: var(--problem-surface); border-radius: 0 0 var(--radius-md) var(--radius-md); padding: 0 var(--space-3) var(--space-3) calc(var(--space-3) + 6px + var(--space-2)); color: var(--problem-text); font-size: var(--type-body); line-height: var(--leading-body); }
   .card :global(p) { margin: 0 0 var(--space-1); }
+  .card :global(p a) { color: var(--link-ink); }
   .card :global(.failure) { color: var(--accent-error); }
   .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
 </style>

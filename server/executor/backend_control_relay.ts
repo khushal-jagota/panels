@@ -4,6 +4,7 @@ import type { BackendRequest, JsonObject } from './wire.generated.ts';
 import { BackendControlSecrets } from './backend_control_secrets.ts';
 import { BACKEND_CONTROL_LIMIT_SECONDS, USAGE_SUMMARY_LIMIT_SECONDS } from './configuration.ts';
 import { GITHUB_CONTROL_KEY } from '../github/contracts.ts';
+import { MACHINE_CODE_OLD } from '../ticket_workspaces/start_failures.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../lifecycle/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
@@ -14,7 +15,7 @@ export interface MachineBackendControls {
   /** The machine's code can install agents. Absent: it cannot. */
   readonly installs?: boolean;
   submit_return_url?(
-    backend_key: string,
+    target: Pick<BackendRequest, 'backend_key' | 'account_id'>,
     session_id: string,
     return_url: string,
     options?: { signal?: AbortSignal },
@@ -27,7 +28,7 @@ export class HomeBackendControlRelay implements MachineBackendControls {
   >;
   private readonly presence: Pick<
     MachinePresenceService,
-    'is_present' | 'supports_backend_controls'
+    'is_present' | 'supports_backend_controls' | 'takes_accounts'
   >;
   private readonly secrets = new BackendControlSecrets();
   private readonly cancellation = new AbortController();
@@ -35,7 +36,10 @@ export class HomeBackendControlRelay implements MachineBackendControls {
   private closing?: Promise<void>;
   constructor(
     mailbox: Pick<SqliteCommandMailbox, 'put_backend_request' | 'wait_result' | 'withdraw_waiting'>,
-    presence: Pick<MachinePresenceService, 'is_present' | 'supports_backend_controls'>,
+    presence: Pick<
+      MachinePresenceService,
+      'is_present' | 'supports_backend_controls' | 'takes_accounts'
+    >,
   ) {
     this.mailbox = mailbox;
     this.presence = presence;
@@ -71,6 +75,12 @@ export class HomeBackendControlRelay implements MachineBackendControls {
               : 'Update machine code before you update a provider CLI.',
         ),
       );
+    if (
+      request.account_id !== undefined &&
+      request.account_id !== request.backend_key &&
+      !this.presence.takes_accounts()
+    )
+      return Promise.reject(new HttpError(503, MACHINE_CODE_OLD));
     const signal =
       options.signal === undefined
         ? this.cancellation.signal
@@ -87,7 +97,7 @@ export class HomeBackendControlRelay implements MachineBackendControls {
     return this.secrets.take('', id);
   }
   async submit_return_url(
-    backend_key: string,
+    target: Pick<BackendRequest, 'backend_key' | 'account_id'>,
     session_id: string,
     return_url: string,
     options: { signal?: AbortSignal } = {},
@@ -95,7 +105,7 @@ export class HomeBackendControlRelay implements MachineBackendControls {
     const secret_id = this.secrets.keep('', return_url);
     try {
       return await this.request(
-        { backend_key, operation: 'sign_in_return_url', session_id, secret_id },
+        { ...target, operation: 'sign_in_return_url', session_id, secret_id },
         options,
       );
     } finally {

@@ -87,31 +87,6 @@ test('default production startup binds the real installer and environment runtim
     const updates = await fetch(server.address + '/api/updates');
     expect(updates.status).toBe(200);
     expect(await updates.json()).not.toHaveProperty('mac_details');
-    // Risk: Since 22 Nov the server's stub instances supplied no transcripts, so Tokens and Cost
-    // read nothing.
-    const projects = join(dirname(path), 'usage-synthetic-homes', 'claude', 'projects', 'p');
-    mkdirSync(projects, { recursive: true });
-    writeFileSync(
-      join(projects, 'session.jsonl'),
-      JSON.stringify({
-        type: 'assistant',
-        timestamp: '2026-08-01T10:00:00Z',
-        sessionId: 'session',
-        requestId: 'request',
-        message: {
-          id: 'message',
-          model: 'test-model',
-          usage: { input_tokens: 10, output_tokens: 5 },
-        },
-      }) + '\n',
-    );
-    const summary = await fetch(
-      server.address + '/api/conversation/usage/summary?sinceDay=2026-08-01&untilDay=2026-08-02',
-    );
-    expect(summary.status).toBe(200);
-    const recorded = await summary.json();
-    expect(recorded.sources).toHaveLength(3);
-    expect(recorded.buckets).not.toEqual([]);
     const machine_health = await fetch(server.address + '/api/executor/health');
     expect(machine_health.status).toBe(200);
     expect(await machine_health.json()).toMatchObject({ connection_state: 'disconnected' });

@@ -43,6 +43,7 @@ import { extract_git_export, remove_owned_tree } from './archive.ts';
 import { require_generated_schema_frontier } from './migrations.ts';
 import { resolved_path, expand_path } from '../paths.ts';
 import { exists, is_symlink } from '../backup/evidence.ts';
+import { timed_step } from './step_times.ts';
 import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
 
 const BUILD_PATH = dirname(process.execPath) + ':/usr/local/bin:/usr/bin:/bin';
@@ -131,16 +132,22 @@ async function install_app_dependencies(
       if (created !== undefined) await rmdir(directory);
     }
   };
-  await run('server', ['npm', 'ci', '--omit=dev', '--prefix', join(root, 'server')]);
-  if (await exists(join(root, 'web/package-lock.json')))
-    await run('web', ['npm', 'ci', '--prefix', join(root, 'web')]);
-  if (await exists(join(root, 'web/package.json')))
-    await run('web', ['npm', 'run', 'build', '--prefix', join(root, 'web')]);
+  await timed_step('server packages', () =>
+    run('server', ['npm', 'ci', '--omit=dev', '--prefix', join(root, 'server')]),
+  );
+  await timed_step('web app', async () => {
+    if (await exists(join(root, 'web/package-lock.json')))
+      await run('web', ['npm', 'ci', '--prefix', join(root, 'web')]);
+    if (await exists(join(root, 'web/package.json')))
+      await run('web', ['npm', 'run', 'build', '--prefix', join(root, 'web')]);
+  });
   for (const name of PRODUCTION_PACKAGE_EXCLUDED_PATHS) {
     assert_release_execution(execution);
     await rm(join(root, 'server/node_modules', name), { recursive: true, force: true });
   }
-  await remove_never_loaded_files(join(root, 'server/node_modules'), execution);
+  await timed_step('remove unused files', () =>
+    remove_never_loaded_files(join(root, 'server/node_modules'), execution),
+  );
   for (const name of [
     'web/node_modules',
     ...BUILT_IN_MANIFESTS.flatMap(({ manifest }) => manifest.install?.pruned_paths ?? []),
@@ -249,7 +256,7 @@ export async function export_app(
       { timeout_seconds: null, environment: git_environment(object_directory, workspace) },
       execution,
     );
-    await extract_git_export(archive, payload, execution);
+    await timed_step('unpack', () => extract_git_export(archive, payload, execution));
     own_payload = true;
     await validate_app_tree(payload);
     source_digest = await digest_app_source(payload);
@@ -303,10 +310,11 @@ export async function build_exported_app(
   try {
     let runtime_contract: AppManifest['runtime_contract'] = null;
     if (options.install_dependencies)
-      runtime_contract =
+      runtime_contract = await timed_step('native files', () =>
         options.target.system === 'darwin'
-          ? await complete_mac_home_runtime(payload, execution)
-          : await complete_node_runtime(payload, execution, options.target);
+          ? complete_mac_home_runtime(payload, execution)
+          : complete_node_runtime(payload, execution, options.target),
+      );
     assert_release_execution(execution);
     await write_app_entrypoints(payload, requested, dependencies, execution, options.target);
     manifest = {

@@ -68,6 +68,15 @@ extension MachineCatalog.Machine {
         guard isAway, let waitingTickets else { return running }
         return running + ", \(waitingTickets) \(waitingTickets == 1 ? "Worker waits" : "Workers waiting")"
     }
+    /// The same words as `web/src/lib/machines/logic/worksAlone.ts`.
+    var worksAloneLine: String? {
+        guard let worksAlone else { return nil }
+        let moment = { (milliseconds: Double) in
+            Date(timeIntervalSince1970: milliseconds / 1000)
+                .formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+        }
+        return "Away since \(moment(worksAlone.sinceMs)). It can work with a copy of your connections until \(moment(worksAlone.untilMs))."
+    }
 }
 
 /// What a machine's row says under its line, from `web/src/components/machines/MachineStatus.svelte`.

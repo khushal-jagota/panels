@@ -22,6 +22,7 @@ import { read_ticket_workspace_repository } from '../ticket_workspaces/repositor
 import { replace_cloud_computer } from '../work_moves/removed_machine.ts';
 import { create_operation } from '../work_moves/operations.ts';
 import { OWNER } from '../core/contracts.ts';
+import { copies_of } from '../connections/copies.ts';
 import { bind_cloud_computers } from './bound.ts';
 import { CLOUD_ACCOUNT, read_cloud_computer } from './data.ts';
 import { CloudComputers } from './index.ts';
@@ -48,7 +49,7 @@ function home(
   initialize_server_location(database);
   const boxes = new Set<string>();
   const calls: string[] = [];
-  const refuse: { make?: BoxRefusal; connect?: BoxRefusal } = {};
+  const refuse: { make?: BoxRefusal; connect?: BoxRefusal; remove?: BoxRefusal } = {};
   const seller: BoxSeller = {
     stay_awake_command: ['true'],
     async make(name) {
@@ -58,6 +59,7 @@ function home(
     },
     async remove(name) {
       calls.push('remove');
+      if (refuse.remove) throw refuse.remove;
       boxes.delete(name);
     },
     async connect() {
@@ -256,8 +258,17 @@ test('a box is made for work, sleeps after it, wakes for the next work, and goes
   )!;
   at.database.write((tx) => turn_cloud(tx, false));
   at.edit(DONE);
+  // The logins on its disk count as there until the seller deleted the box.
+  at.database.write((tx) =>
+    tx.run("INSERT INTO connection_copies VALUES(?,'notes','Notes','Studio',1)", [at.machine_id]),
+  );
+  const copies = () => at.database.read((sql) => copies_of(sql, at.machine_id)).length;
+  at.refuse.remove = new BoxRefusal('other', 'not now');
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect([at.boxes.size, copies()]).toEqual([1, 1]);
+  delete at.refuse.remove;
   await at.until(() => expect(at.view()).toBeNull());
-  expect([at.boxes.size, at.open.links]).toEqual([0, 0]);
+  expect([at.boxes.size, at.open.links, copies()]).toEqual([0, 0, 0]);
 
   const pushed = `ticket/${at.ticket.id}-work`;
   at.database.write((tx) =>

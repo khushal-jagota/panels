@@ -18,7 +18,7 @@ import * as step_attempts from './data/step_attempts.ts';
  * A version check needs neither the Ticket fields nor the role and skill text. */
 export function ticket_start_values(sql: ReadSql, database: Database, ticket_id: string) {
   const ticket = sql.get<EmployeeLaunchConfiguration & { id: string }>(
-    'SELECT id,employee_backend,employee_launch_model,employee_launch_reasoning_effort FROM tickets WHERE id=?',
+    'SELECT id,employee_backend,employee_launch_model,employee_launch_reasoning_effort,employee_account_id FROM tickets WHERE id=?',
     [ticket_id],
   );
   if (!ticket) throw new PlannerError('not_found', 'ticket not found', { ticket_id });

@@ -44,6 +44,7 @@ import {
 import { message_content_text } from '../../conversation/message_content.ts';
 import {
   BackendPromptRejected,
+  BackendSpawnFailed,
   ContextCompacted,
   TurnEnded,
 } from '../../conversation/backends/contracts.ts';
@@ -52,6 +53,8 @@ import { run as run_cli } from '../../cli/main.ts';
 import { decode_event_arguments, encode_backend_event } from '../../executor/backend_events.ts';
 import type { CommandResult } from '../../cli/contracts.ts';
 import type { SentPiece } from '../../conversation/http.ts';
+import type { ResolvedConversationStart } from '../../conversation/contracts.ts';
+import { ACCOUNT_NOT_SIGNED_IN } from '../../ticket_workspaces/start_failures.ts';
 import { AutomaticStartAdmission } from '../../conversation/start_admission/index.ts';
 import { NOTICE_SUBMISSION_PREFIX } from '../../needs/contracts.ts';
 import { HOME_MACHINE_ID } from '../../execution_identity.ts';
@@ -156,7 +159,10 @@ export interface Actor {
   preview_delete(ticket: string): Promise<Response>;
   /** `panels ticket delete`. */
   delete(ticket: string, confirmation?: string): Promise<Response>;
-  restart_worker(ticket: string): Promise<Response>;
+  /** `run_on` is another agent, model or account for the Ticket. */
+  restart_worker(ticket: string, run_on?: Body): Promise<Response>;
+  add_account(program: string, name: string): Promise<Response>;
+  make_default_account(account_id: string): Promise<Response>;
   /** `panels ticket rerun`. */
   rerun(ticket: string): Promise<Response>;
   /** Clear the Ticket's conversation, as the workspace's reset does. */
@@ -180,6 +186,8 @@ export interface CreateOptions {
   workflow?: Body;
   /** A model of the scripted Codex, by name. */
   model?: string;
+  /** An account of the Codex. */
+  account?: string;
 }
 
 export interface Attention {
@@ -231,6 +239,14 @@ export interface World {
   reviewer_turn_running(id: string): Promise<boolean>;
   /** Whether the home's machine code can start an agent that reviews. */
   machine_starts_reviewers(able: boolean): void;
+  /** Whether the home's machine code can start an agent with an added account. */
+  machine_takes_accounts(able: boolean): void;
+  /** The machine has no login for this account. */
+  sign_out(account_id: string): void;
+  /** No route removes an account yet, so this writes the stored fact. */
+  remove_account(account_id: string): void;
+  /** The account that the machine got with each start of the Ticket's agent. Null: its own login. */
+  started_on(ticket: string): (string | null)[];
   /** Every new conversation fails with an unexpected error, until the answer is called. */
   break_starts(message: string): () => void;
   create_manager(title?: string): Promise<string>;
@@ -471,7 +487,7 @@ export async function open_world(): Promise<World> {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'behavior-view',0)");
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'behavior')");
     tx.run(
-      `INSERT INTO manager_launch_defaults SELECT 1,manager_backend,manager_model,
+      `INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) SELECT 1,manager_backend,manager_model,
         manager_reasoning_effort FROM managers WHERE id='chief'`,
     );
   });
@@ -536,6 +552,20 @@ export async function open_world(): Promise<World> {
   });
   // Conversations whose next prompt the backend refuses, as a provider refusal does.
   const refusals: string[] = [];
+  // What the machine got with each start of an agent, and the accounts without a login there.
+  const child_starts: ResolvedConversationStart[] = [];
+  const signed_out = new Set<string>();
+  const start_child = ScriptedChild.prototype.start;
+  vi.spyOn(ScriptedChild.prototype, 'start').mockImplementation(async function (
+    this: ScriptedChild,
+    start,
+    ...rest
+  ) {
+    child_starts.push(start);
+    if (start.account_id !== undefined && signed_out.has(start.account_id))
+      throw new BackendSpawnFailed(ACCOUNT_NOT_SIGNED_IN);
+    return start_child.call(this, start, ...rest);
+  });
   const write_prompt = ScriptedChild.prototype.write_prompt;
   const steer = ScriptedChild.prototype.steer;
   vi.spyOn(ScriptedChild.prototype, 'write_prompt').mockImplementation(async function (
@@ -676,7 +706,10 @@ export async function open_world(): Promise<World> {
           `/tickets/${ticket}` +
             (confirmation === undefined ? '' : `?confirmation=${confirmation}`),
         ),
-      restart_worker: (ticket) => as('POST', `/tickets/${ticket}/restart-worker`, {}),
+      restart_worker: (ticket, run_on = {}) =>
+        as('POST', `/tickets/${ticket}/restart-worker`, run_on),
+      add_account: (program, name) => as('POST', '/agent-accounts', { program, name }),
+      make_default_account: (id) => as('PATCH', `/agent-accounts/${id}`, { is_default: true }),
       rerun: (ticket) => as('POST', `/tickets/${ticket}/restart-worker`, { rerun_command: true }),
       reset_conversation: (ticket) => as('POST', `/tickets/${ticket}/conversation/reset`, {}),
       message(to, text) {
@@ -887,6 +920,26 @@ export async function open_world(): Promise<World> {
         ),
       );
     },
+    machine_takes_accounts(able) {
+      current.context.database.write((tx) =>
+        tx.run(
+          "UPDATE machine_presence SET lease_json=json_set(lease_json,'$.agent_accounts',json(?)) WHERE machine_id=?",
+          [String(able), HOME_MACHINE_ID],
+        ),
+      );
+    },
+    sign_out: (account_id) => void signed_out.add(account_id),
+    remove_account(account_id) {
+      current.context.database.write((tx) =>
+        tx.run('UPDATE agent_accounts SET removed_at=1 WHERE account_id=?', [account_id]),
+      );
+    },
+    started_on(ticket) {
+      const id = ticket_conversation(ticket);
+      return child_starts
+        .filter((start) => start.conversation_id === id)
+        .map((start) => start.account_id ?? null);
+    },
     break_starts(message) {
       const start = vi
         .spyOn(current.context.conversationSystem!, 'start_conversation')
@@ -920,6 +973,7 @@ export async function open_world(): Promise<World> {
             ...(options.model
               ? { employee_backend: 'codex', employee_launch_model: options.model }
               : {}),
+            ...(options.account ? { employee_account_id: options.account } : {}),
             ...(options.supervisor ? { manager: supervisor_body(options.supervisor) } : {}),
             ...(options.ceiling ? { ceiling: options.ceiling } : {}),
             ...(options.holder ? { ceiling_holder: holder_body(options.holder) } : {}),
@@ -985,7 +1039,9 @@ export async function open_world(): Promise<World> {
       const source = new TicketModelSnapshots();
       source.models = listed;
       const card = await source.snapshot(parse_backend_instance_id('codex'));
-      current.context.database.write((tx) => save_machine_model_list(tx, HOME_MACHINE_ID, card));
+      current.context.database.write((tx) =>
+        save_machine_model_list(tx, HOME_MACHINE_ID, card, card.backend_key),
+      );
       const child = current.registry.child(ticket_conversation(ticket)!);
       await child.emit(new TurnEnded({ ending: 'failed', model_not_found: true }));
       await child.flush_events();
