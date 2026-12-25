@@ -11,7 +11,8 @@ struct PushPass: Codable, Equatable, Sendable {
     let id: String
     let phoneKey: String
     let messageKey: String
-    var home: URL
+    /// The ID that the home states in its answers. An address can later belong to another home.
+    let homeID: String
     var revision = 0
     /// False from a change until the service takes it.
     var saved = false

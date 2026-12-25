@@ -164,6 +164,11 @@ enum SettingsServerAddress {
         return book.homes[id]?.proof.address ?? address
     }
 
+    /// The latest verified address of the home with this ID.
+    static func address(ofHome id: String, in defaults: UserDefaults = .standard) -> URL? {
+        book(in: defaults)?.homes[id]?.proof.address
+    }
+
     static func storage(_ url: URL, in defaults: UserDefaults = .standard) -> URL {
         guard let book = book(in: defaults), let id = book.origins[LocalStore.origin(url)] else { return url }
         return book.homes[id]?.storage ?? url

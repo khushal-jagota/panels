@@ -125,7 +125,9 @@ that uses the service never gets an Apple token.
 
 `PushPassKeeper` owns the passes. A pass has an ID, a phone key, a message key and one address
 for each Apple token: alerts, card starts and the card in use. A new Apple token always gets a
-new address. The home moves to a verified new address with the same pass. Each request to the
+new address. A pass belongs to the server ID that the home states in its answers, never to an
+address. A home that moved keeps its pass. A home that uses the service but states no ID gets no
+pass. Only the home in use has a pass, and the app puts each other pass on the delete list. Each request to the
 service has a higher revision. The service deletes each address that a request leaves out, so the
 app sends the saved card addresses until ActivityKit reports that the card is gone. The app gives
 card tokens to the service before it reports their addresses to the home.

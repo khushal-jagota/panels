@@ -27,6 +27,9 @@ import UserNotifications
     /// A stop finished while a registration was on its way. The home can handle the two in
     /// either order, so one more registration follows.
     private var registerAgain = false
+    private var registeringHomeID: String?
+    /// The ID that the home at this address last stated.
+    private var answeredHome: (address: URL, id: String)?
     private(set) var homeStillNotifies = false
     private(set) var leftHomeStillNotifies: URL?
     private var stopping = Set<URL>()
@@ -80,7 +83,7 @@ import UserNotifications
         self.environment = environment
         self.replyOutbox = replyOutbox ?? .shared
         self.defaults = defaults
-        passes = PushPassKeeper(storage: passStorage, defaults: defaults, session: pushServiceSession)
+        passes = PushPassKeeper(storage: passStorage, session: pushServiceSession)
         turnedOff = defaults.bool(forKey: Self.turnedOffKey)
         self.selectedServer = selectedServer
         self.removeLocalNotifications = removeLocalNotifications
@@ -184,8 +187,10 @@ import UserNotifications
         get {
             let saved = defaults.data(forKey: Self.registrationsKey).flatMap { try? JSONDecoder().decode([HomePushRegistration].self, from: $0) } ?? []
             return saved.map { registration in
-                HomePushRegistration(home: SettingsServerAddress.latest(registration.home, in: defaults),
-                                     device: registration.device, deviceID: registration.deviceID, told: registration.told, passID: registration.passID)
+                HomePushRegistration(home: registration.homeID.flatMap { SettingsServerAddress.address(ofHome: $0, in: defaults) }
+                                        ?? SettingsServerAddress.latest(registration.home, in: defaults),
+                                     device: registration.device, deviceID: registration.deviceID, told: registration.told,
+                                     passID: registration.passID, homeID: registration.homeID)
             }
         }
         set { defaults.set(try? JSONEncoder().encode(newValue), forKey: Self.registrationsKey) }
@@ -196,14 +201,32 @@ import UserNotifications
     }
 
     private func remember(_ registration: HomePushRegistration) {
-        registrations = registrations.filter { !Self.same($0.home, registration.home) } + [registration]
+        registrations = registrations.filter { !Self.same($0, home: registration.home, id: registration.homeID) } + [registration]
+    }
+
+    /// Two IDs decide. Without them, only the address can.
+    private static func same(_ registration: HomePushRegistration, home: URL?, id: String?) -> Bool {
+        if let known = registration.homeID, let id { return known == id }
+        return same(registration.home, home)
+    }
+
+    private var homeInUseID: String? {
+        guard let client else { return nil }
+        if let saved = SettingsServerAddress.selection(in: defaults), saved.address == client.baseURL, let id = saved.location?.id { return id }
+        return answeredHome.flatMap { $0.address == client.baseURL ? $0.id : nil }
+    }
+
+    private func inUse(_ registration: HomePushRegistration) -> Bool {
+        Self.same(registration, home: client?.baseURL, id: homeInUseID)
     }
 
     /// Each pass of a home that must not send any more goes on the delete list. The next
     /// registration then makes a new pass.
-    private func retirePasses(where leaves: (URL) -> Bool) {
-        let homes = (try? passes.retire(where: leaves)) ?? []
-        if homes.contains(where: { Self.same($0, registeredServer) }) { registeredToken = nil }
+    private func retirePasses(where leaves: (_ homeID: String) -> Bool) {
+        let retired = (try? passes.retire(where: leaves)) ?? []
+        if retired.contains(where: { $0.id == registeredPassID }) { registeredToken = nil }
+        // The registration that is under way can still end well, but its pass is gone.
+        if registering, retired.contains(where: { $0.homeID == registeringHomeID }) { registerAgain = true }
     }
 
     /// It needs no home, so a delete that waits also goes out after Remove.
@@ -222,11 +245,13 @@ import UserNotifications
     /// registration that is under way there gets it when it ends, so the stop comes last.
     private func stopLeftHomes() async {
         guard registrationEnabled, let client else { return }
-        retirePasses { turnedOff || !Self.same($0, client.baseURL) }
+        // Until the home states its ID, no pass can count as the pass of another home.
+        let inUseID = homeInUseID
+        retirePasses { turnedOff || (inUseID != nil && $0 != inUseID) }
         let deletes = Task { await sendPassDeletes() }
         guard !NativeBuildGate.requiresUpdate(client.baseURL) else { return }
         let left = registrations.filter { registration in
-            (!Self.same(registration.home, client.baseURL) || (turnedOff && !registering)) && !stopping.contains(registration.home)
+            (!inUse(registration) || (turnedOff && !registering)) && !stopping.contains(registration.home)
         }
         for registration in left { stopping.insert(registration.home) }
         await withTaskGroup(of: (HomePushRegistration, Bool).self) { group in
@@ -236,8 +261,8 @@ import UserNotifications
             for await (registration, stopped) in group {
                 if registration.passID != nil { await deletes.value }
                 stopping.remove(registration.home)
-                if turnedOff, Self.same(registration.home, self.client?.baseURL) { homeStillNotifies = !stopped && canStillSend(registration) }
-                if !turnedOff, Self.same(registration.home, self.client?.baseURL) {
+                if turnedOff, inUse(registration) { homeStillNotifies = !stopped && canStillSend(registration) }
+                if !turnedOff, inUse(registration) {
                     // The person came back to this home meanwhile. Register again after the stop.
                     await registerAfterStop()
                 } else if stopped {
@@ -245,7 +270,7 @@ import UserNotifications
                     // Both addresses can be the same home, which then forgot this iPhone's only
                     // token. Register again after the stop.
                     await registerAfterStop()
-                } else if !registration.told, canStillSend(registration), permissionAllowsDelivery, !Self.same(registration.home, self.client?.baseURL), registrations.contains(registration) {
+                } else if !registration.told, canStillSend(registration), permissionAllowsDelivery, !inUse(registration), registrations.contains(registration) {
                     var next = registration
                     next.told = true
                     remember(next)
@@ -302,7 +327,7 @@ import UserNotifications
             do {
                 var snapshot = report.snapshot
                 if let registeredPassID {
-                    let pass = try await passes.renewCards(for: client.baseURL, snapshot)
+                    let pass = try await passes.renewCards(ofPass: registeredPassID, snapshot)
                     guard scope == reportScope else { continue }
                     if pass.id != registeredPassID {
                         reports.finish(success: false)
@@ -353,7 +378,7 @@ import UserNotifications
     /// Each other home that has the token gets one request to stop, from memory, and the erase
     /// does not wait for it.
     func forgetHomes() {
-        let others = registrations.filter { !Self.same($0.home, client?.baseURL) }
+        let others = registrations.filter { !inUse($0) }
         let session = client?.session ?? .shared
         for registration in others {
             Task {
@@ -362,7 +387,7 @@ import UserNotifications
                 await registerAfterStop()
             }
         }
-        deviceToken = nil; registeredToken = nil; registeredDevice = nil; registeredPassID = nil; registeredServer = nil; registrationVersion = nil
+        deviceToken = nil; registeredToken = nil; registeredDevice = nil; registeredPassID = nil; registeredServer = nil; registrationVersion = nil; answeredHome = nil
         defaults.removeObject(forKey: Self.registrationsKey); leftHomeStillNotifies = nil
         defaults.removeObject(forKey: Self.turnedOffKey); turnedOff = false; homeStillNotifies = false
         defaults.removeObject(forKey: Self.replyAlertsKey)
@@ -562,6 +587,7 @@ import UserNotifications
         guard deviceToken != registeredToken || client.baseURL != registeredServer || registrationVersion == nil else { return }
         registering = true
         registerAgain = false
+        registeringHomeID = nil
         registrationMessage = "Connecting this device…"
         guard let id = try? NativeClientIdentity.deviceID() else {
             registering = false
@@ -579,15 +605,19 @@ import UserNotifications
         do {
             // A home that does not answer gets nothing, because one that uses the push service must
             // not get the Apple token.
-            let way = try await NativePushAPI(client: client).way()
+            let (way, homeID) = try await NativePushAPI(client: client).way()
             guard current() else { return await startAgain() }
+            if let homeID { answeredHome = (client.baseURL, homeID) }
+            // Only the home in use can have a pass.
+            retirePasses { way != .service || $0 != homeID }
+            Task { await sendPassDeletes() }
             var pass: PushPass?
             if way == .service {
-                pass = try await passes.renew(for: client.baseURL, appleToken: deviceToken)
+                // A home that does not state its ID gets no pass, because it can be another home.
+                guard let homeID else { throw URLError(.badServerResponse) }
+                registeringHomeID = homeID
+                pass = try await passes.renew(forHome: homeID, appleToken: deviceToken)
                 guard current() else { return await startAgain() }
-            } else {
-                retirePasses { Self.same($0, client.baseURL) }
-                Task { await sendPassDeletes() }
             }
             guard way != .off else {
                 dropRegistration()
@@ -597,7 +627,7 @@ import UserNotifications
             }
             guard let address = pass == nil ? deviceToken : pass?.alert?.address else { throw PushService.Unavailable() }
             let device = NativePushRegistration(deviceToken: address, bundleId: bundleID, environment: environment)
-            let sent = HomePushRegistration(home: client.baseURL, device: device, deviceID: id, passID: pass?.id)
+            let sent = HomePushRegistration(home: client.baseURL, device: device, deviceID: id, passID: pass?.id, homeID: pass?.homeID)
             registration = sent
             remember(sent)
             let version = try await NativePushAPI(client: client).registerForLiveActivity(device, messageKey: pass?.messageKey)
@@ -628,9 +658,9 @@ import UserNotifications
 
     /// A registration that was under way during a change of home can land after the stop.
     private func stopIfLeft(_ registration: HomePushRegistration) async {
-        guard let client, turnedOff || !Self.same(registration.home, client.baseURL) else { return }
+        guard client != nil, turnedOff || !inUse(registration) else { return }
         var next = registration
-        next.told = registrations.first { Self.same($0.home, registration.home) }?.told ?? registration.told
+        next.told = registrations.first { Self.same($0, home: registration.home, id: registration.homeID) }?.told ?? registration.told
         remember(next)
         await stopLeftHomes()
     }

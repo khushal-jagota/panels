@@ -6,13 +6,14 @@ struct NativePushAPI: NativePushRegistering {
     func register(_ device: NativePushRegistration) async throws {
         _ = try await write(device, method: "PUT")
     }
-    func way() async throws -> HomePushWay {
+    /// The ID is nil for an older home, which sends directly.
+    func way() async throws -> (way: HomePushWay, homeID: String?) {
         struct Settings: Decodable { let iphone_push: HomePushWay? }
         var request = try client.request(try client.url("/api/notifications/settings"))
         request.timeoutInterval = RequestLimits.standard
         let (data, response) = try await client.data(for: request)
         try APIClient.validate(response, data: data)
-        return try JSONDecoder().decode(Settings.self, from: data).iphone_push ?? .direct
+        return (try JSONDecoder().decode(Settings.self, from: data).iphone_push ?? .direct, HomeLocation.Answer.header(response)?.server_id)
     }
     func registerForLiveActivity(_ device: NativePushRegistration, messageKey: String? = nil) async throws -> Int {
         let data = try await write(device, messageKey: messageKey, method: "PUT")
