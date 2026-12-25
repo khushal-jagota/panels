@@ -1,5 +1,5 @@
 ---
-description: Why a Worker stops at something called "What Changes", and what happens next.
+description: The steps of a piece of work, and why it stops at the end of some of them.
 ---
 "What Changes" is a stage. A [[Workers|Worker]] does its job in stages, and each stage ends with a result that you can judge. The result of What Changes is a plan: what the Worker wants to change, before it changes it.
 
@@ -35,7 +35,7 @@ Say that the plan comes to you, and it puts the button in the menu. You do not w
 
 ## Other jobs have other stages
 
-The stages fit the job. A Debugger has Problem Understanding, Root Cause and Proposed Fix, so that the cause is found before a fix is proposed.
+The stages fit the job. Between Brief and Consequences, a Debugger has Problem Understanding, Root Cause and Proposed Fix, so that the cause is found before a fix is proposed.
 
 ## Paired stages
 
