@@ -14,10 +14,16 @@
     if (event.key === "Enter") { event.preventDefault(); onenter(); }
     if (event.key === "Escape" && onescape) { event.preventDefault(); event.stopPropagation(); onescape(); }
   }
+  /** The browser scrolls to the caret and can stop between two lines. */
+  function wholeLine(event: Event): void {
+    const field = event.currentTarget as HTMLTextAreaElement;
+    const top = Math.round(field.scrollTop / field.clientHeight) * field.clientHeight;
+    if (field.scrollTop !== top) field.scrollTop = top;
+  }
   const start = (node: HTMLElement) => { if (focus) node.focus(); };
 </script>
 
-<textarea class="settings-input private-input secret" rows="1" aria-label={label} {placeholder} {disabled} autocomplete="off" autocapitalize="off" spellcheck="false" bind:value onkeydown={keydown} use:start></textarea>
+<textarea class="settings-input private-input secret" rows="1" aria-label={label} {placeholder} {disabled} autocomplete="off" autocapitalize="off" spellcheck="false" bind:value onkeydown={keydown} onscroll={wholeLine} use:start></textarea>
 
 <style>
   /* One line fills the height, so a key file shows no half line. */

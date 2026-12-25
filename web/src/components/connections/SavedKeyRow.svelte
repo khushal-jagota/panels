@@ -10,18 +10,17 @@
   let { saved }: { saved: SavedKey } = $props();
   let editing = $state<string | null>(null);
   let entered = $state("");
-  let done = $state<string | null>(null);
   let busy = $state(false);
   let removing = $state(false);
   let error = $state<string | null>(null);
   const lost = $derived(saved.values.some(value => value.needs_value));
 
-  function edit(name: string | null): void { editing = name; entered = ""; error = null; done = null; }
+  function edit(name: string | null): void { editing = name; entered = ""; error = null; }
   async function save(name: string): Promise<void> {
     if (!entered.trim() || busy) return;
     busy = true;
     error = null;
-    try { await replaceSavedValue(saved, name, entered); edit(null); done = name; }
+    try { await replaceSavedValue(saved, name, entered); edit(null); }
     catch (problem) { error = errorMessage(problem); }
     finally { busy = false; }
   }
@@ -45,7 +44,7 @@
           <Button variant="ghost" disabled={busy} onclick={() => edit(null)}>Cancel</Button>
           <Button variant="primary" disabled={busy || !entered.trim()} onclick={() => void save(name)}>{busy ? "Saving…" : "Save"}</Button>
         {:else}
-          <span class="state" class:lost={needs_value} role="status">{needs_value ? "Needs its value" : done === name ? "Saved" : "••••••••"}</span>
+          {#if needs_value}<span class="state lost">Needs its value</span>{:else}<span class="state" role="img" aria-label="Saved">••••••••</span>{/if}
           <Button variant="ghost" aria-label={`${needs_value ? "Add" : "Replace"} ${label}`} onclick={() => edit(name)}>{needs_value ? "Add" : "Replace"}</Button>
         {/if}
       </div>
