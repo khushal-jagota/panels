@@ -101,7 +101,7 @@ export function card_words({
     running: sends ? 'Sending…' : 'Working…',
     done: sends ? 'Sent.' : 'Done.',
     failed: `It failed. ${nothing}`,
-    unknown: `${card.service_name} did not answer. Check there if it happened.`,
+    unknown: `${card.service_name} gave no clear answer. Check there if it happened.`,
   };
   return {
     title:

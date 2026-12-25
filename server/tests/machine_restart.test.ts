@@ -316,9 +316,14 @@ test.each(['socket', 'https'] as const)(
       expect((read_result.result as JsonObject).id).toBe(turn.ticket_id);
       expect(write_result.error).toBeNull();
       expect(write_result.unconfirmed ?? null).toBeNull();
-      expect((await service_call()).result).toMatchObject({
-        error: { message: expect.stringContaining('Nothing is connected as nobody') },
-      });
+      // The home is near only after the next lease.
+      await vi.waitFor(
+        async () =>
+          expect((await service_call()).result).toMatchObject({
+            error: { message: expect.stringContaining('Nothing is connected as nobody') },
+          }),
+        { timeout: 20_000, interval: 250 },
+      );
       // Risk: a paused home reads as an action that can have happened.
       const pause_admission = server.context.write_admission;
       const generation = pause_admission.close('update', 'writes_closed');

@@ -16,7 +16,7 @@ import { DIRECT_NEEDS_OTHER_WAY } from './connector/client.ts';
 import type { ConnectorOutcome, ConnectorTool } from './connector/client.ts';
 import { ConnectorUnavailable } from './connector/process.ts';
 import type { Connector } from './connector/process.ts';
-import { failed, NO_ANSWER, NO_ANSWER_MESSAGE, SIGNED_OUT } from './contracts.ts';
+import { failed, NO_ANSWER, NO_ANSWER_MESSAGE, SIGNED_OUT, unclear_message } from './contracts.ts';
 import type {
   ActionAnswer,
   ActionRequest,
@@ -261,14 +261,25 @@ export class ConnectionOperations {
     });
     return signed_out && late
       ? failed(SIGNED_OUT, await this.ask_again(late, row.account_id))
-      : action_result(row, outcome);
+      : action_result(row, outcome, await this.is_unclear(row, permit, outcome));
+  }
+  /** A change without a clear answer is not a failure, or its agent does it again. */
+  private async is_unclear(
+    row: AccountRow,
+    { actions, input }: Permit,
+    outcome: ConnectorOutcome,
+  ): Promise<boolean> {
+    if (outcome.ok || !outcome.unclear) return false;
+    if (actions === 'request') return !/^(GET|HEAD)$/i.test(String(input.method));
+    const tool = await this.find_tool(row, actions[0]!).catch(() => null);
+    return tool?.effect !== 'read';
   }
   private async send_by_program(permit: Permit, asker: RequestContext): Promise<ActionResult> {
     const { row, login } = this.logins.open_own(permit);
     const acted = await this.program(row)!.send(login, permit.input);
     const answer = await this.judged(asker, row, 'To do what you allowed', acted);
     return answer.state === 'done'
-      ? action_result(row, answer.value)
+      ? action_result(row, answer.value, !answer.value.ok && answer.value.unclear)
       : failed(SIGNED_OUT, answer.message);
   }
 
@@ -318,9 +329,14 @@ export class ConnectionOperations {
   }
 }
 
-function action_result(row: AccountRow, outcome: ConnectorOutcome): ActionResult {
+function action_result(
+  row: AccountRow,
+  outcome: ConnectorOutcome,
+  is_unclear: boolean,
+): ActionResult {
   if (outcome.ok) return { state: 'done', result: outcome.data };
   const { code, message, status, retry_after, link } = outcome;
+  if (is_unclear) return failed(NO_ANSWER, code === NO_ANSWER ? message : unclear_message(message));
   if (code === DIRECT_NEEDS_OTHER_WAY)
     return failed(
       code,

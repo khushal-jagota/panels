@@ -485,7 +485,7 @@ export class Permissions {
       tx,
       body,
       unknown
-        ? `The User allowed this. ${NO_ANSWER_MESSAGE}`
+        ? `The User allowed this. ${answer.message}`
         : `The User allowed this, but it failed: ${card.failure}`,
     );
   }
