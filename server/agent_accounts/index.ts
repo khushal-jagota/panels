@@ -71,19 +71,22 @@ export function account_name_to_show(
   return several ? (find_account(sql, account_id)?.name ?? null) : null;
 }
 
+/** A cloud computer has only the sign-in of the home, which runs as the first account. */
+export function runs_on_first_account(sql: ReadSql, machine_id: string): boolean {
+  return machine_id === CLOUD_DESTINATION || uses_home_sign_ins(sql, machine_id);
+}
+
 /**
  * The account that a start uses. `null` means that nobody named one, so the default runs. With a
  * machine, the answer also says whether the code of that machine can run the account. `runs_on`
- * leaves that question to the start. A cloud computer has only the sign-in of the home, which runs
- * as the first account.
+ * leaves that question to the start.
  */
 export function account_for_start(
   sql: ReadSql,
   named: { program: string; account_id: string | null; machine_id?: string; runs_on?: string },
 ): AccountForStart {
   const { program, machine_id, runs_on = machine_id } = named;
-  const from_home =
-    runs_on !== undefined && (runs_on === CLOUD_DESTINATION || uses_home_sign_ins(sql, runs_on));
+  const from_home = runs_on !== undefined && runs_on_first_account(sql, runs_on);
   if (from_home && named.account_id === null) return { account_id: program };
   const account_id =
     named.account_id ??
@@ -96,7 +99,10 @@ export function account_for_start(
   if (account !== undefined && account.program !== program)
     return { refusal: `The account "${account.name}" is for another agent.` };
   if (account?.removed_at != null) return { refusal: account_removed(account.name) };
-  if (from_home && account_id !== program) return { refusal: account_not_in_cloud(account!.name) };
+  if (from_home && account_id !== program) {
+    const first_name = find_account(sql, program)?.name ?? FIRST_NAME;
+    return { refusal: account_not_in_cloud(account!.name, first_name) };
+  }
   if (
     account_id !== program &&
     machine_id !== undefined &&

@@ -57,6 +57,7 @@ import type { ResolvedConversationStart } from '../../conversation/contracts.ts'
 import { ACCOUNT_NOT_SIGNED_IN } from '../../ticket_workspaces/start_failures.ts';
 import { AutomaticStartAdmission } from '../../conversation/start_admission/index.ts';
 import { NOTICE_SUBMISSION_PREFIX } from '../../needs/contracts.ts';
+import { mark } from '../../agent_sign_ins/data.ts';
 import { HOME_MACHINE_ID } from '../../execution_identity.ts';
 import { seed_machine_lease } from '../../machines/fixture.ts';
 import { manager_agent_key } from '../../managers/supervisors.ts';
@@ -241,6 +242,8 @@ export interface World {
   machine_starts_reviewers(able: boolean): void;
   /** Whether the home's machine code can start an agent with an added account. */
   machine_takes_accounts(able: boolean): void;
+  /** The machine becomes a cloud computer, which has only the sign-in of the home. */
+  machine_is_in_the_cloud(): void;
   /** The machine has no login for this account. */
   sign_out(account_id: string): void;
   /** No route removes an account yet, so this writes the stored fact. */
@@ -928,6 +931,8 @@ export async function open_world(): Promise<World> {
         ),
       );
     },
+    machine_is_in_the_cloud: () =>
+      current.context.database.write((tx) => mark(tx, HOME_MACHINE_ID)),
     sign_out: (account_id) => void signed_out.add(account_id),
     remove_account(account_id) {
       current.context.database.write((tx) =>

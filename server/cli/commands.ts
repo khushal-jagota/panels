@@ -1516,7 +1516,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       }),
       option('account', '--account <NAME>', text, {
         description:
-          'Account of the backend, by name (panels account list). Default: the saved one.',
+          'Account of the backend, by name (panels account list). Default: the saved one, or the first one on a cloud computer.',
       }),
       json_output(),
     ],

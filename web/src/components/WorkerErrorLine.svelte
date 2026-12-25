@@ -40,10 +40,11 @@
   const runs = $derived(ticket.conversation_id === null ? start.data : conversation.data);
   const present = $derived(runs ? chosenAccountId(cards.data ?? [], runs.backend_key, runs.account_id) : null);
   const presentRemoved = $derived(removedAccount(accounts.data, present) !== null);
+  const own = $derived(runs ? accountCards(cards.data ?? []).filter(card => card.backend_key === runs.backend_key) : []);
+  /** The task cannot start again on its account, so nothing is selected until a person chooses. */
+  const mustChoose = $derived(presentRemoved || (words?.choosesAccount === true && own.length > 0 && !own.some(card => card.account_id === present)));
   const options = $derived.by(() => {
-    if (!choosesAccount || !runs) return [];
-    const own = accountCards(cards.data ?? []).filter(card => card.backend_key === runs.backend_key);
-    if (own.length < 2 && !presentRemoved) return [];
+    if (!choosesAccount || (own.length < 2 && !mustChoose)) return [];
     return own.map(card => ({
       value: card.account_id,
       label: card.account_name ?? accounts.data?.accounts.find(account => account.account_id === card.account_id)?.name ?? "",
@@ -51,7 +52,7 @@
     }));
   });
   let picked = $state<string | null>(null);
-  const account = $derived(picked ?? (presentRemoved ? "" : present ?? ""));
+  const account = $derived(picked ?? (mustChoose ? "" : present ?? ""));
   $effect(() => { void [ticket.id, present]; picked = null; });
   function restartRequest(request: RestartRequest): RestartRequest {
     const model = runs?.model ?? start.data?.model;

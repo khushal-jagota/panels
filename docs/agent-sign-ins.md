@@ -23,7 +23,7 @@ The driver manifest names the kind of sign-in that an agent takes (`home_sign_in
 
 ### The accounts of a person
 
-A marked machine has none of the [accounts](conversations.md#several-accounts-of-one-agent) that a person has on the other machines. `account_for_start` in `server/agent_accounts/index.ts` is the one rule. A start without a named account uses the sign-in of the home, whatever the default account is. An added account is refused, also before a move to the cloud reserves a computer. The model menu and the messages show no account there.
+A marked machine has none of the [accounts](conversations.md#several-accounts-of-one-agent) that a person has on the other machines. `account_for_start` in `server/agent_accounts/index.ts` is the one rule. A start without a named account uses the sign-in of the home, whatever the default account is. An added account is refused, also before a move to the cloud reserves a computer. The model menu and the messages show no account there. So a choice there that names no account means the first account (`account_choice` in `server/agent_accounts/choice.ts`). A restart without a choice keeps the saved account and is refused again. The refusal names the first account, and the red line of the Ticket offers it in the Account menu. Nothing is selected there before the person chooses, because another account can mean another bill.
 
 ### Which agents a machine can ask for
 
