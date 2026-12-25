@@ -39,6 +39,7 @@ import {
   CLAUDE_BACKGROUND_HISTORY_LIMIT,
   CLAUDE_CANCEL_SETTLEMENT_TIMEOUT_SECONDS,
 } from './configuration.ts';
+import { claude_account_limit } from './account_limit.ts';
 
 it('clears a failed reader and disconnects once across repeated stop calls', async () => {
   const next = new Deferred<IteratorResult<ClaudeSdkMessage>>();
@@ -570,10 +571,46 @@ it('restarts shell clocks after a Worker turn and retries only a shell Claude st
   }
 });
 
+// Risk: the clear sentence says that an allowance comes back when a person must raise a spend
+// limit, when paid usage goes on, or when the scope of the limit is unknown.
+function check_account_limits(): void {
+  const now = new Date('2026-12-25T12:00:00Z');
+  const resetsAt = Date.parse('2026-12-26T14:00:00Z') / 1000;
+  // The shape that Claude Code 2.1.354 saves with its weekly limit error.
+  const weekly = {
+    status: 'rejected',
+    resetsAt,
+    rateLimitType: 'seven_day',
+    overageStatus: 'rejected',
+    overageDisabledReason: 'org_level_disabled',
+    isUsingOverage: false,
+  };
+  const read = (change: Record<string, unknown>) =>
+    claude_account_limit({ ...weekly, ...change }, now);
+  const resets_at = '2026-12-26T14:00:00.000Z';
+  expect(read({})).toEqual({ resets_at, this_model_only: false });
+  expect(read({ resetsAt: undefined })).toEqual({ resets_at: null, this_model_only: false });
+  expect(read({ rateLimitType: 'seven_day_opus' })).toEqual({ resets_at, this_model_only: true });
+  for (const change of [
+    { status: 'allowed_warning' },
+    { overageDisabledReason: 'org_level_disabled_until' },
+    { overageDisabledReason: 'out_of_credits' },
+    { overageStatus: 'allowed' },
+    { isUsingOverage: true },
+    { rateLimitType: 'overage' },
+    { rateLimitType: undefined },
+    { resetsAt: now.getTime() / 1000 - 1 },
+  ])
+    expect(read(change), JSON.stringify(change)).toBeNull();
+  // An API key gives the error without an event.
+  expect(claude_account_limit(null, now)).toBeNull();
+}
+
 // Risk: after a restart killed background tasks, the resumed CLI answers its own task notice
 // with an empty result after the Panels prompt is queued. That result ended the Panels turn,
 // and the real answer then ran with no turn open, so Panels dropped it.
 it('ends a resumed turn on the result for its prompt, not on the CLI result before it', async () => {
+  check_account_limits();
   const { child, prompt, deliver, turn_endings, reported, prompt_uuids, result } =
     await child_with_named_results('resume-own-turn');
   await prompt(1, 'low');

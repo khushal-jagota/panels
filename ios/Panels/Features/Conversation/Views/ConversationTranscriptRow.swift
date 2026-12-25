@@ -393,6 +393,11 @@ struct ConversationTranscriptRow: View {
             } else {
                 words.accessibilityElement(children: .combine)
             }
+            if let next = failure.next {
+                Text(next).panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
+                    .foregroundStyle(PanelsTheme.Item.quiet)
+                    .multilineTextAlignment(focus ? .center : .leading).padding(.leading, focus ? 0 : 24)
+            }
             if failure.offersAnotherModel, let chooseModel, !readOnly {
                 Button("Choose another model", action: chooseModel)
                     .panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
