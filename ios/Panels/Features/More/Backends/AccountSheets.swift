@@ -130,17 +130,16 @@ struct RemovalNoticeRow: View {
     @State private var error: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-            HStack(alignment: .top, spacing: PanelsTheme.Space.sm) {
-                MoreSelectableText(notice.text, style: .footnote, color: PanelsTheme.muted).frame(maxWidth: .infinity, alignment: .leading)
-                Button { close() } label: {
-                    Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(PanelsTheme.muted)
-                        .frame(width: 44, height: 32).contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless).disabled(busy).accessibilityLabel("Close").accessibilityIdentifier("account.notice-close")
-            }
-            if let error { MoreSelectableText(error, style: .footnote, color: PanelsTheme.error) }
-        }
+        HStack(spacing: PanelsTheme.Space.md) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(store.backendLabel(notice.program)).foregroundStyle(PanelsTheme.text)
+                    + Text(" " + notice.accountName).foregroundStyle(PanelsTheme.muted)
+                MoreSelectableText(notice.text, style: .footnote, color: PanelsTheme.muted)
+                if let error { MoreSelectableText(error, style: .footnote, color: PanelsTheme.error) }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            Button("Close") { close() }.buttonStyle(.borderless).foregroundStyle(PanelsTheme.text).disabled(busy)
+                .accessibilityLabel("Close the notice about \(notice.accountName)").accessibilityIdentifier("account.notice-close")
+        }.padding(.vertical, PanelsTheme.Space.xs)
     }
 
     private func close() {

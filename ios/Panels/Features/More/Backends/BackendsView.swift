@@ -72,8 +72,7 @@ private struct BackendMachineList: View {
                 MoreSelectableText("Could not refresh backend versions. \(error)", style: .footnote, color: PanelsTheme.error).listRowBackground(Color.clear)
             }
             if !notices.isEmpty {
-                Section { ForEach(notices) { RemovalNoticeRow(notice: $0) } }
-                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 0))
+                Section { ForEach(notices) { RemovalNoticeRow(notice: $0) } }.listRowBackground(PanelsTheme.raised)
             }
             if model.own == nil {
                 ReadPlaceholder(label: "Reading backends…", error: model.checkError) { await model.refresh() }
