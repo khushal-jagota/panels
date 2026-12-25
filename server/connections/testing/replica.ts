@@ -5,12 +5,15 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createConnectorRuntime, type ConnectorRuntime } from '@oomol-lab/open-connector';
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import { service_catalog } from '../catalog/index.ts';
 import type { Connector, ConnectorSettings } from '../connector/process.ts';
-import type { CopiedAccount, Replica } from '../replica/contracts.ts';
+import type { CopiedAccount, DoneAlone, Replica } from '../replica/contracts.ts';
+import { MachineDoor } from '../replica/door.ts';
+import type { HomeFault } from '../replica/door.ts';
 import { connector_version } from '../replica/home.ts';
 import { MachineConnections, WAITS_FOR_HOME } from '../replica/machine.ts';
+import type { MachineConnectionsOptions } from '../replica/machine.ts';
 import { COPY_LIVES_MILLISECONDS } from '../replica/saved.ts';
 import { login_for_machine } from '../replica/what_travels.ts';
 
@@ -80,6 +83,54 @@ function in_this_process(settings: () => ConnectorSettings): Connector & { start
     stop,
   };
 }
+/** Risk: a change happens twice, or the home never hears what an agent did without it. */
+async function check_door(
+  options: MachineConnectionsOptions,
+  replica: Replica,
+  sent: string[],
+): Promise<void> {
+  let near = false;
+  const logged: DoneAlone[] = [];
+  const later: string[] = [];
+  const door = new MachineDoor({
+    ...options,
+    home: {
+      near: async () => near,
+      fault: (error) => error as HomeFault,
+      fetch_copy: async () => replica,
+      log_done: async (done) => void logged.push(...done),
+    },
+  });
+  const agent = {
+    conversation_id: 'agent',
+    write_later: async (_path: string, _body: object, id: string) => void later.push(id),
+  };
+  const never = async () => Promise.reject(new Error('The home is away.'));
+  const read = { account: 'gmail', tool: 'list_labels', input: {} };
+  const change = { account: 'airtable', tool: null, input: { method: 'GET', endpoint: '/v0/me' } };
+  try {
+    expect(await door.run(agent, read, never)).toMatchObject({ state: 'done' });
+    near = true;
+    sent.length = 0;
+    // The home can have done the change before the link broke, and a read does no harm twice.
+    const breaks = () => Promise.reject('no_answer');
+    await expect(door.run(agent, change, breaks)).rejects.toBe('no_answer');
+    expect(sent).toEqual([]);
+    expect(await door.run(agent, read, breaks)).toMatchObject({ state: 'done' });
+    expect(await door.run(agent, change, () => Promise.reject('not_taken'))).toMatchObject({
+      state: 'done',
+    });
+    door.leased('another');
+    await vi.waitFor(() => expect(logged.map(({ tool }) => tool)).toEqual(['list_labels', null]));
+    // The new copy has no Dangerous mode, so this waits. The second try asks for no second message.
+    near = false;
+    for (const _try of [1, 2])
+      expect(await door.run(agent, change, never)).toMatchObject({ code: WAITS_FOR_HOME });
+    expect(new Set(later).size).toBe(1);
+  } finally {
+    await door.stop();
+  }
+}
 /** Risk: a machine sends what the User must allow, or cannot use the logins that it has. */
 export async function check_machine_without_home(): Promise<void> {
   const real_lookup = dns.lookup;
@@ -87,13 +138,13 @@ export async function check_machine_without_home(): Promise<void> {
   const folder = join(mkdtempSync(join(tmpdir(), 'copy-')), 'connections');
   let now = Date.now();
   let connector!: ReturnType<typeof in_this_process>;
-  const machine = () =>
-    new MachineConnections({
-      folder,
-      child_processes: null as never,
-      now: () => now,
-      start: (settings) => (connector = in_this_process(settings)),
-    });
+  const options = {
+    folder,
+    child_processes: null as never,
+    now: () => now,
+    start: (settings: () => ConnectorSettings) => (connector = in_this_process(settings)),
+  };
+  const machine = () => new MachineConnections(options);
   const sent: string[] = [];
   dns.lookup = (async () => [{ address: '93.184.216.34', family: 4 }]) as never;
   syncBuiltinESMExports();
@@ -215,6 +266,8 @@ export async function check_machine_without_home(): Promise<void> {
     expect(sent).toEqual(['api.airtable.com Bearer access']);
     expect(connector.starts).toBe(2);
 
+    await works.stop();
+    await check_door(options, replica, sent);
     await works.keep({ ...replica, connector_version: 'other' });
     expect(await works.run(direct('mcp_invented'))).toMatchObject(waits);
     now += COPY_LIVES_MILLISECONDS;

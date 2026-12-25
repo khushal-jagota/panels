@@ -528,7 +528,7 @@ test(
     const value = 'sk-synthetic-7f3a9c2e';
     const reads: CommandRunCredentialRead[] = [];
     const gateway = new AgentGateway({
-      home: { near: async () => true },
+      connections: {} as GatewayOptions['connections'],
       runner: {
         admission_stopped: false,
         authenticate: () => {

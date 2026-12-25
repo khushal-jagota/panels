@@ -17,7 +17,7 @@ const fake_python_error_name =
 
 /** Nothing reaches a connected service past its permissions. */
 const connections_inside =
-  /['"][^'"]*\bconnections\/(?:act\.ts|connector\/(?:client|process|child)|accounts\/|permissions\/(?:data|logic)|replica\/(?!machine\.ts))/;
+  /['"][^'"]*\bconnections\/(?:act\.ts|connector\/(?:client|process|child)|accounts\/|permissions\/(?:data|logic)|replica\/(?!(?:door|contracts)\.ts))/;
 /** Nothing outside knows how a key is saved, or where the key file is. Also a type tells that. */
 const saved_keys_inside =
   /['"][^'"]*\bconnections\/(?:vault|keys\/(?!(?:index|routes)\.ts|cli\/|requests\/(?:service|routes|data)\.ts))/;

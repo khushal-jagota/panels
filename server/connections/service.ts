@@ -7,6 +7,8 @@ import { Accounts } from './accounts/index.ts';
 import type { AccountsRuntime } from './accounts/index.ts';
 import type { AccountRow } from './accounts/data.ts';
 import { ConnectionCards } from './cards/index.ts';
+import { ConnectionCopies } from './copies.ts';
+import type { ReplicaSource } from './replica/home.ts';
 import { tool_label } from './cards/logic/card_words.ts';
 import type { ConnectorOutcome, ConnectorTool } from './connector/client.ts';
 import type { Connector } from './connector/process.ts';
@@ -36,6 +38,7 @@ export interface ConnectionRuntime
     RequestCardRuntime,
     Pick<AccountsRuntime, 'client' | 'service' | 'renewable_logins' | 'seal' | 'unseal' | 'now'> {
   readonly connector: Connector;
+  readonly vault: ReplicaSource['vault'];
   /** Where the connector keeps its files. */
   readonly directory: string;
   /** Removes each file that held a key before, when no backup needs it. */
@@ -52,6 +55,7 @@ export class ConnectionOperations {
   readonly accounts: Accounts;
   readonly cards: ConnectionCards;
   readonly files: ServiceFiles;
+  readonly copies: ConnectionCopies;
   private readonly runtime: ConnectionRuntime;
   private checking: Promise<void> | null = null;
   private timer: NodeJS.Timeout | null = null;
@@ -72,6 +76,7 @@ export class ConnectionOperations {
       tools: async (account_id, names) => await this.tools_named(account_id, names),
     });
     this.accounts = new Accounts({ ...runtime, cards: this.cards, permissions: this.permissions });
+    this.copies = new ConnectionCopies({ ...runtime, ...this });
   }
 
   /** The inputs of all tools together are large, so only one named tool brings its input. */
@@ -197,6 +202,7 @@ export class ConnectionOperations {
     };
     this.timer = setInterval(run, 60 * 60 * 1000);
     this.timer.unref();
+    this.copies.start();
     run();
     void cards
       .shield_operation(() => cards.tell_unknown_outcomes())
@@ -210,6 +216,7 @@ export class ConnectionOperations {
   }
   async close(options: StopOptions): Promise<void> {
     if (this.timer) clearInterval(this.timer);
+    this.copies.stop();
     try {
       await this.cards.finish_operations(options);
     } finally {

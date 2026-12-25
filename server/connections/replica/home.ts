@@ -19,10 +19,21 @@ export interface ReplicaSource {
   readonly permissions: Pick<Permissions, 'facts' | 'dangerous_mode'>;
   readonly vault: Pick<Vault, 'saved_logins'>;
 }
-export function make_replica({ database, permissions, vault }: ReplicaSource): Replica {
+/**
+ * Null if there are accounts but no logins at all. The old home is so after a move, and a copy of
+ * that would take the logins from every machine.
+ */
+export function make_replica({ database, permissions, vault }: ReplicaSource): Replica | null {
   const { logins, mcp_services } = vault.saved_logins();
+  const dangerous_mode = permissions.dangerous_mode().enabled;
   return database.read((sql) => {
-    const accounts = list_accounts(sql).flatMap((row) => {
+    const rows = list_accounts(sql);
+    if (
+      !logins.length &&
+      rows.some(({ state, connector_id }) => state === 'active' && connector_id)
+    )
+      return null;
+    const accounts = rows.flatMap((row) => {
       const { account } = permissions.facts(sql, row.account_id);
       if (!account) return [];
       const saved = logins.find(({ id }) => id === row.connector_id);
@@ -44,7 +55,7 @@ export function make_replica({ database, permissions, vault }: ReplicaSource): R
     const used = new Set(accounts.map(({ connector_service }) => connector_service));
     return {
       connector_version: connector_version(),
-      dangerous_mode: permissions.dangerous_mode().enabled,
+      dangerous_mode,
       accounts,
       mcp_services: mcp_services.filter(({ service }) => used.has(String(service))),
     };

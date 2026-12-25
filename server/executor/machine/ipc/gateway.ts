@@ -19,10 +19,14 @@ import type {
   IpcResponse,
   JsonObject,
   LiveReadRequest,
-  ServiceCall,
 } from '../../wire.generated.ts';
 import { NO_ANSWER_MESSAGE } from '../../../connections/contracts.ts';
-import { SERVICE_CALL_OPERATION } from '../../service_calls.ts';
+import { answer_from_copy, HomeIsAway } from '../../../connections/replica/door.ts';
+import type { WaitingAgent } from '../../../connections/replica/door.ts';
+import { action_request } from '../../../connections/request.ts';
+import { PlannerError } from '../../../core/contracts.ts';
+import { SERVICE_CALL_OPERATION, SERVICE_RUN_PATH } from '../../service_calls.ts';
+import type { MachineRunningChild } from '../runner/contracts.ts';
 import { safe_component } from '../files.ts';
 import { CLI_RESULT_TIMEOUT_SECONDS, CLI_READ_RETRY_SECONDS } from '../configuration.ts';
 import { same_reference } from '../../child_reference.ts';
@@ -38,6 +42,9 @@ const monotonic = () => {
   return seconds + nanoseconds / 1_000_000_000;
 };
 class GatewayConnectionError extends Error {}
+const as_the_home_tells = ({ code, message }: PlannerError): JsonObject => ({
+  error: { code, message, detail: {} },
+});
 const permission = (message: string) => new MachinePermissionDenied(message);
 const connection = (message: string) => new GatewayConnectionError(message);
 
@@ -143,16 +150,24 @@ export class AgentGateway {
           throw connection('VPS unavailable; reads never use journal');
         let result: JsonObject;
         try {
-          result = await this.read_through_restart(
-            {
-              child: child.reference,
-              path: scalar_text(request.payload.path),
-              params: (request.payload.params ?? {}) as JsonObject,
-            },
-            deadline,
-          );
+          const read = {
+            child: child.reference,
+            path: scalar_text(request.payload.path),
+            params: (request.payload.params ?? {}) as JsonObject,
+          };
+          const from_copy = answer_from_copy(read.path, read.params);
+          const at_home = (patient: boolean) => this.read_through_restart(read, deadline, patient);
+          result = (await (from_copy
+            ? this.options.connections.look(from_copy, at_home)
+            : at_home(true))) as JsonObject;
         } catch (error) {
           if (error instanceof ExecutorValidationError) throw error;
+          if (error instanceof PlannerError)
+            return {
+              request_id: request.request_id,
+              result: as_the_home_tells(error),
+              error: null,
+            };
           if (error instanceof ExecutorHttpError) {
             if (error.status === 400 && error.message === 'unsupported executor read')
               throw new ExecutorValidationError(
@@ -216,7 +231,7 @@ export class AgentGateway {
         const { path, body } = incoming.arguments;
         if (typeof path !== 'string' || !is_record(body))
           throw new ExecutorValidationError('Invalid service call.');
-        const result = await this.service_call({ child: child.reference, path, body });
+        const result = await this.service_call(child, path, body as JsonObject);
         return { request_id: request.request_id, result, error: null };
       }
       if (incoming.operation === 'message.attach') {
@@ -364,20 +379,45 @@ export class AgentGateway {
     this.options.runner.command_runs!.remember(run.attempt_id, name, value);
     return { request_id: request.request_id, result: { value }, error: null };
   }
-  private async service_call(call: ServiceCall): Promise<JsonObject> {
-    const { client, home } = this.options;
-    if (!client?.service_call || !(await home.near()))
-      throw connection('The home is not available. Nothing was sent.');
+  private async service_call(
+    { reference, owner, active_turn }: MachineRunningChild,
+    path: string,
+    body: JsonObject,
+  ): Promise<JsonObject> {
+    const { client, connections, runner, outbox } = this.options;
+    const at_home = async () => {
+      if (!client?.service_call) throw connection('The home is not available. Nothing was sent.');
+      return await client.service_call({ child: reference, path, body }, this.controller.signal);
+    };
+    const agent: WaitingAgent = {
+      conversation_id: reference.conversation_id,
+      write_later: async (path, body, id) => {
+        const write = {
+          operation: 'cli.request',
+          arguments: { method: 'POST', path, body },
+          child: reference,
+          turn: active_turn,
+        };
+        await runner.source_work(reference, () =>
+          outbox.add(write, id, child_ticket_id(owner), true),
+        );
+      },
+    };
     try {
-      return await client.service_call(call, this.controller.signal);
+      return (await (path === SERVICE_RUN_PATH
+        ? connections.run(agent, action_request(body), at_home)
+        : connections.only_at_home(agent, at_home))) as JsonObject;
     } catch (error) {
+      if (error instanceof HomeIsAway) throw connection(error.message);
+      if (error instanceof PlannerError) return as_the_home_tells(error);
       if (was_not_taken(error))
         throw connection(
           error instanceof ExecutorHttpError && error.message
             ? `${error.message} Nothing was done. Try again later.`
             : 'The home is not available. Nothing was sent.',
         );
-      if (error instanceof ExecutorValidationError) throw error;
+      if (error instanceof ExecutorValidationError || error instanceof GatewayConnectionError)
+        throw error;
       if (error instanceof ExecutorHttpError && error.status < 500) {
         if (error.status === 403) throw permission(error.message || 'The home refused this.');
         throw new ExecutorValidationError(error.message || 'The home refused this.');
@@ -388,6 +428,7 @@ export class AgentGateway {
   private async read_through_restart(
     request: LiveReadRequest,
     deadline: number,
+    patient: boolean,
   ): Promise<JsonObject> {
     const signal = AbortSignal.any([
       this.controller.signal,
@@ -406,7 +447,7 @@ export class AgentGateway {
               (error instanceof Error &&
                 'code' in error &&
                 error.code === 'ERR_STREAM_PREMATURE_CLOSE');
-        if (!temporary || signal.aborted || monotonic() >= deadline) throw error;
+        if (!patient || !temporary || signal.aborted || monotonic() >= deadline) throw error;
         await sleep(
           Math.min(CLI_READ_RETRY_SECONDS, Math.max(0, deadline - monotonic())) * 1000,
           undefined,

@@ -19,6 +19,14 @@ export interface CopiedAccount extends AccountFacts {
   /** Null: this login stays on the home, so its actions wait for the home. */
   login: CopiedLogin | null;
 }
+/** One action of an agent on a machine whose home was away. It has no input and no result. */
+export interface DoneAlone {
+  at: number;
+  conversation_id: string;
+  account_id: string;
+  /** Null for a request outside the list of tools. */
+  tool: string | null;
+}
 /** What a machine needs to use the connections while the home is away. */
 export interface Replica {
   /** Rows of another connector version cannot go into the store of a machine. */

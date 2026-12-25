@@ -2,11 +2,15 @@
  * The one way from an agent of a machine to its connections. The home answers while it is near. The
  * copy answers if the home is away or did not take the request, and the agent does not see which.
  */
+import { createHash } from 'node:crypto';
+import { appendFileSync, existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { PlannerError } from '../../core/contracts.ts';
+import { CONNECTION_WAITS_PATH } from '../configuration.ts';
 import { NO_ANSWER } from '../contracts.ts';
 import type { ActionRequest, ActionResult } from '../contracts.ts';
-import type { MachineConnections } from './machine.ts';
-import { WAITS_FOR_HOME } from './machine.ts';
+import type { DoneAlone, Replica } from './contracts.ts';
+import type { MachineConnectionsOptions } from './machine.ts';
+import { MachineConnections, WAITS_FOR_HOME } from './machine.ts';
 
 /** What the home tells about a request that it did not finish. */
 export type HomeFault =
@@ -16,41 +20,75 @@ export type HomeFault =
   | 'refused'
   /** The request went out and no answer came back. */
   | 'no_answer';
-export interface DoneAlone {
-  at: number;
-  conversation_id: string;
-  account_id: string;
-  tool: string | null;
+export interface MachineDoorOptions extends MachineConnectionsOptions {
+  readonly home: {
+    near(): Promise<boolean>;
+    fault(error: unknown): HomeFault;
+    fetch_copy(): Promise<Replica>;
+    log_done(done: readonly DoneAlone[]): Promise<void>;
+  };
 }
-export interface MachineDoorOptions {
-  readonly near: () => Promise<boolean>;
-  readonly copy: Pick<MachineConnections, 'run' | 'list' | 'tools' | 'has_copy' | 'account_id'>;
-  readonly fault: (error: unknown) => HomeFault;
-  /** Tells the agent when the home is back. More than one call for the same thing tells it once. */
-  readonly wake: (conversation_id: string, account_id: string) => Promise<void>;
-  /** For the log of the home. */
-  readonly note: (done: DoneAlone) => void;
-  readonly now?: () => number;
+export interface WaitingAgent {
+  readonly conversation_id: string;
+  /**
+   * A write to the home that keeps its order and has no last time. The same ID is one write.
+   */
+  write_later(path: string, body: Record<string, string>, id: string): Promise<void>;
 }
 type AtHome<T> = () => Promise<T>;
+type CopiedAnswer = (copy: Pick<MachineConnections, 'list' | 'tools'>) => unknown;
+const DONE_AT_ONCE = 500;
+
+/** No copy can help. */
+export class HomeIsAway extends PlannerError {
+  constructor() {
+    super('retry_later', 'The home is not available. Nothing was sent.');
+  }
+}
+/** For the reads of the home that a copy can answer too. Null for every other path. */
+export function answer_from_copy(
+  path: string,
+  params: Record<string, unknown>,
+): CopiedAnswer | null {
+  const { pathname, searchParams } = new URL(path, 'http://home');
+  if (pathname === '/api/connections') return (copy) => ({ accounts: copy.list() });
+  const account = /^\/api\/connections\/accounts\/([^/]+)\/tools$/.exec(pathname)?.[1];
+  if (account === undefined) return null;
+  const only = params.tool ?? searchParams.get('tool');
+  return (copy) =>
+    copy.tools(decodeURIComponent(account), typeof only === 'string' && only ? only : null);
+}
 
 export class MachineDoor {
-  private readonly options: MachineDoorOptions;
+  private readonly home: MachineDoorOptions['home'];
+  private readonly copy: MachineConnections;
+  /** What the home does not know yet, also after a restart. */
+  private readonly done_file: string;
+  private readonly now: () => number;
+  private stopped: Promise<void> | null = null;
+  private following: Promise<void> | null = null;
+  private last_fault = '';
   constructor(options: MachineDoorOptions) {
-    this.options = options;
+    this.home = options.home;
+    this.copy = new MachineConnections(options);
+    this.done_file = options.folder + '-done.jsonl';
+    this.now = options.now ?? Date.now;
   }
   async run<T>(
-    conversation_id: string,
+    agent: WaitingAgent,
     request: ActionRequest,
     at_home: AtHome<T>,
   ): Promise<T | ActionResult> {
-    const { copy, near, fault } = this.options;
-    if (await near()) {
+    const { copy, home } = this;
+    const near = await home.near();
+    if (!near && !copy.has_copy()) throw new HomeIsAway();
+    if (near) {
       try {
         return await at_home();
       } catch (error) {
-        const kind = fault(error);
-        if (kind === 'refused' || !copy.has_copy()) throw error;
+        if (!copy.has_copy()) throw error;
+        const kind = home.fault(error);
+        if (kind === 'refused') throw error;
         if (kind === 'no_answer') {
           // A change can have happened, and nothing does it a second time.
           const read = await copy.run(request, true).catch(() => null);
@@ -59,40 +97,110 @@ export class MachineDoor {
         }
       }
     }
-    if (!copy.has_copy()) return await at_home();
     const answer = (await copy.run(request))!;
     const account_id = copy.account_id(request.account);
     if (answer.state === 'failed' && answer.code === WAITS_FOR_HOME)
-      await this.options.wake(conversation_id, account_id);
+      await this.wait(agent, account_id);
     else if (answer.state === 'done' || answer.code === NO_ANSWER)
-      this.options.note({
-        at: (this.options.now ?? Date.now)(),
-        conversation_id,
+      this.note({
+        at: this.now(),
+        conversation_id: agent.conversation_id,
         account_id,
         tool: request.tool,
       });
     return answer;
   }
-  /** The list of accounts, or the tools of one account. */
+  /** Without a copy, only patience helps. */
   async look<T>(
-    from_copy: (copy: MachineDoorOptions['copy']) => unknown,
-    at_home: AtHome<T>,
+    from_copy: CopiedAnswer,
+    at_home: (patient: boolean) => Promise<T>,
   ): Promise<unknown> {
-    const { copy, near, fault } = this.options;
-    if (!copy.has_copy()) return await at_home();
-    if (await near()) {
+    const { copy, home } = this;
+    if (!copy.has_copy()) return await at_home(true);
+    if (await home.near()) {
       try {
-        return await at_home();
+        return await at_home(false);
       } catch (error) {
-        if (fault(error) === 'refused') throw error;
+        if (home.fault(error) === 'refused') throw error;
       }
     }
     return await from_copy(copy);
   }
+  /** Only the home can do this, such as to take a file. */
+  async only_at_home<T>(agent: WaitingAgent, at_home: AtHome<T>): Promise<T> {
+    const { copy, home } = this;
+    if (await home.near()) {
+      try {
+        return await at_home();
+      } catch (error) {
+        if (!copy.has_copy() || home.fault(error) !== 'not_taken') throw error;
+      }
+    }
+    if (!copy.has_copy()) throw new HomeIsAway();
+    await this.wait(agent, null);
+    throw new PlannerError(
+      'validation',
+      'Nothing was sent. The home of Regular Staff is away, and only the home can do this. You get a message when it is back. Then do this again.',
+    );
+  }
+  /** One message for each account, because the time of the last contact stands still until then. */
+  private async wait(agent: WaitingAgent, account_id: string | null): Promise<void> {
+    const wait_id = createHash('sha256')
+      .update(JSON.stringify([agent.conversation_id, account_id, this.copy.works_until()]))
+      .digest('hex');
+    await agent.write_later(
+      '/api' + CONNECTION_WAITS_PATH,
+      { wait_id, ...(account_id === null ? {} : { account: account_id }) },
+      `connection-wait-${wait_id}`,
+    );
+  }
+
+  // The home is back
+
+  /** After each lease that the home accepted, with the hash of the connections that it has now. */
+  leased(home_hash: string | null): void {
+    this.copy.in_contact();
+    this.following ??= this.follow(home_hash)
+      .then(
+        () => {
+          this.last_fault = '';
+        },
+        (error: unknown) => {
+          // Each lease tries again, so the same fault is told once.
+          if (String(error) !== this.last_fault)
+            console.warn('The connections of this machine were not updated:', String(error));
+          this.last_fault = String(error);
+        },
+      )
+      .finally(() => (this.following = null));
+  }
+  private async follow(home_hash: string | null): Promise<void> {
+    const { copy, home } = this;
+    if (home_hash !== null && home_hash !== copy.hash()) await copy.keep(await home.fetch_copy());
+    await this.send_done();
+  }
+  private note(done: DoneAlone): void {
+    appendFileSync(this.done_file, JSON.stringify(done) + '\n', { mode: 0o600 });
+  }
+  private async send_done(): Promise<void> {
+    const { done_file, home } = this;
+    const sending = done_file + '.sending';
+    // An action during the send goes into a new file.
+    if (!existsSync(sending)) {
+      if (!existsSync(done_file)) return;
+      renameSync(done_file, sending);
+    }
+    const lines = readFileSync(sending, 'utf8').split('\n').filter(Boolean);
+    while (lines.length)
+      await home.log_done(
+        lines.splice(0, DONE_AT_ONCE).map((line) => JSON.parse(line) as DoneAlone),
+      );
+    rmSync(sending);
+  }
+  stop(): Promise<void> {
+    return (this.stopped ??= Promise.resolve(this.following).then(() => this.copy.stop()));
+  }
+  async settled(): Promise<void> {
+    await this.stopped;
+  }
 }
-/** For a command that only the home can do, such as a file or a sign-in. */
-export const only_at_home = (): PlannerError =>
-  new PlannerError(
-    'validation',
-    'Nothing was sent. The home of Regular Staff is away, and only the home can do this. Do your other work, and try it again later.',
-  );
