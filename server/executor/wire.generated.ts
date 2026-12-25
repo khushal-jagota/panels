@@ -404,6 +404,7 @@ export type LeaseReply = {
   accepted_at_vps_ms: number;
   agent_started_turns?: boolean;
   away_after_seconds: number;
+  home_sign_ins?: boolean;
   mailbox_high_sequence: number;
   native_timers?: boolean;
   server_move?: ServerMoveNotice | null;

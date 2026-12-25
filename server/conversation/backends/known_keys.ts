@@ -6,6 +6,8 @@ const KEY_FORMS = [
   /gh[oprsu]_[A-Za-z0-9]{36,}/g,
   // The longer GitHub App token: the app number and a signed token.
   /ghs_\d+_eyJ[\w.-]{36,}/g,
+  // A signed token, such as the sign-in of an agent. The length of its signature leaves out examples.
+  /eyJ[\w-]{16,}\.eyJ[\w-]{16,}\.[\w-]{80,}/g,
   /github_pat_\w{50,}/g,
   /sk-ant-[a-z]+\d{2}-[\w-]{40,}/g,
   /sk-(?<=(?:^|[^\w-]|\\[nrt]|\[[\d;]*[mK])sk-)(?:(?:proj|svcacct|admin)-[\w-]{40,}|[A-Za-z0-9]{32,})/g,
