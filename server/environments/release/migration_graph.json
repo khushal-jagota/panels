@@ -358,7 +358,7 @@
       "ts_20270210_review_places"
     ],
     "ts_20270212_connections": [
-      "ts_20270213_project_repositories"
+      "ts_20270214_urgent_message_preference"
     ],
     "ts_20270212_page_html": [
       "ts_20270211_agent_reviewers"
@@ -371,6 +371,9 @@
     ],
     "ts_20270214_github_connection": [
       "ts_20270213_connection_keys"
+    ],
+    "ts_20270214_urgent_message_preference": [
+      "ts_20270213_project_repositories"
     ],
     "ts_20270215_cloud_computers": [
       "ts_20270214_github_connection"

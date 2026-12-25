@@ -88,4 +88,27 @@ it('keeps an unread draft file and a refused reply, and brings both back when th
   const { openAttachmentDraft } = await import('../src/lib/conversation/attachmentUploads/uploads');
   expect(openAttachmentDraft(composer.textKey).map(file => file.uploadId)).toEqual(['kept.txt', 'proof.png']);
   expect(transfer).toHaveBeenCalledTimes(2);
+
+  // Risk: a late message has a box of its own. A reload leaves no card with that box, so its words
+  // and files would stay in the browser unseen.
+  const { textDraft: draftOf } = await import('../src/lib/conversation/composerDraft');
+  const { lateDraftKey, flushDrafts } = await import('../src/lib/outbox/drafts');
+  const { publishAttachmentDraft } = await import('../src/lib/conversation/attachmentUploads/uploads');
+  const late = lateDraftKey(composer.textKey, 7), live = lateDraftKey(composer.textKey, 9);
+  draftOf(late).text = 'late words';
+  draftOf(live).text = 'still typing';
+  publishAttachmentDraft(late, [{ ...openAttachmentDraft(composer.textKey)[0]!, id: 1, fileKey: 'late', uploadId: 'late.txt' }]);
+  await flushDrafts();
+  window.dispatchEvent(new Event('pagehide'));
+  vi.resetModules();
+  const { gatherLateDrafts } = await import('../src/lib/review/lateDrafts');
+  const again = await import('../src/lib/conversation/composerDraft');
+  await gatherLateDrafts(options.owner, [9]);
+  await gatherLateDrafts(options.owner, [9]);
+  expect(again.textDraft(composer.textKey).text).toBe('hello\n\nlate words');
+  expect((await import('../src/lib/conversation/attachmentUploads/uploads')).openAttachmentDraft(composer.textKey).map(file => file.uploadId))
+    .toEqual(['kept.txt', 'proof.png', 'late.txt']);
+  expect([again.textDraft(late).text, again.textDraft(live).text]).toEqual(['', '']);
+  await (await import('../src/lib/outbox/drafts')).openDraft(live);
+  expect(again.textDraft(live).text).toBe('still typing');
 });

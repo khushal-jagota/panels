@@ -49,6 +49,8 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     struct ReviewChoice: Codable, Sendable { let stage: String; let approve: Bool; let scope: Bool }
     var reviewChoices: [ReviewChoice]? = nil
     var approvalLabels: [String: String]? = nil
+    struct LastDecision: Codable, Sendable { var decision: String?; var proposalId: Int?; var actor: Principal?; var actorLabel: String? }
+    var decision: LastDecision? = nil
     var sentBackNotes: [String: String]? = nil
     struct ReviewConversation: Codable, Sendable { let stage: String; let conversationId: String }
     /// Nil only from a home that is older than agent Reviewers.

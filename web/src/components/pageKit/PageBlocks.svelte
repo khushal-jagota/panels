@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Block } from "../../lib/pageKit";
   import LivePage from "../proposalCard/LivePage.svelte";
+  import ActionButtons from "../actionButtons/ActionButtons.svelte";
   import PageText from "./PageText.svelte";
   import PageBlocks from "./PageBlocks.svelte";
   import PageChart from "./PageChart.svelte";
@@ -30,6 +31,8 @@
       <div class="text" data-block="text"><PageText blockId={block.id} field="text" value={block.text} label="Text" markdown multiline update={(current, raw) => current.type === "text" ? {...current, text: raw} : current} /></div>
     {:else if block.type === "html"}
       {#key block.file}<div data-block="html"><LivePage address={block.file} name={block.title ?? ""} onPage /></div>{/key}
+    {:else if block.type === "buttons"}
+      <div data-block="buttons"><ActionButtons actions={block.actions} file={block.file} /></div>
     {:else if block.type === "callout"}
       <aside class="callout" data-block="callout" data-tone={block.tone}>
         {#if block.title}<div class="callout-title"><PageText blockId={block.id} field="title" value={block.title} label="Callout title" update={(current, raw) => current.type === "callout" ? {...current, title: raw} : current} /></div>{/if}
