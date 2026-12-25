@@ -24,8 +24,8 @@ echo "$name $*" >> "$(dirname "$0")/calls"
 case "$name $1" in
   "initdb "*) mkdir -p "$2" ;;
   "postgres "*) exec sleep 600 ;;
-  "pg_dump "*) while [ "$1" != --file ]; do shift; done; echo dump > "$2" ;;
-  "pg_restore --data-only") printf 'COPY t (state, recovery) FROM stdin;\n\\\\.\n' ;;
+  "pg_dump "*) while [ "$1" != --file ]; do shift; done; echo dump > "$2"; echo "pg_dump: reading user-defined tables" >&2 ;;
+  "pg_restore --data-only") printf 'COPY t (intent, state, recovery) FROM stdin;\na page\tcommitted\t\\\\N\n\\\\.\n' ;;
   "gbrain apply-migrations") [ ! -e "$(dirname "$0")/cut-off" ] || exit 1 ;;
   "gbrain auth") echo gbrain_token ;;
   "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"}}' ;;
@@ -175,25 +175,32 @@ test('a copy waits for unfinished work and for another copy, and a failed one le
   let dumps = 0;
   let at_once = 0;
   const postgres = {
-    async dump(file: string) {
+    async dump(file: string, on_moment?: (stop: () => void) => void) {
       expect(++at_once).toBe(1);
       await new Promise((resolve) => setTimeout(resolve, 20));
       writeFileSync(file, `dump ${++dumps}`);
-      if (dumps === 2) writeFileSync(join(folder.pages, 'note.md'), 'saved after the dump');
+      if (dumps === 2) writeFileSync(join(folder.pages, 'note.md'), 'saved before the moment');
+      const stopped = new Promise<void>((resolve) => on_moment?.(resolve));
+      await (dumps === 2 ? stopped : new Promise((resolve) => setTimeout(resolve, 100)));
+      writeFileSync(join(folder.pages, `later-${dumps}.md`), 'saved after the moment');
       at_once--;
     },
-    async rows_in_dump(dump: string) {
+    async read_rows(dump: string, _table: string, read: (row: Record<string, string>) => void) {
       const caught = readFileSync(dump, 'utf8') === 'dump 1';
-      return [{ state: caught ? 'running' : 'committed', recovery: '\\N' }];
+      read({ state: caught ? 'running' : 'committed', recovery: '\\N' });
     },
   };
   await Promise.all([renew_copy(folder, postgres), renew_copy(folder, postgres)]);
   const copied = () => readFileSync(join(folder.copy, 'database.dump'), 'utf8');
   expect(dumps).toBe(4);
   expect(copied()).toBe('dump 4');
-  expect(readFileSync(join(folder.copy, 'pages/note.md'), 'utf8')).toBe('saved after the dump');
+  expect(readFileSync(join(folder.copy, 'pages/note.md'), 'utf8')).toBe('saved before the moment');
+  expect(existsSync(join(folder.copy, 'pages/later-4.md'))).toBe(false);
   expect(existsSync(folder.copy_failed_mark)).toBe(false);
-  const refused = { ...postgres, rows_in_dump: async () => [{ new_name: 'running' }] };
+  const refused: typeof postgres = {
+    ...postgres,
+    read_rows: async (_dump, _table, read) => read({ new_name: 'running' }),
+  };
   await expect(renew_copy(folder, refused)).rejects.toThrow('GBrain changed its table');
   expect(copied()).toBe('dump 4');
   expect(existsSync(folder.copy_failed_mark)).toBe(true);

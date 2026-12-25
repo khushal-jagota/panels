@@ -23,7 +23,9 @@ const TABLES_OF_WORK = [
   'persistence_topology_changes',
 ];
 
-type CopySource = Pick<MemoryPostgres, 'dump' | 'rows_in_dump'>;
+type CopySource = Pick<MemoryPostgres, 'dump' | 'read_rows'>;
+/** Each file and folder of the pages, with what changes when it is written. */
+type PageFiles = Map<string, string>;
 const wait = (seconds: number) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
 
 /** One lock for each process that writes or reads the copy. A process that ends frees it. */
@@ -45,16 +47,38 @@ export async function with_copy_lock<Result>(
   }
 }
 
-/** `gbrain backup create` refuses on Postgres. GBrain names pg_dump and the page files. */
-async function write_files(folder: MemoryFolder, postgres: CopySource, next: string) {
-  await rm(next, { recursive: true, force: true });
-  await mkdir(next, { recursive: true, mode: 0o700 });
-  await postgres.dump(join(next, 'database.dump'));
-  await cp(folder.pages, join(next, 'pages'), {
-    recursive: true,
-    preserveTimestamps: true,
-    filter: (path) => !OWNER_MARKS.has(relative(folder.pages, path)),
-  });
+async function page_files({ pages }: MemoryFolder): Promise<PageFiles> {
+  const files: PageFiles = new Map();
+  for (const entry of await readdir(pages, { recursive: true, withFileTypes: true })) {
+    const path = join(entry.parentPath, entry.name);
+    const name = relative(pages, path);
+    if (OWNER_MARKS.has(name)) continue;
+    const { ino, size, mtimeMs } = await lstat(path);
+    files.set(name, entry.isDirectory() ? 'folder' : [ino, size, mtimeMs].join(' '));
+  }
+  return files;
+}
+const are_equal = (one: PageFiles, other: PageFiles) =>
+  one.size === other.size && [...one].every(([name, state]) => other.get(name) === state);
+/** Copies only what differs from `copied`, so that each new try is short. */
+async function copy_pages(folder: MemoryFolder, next: string, copied: PageFiles): Promise<void> {
+  const files = await page_files(folder);
+  const target = join(next, 'pages');
+  await mkdir(target, { recursive: true });
+  for (const name of copied.keys())
+    if (!files.has(name)) {
+      await rm(join(target, name), { recursive: true, force: true });
+      copied.delete(name);
+    }
+  for (const [name, state] of files) {
+    if (copied.get(name) === state) continue;
+    copied.set(name, 'not whole');
+    if (state === 'folder') await mkdir(join(target, name), { recursive: true });
+    else await cp(join(folder.pages, name), join(target, name), { preserveTimestamps: true });
+    copied.set(name, state);
+  }
+}
+async function write_facts(folder: MemoryFolder, next: string): Promise<void> {
   await cp(folder.choices_file, join(next, 'choices.json'));
   await writeFile(
     join(next, 'version.json'),
@@ -63,6 +87,10 @@ async function write_files(folder: MemoryFolder, postgres: CopySource, next: str
       copied_at: new Date().toISOString(),
     }) + '\n',
   );
+}
+async function make_empty(next: string): Promise<void> {
+  await rm(next, { recursive: true, force: true });
+  await mkdir(next, { recursive: true, mode: 0o700 });
 }
 /** The old copy is whole at `destination` until the new one is. */
 async function replace(next: string, destination: string): Promise<void> {
@@ -84,50 +112,67 @@ export async function write_copy_before_update(
   postgres: CopySource,
 ): Promise<void> {
   const next = `${folder.copy_before_update}.new`;
-  await write_files(folder, postgres, next);
+  await make_empty(next);
+  await postgres.dump(join(next, 'database.dump'));
+  await copy_pages(folder, next, new Map());
+  await write_facts(folder, next);
   await replace(next, folder.copy_before_update);
 }
 
 async function unfinished_work(postgres: CopySource, dump: string): Promise<string | null> {
-  for (const table of TABLES_OF_WORK)
-    for (const row of await postgres.rows_in_dump(dump, table)) {
-      if (row.state === undefined || row.recovery === undefined)
-        throw new Error(`GBrain changed its table ${table}, so no copy can be checked`);
-      if (UNFINISHED.has(row.state) || row.recovery !== '\\N') return `${table}: ${row.state}`;
-    }
-  return null;
-}
-async function page_files(folder: MemoryFolder): Promise<string> {
-  const files = [];
-  for (const entry of await readdir(folder.pages, { recursive: true, withFileTypes: true })) {
-    if (entry.isDirectory()) continue;
-    const path = join(entry.parentPath, entry.name);
-    const { ino, size, mtimeMs } = await lstat(path);
-    files.push([path, ino, size, mtimeMs].join(' '));
+  let found: string | null = null;
+  let is_known = true;
+  for (const table of TABLES_OF_WORK) {
+    await postgres.read_rows(dump, table, ({ state, recovery }) => {
+      if (state === undefined || recovery === undefined) is_known = false;
+      else if (UNFINISHED.has(state) || recovery !== '\\N') found ??= `${table}: ${state}`;
+    });
+    if (!is_known) throw new Error(`GBrain changed its table ${table}, so no copy can be checked`);
   }
-  return files.sort().join('\n');
+  return found;
 }
 /**
- * GBrain takes over only a database without unfinished work, and the dump and the pages are read one
- * after the other. So a copy that caught a save is made again.
+ * `gbrain backup create` refuses on Postgres. GBrain names pg_dump and the page files, from a moment
+ * without unfinished work. Only the moment that the dump holds must be quiet, so saves can go on
+ * while the rest is written. Gives the reason why the copy cannot load, or null.
  */
+async function try_copy(
+  folder: MemoryFolder,
+  postgres: CopySource,
+  next: string,
+  copied: PageFiles,
+): Promise<string | null> {
+  const dump = join(next, 'database.dump');
+  let same_pages: Promise<boolean> | null = null;
+  try {
+    await copy_pages(folder, next, copied);
+    await postgres.dump(dump, (stop) => {
+      same_pages = page_files(folder).then(
+        (files) => are_equal(files, copied),
+        () => false,
+      );
+      void same_pages.then((same) => same || stop());
+    });
+  } catch (error) {
+    if (same_pages !== null && !(await same_pages)) return 'a page changed';
+    // A save writes each page to a temporary file first.
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return error.message;
+    throw error;
+  }
+  if (!(await same_pages)) return 'a page changed';
+  return unfinished_work(postgres, dump);
+}
 async function write_loadable_copy(folder: MemoryFolder, postgres: CopySource): Promise<void> {
   const next = `${folder.copy}.new`;
   const limit = performance.now() + COPY_LIMIT_SECONDS * 1000;
+  const copied: PageFiles = new Map();
+  await make_empty(next);
   for (;;) {
-    let caught: string | null;
-    try {
-      const pages = await page_files(folder);
-      await write_files(folder, postgres, next);
-      caught =
-        (await unfinished_work(postgres, join(next, 'database.dump'))) ??
-        ((await page_files(folder)) === pages ? null : 'a page changed');
-    } catch (error) {
-      // A save writes each page to a temporary file first.
-      if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
-      caught = error.message;
+    const caught = await try_copy(folder, postgres, next, copied);
+    if (caught === null) {
+      await write_facts(folder, next);
+      return replace(next, folder.copy);
     }
-    if (caught === null) return replace(next, folder.copy);
     if (performance.now() > limit) {
       await rm(next, { recursive: true, force: true });
       throw new Error(`GBrain did not finish its work in time for a copy (${caught})`);

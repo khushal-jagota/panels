@@ -31,11 +31,27 @@ export class MemoryCommandFailed extends Error {
 }
 export type Environment = Readonly<Record<string, string>>;
 
+/** `node:readline` also ends a line at U+2028, which the text of a page can hold. */
+function each_line(read: (line: string) => void): (text: string) => void {
+  let rest = '';
+  return (text) => {
+    const lines = (rest + text).split('\n');
+    rest = lines.pop()!;
+    for (const line of lines) read(line);
+  };
+}
 export async function run_command(
   children: OwnedChildProcesses,
   argv: readonly string[],
   environment: Environment,
-  options: { readonly limit_seconds?: number | null; readonly signal?: AbortSignal } = {},
+  options: {
+    readonly limit_seconds?: number | null;
+    readonly signal?: AbortSignal;
+    /** Gets each line of the output as it comes. The output is then not kept. */
+    readonly on_output_line?: (line: string) => void;
+    /** Gets each line of the messages as it comes. */
+    readonly on_message_line?: (line: string) => void;
+  } = {},
 ): Promise<CommandResult> {
   options.signal?.throwIfAborted();
   const child = children.spawn(argv[0]!, argv.slice(1), {
@@ -44,7 +60,12 @@ export async function run_command(
   });
   let out = '';
   let err = '';
-  child.stdout!.setEncoding('utf8').on('data', (text: string) => (out += text));
+  const { on_output_line, on_message_line } = options;
+  child.stdout!.setEncoding('utf8').on(
+    'data',
+    on_output_line ? each_line(on_output_line) : (text: string) => (out += text),
+  );
+  if (on_message_line) child.stderr!.on('data', each_line(on_message_line));
   child.stderr!.setEncoding('utf8').on('data', (text: string) => (err += text));
   const stop = () => signal_child(child, 'SIGTERM');
   const limit = options.limit_seconds === undefined ? COMMAND_LIMIT_SECONDS : options.limit_seconds;
