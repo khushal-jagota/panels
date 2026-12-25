@@ -159,54 +159,27 @@ def appimages():
     log("-- after 'Allow executing file as program'"); open_in_files(f, "appimage-executable", 15); app_state("")
     root("pkill -u tester -x regular-staff; true")
 
-def deb():
-    open_in_files("Regular-Staff-deb.deb", "deb", 25)
-    root("ps -u tester -o args= | grep -i 'snap-store\\|app-center\\|gdebi\\|software\\|file-roller' | grep -v grep | cut -c1-160 | head -4")
-    asked = 0
-    for turn in range(14):
-        if root("dpkg-query -W -f='${Status}' regular-staff", 20, False)[1] == "install ok installed": log("installed; password asked", asked, "times"); break
-        png = vm.shot(f"deb-turn{turn}"); words = vm.words(png); text = " ".join(w[0] for w in words)
-        size = vm.size(png)
-        if re.search(r"Authenticat|Password", text): asked += 1; log("password prompt:", text[:400]); vm.type(PASSWORD); vm.keys("ret"); time.sleep(25); continue
-        if "Are you sure" in text: log("second question: press Install"); vm.click(859, 471, *size); time.sleep(12); continue
-        button = vm.green(png)
-        log("words:", text[:500])
-        if button: log("press Install at", button); vm.click(*button, *size); time.sleep(8)
-        else: time.sleep(10)
-    else:
-        log("the double click did not end in an install. Use pkexec in the session instead.")
-        root("DEBIAN_FRONTEND=noninteractive apt-get install -y /home/tester/Downloads/Regular-Staff-deb.deb 2>&1 | tail -5", 400)
-    vm.shot("deb-end"); user("nautilus -q; true", 30, False); root("pkill -f snap-store; true")
-    root("ls -l '/opt/Regular Staff/chrome-sandbox' /etc/apparmor.d/regular-staff; cat /etc/apparmor.d/regular-staff; aa-status 2>/dev/null | grep -i regular; du -sh '/opt/Regular Staff'; git --version; cat /usr/share/applications/regular-staff.desktop")
-    spawn("rs-opt", 'exec "/opt/Regular Staff/regular-staff"'); time.sleep(20); vm.shot("app-from-deb"); app_state("/opt/Regular Staff/regular-staff")
-    time.sleep(25); vm.shot("app-from-deb-45s"); root("journalctl -b --no-pager | grep -i 'regular-staff' | tail -25 | cut -c1-300")
-    root("pkill -u tester -x regular-staff; true"); time.sleep(4)
-    log("-- from the menu of applications, with the keyboard")
-    root("pkill -u tester -f gnome-initial-setup; true"); time.sleep(3)
-    vm.keys("meta_l"); time.sleep(4); vm.type("regular"); time.sleep(4); vm.shot("app-in-menu"); vm.keys("ret")
-    for i in range(3): time.sleep(12); vm.shot(f"app-from-menu-{i}")
-    app_state("")
-step(".deb", deb)
-
-def home():
-    log("-- lingering from the desktop session, with no password")
-    t = time.time(); user("timeout 20 loginctl enable-linger; echo rc $?; loginctl show-user $(id -u) -p Linger", 40); vm.shot("linger"); log("took", round(time.time()-t, 1))
-    if "yes" not in root("loginctl show-user tester -p Linger --value")[1]: log("LINGER NEEDS A PASSWORD"); vm.keys("esc"); root("loginctl enable-linger tester")
-    put(REPO/"scripts/panels_install.py", "/home/tester/Downloads/panels_install.py"); root("chmod 644 /home/tester/Downloads/panels_install.py")
-    run = "python3 -u ~/Downloads/panels_install.py home 2>&1 | while IFS= read -r l; do echo \"$(date +%s) $l\"; done"
-    t = time.time(); _, o = user(run, 900); log("install took", round(time.time()-t))
-    if "supported Linux distribution" in o:
-        log("REFUSED on this Ubuntu. Now the same machine with the name of Ubuntu 24.04, to see whether the release itself runs.")
-        root("cp --remove-destination /usr/lib/os-release /etc/os-release; sed -i 's/^VERSION_ID=.*/VERSION_ID=\"24.04\"/' /etc/os-release /usr/lib/os-release; grep VERSION_ID /etc/os-release")
-        t = time.time(); user(run, 900); log("install took", round(time.time()-t))
-    log("home answers", home_up()); user("systemctl --user --no-legend list-units 'com.panels.home*' | cut -c1-110; du -sh ~/.local/share/panels-home")
-    
-
-def stay():
-    def reboot(auto):
-        root(f"sed -i 's/^AutomaticLoginEnable=.*/AutomaticLoginEnable={'true' if auto else 'false'}/' /etc/gdm3/custom.conf"); root("systemctl reboot", 15); time.sleep(20); wait_ssh(); session() if auto else time.sleep(60)
-    def state(label): log("STAY", label, "| home answers", home_up(), "|", root("loginctl list-sessions --no-legend; loginctl show-user tester -p Linger", 20, False)[1].replace("\n", " ; "))
-    def logout(): root("for s in $(loginctl list-sessions --no-legend | awk '$3==\"tester\"{print $1}'); do loginctl terminate-session $s; done", 60); time.sleep(40)
-    state("logged in, lingering on"); logout(); state("after logout, lingering on"); reboot(False); state("after restart, nobody logged in, lingering on"); vm.shot("login-screen")
-    root("loginctl disable-linger tester"); reboot(True); time.sleep(30); state("logged in, lingering off"); logout(); state("after logout, lingering off"); reboot(False); state("after restart, nobody logged in, lingering off")
+def window():
+    root("DEBIAN_FRONTEND=noninteractive apt-get install -y /home/tester/Downloads/Regular-Staff-deb.deb 2>&1 | tail -3", 400)
+    root("sed -i 's/enabled=1/enabled=0/' /etc/default/apport; systemctl stop apport; pkill -u tester -f gnome-initial-setup; pkill -u tester -f update-manager; rm -f /var/crash/*; true")
+    root("grep -i session /proc/$(pgrep -u tester gnome-shell | head -1)/cgroup; pgrep -a Xwayland; dpkg -l | grep -E 'mutter|gnome-shell ' | awk '{print $2,$3}' | head -4")
+    n = 0
+    plan = [("base", ""), ("base", ""), ("fallback", ""), ("early", ""), ("x11", "--ozone-platform=x11"), ("base-nogpu", "--disable-gpu")]
+    for round_ in range(5):
+        for mode, flags in plan:
+            n += 1
+            spawn(f"rsw{n}", f'exec env RS_DIAG={mode} RS_DIAG_LOG=/home/tester/diag{n:02d}.txt "/opt/Regular Staff/regular-staff" {flags}'); time.sleep(14); vm.shot(f"w{n:02d}-{mode}")
+            root("p=$(pgrep -u tester -o -x regular-staff); kill -TERM $p; for i in 1 2 3 4 5 6; do kill -0 $p 2>/dev/null || break; sleep .5; done; pkill -KILL -u tester -x regular-staff; true", 30, False)
+    root("cat /home/tester/diag*.txt", 30)
+    log("-- a fresh profile each time")
+    for k in range(5):
+        root("rm -rf '/home/tester/.config/Regular Staff' /home/tester/.config/panels-desktop", 10, False); n += 1
+        spawn(f"rsw{n}", f'exec env RS_DIAG=fresh RS_DIAG_LOG=/home/tester/fresh{k}.txt "/opt/Regular Staff/regular-staff"'); time.sleep(14); vm.shot(f"w{n:02d}-fresh")
+        root("p=$(pgrep -u tester -o -x regular-staff); kill -TERM $p; sleep 3; pkill -KILL -u tester -x regular-staff; true", 30, False)
+    root("cat /home/tester/fresh*.txt; ls /home/tester/.config; ls /var/crash", 30)
+    root("journalctl --user-unit 'rsw*' -M tester@.host --no-pager 2>/dev/null | grep -v 'Started\\|Stopped' | cut -c1-260 | sort | uniq -c | sort -rn | head -5; journalctl -b --no-pager | grep -E 'regular-staff|gnome-shell' | grep -iE 'error|warn|fail|denied' | cut -c1-260 | tail -30")
+    log("-- Uninstall by the system while the app runs")
+    spawn("rslast", 'exec "/opt/Regular Staff/regular-staff"'); time.sleep(8)
+    root("DEBIAN_FRONTEND=noninteractive apt-get remove -y regular-staff 2>&1 | tail -3; pgrep -u tester -a regular-staff | head -2; ls -d '/opt/Regular Staff' /etc/apparmor.d/regular-staff /usr/share/applications/regular-staff.desktop; aa-status | grep -i regular", 200)
+step("window", window)
 vm.p.kill(); log("done")

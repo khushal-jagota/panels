@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 const desktop = resolve('desktop');
 process.chdir(desktop);
+writeFileSync('build/proof_diag.js', readFileSync('../proof/diag.js'));
 const require = createRequire(join(desktop, 'package.json'));
 const { load } = require('js-yaml');
 const { build, Platform, Arch } = require('electron-builder');
@@ -13,7 +14,7 @@ for (const [name, target, appimage] of [['deb', 'deb', '0.0.0']]) {
   const config = {
     ...base, publish: null, toolsets: { appimage },
     executableName: 'regular-staff',
-    extraMetadata: { version: '0.0.1', homepage: 'https://regularstaff.com', author: 'Regular Staff <noreply@regularstaff.com>' },
+    extraMetadata: { version: '0.0.1', main: 'build/proof_diag.js', homepage: 'https://regularstaff.com', author: 'Regular Staff <noreply@regularstaff.com>' },
     directories: { output: resolve('../proof-out', name) },
     linux: { synopsis: 'Regular Staff', description: 'Regular Staff for Linux.', icon: 'resources/icon.png', category: 'Office', maintainer: 'Regular Staff <noreply@regularstaff.com>',
       executableName: 'regular-staff', artifactName: `Regular-Staff-${name}.\${ext}` },
