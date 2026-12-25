@@ -271,7 +271,7 @@ export function create_machine_catalog(options: {
     await end_account(key);
     // This looks for a link in the path, so nothing may wait between it and the sign-out.
     const driver = options.host.account_to_sign_out(account);
-    if (driver === null) return 'not_promised';
+    if (driver === null) return 'give_up';
     const { program } = make_account(driver, key);
     try {
       await program.source.sign_in!.sign_out!();
@@ -280,7 +280,7 @@ export function create_machine_catalog(options: {
       if (closed) throw error;
       // The message of the program can name the person.
       console.warn('The sign-out of a removed account failed', account.program);
-      return driver.manifest.removal_sign_out === 'every_login' ? 'failed' : 'not_promised';
+      return driver.manifest.removal_sign_out?.ends === 'every_login' ? 'failed' : 'give_up';
     } finally {
       await end_account(key);
     }

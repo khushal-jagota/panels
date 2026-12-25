@@ -2,8 +2,8 @@
 import type { AddedAccount } from './index.ts';
 import type { RemovalOutcome } from './delete.ts';
 
-/** `not_promised`: this machine code has no sign-out that ends every login in the folder. */
-export type SignOutResult = 'signed_out' | 'failed' | 'not_promised';
+/** `give_up`: it did not sign out, and another try cannot help or was never promised. */
+export type SignOutResult = 'signed_out' | 'failed' | 'give_up';
 export const tries_in_an_hour = (seconds_between: number) => 3600 / seconds_between;
 
 export class LeavingSignOuts {

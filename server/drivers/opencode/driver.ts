@@ -55,7 +55,12 @@ export const opencode_driver: AgentDriver<null> = {
       code: /Enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
     },
     sign_out: { kind: 'command', arguments: ['auth', 'logout', 'openai'] },
-    removal_sign_out: 'some_logins',
+    removal_sign_out: {
+      ends: 'some_logins',
+      // `configuration.ts` has the source of the first one. OpenCode 2 keeps its logins in the
+      // database: `packages/cli/src/database-path.ts` and `packages/core/src/credential.ts`.
+      login_files: ['xdg-data/opencode/auth.json', 'xdg-data/opencode/opencode.db'],
+    },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: ACP_CHILD_CAPABILITIES,

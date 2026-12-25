@@ -25,5 +25,9 @@ export const codex_manifest: DriverManifest = {
     manual_only_detail: 'Update this copy of Codex with its installer on this machine.',
   },
   sign_out: { kind: 'command', arguments: ['logout'] },
-  removal_sign_out: 'every_login',
+  removal_sign_out: {
+    ends: 'every_login',
+    // openai/codex: `login/src/auth/storage.rs`, and `secrets/src/local.rs` for the encrypted store.
+    login_files: ['auth.json', 'secrets/codex_auth.age'],
+  },
 };

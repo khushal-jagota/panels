@@ -1,6 +1,7 @@
 import {
   chmodSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -22,6 +23,15 @@ import { production_bindings } from '../host/entry.ts';
 import { RemovedAccounts, TRIES } from './removed_accounts.ts';
 
 const drivers = await load_executor_drivers();
+/** Where each program with a sign-out keeps its login, and a folder on the way there. */
+const LOGIN_FILES: Record<string, readonly string[]> = {
+  claude: ['.credentials.json', '.claude.json'],
+  codex: ['auth.json', 'secrets/codex_auth.age', 'secrets'],
+  opencode: ['xdg-data/opencode/auth.json', 'xdg-data/opencode/opencode.db', 'xdg-data/opencode'],
+  pi_coding_agent: ['auth.json'],
+  maki: ['.local/state/maki/auth/openai.json', '.local/state'],
+  kimi_code: ['credentials/kimi-code.json', 'credentials'],
+};
 const real_now = performance.now.bind(performance);
 
 /** A machine with fake programs, and a home that answers from `removed`. */
@@ -60,6 +70,20 @@ echo 'Not logged in' >&2; exit 1
 `,
     { mode: 0o700 },
   );
+  // These say only that they ran, and with which folder. The version command reads no login.
+  for (const [name, folder] of [
+    ['opencode', 'OPENCODE_CONFIG_DIR'],
+    ['pi', 'PI_CODING_AGENT_DIR'],
+    ['maki', 'HOME'],
+    ['kimi', 'KIMI_CODE_HOME'],
+  ] as const)
+    writeFileSync(
+      join(bin, name),
+      `#!/bin/sh\n[ "$1" = --version ] && exit 1\necho "$${folder}" >> "${calls}"\nexit 1\n`,
+      {
+        mode: 0o700,
+      },
+    );
   const environment = {
     // Only fakes, so that no case can sign out the login of the person who runs it.
     PATH: bin,
@@ -80,7 +104,7 @@ echo 'Not logged in' >&2; exit 1
       runtime: { child: true, ready_path: null, handoff_path: null },
     },
     environment,
-    drivers.filter(({ driver_kind }) => ['claude', 'codex'].includes(driver_kind)),
+    drivers.filter(({ driver_kind }) => driver_kind in LOGIN_FILES),
   );
   const adapters = bindings.adapters({
     ...owners,
@@ -352,4 +376,51 @@ test('a sign-out that fails for one hour ends with a deleted login, and home hea
       },
     ]);
   }
+
+  // The login file can be a link too. Then the account goes at once, without a sign-out.
+  const files = machine();
+  expect(
+    drivers.flatMap(({ driver_kind, manifest }) => (manifest.removal_sign_out ? driver_kind : [])),
+  ).toEqual(expect.arrayContaining(Object.keys(LOGIN_FILES)));
+  const of_the_person = join(files.root, 'of-the-person');
+  const with_link: string[] = [];
+  const without_link: string[] = [];
+  for (const [program, names] of Object.entries(LOGIN_FILES)) {
+    for (const [index, name] of names.entries()) {
+      const at = files.login(program, `acc_${index}`, false);
+      const target = join(of_the_person, program, String(index));
+      const login = names.find((other) => other.startsWith(`${name}/`));
+      const file = login === undefined ? target : join(target, login.slice(name.length + 1));
+      for (const path of [file, join(at, name)]) mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(file, 'of the person');
+      symlinkSync(target, join(at, name));
+      with_link.push(at, file);
+      files.removed.add(`${program}/acc_${index}`);
+    }
+    // A link to something else is no reason to keep the login at the provider.
+    const other = files.login(program, 'acc_skills');
+    symlinkSync(of_the_person, join(other, 'skills'));
+    without_link.push(other);
+    files.removed.add(`${program}/acc_skills`);
+  }
+  // A second name of the same file is not a link, but it is the same login.
+  const second_name = files.login('codex', 'acc_name', false);
+  linkSync(join(of_the_person, 'codex/0'), join(second_name, 'auth.json'));
+  files.removed.add('codex/acc_name');
+  await files.minute();
+  expect([...new Set(files.signed_out())].sort()).toEqual(without_link.sort());
+  for (let index = 0; index < with_link.length; index += 2) {
+    expect(existsSync(with_link[index]!), with_link[index]).toBe(false);
+    expect(readFileSync(with_link[index + 1]!, 'utf8')).toBe('of the person');
+  }
+  expect(existsSync(second_name)).toBe(false);
+  await files.minute();
+  expect(
+    files.asked
+      .at(-1)!
+      .filter(({ outcome }) => outcome === 'sign_out_failed')
+      .map(({ program, account_id }) => files.folder(program, account_id)),
+  ).toEqual(
+    expect.arrayContaining([...with_link.filter((_, index) => index % 2 === 0), second_name]),
+  );
 }, 120_000);

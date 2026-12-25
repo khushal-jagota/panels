@@ -31,7 +31,7 @@ export interface LoginFolders {
   stay(account: AddedAccount): void;
   /**
    * The folder of an account that leaves, for its sign-out. Null: only the folder goes, because a
-   * sign-out has no proof or can reach another account. It throws if a link is in the path.
+   * sign-out has no proof or can reach another account. It throws if a link is in the path above.
    */
   open_for_sign_out(account: AddedAccount): LoginFolder | null;
   /** Every folder with recorded usage of an added account, also of a removed one. */
@@ -111,6 +111,17 @@ export function own_folder(
     mkdirSync(path, { mode: 0o700 });
   }
   return path;
+}
+/** True if the file is a link, a second name of another file, or below a link in the folder. */
+function is_linked(folder: string, file: string): boolean {
+  let path = folder;
+  for (const name of file.split('/')) {
+    path = join(path, name);
+    const info = lstatSync(path, { throwIfNoEntry: false });
+    if (info === undefined) return false;
+    if (info.isSymbolicLink() || (info.isFile() && info.nlink > 1)) return true;
+  }
+  return false;
 }
 const is_folder = (path: string) =>
   lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
@@ -199,7 +210,10 @@ export function create_login_folders(options: LoginFolderOptions): LoginFolders 
       if (own_folder(options.executor_root, names, { make: false }) === null) return null;
       const manifest = programs.get(program)?.manifest;
       if (manifest?.accounts !== 'several' || manifest.removal_sign_out === undefined) return null;
-      return in_folder(manifest, join(root, program, account_id));
+      const folder = join(root, program, account_id);
+      if (manifest.removal_sign_out.login_files.some((file) => is_linked(folder, file)))
+        return null;
+      return in_folder(manifest, folder);
     },
     usage_folders: () =>
       [root, join(options.executor_root, KEPT_FOLDERS)]

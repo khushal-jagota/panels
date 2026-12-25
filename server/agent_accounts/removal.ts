@@ -28,7 +28,7 @@ export interface AccountName {
 
 /** What the person reads before the removal. A sign-out ends every login of the program, or not. */
 export const can_sign_out = (program: string) =>
-  built_in_driver_of(program)?.manifest.removal_sign_out === 'every_login';
+  built_in_driver_of(program)?.manifest.removal_sign_out?.ends === 'every_login';
 
 /** The account that can go, or the refusal. A removed account comes back, so a repeat succeeds. */
 function removable(sql: ReadSql, account_id: string): AgentAccount {

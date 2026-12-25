@@ -556,6 +556,11 @@ exit 1
     rmSync(from);
     renameSync(person_login, from);
   }
+  // The login file can be a link too. That account goes without a sign-out.
+  const own_login = join(home, 'own-login.json');
+  writeFileSync(own_login, 'of the person');
+  mkdirSync(join(paths.root, 'agent-accounts/claude/acc_linked'));
+  symlinkSync(own_login, join(paths.root, 'agent-accounts/claude/acc_linked/.credentials.json'));
   claude(1);
   expect(await remove()).toBe('failed');
   expect(existsSync(join(login, '.credentials.json'))).toBe(true);
@@ -566,6 +571,7 @@ exit 1
   expect(await remove()).toBe('removed');
   vi.unstubAllEnvs();
   expect(readFileSync(join(home, 'sign-outs.log'), 'utf8')).toBe(`${login}\n${login}\n`);
+  expect(readFileSync(own_login, 'utf8')).toBe('of the person');
   expect(existsSync(paths.root)).toBe(false);
   expect(existsSync(join(skills, 'ours'))).toBe(false);
   expect(existsSync(join(skills, 'mine'))).toBe(true);

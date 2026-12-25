@@ -46,5 +46,9 @@ export const claude_manifest: DriverManifest = {
     paste: { kind: 'code', browser_can_finish: true },
   },
   sign_out: { kind: 'command', arguments: ['auth', 'logout'] },
-  removal_sign_out: 'every_login',
+  removal_sign_out: {
+    ends: 'every_login',
+    // Both names are in the program (2.1.354). It keeps the account of the login in the second one.
+    login_files: ['.credentials.json', '.claude.json'],
+  },
 };

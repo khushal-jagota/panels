@@ -198,7 +198,7 @@ export class MachineCatalog {
   }
   async sign_out_account(account: AddedAccount): Promise<SignOutResult> {
     if (this.closed) throw new ServerLifecycleError('Mac catalog is stopped.');
-    return (await this.dependencies.sign_out_account?.(account)) ?? 'not_promised';
+    return (await this.dependencies.sign_out_account?.(account)) ?? 'give_up';
   }
   launched(backend: string) {
     if (!this.closed) this.dependencies.launched?.(backend);
