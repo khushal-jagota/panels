@@ -259,6 +259,13 @@ final class ArtifactLogicTests: XCTestCase {
         let message = ArtifactMarkdownDocument(source: source, baseURL: base)
         XCTAssertTrue(message.blocks.allSatisfy { $0.shown == nil } && message.under.isEmpty)
         XCTAssertEqual(message.media.map(\.path), ["filed/s1/a.png", "filed/s1/b.mp4"])
+        // A block of a Manager's page is live only when it is the marked link and nothing else.
+        for holder in ["/files/chief/filed/s1/a%20b.html", "/files/managers/m_1/filed/s1/page.html"] {
+            func block(_ text: String) -> String? { ShownMedia.holderPage(text, baseURL: base).map { "\($0.address) \($0.name)" } }
+            XCTAssertEqual(block(#"[A \[1\] *b*](\#(holder)?shown=named)"#), holder + " A [1] *b*")
+            XCTAssertEqual(block("[HTML](\(holder)?shown=unnamed)"), holder + " ")
+            for text in ["[A](\(holder))", "See [A](\(holder)?shown=named)", "[A](\(copy)page.html?shown=named)"] { XCTAssertNil(block(text), text) }
+        }
     }
 
     func testCodeInAQuoteKeepsItsLines() throws {

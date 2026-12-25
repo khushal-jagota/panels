@@ -51,6 +51,8 @@ struct LiveHTMLPart: View {
     var note: String? = nil
     /// HTML in a text can be a whole page with its own look.
     var inText = false
+    /// On a page of a Manager or The Boss, tall HTML scrolls in a window.
+    var onPage = false
     let home: URL
     let files: CardFiles
     @State private var frame: SealedFrame?
@@ -78,7 +80,15 @@ struct LiveHTMLPart: View {
                                read: { _ in try await files.html(address) }) { EmptyView() }
             } else { Color.clear.frame(height: SealedFrame.partHeight) }
         }
-        .onAppear { if frame == nil { frame = SealedFrame(page: .bundled, home: home, address: address) } }
+        .onAppear { if frame == nil { frame = SealedFrame(page: .bundled, home: home, address: address, windowHeight: onPage ? Self.windowHeight : nil) } }
+        // The width changes when the phone turns.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in if onPage { frame?.windowHeight = Self.windowHeight } }
+    }
+
+    /// Some of the page stays beside the window, so that a person can always scroll past it.
+    private static var windowHeight: Double {
+        let screen = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.coordinateSpace.bounds.height }.first
+        return min(SealedFrame.partHeight, (screen ?? .infinity) * 0.7)
     }
 }
 
