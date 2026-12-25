@@ -90,8 +90,9 @@ test('the chosen agent runs The Boss, new Managers and each Worker type whose ag
       employee_launch_model: 'free-model',
       employee_launch_reasoning_effort: null,
     };
-    expect(database.read(read_chief_settings).launch_defaults).toEqual(chosen);
-    expect(database.read(read_launch_defaults)).toEqual(chosen);
+    const saved = { ...chosen, employee_account_id: null };
+    expect(database.read(read_chief_settings).launch_defaults).toEqual(saved);
+    expect(database.read(read_launch_defaults)).toEqual(saved);
     const agents = () =>
       new Map(
         database

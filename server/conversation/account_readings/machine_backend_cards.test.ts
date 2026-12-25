@@ -1,4 +1,5 @@
 import type { Database } from '../../core/database/contracts.ts';
+import { add_account } from '../../agent_accounts/index.ts';
 import { seed_machine_lease } from '../../machines/fixture.ts';
 import { MachinePresenceService } from '../../executor/home_presence.ts';
 import { ChangeSignal } from '../../core/changes/index.ts';
@@ -117,6 +118,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
     state.keep_successful_usage(usage(17), machine_id);
     const home_sign_in = vi.fn(() => null);
     const operations: string[] = [];
+    const accounts: (string | undefined)[] = [];
     let available = true;
     let installs = true;
     const install_id = '0b9b14f6-3fe8-4bcc-a23b-e57af4c4b410';
@@ -166,6 +168,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
           },
           async request(request) {
             operations.push(request.operation);
+            accounts.push(request.account_id);
             if (!available) throw new Error('machine absent');
             if (request.operation === 'capabilities')
               return {
@@ -353,6 +356,22 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       expect(operations.slice(before)).toEqual(['sign_out']);
       expect(catalog_snapshot.mock.calls.at(-1)?.[1]).toMatchObject({ signed_out: true });
       expect(catalog_snapshot.mock.calls.length).toBe(discovered + 2);
+      // Another account signs out alone. The machine's own login is never named.
+      expect(new Set(accounts)).toEqual(new Set([undefined]));
+      const work = database.write((tx) => {
+        tx.run(
+          "UPDATE machine_presence SET lease_json=json_set(lease_json,'$.agent_accounts',json('true'))",
+        );
+        return add_account(tx, { program: key, name: 'Work', now: 1 });
+      });
+      const { account_id } = work;
+      const work_path = `${signin_path}&account_id=${account_id}`;
+      expect((await app.inject({ method: 'DELETE', url: work_path })).statusCode).toBe(200);
+      expect([operations.at(-1), accounts.at(-1)]).toEqual(['sign_out', account_id]);
+      expect(catalog_snapshot.mock.calls.at(-1)?.[1]).toMatchObject({
+        signed_out: true,
+        account_id,
+      });
       expect(home_sign_in).not.toHaveBeenCalled();
       if (machine_id !== HOME_MACHINE_ID)
         expect(state.read_usage(key, HOME_MACHINE_ID)?.windows[0]?.used_percent).toBe(91);
@@ -939,6 +958,25 @@ test('a fresh card admits no command, an old card is read again, and a failed re
   expect(put).toHaveBeenLastCalledWith({ backend_key: key, refresh: true });
   expect(await fresh).toMatchObject(moved);
   background.resolve({ model_list: installed });
+
+  // Older machine code would answer for its own login, so it is not asked for another account.
+  put.mockClear();
+  answer = { model_list: installed };
+  expect((await relay.snapshot(key, { account_id: 'acc_work' })).identity).toBeNull();
+  expect(put).not.toHaveBeenCalled();
+  database.write((tx) => {
+    seed_machine_lease(tx, HOME_MACHINE_ID);
+    tx.run(
+      "UPDATE machine_presence SET lease_json=json_set(lease_json,'$.agent_accounts',json('true'))",
+    );
+  });
+  expect(await relay.snapshot(key, { account_id: 'acc_work' })).toMatchObject(installed);
+  expect(put).toHaveBeenCalledExactlyOnceWith({
+    backend_key: key,
+    account_id: 'acc_work',
+    refresh: false,
+  });
+  expect(relay.retained(key)).toMatchObject(moved);
   await relay.stop({ deadline: performance.now() / 1000 + 5 });
 });
 

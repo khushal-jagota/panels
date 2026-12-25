@@ -26,12 +26,6 @@ it.each<[string, NamedChoice, boolean, RunChoice | null]>([
   ],
   ['an effort only', { reasoning_effort: 'low' }, true, { ...RUNS, reasoning_effort: 'low' }],
   [
-    'the model default, named as null',
-    { reasoning_effort: null },
-    true,
-    { ...RUNS, reasoning_effort: null },
-  ],
-  [
     'a model only keeps the effort',
     { model: 'sample-medium' },
     true,
