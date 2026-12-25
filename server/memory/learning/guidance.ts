@@ -177,7 +177,7 @@ ${WHOSE_WORDS}`,
         learned: written.guidance,
         review_questions: written.questions,
         reason: lost.length
-          ? `The new text leaves out what you wrote yourself, and the memory cannot know if a newer remark of yours allows that: ${lost.map((line) => `"${line}"`).join(', ')}`
+          ? `It leaves out what you wrote yourself: ${lost.map((line) => `"${line}"`).join(', ')}`
           : written.reason,
         problem: written.problem,
         ...(in_use || written.hard_facts === undefined ? {} : { hard_facts: written.hard_facts }),

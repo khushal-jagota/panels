@@ -536,8 +536,10 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     '\nstate: "not in the guidance yet"\n---\n\nShow the flow.',
   );
 
+  const read_text = () => ({ needs_what_changes: learned().waiting! });
+  const first_text = read_text();
   edit({ instructions: 'By hand.' });
-  use_learned_guidance(database, 'coding', options());
+  use_learned_guidance(database, 'coding', {}, options());
   expect(stage()).toMatchObject({ instructions: 'By hand.', version: 2 });
   while_it_writes = () => edit({ instructions: 'By hand, again.' });
   await work_after(DAY);
@@ -546,7 +548,9 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   await work_after(DAY);
   expect(last_question()).toContain('By hand, again.');
 
-  use_learned_guidance(database, 'coding', options());
+  const older = { needs_what_changes: { ...first_text.needs_what_changes, learned: 'Older.' } };
+  expect(() => use_learned_guidance(database, 'coding', older, options())).toThrow('newer text');
+  use_learned_guidance(database, 'coding', read_text(), options());
   expect(stage()).toMatchObject({
     learned: 'Show the flow.',
     instructions: 'Use git.',

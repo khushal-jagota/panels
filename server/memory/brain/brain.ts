@@ -387,7 +387,7 @@ export class Brain {
       });
     } else if (version === null) await postgres.create_database();
     const gbrain = (running.gbrain = this.#gbrain(postgres, settings, null));
-    const init = ['init', '--url', postgres.url, '--no-embedding', '--non-interactive', '--json'];
+    const init = ['init', '--no-embedding', '--non-interactive', '--json'];
     if (restored) {
       // The setup refuses a database whose record still names the old page folder.
       await gbrain.take_over_pages();

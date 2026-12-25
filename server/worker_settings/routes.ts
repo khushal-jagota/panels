@@ -18,6 +18,8 @@ import { stale_references } from '../skills/staleness.ts';
 import * as service from './service.ts';
 import { set_chief_avatar } from '../managers/avatars.ts';
 import { parse_avatar_choice, parse_colour } from '../managers/logic/avatar_choice.ts';
+import type { WaitingGuidance } from '../shared/workflow.ts';
+
 type GuidanceLock = Parameters<typeof service.change_guidance_lock>[2];
 const LOCK_SCHEMA = {
   type: 'object',
@@ -29,6 +31,12 @@ const LOCK_SCHEMA = {
     question: { type: 'string', minLength: 1 },
     locked: { type: 'boolean' },
   },
+} as const;
+const USE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['read'],
+  properties: { read: { type: 'object' } },
 } as const;
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const { database, clock } = services;
@@ -207,15 +215,15 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       return learning(worker_type);
     },
   );
-  app.post<{ Params: { worker_type: string } }>(
-    '/worker-types/:worker_type/learning/use',
-    (request) => {
-      only_the_user(request);
-      const { worker_type } = request.params;
-      service.use_learned_guidance(database, worker_type, options());
-      return learning(worker_type);
-    },
-  );
+  app.post<{
+    Params: { worker_type: string };
+    Body: { read: Readonly<Record<string, WaitingGuidance>> };
+  }>('/worker-types/:worker_type/learning/use', { schema: { body: USE_SCHEMA } }, (request) => {
+    only_the_user(request);
+    const { worker_type } = request.params;
+    service.use_learned_guidance(database, worker_type, request.body.read, options());
+    return learning(worker_type);
+  });
   app.delete<{ Params: { worker_type: string } }>('/worker-types/:worker_type', (request) => {
     service.delete_worker_type_definition(database, request.params.worker_type);
     return { worker_type: request.params.worker_type, deleted: true };

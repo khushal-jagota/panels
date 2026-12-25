@@ -107,22 +107,22 @@ export class MemoryAgents {
     };
   }
 
-  /** Asks each chosen agent one short question. Null when they answer. */
+  /** Asks each chosen model one short question. Null when they answer. */
   async check(choices: ModelChoices): Promise<MemoryProblem | null> {
     const { models, problem } = await this.models(choices);
     if (models === null || problem !== null) return problem;
     const asked = new Map([
-      [choices.middle!.backend_key, models.middle.name],
-      [choices.small!.backend_key, models.small.name],
+      [models.middle.name, choices.middle!.backend_key],
+      [models.small.name, choices.small!.backend_key],
     ]);
     const problems = await Promise.all(
-      [...asked].map(async ([backend_key, model]): Promise<MemoryProblem | null> => {
+      [...asked].map(async ([model, backend_key]): Promise<MemoryProblem | null> => {
         const signal = AbortSignal.timeout(CHECK_LIMIT_SECONDS * 1000);
         try {
           await this.#ask({ model, text: 'Answer with the one word: yes', signal });
           return null;
         } catch (error) {
-          console.error(`${backend_key} did not answer the memory`, error);
+          console.error(`${model} of ${backend_key} did not answer the memory`, error);
           const agent_label = this.#options.driver_of(backend_key)?.client.label ?? backend_key;
           const signed_out = error instanceof AgentAnswerRefused && error.refusal === 'signed_out';
           return { kind: signed_out ? 'signed_out' : 'did_not_answer', agent_label };
