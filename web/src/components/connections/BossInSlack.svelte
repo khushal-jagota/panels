@@ -35,6 +35,10 @@
   // What the User must do or know stands open.
   $effect(() => { if (slack && slack.state !== "not_connected" && slack.state !== "connected") open = true; });
 
+  // A code that ended or was canceled leaves the app in Slack, so the User does not make a second one.
+  let codeEnded = $state(false);
+  $effect(() => { if (slack && slack.state !== "not_connected") codeEnded = slack.state === "waiting_for_code"; });
+
   async function change(kind: "connect" | "disconnect", request: () => Promise<SlackState>): Promise<void> {
     if (busy) return;
     busy = kind;
@@ -84,8 +88,9 @@
     <div class="slack" data-boss-in-slack={slack.state}>
       {#if slack.state === "not_connected"}
         {#if slack.problem}<p class="error" role="alert">Slack did not let the app post. Use the two tokens of the same app, and connect again.</p>
+        {:else if codeEnded}<p role="status">The code does not work any more. Paste the two tokens again to get a new one.</p>
         {:else}<p>Write to The Boss from Slack and get the answer there.</p>{/if}
-        {@render steps(slack.problem !== undefined)}
+        {@render steps(slack.problem !== undefined || codeEnded)}
       {:else if slack.state === "waiting_for_code"}
         <p>Send this code to “The Boss” in Slack:</p>
         <CopyLine text={`${slack.code.slice(0, 4)} ${slack.code.slice(4)}`} label="Code" large />

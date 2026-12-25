@@ -19,13 +19,13 @@ The User can write to The Boss from another place, and the answer comes back the
 
 ## What goes in
 
-The home takes a message only from the one linked chat and only from the member who sent the code. It must be text that a person typed. A post of a program with a login of the User is not taken. 👀 on a message means that The Boss has it. Without 👀, The Boss does not have it. The app shows "from Slack" under such a message, on the web only. Edits and deletions in Slack change nothing.
+The home takes a message only from the one linked chat and only from the member who sent the code. It must be text that a person typed. A post of a program with a login of the User is not taken. 👀 on a message means that The Boss has it. If Slack fails at that moment, the 👀 can stay away although The Boss has the message. The web app shows "from Slack" under such a message. The iPhone app shows it only while the message waits in the queue. Edits and deletions in Slack change nothing.
 
 The User cannot answer a card, change Settings or send a file from Slack.
 
 ## What goes out
 
-An answer goes to Slack if the last message of the User before that answer came from Slack. Only what The Boss writes to the User goes out, and three short lines: a card waits, The Boss stopped with a problem, or a message did not reach The Boss. The app always has every message.
+An answer goes to Slack if the last message of the User before that answer came from Slack. Only what The Boss writes to the User goes out, and short lines of the home: Slack is connected, a card waits, The Boss stopped with a problem, a message did not reach The Boss, an answer could not be posted, or the home was restored. The app always has every message.
 
 ## Known limits
 

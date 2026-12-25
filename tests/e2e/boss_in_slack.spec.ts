@@ -35,7 +35,7 @@ test('the User connects Slack in Settings, and The Boss answers there, also afte
     await connectedMessage(server, 'boss', BOSS, 'The price page is ready.');
     await post(server, '/api/test/signals/boss/finish');
     await expect.poll(() => slack.posted(), { timeout: WAIT_MS }).toEqual(['Connected. Write to me here.', 'The price page is ready.']);
-    expect(eyes('What waits for me today?')).toEqual(['eyes']);
+    await expect.poll(() => eyes('What waits for me today?'), { timeout: WAIT_MS }).toEqual(['eyes']);
 
     await page.goto(`${server.base}/#/workspace/chief-of-staff`);
     await page.getByRole('button', { name: 'Open the conversation full height' }).click();
