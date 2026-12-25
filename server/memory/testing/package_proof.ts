@@ -345,7 +345,7 @@ const night_with = async (program: string) => {
     gbrain_starts_claude = false;
     await memory.front.change({ ...choices, only_my_taste: false });
     await memory.settled();
-    await direct('put_page', page(300));
+    await memory.front.use_for_learning('put_page', page(300, 'sources/notes'));
     note(
       'GBrain also gets an answer at the private address',
       await until(async () => ((await memory.front.tokens())?.day ?? 0) > tokens.day, 120),

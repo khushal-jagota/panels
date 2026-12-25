@@ -86,7 +86,7 @@ An agent that is signed in on another machine only cannot answer. The questions 
 
 At a usage limit, the server gives GBrain the answer 429, and GBrain waits and tries again. For a login that ended, it gives 401, and GBrain stops at once.
 
-By day, GBrain asks the small model one question for each saved page, to read its facts. For agents other than Claude it is the middle model. GBrain's limit in dollars for this work counts only for its built-in database, so with Postgres there is no limit for a day.
+By day, GBrain asks the small model one question for each page that the learning or an account saved, to read its facts. For a page that an agent saved it does not ask, because its login is held to folders. For agents other than Claude it is the middle model. GBrain's limit in dollars for this work counts only for its built-in database, so with Postgres there is no limit for a day.
 
 The token count comes from GBrain's record. It is not in the normal usage. It leaves out failed questions and search.
 
