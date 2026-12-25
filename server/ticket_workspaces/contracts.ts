@@ -52,6 +52,8 @@ export interface WorkspaceOptions {
   after_move?: boolean;
   /** The agent that starts here asks first. */
   checkout_asks_first?: boolean;
+  /** The Ticket folder of a call that also works in a repository outside of it. */
+  ticket_folder?: string;
   /** A checkout does not start from where the Worker expects it. */
   tell_worker?: (words: string) => Promise<void>;
   defer_clone?: (finish: (signal: AbortSignal) => Promise<void>) => void;
@@ -113,6 +115,8 @@ export interface WorkspaceMarker extends WorkspaceIdentity, RecoveredMove {
   further?: Record<string, FurtherCheckout>;
   checkout_kind?: 'clone';
   fresh_copy_notice?: boolean;
+  /** An agent that asks first works or worked here. It never goes away again. */
+  asked_first?: true;
   /** The Ticket moved here and has no checkout yet. */
   after_move?: boolean;
   temporary?: string;

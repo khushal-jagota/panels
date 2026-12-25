@@ -22,6 +22,7 @@ import type {
   JsonObject,
   TurnToken,
 } from '../../wire.generated.ts';
+import { note_asks_first } from '../../../ticket_workspaces/filesystem/shared.ts';
 import { MachineChildAdmissionRefused } from './contracts.ts';
 import type { MachineRunningChild } from './contracts.ts';
 import type { MachineCommandDependencies, MachineCommandWork } from './command_contracts.ts';
@@ -163,6 +164,7 @@ async function invoke(
       if (child.native.change_access === undefined)
         throw new MachineChildAdmissionRefused('this agent takes a new access only at its start');
       invoking();
+      if (args.asks_first) note_asks_first(child.localized_start.workspace_folder);
       await child.native.change_access(args.asks_first);
       child.asks_first = args.asks_first;
       return {};
