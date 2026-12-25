@@ -15,6 +15,7 @@ import {
   read_outcome,
   write_outcome,
 } from './delete.ts';
+import type { Git, UnsavedWork } from './work_folders.ts';
 import { LOGIN_FOLDERS, type AddedAccount } from './index.ts';
 import { LeavingSignOuts, tries_in_an_hour } from './sign_out.ts';
 
@@ -22,6 +23,10 @@ const QUESTION_INTERVAL_SECONDS = 60;
 /** One try with each question makes an hour in which the machine runs and home answers. */
 export const TRIES = tries_in_an_hour(QUESTION_INTERVAL_SECONDS);
 const REASON_MAX_CHARACTERS = 200;
+/** The limit of the wire. The path of the work must fit. */
+const WORK_MAX_CHARACTERS = 500;
+/** A check of unsaved work can ask origin, so not each question makes one. */
+const WORK_CHECK_SECONDS = 600;
 
 export interface RemovedAccountsOptions {
   readonly executor_root: string;
@@ -35,6 +40,7 @@ export interface RemovedAccountsOptions {
     ): Promise<readonly AgentAccountFolder[] | null>;
   };
   readonly runner: Pick<MachineRunnerContract, 'can_still_use_account'>;
+  readonly git: Git;
   readonly warn: (message: string) => void;
 }
 const key_of = ({ program, account_id }: AddedAccount) => `${program}/${account_id}`;
@@ -48,6 +54,11 @@ export function delete_failure(error: unknown): string {
     error instanceof Error ? error.message : String(error),
     REASON_MAX_CHARACTERS,
   );
+}
+function work_stays([first, ...others]: readonly UnsavedWork[]): string {
+  const more = others.length ? ` And ${others.length} more.` : '';
+  const work = `${first!.path}: ${first!.reasons.join(', ')}.`;
+  return `The login itself is deleted. This work is only there: ${capped_failure_text(work, WORK_MAX_CHARACTERS - 80)}${more}`;
 }
 /** The recorded usage inside the login folder. */
 export async function session_folders(
@@ -66,6 +77,7 @@ export class RemovedAccounts {
   private readonly options: RemovedAccountsOptions;
   private next_question = 0;
   private readonly sign_outs = new LeavingSignOuts(QUESTION_INTERVAL_SECONDS);
+  private readonly unsaved_work = new Map<string, { reason: string; next_check: number }>();
   private readonly failed_deletes = new Map<string, { tries: number; reason: string }>();
   constructor(options: RemovedAccountsOptions) {
     this.options = options;
@@ -123,6 +135,7 @@ export class RemovedAccounts {
   private forget(account: AddedAccount): void {
     this.sign_outs.forget(account);
     this.failed_deletes.delete(key_of(account));
+    this.unsaved_work.delete(key_of(account));
   }
   private login_stays(account: AddedAccount, reason: string): void {
     const key = key_of(account);
@@ -141,13 +154,23 @@ export class RemovedAccounts {
       // The removals before this one can take minutes, so the first answer can be old.
       if (!(await this.removed([account], signal))?.has(key_of(account)))
         return await this.stay(account);
+      const work = this.unsaved_work.get(key_of(account));
+      if (work !== undefined && performance.now() / 1000 < work.next_check)
+        return this.login_stays(account, work.reason);
       if (!(await this.sign_out(account, signal))) return;
-      await delete_login_folder(
+      const unsaved = await delete_login_folder(
         this.options.executor_root,
         account,
         await session_folders(adapters, this.options.executor_root, account),
+        this.options.git,
         signal,
       );
+      if (unsaved.length) {
+        const reason = work_stays(unsaved);
+        const next_check = performance.now() / 1000 + WORK_CHECK_SECONDS;
+        this.unsaved_work.set(key_of(account), { reason, next_check });
+        return this.login_stays(account, reason);
+      }
       this.forget(account);
       adapters.login_folders.stay(account);
     } catch (error) {

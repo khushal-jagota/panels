@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   renameSync,
   rmSync,
   statSync,
@@ -38,7 +39,11 @@ import { KeptWorkSearch } from '../executor/machine/removal/kept_work.ts';
 import { server_install_root } from '../executor/machine/server_move/logic.ts';
 import { order_removal, removal_order } from '../executor/machine/removal/order.ts';
 import { COPY_MARKER } from '../skills/native_publication.ts';
-import { remove_once, server_confirms_removal } from '../executor/machine/removal/run.ts';
+import {
+  remove_once,
+  server_confirms_removal,
+  type RemovalState,
+} from '../executor/machine/removal/run.ts';
 import { MachineHttpClient } from '../executor/machine/transport/http.ts';
 import { MachineLeaseLoop, MachinePresence } from '../executor/machine/transport/presence.ts';
 import { HomeExecutorRegistry } from '../executor/registry.ts';
@@ -504,7 +509,7 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   const scratch = (name: string) => join(home, '.pw', name);
   for (const name of [`${ticket.id}-0a1b2c`, 't_zzzzzzzz-0a1b2c'])
     mkdirSync(scratch(name), { recursive: true });
-  const remove = () =>
+  const remove = (state: RemovalState = {}) =>
     remove_once(
       {
         paths,
@@ -514,7 +519,68 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
         environment: { PATH: `${programs}:${machine_path}`, HOME: home },
       },
       new AbortController().signal,
+      state,
     );
+  // An added account signs out before its folder goes. The first account stays signed in.
+  const login = join(paths.root, 'agent-accounts/claude/acc_work');
+  mkdirSync(login, { recursive: true });
+  const login_file = join(login, '.credentials.json');
+  const sign_in = () => writeFileSync(login_file, 'invented');
+  sign_in();
+  const repository = join(home, 'repository');
+  git(home, 'clone', origin, repository);
+  const claude = (exit: number) =>
+    writeFileSync(
+      join(programs, 'claude'),
+      `#!/bin/sh
+[ "$1" = --version ] && echo "99.0.0 (Claude Code)" && exit 0
+[ "$2" = status ] && [ ! -f "$CLAUDE_CONFIG_DIR/.credentials.json" ] && echo '{"loggedIn": false}' && exit 1
+[ "$2" = logout ] && [ -f "$CLAUDE_CONFIG_DIR/.credentials.json" ] && echo "$CLAUDE_CONFIG_DIR" >> ${home}/sign-outs.log && exit ${exit}
+exit 1
+`,
+      { mode: 0o755 },
+    );
+  // The fake program is in the temporary home, so the real process code can run it.
+  vi.stubEnv('VITEST', undefined);
+  cleanups.push(() => vi.unstubAllEnvs());
+  // The person hears of unsaved work in the first look, and the added account leaves meanwhile. A
+  // sign-out that fails holds only its own login, for one hour.
+  claude(1);
+  const state: RemovalState = {};
+  for (let tries = 1; tries <= 6; tries++) {
+    expect(await remove(state), `try ${tries}`).toBe('kept');
+    expect(existsSync(login_file), `try ${tries}`).toBe(tries < 6);
+    expect(database.read(removed_machines_with_work), `try ${tries}`).toMatchObject([
+      {
+        count: 1,
+        kept: [{ reason: expect.stringContaining('commits that are not pushed') }],
+        erase_error: tries < 6 ? expect.stringContaining('The sign-out failed') : null,
+      },
+    ]);
+    // Another look before ten minutes makes no try, because each one counts for the hour.
+    if (tries === 1) expect(await remove(state)).toBe('kept');
+    state.added_accounts = { ...state.added_accounts!, next_try: 0 };
+  }
+  const sign_outs = join(home, 'sign-outs.log');
+  expect(readFileSync(sign_outs, 'utf8')).toBe(`${login}\n`.repeat(6));
+  // Unsaved work in the login folder stays too, without the login.
+  const work_folder = join(login, 'data/worktree/unsaved');
+  mkdirSync(login, { recursive: true });
+  sign_in();
+  git(repository, 'worktree', 'add', '--detach', work_folder, 'origin/HEAD');
+  writeFileSync(join(work_folder, 'idea.txt'), 'only here');
+  claude(0);
+  for (const look of ['first', 'second']) {
+    expect(await remove(), look).toBe('kept');
+    expect(readdirSync(login), look).toEqual(['data']);
+    expect(database.read(removed_machines_with_work), look).toMatchObject([
+      { count: 2, erase_error: null },
+    ]);
+  }
+  expect(database.read(removed_machines_with_work)[0]!.kept).toContainEqual(
+    expect.objectContaining({ path: work_folder, reason: 'changes that are not committed' }),
+  );
+  rmSync(join(work_folder, 'idea.txt'));
   expect(await remove()).toBe('kept');
   expect(existsSync(checkout)).toBe(true);
   expect(database.read(removed_machines_with_work)).toMatchObject([
@@ -526,25 +592,11 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
       ],
     },
   ]);
+  expect(existsSync(login)).toBe(false);
   git(checkout, 'push', 'origin', 'HEAD');
-  // An added account signs out before its folder goes. The first account stays signed in.
-  const login = join(paths.root, 'agent-accounts/claude/acc_work');
+  rmSync(sign_outs);
   mkdirSync(login, { recursive: true });
-  writeFileSync(join(login, '.credentials.json'), 'invented');
-  const claude = (exit: number) =>
-    writeFileSync(
-      join(programs, 'claude'),
-      `#!/bin/sh
-[ "$1" = --version ] && echo "99.0.0 (Claude Code)" && exit 0
-[ "$2" = logout ] && [ -f "$CLAUDE_CONFIG_DIR/.credentials.json" ] && echo "$CLAUDE_CONFIG_DIR" >> ${home}/sign-outs.log && exit ${exit}
-exit 1
-`,
-      { mode: 0o755 },
-    );
-  // The fake program is in the temporary home, so the real process code can run it.
-  vi.stubEnv('VITEST', undefined);
-  cleanups.push(() => vi.unstubAllEnvs());
-  claude(0);
+  sign_in();
   // A link in the path can lead to the login of the person, so no sign-out may follow it.
   const person_login = join(home, 'of-the-person');
   for (const step of [

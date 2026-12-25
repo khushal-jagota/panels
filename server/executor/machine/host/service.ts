@@ -417,6 +417,7 @@ export class MachineHostService {
         catalog: this.catalog,
         client: this.client,
         runner: this.runner,
+        git: workspace_git,
         warn: console.warn,
       }),
       updates: this.updates,

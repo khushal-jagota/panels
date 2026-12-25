@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -5,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -42,6 +44,7 @@ function machine() {
   const calls = join(root, 'calls');
   mkdirSync(bin);
   symlinkSync('/bin/rm', join(bin, 'rm'));
+  symlinkSync('/usr/bin/git', join(bin, 'git'));
   // Without a login, the status ends with code 1, as in the real program, and a sign-out fails. `no-network` makes each one fail.
   writeFileSync(
     join(bin, 'claude'),
@@ -139,6 +142,7 @@ echo 'Not logged in' >&2; exit 1
       catalog,
       client: { removed_accounts },
       runner: { can_still_use_account: async (program, id) => running.has(`${program}/${id}`) },
+      git: { children: one_shot_children, environment },
       warn: (message) => void warnings.push(message),
     });
   let cleanup = start();
@@ -355,6 +359,64 @@ test('a sign-out that fails for one hour ends with a deleted login, and home hea
   expect(existsSync(in_use)).toBe(false);
   expect(kept.signed_out()).toEqual([in_use, in_use]);
   expect(kept.asked.at(-1)).toEqual([{ program: 'claude', account_id: 'acc_work' }]);
+
+  // Unsaved work of an agent stays, but the login goes. A check can ask origin, so it runs only
+  // each ten minutes.
+  const working = machine();
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=Fern', '-c', 'user.email=fern@example.test', ...args], {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  const repository = join(working.root, 'repository');
+  git(working.root, 'init', '--bare', 'origin');
+  git(working.root, 'clone', 'origin', repository);
+  git(repository, 'commit', '--allow-empty', '-m', 'base');
+  git(repository, 'push', 'origin', 'HEAD');
+  const with_work = working.login('claude', 'acc_work');
+  const work_folder = join(with_work, 'data/worktree/unsaved');
+  const outside = join(working.root, 'outside');
+  for (const path of [work_folder, join(with_work, 'data/worktree/saved'), outside])
+    git(repository, 'worktree', 'add', '--detach', path);
+  git(repository, 'worktree', 'lock', join(with_work, 'data/worktree/saved'));
+  // A link and a clone inside the login folder hold nothing back.
+  symlinkSync(outside, join(with_work, 'link'));
+  git(working.root, 'clone', 'origin', join(with_work, 'plugin'));
+  for (const path of [work_folder, outside, join(with_work, 'plugin')])
+    writeFileSync(join(path, 'idea.txt'), 'only here');
+  working.removed.add('claude/acc_work');
+  await working.minute();
+  expect(readdirSync(with_work, { recursive: true }).sort()).toEqual([
+    'data',
+    'data/worktree',
+    'data/worktree/unsaved',
+    'data/worktree/unsaved/.git',
+    'data/worktree/unsaved/idea.txt',
+  ]);
+  expect(readFileSync(join(outside, 'idea.txt'), 'utf8')).toBe('only here');
+  for (let tries = 0; tries <= TRIES; tries++) await working.minute();
+  // The last question asks about this account again, right before the look at its folder.
+  expect(working.asked.findLast(([one]) => one?.stays_because)).toEqual([
+    {
+      program: 'claude',
+      account_id: 'acc_work',
+      stays_because: `The login itself is deleted. This work is only there: ${work_folder}: changes that are not committed.`,
+    },
+  ]);
+  expect(working.signed_out()).toEqual([with_work]);
+  git(work_folder, 'add', '-A');
+  git(work_folder, 'commit', '-m', 'saved');
+  git(work_folder, 'push', 'origin', 'HEAD:refs/heads/saved');
+  let minutes = 0;
+  for (; minutes < 10 && existsSync(with_work); minutes++) await working.minute();
+  expect(existsSync(with_work)).toBe(false);
+  expect(minutes).toBeGreaterThan(1);
+  expect(git(repository, 'worktree', 'list')).not.toContain(with_work);
+  await working.minute();
+  expect(working.asked.at(-1)).toEqual([
+    { program: 'claude', account_id: 'acc_work', outcome: 'deleted' },
+  ]);
 
   // A link in the path can lead to the login of the person, so no sign-out may follow it.
   for (const step of ['', 'claude', 'claude/acc_work']) {

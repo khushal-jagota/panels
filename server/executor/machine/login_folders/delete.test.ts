@@ -13,7 +13,10 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, onTestFinished, test } from 'vitest';
+import { OneShotChildren } from '../../../lifecycle/owned_processes.ts';
 import { delete_login_folder, login_folders_on_disk } from './delete.ts';
+
+const git = { children: new OneShotChildren(), environment: {} };
 
 // Risk: the delete of an added account reaches the login of the person, another account, or a file
 // outside the folder.
@@ -32,7 +35,7 @@ test('a login folder goes alone, whatever its name, its path or its contents are
       writeFileSync(join(folder, 'login'), 'invented');
     }
     const remove = (account_id = 'acc_work', program = 'claude', sessions: string[] = []) =>
-      delete_login_folder(executor, { program, account_id }, sessions);
+      delete_login_folder(executor, { program, account_id }, sessions, git);
     const others_stay = () => {
       expect(readFileSync(join(person, 'login'), 'utf8')).toBe('invented');
       expect(readFileSync(join(logins, 'acc_team/login'), 'utf8')).toBe('invented');
@@ -98,6 +101,7 @@ test('a login folder goes alone, whatever its name, its path or its contents are
     join(moved_root.base, 'link'),
     { program: 'claude', account_id: 'acc_work' },
     [],
+    git,
   );
   expect(existsSync(moved_root.work)).toBe(false);
   moved_root.others_stay();

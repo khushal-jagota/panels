@@ -52,7 +52,7 @@ function text_of(notice: {
 }): string {
   const { kind, reason, account_name, machine_name, platform } = notice;
   if (kind === 'login_stays')
-    return `The login of "${account_name}" is still on ${machine_name}. The machine cannot delete it and tries again. ${reason}`;
+    return `The login folder of "${account_name}" is still on ${machine_name}. The machine cannot delete it and tries again. ${reason}`;
   const text = `The login of "${account_name}" is deleted on ${machine_name}, but the sign-out failed. End the session on the provider's website.`;
   return platform === 'darwin' ? `${text} An entry can stay in the Keychain of the Mac.` : text;
 }

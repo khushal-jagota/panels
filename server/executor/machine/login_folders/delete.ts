@@ -13,6 +13,13 @@ import {
   own_folder,
   type AddedAccount,
 } from './index.ts';
+import {
+  delete_all_except,
+  delete_saved_work,
+  work_folders,
+  type Git,
+  type UnsavedWork,
+} from './work_folders.ts';
 
 /**
  * How the login of a removed account ended. The folder is gone in both cases. It is on disk until
@@ -100,17 +107,21 @@ async function make_writable(folder: string): Promise<void> {
     if (entry.isDirectory()) await make_writable(join(folder, entry.name));
 }
 
-/** `session_folders` are the folders inside the login folder that the usage counts. */
+/**
+ * `session_folders` are the folders inside the login folder that the usage counts. Only Git work
+ * folders with unsaved work stay, and it returns them.
+ */
 export async function delete_login_folder(
   executor_root: string,
   account: AddedAccount,
   session_folders: readonly string[],
+  git: Git,
   signal?: AbortSignal,
-): Promise<void> {
+): Promise<UnsavedWork[]> {
   check_account(account);
   const names = [LOGIN_FOLDERS, account.program, account.account_id];
   const folder = own_folder(executor_root, names, { make: false });
-  if (folder === null) return;
+  if (folder === null) return [];
   const { dev, ino } = await lstat(folder);
   for (const session_folder of session_folders) {
     const named = join(executor_root, ...names);
@@ -128,5 +139,13 @@ export async function delete_login_folder(
   if (!now.isDirectory() || now.dev !== dev || now.ino !== ino)
     throw new Error('The login folder changed before its removal.');
   await make_writable(folder);
+  const work = await work_folders(folder);
+  if (work.length) {
+    // The login goes first, because the check of the work can take long.
+    await delete_all_except(work, folder, signal);
+    const unsaved = await delete_saved_work(work, folder, git, signal);
+    if (unsaved.length) return unsaved;
+  }
   await remove_anchored(folder, signal, { dev, ino });
+  return [];
 }
