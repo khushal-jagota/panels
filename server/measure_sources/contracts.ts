@@ -56,6 +56,11 @@ export type FailureCode =
   | 'malformed_protocol'
   | 'credential_unavailable'
   | 'service_failed'
+  /** The next two wait for the User. */
+  | 'signed_out'
+  | 'needs_user'
+  /** An update or a move holds writes back. The run waits again or is interrupted, so no record has it. */
+  | 'paused'
   | 'transport_failure'
   | 'http_error'
   | 'invalid_json'
@@ -63,6 +68,10 @@ export type FailureCode =
   | 'stale_definition'
   | 'budget_exhausted'
   | 'interrupted';
+export const waits_for_user = (failure: { code: string } | null): boolean =>
+  failure?.code === 'signed_out' || failure?.code === 'needs_user';
+export const script_is_fine = (failure: { code: string } | null): boolean =>
+  waits_for_user(failure) || failure?.code === 'interrupted';
 export interface RunFailure extends ScriptFault<FailureCode> {
   measure_id: string | null;
   date: string | null;
@@ -122,8 +131,14 @@ export interface RunResult {
   metrics: RunMetrics;
   dataset_results: NumericJSON<CandidateDatasetResult[]>;
 }
-/** Runs one tool of a connected service, or refuses with the reason. */
-export type ScriptService = (request: Omit<ActionRequest, 'script'>) => Promise<ActionAnswer>;
+export type ServiceCall = Pick<ActionRequest, 'account' | 'tool' | 'input'>;
+/** The connected services, as one run of a script uses them. */
+export interface ScriptService {
+  /** Runs one tool, or refuses with the reason. */
+  run(call: ServiceCall): Promise<ActionAnswer>;
+  /** False also if nothing says what the call does. */
+  only_reads(call: ServiceCall): Promise<boolean>;
+}
 export interface SourceRuntime {
   cancel(run_id: string): void;
   execute(

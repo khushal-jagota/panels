@@ -86,7 +86,8 @@ export class SourceDispatcher {
     const claimed: string[] = [];
     for (const row of rows) {
       if (this.stopped) break;
-      const admission = context.conversationSystem?.write_admission?.lease('save');
+      // A run that starts in the pause of an update can be cut by the stop of the server, so it waits.
+      const admission = context.conversationSystem?.write_admission?.lease('write');
       if (admission && !admission.admitted) {
         admission.release();
         break;
@@ -123,7 +124,7 @@ export class SourceDispatcher {
   /** A script acts through the same rule as an agent. Only a run that an agent asked for can ask. */
   private service_of(run: SourceRun): ScriptService {
     const { database, connections } = this.options.context;
-    return async (request) => {
+    const run_call: ScriptService['run'] = async (request) => {
       if (!connections) throw new Error('connected services are unavailable');
       const { ctx, name } = database.read((sql) => {
         const source = read_source(sql, run.source_id);
@@ -142,6 +143,7 @@ export class SourceDispatcher {
         script: { script_id: run.source_id, name, sha256: run.script_sha256 },
       });
     };
+    return { run: run_call, only_reads: async (call) => await connections!.only_reads(call) };
   }
   private async execute(run: SourceRun): Promise<void> {
     const { context, runtime } = this.options;
