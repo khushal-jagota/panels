@@ -83,8 +83,7 @@ export function read_value_names(
   key_id: string,
   auth_kind: CredentialAuthKind,
 ): readonly string[] {
-  const saved = read_sealed_values(sql, key_id).map(({ name }) => name);
-  return saved.length ? saved : (VALUE_NAMES[auth_kind] ?? []);
+  return VALUE_NAMES[auth_kind] ?? read_sealed_values(sql, key_id).map(({ name }) => name);
 }
 function read_values(sql: ReadSql, { key_id, auth_kind }: KeyRow, vault: Vault): CredentialValue[] {
   const sealed = new Map(read_sealed_values(sql, key_id).map((row) => [row.name, row.sealed]));
@@ -125,7 +124,22 @@ export function write_value(
     ON CONFLICT(key_id,name) DO UPDATE SET sealed=excluded.sealed`,
     [key_id, name, vault.seal(tx, value)],
   );
-  tx.run('DELETE FROM connection_keys_to_move WHERE key_id=?', [key_id]);
+  // An old value that nobody replaced must still move.
+  const saved = new Set(read_sealed_values(tx, key_id).map((row) => row.name));
+  const { auth_kind } = read_metadata(tx, key_id);
+  if (read_value_names(tx, key_id, auth_kind).every((needed) => saved.has(needed)))
+    tx.run('DELETE FROM connection_keys_to_move WHERE key_id=?', [key_id]);
+}
+export function put_back(
+  tx: TransactionSql,
+  key_id: string,
+  { name, sealed }: { name: string; sealed: string },
+): void {
+  tx.run('UPDATE connection_key_values SET sealed=? WHERE key_id=? AND name=?', [
+    sealed,
+    key_id,
+    name,
+  ]);
 }
 /** Null when a value is missing, or when it was sealed with a connections key that is gone. */
 export function read_secret(
@@ -136,6 +150,8 @@ export function read_secret(
   const values: Record<string, string> = {};
   const sealed = read_sealed_values(sql, id);
   if (!sealed.length) return null;
+  const saved = new Set(sealed.map(({ name }) => name));
+  if (!read_value_names(sql, id, auth_kind).every((name) => saved.has(name))) return null;
   for (const row of sealed) {
     const value = vault.unseal(row.sealed);
     if (value === null) return null;

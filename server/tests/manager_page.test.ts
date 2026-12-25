@@ -57,7 +57,9 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
   const manager = database.write((tx) => {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'buttons-view',0)");
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'buttons')");
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-manager','high')");
+    tx.run(
+      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-manager','high')",
+    );
     return create_manager(tx, { title: 'Garden', project_id: 'project_other', clock });
   });
   const system = new InMemoryConversationSystem();

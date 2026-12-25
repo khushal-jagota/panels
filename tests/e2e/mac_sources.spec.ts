@@ -3,12 +3,13 @@ import { api, captureSuccess, expect, openPage, test } from './support/fixtures.
 
 const MAC = { machine_id: 'mac', name: 'Mira’s MacBook', is_away: false };
 
-test('a person connects iMessage, allows it on the Mac, and an away Mac asks for nothing', async ({ server, newContext }) => {
+test('a person connects iMessage, allows it on the Mac, and an away Mac asks for nothing', async ({ serverFactory, newContext }) => {
+  const server = await serverFactory({ environment: { PLAN_SHOW_SELF_IMPROVING_STAFF: '1' } });
   let state: MacSourceState | null = null;
   const pressed: string[] = [];
   const view = (): MemoryPage => ({
     available: true,
-    choices: { enabled: true, only_my_taste: false, notes_model: null, memory_model: null, days_between_nights: 1, brings_at_start: true, brings_with_messages: true, time_zone: 'UTC', setup_step: null },
+    choices: { enabled: true, only_my_taste: false, suggests_claims: true, notes_model: null, memory_model: null, days_between_nights: 1, brings_at_start: true, brings_with_messages: true, time_zone: 'UTC', setup_step: null },
     search_service: null, search_key_refused: false, activity: 'on', night_runs: false, next_night: null, last_night: null, problem: null, agents: [],
     macs: [{ ...MAC, is_away: state?.kind === 'away' }],
     mac_sources: { imessage: state && { machine_id: MAC.machine_id, machine_name: MAC.name, on: true, state }, contacts: null },

@@ -5,12 +5,13 @@ import { is_new_skill_name } from '../skills/new_name.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
+import { account_choice, with_saved_account } from '../agent_accounts/choice.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { check_edited_from } from '../core/stale_save.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import type { LaunchConfiguration } from '../drivers/core/launch_configuration.ts';
+import type { AccountLaunchConfiguration } from '../drivers/core/launch_configuration.ts';
 import { validate_launch_defaults } from './logic/launch_defaults.ts';
 import { add_chief_conversation_signals } from './signals.ts';
 export { validate_launch_defaults } from './logic/launch_defaults.ts';
@@ -70,17 +71,14 @@ export const MAX_LEARNED_QUESTIONS = 5;
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
   throw new PlannerError('validation', message, detail);
 };
-export function resolve_launch_defaults(
-  sql: ReadSql,
-  raw: unknown,
-  machine_id = home_machine_id(sql),
-): ManagedWorkerLaunchDefaults {
+export function resolve_launch_defaults(sql: ReadSql, raw: unknown): ManagedWorkerLaunchDefaults {
   const defaults = validate_launch_defaults(raw);
   require_usable_model(
     sql,
     require_conversation_backend_key(defaults.employee_backend),
     defaults.employee_launch_model,
-    machine_id,
+    home_machine_id(sql),
+    null,
   );
   return defaults;
 }
@@ -179,28 +177,47 @@ export function update_chief_recap_in_transaction(
   update_supervisor(tx, CHIEF_ID, { ...options, edits: { recap } });
   return read_chief_settings(tx);
 }
+export function resolve_chief_launch_defaults(
+  sql: ReadSql,
+  raw: Record<string, unknown>,
+): AccountLaunchConfiguration {
+  const { employee_account_id: named, ...rest } = raw;
+  const defaults = validate_launch_defaults(rest);
+  const saved = read_chief_settings(sql).launch_defaults;
+  const employee_account_id = account_choice(sql, named, defaults.employee_backend, saved);
+  require_usable_model(
+    sql,
+    require_conversation_backend_key(defaults.employee_backend),
+    defaults.employee_launch_model,
+    agent_machine_id(sql, { kind: 'chief' }),
+    employee_account_id,
+  );
+  return { ...defaults, employee_account_id };
+}
 export function update_chief_launch_defaults(
   database: Database,
-  payload: unknown,
+  payload: Record<string, unknown>,
   edited_from?: unknown,
 ): ManagedChiefSettings {
-  const d = validate_launch_defaults(payload);
   return database.write((tx) => {
-    check_edited_from(edited_from, read_chief_settings(tx).launch_defaults, d, 'model choice');
+    const d = resolve_chief_launch_defaults(tx, payload);
+    const saved = read_chief_settings(tx).launch_defaults;
+    check_edited_from(with_saved_account(edited_from, saved), saved, d, 'model choice');
     write_chief_launch_defaults(tx, d);
     return read_chief_settings(tx);
   });
 }
 export function write_chief_launch_defaults(
   tx: TransactionSql,
-  defaults: ManagedWorkerLaunchDefaults,
+  defaults: AccountLaunchConfiguration,
 ): void {
   tx.run(
-    'UPDATE managers SET manager_backend=?,manager_model=?,manager_reasoning_effort=? WHERE id=?',
+    'UPDATE managers SET manager_backend=?,manager_model=?,manager_reasoning_effort=?,manager_account_id=? WHERE id=?',
     [
       defaults.employee_backend,
       defaults.employee_launch_model,
       defaults.employee_launch_reasoning_effort,
+      defaults.employee_account_id,
       CHIEF_ID,
     ],
   );
@@ -234,6 +251,7 @@ export function save_worker_type_definition(
         require_conversation_backend_key(profile.default_backend),
         profile.default_model,
         home_machine_id(tx),
+        null,
       );
       const name = profile.specialist_skill;
       if (stored?.worker_profile.specialist_skill !== name) {

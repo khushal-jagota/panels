@@ -6,6 +6,7 @@
   import { mutateJsonAndWaitForScreen } from "../lib/mutate";
   import { queries } from "../lib/queryCatalogue";
   import { machineName, type TicketLocale } from "../lib/ticketMachines";
+  import { selfImprovingStaffIsShown } from "../lib/memory/shown";
   import { ticketMenuGroups } from "../lib/pageHeader/logic/ticketMenu";
   import { recheckWorkerCleanup, workerCleanupMessage } from "../lib/workerCleanup";
   import { ticketDeletion } from "./TicketDeletionDialog.svelte";
@@ -61,7 +62,7 @@
     busy,
     machineName: machineName(locale, machineId, machines.data?.machines, ticket.machine_name),
     startingBranch: ticket.starting_branch ?? null,
-    withoutMemory: Boolean(ticket.without_memory)
+    withoutMemory: $selfImprovingStaffIsShown ? Boolean(ticket.without_memory) : null
   }, {
     setBacklogged: backlogged => void act(() =>
       takeFromReview(`ticket:${ticket.id}`, () => mutateJsonAndWaitForScreen(`${path()}/${backlogged ? "backlog" : "resume"}`, { method: "POST", body: {} }))),

@@ -1,6 +1,8 @@
 /* index.html sets the theme attribute before first paint from the same saved choice, so the page
  * never flashes the other theme. */
 
+import { COMPACT_LAYOUT_MEDIA_QUERY } from "./compactLayout";
+
 export const APPEARANCE_KEY = "panels.appearance";
 export const APPEARANCE_CHOICES = [
   { value: "system", label: "System" },
@@ -33,6 +35,7 @@ function storedColour(): ColourChoice {
   return "calm";
 }
 
+const compact = typeof matchMedia === "function" ? matchMedia(COMPACT_LAYOUT_MEDIA_QUERY) : null;
 const systemDark = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
 
 export const appearance = $state<{ choice: AppearanceChoice; theme: Theme; colour: ColourChoice }>({ choice: "system", theme: "dark", colour: "calm" });
@@ -48,7 +51,8 @@ function apply(): void {
   const root = document.documentElement;
   if (root.dataset.theme !== theme) root.dataset.theme = theme;
   if (root.dataset.colour !== appearance.colour) root.dataset.colour = appearance.colour;
-  const ground = getComputedStyle(root).getPropertyValue("--stage-ground").trim();
+  // On a phone the page fills the screen, up to the line with the time.
+  const ground = getComputedStyle(root).getPropertyValue(compact?.matches ? "--surface-1" : "--stage-ground").trim();
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (meta && ground) meta.content = ground;
 }
@@ -76,6 +80,7 @@ export function startAppearance(): void {
   appearance.colour = storedColour();
   apply();
   systemDark?.addEventListener("change", apply);
+  compact?.addEventListener("change", apply);
   window.addEventListener("storage", (event) => {
     if (event.key !== APPEARANCE_KEY && event.key !== COLOUR_KEY && event.key !== null) return;
     appearance.choice = stored();

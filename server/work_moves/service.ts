@@ -33,6 +33,7 @@ import type { BranchReader } from './removed_machine.ts';
 import { text_message_content, type MessageContent } from '../conversation/message_content.ts';
 import { quote_messages } from '../conversation/deploy_interruptions/logic/quote.ts';
 import { is_command_stage } from '../runtime/command_step_start.ts';
+import { account_refusal_for_move } from '../agent_accounts/index.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
 import { machine_is_removed, read_machine, read_present_machine } from '../machines/data.ts';
 import { machine_can_run, machine_driver_kinds } from '../executor/machine_drivers.ts';
@@ -235,7 +236,10 @@ export async function move_work(
             );
       if (!machine_can_run(machine_driver_kinds(sql, machine_id), work.backend))
         throw new PlannerError('validation', 'The selected machine cannot run this backend.');
-      if (work.model !== null) require_usable_model(sql, work.backend, work.model, machine_id);
+      const { backend, model, account_id } = work;
+      const refusal = account_refusal_for_move(sql, { program: backend, account_id, machine_id });
+      if (refusal !== null) throw new PlannerError('validation', refusal);
+      if (model !== null) require_usable_model(sql, backend, model, machine_id, account_id);
       return work;
     });
   let home_move: HomeMove | undefined;

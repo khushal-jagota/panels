@@ -7,6 +7,10 @@ export function machine_driver_kinds(sql: ReadSql, machine_id: string): Readonly
   return new Set(read_presence(sql, machine_id)?.lease?.driver_kinds ?? []);
 }
 
+/** Older machine code ignores the name of an account and uses the machine's own login. */
+export function machine_takes_accounts(sql: ReadSql, machine_id: string): boolean {
+  return read_presence(sql, machine_id)?.lease?.agent_accounts === true;
+}
 export function machine_can_run(
   driver_kinds: ReadonlySet<string>,
   backend_key: BackendInstanceId,

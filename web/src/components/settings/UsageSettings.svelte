@@ -11,6 +11,7 @@
   import RecordedUsage from "../usage/RecordedUsage.svelte";
   import UsageLedger from "../usage/UsageLedger.svelte";
   import type { UsageTab } from "../../lib/usageAddress";
+  import { selfImprovingStaffIsShown } from "../../lib/memory/shown";
   import { queries } from "../../lib/queryCatalogue";
   import { openRecordedUsage, recordedUsagePath, refreshRecordedUsage, totalsToShow, type RecordedUsageRead, type UsageDays, type UsageSummaryInput } from "../../lib/conversation/recordedUsageWire";
   import { observedLine, refreshUsageAccounts } from "../../lib/usage/usageAccounts";
@@ -39,7 +40,7 @@
       shown = totalsToShow(untrack(() => shown), read);
   });
   const summary = $derived(shown?.summary ?? null);
-  const memory = createQuery(() => ({ ...queries.memoryTokens(), enabled: tab === "tokens" }));
+  const memory = createQuery(() => ({ ...queries.memoryTokens(), enabled: tab === "tokens" && $selfImprovingStaffIsShown === true }));
   const memoryTokens = $derived(memory.data?.tokens?.[({ 1: "day", 7: "week", 30: "month", 90: "quarter" } as const)[days]] ?? null);
   const machines = $derived(recorded.data?.machines ?? []);
   const home = $derived(machines.find(machine => machine.is_home));
