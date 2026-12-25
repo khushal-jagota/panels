@@ -1,7 +1,8 @@
 /** Pictures of a final page of Review before it is saved, with the cards that wait now. */
 import { join } from 'node:path';
+import type { Page } from 'playwright-core';
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
-import { emit, fail_validation } from '../../cli/http.ts';
+import { emit, fail_validation, send } from '../../cli/http.ts';
 import { packed_page } from '../../cli/page_files.ts';
 import { open_web_preview, PREVIEW_ORIGIN } from '../../cli/web_preview.ts';
 import { answer_live, Reads, serve } from '../page_cli/preview.ts';
@@ -14,6 +15,7 @@ const PICTURES = [
   { name: 'large', width: 1920, height: 1080, theme: 'dark', empty: false },
   { name: 'nothing-waits', width: 1440, height: 900, theme: 'light', empty: true },
 ] as const;
+const READINGS_ROUTE = `${REVIEW_PAGE_ROUTE}/readings`;
 const QUEUE_ROUTE = '/api/review/queue';
 const WAIT_MS = 15_000;
 
@@ -25,10 +27,16 @@ export async function run_review_page_preview(
   const file = String(page.file);
   const packed = await packed_page(invocation, { kind: 'chief', id: 'chief' }, file, missing);
   if (!packed) fail_validation(invocation, `${file}: there is no such file`);
+  // The charts as a save keeps them. The home refuses a wrong one here, before a picture.
+  const charts = page.charts
+    ? ((await send(invocation, 'POST', READINGS_ROUTE, { json_body: { charts: page.charts } }))
+        .charts as { id: string }[])
+    : [];
   const candidate = {
     page: {
       message_to: ['chief'],
       ...page,
+      charts,
       file: `data:text/html,${encodeURIComponent(packed.html)}`,
     },
   };
@@ -52,6 +60,15 @@ export async function run_review_page_preview(
             return route.fulfill({
               json: { key, epoch: 'preview', revision: 'preview', body: candidate },
             });
+          if (key?.startsWith(`${READINGS_ROUTE}?`)) {
+            const asked = Object.fromEntries(new URL(key, PREVIEW_ORIGIN).searchParams);
+            const answer = await reads.read('POST', READINGS_ROUTE, { charts, ...asked });
+            if ('failure' in answer) return route.abort();
+            const { readings } = answer.value as { readings: object };
+            return route.fulfill({
+              json: { key, epoch: 'preview', revision: 'preview', body: readings },
+            });
+          }
           if (!empty || key !== QUEUE_ROUTE) return route.fallback();
           const answer = await reads.get(pathname + search);
           if ('failure' in answer) return route.abort();
@@ -73,6 +90,9 @@ export async function run_review_page_preview(
         await shown.screenshot({ path });
         files.push(path);
         if (state !== 'shown') notes.push(`${name}: ${state}`);
+        const failure = reads.failed.get(READINGS_ROUTE);
+        if (failure) notes.push(`${name}: the numbers of the charts did not load: ${failure}`);
+        if (name === 'light') notes.push(...(await unmatched_charts(shown, charts)));
       }),
     );
   } finally {
@@ -83,4 +103,20 @@ export async function run_review_page_preview(
     ...emit({ files, notes }, invocation.values.as_json, [...files, ...notes].join('\n')),
     stderr: missing.size ? missing_files([...missing]) : '',
   };
+}
+
+/** A chart and its place find each other by the id, so a wrong one shows nothing. */
+async function unmatched_charts(page: Page, charts: readonly { id: string }[]): Promise<string[]> {
+  const frame = await (await page.$('[data-review-page-state] iframe'))?.contentFrame();
+  if (!frame) return [];
+  const places = await frame.$$eval('[data-panels="chart"],[data-panels="figure"]', (found) =>
+    found.map((place) => place.getAttribute('data-chart') ?? ''),
+  );
+  const ids = charts.map(({ id }) => id);
+  return [
+    ...ids.filter((id) => !places.includes(id)).map((id) => `chart ${id} has no place in the HTML`),
+    ...places
+      .filter((id, at) => !ids.includes(id) || places.indexOf(id) !== at)
+      .map((id) => `the place of ${id || 'a chart without data-chart'} has no chart of its own`),
+  ];
 }
