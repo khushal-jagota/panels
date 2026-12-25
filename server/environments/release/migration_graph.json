@@ -369,8 +369,11 @@
     "ts_20270213_project_repositories": [
       "ts_20270212_page_html"
     ],
-    "ts_20270214_cloud_computers": [
+    "ts_20270214_github_connection": [
       "ts_20270213_connection_keys"
+    ],
+    "ts_20270215_cloud_computers": [
+      "ts_20270214_github_connection"
     ],
     "worker_cleanup_recheck": [
       "worker_supervision"

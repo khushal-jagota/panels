@@ -149,7 +149,7 @@ The installer puts `panels` in `~/.local/bin`. If the installer said that this f
 
 Make the first project before step 4. After step 4, whether you or the app did it, the home trusts only the Tailscale login, and a terminal on this machine is no longer the owner. Then ask the Chief to make each new project.
 
-For a private Project repository, configure Git access for each machine account that runs its Tickets. Check that account's access with `git ls-remote` before starting a Ticket. Configure push access only on machines that need it for approved work.
+For code on GitHub, connect GitHub once in Settings, Connections. All machines use that [connection](../../docs/github.md). For a private repository on another host, configure Git access for each machine account that runs its Tickets, and check it with `git ls-remote` before you start a Ticket.
 
 ### 4. Reach the home from a different device
 

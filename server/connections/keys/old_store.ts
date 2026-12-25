@@ -74,19 +74,26 @@ export function move_old_values(
 }
 /**
  * An update that fails, or a restore by hand, goes back to a backup whose keys need the old file.
- * So the file goes only when no backup holds the old store.
+ * So the file goes only when no backup holds the old store. The same holds for the file of an old
+ * setting that is a saved key now.
  */
-export function remove_old_key_file(
+export function remove_old_key_files(
   database: Database,
   config: Pick<Config, 'old_credential_key_path' | 'backup_dir'>,
+  moved_in: readonly string[],
 ): void {
-  if (!existsSync(config.old_credential_key_path)) return;
-  if (database.read(values_to_move).length || a_backup_needs_the_old_key(config.backup_dir)) return;
-  rmSync(config.old_credential_key_path);
-  try {
-    rmdirSync(dirname(config.old_credential_key_path));
-  } catch {
-    // Another file is in the folder.
+  const waiting = database.read(values_to_move).length > 0;
+  const files = [...(waiting ? [] : [config.old_credential_key_path]), ...moved_in].filter((file) =>
+    existsSync(file),
+  );
+  if (!files.length || a_backup_needs_the_old_key(config.backup_dir)) return;
+  for (const file of files) {
+    rmSync(file);
+    try {
+      rmdirSync(dirname(file));
+    } catch {
+      // Another file is in the folder.
+    }
   }
 }
 function a_backup_needs_the_old_key(backup_dir: string): boolean {
