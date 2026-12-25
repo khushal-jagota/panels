@@ -45,7 +45,8 @@ export interface HomeSignIn {
   sign_out(): Promise<void>;
   material(): Promise<AgentSignInMaterial>;
   models(): Promise<readonly OfferedModel[]>;
-  close(): void;
+  /** Waits for a renewal that runs. */
+  close(): void | Promise<void>;
 }
 /** A sign-in at a page of the company. */
 export interface PageSignIn extends HomeSignIn {
@@ -61,6 +62,8 @@ export const AGENT_SIGN_IN_PATH = '/api/executor/agent-sign-ins';
 export const SIGN_IN_NEEDED_CODE = 'agent_sign_in_needed';
 /** The company does not take the key that a person gave. */
 export const KEY_REFUSED_CODE = 'agent_key_refused';
+/** A stop waits this long for a renewal. The whole stop has 30 seconds before it cuts connections. */
+export const RENEWAL_STOP_MS = 10_000;
 /** Each renewal uses up the last one, so only the home that runs the agents renews. */
 export const not_renewed_here = (): PlannerError =>
   new PlannerError('retry_later', 'This home does not renew the sign-ins.');

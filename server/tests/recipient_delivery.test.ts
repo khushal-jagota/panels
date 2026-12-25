@@ -1,5 +1,8 @@
 /** Shared admission and recovery risks that isolated receipt and claim tests do not cover. */
 import { expect, test, vi } from 'vitest';
+import { add_account } from '../agent_accounts/index.ts';
+import { mark } from '../agent_sign_ins/data.ts';
+import { agent_machine_id } from '../machines/conversation_machine.ts';
 import { scripted_instance_controls } from '../drivers/testing/registry.ts';
 import { ScriptedChild } from '../conversation/testing/scripted_child.ts';
 import { setup } from './conversation_core_fixture.ts';
@@ -1357,7 +1360,8 @@ test('owner read-through applies when an accepted reply lands or is refused late
 // owner did not make. Gap: the pure table proves the rule, not the Chief door that applies it
 // against the saved choice first and the running conversation after. Reuses the scripted core.
 test('the Chief door makes each app body whole against what runs', async () => {
-  const { read_chief_settings } = await import('../worker_settings/service.ts');
+  const { read_chief_settings, write_chief_launch_defaults } =
+    await import('../worker_settings/service.ts');
   const { read_conversation_run_choice } =
     await import('../conversation/record/data/run_choice.ts');
   const f = setup({ binds_session_cursor: true });
@@ -1386,12 +1390,42 @@ test('the Chief door makes each app body whole against what runs', async () => {
     await expect(send('backend only', { backend_key: 'claude' as never })).rejects.toThrow(
       'a choice of another backend has to name its model',
     );
-    // The iPhone names the whole saved choice on the message that starts the conversation.
-    await send('iphone start', {
+    const work = f.database.write((tx) =>
+      add_account(tx, { program: saved.employee_backend, name: 'Work', now: 0 }),
+    );
+    const machine = f.database.read((sql) => agent_machine_id(sql, { kind: 'chief' }));
+    const same = {
       backend_key: saved.employee_backend as never,
       model: saved.employee_launch_model,
       reasoning_effort: saved.employee_launch_reasoning_effort,
-    });
+    };
+    f.database.write((tx) =>
+      write_chief_launch_defaults(tx, { ...saved, employee_account_id: work.account_id }),
+    );
+    const start_account = async (named: Parameters<typeof send>[1]) => {
+      const starts = vi.spyOn(f.core, 'start_conversation');
+      starts.mockRejectedValueOnce(new Error('stopped before the start'));
+      await expect(send('to the cloud', named)).rejects.toThrow('stopped before the start');
+      const [[request]] = starts.mock.calls;
+      starts.mockRestore();
+      return request.account_id;
+    };
+    // On another machine a changed model keeps the account.
+    expect(await start_account({ ...same, model: 'next-model' })).toBe(work.account_id);
+    // The Boss is now on a cloud computer, where that account cannot run.
+    f.database.write((tx) => mark(tx, machine));
+    // The saved values name no choice, also when the iPhone sends them all. A person who changes
+    // one, or names the first account, takes the only account that runs there.
+    expect(await start_account({})).toBe(work.account_id);
+    expect(await start_account(same)).toBe(work.account_id);
+    expect(await start_account({ ...same, model: 'next-model' })).toBe(saved.employee_backend);
+    expect(await start_account({ ...same, account_id: saved.employee_backend })).toBe(
+      saved.employee_backend,
+    );
+    f.database.write((tx) => write_chief_launch_defaults(tx, saved));
+
+    // The iPhone names the whole saved choice on the message that starts the conversation.
+    await send('iphone start', same);
     const started = () =>
       f.database.read((sql) => read_conversation_run_choice(sql, 'chief-conversation'));
     expect(started()).toEqual({

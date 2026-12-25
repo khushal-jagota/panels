@@ -56,7 +56,7 @@ const DIGEST = /^[0-9a-f]{64}$/;
 const COUNT = /^[1-9][0-9]*$/;
 
 function refuse(release: Json, reason: string): never {
-  throw new Error(`The release ${String(release.tag_name).slice(0, 16)} failed its trust check: ${reason}.`);
+  throw new Error(`The download failed its safety check, so nothing was installed. (${String(release.tag_name).slice(0, 16)}: ${reason})`);
 }
 
 function assets(release: Json): Json[] {
@@ -142,10 +142,10 @@ export function macReleaseAtFixedAddress(file: string | null, wanted: MacPackage
   let publication: unknown;
   try { publication = JSON.parse(file); } catch { publication = null; }
   if (!isObject(publication))
-    throw new Error('The file for first installs failed its trust check: it is not readable.');
+    throw new Error('The download failed its safety check, so nothing was installed. (The first file is not readable.)');
   const trusted = trustedMacRelease(null, publication, wanted);
   if (revision !== undefined && (publication.source_run as Json).source_sha !== revision)
-    throw new Error('The file for first installs failed its trust check: it names another version.');
+    throw new Error('The download failed its safety check, so nothing was installed. (The first file names another version.)');
   return trusted;
 }
 
@@ -155,7 +155,7 @@ async function publishedReleases(read: ReadGitHub, revision?: string): Promise<J
   const found: { release: Json; published: number }[] = [];
   for (let page = 1; ; page++) {
     const listed = await read(`releases?per_page=100&page=${page}`);
-    if (!Array.isArray(listed)) throw new Error('GitHub answered the release list in an unknown form.');
+    if (!Array.isArray(listed)) throw new Error('GitHub gave an answer that Regular Staff cannot read. Try again later.');
     for (const release of listed) {
       if (
         !isObject(release) || release.draft !== false || release.prerelease !== false
@@ -182,5 +182,5 @@ export async function findMacRelease(read: ReadGitHub, wanted: MacPackage, revis
     const trusted = trustedMacRelease(release, publication, wanted);
     if (trusted) return trusted;
   }
-  throw new Error('No Regular Staff release for this Mac exists yet.');
+  throw new Error('There is no Regular Staff for this Mac yet.');
 }

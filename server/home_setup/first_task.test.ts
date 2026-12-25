@@ -241,7 +241,7 @@ test('the task waits for the agent that the person chose', async () => {
   expect(h.database.read(read_launch_defaults).employee_backend).toBe('codex');
 });
 
-test('a message of the person releases a task that waits for code', async () => {
+test('a task starts without code, and only a home without a task asks for code', async () => {
   const h = home();
   h.card('codex', true);
   h.database.write((tx) => {
@@ -253,10 +253,10 @@ test('a message of the person releases a task that waits for code', async () => 
     record_added_package(tx, id, 'coding');
     tx.run('DELETE FROM project_repositories');
   });
-  finish_home_setup(h.db_path, 'the task');
+  finish_home_setup(h.db_path, null);
   const sender = new FirstTaskSender(h.services);
   sender.begin();
-  expect(sender.read()).toMatchObject({ waits_for: 'code' });
+  expect(sender.read()).toMatchObject({ text: null, waits_for: 'code' });
   const github = (state: string) =>
     h.database.write((tx) =>
       tx.run(
@@ -266,26 +266,16 @@ test('a message of the person releases a task that waits for code', async () => 
       ),
     );
   github('active');
-  expect(sender.read()).toMatchObject({ waits_for: null });
+  expect(sender.read()).toMatchObject({ text: null, waits_for: null });
   github('signed_out');
-  await send_message(
-    h.core,
-    h.database,
-    h.services.clock,
-    { principal: OWNER, conversationId: null },
-    CHIEF,
-    'hello',
-    undefined,
-    { sender_message_id: 'hello_1' },
-  );
+  begin_home_setup(h.db_path);
+  finish_home_setup(h.db_path, 'the task');
+  expect(sender.read()).toMatchObject({ text: 'the task', waits_for: null });
   await vi.waitFor(() => {
-    sender.wake();
+    sender.begin();
     expect(read_note(h.db_path)).toBeNull();
   });
-  expect(h.sent()).toEqual([
-    ['hello', 'delivered'],
-    ['first_task', 'delivered'],
-  ]);
+  expect(h.sent()).toEqual([['first_task', 'delivered']]);
 });
 
 test('a home with a broken note opens without its setup', () => {

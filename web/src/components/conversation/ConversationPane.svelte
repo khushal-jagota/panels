@@ -85,6 +85,7 @@
     cloudLine = null,
     destinationName,
     accountId = null,
+    runsOnFirstAccount = false,
     onSaveAccount,
     accountLine = null,
     current = { backendKey: null, model: null, reasoningEffort: null },
@@ -184,6 +185,7 @@
     cloudLine?: CloudStatusLine | null;
     destinationName?: string;
     accountId?: string | null;
+    runsOnFirstAccount?: boolean;
     onSaveAccount?: (accountId: string) => void;
     /** What the next conversation runs on, or that the account of this one was removed. */
     accountLine?: { text: string; undo?: () => Promise<void> } | null;
@@ -741,6 +743,7 @@
     {permissionAvailable}
     {userInputAvailable}
       {accountId}
+      {runsOnFirstAccount}
       {onSaveAccount}
       {current}
       {readError}
