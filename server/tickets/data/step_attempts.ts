@@ -516,6 +516,9 @@ export function settle_opener(
     touch(tx, row.ticket_id, now);
     return;
   }
+  // Readiness holds the next attempt until somebody signs in, and then it starts by itself.
+  if (outcome.kind === 'refused' && waits_for_github(tx, row))
+    return void open_next_attempt(tx, row.ticket_id, now, { opener_not_delivered: true });
   if (outcome.kind === 'refused' && !paired && START_FAILURES.has(outcome.reason ?? ''))
     return fail(tx, row, start_failure(tx, row, outcome.reason!), now);
   // Cut-off work that the conversation will not take back needs a person, not another opener.
@@ -566,6 +569,13 @@ export function recognized_failure_sentence(
   detail: string | null | undefined,
 ): string | null {
   return detail ? (read_known_failure(sql, ticket_id, detail)?.sentence ?? null) : null;
+}
+function waits_for_github(sql: ReadSql, row: AttemptRow): boolean {
+  const detail = read_opener_failure_detail(sql, row, 'prompt_delivery_refused');
+  return (
+    detail !== null &&
+    read_known_failure(sql, row.ticket_id, detail)?.cause === 'github_not_connected'
+  );
 }
 function start_failure(sql: ReadSql, row: AttemptRow, reason: string): string {
   const code = `could not start (${reason})`;

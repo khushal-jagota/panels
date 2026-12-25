@@ -42,19 +42,16 @@ The optional folder path on a Project is a stored note. The system does not crea
 
 ## Code from GitHub
 
-A person connects each machine in Settings, under GitHub. After that, nobody has to choose code. When a task needs code that no Project has, The Boss finds the repository with `gh` and makes the Project. Its skill (`server/skills/seeds/panels-chief-of-staff`) says how, and `panels project list` shows which repositories each Project has.
+Each repository row keeps the [GitHub account](github.md#which-account) that opens it, because one Project can have repositories of two accounts. Nobody has to choose code. When a task needs code that no Project has, The Boss finds the repository with `panels project repositories --search WORDS` and makes the Project. Its skill (`server/skills/seeds/panels-chief-of-staff`) says how, and `panels project list` shows which repositories each Project has.
 
-A person can also do it in Settings, under Projects. "Add repositories" lists what the account can change and makes a Project of each one, or one Project of all. The page of a Project adds and removes its repositories, and sets the use and the branch of each one. The choice does not limit anyone. Agents run in the same account, so they can use the sign-in for every repository that the person can reach, also to change GitHub's automation files.
+A person can also do it in Settings, under Projects. "Add repositories" lists what the connected accounts can change and makes a Project of each one, or one Project of all. The page of a Project adds and removes its repositories, and sets the use and the branch of each one. The choice does not limit anyone. An agent can use every repository that a connected account can open.
 
-GitHub's own tool, `gh`, does the sign-in and keeps it on the machine. If it is missing, the sign-in [installs it](conversations.md#install-an-agent) first, as it does for an agent, and Workers find that copy too. Regular Staff stores no part of it. A machine where `gh` is signed in already counts as connected. Git keeps a sign-in of its own if GitHub still accepts it, and otherwise takes the one of `gh`. Sign-out ends the sign-in at GitHub, also for the person's terminal on that machine, and Git goes back to what it used before. Copilot does not see this sign-in.
-
-If a machine cannot get the code, the Ticket names the cause and the machine. Public code needs no sign-in for a copy, so a wrong account shows only when the Worker pushes.
+If a machine cannot get the code, the Ticket names the cause and the machine. Public code needs no sign-in for a copy, so a missing account shows only when the Worker pushes.
 
 ## Code
 
 - `server/projects/`: the catalog.
-- `server/github/`: `machine.ts` runs on each machine, `routes.ts` on the home.
 - `server/ticket_workspaces/filesystem/preparation.ts`: workspace preparation. `further_checkouts.ts` beside it prepares the checkouts of the further repositories.
 - `server/tickets/data/repositories.ts`: the repositories of a Ticket.
-- `server/ticket_workspaces/ticket_code.ts`: the Code of a Ticket, which the home asks its machine for.
+- `server/ticket_workspaces/ticket_code.ts`: the Code of a Ticket. The machine says what is in the checkouts, and the home asks GitHub for the pull requests.
 - `server/runtime/conversation_start.ts`: conversation start.

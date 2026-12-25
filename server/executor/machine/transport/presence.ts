@@ -28,6 +28,7 @@ import {
   ACTIVATION_LEASE_SECONDS,
   RECONNECT_WINDOW_SECONDS,
   LEASE_CONTINUITY_SECONDS,
+  HOME_PING_MILLISECONDS,
   MAX_LEASE_WAITING_CONVERSATIONS,
   MAX_WORKSPACE_STATE_IDS,
 } from '../configuration.ts';
@@ -149,7 +150,7 @@ export class MachinePresence {
 }
 export interface MachineLeaseOptions {
   readonly simulators?: Pick<SimulatorClones, 'ticket_ids' | 'public_key'>;
-  readonly client: Pick<MachineHttpClient, 'lease' | 'workspace_states'>;
+  readonly client: Pick<MachineHttpClient, 'lease' | 'workspace_states' | 'ping'>;
   readonly workspace_root: string;
   readonly presence: MachinePresence;
   /** The driver kinds this machine runs, advertised on every lease. */
@@ -190,6 +191,8 @@ export class MachineLeaseLoop {
   private reconnect_until = 0;
   private activation_until = 0;
   private offered = false;
+  private away = true;
+  private pinging: Promise<boolean> | undefined;
   /** A dropped command poll sees a home stop even while the lease loop sleeps.
    * Repeated failures cannot extend the window. Only a successful lease resets it. */
   reconnect(): void {
@@ -210,6 +213,25 @@ export class MachineLeaseLoop {
   constructor(options: MachineLeaseOptions) {
     this.options = options;
     this.diagnostics = new ConnectionDiagnostics(options.warn);
+  }
+  /**
+   * If the home answers now. A silent home costs one ping, because it then counts as away until it
+   * accepts a lease.
+   */
+  async near(): Promise<boolean> {
+    if (this.away || this.closed) return false;
+    this.pinging ??= this.options.client
+      .ping(HOME_PING_MILLISECONDS)
+      .then(
+        () => true,
+        () => {
+          this.away = true;
+          this.reconnect();
+          return false;
+        },
+      )
+      .finally(() => (this.pinging = undefined));
+    return await this.pinging;
   }
   private request(): LeaseRequest {
     const { outbox, runner, presence } = this.options;
@@ -235,7 +257,7 @@ export class MachineLeaseLoop {
       backend_controls: true,
       backend_installs: true,
       recorded_usage: true,
-      github: true,
+      github_relay: true,
       ticket_previews: true,
       ticket_code: true,
       command_runs: true,
@@ -287,6 +309,7 @@ export class MachineLeaseLoop {
         await this.options.removed(known_server);
         return false;
       }
+      this.away = true;
       presence.failed(failure_detail(error));
       this.diagnostics.report(error, 'lease');
       this.reconnect();
@@ -295,6 +318,7 @@ export class MachineLeaseLoop {
     this.cancellation.signal.throwIfAborted();
     if ('error' in reply) {
       const code = typeof reply.error.code === 'string' ? reply.error.code : 'unknown';
+      this.away = true;
       presence.failed(`Lease refused: ${code}`, reply.refusal);
       if (code === 'retry_later') this.reconnect();
       if (code === 'executor_incarnation_not_current') {
@@ -312,6 +336,7 @@ export class MachineLeaseLoop {
     this.reconnect_until = 0;
     this.offered = !!reply.update.prefetch || reply.update.target?.activate === false;
     if (reply.update.target?.activate) this.activation_until = 0;
+    this.away = false;
     presence.accepted(reply.agent_started_turns === true, reply.native_timers === true);
     updates.offer(reply.update);
     this.options.after_lease?.();

@@ -243,6 +243,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       stages.own('HTTP writes', () => conversationWrites.drain());
       services.credentials.begin(stages, stop);
       services.connections.begin(stages, stop);
+      services.github.begin(stages, stop);
       stages.own('startup recovery', () =>
         services.recovery?.catch((error: unknown) => {
           if (!is_shutdown_business_cancellation(error)) throw error;

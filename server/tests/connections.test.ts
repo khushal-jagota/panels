@@ -14,12 +14,15 @@ import { create_connections } from '../connections/compose.ts';
 import { connection_paths } from '../connections/vault.ts';
 import { ConnectorProcess } from '../connections/connector/process.ts';
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
+import { check_early_renewal } from '../connections/testing/early_renewal.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
 import { is_raw_read } from '../connections/permissions/logic/raw_reads.ts';
 import { mark_restored, unsettled_restore } from '../connections/restored.ts';
 import { reads_that_nobody_looked_at } from '../connections/tools/doubtful_reads.ts';
 import { tool_effect } from '../connections/connector/tool_effect.ts';
+import { MATCHED_TOOLS } from '../github/logic/tools.ts';
 import { createConnectionRoutes } from '../connections/routes.ts';
+import type { ServiceProgram } from '../connections/service.ts';
 import {
   ConversationRoleMaterials,
   ConversationStartRequest,
@@ -105,6 +108,11 @@ class InventedConnector implements Connector {
       this.logins.delete(sent.connectionName);
       return data({});
     }
+    if (path.endsWith('/connect/api-key')) {
+      const id = 'login-' + (this.logins.size + 1);
+      this.logins.set(id, { key: this.key, service: 'github', person: this.person });
+      return data(login(id));
+    }
     if (path.endsWith('/connect/custom-credential')) {
       const id = 'login-' + ++this.made;
       this.logins.set(id, { key: this.key, service: 'invented' });
@@ -149,7 +157,7 @@ class InventedConnector implements Connector {
     throw new Error(`unexpected ${method} ${path}`);
   }
 }
-async function home() {
+async function home(programs: Record<string, ServiceProgram> = {}) {
   const f = setup();
   const ticket = create(f.database);
   const conversation_id = 'connections-conversation';
@@ -194,7 +202,7 @@ async function home() {
   };
   const operations = create_connections(
     runtime,
-    {},
+    programs,
     (settings) => (connector = new InventedConnector(settings)),
   );
   const app = await createApp(config, {
@@ -388,6 +396,64 @@ test('an action reaches the service only as the permissions of its account say',
     [false, false, false, false],
   );
   expect(raw('/notes/1', 'GET', { 'X-HTTP-Method-Override': 'DELETE' })).toBe(false);
+});
+
+// Gap: only GitHub signs in without the connector, and the home keeps that login itself.
+test('a short code signs in, adds a second account, and a disconnect says what GitHub confirmed', async () => {
+  let approved = false;
+  const ended: string[] = [];
+  const { f, operations, connector, call, agent, card } = await home({
+    github: {
+      tools: [{ tool: 'read', description: '', effect: 'read', input_schema: {} }],
+      use_instead: '',
+      perform: async () => ({ ok: true, data: null }),
+      start_sign_in: async () => ({
+        user_code: 'ABCD-1234',
+        sign_in_url: 'https://invented.example/device',
+        expires_at: 1000,
+        poll: async () =>
+          approved
+            ? { state: 'approved', login: `${KEY}-of-${connector.person}` }
+            : { state: 'waiting' },
+      }),
+      end_login: async (login) => ended.push(login) < 2,
+    },
+  });
+  // The update leaves this for a home with Projects on GitHub.
+  f.database.write((tx) =>
+    tx.run(`INSERT INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,state,stopped_at,created_at,updated_at)
+      VALUES('left','github','GitHub','github','short_code','none','signed_out',1,1,1)`),
+  );
+  const sign_in = async (person: string) => {
+    connector.person = person;
+    approved = false;
+    const started = (await call('POST', '/sign-ins', { service: 'github' })).json();
+    expect(started).toMatchObject({ user_code: 'ABCD-1234' });
+    const read = async () => (await call('GET', '/sign-ins/' + started.attempt_id)).json();
+    expect((await read()).state).toBe('waiting');
+    approved = true;
+    return (await read()).account_id as string;
+  };
+  const asked = (await agent('/sign-in-requests', { service: 'github', reason: 'Push' })).json();
+  expect(await sign_in('mira')).toBe('left');
+  expect((await card(asked.card_id)).state).toBe('connected');
+  const second = await sign_in('sam');
+  expect(second).not.toBe('left');
+  expect(operations.accounts.list().map(({ name, state }) => [name, state])).toEqual([
+    ['mira', 'active'],
+    ['sam', 'active'],
+  ]);
+  const { accounts, permissions } = operations;
+  expect(
+    accounts.program_login_for(await permissions.for_regular_staff(second, ['read'], {})),
+  ).toBe(`${KEY}-of-sam`);
+  const saved = f.database.read((sql) => sql.all('SELECT * FROM connection_accounts'));
+  expect(JSON.stringify(saved)).not.toContain(KEY);
+
+  expect(await accounts.disconnect(second)).toEqual({ ended: true });
+  expect(await accounts.disconnect('left')).toEqual({ ended: false });
+  expect(ended).toEqual([`${KEY}-of-sam`, `${KEY}-of-mira`]);
+  expect(accounts.list()).toEqual([]);
 });
 
 // Risk: a chart script could pass the permissions, or a night run could wait for an answer that
@@ -612,7 +678,8 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   cleanups.push(() => real.close({ deadline: monotonic_seconds() + 10 }));
   const { tools } = await real.tools(ada);
   expect(tools.find(({ tool }) => tool === 'send_email')!.effect).toBe('change');
-  await check_connector_borders(process, real.files);
+  await check_connector_borders(process, real.files, { github: MATCHED_TOOLS });
+  await check_early_renewal();
   expect(tool_effect('okta', 'lifecycle_user', 'read', false)).toBe('change');
   expect(statSync(connection_paths(config.db_path).key).mode & 0o777).toBe(0o600);
 }, 30_000);
