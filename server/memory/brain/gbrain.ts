@@ -173,6 +173,8 @@ export class GBrain {
       (name) => new RegExp(`${name}: *(gbrain_\\S+)`).exec(registered)?.[1],
     );
     if (!client_id || !client_secret) throw new Error('GBrain gave no login for the agents');
+    // All agents share the login, and `request_tools` of one of them could take commands from all.
+    await this.must(['auth', 'rescope-client', client_id, '--surface', 'full']);
     return { client_id, client_secret };
   }
   async sources(): Promise<readonly GBrainSource[]> {
