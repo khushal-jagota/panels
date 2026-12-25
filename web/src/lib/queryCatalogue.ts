@@ -112,6 +112,8 @@ export const queries = {
     select: (result: ResourceQueryData<RecordedUsage>): RecordedUsageRead => ({ ...result.body, window: input }),
     retry: false
   }),
+  memory: () => jsonQuery<import("./memory/memory").MemoryView>(["memory"], "/api/memory"),
+  memoryTokens: () => jsonQuery<import("./memory/memory").MemoryTokensView>(["memory-tokens"], "/api/memory/tokens"),
   projects: () => versionedJsonQuery<ProjectsResponse>(["projects"], "/api/projects?detail=full"),
   avatars: () => versionedJsonQuery<import("../../../server/managers/contracts").AvatarsResponse>(["avatars"], "/api/avatars"),
   reviewQueue: () => ({
