@@ -14,6 +14,7 @@
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "../../lib/compactLayout";
   import { CREDENTIAL_REQUEST_READ_ONLY, CREDENTIAL_REQUEST_DRAFTS, type CredentialRequestDrafts } from '../../lib/conversation/credentialRequest.svelte';
   import { AskEntranceTracker } from "../../lib/conversation/askEntrance";
+  import AccountLine from "./AccountLine.svelte";
   import ConversationComposer from "./ConversationComposer.svelte";
   import "./focus.css";
   import ConversationDockRow from "./ConversationDockRow.svelte";
@@ -79,6 +80,9 @@
     userInputAvailable = true,
     activityUncertain = false,
     destinationName,
+    accountId = null,
+    onSaveAccount,
+    accountLine = null,
     current = { backendKey: null, model: null, reasoningEffort: null },
     readError = null,
     onRetryModelChoices,
@@ -173,6 +177,10 @@
     userInputAvailable?: boolean;
     activityUncertain?: boolean;
     destinationName?: string;
+    accountId?: string | null;
+    onSaveAccount?: (accountId: string) => void;
+    /** What the next conversation runs on, or that the account of this one was removed. */
+    accountLine?: { text: string; undo?: () => Promise<void> } | null;
     current?: RunValues;
     readError?: string | null;
     onRetryModelChoices?: () => Promise<void>;
@@ -594,6 +602,7 @@
   data-conversation-id={conversationId}
   data-conversation-backend={backendKey ?? undefined}
   data-conversation-machine={machineId ?? undefined}
+  data-conversation-account={accountId ?? undefined}
   data-conversation-read-only={readOnly ? "true" : undefined}
   data-conversation-read-only-boundary={readOnly ? "true" : undefined}
   data-conversation-state={conversationState}
@@ -718,6 +727,7 @@
       {#if readOnlyNotice}{@render readOnlyNotice()}{:else}Past conversation, read only{/if}
     </div>
   {:else}
+    {#if accountLine}<AccountLine line={accountLine} {messagesWaitInTheQueue} {onNewConversation} />{/if}
     <ConversationComposer
       bind:this={composerHandle}
       {draftKey}
@@ -732,6 +742,8 @@
     {userInputNote}
     {permissionAvailable}
     {userInputAvailable}
+      {accountId}
+      {onSaveAccount}
       {current}
       {readError}
       {onRetryModelChoices}

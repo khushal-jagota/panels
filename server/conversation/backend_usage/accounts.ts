@@ -233,6 +233,7 @@ export function usage_accounts_json(value: UsageAccounts, backend_ids: readonly 
       account_key: account.account_key,
       backend_key: account.backend_key,
       account_label: account.account_label,
+      account_names: account.account_names,
       plan: account.plan,
       observed_at: account.observed_at === null ? null : datetime_json(account.observed_at),
       windows: account.windows.map((window) => ({
