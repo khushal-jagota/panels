@@ -7,7 +7,7 @@ export interface CloudFacts {
   readonly has_owner: boolean;
   /** Its machine code had a lease at least once. */
   readonly joined: boolean;
-  /** An account for cloud computers is ready. */
+  /** The setup of the person is complete. */
   readonly ready: boolean;
   readonly waits: boolean;
   readonly problem: CloudProblem['kind'] | null;

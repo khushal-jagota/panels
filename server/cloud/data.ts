@@ -78,6 +78,13 @@ export const CLOUD_ACCOUNT = 'fly_cloud';
 export function connected_account(sql: ReadSql): string | null {
   return connected_accounts(sql, CLOUD_ACCOUNT)[0]?.account_id ?? null;
 }
+/** The two accounts of the setup. A computer without GitHub cannot get the code of its Ticket. */
+export function accounts_connected(sql: ReadSql): boolean {
+  return (
+    connected_account(sql) !== null &&
+    connected_accounts(sql, 'github').some(({ state }) => state === 'active')
+  );
+}
 /** Open Tickets that name a removed cloud computer. One that opens again after Done does. */
 export function tickets_without_their_computer(sql: ReadSql): string[] {
   return sql

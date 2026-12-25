@@ -17,6 +17,7 @@ import { read_active_operations } from '../../work_moves/operations.ts';
 import { work_on_machine } from '../../work_moves/removed_machine.ts';
 import type { CloudParts, HomeLink } from '../contracts.ts';
 import {
+  accounts_connected,
   CLOUD_ACCOUNT,
   connected_account,
   end_cloud_computer,
@@ -105,9 +106,7 @@ export class CloudLife {
         )
           return 'ready';
         if (stops_the_computer(computer.problem) || !cloud_is_on(sql)) return 'stopped';
-        return computer.account_id === null && connected_account(sql) === null
-          ? 'stopped'
-          : 'waits';
+        return computer.account_id === null && !accounts_connected(sql) ? 'stopped' : 'waits';
       });
       this.held_awake.set(machine_id, now_ms() + HELD_AWAKE_MS);
       if (answer === 'ready') return;
@@ -189,7 +188,7 @@ export class CloudLife {
   }
   private missing_sign_in(sql: ReadSql, machine_id: string): string | null {
     const owner = work_on_machine(sql, machine_id)[0];
-    if (owner === undefined || connected_account(sql) === null || !waiting_work(sql, machine_id))
+    if (owner === undefined || !accounts_connected(sql) || !waiting_work(sql, machine_id))
       return null;
     const { backend } = read_work(sql, owner);
     return this.parts.sign_ins.is_signed_in(sql, backend) ? null : backend;
@@ -217,7 +216,7 @@ export class CloudLife {
       removed: machine_is_removed(sql, machine_id),
       has_owner: moving || owned || (this.reserved.get(machine_id) ?? 0) > now,
       joined: machine_joined(sql, machine_id),
-      ready: connected_account(sql) !== null && this.missing_sign_in(sql, machine_id) === null,
+      ready: accounts_connected(sql) && this.missing_sign_in(sql, machine_id) === null,
       waits: held || moving || waiting_work(sql, machine_id),
       problem: check_again ? null : (problem?.kind ?? null),
       link: link === undefined ? 'closed' : link.renew_at_ms <= now ? 'ends_soon' : 'open',
