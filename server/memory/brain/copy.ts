@@ -1,6 +1,6 @@
 import { closeSync, existsSync, fsyncSync, openSync } from 'node:fs';
 import { cp, lstat, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { exchange_names } from '../../core/locks/flock.ts';
 import { acquireLock } from '../../core/locks/index.ts';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
@@ -78,7 +78,11 @@ async function copy_pages(folder: MemoryFolder, next: string, copied: PageFiles)
     copied.set(name, state);
   }
 }
-async function write_facts(folder: MemoryFolder, next: string): Promise<void> {
+/** An agent can be at work in the pages, and then nobody looked at its changes yet. */
+async function copy_pages_before_agent({ pages_before_agent: file }: MemoryFolder, next: string) {
+  if (existsSync(file)) await cp(file, join(next, basename(file)));
+}
+async function write_facts(folder: MemoryFolder, next: string, copied_at: Date): Promise<void> {
   await cp(folder.choices_file, join(next, 'choices.json'));
   if (existsSync(folder.mac_sources_file))
     await cp(folder.mac_sources_file, join(next, 'mac-sources.json'));
@@ -86,7 +90,7 @@ async function write_facts(folder: MemoryFolder, next: string): Promise<void> {
     join(next, 'version.json'),
     JSON.stringify({
       gbrain_version: folder.read_state()?.gbrain_version ?? null,
-      copied_at: new Date().toISOString(),
+      copied_at: copied_at.toISOString(),
     }) + '\n',
   );
 }
@@ -136,12 +140,15 @@ async function write_copy_as_it_is(
   add_more?: (next: string) => Promise<void>,
 ): Promise<void> {
   const next = `${destination}.new`;
+  const copied_at = new Date();
   try {
     await make_empty(next);
+    await copy_pages_before_agent(folder, next);
     await postgres.dump(join(next, 'database.dump'));
+    await copy_pages_before_agent(folder, next);
     await copy_pages(folder, next, new Map());
     await add_more?.(next);
-    await write_facts(folder, next);
+    await write_facts(folder, next, copied_at);
     await replace(next, destination);
   } catch (error) {
     // It can have filled the disk of the whole home.
@@ -201,9 +208,14 @@ async function write_loadable_copy(folder: MemoryFolder, postgres: CopySource): 
   const copied: PageFiles = new Map();
   await make_empty(next);
   for (;;) {
+    // The learning did later work after this moment, so a restore must do it again.
+    const copied_at = new Date();
+    await rm(join(next, basename(folder.pages_before_agent)), { force: true });
+    await copy_pages_before_agent(folder, next);
     const caught = await try_copy(folder, postgres, next, copied);
     if (caught === null) {
-      await write_facts(folder, next);
+      await copy_pages_before_agent(folder, next);
+      await write_facts(folder, next, copied_at);
       return replace(next, folder.copy);
     }
     if (performance.now() > limit) {

@@ -10,6 +10,7 @@ import { find_definition, read_definitions } from '../../worker_types/store.ts';
 import { read_stage_learning } from '../../worker_types/versions.ts';
 import type { LearningView } from '../contracts.ts';
 import { day_bounds, days_after, local_time } from '../night.ts';
+import { MemoryFolder } from '../folder.ts';
 import type { MemoryService } from '../service.ts';
 import type { Work } from './contracts.ts';
 import { read_proposal_files } from './files.ts';
@@ -35,6 +36,7 @@ import {
   read_reading,
   text_parts,
 } from './note.ts';
+import { PageCheck, type AllowedChange } from './page_check.ts';
 import { LearnedPages } from './pages.ts';
 import { LearningQueue, type QueuedWork } from './queue.ts';
 import { read_day_work, read_ticket_work, supervisors_of_day } from './records.ts';
@@ -67,6 +69,7 @@ export class Learning {
   readonly #options: LearningOptions;
   readonly #queue: LearningQueue;
   readonly #pages: LearnedPages;
+  readonly #check_of_pages: PageCheck;
   readonly #writer: GuidanceWriter;
   /** Missing links that an agent tried to repair already. */
   readonly #tried_links = new Set<string>();
@@ -78,6 +81,10 @@ export class Learning {
     this.#options = options;
     this.#queue = new LearningQueue(options.database);
     this.#pages = new LearnedPages(options.memory);
+    this.#check_of_pages = new PageCheck(
+      this.#pages,
+      new MemoryFolder(options.db_path).pages_before_agent,
+    );
     this.#writer = new GuidanceWriter({
       database: options.database,
       memory: options.memory,
@@ -137,6 +144,12 @@ export class Learning {
       });
   }
   async #run(): Promise<void> {
+    await this.#check_of_pages.put_back();
+    const { went_back_to } = this.#options.memory;
+    if (went_back_to !== null) {
+      this.#queue.do_again(went_back_to);
+      this.#options.memory.later_work_is_queued();
+    }
     for (;;) {
       const { ready } = this.#options.memory;
       if (this.#closed || ready === null || this.#now < this.#wait_until) return;
@@ -216,14 +229,17 @@ export class Learning {
         if (!ready.only_my_taste) await this.#writer.rewrite_advice(worker_type);
         break;
       case 'join':
-        await this.#work_in_pages(JOIN_INSTRUCTION);
+        await this.#work_in_pages({ kind: 'join' }, () => JOIN_INSTRUCTION);
         await this.#plan_guidance(work.updated_at, ready);
         break;
       case 'remove':
         if (work.state === 'read' && !this.#queue.removal_allowed()) {
-          const list = await this.#work_in_pages(FIRST_REMOVAL_INSTRUCTION);
+          const list = await this.#work_in_pages(
+            { kind: 'links' },
+            () => FIRST_REMOVAL_INSTRUCTION,
+          );
           if (!list.endsWith('NONE')) return this.#queue.ask_first(work, list);
-        } else await this.#work_in_pages(REMOVAL_INSTRUCTION);
+        } else await this.#work_in_pages({ kind: 'links' }, () => REMOVAL_INSTRUCTION);
         break;
       case 'day_end':
         this.#end_day(moment, ready);
@@ -264,7 +280,8 @@ export class Learning {
     const before = kind === 'ticket' ? this.#queue.last(kind, subject_id) : null;
     const is_new = found.said.some(({ at }) => before === null || at > Number(before.moment));
     if (!is_new) return this.#queue.move_on(work, 'done', this.#now, before?.note ?? undefined);
-    const slug = before?.note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
+    const slug =
+      work.note ?? before?.note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
     await this.#pages.write(slug, note_page(found, reading, time_zone));
     await this.#keep_original(slug, found);
     this.#queue.move_on(work, 'file', this.#now, slug);
@@ -329,13 +346,18 @@ export class Learning {
     this.#queue.move_on(work, 'file', this.#now, slug);
   }
 
-  async #work_in_pages(text: string): Promise<string> {
-    const answer = await this.#options.memory.run_agent({
-      size: 'middle',
-      text: `${text}\n\n${FINISH}`,
-      uses_memory: true,
+  async #work_in_pages(
+    allowed: AllowedChange,
+    instruction: (pages: ReadonlyMap<string, string>) => string,
+  ): Promise<string> {
+    const words = await this.#check_of_pages.run(allowed, async (pages) => {
+      const answer = await this.#options.memory.run_agent({
+        size: 'middle',
+        text: `${instruction(pages)}\n\n${FINISH}`,
+        uses_memory: true,
+      });
+      return finished_work(answer.text);
     });
-    const words = finished_work(answer.text);
     await this.#repair_links();
     return words;
   }
@@ -345,15 +367,17 @@ export class Learning {
     const missing = (await memory.check_links()).filter((line) => !this.#tried_links.has(line));
     if (!missing.length) return;
     for (const line of missing) this.#tried_links.add(line);
-    await memory.run_agent({ size: 'middle', text: link_instruction(missing), uses_memory: true });
+    await this.#check_of_pages.run({ kind: 'links' }, () =>
+      memory.run_agent({ size: 'middle', text: link_instruction(missing), uses_memory: true }),
+    );
     await memory.check_links();
   }
   async #file(work: QueuedWork, ready: Ready): Promise<void> {
-    const before = work.kind === 'ticket' ? this.#queue.last('ticket', work.subject_id) : null;
-    await this.#work_in_pages(
-      filing_instruction(work.note!, this.#read(read_definitions), {
+    const note = work.note!;
+    await this.#work_in_pages({ kind: 'filing', note }, (pages) =>
+      filing_instruction(note, this.#read(read_definitions), {
         only_my_taste: ready.only_my_taste,
-        filed_before: Boolean(before?.note) || work.attempts > 0,
+        filed_before: [...pages.values()].some((page) => page.includes(`[[${note}]]`)),
       }),
     );
     await this.#plan_guidance(work.updated_at, ready);

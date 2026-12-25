@@ -70,6 +70,8 @@ export interface BrainState {
   readonly gbrain_version: string | null;
   /** From the first change to the last one. Until then only `copy-before-update` is whole. */
   readonly database_is_changing: boolean;
+  /** Unix seconds. A copy of this time took the place of the memory, and the learning does not know. */
+  readonly went_back_to?: number | null;
   /** The settings that GBrain has now. A difference means that they must be written again. */
   readonly applied_settings: Readonly<Record<string, string>>;
   /** The service whose search data the database can hold now. */

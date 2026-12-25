@@ -2,7 +2,7 @@ import { restore_cancellation } from './runtime/cancellations.ts';
 import type { CancellationAttempt, CancellationOrigin } from './cancellations.ts';
 import { conversation_awaits_steer_answer, read_queue } from '../message_delivery/data/messages.ts';
 import { conversation_owner_is_gone } from '../agent_identity/data.ts';
-import { PlannerError } from '../core/contracts.ts';
+import { PlannerError, type Principal } from '../core/contracts.ts';
 import { conversation_has_no_owner } from '../message_delivery/data/lifecycles.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import type { CleanupResult } from '../worker_supervision/contracts.ts';
@@ -694,12 +694,13 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     request_id: string,
     values: readonly import('./events.ts').UserInputAnswer[],
     operation_id: string | null = null,
+    answered_by: Principal | null = null,
   ): Promise<AnswerFate> {
     const state = this.conversation_state(conversation_id);
     return state
       ? own_settlement(
           state,
-          answers.answer_user_input(this, state, request_id, values, operation_id),
+          answers.answer_user_input(this, state, request_id, values, operation_id, answered_by),
         )
       : AnswerFate.refused;
   }

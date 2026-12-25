@@ -1,5 +1,5 @@
-/** Who wrote a line, by the sender that Panels saved. */
-export type Speaker = 'user' | 'boss' | 'manager' | 'worker' | 'system';
+/** Who wrote a line, by the sender that Panels saved. An old answer has no sender. */
+export type Speaker = 'user' | 'boss' | 'manager' | 'worker' | 'system' | 'unknown';
 
 /** One line of the original. Tool steps are never in it. */
 export interface Line {
@@ -15,8 +15,8 @@ export interface Said {
   readonly at: number;
   readonly text: string;
   readonly about: string;
-  /** What it answers. These are not the User's words. */
-  readonly answers: { readonly by: Speaker; readonly text: string } | null;
+  /** What it answers. These are not the User's words. Null is a text that was not kept. */
+  readonly answers: { readonly by: Speaker; readonly text: string | null } | null;
   readonly stage: WorkStage | null;
   /** The model that did the work. */
   readonly model: string | null;

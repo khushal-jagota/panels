@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { PlannerError } from '../../core/contracts.ts';
 import { atomic_write_json } from '../../environments/updates/attempts.ts';
@@ -347,7 +347,13 @@ export class Brain {
         await this.#put_back(join(copy, 'pages'), folder.pages);
         await this.#put_back(join(copy, 'clones'), folder.clones);
       }
+      const saved_pages = join(copy, basename(folder.pages_before_agent));
+      await rm(folder.pages_before_agent, { force: true });
+      if (existsSync(saved_pages)) await cp(saved_pages, folder.pages_before_agent);
+      const copied_at = Date.parse(folder.read_copy_facts(copy)?.copied_at ?? '') || 0;
+      const back_to = Math.floor(copied_at / 1000);
       this.#update_state({
+        went_back_to: Math.min(this.#state!.went_back_to ?? back_to, back_to),
         applied_settings: {},
         gbrain_token: null,
         agents_login: null,

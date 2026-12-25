@@ -217,7 +217,7 @@
   {/if}
   {#if waiting}
     <LearnedText text={waiting.learned} facts={waiting.hard_facts} questions={waiting.review_questions} action={waitingStages ? useAction : undefined}
-      note={waitingStages ? `Your staff learned this text. If you use it, it takes the place of the text above${waitingStages > 1 ? `, in ${waitingStages} stages of this task type` : ""}. Later changes then come by themselves.` : `The text above is locked. Your staff writes this now: ${waiting.reason}`} />
+      note={waitingStages ? `Your staff learned this text. If you use it, it takes the place of the text above${waitingStages > 1 ? `, in ${waitingStages} stages of this task type` : ""}. Later changes then come by themselves. Why this text: ${waiting.reason}` : known?.guidance_locked ? `The text above is locked. Your staff writes this now: ${waiting.reason}` : `Your staff wrote this text, but the text above stays in use. ${waiting.reason}`} />
   {/if}
   {#if !stage && learning?.advice}<LearnedText note="Which model and effort fit, from what you said. It changes no setting." text={learning.advice} questions={[]} />{/if}
 {/snippet}

@@ -650,6 +650,7 @@ export function createConversationRoutes(
               request_id!,
               attached.answers,
               operation_id,
+              services.identity(request).principal,
             ),
           );
           attached.finish(fate === 'refused' ? 'refused' : 'accepted');

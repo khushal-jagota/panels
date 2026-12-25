@@ -1,5 +1,5 @@
 import { CHIEF, OWNER } from '../core/contracts.ts';
-import { isAbove, type Target } from '../core/authority/service.ts';
+import { isAbove, searchesConversationsOf, type Target } from '../core/authority/service.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
 import {
   authenticate_launch_token,
@@ -128,6 +128,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     },
     agents_work: () => false,
     works_without: ({ id }) => id === ticket_without_memory,
+    reads_conversations_of: (caller, id) =>
+      db.read((sql) => searchesConversationsOf(sql, caller, id)),
     now: () => new Date(),
     announce: () => {},
   });
@@ -290,6 +292,18 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         expect(refused.json().error.code).toBe('agent_forbidden');
       }
     }
+    // Risk: the memory and the search of Panels open different conversations.
+    const original_of = async (slug: string) =>
+      Promise.all(
+        [workerHeaders, otherHeaders, managerHeaders, chiefHeaders].map(async (headers) => {
+          const url = '/api/memory/commands/get_raw_data';
+          return (await app.inject({ method: 'POST', url, headers, payload: { slug } })).statusCode;
+        }),
+      );
+    expect(await original_of('sources/notes/2026-03-01-t')).toEqual([400, 400, 200, 200]);
+    expect(await original_of('sources/notes/2026-03-01-m')).toEqual([400, 400, 200, 200]);
+    expect(await original_of('sources/notes/2026-03-01-chief')).toEqual([400, 400, 400, 200]);
+    expect(await original_of('people/anna')).toEqual([200, 200, 200, 200]);
     // Risk: a Ticket that works without the memory can still look things up.
     ticket_without_memory = 't';
     const without_memory = await app.inject({

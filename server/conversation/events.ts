@@ -623,6 +623,8 @@ export class UserInputAnsweredEventPayload {
    * which carries no selections. A row without the tag is an answer, so older rows read
    * correctly. Decline is never inferred from an empty `answers`. */
   readonly user_input_action: UserInputAction;
+  /** Null for a decline, and in rows from before the sender was saved. */
+  readonly answered_by: Principal | null;
   constructor(values: {
     request_id: string;
     answers: readonly UserInputAnswer[];
@@ -630,6 +632,7 @@ export class UserInputAnsweredEventPayload {
     answer_id?: string | null;
     operation_id?: string | null;
     user_input_action?: UserInputAction;
+    answered_by?: Principal | null;
   }) {
     this.request_id = values.request_id;
     this.answers = values.answers;
@@ -637,6 +640,7 @@ export class UserInputAnsweredEventPayload {
     this.answer_id = values.answer_id === undefined ? null : values.answer_id;
     this.operation_id = values.operation_id ?? null;
     this.user_input_action = values.user_input_action ?? UserInputAction.answer;
+    this.answered_by = values.answered_by ?? null;
   }
 }
 

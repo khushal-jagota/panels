@@ -4,6 +4,7 @@ import { disabled_models } from '../conversation/backend_state.ts';
 import { backend_executable_path } from '../conversation/snapshot/environment.ts';
 import type { BackendHttpRuntime, BackendSnapshot } from '../conversation/snapshot/contracts.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
+import { searchesConversationsOf } from '../core/authority/service.ts';
 import type { Config } from '../core/config.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
@@ -115,6 +116,8 @@ export function create_memory(context: MemoryContext): Memory {
       database.read((sql) =>
         sql.get('SELECT 1 FROM tickets WHERE id=? AND without_memory=1', [id]),
       ) !== undefined,
+    reads_conversations_of: (caller, id) =>
+      database.read((sql) => searchesConversationsOf(sql, caller, id)),
     now,
     announce: context.announce,
   });
