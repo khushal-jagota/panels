@@ -184,7 +184,7 @@ final class ReviewFinalPageTests: XCTestCase {
         XCTAssertTrue(app.sidebarButton.isHittable)
 
         let html = app.links["HTML preview"].firstMatch
-        let viewer = app.buttons["Artifact actions"]
+        let viewer = app.buttons["File actions"]
         let page = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Merged HTML preview")).firstMatch
         let pageTitle = app.readableText("merge-preview.html")
         let imageTitle = app.readableText("review-photo.png")

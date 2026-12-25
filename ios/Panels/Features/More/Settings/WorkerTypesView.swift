@@ -11,10 +11,10 @@ struct WorkerTypesView: View {
         List {
             if let workers = workersResource.value?.workers {
                 let rows = workers.sorted { $0.label < $1.label }
-                    .map { (worker: $0, label: InlineMarkdown.label($0.label), words: store.modelWords($0.launchDefaults, in: catalog.value)) }
+                    .map { (worker: $0, label: TaskTypeName.shown($0.label), words: store.modelWords($0.launchDefaults, in: catalog.value)) }
                     .filter { SettingsModelWords.matches(search, in: [$0.label, $0.words.text]) }
                 if rows.isEmpty {
-                    MoreSelectableText(workers.isEmpty ? "No Worker types yet." : "No matching Worker types", color: PanelsTheme.muted)
+                    MoreSelectableText(workers.isEmpty ? "No task types yet." : "No matching task types", color: PanelsTheme.muted)
                         .listRowBackground(Color.clear)
                 } else {
                     Section {
@@ -29,11 +29,11 @@ struct WorkerTypesView: View {
                     }.listRowBackground(PanelsTheme.raised)
                 }
             } else {
-                ReadPlaceholder(label: "Reading Worker types…", error: workersResource.error) { await load() }
+                ReadPlaceholder(label: "Reading task types…", error: workersResource.error) { await load() }
             }
         }
-        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a Worker type or model")
-        .panelsNavigationTitle("Worker types").panelsScreen()
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a task type or model")
+        .panelsNavigationTitle("Task types").panelsScreen()
         .resourceDemand(workersResource).resourceDemand(typesResource).resourceDemand(catalog)
         .panelsRefreshable { await load() }
     }

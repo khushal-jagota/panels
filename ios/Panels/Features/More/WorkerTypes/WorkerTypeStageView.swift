@@ -109,13 +109,13 @@ struct WorkerTypeStageForm: View {
     }
 
     @ViewBuilder private func ownership(_ stage: WorkerTypeRecord.Stage) -> some View {
-        let words = stage.isCommand ? "Command" : stage.isPaired ? "Paired" : "Worker owned"
+        let words = stage.isCommand ? "Command" : stage.isPaired ? WorkerGroup.yours.title : WorkerGroup.agent.title
         Group {
             if stage.isCommand { Text(words).frame(minHeight: 44) } else {
                 Menu {
                     Picker("Stage ownership", selection: Binding(get: { stage.ownership }, set: { choose($0, stage.id) })) {
-                        Text("Worker owned").tag("worker")
-                        Text("Paired").tag(stage.isPaired ? stage.ownership : "user")
+                        Text(WorkerGroup.agent.title).tag("worker")
+                        Text(WorkerGroup.yours.title).tag(stage.isPaired ? stage.ownership : "user")
                     }
                 } label: { Text(words).frame(minHeight: 44).contentShape(Rectangle()) }
                     .accessibilityLabel("Stage ownership: " + words).accessibilityIdentifier("worker-type-ownership")

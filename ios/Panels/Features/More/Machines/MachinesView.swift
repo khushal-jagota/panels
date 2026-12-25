@@ -210,7 +210,7 @@ private struct MachineCleanupNotice: View {
         NavigationLink(value: AppRoute.ticket(cleanup.ticketId)) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(movedTo == nil ? "Cleanup not proven" : "An old process may still run on \(machine.name)").foregroundStyle(PanelsTheme.PageKit.attention)
-                Text(InlineMarkdown.label(ticket?.title ?? "Affected Worker") + (movedTo.map { " now runs on \($0). \(machine.name) reports: " } ?? ": ") + cleanup.reason)
+                Text(InlineMarkdown.label(ticket?.title ?? "Affected task") + (movedTo.map { " now runs on \($0). \(machine.name) reports: " } ?? ": ") + cleanup.reason)
                     .foregroundStyle(PanelsTheme.muted)
             }.font(PanelsTheme.TypeScale.small)
         }

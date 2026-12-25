@@ -22,10 +22,12 @@ extension Principal {
     }
 }
 enum UserAttentionLabel {
-    static let review = "Needs User review"
-    static let answer = "Needs User answer"
-    static let permission = "Needs User permission"
-    static let input = "Needs User input"
+    static let review = "Needs your review"
+    static let answer = "Needs your answer"
+    static let permission = "Needs your permission"
+    /// The server still sends this label, because released apps match it.
+    static let permissionFromServer = "Needs User permission"
+    static let input = "Needs your input"
 }
 
 enum ConversationActivity: String, Codable, Sendable {

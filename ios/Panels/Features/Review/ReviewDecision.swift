@@ -368,7 +368,7 @@ struct ReviewFailedRead: Equatable {
             let lifecycle = try await Self.lifecycle(of: fetched, resources: resources)
             guard !Task.isCancelled, !resolved else { return }
             guard lifecycle.fields.contains(where: { $0.id == incoming.field }) else {
-                throw APIError(status: 0, message: "This proposal field is unavailable for its Worker type.")
+                throw APIError(status: 0, message: "This proposal field is unavailable for its task type.")
             }
             restoreDrafts(api: api, ticket: fetched, proposal: incoming, discard: discardDraft)
             ticket = fetched; manifest = lifecycle; changed = false
@@ -415,9 +415,9 @@ struct ReviewFailedRead: Equatable {
     /// A Ticket has its own workflow. Older ones use the preset of their Worker type.
     private static func lifecycle(of ticket: TicketDetail, resources: ResourceOwner) async throws -> ReviewWorkerManifest {
         if let workflow = ticket.workflow { return ReviewWorkerManifest(workflow: workflow) }
-        guard let type = ticket.workerType else { throw APIError(status: 0, message: "This Worker has no saved workflow.") }
+        guard let type = ticket.workerType else { throw APIError(status: 0, message: "This task’s steps can’t load.") }
         guard let preset = try await resources.read(TicketResources.manifest(type)).workerTypes.first(where: { $0.workerType == type }) else {
-            throw APIError(status: 0, message: "This Worker type is unavailable.")
+            throw APIError(status: 0, message: "This task type is unavailable.")
         }
         return ReviewWorkerManifest(workflow: preset)
     }

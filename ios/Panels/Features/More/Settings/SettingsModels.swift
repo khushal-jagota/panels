@@ -440,3 +440,10 @@ enum LaunchModelOwner: Hashable, Sendable {
 
     func resetError() { error = nil; failedChange = nil }
 }
+
+enum TaskTypeName {
+    /// Agents read the saved name "New Worker type" in the `panels` command.
+    static func shown(_ label: String) -> String {
+        label == "New Worker type" ? "New task type" : InlineMarkdown.label(label)
+    }
+}

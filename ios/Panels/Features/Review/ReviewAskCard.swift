@@ -102,7 +102,7 @@ struct AgentAskForm: View {
 
     private var from: String {
         switch decision.owner {
-        case .ticket: "the Worker"
+        case .ticket: "the task"
         case .manager: "the Manager"
         default: RoleName.boss
         }

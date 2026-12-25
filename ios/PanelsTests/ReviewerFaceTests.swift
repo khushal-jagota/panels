@@ -67,7 +67,7 @@ final class ReviewerFaceTests: XCTestCase {
         XCTAssertEqual(ReviewerAvatar.forReviewer(chiefMoved.principal), .staff(.chief))
     }
 
-    /// Risk: a Reviewer face wraps a stage row (including with a long moved Manager title),
+    /// Risk: a Reviewer face wraps a stage row (including with a long agent name),
     /// or appears at accessibility text sizes.
     func testStageHeaderFitUsesWidthLabelTitleAndTextSize() {
         XCTAssertTrue(StageHeaderFit.showsFace(availableWidth: 361, label: "What Changes", hasMark: true, dynamicTypeSize: .large))
@@ -77,10 +77,10 @@ final class ReviewerFaceTests: XCTestCase {
 
         let baseNeeded = StageHeaderFit.requiredWidth(label: "Implementation", hasMark: false, dynamicTypeSize: .large)
         let movedNeeded = StageHeaderFit.requiredWidth(label: "Implementation", hasMark: false,
-                                                       reviewerTitle: "Panels iPhone app", dynamicTypeSize: .large)
+                                                       reviewWords: "Claude Opus 5.6 Extended review", dynamicTypeSize: .large)
         XCTAssertGreaterThan(movedNeeded, baseNeeded)
         XCTAssertFalse(StageHeaderFit.showsFace(availableWidth: baseNeeded, label: "Implementation", hasMark: false,
-                                                reviewerTitle: "Panels iPhone app", dynamicTypeSize: .large))
+                                                reviewWords: "Claude Opus 5.6 Extended review", dynamicTypeSize: .large))
 
         let accessibilitySizes: [DynamicTypeSize] = [
             .accessibility1, .accessibility2, .accessibility3, .accessibility4, .accessibility5
@@ -91,12 +91,16 @@ final class ReviewerFaceTests: XCTestCase {
         }
     }
 
-    /// Risk: VoiceOver reads a Reviewer role twice or speaks a decorative face.
-    @MainActor func testReviewerKeySpeaksRoleOnce() {
-        XCTAssertEqual(ReviewerKey.spokenLabel(for: "User"), "Reviewer User")
-        XCTAssertEqual(ReviewerKey.spokenLabel(for: "Manager"), "Reviewer Manager")
-        XCTAssertEqual(ReviewerKey.spokenLabel(for: "The Boss"), "Reviewer The Boss")
-        XCTAssertEqual(ReviewerKey.spokenLabel(for: "None"), "Reviewer None")
+    /// Risk: the Reviewer key and a passed step name the wrong person.
+    func testReviewWordsNameWhoReviewsAndWhoDecided() {
+        let people = [Principal(kind: "owner", id: "owner"), Principal(kind: "manager", id: "m_wren"), Principal(kind: "chief", id: "chief"), nil]
+        XCTAssertEqual(people.map(ReviewWords.waiting), ["Your review", "Manager review", "The Boss’s review", "No review"])
+        func passed(_ method: String, by principal: Principal?, label: String? = nil) -> String {
+            ReviewWords.passed(FieldApproval(method: method, principal: principal, displayLabel: "Approved by User"), label: label)
+        }
+        XCTAssertEqual(passed("approved", by: people[0], label: "You approved"), "You approved")
+        XCTAssertEqual(passed("approved", by: people[0]), "Approved by User", "An older home sends only its own words")
+        XCTAssertEqual([passed("failed", by: nil), passed("auto_accept", by: nil), passed("approved", by: nil)], ["Failed", "Not reviewed", "Reviewed"])
     }
 
     // MARK: Fixtures

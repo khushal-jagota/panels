@@ -7,15 +7,15 @@ final class WorkerScreenTests: XCTestCase {
         [{"status":"refused","decision":"approve","field_label":"Brief","decided_by":{"kind":"chief","id":"chief"},"decided_by_label":"Chief"}]
         """#.utf8))
         let stopped = WorkerErrorPresentation(reason: "could not start (backend_did_not_start)", feedback: feedback, machine: "Home")
-        XCTAssertEqual(stopped.line, "The Worker could not start.")
-        XCTAssertEqual(stopped.explanation, "Home did not start the Worker. The Boss's approval of Brief did not reach it.")
+        XCTAssertEqual(stopped.line, "This task couldn’t start.")
+        XCTAssertEqual(stopped.explanation, "Home did not start the task. The Boss’s approval of Brief did not reach it.")
         XCTAssertFalse(stopped.uncertain)
         let lost = WorkerErrorPresentation(reason: "delivery uncertain", feedback: feedback, machine: "Home")
-        XCTAssertEqual(lost.line, "The Boss's approval of Brief may not have reached the Worker.")
+        XCTAssertEqual(lost.line, "The Boss’s approval of Brief may not have reached the task.")
         XCTAssertTrue(lost.uncertain)
         let limit = "Codex is at its usage limit. It resets on 26 December at 14:00 UTC."
         XCTAssertEqual(WorkerErrorPresentation(reason: "the turn failed: " + limit, feedback: [], machine: "Home").explanation,
-                       limit + " Restart the Worker after the limit resets. Another Codex model does not help, but another backend can, in a new conversation.")
+                       limit + " Press Restart and retry after the limit resets. Another Codex model does not help, but another backend can, in a new conversation.")
         let turn = ConversationItemPresentation.turnFailure(limit)
         XCTAssertEqual(turn.reason + ".", limit)
         XCTAssertFalse(turn.offersAnotherModel)
@@ -132,10 +132,10 @@ final class WorkerScreenTests: XCTestCase {
         row.group = "awaiting_answer"
         XCTAssertEqual(mark(), .answer)
         XCTAssertEqual(mark()?.spokenLabel, UserAttentionLabel.answer)
-        let permissionDisplay = ViewTicketValue.StageDisplay(label: UserAttentionLabel.permission, mark: "current-waiting")
+        let permissionDisplay = ViewTicketValue.StageDisplay(label: "Needs User permission", mark: "current-waiting")
         XCTAssertEqual(TicketRowMark.visible(for: row, health: nil, stageDisplay: permissionDisplay), .permission)
         XCTAssertEqual(TicketRowMark.visible(for: row, health: nil, stageDisplay: permissionDisplay)?.spokenLabel, UserAttentionLabel.permission)
-        XCTAssertEqual(WorkerGroup.agent.title, "Worker owned")
+        XCTAssertEqual(WorkerGroup.agent.title, "With staff")
     }
 
     func testWaitingWordsShowNewestOpenAskOrGeneralInputLabel() {

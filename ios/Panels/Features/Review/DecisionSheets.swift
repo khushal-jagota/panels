@@ -54,7 +54,7 @@ private struct ApprovalSheet: View {
                 }
             }
             if let note, !note.isEmpty {
-                Section(quiet: "Note to Worker") { Text(note).textSelection(.enabled).accessibilityIdentifier("decision.note") }
+                Section(quiet: "Note") { Text(note).textSelection(.enabled).accessibilityIdentifier("decision.note") }
             }
         }
         .presentationDetents([.medium, .large])

@@ -15,6 +15,11 @@ struct TicketStepRow: View {
     private var complete: Bool { presentation.isComplete(field.id) }
     private var sentBack: Bool { ticket.fieldApprovals[field.id]?.wasSentBack == true }
     private var failed: Bool { ticket.fieldApprovals[field.id]?.commandFailed == true }
+    private var reviewWords: String? {
+        guard let stage = presentation.manifest.stages.first(where: { $0.gatingField == field.id })?.id,
+              let reviewer = ticket.stageReviewers?[stage] else { return nil }
+        return ReviewWords.waiting(reviewer)
+    }
     private var proposal: TicketProposal? {
         guard current, ticket.pendingProposal?.field == field.id else { return nil }
         return ticket.pendingProposal
@@ -24,11 +29,11 @@ struct TicketStepRow: View {
         VStack(alignment: .leading, spacing: 0) {
             StageHeader(label: field.label, current: current, row: .init(id: field.id, expanded: expanded) {
                 withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { disclosure = !expanded }
-            }) { mark } reviewer: { showsFace in
+            }, reviewWords: reviewWords) { mark } reviewer: { showsFace in
                 if let stage = presentation.manifest.stages.first(where: { $0.gatingField == field.id })?.id,
                    let reviewer = ticket.stageReviewers?[stage] {
                     ReviewerKey(ticket: ticket, stage: stage, open: reviewerEdit != nil, showsFace: showsFace,
-                                person: reviewer, name: reviewer.map(ticket.reviewerRole) ?? "None") {
+                                person: reviewer) {
                         reviewerEdit = ReviewerEdit(ticket: ticket, stage: stage)
                     }
                         .disabled(decision.pending || decision.busyAction != nil)
@@ -38,7 +43,7 @@ struct TicketStepRow: View {
             if expanded {
                 VStack(alignment: .leading, spacing: 12) {
                     if let approval = ticket.fieldApprovals[field.id] {
-                        Text(ticket.approvalLabels?[field.id] ?? approval.displayLabel)
+                        Text(ReviewWords.passed(approval, label: ticket.approvalLabels?[field.id]))
                             .foregroundStyle(PanelsTheme.Web.tertiary).padding(.leading, 20)
                     }
                     if sentBack { SentBackNote(ticket: ticket, field: field.id).padding(.leading, 20) }
@@ -100,8 +105,8 @@ struct TicketStepRow: View {
             case "completed": Circle().fill(PanelsTheme.Web.success).accessibilityLabel("Complete")
             case "sent-back": Image(systemName: "arrow.uturn.backward").font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(PanelsTheme.Web.tertiary).accessibilityLabel("Sent back")
-            case "errored": Circle().fill(PanelsTheme.Web.error).accessibilityLabel("Errored")
-            case "current-running": RingSpinner(size: .compact, color: PanelsTheme.Web.accent).accessibilityLabel("Worker active")
+            case "errored": Circle().fill(PanelsTheme.Web.error).accessibilityLabel(failed ? "Failed" : WorkerGroup.errored.title)
+            case "current-running": RingSpinner(size: .compact, color: PanelsTheme.Web.accent).accessibilityLabel("Working")
             case "current-awaiting-approval": Circle().fill(PanelsTheme.Web.accent).accessibilityLabel("Needs review")
             case "current-decided": Circle().strokeBorder(PanelsTheme.Web.tertiary, lineWidth: 2).accessibilityLabel("Current stage")
             case "upcoming": Circle().strokeBorder(PanelsTheme.Web.tertiary, lineWidth: 2).opacity(0.56).accessibilityLabel("Upcoming")

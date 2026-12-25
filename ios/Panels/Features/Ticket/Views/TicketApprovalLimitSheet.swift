@@ -17,7 +17,7 @@ struct StageReviewerSheet: View {
     var body: some View {
         SheetForm(title: "Reviewer", action: action) {
             Section {
-                CheckRow(label: "None", selected: selected == nil, face: ReviewerAvatar.none) { choose(nil) }
+                CheckRow(label: ReviewWords.waiting(nil), selected: selected == nil, face: ReviewerAvatar.none) { choose(nil) }
                     .accessibilityIdentifier("decision.reviewer.none")
                 ForEach(ticket.holders(chosen: selected), id: \.self) { person in
                     CheckRow(label: ticket.reviewerRole(person), selected: selected == person, face: .forReviewer(person)) { choose(person) }

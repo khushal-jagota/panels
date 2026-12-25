@@ -58,7 +58,7 @@ struct TicketView: View {
                             artifactRow(artifacts)
                         }
                     } else if error != nil || detail.workerType == nil {
-                        LoadErrorView(message: error ?? "The Worker’s workflow is unavailable.") { await load() }
+                        LoadErrorView(message: error ?? "This task’s steps can’t load.") { await load() }
                     }
                 } else if let row = store.presentation?.ticketsById[ticketID] {
                     VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
@@ -77,7 +77,7 @@ struct TicketView: View {
         .background(PanelsTheme.Web.surface).foregroundStyle(PanelsTheme.Web.text)
         .conversationNavigation(owner: .ticket(ticketID), conversationID: detail?.conversationId, refreshError: error, retry: { await load() }, textEntry: textEntry)
         .panelsRefreshable { await load(); await artifactResource.refreshNow(); await codeResource.refreshNow() }
-        .screenLoadState("Worker", hasContent: detail != nil, error: error) { await load() }
+        .screenLoadState("Task", hasContent: detail != nil, error: error) { await load() }
         .resourceDemand(resource)
         .resourceDemand(codeResource)
         // The home changes the Ticket when its code changes, as the web expects.
@@ -110,7 +110,7 @@ struct TicketView: View {
 
     private var ticketMenu: some View {
         Button { actionsOpen = true } label: { Image(systemName: "ellipsis") }
-            .accessibilityLabel("Worker actions").accessibilityIdentifier("ticket-actions")
+            .accessibilityLabel("Task actions").accessibilityIdentifier("ticket-actions")
     }
 
     private func masthead(_ detail: TicketDetail) -> some View {
@@ -153,7 +153,7 @@ struct TicketView: View {
                 }
             }
             if detail.isBacklogged {
-                Text("Backlogged.").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
+                Text(WorkerGroup.backlogged.title).textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
             }
         }
     }
@@ -238,7 +238,7 @@ private struct WorkerErrorCard: View {
                         .accessibilityIdentifier("ticket-rerun-error")
                 }
                 if command == nil, words.uncertain {
-                    Text("Restart and retry sends it again, so the Worker may receive it twice.")
+                    Text("Restart and retry sends it again, so the task may receive it twice.")
                 }
                 HStack {
                     Button("Cancel") { expanded = false }
@@ -277,7 +277,7 @@ struct WorkerRestartButton: View {
             Button(busy ? (rerun ? "Rerunning…" : "Restarting…") : label) { Task { await restart() } }
                 .disabled(busy)
                 .accessibilityIdentifier("worker-restart")
-                .alert(action.unconfirmed ? "Restart the Worker" : "Could not restart the Worker", isPresented: Binding(
+                .alert(action.unconfirmed ? "Restart the task" : "Could not restart the task", isPresented: Binding(
                     get: { failure != nil }, set: { if !$0 { failure = nil } }
                 )) { Button("OK") {} } message: { Text(failure ?? "") }
         }

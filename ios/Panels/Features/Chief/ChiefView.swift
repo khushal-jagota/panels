@@ -155,7 +155,7 @@ struct HolderTickets: View {
                 if loadingMore { RingSpinner(size: .compact).accessibilityHidden(true) }
             }.font(PanelsTheme.TypeScale.small).frame(minHeight: 44).frame(maxWidth: .infinity)
         }.disabled(loadingMore)
-            .accessibilityValue(loadingMore ? "Loading more Workers" : "")
+            .accessibilityValue(loadingMore ? "Loading more tasks" : "")
     }
 
     private func load() async {

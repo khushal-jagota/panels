@@ -95,7 +95,7 @@ struct ArtifactViewerView: View {
                         share: { Task { await share() } })
                 .equatable()
         }
-        .alert("Couldn’t share artifact", isPresented: Binding(
+        .alert("Couldn’t share file", isPresented: Binding(
             get: { shareError != nil }, set: { if !$0 { shareError = nil } }
         )) {
             Button("OK", role: .cancel) { shareError = nil }
@@ -336,7 +336,7 @@ private struct ArtifactBar: View, Equatable {
                     Button("Open in Safari", systemImage: "safari", action: openInSafari)
                     Button("Copy link", systemImage: "link", action: copyLink)
                     Button("Share", systemImage: "square.and.arrow.up", action: share).disabled(!canShare)
-                } label: { Image(systemName: "ellipsis") }.accessibilityLabel("Artifact actions")
+                } label: { Image(systemName: "ellipsis") }.accessibilityLabel("File actions")
             }
         }
     }

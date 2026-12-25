@@ -950,7 +950,7 @@ import os
                 note: "Not sent. Update the server before you approve or send back.") }
         } catch let error as APIError where [401, 403].contains(error.status) {
             try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed,
-                note: "Not sent. Sign in or check your access to this Worker, then review again.") }
+                note: "Not sent. Sign in or check your access to this task, then review again.") }
         } catch let error as APIError where Self.isRefusal(error) {
             let note = error.meansTicketDeleted ? ReturnedDecision.deleted : Undelivered.note("Not sent", error.message)
             try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed, note: note) }
