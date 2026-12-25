@@ -28,8 +28,7 @@ export async function read_page_file(
 
 /** `address` is where the page stands. The addresses in it count from there. */
 export async function pack_page(
-  inv: Invocation,
-  ticket_id: string,
+  read: (address: string) => Promise<Buffer | null>,
   address: string,
   html: string,
   missing: Set<string>,
@@ -46,7 +45,7 @@ export async function pack_page(
       (link) => missing.add(link),
     );
   const data_address = async (needed: string, depth: number) => {
-    const bytes = await read_page_file(inv, ticket_id, needed);
+    const bytes = await read(needed);
     if (bytes === null) {
       missing.add(address_names(needed).at(-1)!);
       return null;
