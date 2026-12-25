@@ -11,7 +11,7 @@ struct WorkerTypesView: View {
         List {
             if let workers = workersResource.value?.workers {
                 let rows = workers.sorted { $0.label < $1.label }
-                    .map { (worker: $0, label: TaskTypeName.shown($0.label), words: store.modelWords($0.launchDefaults, in: catalog.value)) }
+                    .map { (worker: $0, label: InlineMarkdown.label(TaskTypeName.shown($0.label)), words: store.modelWords($0.launchDefaults, in: catalog.value)) }
                     .filter { SettingsModelWords.matches(search, in: [$0.label, $0.words.text]) }
                 if rows.isEmpty {
                     MoreSelectableText(workers.isEmpty ? "No task types yet." : "No matching task types", color: PanelsTheme.muted)

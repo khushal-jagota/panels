@@ -29,7 +29,7 @@ struct WorkerTypeView: View {
         .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: record?.stages.map(\.id))
         .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: editor.notices)
         .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: editor.removed)
-        .panelsNavigationTitle(TaskTypeName.shown(worker?.label ?? record?.label ?? "Task type")).panelsScreen()
+        .panelsNavigationTitle(InlineMarkdown.label(TaskTypeName.shown(worker?.label ?? record?.label ?? "Task type"))).panelsScreen()
         .modifier(WorkerTypeReading(workerType: workerType))
         .resourceDemand(workers).resourceDemand(catalog)
         .panelsRefreshable { await load() }

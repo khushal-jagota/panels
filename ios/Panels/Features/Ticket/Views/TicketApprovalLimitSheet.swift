@@ -112,10 +112,10 @@ struct ReviewMoveSheet: View {
             if choice.kind != "owner" {
                 if moves, ticket.canNoteReview {
                     Section {
-                        TextField("Any notes for \(name)'s review", text: $note, axis: .vertical)
+                        TextField("Any notes for the review", text: $note, axis: .vertical)
                             .lineLimit(4...10)
                             .disabled(action.unconfirmed)
-                            .accessibilityLabel("Notes for \(name)")
+                            .accessibilityLabel("Notes for the review")
                             .accessibilityIdentifier("review-move.note")
                     }
                 } else if !moves, case .text(let text) = ticket.reviewNote {

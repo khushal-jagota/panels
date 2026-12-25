@@ -56,7 +56,7 @@ enum ConversationItemPresentation {
         let trimmed = label.trimmingCharacters(in: .whitespaces)
         guard let expression = try? NSRegularExpression(pattern: #"^(?:Worker on|Manager) "(.+)" \((?:ticket|manager) [^)]+\)"#),
               let match = expression.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)),
-              let range = Range(match.range(at: 1), in: trimmed) else { return trimmed }
+              let range = Range(match.range(at: 1), in: trimmed) else { return trimmed == "User" ? "You" : trimmed }
         return String(trimmed[range])
     }
 
