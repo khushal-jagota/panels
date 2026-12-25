@@ -140,7 +140,7 @@ async function check_door(
     expect(new Set(later).size).toBe(1);
     // Risk: an agent that must wait is not told what to do, and nobody wakes it.
     near = true;
-    const no_login = { account: 'linear', tool: 'list_teams', input: {} };
+    const no_login = { account: 'linear', tool: 'get_all_linear_teams', input: {} };
     expect(await door.run(agent, no_login, breaks)).toMatchObject({
       code: WAITS_FOR_HOME,
       message: expect.stringContaining('You get a message when the home is back.'),
@@ -294,7 +294,7 @@ export async function check_machine_without_home(): Promise<void> {
     await works.keep({ ...replica, connector_version: 'other' });
     expect(await works.run(direct('mcp_invented'))).toMatchObject(waits);
     await expect(works.tools('gmail')).rejects.toThrow('different versions');
-    now += COPY_LIVES_MILLISECONDS;
+    now += COPY_LIVES_MILLISECONDS + HOUR;
     // The machine starts again, and no agent asks for anything.
     const later = machine();
     expect(existsSync(folder)).toBe(false);
