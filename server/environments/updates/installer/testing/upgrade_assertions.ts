@@ -1004,7 +1004,7 @@ const assertions: Record<string, UpgradeAssertion> = {
               {
                 project_id: 'fern_logs',
                 name: 'logs-2',
-                repository_url: 'git@github.com:fern/logs',
+                repository_url: 'https://github.com/fern/logs.git',
                 default_branch: null,
                 ticket_use: 'main',
                 created_at: 7,
@@ -1733,8 +1733,8 @@ const assertions: Record<string, UpgradeAssertion> = {
     };
   },
   ts_20270214_github_connection(tx) {
-    // A home with code on GitHub asks once for the sign-in. The Project keeps its address.
-    const address = 'git@github.com:invented/garden.git';
+    // A home with code on GitHub asks once for the sign-in. An SSH address becomes the HTTPS address.
+    const address = 'ssh://git@ssh.github.com:443/invented/garden';
     // It is the newest Project, because the colour step numbers the Projects by age.
     const has_address = tx.get(
       "SELECT 1 FROM pragma_table_info('projects') WHERE name='repository_url'",
@@ -1769,7 +1769,13 @@ const assertions: Record<string, UpgradeAssertion> = {
             ]
           : [],
         repositories: has_address
-          ? [{ repository_url: address, ticket_use: 'main', github_account_id: null }]
+          ? [
+              {
+                repository_url: 'https://github.com/invented/garden.git',
+                ticket_use: 'main',
+                github_account_id: null,
+              },
+            ]
           : [],
         private_repositories: [],
       },

@@ -1,4 +1,5 @@
 import { PlannerError } from '../../core/contracts.ts';
+import { connected_address } from '../../github/logic/repository.ts';
 
 export function projectIdForName(name: string): string {
   const slug = name
@@ -26,7 +27,7 @@ export function normalizeRepositoryUrl(raw: string | null): string | null {
   if (!value) throw new PlannerError('validation', 'repository_url cannot be empty');
   if (value.startsWith('-') || /[\s\x00-\x1f\x7f]/.test(value))
     throw new PlannerError('validation', 'invalid repository_url', { repository_url: raw });
-  return value;
+  return connected_address(value);
 }
 export function normalizeDefaultBranch(raw: string | null): string | null {
   if (raw === null) return null;

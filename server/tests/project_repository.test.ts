@@ -14,6 +14,7 @@ import {
   remove_project_repository,
   update_project_repository,
 } from '../projects/data/repositories.ts';
+import { normalizeRepositoryUrl } from '../projects/logic/index.ts';
 import { ConversationStartRequest } from '../conversation/contracts.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { MachinePresenceService } from '../executor/home_presence.ts';
@@ -222,6 +223,17 @@ test('A Project holds several repositories, one of them its main one, each with 
   add('https://github.com/mira/Shop-App');
   add('https://example.com/tools/logs.git/');
   expect(() => add('git@github.com:ACME/shop-server')).toThrow('has this repository already');
+  // Each SSH form of GitHub is saved as HTTPS, because only that goes through the connection.
+  for (const form of [
+    'git@GitHub.com:acme/ssh',
+    'github.com:acme/ssh.git',
+    'ssh://git@github.com:22/acme/ssh',
+    'ssh://git@ssh.github.com:443/acme/ssh.git',
+    'https://mira@github.com/acme/ssh',
+  ])
+    expect(normalizeRepositoryUrl(form)).toBe('https://github.com/acme/ssh.git');
+  for (const other of ['git@github.com.example.com:acme/ssh', 'git@gitlab.com:acme/ssh.git'])
+    expect(normalizeRepositoryUrl(other)).toBe(other);
   const read = () => database.read((sql) => readProject(sql, id));
   const shape = () => read().repositories.map(({ name, ticket_use }) => [name, ticket_use]);
   expect(shape()).toEqual([
