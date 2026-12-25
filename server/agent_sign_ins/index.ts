@@ -67,6 +67,11 @@ export class AgentSignIns {
       throw new PlannerError('agent_forbidden', 'This machine uses its own sign-ins.');
     return this.of(backend_key).material();
   }
+  /** From saved facts only, so it also works inside a write. */
+  is_signed_in(sql: ReadSql, backend_key: string): boolean {
+    const kind = KINDS.get(backend_key);
+    return kind !== undefined && this.sign_ins[kind].view(sql).state === 'signed_in';
+  }
   /** The agents that have a sign-in at the home, with their models. */
   async offers(): Promise<readonly OfferedAgent[]> {
     const agents = [...KINDS].filter(
