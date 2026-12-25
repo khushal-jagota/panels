@@ -62,6 +62,8 @@ export class Accounts {
   private readonly runtime: AccountsRuntime;
   /** A sign-in lasts ten minutes. If the home restarts, the person starts it again. */
   private readonly attempts = new Map<string, Attempt>();
+  /** New logins that no account names yet. */
+  private connecting = 0;
   constructor(runtime: AccountsRuntime) {
     this.runtime = runtime;
   }
@@ -239,7 +241,8 @@ export class Accounts {
     fields: Record<string, string>;
   }): Promise<ConnectionAccount> {
     const { client } = this.runtime;
-    return await this.runtime.cards.shield_operation(async () => {
+    this.connecting += 1;
+    const connected = this.runtime.cards.shield_operation(async () => {
       // A listed service takes a key itself. Only a service that a person added needs its address.
       const mcp_address = request.mcp_address ?? this.saved_address(request.account_id);
       const connector_service = mcp_address
@@ -261,7 +264,7 @@ export class Accounts {
       });
       // The connector saves a key for an address without a try.
       if (mcp_address && !(await client.read_mcp_tools(connector_service, login.id))) {
-        await client.disconnect(login);
+        await client.disconnect(login, false);
         throw invalid(KEY_REFUSED);
       }
       return await this.adopt(
@@ -269,6 +272,7 @@ export class Accounts {
         login.id,
       );
     });
+    return await connected.finally(() => (this.connecting -= 1));
   }
   private saved_address(account_id: string | null): string | null {
     if (account_id === null) return null;
@@ -434,7 +438,7 @@ export class Accounts {
   private async forget_login(connector_id: string): Promise<void> {
     try {
       const login = (await this.runtime.client.logins()).find(({ id }) => id === connector_id);
-      if (login) await this.runtime.client.disconnect(login);
+      if (login) await this.runtime.client.disconnect(login, false);
     } catch (error) {
       console.warn('an old connection login could not be removed', String(error));
     }
@@ -443,10 +447,13 @@ export class Accounts {
     await this.runtime.cards.shield_operation(async () => {
       const row = this.runtime.database.read((sql) => data.read_account(sql, account_id));
       if (row.connector_id) {
-        const login = (await this.runtime.client.logins()).find(
-          ({ id }) => id === row.connector_id,
+        const logins = await this.runtime.client.logins();
+        const login = logins.find(({ id }) => id === row.connector_id);
+        const person = login && own_account_id(login);
+        const shared = logins.some(
+          (other) => other !== login && person !== null && own_account_id(other) === person,
         );
-        if (login) await this.runtime.client.disconnect(login);
+        if (login) await this.runtime.client.disconnect(login, !shared);
       }
       this.runtime.database.write((tx) => data.delete_account(tx, account_id));
       await this.runtime.cards.close(
@@ -459,14 +466,17 @@ export class Accounts {
 
   // Checks
 
-  /** A backup can hold a login that the service replaced since, so its earlier check says nothing. */
+  /** The logins can be older or newer than the restored accounts, so an earlier check says nothing. */
   after_restore(): void {
     this.runtime.database.write((tx) => data.forget_checks(tx));
   }
-  async check(): Promise<void> {
+  /** A home without accounts does not start the connector, except after a restore. */
+  async check(restored = false): Promise<void> {
     const { database, client, now } = this.runtime;
-    if (database.read((sql) => data.list_accounts(sql)).length === 0) return;
-    const logins = new Map((await client.logins()).map((login) => [login.id, login]));
+    if (!restored && database.read((sql) => data.list_accounts(sql)).length === 0) return;
+    const saved = await client.logins();
+    await this.settle_unnamed_logins(saved);
+    const logins = new Map(saved.map((login) => [login.id, login]));
     const rows = database.read((sql) =>
       data.list_accounts(sql).filter((row) => row.state === 'active'),
     );
@@ -481,6 +491,51 @@ export class Accounts {
         console.warn('one connection check did not finish', row.service, String(error)),
       );
     }
+  }
+  /**
+   * After a restore or a stop in the middle of a sign-in, no account names a login. It goes to the
+   * signed-out account of the same person. Without one it is removed.
+   */
+  private async settle_unnamed_logins(logins: ConnectorLogin[]): Promise<void> {
+    const { database, client, now } = this.runtime;
+    const signing_in = [...this.attempts.values()].some(
+      ({ result, finishing, started }) =>
+        finishing !== null || (result === null && started.expires_at > now()),
+    );
+    if (signing_in || this.connecting > 0) return;
+    const works = new Set(logins.filter(({ status }) => status === 'active').map(({ id }) => id));
+    const unnamed = database.write((tx) => {
+      const rows = data.list_accounts(tx);
+      const named = new Set(rows.map((row) => row.connector_id));
+      return logins.filter((login) => {
+        if (named.has(login.id)) return false;
+        const person = own_account_id(login);
+        const index = rows.findIndex(
+          (row) =>
+            person !== null &&
+            works.has(login.id) &&
+            row.connector_service === login.service &&
+            row.provider_account_id === person &&
+            !(row.state === 'active' && works.has(row.connector_id ?? '')),
+        );
+        if (index === -1) return true;
+        const [row] = rows.splice(index, 1);
+        data.use_login(
+          tx,
+          row!.account_id,
+          { ...row!, connector_id: login.id, name: login.displayName, auth_type: login.authType },
+          now(),
+        );
+        data.forget_check(tx, row!.account_id);
+        return false;
+      });
+    });
+    for (const login of unnamed)
+      await client
+        .disconnect(login, false)
+        .catch((error: unknown) =>
+          console.warn('a login without an account could not be removed', String(error)),
+        );
   }
   /** Some services have no read that is safe to call alone. Those wait for their next use. */
   private async check_account(row: AccountRow, login: ConnectorLogin): Promise<void> {

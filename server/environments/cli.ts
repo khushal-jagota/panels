@@ -164,6 +164,7 @@ export async function environment_restore(
       : args.destination_db;
     await restore_database_snapshot(snapshot, destination, {
       live_stopped: args.live_stopped,
+      keep_live_logins: true,
     });
     // An update that goes back restores a snapshot too, and must keep an unfinished setup.
     remove_home_setup(destination);

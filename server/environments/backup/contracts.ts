@@ -17,4 +17,10 @@ export type ManagedFilesManifest = Record<string, Record<string, string>>;
 
 export interface RestoreOptions {
   readonly live_stopped: boolean;
+  /**
+   * Keep the logins of connected services that are on the home, if they open. A service can have
+   * replaced those in the snapshot. An update that goes back leaves this out, because the older
+   * connector cannot always read what the newer one wrote.
+   */
+  readonly keep_live_logins?: boolean;
 }
