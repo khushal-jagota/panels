@@ -16,6 +16,7 @@ export const opencode_driver: AgentDriver<null> = {
       environment_name: 'OPENCODE_CONFIG_DIR',
       default_path: '~/.config/opencode',
       isolated_directory_name: 'opencode',
+      skills: { directory: 'skills', form: 'links' },
       account_folders: {
         XDG_CONFIG_HOME: 'xdg-config',
         XDG_DATA_HOME: 'xdg-data',

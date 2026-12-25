@@ -104,6 +104,19 @@ In Review, a drag to the left past 30% of the width, or a flick, is Skip. The ne
 
 The page follows the text size of the iPhone from 100% to 150%. `textSize.ts` gives the browser a larger scale, so the page lays out as on a narrower screen: 390px at 150% is 260px, and 320px is 213px. Check a phone screen at those widths. If the message box has no room, the model shows only its mark, then the hint gets shorter, then both go. Under 320px a stage shows only the face of its Reviewer, and the reading switch of a conversation goes. A phone shows no keyboard hints.
 
+The installed app opens at Review. Its icon shows the number that waits there and clears at zero. The app sets the number while it runs, so it stays as it was while the app is closed. An iPhone shows it only with notifications on. The manifest and `web/index.html` hold copies of `--surface-1` for the start and the line with the time. [Sidebar cards](sidebar-cards.md#on-a-phone) has the invitation to install and the offer of notifications, and `installedApp.svelte.ts` holds the rules.
+
+### Start with no connection
+
+Only the app on a phone's Home Screen starts without the server. It keeps the files of one release in the browser cache `panels-saved-start`, and the last session in IndexedDB (`savedSession.ts`). If the server does not answer in four seconds, or answers with an error of 500 or more, the app starts from these. One line at the top then says that work waits, and the sidebar shows the Can't reach card. Work that is sent waits in the outbox, as it does after any lost connection.
+
+The copy must never keep an old release on the phone:
+
+- The page writes the copy (`savedStart.ts`). The service worker only reads it, and always asks the server first for the page.
+- The page file goes in last, after a check that the server still has that release. So a copy that is not whole never starts.
+- When the server has another release, the copy goes. A page that came from the copy then loads the new release without a press, and typed words stay. All other pages still wait for the press on Update.
+- `web/build/start-files.mjs` lists the files of the copy at build time.
+
 The code is `web/src/lib/phone/`: `phoneHistory.ts` (the entries), `travel.svelte.ts` (what the app asks of them), `drag.ts` (the finger), `sidebar.ts`, `pages.ts` (a page and its copies) and `frame.ts` (the four together).
 
 ## The iPhone Sidebar

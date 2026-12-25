@@ -37,6 +37,7 @@ import { ExecutorPaths } from '../executor/machine/configuration.ts';
 import { KeptWorkSearch } from '../executor/machine/removal/kept_work.ts';
 import { server_install_root } from '../executor/machine/server_move/logic.ts';
 import { order_removal, removal_order } from '../executor/machine/removal/order.ts';
+import { COPY_MARKER } from '../skills/native_publication.ts';
 import { remove_once, server_confirms_removal } from '../executor/machine/removal/run.ts';
 import { MachineHttpClient } from '../executor/machine/transport/http.ts';
 import { MachineLeaseLoop, MachinePresence } from '../executor/machine/transport/presence.ts';
@@ -473,6 +474,13 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   mkdirSync(skills, { recursive: true });
   symlinkSync(join(paths.skills, 'x'), join(skills, 'ours'));
   writeFileSync(join(skills, 'mine'), 'the person made it');
+  for (const [name, source] of [
+    ['x', join(paths.skills, 'x')],
+    ['y', '/another/machine/skills/y'],
+  ] as const) {
+    mkdirSync(join(skills, name));
+    writeFileSync(join(skills, name, COPY_MARKER), source);
+  }
   const programs = join(home, '.local/bin');
   mkdirSync(programs, { recursive: true });
   writeFileSync(join(programs, 'systemctl'), `#!/bin/sh\necho "$@" >> ${home}/systemctl.log\n`, {
@@ -599,6 +607,8 @@ exit 1
   expect(existsSync(paths.root)).toBe(false);
   expect(existsSync(join(skills, 'ours'))).toBe(false);
   expect(existsSync(join(skills, 'mine'))).toBe(true);
+  expect(existsSync(join(skills, 'x'))).toBe(false);
+  expect(existsSync(join(skills, 'y'))).toBe(true);
   expect(database.read(removed_machines_with_work)).toEqual([]);
 
   expect(existsSync(scratch(`${ticket.id}-0a1b2c`))).toBe(false);

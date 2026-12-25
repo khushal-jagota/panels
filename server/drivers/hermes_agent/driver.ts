@@ -21,6 +21,7 @@ export const hermes_agent_driver: AgentDriver<null> = {
       environment_name: 'HERMES_HOME',
       default_path: '~/.hermes',
       isolated_directory_name: 'hermes',
+      skills: { directory: 'skills', form: 'links' },
     },
     // The login is in `auth.json`.
     accounts: 'several',

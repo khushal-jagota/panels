@@ -953,6 +953,15 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           data.message_id,
         ),
       );
+    case 'wait-for-checks':
+      data = await send(inv, 'POST', '/api/github/check-waits', { json_body: { url: v.url } });
+      return emit(
+        data,
+        as_json,
+        data.result === null
+          ? 'The wait started. You get a message when there is a result, so you can end your turn. A new push needs no new wait.'
+          : `There is a result already, so no wait started. ${data.result}`,
+      );
     case 'send-message': {
       const selected =
         Number(!!v.owner) +
