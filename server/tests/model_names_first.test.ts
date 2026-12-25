@@ -206,6 +206,7 @@ async function home_with(
     return snapshot.apply(this, input);
   });
   const host = create_machine_adapter_host({
+    executor_root: folder,
     drivers,
     environment: { HOME: folder, PATH: process.env.PATH },
     executable_path: () => executable,

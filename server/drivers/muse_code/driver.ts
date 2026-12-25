@@ -19,6 +19,8 @@ export const muse_driver: AgentDriver<null> = {
       isolated_directory_name: 'muse',
       skills_directory: 'muse/skills',
     },
+    // On a Mac, Muse keeps its login in one keychain entry.
+    accounts: 'one',
     launcher_environment_names: ['PLAN_MUSE_EXECUTABLE', 'MUSE_AUTH_PATH'],
     reserved_environment_prefixes: ['MUSE_'],
     account_install: {

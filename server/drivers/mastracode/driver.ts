@@ -16,6 +16,8 @@ export const mastracode_driver: AgentDriver<null> = {
       default_path: '~/.local/share/mastracode',
       isolated_directory_name: 'mastracode',
     },
+    // The login is in `auth.json`.
+    accounts: 'several',
     launcher_environment_names: ['PLAN_MASTRACODE_EXECUTABLE'],
     reserved_environment_prefixes: ['MASTRACODE_', 'MASTRA_'],
     cli_floor: {

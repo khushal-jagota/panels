@@ -13,8 +13,7 @@ The two numbers come from different places and do not mix. Recorded usage comes 
 
 ```
  provider login ──► Limits (saved observation, refreshed on request)
- home transcripts ──► home summary ───────────────┐
- joined machine transcripts ─► machine summary ───┴─► server merge ─► totals and charts
+ transcripts of each machine ─► machine summary ─► server merge ─► totals and charts
 ```
 
 ## Allowance and spend
@@ -27,7 +26,7 @@ Tokens and Cost are totalled from the transcripts of Codex, Claude, Antigravity 
 
 Only two actions scan transcripts: a page that opens a window, and Refresh. A page that opens a window again within five minutes gets the totals that the server holds, and only a machine whose last read failed is asked again. A background change starts no scan. Provider filters use the loaded summary.
 
-The server asks every machine at the same time, and a page never waits for a slow one. `GET /api/conversation/usage/recorded` gives the merged totals so far and one row for each machine. The home totals show first. The change signal tells open screens to read again when another machine answers. A joined machine's summary comes through that machine's controls, as a limits refresh does, and the machine prices its own records. The merge follows T3 Code: a transcript folder that two machines report with the same host, path and volume counts once, for the first machine in the order of machine IDs.
+The server asks every machine at the same time, and a page never waits for a slow one. `GET /api/conversation/usage/recorded` gives the merged totals so far and one row for each machine. The change signal tells open screens to read again when a machine answers. Each summary comes through the controls of its machine, as a limits refresh does. The home's own machine is no exception, because only its machine code can list the [login folders](executor.md#login-folders) of added accounts. Each machine prices its own records with a price list that is at most a day old. If the machine code of the home does not run, the home is missing from the totals. The merge follows T3 Code: a transcript folder that two machines report with the same host, path and volume counts once, for the first machine in the order of machine IDs.
 
 The page names each machine that its totals leave out. The machine is still being read, or it could not answer, and the server gives the reason. If a machine fails on Refresh, its last totals for that window stay, and the notice says so. The home follows the same rules. The Sources list names the machine of each folder when more than one machine contributes. The server holds the totals in memory. After a restart, an open page on the web keeps its totals until Refresh. The iPhone reads the same merged answer. It opens the window again on each return to the app, and keeps its totals until the home answers. iPhone builds from before this read the home's own totals, from `GET /api/conversation/usage/summary`.
 

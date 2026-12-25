@@ -16,6 +16,8 @@ export const pi_driver: AgentDriver<null> = {
       default_path: '~/.pi/agent',
       isolated_directory_name: 'pi',
     },
+    // The login is in `auth.json`.
+    accounts: 'several',
     launcher_environment_names: ['PLAN_PI_EXECUTABLE'],
     reserved_environment_prefixes: ['PI_'],
     cli_floor: {

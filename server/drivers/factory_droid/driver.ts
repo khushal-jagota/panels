@@ -19,6 +19,8 @@ export const factory_droid_driver: AgentDriver<null> = {
       isolated_directory_name: 'droid',
       skills_directory: '.factory/skills',
     },
+    // The login is in `.factory/`. One key in the keychain encrypts the logins of all folders.
+    accounts: 'several',
     launcher_environment_names: ['PLAN_DROID_EXECUTABLE'],
     reserved_environment_prefixes: ['DROID_', 'FACTORY_'],
     account_install: { kind: 'npm', package: 'droid' },

@@ -91,6 +91,7 @@ export type BackendPermissionAsk = {
   withheld_options?: PermissionAskOption[];
 };
 export type BackendRequest = {
+  account_id?: string;
   allow_queue?: boolean;
   backend_key: string;
   operation:
@@ -409,6 +410,7 @@ export type LeaseReply = {
 };
 export type LeaseRequest = {
   admission_stopped: boolean;
+  agent_accounts?: boolean;
   backend_controls?: boolean;
   backend_installs?: boolean;
   brings_homes?: boolean;
@@ -539,7 +541,7 @@ export type MessageImage = {
 };
 export type MessagePiece = MessageText | MessageImage | MessageFile;
 export type MessageText = { text: string };
-export type ModelListRequest = { backend_key: string; refresh: boolean };
+export type ModelListRequest = { account_id?: string; backend_key: string; refresh: boolean };
 export type ModelThinkingHappened = object;
 export type NativeTimersReported = { timers_can_fire: boolean };
 export type PermissionAskOption = { label: string; option_id: string; option_kind: string };
@@ -585,6 +587,7 @@ export type RecheckCleanup = {
 export type RejectedCommandResult = { command_id: string; reason: string };
 export type ResolvedConversationStart = {
   access: ConversationAccess;
+  account_id?: string;
   backend_key: ConversationBackendKey;
   conversation_id: string;
   dangerous_mode?: boolean;

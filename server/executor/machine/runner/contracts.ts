@@ -83,7 +83,10 @@ export interface MachineNativeChildrenOptions {
     signal: AbortSignal,
   ) => Promise<void>;
   readonly factory: (start: ResolvedConversationStart, launch?: LaunchLease) => BackendChildFactory;
-  readonly native_skill_home: (backend: ConversationBackendKey) => AccountSkillHome;
+  readonly native_skill_home: (
+    backend: ConversationBackendKey,
+    account_id?: string,
+  ) => AccountSkillHome;
   readonly event_sink: (reference: ChildReference) => BackendEventSink;
   readonly message_files: ConversationMessageFiles;
   readonly files: Pick<FilesService, 'open_directory' | 'close_directory'>;
