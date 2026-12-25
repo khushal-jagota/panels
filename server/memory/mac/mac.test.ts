@@ -136,9 +136,11 @@ test('only reads reach the helper, and a change for one source does not end a re
   ] as const)
     expect(await ask(method, path)).toBe(403);
   expect(asked()).toEqual(reads);
+  expect(await home.state('imessage')).toEqual({ kind: 'ready' });
+  const before = asked().length;
 
   const read = ask('GET', '/v1/imessage/thread?slow');
-  await vi.waitFor(() => expect(asked()).toHaveLength(reads.length + 1));
+  await vi.waitFor(() => expect(asked()).toHaveLength(before + 1));
   const on = { machine_id: MAC, on: true };
   folder.write_mac_sources({ imessage: on, contacts: on });
   await home.settle();
@@ -146,8 +148,9 @@ test('only reads reach the helper, and a change for one source does not end a re
 });
 
 // Risk: GBrain often gives up early, and the connections that stay open make the Mac look away.
-test('a connection that GBrain gave up is closed on the Mac too', async () => {
-  const { home } = await connect_mac('ok');
+// Risk: the page asks the person to change macOS while the Mac only sleeps, or the reverse.
+test('a Mac without access looks away only when it is away, also after connections that GBrain gave up', async () => {
+  const { home, go_away } = await connect_mac('no_access');
   const { port } = await home.address('imessage');
   // The helper still starts, so GBrain gives up before the Mac answers. One channel takes 18.
   for (let count = 0; count < 17; count++) {
@@ -155,15 +158,9 @@ test('a connection that GBrain gave up is closed on the Mac too', async () => {
     await once(socket, 'connect');
     socket.resetAndDestroy();
   }
-  expect(await home.state('imessage')).toEqual({ kind: 'ready' });
-  const states = [home.state('imessage'), home.state('imessage')];
-  expect(await Promise.all(states)).toEqual([{ kind: 'ready' }, { kind: 'ready' }]);
-});
-
-// Risk: the page asks the person to change macOS while the Mac only sleeps, or the reverse.
-test('a Mac that is away is not a Mac that gives no access', async () => {
-  const { home, go_away } = await connect_mac('no_access');
   expect(await home.state('imessage')).toEqual({ kind: 'no_access' });
+  const states = [home.state('imessage'), home.state('imessage')];
+  expect(await Promise.all(states)).toEqual([{ kind: 'no_access' }, { kind: 'no_access' }]);
   go_away();
   expect(await home.state('imessage')).toEqual({ kind: 'away' });
 });

@@ -383,7 +383,9 @@ async function with_mac(
 }
 
 // Risk: the setup reads the messages of a person who did not turn the memory on.
-test('nothing is read from a Mac before the memory is on', () =>
+// Risk: the Mac still gives its messages after the person turned the source off.
+// Risk: a Mac that sleeps during a read looks broken, and its messages wait although it is back.
+test('a Mac is read only while the memory and its source are on, and one that sleeps is only away', () =>
   with_mac(async ({ memory, state, read, minutes }) => {
     await memory.change({ ...CHOICES, enabled: false, setup_step: 'search' });
     memory.connect('imessage', 'mac');
@@ -394,22 +396,14 @@ test('nothing is read from a Mac before the memory is on', () =>
     await memory.change({ ...CHOICES, setup_step: 'on' });
     await minutes(1);
     expect(read).toHaveBeenCalledTimes(1);
-  }));
-
-// Risk: the Mac still gives its messages after the person turned the source off.
-// Risk: a Mac that sleeps during a read looks broken, and its messages wait although it is back.
-test('a source that is off asks its Mac nothing, and a Mac that sleeps in a read is only away', () =>
-  with_mac(async ({ memory, state, read, minutes }) => {
-    await memory.change(CHOICES);
-    memory.connect('imessage', 'mac');
-    await minutes(31);
+    await minutes(30);
     expect(read.mock.calls.length).toBeGreaterThan(1);
     // The Mac sleeps in the middle of a read, and comes back.
     read.mockImplementationOnce(async () => {
       state.mockResolvedValueOnce({ kind: 'away' });
       throw new Error('The Mac went away');
     });
-    await minutes(14);
+    await minutes(15);
     expect((await memory.view()).mac_sources?.imessage?.state).toEqual({ kind: 'away' });
     await minutes(1);
     expect((await memory.view()).mac_sources?.imessage?.state).toEqual({ kind: 'ready' });

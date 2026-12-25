@@ -1,20 +1,24 @@
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { agent_home_text, prepare_agent_home } from './agent_home.ts';
 
 let home: string;
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'panels-agent-home-'));
 });
-afterEach(() => rmSync(home, { recursive: true, force: true }));
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(home, { recursive: true, force: true });
+});
 
 test('a new home gets the initial files and folders for its role', async () => {
   await prepare_agent_home(home, 'manager');
   expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe(agent_home_text('manager'));
   expect(readFileSync(join(home, 'AGENTS.md'), 'utf8')).toBe(agent_home_text('manager'));
   expect(readdirSync(join(home, 'rules'))).toEqual([]);
+  expect(readdirSync(join(home, 'logs'))).toEqual([]);
   const worker = mkdtempSync(join(tmpdir(), 'panels-agent-home-'));
   try {
     await prepare_agent_home(worker, 'worker');
@@ -62,7 +66,7 @@ test.each(['manager', 'worker'] as const)(
 );
 
 // Risk: an old home goes on asking for lists of problems, or loses what the agent wrote around
-// that request.
+// that request. Or the request goes away while the memory is hidden, and nothing replaces it.
 test('an old home stops asking for lists of problems', async () => {
   const starts = {
     worker: 'Write down problems in `logs/`, so that they',
@@ -78,10 +82,15 @@ ${starts[role]} can be found and fixed later. A problem is anything that went ba
 - Add a fix only when the fix is very clear. Record the problem. Do not try to find a solution.
 - Add new bullets at the end of the file. Do not change or delete bullets.
 ${role === 'worker' ? '\nPanels keeps `logs/` when it cleans up the rest of this home.\n' : ''}`;
-    writeFileSync(
-      join(home, 'CLAUDE.md'),
-      `# My router\n\n${old}\n## My notes\n\nA line of my own.\n`,
-    );
+    const router = `# My router\n\n${old}\n## My notes\n\nA line of my own.\n`;
+    writeFileSync(join(home, 'CLAUDE.md'), router);
+    vi.stubEnv('PLAN_SHOW_SELF_IMPROVING_STAFF', '');
+    expect(agent_home_text(role)).toContain(old.replace('Panels keeps', 'Regular Staff keeps'));
+    await prepare_agent_home(home, role);
+    expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe(router);
+    expect(readdirSync(home)).toContain('logs');
+    vi.stubEnv('PLAN_SHOW_SELF_IMPROVING_STAFF', '1');
+    expect(agent_home_text(role)).not.toContain('## logs/');
     await prepare_agent_home(home, role);
     expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe(
       '# My router\n\n## My notes\n\nA line of my own.\n',
