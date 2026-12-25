@@ -1,0 +1,100 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import { createDatabase, type Database } from '../../../core/database/index.ts';
+import { read_ticket_work } from '../../learning/records.ts';
+import { INVENTED_KEY, make_invented_home, type InventedHome } from './invented_home.ts';
+import { decided_text, filings_in } from './old_records.ts';
+import { past_work } from './past_work.ts';
+import { without_secrets } from './secrets.ts';
+
+let folder: string;
+let home: InventedHome;
+let copy: Database;
+beforeAll(() => {
+  folder = mkdtempSync(join(tmpdir(), 'import-past-'));
+  home = make_invented_home(folder);
+  execFileSync(process.execPath, [
+    join(import.meta.dirname, 'make_copy.ts'),
+    home.database,
+    home.files,
+    join(folder, 'copy'),
+  ]);
+  copy = createDatabase(join(folder, 'copy/planner.db'));
+}, 60_000);
+afterAll(() => {
+  copy.close();
+  rmSync(folder, { recursive: true, force: true });
+});
+
+test('only words with a known writer count, each refusal has its own text, and no key stays', () => {
+  const work = copy.read((sql) => read_ticket_work(sql, home.old_ticket, 'UTC'));
+  expect(work.said.map(({ text, answers }) => [text, answers?.text ?? null])).toEqual([
+    ['Make the alert short. I read it in the garden, with gloves on.', null],
+    [
+      'Too vague. Say what I must do, in five words.',
+      'The alert says: A potential frost event may occur.',
+    ],
+    ['Good. The key for the weather service is [a key was here]', null],
+  ]);
+  expect(work.proposals.map(({ text }) => text)).toContain(
+    'The alert says: Frost tonight. Cover the beans.',
+  );
+  expect(work.said[1]!.stage).toMatchObject({ version: null });
+  expect(
+    readFileSync(
+      join(folder, 'copy/files/tickets', home.new_ticket, 'artifacts/list.html'),
+      'utf8',
+    ),
+  ).toBe('<h1>Beds</h1><p>[a key was here]</p>');
+  expect(readFileSync(join(folder, 'copy/planner.db')).includes(INVENTED_KEY)).toBe(false);
+});
+test('the list has the oldest words first, and nothing of a deleted Manager', () => {
+  const list = copy.read((sql) => past_work(sql, 'UTC'));
+  expect(list.map(({ kind, title, date, messages }) => [kind, title, date, messages])).toEqual([
+    ['ticket', 'Frost alert', '2026-08-20', 3],
+    ['day', 'Manager Garden app, 2026-08-21', '2026-08-21', 1],
+    ['ticket', 'Watering list', '2026-11-20', 2],
+  ]);
+});
+
+const text_of = (command: string, failed = false) =>
+  decided_text(filings_in([{ at: 1, title: '', detail: JSON.stringify({ command }), failed }]), {
+    field: 'plan',
+    after: 0,
+    at: 2,
+  });
+test.each([
+  ['a whole text', "panels ticket propose <<'E'\nWhole.\nE", 'Whole.'],
+  ['a text that the shell changes', 'panels ticket propose <<E\nIt is $(date).\nE', null],
+  ['a text of another stage', "panels ticket propose --stage needs_brief <<'E'\nNo.\nE", null],
+  [
+    'a file that a program changed',
+    "cat > p.md <<'E'\nOld.\nE\nsed -i s/Old/New/ p.md\npanels ticket propose --body-file p.md",
+    null,
+  ],
+  [
+    'a file from parts',
+    "{ cat a; cat <<'E'\nPart.\nE\n} > p.md; panels ticket propose < p.md",
+    null,
+  ],
+  ['a program', "python3 - <<'E' | panels ticket propose\nprint('x')\nE", null],
+])('a refused text counts only when the step shows all of it: %s', (_, command, expected) => {
+  expect(text_of(command)).toBe(expected);
+  expect(text_of(command, true)).toBeNull();
+});
+
+test('keys and passwords go away, and names, commits and pictures stay', () => {
+  const picture = `data:image/png;base64,${'aB3/x9+Q'.repeat(60)}`;
+  const kept = `Commit 9f37b815aa01c2d3e4f5a6b7c8d9e0f1a2b3c4d5, t_9cv235qv, claude-opus-5-6. ${picture}`;
+  expect(without_secrets(kept)).toEqual({ text: kept, found: 0 });
+  for (const secret of [
+    'password: hunter2222',
+    'sign in with password Vq7tRm2LpX9w',
+    'postgres://me:pa55word@host/db',
+    'the token a1B2c3D4e5F6g7H8i9',
+  ])
+    expect(without_secrets(secret).found, secret).toBe(1);
+});

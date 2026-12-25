@@ -117,7 +117,8 @@ function conversation_lines(
 const work_stage = (stage: StageDefinition, has_type: boolean): WorkStage => ({
   id: stage.id,
   label: stage.label,
-  version: has_type ? (stage.version ?? 1) : null,
+  // Only for the import: 0 is an old Ticket, and nobody knows its version.
+  version: has_type ? (stage.version ?? 1) || null : null,
   guidance: [stage.learned, stage.instructions].filter(Boolean).join('\n\n'),
   questions: stage.review_questions ?? [],
 });
