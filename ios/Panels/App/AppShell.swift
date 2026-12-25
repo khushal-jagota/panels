@@ -124,7 +124,6 @@ struct AppShell: View {
         .resourceDemand(reviewQueue)
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
-                reviewSession.leaveApp(session: store.connectionSession)
                 saveWorkerTypes()
             }
         }

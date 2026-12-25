@@ -82,6 +82,7 @@ import { review_places_step } from './ts_20270210_review_places.ts';
 import { agent_reviewers_step } from './ts_20270211_agent_reviewers.ts';
 import { page_html_step } from './ts_20270212_page_html.ts';
 import { project_repositories_step } from './ts_20270213_project_repositories.ts';
+import { urgent_message_preference_step } from './ts_20270214_urgent_message_preference.ts';
 import { connections_step } from './ts_20270212_connections.ts';
 import { connection_keys_step } from './ts_20270213_connection_keys.ts';
 import { github_connection_step } from './ts_20270214_github_connection.ts';
@@ -238,6 +239,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   agent_reviewers_step,
   page_html_step,
   project_repositories_step,
+  urgent_message_preference_step,
   connections_step,
   connection_keys_step,
   github_connection_step,
