@@ -23,7 +23,6 @@ Choose T3 Code if you like to work this way. It does it better than we do:
 - **On your phone.** It has apps for iPhone and Android, and they can [tell you when an agent finishes or needs you](https://t3.codes/docs/mobile-notifications). For that, you sign in to T3 Connect, its connection service. Our iPhone app is a beta that needs Tailscale, a private network for your own devices, and it sends no notifications. We have no Android app. Our browser version, added to your Home Screen, [[Notifications|can notify you]].
 - **On Windows.** It has a Windows app. Regular Staff runs on a Mac with Apple silicon or on Linux, and from Windows you [[Can I use it on Windows?|use it in a browser]].
 - **Close to the code.** You can [read each change and comment on its lines](https://t3.codes/docs/diffs) inside the app.
-- **Yours to change.** Its [code is public](https://github.com/pingdotgg/t3code), under the MIT license.
 
 ## In Regular Staff, you give a job
 
@@ -31,10 +30,10 @@ One thread is easy to steer. With five, you must remember where each one is, jud
 
 So take the same button. You add the [[Packages|Coding package]], which gives you a [[Managers|Manager]]: an agent that looks after your app. You write to it:
 
-> Add a button that copies the link of a page. Do not change the menu. Show me the plan, and show me the finished change before you merge it.
+> Add a button that copies the link of a page. Show me the plan, and show me the finished change before you merge it.
 
 1. The Manager starts a [[Workers|Worker]] that has this one job.
-2. The Worker reads your code and brings you a plan. It puts the button in the menu. You send it back: the menu must stay as it is.
+2. The Worker reads your code and brings you a plan. It puts the button in the menu. That is a fair guess, but you want it next to the title, so you send the plan back. Nothing is built yet.
 3. The new plan puts the button next to the title. You approve it.
 4. The Worker builds the button and checks it. You did not have to say that building comes next.
 5. It shows you the finished change. You approve it.
