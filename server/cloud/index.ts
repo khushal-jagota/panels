@@ -51,9 +51,9 @@ export class CloudComputers {
   view(sql: ReadSql, machine_id: string): CloudView | null {
     return cloud_view(sql, machine_id);
   }
-  async offers(): Promise<readonly OfferedAgent[]> {
+  async offers(only?: string): Promise<readonly OfferedAgent[]> {
     const { database, sign_ins } = this.parts;
-    return database.read(cloud_is_on) ? sign_ins.offers() : [];
+    return database.read(cloud_is_on) ? sign_ins.offers(only) : [];
   }
   /** True until a person connected Fly.io and GitHub and signed this agent in. */
   needs_setup(sql: ReadSql, backend_key: string): boolean {

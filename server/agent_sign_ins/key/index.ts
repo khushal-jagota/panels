@@ -3,12 +3,12 @@ import { PlannerError } from '../../core/contracts.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import type { HomeKey } from '../../drivers/core/home_key.ts';
 import { KEY_REFUSED_CODE, SIGN_IN_NEEDED_CODE } from '../contracts.ts';
+import type { OfferedModel } from '../../shared/cloud.ts';
 import type {
   AgentSignInMaterial,
   HomeSignIn,
   HomeSignInFacts,
   HomeSignInView,
-  OfferedModel,
 } from '../contracts.ts';
 
 /** Shorter than the time that an agent retries a refused key, so a turn goes on with a new key. */

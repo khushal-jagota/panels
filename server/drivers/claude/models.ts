@@ -1,5 +1,5 @@
 import type { EffortLevel } from '@anthropic-ai/claude-agent-sdk';
-import type { OfferedModel } from '../../agent_sign_ins/contracts.ts';
+import type { OfferedModel } from '../../shared/cloud.ts';
 import { is_record } from '../../core/records.ts';
 import type { BackendCapabilities } from '../core/capabilities.ts';
 import type { SelectionTransitionInput, SelectionTransitionPlan } from '../core/selection.ts';

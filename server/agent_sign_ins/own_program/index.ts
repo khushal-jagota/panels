@@ -7,12 +7,12 @@ import { RENEW_BEFORE_END_MS } from '../../drivers/core/own_program.ts';
 import type { HomeProgramToken, OwnProgramSignIn } from '../../drivers/core/own_program.ts';
 import { SignInEngine } from '../../drivers/sign_in/engine.ts';
 import type { OpenAiRequests } from '../chatgpt/requests.ts';
-import { SIGN_IN_NEEDED_CODE } from '../contracts.ts';
+import { SIGN_IN_NEEDED_CODE, not_renewed_here } from '../contracts.ts';
+import type { OfferedModel } from '../../shared/cloud.ts';
 import type {
   AgentSignInMaterial,
   HomeSignInFacts,
   HomeSignInView,
-  OfferedModel,
   PageSignIn,
 } from '../contracts.ts';
 import type { AgentDriverManifest, ProgramHost } from './contracts.ts';
@@ -46,6 +46,7 @@ export class OwnProgramAtHome implements PageSignIn {
   private readonly host: ProgramHost;
   private readonly now_ms: () => number;
   private readonly openai: OpenAiRequests;
+  private readonly may_renew: () => boolean;
   private readonly folder: string;
   private attempt: Attempt | null = null;
   private token: HomeProgramToken | null = null;
@@ -62,7 +63,9 @@ export class OwnProgramAtHome implements PageSignIn {
     host: ProgramHost,
     now_ms: () => number,
     openai: OpenAiRequests,
+    may_renew: () => boolean,
   ) {
+    this.may_renew = may_renew;
     this.agent = agent;
     this.recipe = recipe;
     this.host = host;
@@ -171,6 +174,10 @@ export class OwnProgramAtHome implements PageSignIn {
     if (this.read() === null) throw this.needed();
     const left = (this.token?.ends_at_ms ?? 0) - this.now_ms();
     if (left > RENEW_BEFORE_END_MS) return this.token!;
+    if (!this.may_renew()) {
+      if (left > 0) return this.token!;
+      throw not_renewed_here();
+    }
     if (this.failing === null || this.now_ms() >= this.failing.again_at_ms)
       try {
         return await (this.asking ??= this.alone(() => this.ask()).finally(
