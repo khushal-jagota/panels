@@ -35,7 +35,7 @@ Each job has a set of steps, called [[Stages|stages]], and each step has a [[Rev
 
 With one job, this changes little. With ten, a Manager answers the small steps, and you see the ones that you kept. A Worker can still ask you a question. More agents. Less to watch.
 
-The work also does not have to be code. A Worker can look into a question or write a document. Coding is the one ready package today, so for other work you start without one.
+The work also does not have to be code. A Worker can look into a question or write a document. Coding is the one ready package today, so for other work you start without one. Such work can use your mail, your calendar and other accounts that you [[Connections|connect]].
 
 ## When a coding app is better
 

@@ -18,6 +18,7 @@ A copy brings back:
 - your [[Tickets]], their [[Stages|stages]] and the text of each result
 - what you and your agents said
 - your [[Managers]] and your settings
+- your [[Schedules|schedules and scripts]]
 - the skills of your agents
 
 A copy does not bring back:
@@ -27,6 +28,7 @@ A copy does not bring back:
 - the notes and files that Managers and The Boss keep
 - your code
 - the sign-ins of your AI accounts
+- the accounts and keys that you saved in [[Connections]], if you move to a new computer.
 
 ## If your record is damaged
 
@@ -44,7 +46,7 @@ Keep a second copy somewhere else. We have no tested steps yet to bring Regular 
 
 ## What to do
 
-1. **Include the Regular Staff folder in your usual backup**, for example Time Machine on a Mac. The folder holds your record, the nightly copies and the files of your work. On a Mac it is `~/Library/Application Support/PanelsHome`. On a Linux server it is `~/.local/share/panels-home`. Keep this copy as safe as the computer itself, because it can hold your keys.
+1. **Include the Regular Staff folder in your usual backup**, for example Time Machine on a Mac. The folder holds your record, the nightly copies and the files of your work. On a Mac it is `~/Library/Application Support/PanelsHome`. On a Linux server it is `~/.local/share/panels-home`. Keep this copy as safe as the computer itself, because it can hold your keys and sign-ins.
 2. **Push your code** to GitHub, or to another place that is not this computer.
 3. **Save a file that you want to keep** in a place of your own. Regular Staff removes the files of a [[Tickets|Ticket]] seven days after it ends.
 

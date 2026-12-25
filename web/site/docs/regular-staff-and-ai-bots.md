@@ -17,6 +17,8 @@ Choose a bot for these:
 - **Work while your computer is off.** Many bots run on a computer in the cloud. Regular Staff needs your computer or your server to be on.
 - **A quick start.** With many bots there is nothing to install on a computer.
 
+Regular Staff can use your mail, your calendar and other accounts too. You [[Connections|connect them]], and you choose what must ask you first.
+
 ## One job: a booking form
 
 You want people to book a visit on your website.
