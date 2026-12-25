@@ -38,6 +38,8 @@ export interface ConnectionAccount {
 }
 export interface ConnectionTool {
   tool: string;
+  /** What a person reads for the name of the tool. */
+  label: string;
   description: string;
   effect: ToolEffect;
   choice: ToolChoice;

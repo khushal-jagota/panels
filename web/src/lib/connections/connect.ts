@@ -1,4 +1,5 @@
 import type { ConnectAttempt, ConnectionAccount, ConnectionPermission, ConnectStarted, ServiceSetup, ToolChoice } from "../../../../server/shared/connections";
+import type { ConnectionCardRowBody } from "../../../../server/shared/conversationView";
 import { fetchJson } from "../api";
 import { mutateJson } from "../mutate";
 
@@ -37,10 +38,10 @@ export const changePermissions = (accountId: string, body: { permission?: Connec
 export const saveConnectionDangerousMode = (enabled: boolean): Promise<unknown> =>
   mutateJson(`${ROOT}/dangerous-mode`, { method: "PUT", body: { enabled } });
 export type CardAnswer = "once" | "always" | "everything" | "decline";
-export const answerCard = (cardId: string, answer: CardAnswer): Promise<unknown> =>
+export const answerCard = (cardId: string, answer: CardAnswer): Promise<ConnectionCardRowBody> =>
   mutateJson(`${ROOT}/cards/${cardId}/answer`, { method: "POST", body: { answer } });
-export const undoChange = (cardId: string): Promise<unknown> => mutateJson(`${ROOT}/cards/${cardId}/undo`, { method: "POST", body: {} });
-export const retryCardDelivery = (cardId: string): Promise<unknown> => mutateJson(`${ROOT}/cards/${cardId}/retry-delivery`, { method: "POST", body: {} });
+export const undoChange = (cardId: string): Promise<ConnectionCardRowBody> => mutateJson(`${ROOT}/cards/${cardId}/undo`, { method: "POST", body: {} });
+export const retryCardDelivery = (cardId: string): Promise<ConnectionCardRowBody> => mutateJson(`${ROOT}/cards/${cardId}/retry-delivery`, { method: "POST", body: {} });
 
 export const PERMISSION_LABEL: Record<ConnectionPermission, string> = {
   none: "No permissions", changes: "Ask before changes", custom: "Custom",
