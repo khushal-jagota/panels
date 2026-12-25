@@ -1,0 +1,136 @@
+import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+
+/**
+ * - ticket: a finished Ticket. The moment is when it was Done.
+ * - day: one day of a Manager or The Boss.
+ * - version: a new version of the guidance of a stage. An edit of the User becomes a note.
+ * - guidance: the guidance of a stage, on the day after its lessons changed.
+ * - advice: the model and effort for a Worker type, on the day after a remark about it.
+ * - join and remove: the skill of GBrain for idea pages, each week and each month.
+ * - day_end: finds what a new day brings.
+ */
+export type WorkKind =
+  'ticket' | 'day' | 'version' | 'guidance' | 'advice' | 'join' | 'remove' | 'day_end';
+export interface QueuedWork {
+  readonly kind: WorkKind;
+  readonly subject_id: string;
+  readonly moment: string;
+  /** `read` makes the note, and `file` puts it into the pages. */
+  readonly state: 'read' | 'file' | 'done' | 'set_aside';
+  readonly attempts: number;
+  /** The address of the note in the memory, or the list of the first removal. */
+  readonly note: string | null;
+  readonly updated_at: number;
+}
+type WorkName = Pick<QueuedWork, 'kind' | 'subject_id' | 'moment'>;
+
+const RETRY_SECONDS = [60, 600, 3600, 4 * 3600];
+const NEVER = Number.MAX_SAFE_INTEGER;
+
+/** Each step is saved before the next one, so a restart or a failure loses nothing. */
+export class LearningQueue {
+  readonly #database: Database;
+  constructor(database: Database) {
+    this.#database = database;
+  }
+  /** The same work twice is one piece of work. */
+  add(work: WorkName, now: number, not_before = 0): void {
+    this.#database.write((tx) => {
+      tx.run(
+        `INSERT OR IGNORE INTO learning_work(kind,subject_id,moment,state,next_try_at,created_at,updated_at)
+         VALUES(?,?,?,'read',?,?,?)`,
+        [work.kind, work.subject_id, work.moment, not_before, now, now],
+      );
+    });
+  }
+  next(now: number): QueuedWork | null {
+    return this.#read((sql) =>
+      sql.get<QueuedWork>(
+        `SELECT * FROM learning_work WHERE state IN ('read','file') AND next_try_at<=?
+         ORDER BY created_at,rowid LIMIT 1`,
+        [now],
+      ),
+    );
+  }
+  /** The last finished work of this kind, by its moment. */
+  last(kind: WorkKind, subject_id: string): QueuedWork | null {
+    return this.#read((sql) =>
+      sql.get<QueuedWork>(
+        `SELECT * FROM learning_work WHERE kind=? AND subject_id=? AND state='done'
+         ORDER BY moment DESC LIMIT 1`,
+        [kind, subject_id],
+      ),
+    );
+  }
+  move_on(work: WorkName, state: 'file' | 'done', now: number, note?: string): void {
+    this.#change(work, 'state=?,attempts=0,next_try_at=0,note=coalesce(?,note),updated_at=?', [
+      state,
+      note ?? null,
+      now,
+    ]);
+  }
+  /** After the last failure the work waits for the User, and the next work goes on. */
+  failed(work: QueuedWork, now: number): void {
+    const wait = RETRY_SECONDS[work.attempts];
+    if (wait === undefined) this.#change(work, "state='set_aside'", []);
+    else this.#change(work, 'attempts=attempts+1,next_try_at=?', [now + wait]);
+  }
+  /** The memory shows this list and waits for a yes. */
+  ask_first(work: WorkName, list: string): void {
+    this.#change(work, "state='file',note=?,next_try_at=?", [list, NEVER]);
+  }
+  /** The User said yes to a list before. */
+  removal_allowed(): boolean {
+    return (
+      this.#read((sql) =>
+        sql.get(
+          "SELECT 1 FROM learning_work WHERE kind='remove' AND state='done' AND note IS NOT NULL",
+        ),
+      ) !== null
+    );
+  }
+  allow_removal(now: number): void {
+    this.#database.write((tx) =>
+      tx.run("UPDATE learning_work SET next_try_at=? WHERE kind='remove' AND next_try_at=?", [
+        now,
+        NEVER,
+      ]),
+    );
+  }
+  try_again(): void {
+    this.#database.write((tx) => {
+      tx.run(
+        `UPDATE learning_work SET attempts=0,next_try_at=0,state=CASE state WHEN 'set_aside'
+           THEN CASE WHEN note IS NULL THEN 'read' ELSE 'file' END ELSE state END
+         WHERE state='set_aside' OR (attempts>0 AND state IN ('read','file'))`,
+      );
+    });
+  }
+  view(now: number) {
+    return this.#database.read((sql) => {
+      const { waiting, set_aside } = sql.get<{ waiting: number; set_aside: number }>(
+        `SELECT coalesce(sum(kind IN ('ticket','day','version') AND state IN ('read','file') AND next_try_at<=?),0) AS waiting,
+           coalesce(sum(state='set_aside'),0) AS set_aside FROM learning_work`,
+        [now + RETRY_SECONDS.at(-1)!],
+      )!;
+      const removal = sql.get<{ note: string }>(
+        "SELECT note FROM learning_work WHERE kind='remove' AND next_try_at=?",
+        [NEVER],
+      );
+      return { waiting, set_aside, first_removal: removal?.note ?? null };
+    });
+  }
+  #read<T>(read: (sql: ReadSql) => T | undefined): T | null {
+    return this.#database.read(read) ?? null;
+  }
+  #change(work: WorkName, change: string, values: (string | number | null)[]): void {
+    this.#database.write((tx: TransactionSql) => {
+      tx.run(`UPDATE learning_work SET ${change} WHERE kind=? AND subject_id=? AND moment=?`, [
+        ...values,
+        work.kind,
+        work.subject_id,
+        work.moment,
+      ]);
+    });
+  }
+}

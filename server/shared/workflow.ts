@@ -40,6 +40,10 @@ export interface ManifestStage {
   /** On a new round after a send back or a failed command: the ID of the first round. Only a Ticket's own stage has it. */
   repeats?: string;
   instructions?: string;
+  /** What the memory learned for this stage. It comes before the instructions. */
+  learned?: string;
+  /** The version of its guidance. Absent for the first one. Only Panels counts it. */
+  version?: number;
   /** What a command stage does after a fail. */
   after_fail?: AfterFail;
 }
@@ -102,6 +106,48 @@ export interface WorkerTypeManifest extends WorkflowManifest {
   default_backend: string;
   default_model: string;
   default_reasoning_effort: string | null;
+}
+
+/** What a version of a stage holds. */
+export interface StageGuidanceText {
+  readonly learned: string;
+  readonly instructions: string;
+  readonly review_questions: readonly string[];
+  /** The parts of the proposal and the look of its card. */
+  readonly structure?: readonly unknown[];
+  readonly design?: Readonly<Record<string, unknown>>;
+}
+export interface SavedStageVersion extends StageGuidanceText {
+  readonly version: number;
+  readonly saved_at: number;
+  /** `memory` for the memory, else the kind of the person or agent. Null for the first text. */
+  readonly saved_by: string | null;
+  readonly reason: string | null;
+  /** The problem that this version must fix. */
+  readonly problem: string | null;
+}
+export interface WaitingGuidance {
+  readonly learned: string;
+  readonly review_questions: readonly string[];
+  readonly reason: string;
+  readonly problem: string | null;
+  /** What stays of the text of today, word for word, when the User says yes. */
+  readonly hard_facts?: string;
+}
+export interface StageLearning {
+  /** The memory does not change what is locked. */
+  readonly guidance_locked: boolean;
+  readonly locked_questions: readonly string[];
+  /** The text of the memory that waits for the yes of the User, or that a lock keeps out. */
+  readonly waiting: WaitingGuidance | null;
+  readonly versions: readonly SavedStageVersion[];
+}
+export interface WorkerTypeLearning {
+  /** When the User let this Worker type use what the memory learns. */
+  readonly in_use_since: number | null;
+  /** Which model and effort fit, in the words of the User. It changes no setting. */
+  readonly advice: string;
+  readonly stages: Readonly<Record<string, StageLearning>>;
 }
 
 // The stored Worker type record, exactly as GET /api/worker-types/{type} returns it

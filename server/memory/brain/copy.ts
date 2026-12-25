@@ -24,6 +24,7 @@ export async function write_memory_copy(
     preserveTimestamps: true,
     filter: (path) => !OWNER_MARKS.has(relative(folder.pages, path)),
   });
+  await cp(folder.files, join(next, 'files'), { recursive: true, preserveTimestamps: true });
   await cp(folder.choices_file, join(next, 'choices.json'));
   await writeFile(
     join(next, 'version.json'),

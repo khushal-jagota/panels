@@ -34,6 +34,7 @@ test('the night waits for a quiet moment until five, and for the models', async 
       stop: async () => {},
     },
     agents_work: () => agents_work,
+    works_without: () => false,
     now: () => new Date(now),
     announce: () => {},
   } as unknown as MemoryServiceOptions);

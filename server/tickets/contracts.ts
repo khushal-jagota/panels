@@ -149,6 +149,10 @@ export interface Ticket extends EmployeeLaunchConfiguration {
   locale: TicketLocale;
   machine_id: string;
   is_backlogged: boolean;
+  /** The Worker cannot look things up in the memory. The memory still learns from the Ticket. */
+  without_memory: boolean;
+  /** What held the Worker up, once the memory read the finished Ticket. */
+  slowed_down: readonly string[];
   proposal_id: number;
 }
 /** One of the further repositories of a Ticket. Its checkout has its name, beside `worktree`. */
@@ -195,6 +199,7 @@ export interface TicketEdit {
   ceiling_holder?: Principal;
   /** What the User asks the new Reviewer of the waiting proposal to check. */
   review_note?: string;
+  without_memory?: boolean;
 }
 export interface TicketDeletionPreview {
   title: string;

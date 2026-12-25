@@ -159,6 +159,8 @@ export const TICKET_STORED_COLUMNS = [
   'stage',
   'deadline',
   'starting_branch',
+  'without_memory',
+  'slowed_down',
   'project_id',
   'manager_id',
   'recap',
@@ -241,6 +243,8 @@ export function read_ticket(sql: ReadSql, id: string): Ticket {
     stage: r.stage,
     deadline: r.deadline as string | null,
     starting_branch: r.starting_branch as string | null,
+    without_memory: r.without_memory === 1,
+    slowed_down: r.slowed_down ? (JSON.parse(r.slowed_down as string) as string[]) : [],
     project_id: r.project_id as string | null,
     project_name: r.project_name as string | null,
     manager_id: String(r.manager_id),
@@ -1175,6 +1179,7 @@ export function edit_ticket(
       'starting_branch' in e ? normalizeDefaultBranch(e.starting_branch!) : t.starting_branch,
     ],
     ['project_id', t.project_id, project_id],
+    ['without_memory', Number(t.without_memory), Number(e.without_memory ?? t.without_memory)],
   ] as const)
     if (before !== after) changes[key] = after;
   if ('recap' in e) {

@@ -39,6 +39,8 @@ export interface FrontState {
   readonly next_night: string | null;
   readonly last_night: MemoryNight | null;
   readonly health_problem: boolean;
+  /** Unix seconds. The memory learns only from work that ended later. */
+  readonly on_since: number | null;
 }
 export type MemoryState = BrainState & FrontState;
 
@@ -80,6 +82,18 @@ export interface MemoryView {
   readonly last_night: MemoryNight | null;
   readonly problem: MemoryProblem | null;
   readonly agents: readonly MemoryAgentOption[];
+}
+/** What the page of the memory gets. */
+export interface MemoryPage extends MemoryView {
+  readonly learning: LearningView;
+}
+export interface LearningView {
+  /** Notes that wait to be written or filed now. */
+  readonly waiting: number;
+  /** Work that failed five times. */
+  readonly set_aside: number;
+  /** The list of the first removal of weak ideas, while it waits for the yes of the User. */
+  readonly first_removal: string | null;
 }
 export interface MemoryCommandAnswer {
   readonly is_error: boolean;

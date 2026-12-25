@@ -2,6 +2,7 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { NIGHT_INTERVALS } from './contracts.ts';
+import type { Memory } from './memory.ts';
 import type { MemoryService } from './service.ts';
 
 const CHOICES_SCHEMA = {
@@ -32,7 +33,10 @@ type ChoicesBody = Parameters<MemoryService['change']>[0] & {
   readonly search_key?: string | null;
 };
 
-export function create_memory_routes(memory: MemoryService): FastifyPluginAsync<AreaServices> {
+export function create_memory_routes({
+  front: memory,
+  learning,
+}: Memory): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
     const caller = (request: FastifyRequest) => services.identity(request).principal;
     // The shared rule already refuses a Worker and a Manager here, but not The Boss.
@@ -43,18 +47,25 @@ export function create_memory_routes(memory: MemoryService): FastifyPluginAsync<
           principal_kind: kind,
         });
     };
-    app.get('/memory', () => memory.view());
+    const view = async () => ({ ...(await memory.view()), learning: learning.view() });
+    app.get('/memory', view);
     app.get('/memory/tokens', async () => ({ tokens: await memory.tokens() }));
     app.put('/memory', { schema: { body: CHOICES_SCHEMA } }, async (request) => {
       only_the_user(request);
       const { search_key, ...choices } = request.body as ChoicesBody;
       await memory.change(choices, search_key);
-      return memory.view();
+      return view();
     });
     app.post('/memory/try-again', async (request) => {
       only_the_user(request);
       memory.try_again();
-      return memory.view();
+      learning.try_again();
+      return view();
+    });
+    app.post('/memory/allow-removal', async (request) => {
+      only_the_user(request);
+      learning.allow_removal();
+      return view();
     });
     app.get('/memory/commands', async (request) => ({
       commands: await memory.commands(caller(request)),

@@ -1,6 +1,6 @@
 import { clear_abandoned_server_state } from './abandoned_state_cleanup.ts';
 import { writeSync } from 'node:fs';
-import type { MemoryService } from '../memory/service.ts';
+import type { Memory } from '../memory/memory.ts';
 import type { AreaLoopOptions } from '../areas.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import { loadConfig, SHUTDOWN_GRACE_SECONDS } from './config.ts';
@@ -85,7 +85,7 @@ export interface ServerOptions {
   onShutdownComplete?: ShutdownCompletion;
   createExecutor?: (context: ExecutorCompositionContext) => HomeExecutorRegistry | null;
   createUsageService?: (context: ConversationCompositionContext) => RecordedUsageService;
-  createMemory?: (context: MemoryCompositionContext) => MemoryService;
+  createMemory?: (context: MemoryCompositionContext) => Memory;
   createBackendServices?: (context: ConversationCompositionContext) => BackendHttpRuntime;
   enableWorkerReadiness?: boolean;
   beforeWorkerReadinessPoll?: () => boolean;

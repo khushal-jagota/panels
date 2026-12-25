@@ -72,7 +72,7 @@ function home() {
       const brain = new Brain({
         folder,
         gbrain_version,
-        programs: { gbrain: program('gbrain'), postgres: program },
+        programs: { gbrain: program('gbrain'), skills: '', postgres: program },
         children: new ChildProcesses(),
         home_environment: { PATH: process.env.PATH },
         activity_changed: () => {},

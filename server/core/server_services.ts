@@ -53,7 +53,7 @@ import { run_automatic_recovery } from '../conversation/deploy_interruptions/coo
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
 import { create_memory_routes } from '../memory/routes.ts';
-import type { MemoryService } from '../memory/service.ts';
+import type { Memory } from '../memory/memory.ts';
 import { createVoiceRoutes } from '../conversation/voice_transcription/routes.ts';
 import { remove_unused_stage_designs } from '../worker_types/stage_designs.ts';
 import { remove_unnamed_proposal_files, stored_proposal_files } from '../tickets/proposal_files.ts';
@@ -141,7 +141,7 @@ export class ServerServices {
     (value, stop) => value.shutdown(stop),
     (value) => value.settled(),
   );
-  readonly memory = this.resources.service<MemoryService>(
+  readonly memory = this.resources.service<Memory>(
     'memory',
     (value, stop) => value.close(stop),
     (value) => value.settled(),

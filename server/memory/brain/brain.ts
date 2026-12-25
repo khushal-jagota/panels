@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { cp, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
@@ -26,6 +26,7 @@ import {
 } from './configuration.ts';
 import { copy_version, write_memory_copy } from './copy.ts';
 import { GBrain, SEARCH_SERVICES, model_name, type SearchSettings } from './gbrain.ts';
+import { write_page_types_and_file_store } from './page_types.ts';
 import { MemoryPostgres } from './postgres.ts';
 import { RecordedProcesses, free_port } from './processes.ts';
 import type { MemoryPrograms } from './programs.ts';
@@ -129,6 +130,29 @@ export class Brain {
   async use(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     const { client, stopping } = this.#ready();
     return client.use(name, input, stopping.signal);
+  }
+  /** Keeps a picture with a page. The bytes stay out of the search. */
+  async keep_file(slug: string, name: string, bytes: Uint8Array): Promise<void> {
+    const { gbrain } = this.#ready();
+    const folder = mkdtempSync(join(this.#options.folder.temporary, 'file-'));
+    try {
+      const path = join(folder, name);
+      writeFileSync(path, bytes, { mode: 0o600 });
+      await gbrain.must(['files', 'upload', path, '--page', slug]);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  }
+  /**
+   * GBrain counts a link in the text of a page only after its sweep. The answer has one line for
+   * each link back that is missing: the page that needs it, and the page that it must name.
+   */
+  async check_links(): Promise<readonly string[]> {
+    const { gbrain } = this.#ready();
+    await gbrain.must(['sweep', '--once']);
+    const { pages } = this.#options.folder;
+    const found = await gbrain.must(['check-backlinks', 'check', '--dir', pages]);
+    return [...found.matchAll(/^ {2}(\S.* <- .*\S)$/gm)].map(([, line]) => line!);
   }
   /** Null when a stop ended it. */
   async night(): Promise<{ readonly completed: boolean; readonly healthy: boolean } | null> {
@@ -247,7 +271,7 @@ export class Brain {
     this.#keep_on(running, 'postgres', () => postgres.start(this.#recorded));
     if (copy !== null) {
       await postgres.replace_database(join(copy, 'database.dump'));
-      await this.#load_pages(join(copy, 'pages'));
+      await this.#load_pages(copy);
       this.#update_state({ applied_settings: {}, gbrain_token: null, applied_search_key: null });
     } else if (version === null) await postgres.create_database();
     const gbrain = (running.gbrain = this.#gbrain(postgres, settings, null));
@@ -257,6 +281,7 @@ export class Brain {
       await gbrain.take_over_pages();
     } else if (!existsSync(join(folder.brain, '.gbrain/config.json')))
       await gbrain.must([...init, '--content-root', folder.pages]);
+    write_page_types_and_file_store(folder);
     const present = copy === null ? version : copy_version(copy);
     if (present !== null && present !== shipped) {
       if (copy === null) await write_memory_copy(folder, postgres, folder.copy_before_update);
@@ -270,14 +295,16 @@ export class Brain {
   }
 
   /** GBrain starts as a new installation, because its record of the old page folder is false now. */
-  async #load_pages(copied: string): Promise<void> {
+  async #load_pages(copy: string): Promise<void> {
     const { folder } = this.#options;
-    for (const path of [folder.brain, folder.pages])
+    for (const path of [folder.brain, folder.pages, folder.files])
       await rm(path, { recursive: true, force: true });
     for (const name of await readdir(folder.root))
       if (name.startsWith('.gbrain-owner-')) await rm(join(folder.root, name));
     folder.make();
-    await cp(copied, folder.pages, { recursive: true, preserveTimestamps: true });
+    for (const name of ['pages', 'files'] as const)
+      if (existsSync(join(copy, name)))
+        await cp(join(copy, name), folder[name], { recursive: true, preserveTimestamps: true });
   }
 
   async #configure(running: RunningBrain, settings: BrainSettings): Promise<void> {

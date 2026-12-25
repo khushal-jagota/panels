@@ -4,6 +4,10 @@
     "version": "0.60.886.0",
     "commit": "95ac71fc894dd18ce35a1fd6c1d9b020b140b111",
     "maker": "https://github.com/garrytan/gbrain/releases/download/v0.60.886.0",
+    "skills": {
+      "source": "https://codeload.github.com/garrytan/gbrain/tar.gz",
+      "sha256": "854624ff985a1f0b00704152dabb6ae46496fe0343cb540855f1221745791aca"
+    },
     "files": {
       "linux": {
         "name": "gbrain-linux-x64.tar.xz",

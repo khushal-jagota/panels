@@ -1,7 +1,15 @@
-import { mkdirSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { chmodSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { BackendHttpRuntime, BackendSnapshot } from '../../conversation/snapshot/contracts.ts';
+import { LAUNCH_TOKEN_ENVIRONMENT_NAME } from '../../agent_identity/contracts.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
-import type { AgentAnswer, AgentQuestion } from '../../drivers/core/question.ts';
+import {
+  AgentAnswerRefused,
+  type AgentAnswer,
+  type AgentQuestion,
+} from '../../drivers/core/question.ts';
 import type { MachineAdapterHost } from '../../executor/machine/adapters.ts';
 import type {
   AgentModel,
@@ -11,7 +19,7 @@ import type {
   ModelChoice,
   ModelChoices,
 } from '../contracts.ts';
-import { MemoryAnswers } from './answers.ts';
+import { MemoryAnswers, type MemoryTools } from './answers.ts';
 import { ask_agent } from './ask.ts';
 import { full_model_id, newest_of_family } from './models.ts';
 
@@ -23,6 +31,19 @@ export interface MemoryAgentsOptions {
   machine(): Promise<MachineAdapterHost>;
   /** The agents answer in this empty folder. */
   readonly question_folder: string;
+  /** Each agent that works for the memory gets a new folder in here. */
+  readonly work_folder: string;
+  /** The skills of GBrain, word for word. Null in a package without them. */
+  readonly skills_folder: string | null;
+  readonly tools: MemoryTools;
+}
+/** One piece of work for the small or the middle model. */
+export interface AgentWork {
+  readonly size: 'small' | 'middle';
+  readonly text: string;
+  /** The agent can then use GBrain with `./memory` and read its skills in `skills/`. */
+  readonly uses_memory: boolean;
+  readonly signal: AbortSignal;
 }
 interface FoundModel {
   readonly option: MemoryAgentOption;
@@ -89,18 +110,57 @@ export class MemoryAgents {
 
   /** Opens the private address on this machine where GBrain asks. */
   async start(): Promise<{ readonly address: string; readonly key: string }> {
-    if (this.#answers === null) {
-      const answers = new MemoryAnswers((question) => this.#ask(question));
-      await answers.start();
-      this.#answers = answers;
-    }
-    const { address, key } = this.#answers;
+    const { address, key } = await this.#open();
     return { address, key };
+  }
+  /** Starts one agent, waits for its last words and ends it. */
+  async run(choices: ModelChoices, work: AgentWork): Promise<AgentAnswer> {
+    const newest = work.size === 'small' ? 'newest_small_model' : 'newest_middle_model';
+    const found = await this.#find(choices[work.size], newest);
+    if (!found?.model_id) throw new AgentAnswerRefused('failed', 'The model is not there');
+    const { question_folder, work_folder } = this.#options;
+    const folder = work.uses_memory ? join(work_folder, randomUUID()) : question_folder;
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    try {
+      if (work.uses_memory) await this.#furnish(folder);
+      return await ask_agent(await this.#options.machine(), found.option.backend_key, {
+        model: found.model_id,
+        text: work.text,
+        folder,
+        signal: work.signal,
+        ...(work.uses_memory ? { program: './memory' } : {}),
+      });
+    } finally {
+      if (work.uses_memory) rmSync(folder, { recursive: true, force: true });
+    }
   }
   async stop(): Promise<void> {
     const answers = this.#answers;
     this.#answers = null;
     await answers?.stop();
+  }
+
+  async #open(): Promise<MemoryAnswers> {
+    if (this.#answers === null) {
+      const answers = new MemoryAnswers((question) => this.#ask(question), this.#options.tools);
+      await answers.start();
+      this.#answers = answers;
+    }
+    return this.#answers;
+  }
+  /** `./memory` is `panels memory` with a key of the memory only, so no other command works. */
+  async #furnish(folder: string): Promise<void> {
+    const { skills_folder } = this.#options;
+    const { origin, key } = await this.#open();
+    const cli = fileURLToPath(new URL('../../cli/main.ts', import.meta.url));
+    const program = join(folder, 'memory');
+    writeFileSync(
+      program,
+      `#!/bin/sh\nPLAN_SERVER_URL='${origin}' ${LAUNCH_TOKEN_ENVIRONMENT_NAME}='${key}' exec '${process.execPath}' '${cli}' memory "$@"\n`,
+    );
+    chmodSync(program, 0o700);
+    if (skills_folder !== null && existsSync(skills_folder))
+      cpSync(skills_folder, join(folder, 'skills'), { recursive: true });
   }
 
   async #option(

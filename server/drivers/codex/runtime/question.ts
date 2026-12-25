@@ -10,7 +10,7 @@ import type { ExecutorDriverHost } from '../../core/executor.ts';
 import { CodexAuthReading, read_a_failed_turn } from './auth_failure.ts';
 
 /** GBrain takes the tools of Claude away in the same way when it asks a question. */
-const OWN_TOOLS = [
+const OTHER_TOOLS = [
   'apps',
   'browser_use',
   'code_mode_host',
@@ -22,12 +22,11 @@ const OWN_TOOLS = [
   'multi_agent',
   'plugins',
   'remote_plugin',
-  'shell_tool',
   'sleep_tool',
   'tool_suggest',
-  'unified_exec',
   'view_image',
 ];
+const SHELL_TOOLS = ['shell_tool', 'unified_exec'];
 interface CodexExecEvent {
   readonly type?: string;
   readonly item?: { readonly type?: string; readonly text?: string };
@@ -47,12 +46,16 @@ export async function answer_codex_question(
       '--ignore-user-config',
       '--ignore-rules',
       '--skip-git-repo-check',
-      '-s',
-      'read-only',
+      // The sandbox keeps the files of the machine. The program of the work needs an address of it.
+      ...(question.program === undefined
+        ? ['-s', 'read-only']
+        : ['-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=true']),
       '--json',
       '-m',
       question.model,
-      ...OWN_TOOLS.flatMap((name) => ['--disable', name]),
+      ...[...OTHER_TOOLS, ...(question.program === undefined ? SHELL_TOOLS : [])].flatMap(
+        (name) => ['--disable', name],
+      ),
       '-c',
       'web_search="disabled"',
       '-',

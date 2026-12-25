@@ -38,6 +38,7 @@ export const TICKET_EDIT_KEYS = [
   'ceiling',
   'ceiling_holder',
   'review_note',
+  'without_memory',
 ] as const;
 export type TicketCreateKey = (typeof TICKET_CREATE_KEYS)[number];
 export type TicketEditKey = (typeof TICKET_EDIT_KEYS)[number];

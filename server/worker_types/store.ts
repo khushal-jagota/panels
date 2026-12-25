@@ -21,6 +21,12 @@ import {
   read_stage_settings,
   type StageSettings,
 } from '../tickets/logic/proposal_parts/settings.ts';
+import {
+  follows_an_edit_of_the_user,
+  keep_versions,
+  with_versions,
+  type GuidanceChange,
+} from './versions.ts';
 import { validate_workflow } from '../tickets/logic/rules/workflow.ts';
 
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
@@ -117,11 +123,16 @@ function stage(raw: unknown): StageDefinition {
       'review_questions',
       ...(command_stage ? ['command'] : []),
       ...(command_stage && 'after_fail' in raw ? ['after_fail'] : []),
-      ...(record(raw) && 'reviewer' in raw ? ['reviewer'] : []),
+      ...['reviewer', 'learned', 'version'].filter((key) => record(raw) && key in raw),
     ],
     'stage',
   );
   if (typeof payload.instructions !== 'string') return fail('stage instructions must be text');
+  const { learned, version } = payload;
+  if (learned !== undefined && typeof learned !== 'string')
+    return fail('stage learned must be text');
+  if (version !== undefined && (typeof version !== 'number' || !Number.isSafeInteger(version)))
+    return fail('stage version must be a whole number');
   const gating_field =
     payload.gating_field === null ? null : text(payload.gating_field, 'stage gating field');
   if (typeof payload.is_terminal !== 'boolean')
@@ -146,6 +157,8 @@ function stage(raw: unknown): StageDefinition {
     is_terminal: payload.is_terminal,
     ownership_mode: ownership as StageDefinition['ownership_mode'],
     instructions: payload.instructions,
+    ...(learned ? { learned } : {}),
+    ...(version === undefined ? {} : { version }),
     ...(command_stage ? { command: command_declaration(payload.command, payload.id) } : {}),
     ...(payload.after_fail === undefined
       ? {}
@@ -243,6 +256,8 @@ export function definition_to_json(definition: WorkerTypeDefinition): string {
       is_terminal: s.is_terminal,
       ownership_mode: s.ownership_mode,
       instructions: s.instructions,
+      learned: s.learned,
+      version: s.version,
       ...(s.command ? { command: s.command } : {}),
       after_fail: s.after_fail,
       review_questions: s.review_questions,
@@ -311,9 +326,17 @@ export function read_definition(sql: ReadSql, worker_type: string): WorkerTypeDe
 }
 export function write_definition(
   tx: TransactionSql,
-  definition: WorkerTypeDefinition,
+  submitted: WorkerTypeDefinition,
   now: number,
+  change?: GuidanceChange,
 ): void {
+  const { worker_type } = submitted;
+  const stored = find_definition(tx, worker_type);
+  const definition = with_versions(
+    stored,
+    submitted,
+    follows_an_edit_of_the_user(tx, worker_type, change, now),
+  );
   validate_definition(
     definition,
     'new',
@@ -323,13 +346,18 @@ export function write_definition(
         .map((r) => r.skill_name),
     ),
   );
+  const stored_at = tx.get<{ updated_at: number }>(
+    'SELECT updated_at FROM worker_types WHERE worker_type=?',
+    [worker_type],
+  )?.updated_at;
   const position = tx.get<{ next: number }>(
     'SELECT COALESCE(MAX(position), -1) + 1 AS next FROM worker_types',
   )!.next;
   tx.run(
     'INSERT INTO worker_types (worker_type, position, definition_json, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(worker_type) DO UPDATE SET definition_json = excluded.definition_json, updated_at = excluded.updated_at',
-    [definition.worker_type, position, definition_to_json(definition), now],
+    [worker_type, position, definition_to_json(definition), now],
   );
+  if (stored !== null) keep_versions(tx, stored, definition, stored_at!, now, change);
 }
 export function delete_definition(tx: TransactionSql, worker_type: string): void {
   read_definition(tx, worker_type);

@@ -9,9 +9,18 @@ import {
 import type { ExecutorDriverHost } from '../../core/executor.ts';
 import { remove_antigravity_session_files } from './session_files.ts';
 
-const NO_TOOLS = JSON.stringify({
-  permissions: { deny: ['command(*)', 'read_file(*)', 'write_file(*)', 'mcp(*)', 'web(*)'] },
-});
+const NO_TOOLS = ['command(*)', 'read_file(*)', 'write_file(*)', 'mcp(*)', 'web(*)'];
+/** `agy` denies what is not allowed, because nobody can answer it here. */
+const tools = ({ program }: AgentQuestion) =>
+  JSON.stringify({
+    permissions:
+      program === undefined
+        ? { deny: NO_TOOLS }
+        : {
+            allow: [`command(${program}*)`, 'read_file(*)'],
+            deny: ['write_file(*)', 'mcp(*)', 'web(*)'],
+          },
+  });
 interface AgyResult {
   readonly response?: string;
   readonly conversation_id?: string;
@@ -43,7 +52,7 @@ export async function answer_antigravity_question(
       // `-p` takes the next argument as the question, so it gets an empty one.
       '-p=',
       '--settings',
-      NO_TOOLS,
+      tools(question),
     ],
     JSON.stringify({ event: 'user', message: { role: 'user', content: question.text } }) + '\n',
     question,

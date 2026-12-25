@@ -5,6 +5,8 @@ import { applicationRootFromEnvironment } from '../../core/config.ts';
 /** The release holds these at a fixed version. `../release_programs.ts` puts them there. */
 export interface MemoryPrograms {
   readonly gbrain: string;
+  /** The skills of GBrain at the same version. */
+  readonly skills: string;
   postgres(
     name:
       | 'initdb'
@@ -26,7 +28,11 @@ export function memory_programs(
   const root = join(applicationRootFromEnvironment(environment), MEMORY_PROGRAMS_DIRECTORY);
   const gbrain = join(root, 'gbrain/gbrain');
   if (!existsSync(gbrain)) return null;
-  return { gbrain, postgres: (name) => join(root, 'postgres/bin', name) };
+  return {
+    gbrain,
+    skills: join(root, 'gbrain/skills'),
+    postgres: (name) => join(root, 'postgres/bin', name),
+  };
 }
 export function shipped_gbrain_version(): string {
   const release = JSON.parse(readFileSync(new URL('../release.json', import.meta.url), 'utf8')) as {

@@ -37,3 +37,17 @@ export function night_is_due(next_night: string, now: LocalTime, quiet: boolean)
   if (now.date !== next_night) return now.date > next_night;
   return now.hour >= NIGHT_ENDS_HOUR || (now.hour >= NIGHT_BEGINS_HOUR && quiet);
 }
+/** The first second of a day of the person, and of the day after it. */
+export function day_bounds(date: string, time_zone: string): { from: number; until: number } {
+  const first_second = (day: string) => {
+    const midnight = Date.parse(`${day}T00:00:00Z`);
+    // The difference to UTC at that moment, which the second pass corrects after a clock change.
+    let at = midnight;
+    for (let pass = 0; pass < 2; pass++) {
+      const shown = new Date(at).toLocaleString('sv-SE', { timeZone: time_zone });
+      at = midnight - (Date.parse(`${shown.replace(' ', 'T')}Z`) - at);
+    }
+    return at / 1000;
+  };
+  return { from: first_second(date), until: first_second(days_after(date, 1)) };
+}

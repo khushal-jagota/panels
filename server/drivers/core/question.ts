@@ -5,8 +5,13 @@ import { child_lifetime, signal_child } from '../../lifecycle/owned_processes.ts
 export interface AgentQuestion {
   readonly model: string;
   readonly text: string;
-  /** An empty folder. */
+  /** An empty folder, or the folder of the work. */
   readonly folder: string;
+  /**
+   * Present when the answer needs work. The agent can then read the files of the folder and run this
+   * one program in it, for example `./memory`. The tools and settings of the person stay out.
+   */
+  readonly program?: string;
   readonly signal: AbortSignal;
 }
 export interface AgentAnswer {

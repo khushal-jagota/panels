@@ -2,7 +2,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
-import type { MemoryAgents } from './agents/agents.ts';
+import type { AgentAnswer } from '../drivers/core/question.ts';
+import type { AgentTokens } from './agent_tokens.ts';
+import type { AgentWork, MemoryAgents } from './agents/agents.ts';
 import type { Brain } from './brain/brain.ts';
 import type {
   FrontState,
@@ -18,12 +20,16 @@ import type { MemoryFolder } from './folder.ts';
 import { days_after, first_night, local_time, night_is_due } from './night.ts';
 
 const NIGHT_CHECK_SECONDS = 60;
+const AGENT_LIMIT_SECONDS = 1800;
 
 export interface MemoryServiceOptions {
   readonly folder: MemoryFolder;
   readonly brain: Pick<Brain, keyof Brain>;
   readonly agents: Pick<MemoryAgents, keyof MemoryAgents>;
+  readonly agent_tokens: Pick<AgentTokens, keyof AgentTokens>;
   agents_work(): boolean;
+  /** The User can let one Ticket work without the memory. */
+  works_without(caller: Principal): boolean;
   now(): Date;
   announce(): void;
 }
@@ -46,6 +52,8 @@ export class MemoryService {
   #work: Promise<void> = Promise.resolve();
   #timer: ReturnType<typeof setInterval> | undefined;
   #closed = false;
+  /** Ends the agents that work for the memory when it stops. */
+  #working = new AbortController();
   constructor(options: MemoryServiceOptions) {
     this.#options = options;
   }
@@ -88,6 +96,9 @@ export class MemoryService {
     this.#update_state({
       ...(plan_again ? { next_night: first_night(this.#local_time(choices)) } : {}),
       ...(search_key === undefined ? {} : { search_key }),
+      ...(choices.enabled === before?.enabled
+        ? {}
+        : { on_since: choices.enabled ? this.#now : null }),
     });
     announce();
     this.#apply();
@@ -106,8 +117,47 @@ export class MemoryService {
     this.#admit(caller);
     return this.#options.brain.use(name, input);
   }
-  tokens(): Promise<MemoryTokens | null> {
-    return this.#options.brain.tokens();
+  /** GBrain's own record, and the agents that work for the memory. */
+  async tokens(): Promise<MemoryTokens | null> {
+    const { brain, agent_tokens } = this.#options;
+    const asked = await brain.tokens();
+    if (asked === null) return null;
+    const worked = agent_tokens.totals(this.#now);
+    return {
+      day: asked.day + worked.day,
+      week: asked.week + worked.week,
+      month: asked.month + worked.month,
+      quarter: asked.quarter + worked.quarter,
+    };
+  }
+
+  // For the learning, the only part of Panels that works in the memory by itself.
+
+  /** What the person chose, while GBrain and the two models can work. Null otherwise. */
+  get ready(): (Pick<MemoryChoices, 'only_my_taste' | 'time_zone'> & { on_since: number }) | null {
+    const choices = this.#choices;
+    const on_since = this.#state?.on_since;
+    if (this.#closed || !choices?.enabled || this.#models_are_missing || !on_since) return null;
+    return this.#options.brain.activity === 'on' ? { ...choices, on_since } : null;
+  }
+  use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
+    return this.#options.brain.use(name, input);
+  }
+  keep_file(slug: string, name: string, bytes: Uint8Array): Promise<void> {
+    return this.#options.brain.keep_file(slug, name, bytes);
+  }
+  check_links(): Promise<readonly string[]> {
+    return this.#options.brain.check_links();
+  }
+  async run_agent(work: Omit<AgentWork, 'signal'>): Promise<AgentAnswer> {
+    const { agents, agent_tokens } = this.#options;
+    const signal = AbortSignal.any([
+      this.#working.signal,
+      AbortSignal.timeout(AGENT_LIMIT_SECONDS * 1000),
+    ]);
+    const answer = await agents.run(model_choices(this.#choices!), { ...work, signal });
+    agent_tokens.add(answer.input_tokens + answer.output_tokens, this.#now);
+    return answer;
   }
 
   start(): void {
@@ -119,6 +169,7 @@ export class MemoryService {
   }
   async close(stop: StopOptions): Promise<void> {
     this.#closed = true;
+    this.#working.abort(new Error('Regular Staff stops'));
     clearInterval(this.#timer);
     await Promise.all([this.#options.brain.stop(stop), this.#options.agents.stop()]);
     await this.#night;
@@ -128,6 +179,9 @@ export class MemoryService {
     await this.#night;
   }
 
+  get #now(): number {
+    return Math.floor(this.#options.now().getTime() / 1000);
+  }
   get #choices(): MemoryChoices | null {
     return this.#options.folder.read_choices();
   }
@@ -140,10 +194,15 @@ export class MemoryService {
   #local_time(choices: MemoryChoices) {
     return local_time(this.#options.now(), choices.time_zone);
   }
-  /** The one place where Panels can refuse a command of GBrain. Every agent can use each one now. */
-  #admit(_caller: Principal): void {
+  /** The one place where Panels can refuse a command of GBrain. */
+  #admit(caller: Principal): void {
     if (!this.#choices?.enabled)
       throw new PlannerError('memory_off', 'The memory is off. The User turns it on in Settings.');
+    if (this.#options.works_without(caller))
+      throw new PlannerError(
+        'memory_off',
+        'This Ticket works without the memory. Go on without it.',
+      );
   }
   async #problem(choices: MemoryChoices | null): Promise<MemoryProblem | null> {
     const { brain, agents } = this.#options;
@@ -191,6 +250,8 @@ export class MemoryService {
     void this.#queue(async () => {
       if (this.#choices?.enabled) return this.#bring_up();
       const { brain, agents, announce } = this.#options;
+      this.#working.abort(new Error('The memory was turned off'));
+      this.#working = new AbortController();
       await brain.stop();
       await agents.stop();
       this.#did_not_start = false;
@@ -231,6 +292,7 @@ export class MemoryService {
       // A restored home has the choices of the old one, but no plan.
       if (!this.#state?.next_night)
         this.#update_state({ next_night: first_night(this.#local_time(choices)) });
+      if (!this.#state?.on_since) this.#update_state({ on_since: this.#now });
       this.#did_not_start = false;
     } catch (error) {
       if (this.#closed) return;

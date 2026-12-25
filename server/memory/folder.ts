@@ -15,6 +15,7 @@ const new_state = (): MemoryState => ({
   last_night: null,
   health_unknown: false,
   health_problem: false,
+  on_since: null,
 });
 
 /** Everything of the memory is in one private folder beside the database of the home. */
@@ -32,6 +33,10 @@ export class MemoryFolder {
   }
   get pages() {
     return join(this.root, 'pages');
+  }
+  /** The pictures that GBrain keeps beside its pages. */
+  get files() {
+    return join(this.root, 'files');
   }
   get audit() {
     return join(this.root, 'audit');
@@ -62,8 +67,8 @@ export class MemoryFolder {
 
   make(): void {
     mkdirSync(this.root, { recursive: true, mode: 0o700 });
-    for (const path of [this.brain, this.pages, this.audit, this.temporary, this.logs])
-      mkdirSync(path, { recursive: true, mode: 0o700 });
+    for (const name of ['brain', 'pages', 'files', 'audit', 'temporary', 'logs'] as const)
+      mkdirSync(this[name], { recursive: true, mode: 0o700 });
   }
   read_choices(): MemoryChoices | null {
     return read_json<MemoryChoices>(this.choices_file);
