@@ -29,7 +29,7 @@ export function read_worker_setup(sql: ReadSql, ticket_id: string): WorkerSetup 
 /** A workspace is registered only once its copy is complete, so a failed one does not count. */
 function is_first_copy(sql: ReadSql, ticket_id: string, machine_id: string): boolean {
   const repository_url = (ticket: string) =>
-    `(SELECT p.repository_url FROM projects p JOIN tickets t ON p.id=t.project_id WHERE t.id=${ticket})`;
+    `(SELECT r.repository_url FROM project_repositories r JOIN tickets t ON r.project_id=t.project_id WHERE t.id=${ticket} AND r.ticket_use='main')`;
   return (
     sql.get(
       `SELECT 1 WHERE ${repository_url('?')} IS NOT NULL AND NOT EXISTS (` +

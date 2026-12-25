@@ -331,10 +331,10 @@ function require_same_code(sql: ReadSql, t: Ticket, project_id: string | null): 
   const repository = (id: string | null) =>
     id === null
       ? null
-      : sql.get<{ repository_url: string | null }>(
-          'SELECT repository_url FROM projects WHERE id=?',
+      : (sql.get<{ repository_url: string }>(
+          "SELECT repository_url FROM project_repositories WHERE project_id=? AND ticket_use='main'",
           [id],
-        )!.repository_url;
+        )?.repository_url ?? null);
   if (repository(t.project_id) !== repository(project_id) && !never_started(sql, t.id))
     throw new PlannerError(
       'validation',

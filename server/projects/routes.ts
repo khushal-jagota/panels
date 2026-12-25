@@ -17,8 +17,30 @@ import {
   scalarQueries,
 } from '../list_reads/http.ts';
 import { createProject, listProjects, readProject, updateProject } from './data/index.ts';
+import {
+  add_project_repository,
+  remove_project_repository,
+  update_project_repository,
+} from './data/repositories.ts';
 import { bodyString, nullableString } from './logic/index.ts';
-import type { CreateProjectBody, UpdateProjectBody } from './contracts.ts';
+import type {
+  CreateProjectBody,
+  RepositoryTicketUse,
+  UpdateProjectBody,
+  UpdateRepositoryBody,
+} from './contracts.ts';
+
+function repository_edit(raw: Record<string, unknown>): UpdateRepositoryBody {
+  const body: UpdateRepositoryBody = {};
+  if ('default_branch' in raw)
+    body.default_branch = nullableString(raw.default_branch, 'default_branch');
+  if ('ticket_use' in raw) {
+    if (raw.ticket_use !== 'every_ticket' && raw.ticket_use !== 'when_needed')
+      throw new PlannerError('validation', 'ticket_use must be every_ticket or when_needed');
+    body.ticket_use = raw.ticket_use satisfies RepositoryTicketUse;
+  }
+  return body;
+}
 
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const warm = (repository_url: string) =>
@@ -109,4 +131,41 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     if (changed && project.repository_url) warm(project.repository_url);
     return project;
   });
+  app.post<{ Params: { project_id: string } }>(
+    '/projects/:project_id/repositories',
+    async (request, reply) => {
+      const raw = request.body;
+      if (!dictionaryBody(raw, reply)) return;
+      const body = { ...repository_edit(raw), repository_url: bodyString(raw, 'repository_url') };
+      const project = services.database.write((tx) => {
+        const { id } = readProject(tx, request.params.project_id);
+        add_project_repository(tx, id, body, services.clock.nowUnix());
+        return readProject(tx, id);
+      });
+      warm(project.repositories.at(-1)!.repository_url);
+      return project;
+    },
+  );
+  app.patch<{ Params: { project_id: string; repository_id: string } }>(
+    '/projects/:project_id/repositories/:repository_id',
+    async (request, reply) => {
+      const raw = request.body;
+      if (!dictionaryBody(raw, reply)) return;
+      const { project_id, repository_id } = request.params;
+      return services.database.write((tx) => {
+        update_project_repository(tx, project_id, repository_id, repository_edit(raw));
+        return readProject(tx, project_id);
+      });
+    },
+  );
+  app.delete<{ Params: { project_id: string; repository_id: string } }>(
+    '/projects/:project_id/repositories/:repository_id',
+    async (request) => {
+      const { project_id, repository_id } = request.params;
+      return services.database.write((tx) => {
+        remove_project_repository(tx, project_id, repository_id, services.clock.nowUnix());
+        return readProject(tx, project_id);
+      });
+    },
+  );
 };
