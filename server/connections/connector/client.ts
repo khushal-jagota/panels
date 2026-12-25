@@ -131,7 +131,7 @@ export class ConnectorClient {
     method: string,
     path: string,
     body?: unknown,
-    options?: { login?: string; public_origin?: string; refused?: string },
+    options?: { login?: string; public_origin?: string; words?: Record<string, string> },
   ): Promise<unknown> {
     const { status, value } = await this.request(method, path, body, options);
     const record = is_record(value) ? value : {};
@@ -143,7 +143,7 @@ export class ConnectorClient {
         status === 404 ? 'not_found' : 'validation',
         status >= 500
           ? NOT_ANSWERED
-          : (options?.refused ?? PLAIN_WORDS[code] ?? 'The service refused this request.'),
+          : (options?.words?.[code] ?? PLAIN_WORDS[code] ?? 'The service refused this request.'),
       );
     }
     return path.startsWith('/v1/') ? record.data : value;
@@ -294,7 +294,7 @@ export class ConnectorClient {
       'POST',
       `/v1/connections/${encodeURIComponent(service)}/connect/custom-credential`,
       { values },
-      { refused: FIELDS_REFUSED },
+      { words: { credential_verification_failed: FIELDS_REFUSED } },
     )) as ConnectorLogin;
   }
   /** At a service such as Google, `revoke` ends each login of that person, also a newer one. */
@@ -339,7 +339,7 @@ export class ConnectorClient {
             ? { type: auth }
             : { type: auth, headers: [{ name: 'Authorization', prefix: 'Bearer ' }] },
       },
-      { public_origin, refused: ADDRESS_REFUSED },
+      { public_origin, words: { invalid_input: ADDRESS_REFUSED } },
     )) as { service: string };
     return service;
   }
