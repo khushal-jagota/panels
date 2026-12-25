@@ -84,10 +84,13 @@ export class HomeGitHubAccess {
     if (caller.ctx === null) {
       if (judged.kind !== 'read')
         return refused('only an agent or a command can change something on GitHub.');
-      return this.run(request, account, await this.own_read(account, shown(request, judged)), {
+      return this.run(
+        request,
+        account,
+        await this.own_read(account, shown(request, judged)),
+        caller,
         repository,
-        itself: true,
-      });
+      );
     }
     const sent = home_can_send(request, judged, body);
     const answer = await permissions.ask({
@@ -98,7 +101,7 @@ export class HomeGitHubAccess {
       after_allow: sent ? 'home_does_it' : 'agent_repeats_it',
     });
     if (answer.state === 'run')
-      return this.run(request, account, answer.permit, { repository, itself: false });
+      return this.run(request, account, answer.permit, caller, repository);
     if (answer.state === 'blocked') return refused(answer.reason);
     return refused(
       `The User must allow this. Card ${answer.card_id} waits in the chat. ` +
@@ -111,7 +114,8 @@ export class HomeGitHubAccess {
     request: RelayRequest,
     account: GitHubAccount,
     permit: Permit,
-    { repository, itself }: { repository: string | null; itself: boolean },
+    caller: GitHubCaller,
+    repository: string | null,
   ): RelayDecision {
     const login = this.runtime.accounts.program_login_for(permit);
     return {
@@ -120,10 +124,12 @@ export class HomeGitHubAccess {
       explain: async (status) => {
         if (status === 401 && !(await this.runtime.client.login_works(login))) {
           this.runtime.accounts.mark_signed_out(account.account_id);
-          if (itself && repository) return this.not_connected(repository);
-          return 'Regular Staff: GitHub ended this sign-in. Try again to ask the User for a new one.';
+          if (caller.ctx === null) return repository && this.not_connected(repository);
+          return `Regular Staff: ${await this.ask_for_sign_in(caller.ctx, repository, account)}`;
         }
-        return itself && repository ? github_no_access(repository, account.name ?? 'GitHub') : null;
+        return caller.ctx === null && repository
+          ? github_no_access(repository, account.name ?? 'GitHub')
+          : null;
       },
     };
   }
@@ -135,25 +141,30 @@ export class HomeGitHubAccess {
     repository: string | null,
     account: GitHubAccount | null,
   ): Promise<RelayDecision> {
-    const ask = async (): Promise<string> => {
-      if (ctx?.conversationId == null) return 'GitHub is signed out. The User must sign in to it.';
-      await this.runtime.accounts.request_sign_in(
-        ctx,
-        'github',
-        repository ? `To work with ${repository}` : 'To work with GitHub',
-        account?.account_id ?? null,
-      );
-      return 'GitHub is signed out, and the User has the request in the chat. You get a message after the sign-in. Then do this again.';
-    };
-    if (judged.kind !== 'read' || request.host !== 'github.com') return refused(await ask());
+    if (judged.kind !== 'read' || request.host !== 'github.com')
+      return refused(await this.ask_for_sign_in(ctx, repository, account));
     return {
       state: 'run',
       authorization: null,
       explain: async () =>
         ctx === null
           ? repository && this.not_connected(repository)
-          : `Regular Staff: ${await ask()}`,
+          : `Regular Staff: ${await this.ask_for_sign_in(ctx, repository, account)}`,
     };
+  }
+  private async ask_for_sign_in(
+    ctx: RequestContext | null,
+    repository: string | null,
+    account: GitHubAccount | null,
+  ): Promise<string> {
+    if (ctx?.conversationId == null) return 'GitHub is signed out. The User must sign in to it.';
+    await this.runtime.accounts.request_sign_in(
+      ctx,
+      'github',
+      repository ? `To work with ${repository}` : 'To work with GitHub',
+      account?.account_id ?? null,
+    );
+    return 'GitHub is signed out, and the User has the request in the chat. You get a message after the sign-in. Then do this again.';
   }
   private not_connected(repository: string): string {
     this.runtime.database.write((tx) => data.repository_needs_sign_in(tx, repository));

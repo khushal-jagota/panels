@@ -1082,15 +1082,16 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     }
     case 'project repositories': {
       data = await send(inv, 'GET', '/api/github/repositories');
-      const words = scalar(v.search).toLowerCase().split(/\s+/);
+      const words = String(v.search ?? '')
+        .toLowerCase()
+        .split(/\s+/);
       const repositories = data.repositories.filter(({ full_name }: Body) =>
         words.every((word) => full_name.toLowerCase().includes(word)),
       );
       return emit(
         { repositories },
         as_json,
-        lines(repositories, (row) => `${row.full_name}\t${row.project_id ?? 'not a Project'}`) ||
-          'No repository matches.',
+        lines(repositories, (row) => `${row.full_name}\t${row.project_id ?? 'not a Project'}`),
       );
     }
     case 'project add': {
@@ -1111,8 +1112,9 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       return emit(
         data,
         as_json,
-        lines(data.projects, (row) => `${scalar(row.id)} ${scalar(row.name)}`) ||
-          'These repositories are Projects already.',
+        data.projects.length
+          ? lines(data.projects, (row) => `${scalar(row.id)} ${scalar(row.name)}`)
+          : 'These repositories are Projects already.',
       );
     }
     case 'project list':
