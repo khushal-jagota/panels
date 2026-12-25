@@ -53,10 +53,14 @@ export function with_home_sign_in(
               `The home did not answer for its ${agent.name} yet.`,
             ),
           });
-        return {
-          ...(await agent.read_catalog(request)),
-          identity: identity('authenticated', null, `With the ${agent.name} of the home.`),
-        };
+        const read = await agent.read_catalog(request);
+        // The agent can refuse a secret before the home knows it.
+        return read.identity?.status === 'unauthenticated'
+          ? read
+          : {
+              ...read,
+              identity: identity('authenticated', null, `With the ${agent.name} of the home.`),
+            };
       };
       return probe_card(
         { driver_kind: agent.driver_kind, manifest, read_identity: null, read_catalog },

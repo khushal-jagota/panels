@@ -60,7 +60,7 @@ import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.
 import { CANCELLED_TURN_ENDING_TIMEOUT_SECONDS } from '../../conversation/runtime/configuration.ts';
 import { observe_promise } from '../../core/promise_observer.ts';
 import { Deferred } from '../../core/deferred.ts';
-import { AcpLauncher } from './client.ts';
+import { AcpLauncher, without_texts } from './client.ts';
 import type { AcpClient, AcpInitializeResponse } from './client.ts';
 import {
   AVAILABLE_COMMANDS_WAIT_TIMEOUT_SECONDS,
@@ -108,6 +108,7 @@ export class AcpBackendChild implements BackendChild {
   private readonly events: AcpEvents;
   private client: AcpClient | null = null;
   private configuration: AcpSessionConfiguration | null = null;
+  private secrets: readonly string[] = [];
   private stopped = false;
   private ready = false;
   private unprompted_notice?: SessionNotice;
@@ -162,14 +163,17 @@ export class AcpBackendChild implements BackendChild {
     if (this.stopped) throw new BackendSpawnFailed('this child is being shut down');
     this.resolved_start = resolved_start;
     let launch: AcpLaunch;
+    let home_key: AcpLaunch['environment_overrides'];
     try {
       launch = await this.flavor.launch(resolved_start);
+      home_key = (await this.flavor.home_key?.environment()) ?? [];
+      this.secrets = home_key.map(([, key]) => key);
     } catch (error) {
       if (error instanceof BackendAdapterError) throw error;
       throw new BackendSpawnFailed(acp_error_text(error), { cause: error });
     }
     const environment = acp_child_environment(
-      launch.environment_overrides,
+      [...launch.environment_overrides, ...home_key],
       resolved_start,
       launch.inherited_environment,
     );
@@ -181,49 +185,53 @@ export class AcpBackendChild implements BackendChild {
         this.flavor.check_resume!(cursor, environment, resolved_start),
       );
     try {
-      const client = await this.launcher.start({ argv: launch.argv, environment }, resolved_start, {
-        session_update: async (params) => {
-          if (this.quarantined || this.stopped) return;
-          // Only the bound session's news reaches the turn, catalog, timers and background tasks.
-          if (!this.is_bound_session(params.sessionId))
-            return this.hold_unbound_session_update(params);
-          // session/load replays old schedule calls. Their timers died with the old process.
-          if (this.ready && (await this.events.take_native_timer_update(params.update))) return;
-          if (await this.events.take_background_update(params.update)) return;
-          await this.admit_agent_activity(params.update);
-          await this.events.session_update(params);
+      const client = await this.launcher.start(
+        { argv: launch.argv, environment, secrets: this.secrets },
+        resolved_start,
+        {
+          session_update: async (params) => {
+            if (this.quarantined || this.stopped) return;
+            // Only the bound session's news reaches the turn, catalog, timers and background tasks.
+            if (!this.is_bound_session(params.sessionId))
+              return this.hold_unbound_session_update(params);
+            // session/load replays old schedule calls. Their timers died with the old process.
+            if (this.ready && (await this.events.take_native_timer_update(params.update))) return;
+            if (await this.events.take_background_update(params.update)) return;
+            await this.admit_agent_activity(params.update);
+            await this.events.session_update(params);
+          },
+          request_permission: async (params, id) => {
+            // An ask for any other session, or before a fresh session binds, is unverified: answer it
+            // cancelled exactly once, so it reaches no automatic or user approval and holds nothing.
+            if (this.quarantined || this.stopped || !this.is_bound_session(params.sessionId))
+              return { answer: Promise.resolve({ outcome: { outcome: 'cancelled' as const } }) };
+            await this.admit_agent_activity('permission');
+            return this.events.request_permission(params, id);
+          },
+          request_input: async (params, id) => {
+            // A question is admitted only when it is verified, the flavor advertised forms, and a
+            // live, not-stopping turn already owns it. An unverified session, a flavor that never
+            // advertised forms, or the absence of a live turn is cancelled exactly once before any
+            // admission: such a request must never open a phantom turn or strand a question, and it
+            // is never a permission. A supported but undecodable form passes here and is reported
+            // as a failed question within its turn.
+            const session_id = (params as { sessionId?: string }).sessionId ?? null;
+            const turn = this.events.turn;
+            if (
+              this.quarantined ||
+              this.stopped ||
+              session_id === null ||
+              !this.is_bound_session(session_id) ||
+              !this.flavor.elicitation?.advertise_form ||
+              turn === null ||
+              turn.stopping
+            )
+              return { answer: Promise.resolve({ action: 'cancel' as const }) };
+            return this.events.request_input(params, id);
+          },
+          log: (error) => this.log(error),
         },
-        request_permission: async (params, id) => {
-          // An ask for any other session, or before a fresh session binds, is unverified: answer it
-          // cancelled exactly once, so it reaches no automatic or user approval and holds nothing.
-          if (this.quarantined || this.stopped || !this.is_bound_session(params.sessionId))
-            return { answer: Promise.resolve({ outcome: { outcome: 'cancelled' as const } }) };
-          await this.admit_agent_activity('permission');
-          return this.events.request_permission(params, id);
-        },
-        request_input: async (params, id) => {
-          // A question is admitted only when it is verified, the flavor advertised forms, and a
-          // live, not-stopping turn already owns it. An unverified session, a flavor that never
-          // advertised forms, or the absence of a live turn is cancelled exactly once before any
-          // admission: such a request must never open a phantom turn or strand a question, and it
-          // is never a permission. A supported but undecodable form passes here and is reported
-          // as a failed question within its turn.
-          const session_id = (params as { sessionId?: string }).sessionId ?? null;
-          const turn = this.events.turn;
-          if (
-            this.quarantined ||
-            this.stopped ||
-            session_id === null ||
-            !this.is_bound_session(session_id) ||
-            !this.flavor.elicitation?.advertise_form ||
-            turn === null ||
-            turn.stopping
-          )
-            return { answer: Promise.resolve({ action: 'cancel' as const }) };
-          return this.events.request_input(params, id);
-        },
-        log: (error) => this.log(error),
-      });
+      );
       this.client = client;
       const config = new AcpSessionConfiguration(client, this.flavor);
       this.configuration = config;
@@ -822,7 +830,7 @@ export class AcpBackendChild implements BackendChild {
   private log(error: unknown): void {
     const words =
       this.start_failure_without_secret === null
-        ? acp_error_text(error)
+        ? without_texts(acp_error_text(error), this.secrets)
         : 'an error that can hold the secret of the agent';
     console.warn(`conversation ${this.resolved_start.conversation_id}: ${words}`);
   }

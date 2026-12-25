@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import type { StatusProbeContext } from '../core/status.ts';
+import { copilot_driver } from '../copilot/driver.ts';
 import { grok_build_driver } from '../grok_build/driver.ts';
 import { create_catalog } from './catalog.ts';
 
@@ -8,7 +9,7 @@ const cancel = () => new DOMException('/private/token', 'AbortError');
 type Stop = 'own limit' | 'app limit' | 'app cancel' | 'custody cancel' | 'shutdown';
 
 // Risk: a caller's time limit left an empty model list with no reason, and a cancelled read could
-// blame the agent. The service tests hold the same signals, but their fake catalogs give no diagnosis.
+// blame the agent. A machine that borrows its key must not name a sign-in of its own. The service tests hold the same signals, but their fake catalogs give no diagnosis.
 test('only a time limit that comes first explains an empty model list', async () => {
   const read = async (...stops: Stop[]) => {
     const own = new AbortController();
@@ -71,4 +72,32 @@ test('only a time limit that comes first explains an empty model list', async ()
   }
   expect(await read('custody cancel', 'app limit')).toEqual([]);
   expect(await read('app limit', 'custody cancel')).toEqual(warning);
+
+  // Without a key at the home, the card starts no agent and sends the person to the home.
+  const borrowed = await create_catalog(
+    {
+      driver: copilot_driver,
+      launch_args: [],
+      environment: () => Promise.reject(new Error('unexpected launch')),
+    },
+    {
+      environment: {},
+      child_processes: null as never,
+      home_sign_in: {
+        command: 'print',
+        args: [],
+        state: 'signed_out',
+        check: async () => 'signed_out',
+        secret: async () => null,
+      },
+    },
+  ).status.probe({
+    environment: {
+      executable_path: () => '/private/copilot',
+      run: async () => ({ exit_code: 0, standard_output: '9.9.9', standard_error: '' }),
+    },
+  } as unknown as StatusProbeContext);
+  expect(borrowed.identity).toMatchObject({ status: 'unauthenticated', login_command: null });
+  expect(borrowed.diagnoses.join(' ')).toContain('Put a new key in at the home');
+  expect(borrowed.diagnoses.join(' ')).not.toContain('copilot login');
 });

@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { PrivateTexts } from '../connections/private_texts.ts';
+import { save_machine_model_list } from '../conversation/backend_state.ts';
+import { model } from '../conversation/snapshot/catalogs/readers.ts';
+import { parse_backend_instance_id } from '../drivers/core/identity.ts';
+import { empty_machine_snapshot } from '../executor/catalog_relay.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { fixture, fixture_path } from '../tests/ticket_fixture.ts';
 import { AgentSignIns, uses_home_sign_ins } from './index.ts';
@@ -66,8 +70,8 @@ test('one sign-in gives each marked machine a token, and one renewal serves all 
   expect(openai.state.renewals).toBe(1);
 
   // A key is one secret for all machines too.
-  const model = { id: 'model', display_name: 'Model', line: 'opus' };
-  company = () => Response.json({ data: [{ id: 'small', line: 'haiku' }, model] });
+  const opus = { id: 'model', display_name: 'Model', line: 'opus' };
+  company = () => Response.json({ data: [{ id: 'small', line: 'haiku' }, opus] });
   expect(await sign_ins.save_key('claude', ' invented-key\n')).toMatchObject({
     state: 'signed_in',
   });
@@ -84,6 +88,21 @@ test('one sign-in gives each marked machine a token, and one renewal serves all 
     secret: 'invented-key',
     ends_in_ms: null,
   });
+  // GitHub gives no list, so another machine of the person names the models besides "Auto".
+  company = () =>
+    Response.json({}, { headers: { 'github-authentication-token-expiration': '2100-01-01 UTC' } });
+  await sign_ins.save_key('copilot', 'invented-key');
+  database.write((tx) =>
+    save_machine_model_list(tx, machine_id, {
+      ...empty_machine_snapshot(parse_backend_instance_id('copilot')),
+      available_models: ['auto', 'seen'].map((model_id) => model({ model_id })),
+    }),
+  );
+  const copilot = (await sign_ins.offers()).find(({ backend_key }) => backend_key === 'copilot');
+  expect(copilot!.models.map(({ model_id }) => model_id)).toEqual(['auto', 'seen']);
+  expect(sign_ins.list().find(({ backend_key }) => backend_key === 'copilot')!.ends_at).toBe(
+    Date.UTC(2100, 0) / 1000,
+  );
 
   const saved = JSON.stringify(
     database.read((sql) => sql.all('SELECT * FROM connection_private_texts')),
