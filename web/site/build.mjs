@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
+import { docs } from "./docs.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), site = resolve(here, "../../site");
 const read = (/** @type {string} */ path) => readFileSync(resolve(here, path), "utf8");
@@ -67,6 +68,9 @@ const parts = {
   script: packages_script,
 };
 files.set("packages.html", read("packages.html").replace(/{{(\w+)}}/g, (_, name) => parts[name]));
+
+// The pages have no design yet, so this only fails on a mistake in them, such as a link to no page.
+docs((page) => `/docs/${page}`);
 
 const inline_scripts = ["index.html", "packages.html"].flatMap((name) =>
   [.../** @type {string} */ (files.get(name)).matchAll(/<script>([^]*?)<\/script>/g)].map(([, code]) =>
