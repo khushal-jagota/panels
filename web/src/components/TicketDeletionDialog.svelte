@@ -7,14 +7,19 @@
 
 <script lang="ts">
   import { linkLabels } from "../lib/markdownLinks";
+  import { askToPush } from "../lib/cloud/requests";
+  import { workspaceAddress } from "../lib/workspaceAddress";
   import { tick } from "svelte";
   import type { TicketDeletion, TicketDeletionPreview } from "../../../server/tickets/contracts";
   import { fetchJson, PlannerFetchError } from "../lib/api";
   import { mutateJson } from "../lib/mutate";
-  import { WORKER_CLEANUP_RECHECK_LIMIT_MS } from "../lib/requestLimit/config";
+  import { queries } from "../lib/queryCatalogue";
+  import { queryClient } from "../lib/queryClient";
+  import { TICKET_DELETION_READ_LIMIT_MS, WORKER_CLEANUP_RECHECK_LIMIT_MS } from "../lib/requestLimit/config";
   import { leaveDeletedTicket } from "../lib/settings/returnPlace";
   import { openDialog, closeDialog, POP_AWAY } from "../lib/motion/presence";
   import Button from "./Button.svelte";
+  import KeptWorkList from "./settings/KeptWorkList.svelte";
 
   type State =
     | { kind: "pending"; label: string }
@@ -27,6 +32,7 @@
   let view = $state.raw<State>({ kind: "pending", label: "" });
   // What a screen reader hears while the confirmation stays up and its button spins.
   let deleting = $state("");
+  let pushing = $state(false);
   let ticketId: string;
   let managerId: string | null;
 
@@ -70,7 +76,7 @@
     try {
       if (!navigator.onLine) return present(reason === "check" ? { kind: "unknown" } : { kind: "error", message: offline });
       const preview = await fetchJson<TicketDeletionPreview>(path() + "/deletion", {
-        cache: "no-store", transport: "http"
+        cache: "no-store", transport: "http", limitMs: TICKET_DELETION_READ_LIMIT_MS
       });
       managerId = preview.manager_id;
       if (reason === "check") {
@@ -83,6 +89,20 @@
       if (reason === "check") return present({ kind: "unknown" });
       await present({ kind: "error", message: refusal(error) });
     }
+  }
+
+  /** The person deletes the task again after the push. The chat of the task opens and shows the message. */
+  async function push(): Promise<void> {
+    if (pushing || deleting) return;
+    pushing = true;
+    try {
+      const { body } = await queryClient.fetchQuery(queries.workspaceTicket(ticketId));
+      const sent = await askToPush({ kind: "ticket", id: ticketId }, "conversation_id" in body ? body.conversation_id : null);
+      void closeDialog(dialog, { away: POP_AWAY });
+      location.hash = workspaceAddress({ kind: "ticket", id: ticketId, ...(managerId ? { openedFromManagerId: managerId } : {}) }, null, sent.conversation_id);
+    } catch (error) {
+      await present({ kind: "error", message: refusal(error) });
+    } finally { pushing = false; }
   }
 
   async function remove(): Promise<void> {
@@ -119,7 +139,11 @@
       {#if view.kind === "confirm"}
         {@const preview = view.preview}
         {#if view.changed}<p class="warning">The task changed. Check the details again.</p>{/if}
-        <p>{preview.stop_required ? "Regular Staff will stop the task first. " : ""}This deletes the task, its files and any unpushed work. You can’t undo this.</p>
+        <p>{preview.stop_required ? "Regular Staff will stop the task first. " : ""}This deletes the task, its files and {preview.cloud ? "its cloud computer" : "any unpushed work"}. You can’t undo this.</p>
+        {#if preview.cloud?.count}
+          <p>This work is only on the cloud computer:</p>
+          <div class="kept"><KeptWorkList kept={preview.cloud.kept} count={preview.cloud.count} /></div>
+        {/if}
         {#if preview.blocks.length}
           <p class="warning">This removes a block on {preview.blocks.map(block => `“${linkLabels(block.title)}”`).join(", ")}. Work can start if all other checks pass.</p>
         {/if}
@@ -132,9 +156,10 @@
     <footer>
       <Button variant="ghost" disabled={!!deleting} onclick={cancel}>{view.kind === "error" ? "Close" : "Cancel"}</Button>
       {#if view.kind === "confirm"}
+        {#if view.preview.cloud?.count}<Button disabled={pushing || !!deleting} onclick={() => void push()}>Push it first</Button>{/if}
         <!-- Not `disabled`: the button keeps the focus while it spins. -->
         <Button class="delete-ticket" aria-disabled={!!deleting} onclick={remove}>
-          <span class:hidden={deleting}>{view.preview.stop_required ? "Stop and delete" : "Delete"}</span>
+          <span class:hidden={deleting}>{view.preview.cloud ? (view.preview.cloud.count ? "Delete with the work" : "Delete") : view.preview.stop_required ? "Stop and delete" : "Delete"}</span>
           {#if deleting}<span class="spinner" aria-hidden="true"></span>{/if}
         </Button>
       {:else if view.kind === "unknown"}
@@ -150,6 +175,7 @@
   dialog::backdrop { background:var(--scrim); }
   h2 { font-size:var(--type-row); font-weight:var(--weight-title); color:var(--tone-strong); margin:0; }
   p { color:var(--tone-secondary); margin:var(--space-3) 0 0; }
+  .kept { margin-top:var(--space-3); }
   .warning { color:var(--accent-attention); }
   footer { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--space-2); margin-top:var(--space-5); }
   footer :global(.button.delete-ticket) { color:var(--accent-error); background-color:var(--error-surface); }

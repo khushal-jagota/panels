@@ -1,0 +1,102 @@
+/** The one setup that cloud computers need, and the card that asks for it in the chat. */
+import type { ConnectionOperations } from '../connections/service.ts';
+import { cloud_computers } from '../cloud/bound.ts';
+import { is_cloud_computer } from '../cloud/data.ts';
+import type { RequestContext } from '../core/contracts.ts';
+import type { ChangeSignal } from '../core/changes/index.ts';
+import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import type { ConversationEventPayload } from '../conversation/events.ts';
+import { current_conversation } from '../request_cards/origin.ts';
+import type { ConnectionCard, ConnectionCardRowBody } from '../shared/conversationView.ts';
+
+/** The home changes often, and most changes end no setup. */
+const LOOK_AGAIN_MS = 500;
+
+type SetupCard = Extract<ConnectionCard, { type: 'cloud_setup' }>;
+export interface CloudSetupRuntime {
+  readonly database: Database;
+  readonly changes: ChangeSignal;
+  readonly cards: Pick<ConnectionOperations['cards'], 'create_once' | 'waiting' | 'end'>;
+}
+/** The part of a new Ticket that its setup card needs. */
+export interface NewTicket {
+  readonly id: string;
+  readonly title: string;
+  readonly machine_id: string;
+  readonly employee_backend: string;
+}
+
+export class CloudSetup {
+  private readonly runtime: CloudSetupRuntime;
+  private next_look: NodeJS.Timeout | null = null;
+  private stop_looking: (() => void) | undefined;
+  constructor(runtime: CloudSetupRuntime) {
+    this.runtime = runtime;
+  }
+  /** The card for the chat of the agent that made this Ticket. No row if nothing is missing. */
+  ask(tx: TransactionSql, ctx: RequestContext, ticket: NewTicket): ConversationEventPayload[] {
+    const conversation = current_conversation(tx, ctx.principal);
+    if (conversation === null || conversation !== ctx.conversationId) return [];
+    if (!is_cloud_computer(tx, ticket.machine_id)) return [];
+    if (!this.is_missing(tx, ticket.employee_backend)) return [];
+    const { payloads } = this.runtime.cards.create_once(
+      tx,
+      {
+        ctx,
+        conversation,
+        account_id: null,
+        card: {
+          type: 'cloud_setup',
+          ticket_id: ticket.id,
+          ticket_title: ticket.title,
+          backend_key: ticket.employee_backend,
+        },
+      },
+      // One setup starts all Tickets of this agent.
+      (card) => card.type === 'cloud_setup' && card.backend_key === ticket.employee_backend,
+    );
+    return [...payloads];
+  }
+  /** The card that waits for this Ticket, so that its page can answer it too. */
+  waiting_card(sql: ReadSql, ticket_id: string): ConnectionCardRowBody | null {
+    const waiting = this.runtime.cards.waiting(sql, 'cloud_setup');
+    return waiting.find(({ card }) => card.ticket_id === ticket_id) ?? null;
+  }
+  /** From now on, ends each card whose setup is finished, or whose Ticket does not wait for the cloud now. */
+  start(): void {
+    const look = (): void => {
+      this.next_look ??= setTimeout(() => {
+        this.next_look = null;
+        void this.settle().catch((error: unknown) =>
+          console.error('A cloud setup card was not ended', error),
+        );
+      }, LOOK_AGAIN_MS).unref();
+    };
+    this.stop_looking = this.runtime.changes.subscribe(look);
+    look();
+  }
+  stop(): void {
+    this.stop_looking?.();
+    if (this.next_look) clearTimeout(this.next_look);
+  }
+  async settle(): Promise<void> {
+    const { database, cards } = this.runtime;
+    const waiting = database.read((sql) => cards.waiting(sql, 'cloud_setup'));
+    for (const { card_id, card } of waiting) {
+      if (database.read((sql) => this.end_of(sql, card)) === null) continue;
+      // The Ticket starts by itself, so the agent that made it needs no message.
+      await cards.end(card_id, (sql) => this.end_of(sql, card));
+    }
+  }
+  private is_missing(sql: ReadSql, backend_key: string): boolean {
+    return cloud_computers(this.runtime.database).needs_setup(sql, backend_key);
+  }
+  /** Null: the card still waits. */
+  private end_of(sql: ReadSql, card: SetupCard): 'connected' | 'canceled' | null {
+    if (!this.is_missing(sql, card.backend_key)) return 'connected';
+    const ticket = sql.get<{ machine_id: string }>('SELECT machine_id FROM tickets WHERE id=?', [
+      card.ticket_id,
+    ]);
+    return ticket && is_cloud_computer(sql, ticket.machine_id) ? null : 'canceled';
+  }
+}

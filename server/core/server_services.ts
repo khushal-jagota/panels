@@ -6,6 +6,9 @@ import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
 import { tasks_on } from '../cloud/data.ts';
 import { cloud_is_on } from '../cloud/switch.ts';
 import type { CloudComputers } from '../cloud/index.ts';
+import { bind_cloud_setup } from '../cloud_setup/bound.ts';
+import { CloudSetup } from '../cloud_setup/index.ts';
+import { create_cloud_setup_routes } from '../cloud_setup/routes.ts';
 import Fastify from 'fastify';
 import { install_request_lifetime } from './http/lifetime.ts';
 import { initialize_server_location, read_persisted_server_location } from '../server_link/data.ts';
@@ -165,6 +168,7 @@ export class ServerServices {
     (value) => value.stop(),
     (value) => value.settled(),
   );
+  readonly cloud_setup = this.resources.service<CloudSetup>('cloud setup', (value) => value.stop());
   readonly app = this.resources.service<FastifyInstance>('HTTP server', (value) => value.close());
   readonly credentials = this.resources.service<CredentialRequestOperations>(
     'credential requests',
@@ -512,6 +516,13 @@ export class ServerServices {
     const { media_lifetime, request_lifetime } = this.lifetime;
     const executor = this.executor.value ?? null;
     const agent_sign_ins = this.agent_sign_ins.value!;
+    if (connections) {
+      const { cards } = connections;
+      const setup = new CloudSetup({ database, changes, cards });
+      bind_cloud_setup(database, setup);
+      this.cloud_setup.own(setup);
+    }
+    const cloud_setup = this.cloud_setup.value;
     this.assert_startup_open();
     const testAreas =
       typeof options.testAreas === 'function'
@@ -541,6 +552,9 @@ export class ServerServices {
         },
         { prefix: '/api', routes: createCredentialRequestRoutes(credentials ?? null) },
         { prefix: '/api', routes: create_agent_sign_in_routes(agent_sign_ins) },
+        ...(cloud_setup
+          ? [{ prefix: '/api', routes: create_cloud_setup_routes(cloud_setup) }]
+          : []),
         { prefix: '/api', routes: createConnectionRoutes(connections ?? null) },
         { prefix: '', routes: createSignInReturnRoute(connections ?? null) },
         { prefix: '', routes: createServiceFileRoute(connections ?? null) },
@@ -777,6 +791,7 @@ export class ServerServices {
         await background.start();
         background_ready();
         this.connections.value?.start_checks();
+        this.cloud_setup.value?.start();
         // A trial home, or a second home on the same data, must not touch the boxes.
         if (dispatcher_admitted(this.config, this.dispatcher !== null)) this.cloud.value?.start();
         if (!this.config.test_mode) this.agent_sign_ins.value?.start_keeping();

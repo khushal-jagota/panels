@@ -30,6 +30,20 @@ export function card_words({
   card,
   state,
 }: Pick<ConnectionCardRowBody, 'card' | 'state'>): ConnectionCardWords {
+  if (card.type === 'cloud_setup')
+    return {
+      title: 'Needs a setup',
+      line: 'Cloud computers',
+      detail: null,
+      settled:
+        state === 'pending'
+          ? null
+          : state === 'connected'
+            ? 'Cloud computers are ready'
+            : state === 'declined'
+              ? 'You declined the setup'
+              : 'The setup did not happen.',
+    };
   const who = card.account_name ?? card.service_name;
   if (card.type === 'sign_in')
     return {

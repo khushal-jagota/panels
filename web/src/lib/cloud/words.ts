@@ -1,17 +1,20 @@
-import type { CloudProblem, CloudView } from "../../../../server/shared/cloud";
+import type { CloudComputerRow, CloudProblem, CloudView } from "../../../../server/shared/cloud";
 import type { KeptWorkView } from "../../../../server/machines/contracts";
 import type { DriverPresentation } from "../drivers/contracts";
+import type { AgentSignIn } from "./setupSteps";
 import { backendLabel, driverFor } from "../drivers/presentation";
 
-/** The company that runs the computers. Its key is the `account` of a problem with its sign-in. */
-export const CLOUD_SELLER = {
-  key: "fly", name: "Fly.io",
-  /** Its one page for the card, the spending and the plan. */
-  billing_page: "https://fly.io/dashboard/personal/billing",
-} as const;
+export type Drivers = readonly DriverPresentation[] | undefined;
+
+/** The company that runs the computers. Its key is the service of its account, and the `account` of a problem with its sign-in. */
+export const CLOUD_SELLER = { key: "fly_cloud", name: "Fly.io", icon: "fly" } as const;
+/** The mark of an account in the list of services, where the agent has another mark. */
+const ACCOUNT_ICONS: Readonly<Record<string, string>> = { ChatGPT: "openai" };
 /** What a person signs in to: the company of the computers, or the account that the agent itself names. */
-export function cloudAccountName(key: string, drivers: readonly DriverPresentation[] | undefined): string {
-  return key === CLOUD_SELLER.key ? CLOUD_SELLER.name : driverFor(key, drivers)?.account_name ?? backendLabel(key, drivers);
+export function cloudAccount(key: string, drivers: Drivers): { name: string; icon: string } {
+  if (key === CLOUD_SELLER.key) return CLOUD_SELLER;
+  const name = driverFor(key, drivers)?.account_name ?? backendLabel(key, drivers);
+  return { name, icon: ACCOUNT_ICONS[name] ?? key };
 }
 
 export type CloudStatusLine = {
@@ -44,12 +47,12 @@ export type CloudProblemWords = {
   work: { kept: readonly KeptWorkView[]; count: number } | null;
   steps: readonly { step: CloudStep; label: string; variant: "primary" | "secondary" | "ghost" }[];
 };
-export function cloudProblemWords(problem: CloudProblem, owner: CloudOwnerKind, drivers: readonly DriverPresentation[] | undefined): CloudProblemWords {
+export function cloudProblemWords(problem: CloudProblem, owner: CloudOwnerKind, drivers: Drivers, isKey = false): CloudProblemWords {
   const noun = owner === "ticket" ? "task" : "Manager";
   const seller = CLOUD_SELLER.name;
   switch (problem.kind) {
-    case "sign_in": return { tone: "red", line: `${cloudAccountName(problem.account, drivers)} needs a new sign-in.`, body: `The ${noun} goes on by itself after that. Nothing is lost.`, work: null,
-      steps: [{ step: "sign_in", label: "Sign in again", variant: "primary" }] };
+    case "sign_in": return { tone: "red", line: `${cloudAccount(problem.account, drivers).name} needs a new ${isKey ? "key" : "sign-in"}.`, body: `The ${noun} goes on by itself after that. Nothing is lost.`, work: null,
+      steps: [{ step: "sign_in", label: isKey ? "Use a new key" : "Sign in again", variant: "primary" }] };
     case "payment": return { tone: "red", line: `${seller} stopped the computer. It needs a payment.`, body: `Nothing is lost. The ${noun} goes on after you pay.`, work: null,
       steps: [{ step: "try_again", label: "Try again", variant: "secondary" }, { step: "open_billing", label: `Open billing at ${seller} ↗`, variant: "primary" }] };
     case "plan_full": return { tone: "neutral", line: `All cloud computers of your ${seller} plan are in use.`, body: `This ${noun} starts by itself when one is free.`, work: null,
@@ -62,3 +65,46 @@ export function cloudProblemWords(problem: CloudProblem, owner: CloudOwnerKind, 
       steps: [{ step: "delete_with_work", label: "Delete it with the work…", variant: "ghost" }, { step: "ask_to_push", label: `Ask the ${owner === "ticket" ? "Worker" : "Manager"} to push it`, variant: "primary" }] };
   }
 }
+
+/** What one computer does now, on the page with all of them. */
+export function cloudComputerState({ state, problem }: Pick<CloudComputerRow, "state" | "problem">, waitsForReview: boolean): string {
+  switch (state) {
+    case "starting": return "Starting";
+    case "working": return "Working";
+    case "waking": return "Waking";
+    case "asleep": return problem?.kind === "work_not_pushed" ? "Asleep, holds work that is not pushed" : waitsForReview ? "Asleep, waits for your review" : "Asleep";
+    default: return "Stopped";
+  }
+}
+export function cloudComputersLine(computers: readonly Pick<CloudComputerRow, "state">[]): string {
+  const working = computers.filter(({ state }) => state === "starting" || state === "working" || state === "waking").length;
+  const asleep = computers.length - working;
+  return [working && `${working} working`, asleep && `${asleep} asleep`].filter(Boolean).join(", ") || "Starts one for each task";
+}
+/** What a person must know before a signed-out account of the seller goes. */
+export function lostComputersWarning(count: number): string {
+  const one = count === 1;
+  return `Regular Staff can no longer reach or delete the ${one ? "cloud computer" : `${count} cloud computers`} of this account. ${one ? "It stays" : "They stay"} at ${CLOUD_SELLER.name} and can cost money. Work that is not pushed stays on ${one ? "it" : "them"}. If you can, sign in again first.`;
+}
+/** What the work of an agent costs, before a person gives its key. Null: no page of the company says it. */
+export function whoPays({ company, pays }: Pick<AgentSignIn, "company" | "pays">): string | null {
+  switch (pays) {
+    case null: return null;
+    case "use": return `You pay ${company} for what you use. This does not use your ${company} plan.`;
+    case "plan": return `This uses your ${company} plan.`;
+    case "plan_first": return `This uses your ${company} plan first. After that, you pay for what you use.`;
+  }
+}
+/** Who is signed in. A key names nobody, but can have an end. */
+export function signInLabel({ account_label, ends_at }: Pick<AgentSignIn, "account_label" | "ends_at">): string | null {
+  return account_label ?? (ends_at === null ? null : `Until ${new Date(ends_at * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`);
+}
+/** What the sign-in or the key of an agent does, in the list of connections. */
+export function agentWorksLine(signIn: Pick<AgentSignIn, "company" | "pays" | "kind">): string {
+  const works = "Works on cloud computers.";
+  if (signIn.kind === "address" || signIn.pays === null) return works;
+  return `${works} ${signIn.pays === "use" ? "You pay for what you use." : whoPays(signIn)}`;
+}
+/** Why an account of the cloud stays. */
+export const tasksRunThere = (count: number): string =>
+  count === 1 ? "1 task runs there. Move or finish it first." : `${count} tasks run there. Move or finish them first.`;

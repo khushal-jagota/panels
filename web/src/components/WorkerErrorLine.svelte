@@ -2,12 +2,11 @@
   /* A Worker or a command whose step errored: one red line, in the ErrorLine look. Pressed, it opens in
      place into the same red surface: what happened, and Cancel and the button that
      tries again. */
-  import { createQuery } from "@tanstack/svelte-query";
   import Button from "./Button.svelte";
   import ProblemLine from "./ProblemLine.svelte";
   import ConnectGitHubLink from "./connections/ConnectGitHubLink.svelte";
-  import { queries } from "../lib/queryCatalogue";
   import { machineName } from "../lib/ticketMachines";
+  import { readKnownMachines } from "../lib/machines/knownMachines.svelte";
   import { isCommandStage } from "../lib/lifecycle";
   import { errorMessage } from "../lib/ui";
   import { commandErrorWords, workerErrorWords } from "../lib/workerError";
@@ -15,9 +14,9 @@
   import type { ValidWorkspaceTicket } from "../lib/ticketWorkspace/contracts";
 
   let { ticket, restart }: { ticket: ValidWorkspaceTicket; restart: WorkerRestart } = $props();
-  const machines = createQuery(() => queries.machines());
+  const machines = readKnownMachines();
   const words = $derived(ticket.worker_error_reason
-    ? isCommandStage(ticket) ? commandErrorWords(ticket.worker_error_reason) : workerErrorWords(ticket.worker_error_reason, ticket.unresolved_decision_feedback ?? [], machineName(ticket.locale, ticket.machine_id, machines.data?.machines), ticket.worker_error_detail)
+    ? isCommandStage(ticket) ? commandErrorWords(ticket.worker_error_reason) : workerErrorWords(ticket.worker_error_reason, ticket.unresolved_decision_feedback ?? [], machineName(ticket.locale, ticket.machine_id, machines.list), ticket.worker_error_detail)
     : null);
   let open = $state(false);
   $effect(() => { if (restart.error) open = true; });
