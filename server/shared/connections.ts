@@ -24,6 +24,15 @@ export interface ServiceCatalog {
   /** The categories that the page offers, each with the services that stand first in it. */
   groups: Array<{ name: string; first: string[] }>;
 }
+/** What one approval lets a script do. */
+export type ScriptCovers = 'reading' | 'everything';
+export interface ApprovedScript {
+  approval_id: string;
+  name: string;
+  covers: ScriptCovers;
+  /** A script of Regular Staff itself. It never asks, so a person can only turn it off. */
+  built_in: boolean;
+}
 export interface ConnectionAccount {
   account_id: string;
   service: string;
@@ -32,6 +41,8 @@ export interface ConnectionAccount {
   name: string | null;
   auth_type: string;
   permission: ConnectionPermission;
+  /** The scripts that a person approved, and that ask again without the approval. */
+  scripts: ApprovedScript[];
   state: AccountState;
   stopped_at: number | null;
   updated_at: number;

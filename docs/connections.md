@@ -34,7 +34,11 @@ A new account starts on "Ask before changes". GitHub starts on "No permissions".
 
 A tool of an MCP address counts as reading or changing only if the service says so. The connector calls every other such tool "destructive", so Regular Staff shows "does not say".
 
-A request outside the list of tools asks each time, and its card shows the whole request. Under "No permissions" it runs. A script gets one approval for one account, until the script changes. The home gets the name and the SHA-256 of the script from the machine, so this shows a changed script and does not stop an agent that lies.
+A request outside the list of tools asks each time, and its card shows the whole request. Under "No permissions" it runs. A script gets one approval for one account, until the script changes. The home gets the name and the SHA-256 of the script from the machine, so this shows a changed script and does not stop an agent that lies. The permissions of the account list each approved script, and the User can take an approval back with "Ask again".
+
+An approval covers everything or only reading. "Only reading" lets the tools run that say they read, and the raw requests in `permissions/logic/raw_reads.ts`. It blocks all else, also under "No permissions". An approval on a card covers everything.
+
+A script of Regular Staff itself is a built-in script. The home passes its name to `ask` or `run` as the caller, and no request from outside can do that. It always needs an approval, and without one it is blocked and makes no card. Its approval has no SHA-256, because each update would end it. The User takes it back with "Turn off".
 
 The User and The Boss can change permissions. Only the User can answer a card. The Boss changes them with `panels service permissions`, and the chat shows the change with "Undo".
 

@@ -2,6 +2,7 @@ import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type {
   AccountState,
+  ApprovedScript,
   ConnectionAccount,
   ConnectionPermission,
 } from '../../shared/connections.ts';
@@ -72,6 +73,7 @@ export function resolve_account(sql: ReadSql, named: string): AccountRow {
 export function public_account(
   row: AccountRow,
   permission: ConnectionPermission,
+  scripts: ApprovedScript[],
 ): ConnectionAccount {
   return {
     account_id: row.account_id,
@@ -80,6 +82,7 @@ export function public_account(
     name: row.name,
     auth_type: row.auth_type,
     permission,
+    scripts,
     state: row.state,
     stopped_at: row.stopped_at,
     updated_at: row.updated_at,

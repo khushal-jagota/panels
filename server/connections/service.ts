@@ -1,4 +1,3 @@
-import type { RequestContext } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { RequestCardRuntime } from '../request_cards/service.ts';
@@ -13,7 +12,7 @@ import type { ConnectorOutcome, ConnectorTool } from './connector/client.ts';
 import { ConnectorUnavailable } from './connector/process.ts';
 import type { Connector } from './connector/process.ts';
 import { failed, NO_ANSWER, NO_ANSWER_MESSAGE } from './contracts.ts';
-import type { ActionAnswer, ActionRequest, ActionResult } from './contracts.ts';
+import type { ActionAnswer, ActionRequest, ActionResult, Caller } from './contracts.ts';
 import { Permissions } from './permissions/index.ts';
 import type { Permit } from './permissions/index.ts';
 
@@ -97,7 +96,7 @@ export class ConnectionOperations {
   }
 
   /** Asks the permissions, acts, and gives the result, the refusal of the service or the card. */
-  async run(ctx: RequestContext, request: ActionRequest): Promise<ActionAnswer> {
+  async run(ctx: Caller, request: ActionRequest): Promise<ActionAnswer> {
     const row = this.accounts.find(request.account);
     const tool = request.tool === null ? null : await this.find_tool(row, request.tool);
     const program = this.program(row);

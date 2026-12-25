@@ -71,7 +71,13 @@ export class Accounts {
     return database.read((sql) =>
       data
         .list_accounts(sql)
-        .map((row) => data.public_account(row, permissions.permission(sql, row.account_id))),
+        .map((row) =>
+          data.public_account(
+            row,
+            permissions.permission(sql, row.account_id),
+            permissions.scripts(sql, row.account_id),
+          ),
+        ),
     );
   }
   show(account_id: string): ConnectionAccount {
@@ -80,6 +86,7 @@ export class Accounts {
       data.public_account(
         data.read_account(sql, account_id),
         permissions.permission(sql, account_id),
+        permissions.scripts(sql, account_id),
       ),
     );
   }

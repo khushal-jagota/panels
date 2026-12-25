@@ -5,6 +5,7 @@ import { createApp } from '../app.ts';
 import { create_connections } from '../connections/compose.ts';
 import { connection_paths } from '../connections/configuration.ts';
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
+import { is_raw_read } from '../connections/permissions/logic/raw_reads.ts';
 import { mark_restored } from '../connections/restored.ts';
 import { createConnectionRoutes } from '../connections/routes.ts';
 import {
@@ -186,8 +187,11 @@ async function home() {
     await operations.close({ deadline: monotonic_seconds() + 10 });
   });
   const headers = { Authorization: `Bearer ${issue_launch_token(f.database, conversation_id)}` };
-  const call = async (method: 'GET' | 'POST' | 'PATCH' | 'PUT', path: string, payload?: object) =>
-    await app.inject({ method, url: '/api/connections' + path, payload });
+  const call = async (
+    method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
+    path: string,
+    payload?: object,
+  ) => await app.inject({ method, url: '/api/connections' + path, payload });
   const agent = async (path: string, payload: object) =>
     await app.inject({ method: 'POST', url: '/api/connections' + path, payload, headers });
   const connect = async (extra: object = {}) =>
@@ -221,7 +225,7 @@ async function home() {
 }
 
 test('an action reaches the service only as the permissions of its account say', async () => {
-  const { ticket_id, operations, connector, sent, call, agent, connect, card } = await home();
+  const { f, ticket_id, operations, connector, sent, call, agent, connect, card } = await home();
   connector.accepts = false;
   expect((await connect()).json().error.message).toBe('The service did not accept this key.');
   expect(connector.logins.size).toBe(0);
@@ -327,6 +331,34 @@ test('an action reaches the service only as the permissions of its account say',
   expect((await run(null, { script: { ...script, sha256: 'b'.repeat(64) } })).state).toBe(
     'waiting',
   );
+  const [approved] = (await call('GET', '')).json().accounts[0].scripts;
+  expect(approved).toMatchObject({ name: 'check.py', covers: 'everything', built_in: false });
+  const taken = `/accounts/${account}/scripts/${approved.approval_id}`;
+  expect((await call('DELETE', taken)).json().scripts).toEqual([]);
+  expect((await run(null, { script })).state).toBe('waiting');
+
+  // A script of the home never asks. Its approval for reading holds back all else, also under
+  // "No permissions", and an agent cannot use its name.
+  const memory = { built_in: 'memory', name: 'Memory' };
+  const home_run = (tool: string | null) =>
+    operations.run(memory, { account, tool, input: { method: 'GET', endpoint: '/notes' } });
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
+  await expect(home_run('list_notes')).rejects.toThrow('not approved');
+  f.database.write((tx) => permissions.approve_built_in(tx, account, memory, 'reading'));
+  expect((await home_run('list_notes')).state).toBe('done');
+  for (const blocked of ['add_note', 'unlabelled', null])
+    await expect(home_run(blocked)).rejects.toThrow('can only read');
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'changes' });
+  const named = { script_id: 'memory', name: 'Memory', sha256: 'c'.repeat(64) };
+  expect((await run(null, { script: named })).state).toBe('waiting');
+  const reads = { invented: [{ method: 'GET', endpoint: '/notes/*' }] } as const;
+  const raw = (endpoint: string, method = 'GET', headers = {}) =>
+    is_raw_read('invented', { method, endpoint, headers }, reads);
+  expect(raw('/notes/1')).toBe(true);
+  expect([raw('/notes/..'), raw('/notes/1/x'), raw('/notes/1?a'), raw('/notes/1', 'POST')]).toEqual(
+    [false, false, false, false],
+  );
+  expect(raw('/notes/1', 'GET', { 'X-HTTP-Method-Override': 'DELETE' })).toBe(false);
 });
 
 test('a refused login and a lost key show signed out, and a new sign-in continues the agent', async () => {
