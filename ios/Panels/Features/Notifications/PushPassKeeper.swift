@@ -4,13 +4,15 @@ import Security
 
 private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "Push")
 
-/// Makes, renews and deletes the pass of each home. Each change is saved before it is sent, so a
-/// lost answer or the end of the app cannot hide a right that a home still has.
+/// Makes, renews and deletes the pass of each connection to a home. Each change is saved before it
+/// is sent, so a lost answer or the end of the app cannot hide a right that a home still has.
 @MainActor final class PushPassKeeper {
     private let storage: PushPassStorage
     private let service: PushService
     private var sending: Task<Void, Never>?
     private var waitUntil = Date.distantPast
+    /// A wait of one delete holds back no other one, and neither does a wait of a pass.
+    private var deleteAfter: [String: Date] = [:]
 
     init(storage: PushPassStorage = .shared, session: URLSession = .shared) {
         self.storage = storage
@@ -20,8 +22,8 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
     // MARK: Renew
 
     /// The service has these addresses when this returns. The home can then get them.
-    func renew(forHome homeID: String, appleToken: String) async throws -> PushPass {
-        try await send(homeID) { $0.alert = try Self.address($0.alert, for: appleToken) }
+    func renew(for connection: UUID, appleToken: String) async throws -> PushPass {
+        try await send(connection) { $0.alert = try Self.address($0.alert, for: appleToken) }
     }
 
     /// ActivityKit gives its tokens some time after a start. A missing token keeps the address, and
@@ -38,12 +40,12 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
             try change(&next)
             if next == pass { return pass }
         }
-        return try await send(pass.homeID, change)
+        return try await send(pass.connection, change)
     }
 
-    private func send(_ homeID: String, _ change: (inout PushPass) throws -> Void) async throws -> PushPass {
+    private func send(_ connection: UUID, _ change: (inout PushPass) throws -> Void) async throws -> PushPass {
         guard Date.now >= waitUntil else { throw PushService.Unavailable() }
-        var pass = try storage.read().passes.first { $0.homeID == homeID } ?? Self.make(forHome: homeID)
+        var pass = try storage.read().passes.first { $0.connection == connection } ?? Self.make(for: connection)
         try change(&pass)
         var known = 0
         // An address that the service refuses as old or closed gets a new number or a new pass.
@@ -65,8 +67,8 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
             case .oldRevision(let revision):
                 known = revision
             case .closed, .wrongKey:
-                let new = try Self.make(forHome: homeID)
-                pass = PushPass(id: new.id, phoneKey: new.phoneKey, messageKey: new.messageKey, homeID: homeID,
+                let new = try Self.make(for: connection)
+                pass = PushPass(id: new.id, phoneKey: new.phoneKey, messageKey: new.messageKey, connection: connection,
                                 alert: try current.alert.map { try Self.address(nil, for: $0.token) },
                                 cardStart: try current.cardStart.map { try Self.address(nil, for: $0.token) },
                                 cardUpdate: try current.cardUpdate.map { try Self.address(nil, for: $0.token) })
@@ -84,7 +86,7 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
 
     private func save(_ pass: PushPass) throws {
         var all = try storage.read()
-        all.passes.removeAll { $0.homeID == pass.homeID }
+        all.passes.removeAll { $0.connection == pass.connection }
         all.passes.append(pass)
         try storage.write(all)
     }
@@ -97,9 +99,9 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
 
     /// Puts passes on the delete list. `sendDeletes` tells the service. It returns the passes that
     /// end.
-    @discardableResult func retire(where leaves: (_ homeID: String) -> Bool) throws -> [PushPass] {
+    @discardableResult func retire(where leaves: (_ connection: UUID) -> Bool) throws -> [PushPass] {
         var all = try storage.read()
-        let left = all.passes.filter { leaves($0.homeID) }
+        let left = all.passes.filter { leaves($0.connection) }
         guard !left.isEmpty else { return [] }
         all.passes.removeAll { left.contains($0) }
         all.deletes += left.map { PushPassDelete(id: $0.id, phoneKey: $0.phoneKey) }
@@ -114,7 +116,7 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
     /// Each entry stays until the service answers.
     func sendDeletes() async {
         while let sending { await sending.value }
-        guard Date.now >= waitUntil, let deletes = try? storage.read().deletes, !deletes.isEmpty else { return }
+        guard let deletes = try? storage.read().deletes.filter({ (deleteAfter[$0.id] ?? .distantPast) <= .now }), !deletes.isEmpty else { return }
         let task = Task {
             defer { sending = nil }
             for entry in deletes {
@@ -124,8 +126,7 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
                     all.deletes.removeAll { $0 == entry }
                     try? storage.write(all)
                 case .unavailable(let seconds):
-                    wait(seconds)
-                    return
+                    if let seconds { deleteAfter[entry.id] = .now.addingTimeInterval(seconds) }
                 default:
                     pushLog.error("The push service refused the delete of a pass.")
                 }
@@ -137,8 +138,8 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
 
     // MARK: Secrets
 
-    nonisolated private static func make(forHome homeID: String) throws -> PushPass {
-        PushPass(id: try secret(16), phoneKey: try secret(32), messageKey: try secret(32), homeID: homeID)
+    nonisolated private static func make(for connection: UUID) throws -> PushPass {
+        PushPass(id: try secret(16), phoneKey: try secret(32), messageKey: try secret(32), connection: connection)
     }
 
     /// A new Apple token always gets a new address. The order rules of the home depend on it.

@@ -24,7 +24,7 @@ struct HomePushRegistration: Codable, Equatable {
     var told = false
     /// Nil for a home that sends directly.
     var passID: String?
-    var homeID: String?
+    var connection: UUID?
 }
 
 protocol NativePushRegistering: Sendable {

@@ -142,6 +142,7 @@ enum SettingsServerAddress {
         var selected: SavedHome
         var homes: [String: Binding] = [:]
         var origins: [String: String] = [:]
+        var connection: UUID?
     }
 
     // Draft edits and view updates ask for a storage key. Read the selection each time,
@@ -164,9 +165,17 @@ enum SettingsServerAddress {
         return book.homes[id]?.proof.address ?? address
     }
 
-    /// The latest verified address of the home with this ID.
-    static func address(ofHome id: String, in defaults: UserDefaults = .standard) -> URL? {
-        book(in: defaults)?.homes[id]?.proof.address
+    /// It names one connection to one home, and each push pass belongs to one. It holds through a
+    /// move that the home announced. Each other change of home makes a new one, also when the next
+    /// home states the same ID.
+    @MainActor static func connection(to address: URL, in defaults: UserDefaults = .standard) -> UUID? {
+        guard var book = book(in: defaults), book.selected.address == address, book.selected.location != nil else { return nil }
+        if let connection = book.connection { return connection }
+        let connection = UUID()
+        book.connection = connection
+        guard let data = try? JSONEncoder().encode(book) else { return nil }
+        defaults.set(data, forKey: key)
+        return connection
     }
 
     static func storage(_ url: URL, in defaults: UserDefaults = .standard) -> URL {
@@ -195,7 +204,7 @@ enum SettingsServerAddress {
         defaults.set(url.absoluteString, forKey: key)
     }
 
-    @MainActor static func select(_ home: SavedHome, newDeviceID: String? = nil, originalAddress: URL? = nil, in defaults: UserDefaults = .standard) throws {
+    @MainActor static func select(_ home: SavedHome, newDeviceID: String? = nil, originalAddress: URL? = nil, announced: Bool = false, in defaults: UserDefaults = .standard) throws {
         var next = book(in: defaults) ?? Book(selected: home)
         if let proof = home.location {
             let prior = next.homes[proof.id]
@@ -211,6 +220,8 @@ enum SettingsServerAddress {
         } else if next.homes.values.contains(where: { LocalStore.origin($0.storage) == LocalStore.origin(home.address) }) {
             throw URLError(.badServerResponse)
         }
+        let same = next.selected.address == home.address && next.selected.location?.id == home.location?.id
+        if !announced, originalAddress == nil, !same { next.connection = UUID() }
         next.selected = home
         let data = try JSONEncoder().encode(next)
 #if os(iOS)
@@ -247,7 +258,7 @@ enum SettingsServerAddress {
             return
         }
         if saved.location != proof {
-            try select(SavedHome(address: proof.address, location: proof), in: defaults)
+            try select(SavedHome(address: proof.address, location: proof), announced: true, in: defaults)
         }
     }
 

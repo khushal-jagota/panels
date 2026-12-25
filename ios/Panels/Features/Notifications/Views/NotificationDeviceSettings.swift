@@ -27,7 +27,7 @@ struct NotificationDeviceSettings: View {
             }
         } header: { SettingsHeading("This device") } footer: {
             if way == .service {
-                Text("Your notifications go through our push service. It cannot read their words. It sees only the two numbers of the Lock Screen card.")
+                Text("Your notifications go through our push service. It cannot read their words. It sees which phone gets one, when, its size and if it is urgent, and the numbers on the Lock Screen card.")
             }
         }
             .listRowBackground(PanelsTheme.raised)

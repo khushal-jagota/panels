@@ -125,9 +125,10 @@ that uses the service never gets an Apple token.
 
 `PushPassKeeper` owns the passes. A pass has an ID, a phone key, a message key and one address
 for each Apple token: alerts, card starts and the card in use. A new Apple token always gets a
-new address. A pass belongs to the server ID that the home states in its answers, never to an
-address. A home that moved keeps its pass. A home that uses the service but states no ID gets no
-pass. Only the home in use has a pass, and the app puts each other pass on the delete list. Each request to the
+new address. A pass belongs to one connection to one home (`SettingsServerAddress.connection`). It
+stays when the home announces its own move. Each other change of home puts it on the delete list,
+also when the next home states the same ID, and the next registration makes new secrets. A home that
+uses the service but states no ID gets no pass. The app renews the pass at each return. Each request to the
 service has a higher revision. The service deletes each address that a request leaves out, so the
 app sends the saved card addresses until ActivityKit reports that the card is gone. The app gives
 card tokens to the service before it reports their addresses to the home.
@@ -135,7 +136,8 @@ card tokens to the service before it reports their addresses to the home.
 The passes are one item in the shared Keychain. It stays on this iPhone and is readable after the
 first unlock. The same item holds the delete list. Turn off, a change of home, a withdrawn
 permission and Remove each put passes on that list. The app sends the deletes at each start and
-each return, also with no home, until the service answers. An entry has only the pass ID and the
+each return, also with no home or no screen, until the service answers. A delete that must wait
+does not hold back the others. An entry has only the pass ID and the
 phone key. It survives Remove and names no home. The words "A notification can still arrive" show
 only while the delete waits.
 
