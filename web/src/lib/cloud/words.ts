@@ -43,7 +43,10 @@ export function cloudStatusLine(cloud: CloudView | null | undefined): CloudStatu
 
 /** Who has the computer, as a person calls it in a sentence. */
 export type CloudOwnerKind = "ticket" | "manager";
-export type CloudStep = "sign_in" | "try_again" | "start_new" | "open_billing" | "see_computers" | "change_plan" | "delete_with_work" | "ask_to_push";
+/** A step that only opens a page. */
+export type CloudLink = "open_billing" | "see_computers" | "change_plan";
+export type CloudAct = "sign_in" | "try_again" | "start_new" | "delete_with_work" | "ask_to_push";
+export type CloudStep = CloudLink | CloudAct;
 export type CloudProblemWords = {
   /** Neutral: nothing is broken, and no person must act. */
   tone: "red" | "neutral";
