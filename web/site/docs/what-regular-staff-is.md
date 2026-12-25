@@ -11,7 +11,7 @@ One agent is easy to follow. You ask, you wait, you read the answer.
 
 Ten agents are not. One is finished and waits for you. One has a question. One went the wrong way an hour ago. To find out which, you open each chat and read. The agents do the work, and you spend your day watching them.
 
-Regular Staff does the watching. You see a piece of work when it needs you, and not before.
+Regular Staff does the watching. It brings a piece of work to you when it needs you. You can also look at any time.
 
 ## How it works
 

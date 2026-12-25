@@ -13,7 +13,7 @@ export const GROUPS = [
   {
     title: "Short answers",
     pages: [
-      "Does my computer have to stay on?", "How is this different from Claude Code or Codex alone?", "Is it free?",
+      "Does my computer have to stay on?", "How is this different from Claude Code or Codex alone?",
       "Can I use my Claude or ChatGPT plan?", "Can I use it on Windows?", "Can two Workers break each other's work?",
       "How do I stop an agent?", "Does it release things without asking me?",
     ],
