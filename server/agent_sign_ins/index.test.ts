@@ -208,7 +208,7 @@ test('a fault of a company keeps the sign-in, and a refused one asks for a perso
   const present = await borrowed();
   expect((await borrowed()).secret).toBe(present.secret);
   expect(program.calls('models')).toBe(2);
-  now += 201_000;
+  now = Date.now() + 201_000;
   await expect(borrowed()).rejects.toMatchObject({ code: 'retry_later' });
   program.order({ renewal: 'refused' });
   now += 31_000;
