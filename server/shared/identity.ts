@@ -9,6 +9,13 @@ export interface Principal extends PrincipalValue {
   kind: 'owner' | 'chief' | 'manager' | 'ticket' | 'agent' | 'reviewer' | 'unidentified';
 }
 
+/** Who can review a stage. The server and the web app both check a Reviewer against this list. */
+export const REVIEWER_KINDS = ['owner', 'chief', 'manager', 'agent'] as const;
+export type ReviewerKind = (typeof REVIEWER_KINDS)[number];
+export function isReviewerKind(value: unknown): value is ReviewerKind {
+  return (REVIEWER_KINDS as readonly unknown[]).includes(value);
+}
+
 export const CHIEF_LABEL = 'The Boss';
 export const NO_FURTHER_REVIEW = 'No further review';
 export function reviewerLabel(value: PrincipalValue): string {
