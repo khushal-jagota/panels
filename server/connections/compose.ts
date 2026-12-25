@@ -38,6 +38,7 @@ export function create_connections(
     remove_old_key_file: () => saved_keys.remove_old_key_file(),
     unsettled_restore: () => unsettled_restore(directory),
     restore_is_settled: () => restore_is_settled(directory),
+    renewable_logins: () => vault.renewable_logins(),
     seal: (text) => database.write((tx) => vault.seal(tx, text)),
     unseal: (sealed) => vault.unseal(sealed),
   });

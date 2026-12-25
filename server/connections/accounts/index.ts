@@ -54,6 +54,8 @@ export interface AccountsRuntime {
   now(): number;
   /** What a service is called, and its MCP address when it signs in through one. */
   service(service: string): { name: string; mcp_address: string | null; google: boolean };
+  /** By its ID in the connector. */
+  renewable_logins(): ReadonlyMap<string, { ends_at: number; lifetime: number }>;
   seal(text: string): string;
   unseal(sealed: string): string | null;
 }
@@ -119,6 +121,28 @@ export class Accounts {
       if (data.find_account(tx, row.account_id)?.connector_id === row.connector_id)
         data.stop_account(tx, row.account_id, this.runtime.now());
     });
+  }
+
+  /**
+   * Renews each of these accounts when less than half of its time is left, so that a copy of its
+   * login on another machine works for long after the home goes away.
+   */
+  async renew_early(account_ids: ReadonlySet<string>): Promise<void> {
+    const { database, client } = this.runtime;
+    const logins = this.runtime.renewable_logins();
+    for (const row of database.read(data.list_accounts)) {
+      const login = row.state === 'active' && logins.get(row.connector_id!);
+      if (!login || !account_ids.has(row.account_id)) continue;
+      if (login.ends_at - this.runtime.now() * 1000 >= login.lifetime / 2) continue;
+      try {
+        await this.heard(
+          row,
+          await client.renew(row.connector_service, row.connector_id!, login.ends_at),
+        );
+      } catch (error) {
+        console.warn('one login was not renewed early', row.service, String(error));
+      }
+    }
   }
 
   /** Asks the service with a small read. Without one, only its 401 says that the login is dead. */
