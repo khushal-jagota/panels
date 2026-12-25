@@ -406,20 +406,29 @@ export class ServerMoveCoordinator {
     const { write_admission: admission } = this.options;
     const { signal } = this.run_lifetime;
     const move_id = attempt.move_id;
-    admission.close('move', 'sealed', move_id);
+    // Running work can still save its end, such as the card of a sign-in that just connected.
+    admission.close('move', 'writes_closed', move_id);
     try {
       this.write(pause_begun(attempt, this.now()));
       const drain = AbortSignal.any([
         signal,
         AbortSignal.timeout(SERVER_MOVE_DRAIN_SECONDS * 1000),
       ]);
-      await admission.drain(drain);
-      const rested = admission.drained && (await settles(this.options.rest_connections(), drain));
+      const { rest_connections } = this.options;
+      let rested = false;
+      // Work can save, and start the connector again, while the connector ends.
+      do {
+        await admission.drain(drain);
+        rested = await settles(rest_connections(), drain);
+      } while (rested && !admission.drained);
       signal.throwIfAborted();
-      if (!rested)
+      // Nothing waits between the last look at the running work and this.
+      if (rested) admission.close('move', 'sealed', move_id);
+      if (!rested || !(await settles(rest_connections(), drain)))
         throw new Error(
           `running operations did not finish within ${SERVER_MOVE_DRAIN_SECONDS} seconds`,
         );
+      signal.throwIfAborted();
       const copied = this.copy_state(move_id, signal);
       this.copying = copied.then(
         () => {},

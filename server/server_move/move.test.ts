@@ -209,6 +209,8 @@ test('the pause holds the server and lists the database copy with every earlier 
   folders.push(apple_key);
   const states: (string | undefined)[] = [];
   let rested_before_copy = false;
+  let saves_in_rest = 0;
+  let sealed_over_work = true;
   const move: ServerMoveCoordinator = coordinator(
     folder,
     async () => answer,
@@ -226,6 +228,14 @@ test('the pause holds the server and lists the database copy with every earlier 
       rest_connections: async () => {
         const { move_id } = move.view()!;
         rested_before_copy ||= !existsSync(join(folder.root, SERVER_MOVE_DIRECTORY, move_id));
+        // The first rest: another save comes in, so the pause must look again before it seals.
+        if (saves_in_rest++ === 0) {
+          const late = folder.admission.lease('save');
+          setTimeout(() => {
+            sealed_over_work = folder.admission.sealed;
+            late.release();
+          }, 50);
+        }
       },
     },
   );
@@ -276,9 +286,22 @@ test('the pause holds the server and lists the database copy with every earlier 
     during_copy = 0,
     paused = false;
   while (count < before_pause) check_in(folder, ++count);
+  // Risk: a sign-in used its code before the pause, and cannot save its account and its card.
+  const { admission } = folder;
+  const sign_in = Promise.withResolvers<void>();
+  const card_saves: boolean[] = [];
+  const save_card = () => admission.lease('save', (admitted) => card_saves.push(admitted));
+  const signed_in = admission.lease('save', async () => {
+    await sign_in.promise;
+    save_card();
+  });
   const pausing = move.pause(folder.target.machine_id, view.move_id).finally(() => {
     paused = true;
   });
+  expect(admission.admits('write')).toBe(false);
+  sign_in.resolve();
+  await signed_in;
+  expect(card_saves).toEqual([true]);
   while (!paused) {
     check_in(folder, ++count);
     if (existsSync(join(folder.root, SERVER_MOVE_DIRECTORY, view.move_id, 'planner.db')))
@@ -286,6 +309,7 @@ test('the pause holds the server and lists the database copy with every earlier 
     await new Promise((resolve) => setImmediate(resolve));
   }
   const files = await pausing;
+  expect(sealed_over_work).toBe(false);
   expect(files.left_out).toEqual({ count: 1, names: ['files/tickets/t_1/artifacts/link.md'] });
   expect(during_copy).toBeGreaterThan(0);
   expect(last_check_in(folder, folder.database)).toBe(count);

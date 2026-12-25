@@ -156,7 +156,7 @@ A [backup](backups.md) holds the encrypted logins and not the key. A restore by 
 
 A new sign-in and this check remove an old login only from the home. They do not tell the service, because a service such as Google then ends each login of that person. "Disconnect" tells the service, except when another account is the same person.
 
-A move of the server to another machine takes the logins and the key with it. The pause waits until the connector has ended every call, also one that the home gave up, because a call can renew a login. A sign-in that comes back during the pause saves nothing: its page tries again by itself. When the new server has taken over, the old one deletes its logins and their key.
+A move of the server to another machine takes the logins and the key with it. The pause first closes new work and lets running work save its end, also the card of a sign-in. It waits until the connector has ended every call, also one that the home gave up, because a call can renew a login. Then it closes every save and copies. A sign-in that comes back after that saves nothing: its page tries again by itself. When the new server has taken over, the old one deletes its logins and their key.
 
 ### The old key file
 
