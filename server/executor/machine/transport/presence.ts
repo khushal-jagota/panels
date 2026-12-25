@@ -171,7 +171,7 @@ export interface MachineLeaseOptions {
   /** Each accepted lease hands its server move notice, or null, to the move runner. */
   readonly server_move?: { notice(notice: ServerMoveNotice | null): void };
   /** After each accepted lease, so the host can follow a server address that changed. */
-  readonly after_lease?: () => void;
+  readonly after_lease?: (connections_copy: string | null) => void;
   readonly replaced: () => void;
   readonly holds_old_server?: boolean;
   /** The server that this machine knew before the request. */
@@ -340,7 +340,7 @@ export class MachineLeaseLoop {
     this.away = false;
     presence.accepted(reply.agent_started_turns === true, reply.native_timers === true);
     updates.offer(reply.update);
-    this.options.after_lease?.();
+    this.options.after_lease?.(reply.connections_copy ?? null);
     this.options.server_move?.notice(reply.server_move ?? null);
     this.schedule_workspace_cleanup();
     try {

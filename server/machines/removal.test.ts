@@ -37,6 +37,7 @@ import { ExecutorPaths } from '../executor/machine/configuration.ts';
 import { KeptWorkSearch } from '../executor/machine/removal/kept_work.ts';
 import { server_install_root } from '../executor/machine/server_move/logic.ts';
 import { order_removal, removal_order } from '../executor/machine/removal/order.ts';
+import { copy_folder, store_folder } from '../connections/replica/saved.ts';
 import { COPY_MARKER } from '../skills/native_publication.ts';
 import { remove_once, server_confirms_removal } from '../executor/machine/removal/run.ts';
 import { MachineHttpClient } from '../executor/machine/transport/http.ts';
@@ -292,6 +293,14 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   s.lease(Number.MAX_SAFE_INTEGER);
   await expect(s.removals.gone(machine_id, HOME_MACHINE_ID)).rejects.toThrow('answers again');
   s.lease(0);
+  const logins = [{ service_name: 'Fictional Notes', account_name: 'Studio' }];
+  database.write((tx) =>
+    tx.run(
+      "INSERT INTO connection_copies(machine_id,account_id,service_name,account_name,sent_at) VALUES(?,'a_1','Fictional Notes','Studio',1)",
+      [machine_id],
+    ),
+  );
+  expect(s.removals.view(machine_id)).toMatchObject({ logins });
 
   // A failure after the write must not hold the work back.
   vi.spyOn(system, 'leave_removed_machine').mockRejectedValueOnce(new Error('no answer'));
@@ -299,6 +308,7 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   expect(operation!.items).toHaveLength(4);
   expect(operation!.items.filter(({ owner }) => owner.kind === 'chief')).toHaveLength(1);
   expect(s.listed()).not.toContain('Studio Mac');
+  expect(database.read(removed_machines_with_work)).toMatchObject([{ count: 0, logins }]);
   expect(read(database, ticket.id)).toMatchObject({
     machine_id: HOME_MACHINE_ID,
     conversation_id: null,
@@ -504,7 +514,15 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
       },
       new AbortController().signal,
     );
+  // Risk: a machine that keeps work keeps the logins too, and the home says that it has none.
+  const copy = copy_folder(paths.root);
+  const copied = [join(copy, 'key'), join(store_folder(copy), 'connect.sqlite')];
+  for (const path of copied) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, 'an invented login');
+  }
   expect(await remove()).toBe('kept');
+  expect(copied.filter((path) => existsSync(path))).toEqual([]);
   expect(existsSync(checkout)).toBe(true);
   expect(database.read(removed_machines_with_work)).toMatchObject([
     {

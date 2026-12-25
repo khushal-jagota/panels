@@ -57,11 +57,14 @@ struct MachinesView: View {
                 (Text(machine.isAway ? "Away" : "Available").foregroundStyle(machine.isAway ? PanelsTheme.PageKit.attention : PanelsTheme.muted)
                     + Text(" " + machine.workLine).foregroundStyle(PanelsTheme.muted))
                     .font(PanelsTheme.TypeScale.small)
+                if let line = machine.worksAloneLine {
+                    Text(line).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                }
                 ForEach(notices, id: \.text) { notice in
                     Text(notice.text).font(PanelsTheme.TypeScale.small)
                         .foregroundStyle(notice.needsAttention ? PanelsTheme.PageKit.attention : PanelsTheme.muted)
                 }
-            }.systemCopyText(([machine.name, (machine.isAway ? "Away, " : "Available, ") + machine.workLine] + notices.map(\.text)).joined(separator: "\n"))
+            }.systemCopyText(([machine.name, (machine.isAway ? "Away, " : "Available, ") + machine.workLine] + [machine.worksAloneLine].compactMap(\.self) + notices.map(\.text)).joined(separator: "\n"))
         } menu: {
             if editing != machine.machineId { menu(machine, move: move) }
         } below: {

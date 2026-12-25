@@ -16,6 +16,7 @@ import type { KeptWork } from '../../wire.generated.ts';
 import type { ExecutorPaths } from '../configuration.ts';
 import { failure_detail } from '../failure_detail.ts';
 import { FilesService } from '../files.ts';
+import { delete_copy } from '../../../connections/replica/door.ts';
 import { OutboxStore } from '../storage/outbox.ts';
 import { MachineArtifactSync, artifact_sync_folders } from '../transport/artifact_sync.ts';
 import { ExecutorHttpError, says_removed } from '../transport/errors.ts';
@@ -150,6 +151,8 @@ export async function remove_once(
       await unlink(paths.removal_order);
       return 'known_again';
     }
+    // Before the search, because a machine that keeps work must not keep the logins too.
+    delete_copy(paths.root);
     if (!order.erasing) {
       outbox = await OutboxStore.open(
         paths.spool,

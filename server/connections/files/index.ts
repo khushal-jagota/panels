@@ -1,6 +1,6 @@
 /** Files from and for the tools of a service. Only the agent that asked, and the User, get one. */
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { PlannerError } from '../../core/contracts.ts';
@@ -45,6 +45,11 @@ export class ServiceFiles {
   private readonly uploads = new Map<string, Upload>();
   constructor(runtime: ServiceFilesRuntime) {
     this.runtime = runtime;
+    // Nothing comes in yet, so each file here is from a home that stopped.
+    rmSync(this.incoming, { recursive: true, force: true });
+  }
+  private get incoming(): string {
+    return join(this.runtime.directory, 'incoming');
   }
   private stored(file_id: string): string {
     return join(this.runtime.directory, 'files', file_id);
@@ -122,9 +127,8 @@ export class ServiceFiles {
     }
   }
   private async waiting_path(): Promise<string> {
-    const folder = join(this.runtime.directory, 'incoming');
-    await mkdir(folder, { recursive: true, mode: 0o700 });
-    return join(folder, randomUUID());
+    await mkdir(this.incoming, { recursive: true, mode: 0o700 });
+    return join(this.incoming, randomUUID());
   }
   private async give_to_connector(owner: Owner, path: string, name: string) {
     const { fileId } = await this.runtime.client.save_file(path, name);
@@ -170,9 +174,6 @@ export class ServiceFiles {
     await rm(path, { force: true });
   }
   private async end_old_uploads(): Promise<void> {
-    if (this.uploads.size === 0)
-      // Nothing receives now, so each file here is from a home that stopped.
-      await rm(join(this.runtime.directory, 'incoming'), { recursive: true, force: true });
     for (const [id, upload] of this.uploads)
       if (upload.started_at < this.runtime.now() - FILE_SECONDS) await this.end_upload(id, upload);
   }
