@@ -39,6 +39,7 @@ const reads = new Set([
   '/api/managers/chief/settings',
   '/api/conversation-history/:kind/:owner_id',
   '/api/machines',
+  '/api/cloud-computers',
   '/api/executor/health',
   '/api/drivers',
   '/api/drivers/:driver_kind/icon',
