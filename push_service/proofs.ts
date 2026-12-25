@@ -76,6 +76,7 @@ export async function send_proof(
       proof: true,
     });
   } catch {
+    // The sender stopped in the middle, so the phone can still get it.
     log_fault('sender', 0);
     return unavailable();
   }

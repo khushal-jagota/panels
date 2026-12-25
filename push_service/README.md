@@ -65,7 +65,7 @@ npx wrangler@4.176.2 d1 execute regularstaff-push --remote --file schema.sql
 npx wrangler@4.176.2 deploy
 ```
 
-If Wrangler asks to replace an existing record, stop. The first start of the container can take some minutes. Then `/health` must say `"sender": true` and `NoKey` for both topics.
+If Wrangler asks to replace an existing record, stop. The first start of the container can take some minutes. Watch how long it takes. If a start needs more than ten minutes, the front stops the container and starts it again without an end. Then make `FIRST_ANSWER_MS` in `host.ts` higher and deploy again. After the start, `/health` must say `"sender": true` and `NoKey` for both topics.
 
 5. In the Cloudflare dashboard, set a billing alert. It warns, and it does not stop the service.
 6. Make the secret for the proofs. It goes directly to Cloudflare and does not appear on the screen.

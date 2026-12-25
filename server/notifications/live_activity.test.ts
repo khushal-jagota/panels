@@ -621,6 +621,12 @@ test('a card number that no clock gives starts no card, and a stored one is igno
   );
   expect(reserve([card('a')], now)!.plan).toMatchObject({ kind: 'start', generation: now * 1000 });
   expect(row().generation).toBe(now * 1000);
+  database.write((sql) =>
+    sql.run('UPDATE notification_live_activities SET generation=?', [Number.MAX_SAFE_INTEGER]),
+  );
+  // The card of the phone counts, although its number is lower than the stored one.
+  expect(huge(now * 1000)).toMatchObject({ applied: true, generation: now * 1000 });
+  expect(row()).toMatchObject({ generation: now * 1000, phase: 'active' });
   // A number inside the limit counts, as before.
   huge(most);
   expect(row()).toMatchObject({ generation: most, phase: 'active' });

@@ -18,7 +18,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Database, Networks, Services, Statement } from '../../push_service/contracts.ts';
 import { networks_of, respond } from '../../push_service/front.ts';
 import { HeldHealth, read_health } from '../../push_service/health.ts';
-import { ContainerHost } from '../../push_service/host.ts';
+import { ContainerHost, sender_of } from '../../push_service/host.ts';
 import { clean_up } from '../../push_service/passes.ts';
 import { serve } from '../../push_service/sender.ts';
 import type { NotificationIntent } from '../notifications/contracts.ts';
@@ -161,7 +161,8 @@ beforeEach(async () => {
     proof_key: PROOF_KEY,
     send: (request) => ask('/send', request),
     // A later test proves how long the state holds.
-    health: () => read_health(database, PROOF_KEY, (topics) => ask('/health', topics), now),
+    health: () =>
+      read_health(database, services.proof_key, (topics) => ask('/health', topics), now),
     permits: async (networks) => {
       asked_networks.push(networks);
       return permitted;
@@ -497,8 +498,13 @@ test('the daily limits hold for the phone, and a card can still end', async () =
   expect(await second.send('card_update', card('update'))).toEqual(limit);
   // A send that Apple does not take does not count, so a card can end after a long fault.
   apple.answer = { status: 503, reason: 'ServiceUnavailable' };
-  for (let i = 0; i < 60; i++)
+  const { send } = services;
+  for (let i = 0; i < 120; i++) {
+    // In the second half, our own sender gives no answer.
+    if (i === 60) services.send = async () => Promise.reject(new Error('off'));
     expect(await own.send('card_update', card('end'))).toMatchObject({ code: 'unavailable' });
+  }
+  services.send = send;
   apple.answer = { status: 200 };
   for (let i = 0; i < 50; i++)
     expect(await own.send('card_update', card('end'))).toMatchObject({ code: 'sent' });
@@ -612,6 +618,7 @@ test('the proof goes only to the phone, without a sound and at most five times a
 test('many questions with invented tokens hold back no message and leave nothing', async () => {
   const own = phone();
   await own.put(1);
+  await call('GET', '/health');
   apple.answer = BAD_TOKEN;
   await ask_proof(secret());
   expect(rows("SELECT * FROM counts WHERE subject LIKE 'proof:%'")).toEqual([]);
@@ -622,7 +629,11 @@ test('many questions with invented tokens hold back no message and leave nothing
   expect(await ask_proof(secret())).toEqual({ status: 503, code: 'unavailable' });
   expect(apple.pushes).toHaveLength(11);
   expect(await own.send('alert', alert())).toMatchObject({ code: 'sent' });
+  // Health, proofs and messages each have their own connection.
+  expect(apple.opened).toBe(3);
   await Promise.all(open);
+  // Their pushes can still arrive, so they count.
+  expect(rows("SELECT total FROM counts WHERE subject LIKE 'proof:%'")).toHaveLength(10);
   expect(await ask_proof(secret())).toMatchObject({ code: 'asked' });
 }, 20_000);
 
@@ -718,6 +729,8 @@ test('health tells apart the database, the sender, the key and Apple', async () 
     sender: true,
     apple_answers: { [APP]: 'NoKey', [CARD]: 'NoKey' },
   });
+  services.proof_key = undefined;
+  expect(await call('GET', '/health')).toMatchObject({ code: 'bad', proofs: false });
   sqlite.exec('DROP TABLE addresses');
   expect(await call('GET', '/health')).toMatchObject({ code: 'bad', database: false });
   expect(await own.send('alert', alert())).toEqual({ status: 503, code: 'unavailable' });
@@ -811,7 +824,7 @@ test('the front replaces a sender that runs and does not answer', async () => {
     getTcpPort: () => ({
       fetch: (_url: string, init?: RequestInit) =>
         new Promise<Response>((resolve, reject) => {
-          if (!silent) return resolve(Response.json({}));
+          if (!silent) return resolve(Response.json({ status: 200 }));
           init!.signal!.addEventListener('abort', () => reject(new Error('timeout')));
         }),
     }),
@@ -825,20 +838,44 @@ test('the front replaces a sender that runs and does not answer', async () => {
     protected readonly source = '';
   }
   const host = new Host({ container, storage }, { VERSION: { id: '1' }, DB: services.database });
+  /** Moves the clock until the answer is there. */
+  const finished = async <Result>(answer: Promise<Result>): Promise<Result> => {
+    let waits = true;
+    void answer.finally(() => (waits = false));
+    while (waits) {
+      await vi.advanceTimersByTimeAsync(100);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    return answer;
+  };
   const ask = async () => {
-    const answer = host.fetch(new Request('http://sender/send', { method: 'POST', body: '{}' }));
-    await vi.advanceTimersByTimeAsync(20_000);
-    return (await answer).status;
+    const request = new Request('http://sender/send', { method: 'POST', body: '{}' });
+    const answer = await finished(host.fetch(request));
+    const { status, reason } = (await answer.json().catch(() => ({}))) as {
+      status?: number;
+      reason?: string;
+    };
+    return reason ?? status;
   };
   try {
-    // The first start can take minutes, because it loads the image.
-    expect([await ask(), await ask()]).toEqual([503, 503]);
+    // The first start can take minutes, because it loads the image. Apple surely got nothing, so
+    // the questions of a phone do not count.
+    expect(await ask()).toBe('NotStarted');
+    services.send = sender_of({
+      idFromName: () => '',
+      get: () => ({ fetch: (url, init) => host.fetch(new Request(url, init)) }),
+    }).send;
+    expect(await finished(ask_proof(secret()))).toEqual({ status: 503, code: 'unavailable' });
+    expect(count('counts')).toBe(0);
     expect(did).toEqual(['start']);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(await ask()).toBe('NotStarted');
+    expect(did.splice(0)).toEqual(['start', 'destroy']);
     silent = false;
     expect(await ask()).toBe(200);
     silent = true;
     // The first request finds out, and the next one asks if the sender is ready.
-    expect([await ask(), await ask()]).toEqual([503, 503]);
+    expect([await ask(), await ask()]).toEqual([undefined, 'NotStarted']);
     expect(did).toEqual(['start', 'destroy']);
     silent = false;
     expect(await ask()).toBe(200);

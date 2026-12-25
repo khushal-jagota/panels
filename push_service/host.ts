@@ -88,7 +88,9 @@ export abstract class ContainerHost {
         }
         const answer = await container
           .getTcpPort(PORT)
-          .fetch('http://sender/ready', { signal: AbortSignal.timeout(READY_MS) });
+          .fetch('http://sender/ready', {
+            signal: AbortSignal.timeout(Math.max(1, Math.min(READY_MS, until - Date.now()))),
+          });
         if (answer.ok) break;
       } catch (error) {
         if (Date.now() > until) return this.give_up(error);
@@ -123,6 +125,13 @@ export abstract class ContainerHost {
     try {
       await this.ready;
       this.up = true;
+    } catch {
+      this.ready = undefined;
+      // The front must know that Apple surely got nothing.
+      const not_sent: AppleAnswer = { status: 0, reason: 'NotStarted', dead_at: null };
+      return path === '/send' ? Response.json(not_sent) : new Response(null, { status: 503 });
+    }
+    try {
       // Only once. A second try can start a second card on the phone.
       return await this.state.container.getTcpPort(PORT).fetch(`http://sender${path}`, {
         method: 'POST',
