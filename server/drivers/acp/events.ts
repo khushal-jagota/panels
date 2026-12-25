@@ -32,7 +32,11 @@ import {
   UserInputRequested,
 } from '../../conversation/backends/contracts.ts';
 import type { UserInputAnswer } from '../../conversation/events.ts';
-import type { BackendEventSink, TurnToken } from '../../conversation/backends/contracts.ts';
+import type {
+  AccountLimit,
+  BackendEventSink,
+  TurnToken,
+} from '../../conversation/backends/contracts.ts';
 import { ComposerCatalogEntry, ComposerCatalogEntryKind } from '../../conversation/contracts.ts';
 import { ConversationTurnEnding, PlanEntry, ToolCallStatus } from '../../conversation/events.ts';
 import { joined_runs_of_text, MessageText } from '../../conversation/message_content.ts';
@@ -44,6 +48,7 @@ import { OPEN_TOOL_CALL_SILENCE_LIMITS } from './configuration.ts';
 import {
   signed_out_text,
   type AcpFlavor,
+  type AcpPromptFailure,
   type AcpPromptOutcomeWatch,
   type DecodedElicitationForm,
 } from './flavor.ts';
@@ -518,6 +523,7 @@ export class AcpEvents {
   async report_ending(turn: AcpTurn, facts: AcpEndingFacts): Promise<void> {
     let ending: ConversationTurnEnding = ConversationTurnEnding.completed;
     let error_summary: string | null = null;
+    let account_limit: AccountLimit | null = null;
     let response: PromptResponse | null = null;
     let silent = false;
     let refused = false;
@@ -571,7 +577,7 @@ export class AcpEvents {
           }),
         );
       if (response.stopReason === 'end_turn' && turn.outcome_watch) {
-        let failure: string | null = null;
+        let failure: AcpPromptFailure | null = null;
         try {
           failure = await turn.outcome_watch.failure();
         } catch (error) {
@@ -579,7 +585,8 @@ export class AcpEvents {
         }
         if (failure !== null) {
           ending = ConversationTurnEnding.failed;
-          error_summary = normalized_failure_summary(failure);
+          error_summary = normalized_failure_summary(failure.text);
+          account_limit = failure.account_limit;
         }
       }
     }
@@ -610,6 +617,7 @@ export class AcpEvents {
             ? facts.standard_error_tail()
             : null,
         child_disposition: silent || facts.wire_ended() ? 'broken' : 'reusable',
+        account_limit,
       }),
     );
   }

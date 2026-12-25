@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { addAbortListener } from 'node:events';
 import type { ServerResponse } from 'node:http';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -8,6 +9,7 @@ import type { Database } from '../core/database/contracts.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
 import type { ChecksumManifest, ServerStatePaths } from '../environments/server_state/contracts.ts';
 import { CONNECTIONS_DATABASE_FILE } from '../connections/configuration.ts';
+import { remove_logins_after_move } from '../connections/home_files.ts';
 import { server_state_manifest } from '../environments/server_state/inventory.ts';
 import { now_ms } from '../executor/clock.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
@@ -78,6 +80,8 @@ export interface ServerMoveCoordinatorOptions {
   readonly settings: SettingsToMove;
   /** Each secret by its place in the new server's folder. It can be anywhere on this machine. */
   readonly secrets: () => Promise<Readonly<Record<string, Buffer>>>;
+  /** Ends what can still change a login, before the logins are copied and before they go. */
+  readonly rest_connections: () => Promise<void>;
   readonly write_admission: WriteAdmission;
   readonly update_running: () => boolean;
   readonly packages: ServerPackageCache;
@@ -117,6 +121,18 @@ function message(error: unknown): string {
 }
 function conflict(text: string): PlannerError {
   return new PlannerError('revision_conflict', text);
+}
+
+/** False if the signal ends first. */
+async function settles(work: Promise<void>, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return false;
+  const ended = Promise.withResolvers<boolean>();
+  const subscription = addAbortListener(signal, () => ended.resolve(false));
+  try {
+    return await Promise.race([work.then(() => true), ended.promise]);
+  } finally {
+    subscription[Symbol.dispose]();
+  }
 }
 
 export class ServerMoveCoordinator {
@@ -390,19 +406,29 @@ export class ServerMoveCoordinator {
     const { write_admission: admission } = this.options;
     const { signal } = this.run_lifetime;
     const move_id = attempt.move_id;
-    admission.close('move', 'sealed', move_id);
+    // Running work can still save its end, such as the card of a sign-in that just connected.
+    admission.close('move', 'writes_closed', move_id);
     try {
       this.write(pause_begun(attempt, this.now()));
       const drain = AbortSignal.any([
         signal,
         AbortSignal.timeout(SERVER_MOVE_DRAIN_SECONDS * 1000),
       ]);
-      await admission.drain(drain);
+      const { rest_connections } = this.options;
+      let rested = false;
+      // Work can save, and start the connector again, while the connector ends.
+      do {
+        await admission.drain(drain);
+        rested = await settles(rest_connections(), drain);
+      } while (rested && !admission.drained);
       signal.throwIfAborted();
-      if (!admission.drained)
+      // Nothing waits between the last look at the running work and this.
+      if (rested) admission.close('move', 'sealed', move_id);
+      if (!rested || !(await settles(rest_connections(), drain)))
         throw new Error(
           `running operations did not finish within ${SERVER_MOVE_DRAIN_SECONDS} seconds`,
         );
+      signal.throwIfAborted();
       const copied = this.copy_state(move_id, signal);
       this.copying = copied.then(
         () => {},
@@ -517,8 +543,16 @@ export class ServerMoveCoordinator {
     });
     this.write(transition(attempt, 'moved', this.now()));
     this.stop_probe();
-    // It holds secrets, and the new server has all of it.
+    // They hold secrets, and the new server has all of it.
     this.track(this.remove_copy(attempt.move_id));
+    this.track(
+      this.options
+        .rest_connections()
+        .then(() => remove_logins_after_move(this.options.data_directory))
+        .catch((error: unknown) =>
+          console.error('The logins of the moved server could not be removed', error),
+        ),
+    );
   }
 
   private start_probe(): void {

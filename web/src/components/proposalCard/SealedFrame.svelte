@@ -2,10 +2,11 @@
   /** HTML of an agent or an author, live on the card and sealed from Panels.
    *  lib/proposalCard/frame.ts says what it can send. */
   import { onDestroy, tick, untrack, type Snippet } from "svelte";
+  import type { VirtualElement } from "@floating-ui/dom";
   import { appearance } from "../../lib/appearance.svelte";
   import { panelsOrigin } from "../../lib/appPreview";
   import { registerEscapeCloser } from "../../lib/keyboard/layer.svelte";
-  import { FRAME_HEIGHT_LIMIT, FRAME_SEAL, frameDocument, frameFont, frameLink, frameThemeCss, isWholePage, readFrameMessage, type FramePress } from "../../lib/proposalCard/frame";
+  import { FRAME_HEIGHT_LIMIT, FRAME_SEAL, frameDocument, frameFont, frameLink, frameThemeCss, isWholePage, readFrameMessage, type FrameAct, type FramePress } from "../../lib/proposalCard/frame";
   import { keepHeight, lastHeight } from "../../lib/proposalCard/htmlHeights";
   import { queueHtml } from "../../lib/proposalCard/htmlQueue";
   import { hearAnswers } from "../../lib/htmlAnswersKept.svelte";
@@ -13,7 +14,7 @@
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
 
-  let { id, title: name, read, files = new Set(), part = false, inText = false, scrolls = false, instead }: {
+  let { id, title: name, read, files = new Set(), part = false, inText = false, scrolls = false, firstHeight, instead, onact }: {
     /** Names this HTML. The same HTML always has the same name. For HTML in a part or a text, it is its address. */
     id: string;
     title: string;
@@ -27,8 +28,12 @@
     inText?: boolean;
     /** Tall HTML scrolls in its own window and never shows whole. A side panel or a bar in it is as tall as the window. */
     scrolls?: boolean;
+    /** The place that HTML in a part gets before it ever showed. */
+    firstHeight?: number;
     /** Shown in place of HTML that cannot run. */
     instead?: Snippet;
+    /** A person pressed a button that names an action. `trigger` is its place on the page. */
+    onact?: (press: FrameAct, trigger: VirtualElement) => void;
   } = $props();
   const title = $derived(name || "HTML");
 
@@ -59,7 +64,7 @@
   let tall = $state(false);
   const cut = $derived(part && !scrolls && !whole && tall);
   /** The place before the page has its height. */
-  const expected = untrack(() => (part ? lastHeight(id) ?? PART_HEIGHT : 0));
+  const expected = untrack(() => (part ? lastHeight(id) ?? firstHeight ?? PART_HEIGHT : 0));
   /** False while the skeleton stands over the page. */
   let shown = $state(untrack(() => !part));
   const frameHeight = $derived(!shown ? expected : height === null ? (part ? expected : null) : cut ? PART_HEIGHT : Math.min(height, scrolls ? PART_HEIGHT : FRAME_HEIGHT_LIMIT));
@@ -199,6 +204,11 @@
       presses.onmessage = ({ data }: MessageEvent<FramePress>) => {
         if (data.close) return closeFull();
         if (navigator.userActivation?.isActive === false) return;
+        if (data.act !== undefined) {
+          act(data as FrameAct);
+          // It can come from a focus that the HTML took, so it does not say that a person went there.
+          if (!data.direct) return;
+        }
         // A press counts only if it is newer than the last focus in the page.
         const at = performance.now() - data.age;
         heardAt = at;
@@ -221,6 +231,18 @@
       if (part && !full) keepHeight(id, tall ? PART_HEIGHT : scrolls ? Math.min(height, PART_HEIGHT) : height);
       settleHeight();
     }
+  }
+  function act(press: FrameAct): void {
+    const pressed = frame;
+    if (!pressed || !onact) return;
+    const { left, top, width, height } = press.at;
+    onact(press, {
+      contextElement: pressed,
+      getBoundingClientRect: () => {
+        const box = pressed.getBoundingClientRect();
+        return new DOMRect(box.left + left, box.top + top, width, height);
+      },
+    });
   }
   let lastOver = 0;
   let grownAt = -Infinity;
