@@ -14,7 +14,8 @@ export type { UseLogin } from './api.ts';
 
 const LINK = 'link';
 const LONGEST_LINK_SECONDS = 24 * 60 * 60;
-const SCRIPT_SECONDS = 600;
+/** Fly keeps a command and its box awake when the connection drops, so each command needs an end. */
+const COMMAND_SECONDS = 600;
 /** A program that just started again can cut the first try. */
 const LINK_TRIES = 3;
 const LINK_TRY_MILLISECONDS = 1000;
@@ -61,11 +62,7 @@ class FlyBoxes implements BoxSeller {
     throw needs_sprites_2();
   }
   async run(name: string, script: string): Promise<ScriptResult> {
-    return await this.command(
-      name,
-      ['timeout', String(SCRIPT_SECONDS), '/bin/sh', '-lc', RUN],
-      [Buffer.from(script)],
-    );
+    return await this.command(name, ['/bin/sh', '-lc', RUN], [Buffer.from(script)]);
   }
   async write(name: string, path: string, source: Readable): Promise<void> {
     const partial = `${path}.${randomUUID()}.part`;
@@ -102,7 +99,8 @@ class FlyBoxes implements BoxSeller {
     command: readonly string[],
     input: AsyncIterable<Buffer> | Iterable<Buffer>,
   ): Promise<ScriptResult> {
-    return await this.api.about(name, () => run_command(this.api, name, command, input));
+    const limited = ['timeout', String(COMMAND_SECONDS), ...command];
+    return await this.api.about(name, () => run_command(this.api, name, limited, input));
   }
   async start_link(
     name: string,

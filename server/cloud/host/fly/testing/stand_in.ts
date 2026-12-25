@@ -133,7 +133,8 @@ export class FlyStandIn {
   }
   private exec(socket: WebSocket, command: string[]): void {
     // macOS has no `timeout`, and a test does not wait for ten minutes.
-    const [program, ...rest] = command[0] === 'timeout' ? command.slice(2) : command;
+    if (command[0] !== 'timeout') throw new Error('A command without an end keeps its box awake.');
+    const [program, ...rest] = command.slice(2);
     const child = spawn(program!, rest, { stdio: 'pipe' });
     let received = 0;
     socket.send(JSON.stringify({ type: 'session_info', session_id: '1', tty: false }));
