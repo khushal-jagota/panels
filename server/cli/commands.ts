@@ -824,7 +824,6 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
-<<<<<<< HEAD
   group('memory', 'Use the memory of this Regular Staff (GBrain), when it is on.', 'everyone');
   command('memory commands', 'List the commands of GBrain, or show one with its fields.', [
     argument('name', '[NAME]', text, {}),
@@ -835,7 +834,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_input(),
     json_output(),
   ]);
-=======
+
   group(
     'review-page',
     'Make the final page of Review as HTML: the page that shows when no card is left.',
@@ -862,7 +861,6 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     [json_input(), json_output()],
   );
   command('review-page show', 'Read the saved final page of Review.', [json_output()]);
->>>>>>> origin/staging
 
   group('simulator', 'Manage disposable simulators for a Mac Ticket.', 'worker');
   command('simulator clone', 'Clone a simulator for this Ticket and print its new UDID.', [
