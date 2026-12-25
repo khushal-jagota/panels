@@ -1,11 +1,13 @@
 import type { ProviderOptionDescriptor } from '../../shared/usageModel.ts';
-import type { BackendModel, BackendSnapshot, CardDriver } from './contracts.ts';
-import { model_ids, type BackendStateStore } from '../backend_state.ts';
+import type { BackendIdentity, BackendModel, BackendSnapshot, CardDriver } from './contracts.ts';
+import { model_ids, type backend_card_state } from '../backend_state.ts';
 import { model_name } from '../logic/model_name.ts';
 import type { BackendUsageWindow } from '../backend_usage/contracts.ts';
 import { remaining_percent } from '../backend_usage/logic/windows.ts';
 import { usage_window_model_ids } from '../backend_usage/logic/scopes.ts';
 import { usage_failure_json } from '../backend_usage/accounts.ts';
+import type { AgentAccount } from '../../agent_accounts/index.ts';
+import { empty_machine_snapshot } from '../../executor/backend_snapshot.ts';
 import type { SignInSession } from '../../drivers/core/sign_in.ts';
 export function datetime_json(value: Date): string {
   const iso = value.toISOString();
@@ -59,23 +61,26 @@ function option_descriptors(model: BackendModel): ProviderOptionDescriptor[] {
     },
   ];
 }
+type CardState = Pick<
+  ReturnType<typeof backend_card_state>,
+  'read_account_usage' | 'read_disabled_models' | 'read_card' | 'models_of_account'
+>;
 export function snapshot_json(
   snapshot: BackendSnapshot,
-  backend_state: Pick<
-    BackendStateStore,
-    'read_account_usage' | 'read_disabled_models' | 'read_card' | 'models_of_account'
-  > | null,
+  backend_state: CardState | null,
   facts: CardFacts,
   machine_id?: string,
+  account_id?: string,
 ) {
   const identity = snapshot.identity;
   const advisory = snapshot.update_advisory;
-  const account = backend_state?.read_account_usage(snapshot.backend_key, machine_id) ?? null;
-  const card = backend_state?.read_card(snapshot.backend_key, machine_id) ?? null;
+  const account =
+    backend_state?.read_account_usage(snapshot.backend_key, machine_id, account_id) ?? null;
+  const card = backend_state?.read_card(snapshot.backend_key, machine_id, account_id) ?? null;
   const disabled = backend_state?.read_disabled_models(snapshot.backend_key) ?? new Set<string>();
   const enabled = (entry: BackendModel) => !model_ids(entry).some((id) => disabled.has(id));
   const models =
-    backend_state?.models_of_account(snapshot, machine_id) ?? snapshot.available_models;
+    backend_state?.models_of_account(snapshot, machine_id, account_id) ?? snapshot.available_models;
   const initial = models.find(
     (m) => snapshot.default_model_id && model_ids(m).includes(snapshot.default_model_id),
   );
@@ -213,6 +218,66 @@ export function snapshot_json(
       : {}),
     reports_allowance_usage: facts.reports_allowance_usage,
   };
+}
+export type BackendCard = ReturnType<typeof snapshot_json>;
+interface AddedAccountReading {
+  /** Null: this machine never answered for the account. A sign-in always gets an answer. */
+  readonly snapshot: BackendSnapshot | null;
+  /** The name of a machine whose code cannot run an added account. */
+  readonly machine_too_old: string | null;
+  readonly state: CardState;
+  readonly driver: CardDriver | null;
+  readonly machine_id: string;
+}
+/** One account in the card of its program. The first account is the login that the card is about. */
+export function account_json(
+  account: Pick<AgentAccount, 'account_id' | 'name' | 'is_default'>,
+  program: BackendCard,
+  added: AddedAccountReading | null,
+) {
+  const card = added === null ? program : added_account_card(account.account_id, program, added);
+  return {
+    account_id: account.account_id,
+    name: account.name,
+    is_default: account.is_default,
+    readiness: card.readiness,
+    identity: card.identity,
+    available_models: card.available_models,
+    reasoning_effort_options: card.reasoning_effort_options,
+    default_model_id: card.default_model_id,
+    default_reasoning_effort: card.default_reasoning_effort,
+    ...(card.model_read ? { model_read: card.model_read } : {}),
+    read_at: card.read_at,
+    refresh_failure: card.refresh_failure,
+    cached_usage: card.cached_usage,
+  };
+}
+function added_account_card(
+  account_id: string,
+  program: BackendCard,
+  { snapshot, machine_too_old, state, driver, machine_id }: AddedAccountReading,
+): BackendCard {
+  const backend_key = program.backend_key;
+  const never_signed_in: BackendIdentity = {
+    status: 'unauthenticated',
+    account_label: null,
+    login_command: null,
+    detail: null,
+  };
+  const card = snapshot_json(
+    {
+      ...(snapshot ?? empty_machine_snapshot(backend_key)),
+      installed: program.installed,
+      ...(snapshot === null && machine_too_old === null ? { identity: never_signed_in } : {}),
+    },
+    state,
+    { driver, can_sign_in: false, reports_allowance_usage: false },
+    machine_id,
+    account_id,
+  );
+  if (machine_too_old === null) return card;
+  const reason = `Update Regular Staff on ${machine_too_old} first.`;
+  return { ...card, readiness: { ...card.readiness, selectable: false, reason } };
 }
 export function sign_in_json(sign_in: SignInSession) {
   return {

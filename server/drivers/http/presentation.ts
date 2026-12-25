@@ -53,6 +53,7 @@ function driver_presentation(driver: CardDriver): DriverPresentation {
     accent_color: driver.client.accent_color,
     checks_for_updates: driver.client.machine_named === true || has_update_recipe(recipe),
     ...(driver.manifest.sign_out ? { signs_out: true } : {}),
+    ...(driver.manifest.accounts === 'several' ? { several_accounts: true } : {}),
   };
 }
 export function drivers_json(drivers: readonly CardDriver[]): DriversResponse {

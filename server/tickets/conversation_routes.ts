@@ -39,6 +39,7 @@ function start_values_json(values: ConversationStartValues): Record<string, unkn
     backend_key: values.backend_key,
     model: values.model,
     reasoning_effort: values.reasoning_effort,
+    account_id: values.account_id,
     workspace_folder:
       values.workspace_path_policy === 'executor_default' ? null : values.workspace_folder,
     workspace_path_policy: values.workspace_path_policy,

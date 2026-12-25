@@ -1,4 +1,5 @@
-import { read_account } from '../account_readings/index.ts';
+import { list_accounts } from '../../agent_accounts/index.ts';
+import { list_readings, read_account } from '../account_readings/index.ts';
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import type { ReadSql } from '../../core/database/contracts.ts';
@@ -6,18 +7,54 @@ import type { ResourceProvider, ResourceSnapshot } from '../../resource_versions
 import { home_machine_id } from '../../machines/home.ts';
 import { read_ticket } from '../../tickets/data/index.ts';
 import { read_machine } from '../../machines/data.ts';
-import { machine_can_run } from '../../executor/machine_drivers.ts';
+import { machine_can_run, machine_takes_accounts } from '../../executor/machine_drivers.ts';
 import { read_presence } from '../../executor/home_presence_store.ts';
 import { judge_presence } from '../../executor/logic/presence.ts';
 import { MACHINE_AWAY_DIAGNOSIS, empty_machine_snapshot } from '../../executor/catalog_relay.ts';
 import { backend_card_state } from '../backend_state.ts';
-import { snapshot_json } from './presentation.ts';
+import { account_json, snapshot_json, type BackendCard } from './presentation.ts';
 import type { BackendHttpRuntime, BackendSnapshot } from './contracts.ts';
 
-export function picker_cards<T extends { backend_key: string }>(
+/** Each account of a program that has several, as one machine last said. Without several: nothing. */
+function card_accounts(
+  runtime: BackendHttpRuntime,
   sql: ReadSql,
   machine_id: string,
-  cards: readonly T[],
+  card: BackendCard,
+) {
+  const program = card.backend_key;
+  const accounts = list_accounts(sql, program);
+  if (accounts.length < 2) return {};
+  const readings = new Map(
+    list_readings(sql, { program })
+      .filter((row) => row.machine_id === machine_id)
+      .map((row) => [row.account_id, row]),
+  );
+  const state = backend_card_state(sql, runtime.backend_state?.usage_refresh.view() ?? null);
+  const takes_accounts = machine_takes_accounts(sql, machine_id);
+  return {
+    accounts: accounts.map((account) =>
+      account_json(
+        account,
+        card,
+        account.account_id === program
+          ? null
+          : {
+              snapshot: readings.get(account.account_id)?.snapshot ?? null,
+              machine_too_old: takes_accounts ? null : read_machine(sql, machine_id).name,
+              state,
+              driver: runtime.driver_of(program),
+              machine_id,
+            },
+      ),
+    ),
+  };
+}
+export function picker_cards(
+  runtime: BackendHttpRuntime,
+  sql: ReadSql,
+  machine_id: string,
+  cards: readonly BackendCard[],
 ) {
   const used = new Set(
     sql
@@ -30,6 +67,7 @@ export function picker_cards<T extends { backend_key: string }>(
   return cards.map((card) => ({
     ...card,
     used_in_conversation: used.has(card.backend_key),
+    ...card_accounts(runtime, sql, machine_id, card),
   }));
 }
 
@@ -99,7 +137,7 @@ export class BackendPickerResources implements ResourceProvider {
           : saved;
       return snapshot_json(answer, state, { driver, ...facts }, machine_id);
     });
-    const body = { backends: picker_cards(sql, machine_id, backends) };
+    const body = { backends: picker_cards(this.runtime, sql, machine_id, backends) };
     const revision = createHash('sha256')
       .update(JSON.stringify([machine_id, present, sources, body]))
       .digest('hex');
