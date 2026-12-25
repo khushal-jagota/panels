@@ -119,6 +119,8 @@ export const queries = {
     ...versionedJsonQuery<ReviewQueueResponse>(["review-queue"], "/api/review/queue"),
     select: ({ body, readStartedAt }: ResourceQueryData<ReviewQueueResponse>) => ({ ...body, readStartedAt })
   }),
+  reviewFinalPage: () =>
+    versionedJsonQuery<{ page: import("../../../server/shared/reviewFinalPage.ts").ReviewFinalPage | null }>(["review-final-page"], "/api/managers/chief/review-page"),
   /** The messages that Review still shows from this one on. None are left after a reply on any device,
    *  or when their owner takes no more messages. */
   unansweredMessages: (conversationId: string, fromSequence: number) => ({

@@ -111,6 +111,7 @@ describe('resource revision probe', () => {
                 awaiting_answer: false,
                 open_questions: [],
                 last_turn_failed: false,
+                unread_urgent_message: null,
               },
             }),
           ],

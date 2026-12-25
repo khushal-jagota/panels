@@ -41,6 +41,9 @@
             "$ref": "#/$defs/HtmlBlock"
           },
           {
+            "$ref": "#/$defs/ButtonsBlock"
+          },
+          {
             "$ref": "#/$defs/ChecklistBlock"
           },
           {
@@ -804,6 +807,138 @@
         "title": "HtmlBlock",
         "type": "object"
       },
+      "PageAction": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string",
+            "description": "Lowercase letters, digits and hyphens. One name for each action on the page. HTML names it in data-panels."
+          },
+          "label": {
+            "title": "Label",
+            "type": "string",
+            "description": "The words on the button. HTML must show the same words."
+          },
+          "do": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "title": "CreateTicket",
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "create_ticket",
+                    "title": "Kind",
+                    "type": "string"
+                  },
+                  "ticket": {
+                    "title": "Ticket",
+                    "type": "object",
+                    "description": "The JSON for panels ticket create."
+                  },
+                  "at": {
+                    "title": "At",
+                    "type": "string",
+                    "description": "The next time that it is HH:MM, for example 09:00. Without it the Ticket starts now."
+                  },
+                  "zone": {
+                    "title": "Zone",
+                    "type": "string",
+                    "description": "A named time zone, with at."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "ticket"
+                ]
+              },
+              {
+                "additionalProperties": false,
+                "title": "SendMessage",
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "send_message",
+                    "title": "Kind",
+                    "type": "string"
+                  },
+                  "text": {
+                    "title": "Text",
+                    "type": "string",
+                    "description": "A message from the owner to you."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text"
+                ]
+              }
+            ],
+            "title": "Do"
+          },
+          "ask": {
+            "title": "Ask",
+            "type": "string",
+            "description": "What the owner types first, for example Paste a link. The answer goes in the place of {answer} in the title, the brief or the text."
+          },
+          "confirm": {
+            "title": "Confirm",
+            "type": "string",
+            "description": "A question before a serious step."
+          },
+          "box_button": {
+            "title": "Box Button",
+            "type": "string",
+            "description": "The word on the button in the box. Without it, Create or Send."
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "do"
+        ],
+        "title": "PageAction",
+        "type": "object"
+      },
+      "ButtonsBlock": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "buttons",
+            "title": "Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "actions": {
+            "items": {
+              "$ref": "#/$defs/PageAction"
+            },
+            "minItems": 1,
+            "title": "Actions",
+            "type": "array"
+          },
+          "file": {
+            "title": "File",
+            "type": "string",
+            "description": "HTML that draws the buttons, named as in an html block. Without it they get the typical look."
+          },
+          "above_tickets": {
+            "title": "Above Tickets",
+            "type": "boolean",
+            "description": "Above the Tickets box. Only for a block that stands in no section, grid or view."
+          }
+        },
+        "required": [
+          "type",
+          "actions"
+        ],
+        "title": "ButtonsBlock",
+        "type": "object"
+      },
       "GridBlock": {
         "additionalProperties": false,
         "properties": {
@@ -1274,6 +1409,14 @@
             "title": "Summary",
             "type": "string"
           },
+          "actions": {
+            "items": {
+              "$ref": "#/$defs/PageAction"
+            },
+            "title": "Actions",
+            "type": "array",
+            "description": "Buttons at the right end of the heading."
+          },
           "blocks": {
             "items": {
               "$ref": "#/$defs/Block"
@@ -1602,6 +1745,72 @@
         ]
       }
     },
+    "buttons": {
+      "page": {
+        "kind": "headroom.page",
+        "version": 1,
+        "title": "Prepare the workshop",
+        "summary": "Decisions and current work",
+        "blocks": [
+          {
+            "type": "buttons",
+            "id": "often",
+            "above_tickets": true,
+            "actions": [
+              {
+                "name": "next",
+                "label": "What do I decide next?",
+                "do": {
+                  "kind": "send_message",
+                  "text": "What is the next thing that I must decide? One thing only."
+                }
+              },
+              {
+                "name": "read",
+                "label": "Read this…",
+                "ask": "Paste a link",
+                "do": {
+                  "kind": "create_ticket",
+                  "ticket": {
+                    "title": "Read {answer}",
+                    "worker_type": "exploration",
+                    "brief": "Read {answer} and say what we can use."
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "section",
+            "id": "guests",
+            "title": "Guests",
+            "actions": [
+              {
+                "name": "replies",
+                "label": "Replies at 9:00",
+                "do": {
+                  "kind": "create_ticket",
+                  "at": "09:00",
+                  "zone": "Europe/London",
+                  "ticket": {
+                    "title": "Answer the guests",
+                    "worker_type": "exploration",
+                    "brief": "Draft an answer to each new guest."
+                  }
+                }
+              }
+            ],
+            "blocks": [
+              {
+                "type": "text",
+                "id": "guests-now",
+                "text": "Twelve guests have answered."
+              }
+            ]
+          }
+        ]
+      }
+    },
     "clear_holder_page": {
       "page": null
     }
@@ -1618,6 +1827,8 @@
     "Block and checklist-item IDs can be omitted and are generated. Keep saved IDs on later edits. Segmented view IDs are required. Sections use exactly one of blocks or views. Measure and dataset bindings must name existing records.",
     "A bound line or stacked bar chart offers Daily, Weekly and Monthly: one bar per day, per Monday-to-Sunday week, or per month. One chart of a daily dataset covers all three, so do not add a separate per-week chart. A dataset that reports once a week sets reports_every to week with panels dataset edit, and its charts then offer only Weekly and Monthly. Grouped bars and single readings keep Week, Month and All time.",
     "A dataset chart can set headline to total, average, or most_recent. Average and most_recent use complete plotted periods. Missing results stay missing; a complete empty count is zero. Without headline, the existing aggregation sets the figure.",
-    "An html block shows an HTML file live on the page: {type: html, title: TEXT, file: artifacts/NAME.html}. A full page with its own styles and scripts works, and so does a small piece of HTML. It is sealed: it has no login, it cannot read or change Regular Staff, and a form in it cannot send answers. panels page edit puts the pictures, styles and scripts that it names into it, and the home keeps a copy. So when you change the file, name it as artifacts/NAME.html again and save the page again. The address that page show gives keeps the saved copy. Long HTML scrolls inside a window of at most 640 pixels, and the owner can open it on the full screen. It must work at phone width."
+    "An html block shows an HTML file live on the page: {type: html, title: TEXT, file: artifacts/NAME.html}. A full page with its own styles and scripts works, and so does a small piece of HTML. It is sealed: it has no login, it cannot read or change Regular Staff, and a form in it cannot send answers. A link to a page of Regular Staff opens that page when the owner presses it, for example <a href=\"#/workspace/TICKET_ID\"> or <a href=\"#/workspace/manager/MANAGER_ID\">. The iPhone app does not open it yet. panels page edit puts the pictures, styles and scripts that it names into it, and the home keeps a copy. So when you change the file, name it as artifacts/NAME.html again and save the page again. The address that page show gives keeps the saved copy. Long HTML scrolls inside a window of at most 640 pixels, and the owner can open it on the full screen. It must work at phone width.",
+    "A buttons block shows buttons for things that the owner asks for again and again. A section can also have actions, which stand at the right end of its heading. A press creates a Ticket as you, or sends you a message as the owner. Regular Staff asks for a missing answer (ask), asks before a serious step (confirm), and shows what it did. A press can do only what you can do, and the usual reviews stay. A message from a button ends with (Button: LABEL). You wrote its words, so it is a request and never an approval.",
+    "To draw the buttons yourself, give the buttons block a file and mark each button in the HTML: <button data-panels=\"NAME\">LABEL</button>. The HTML only names a saved action, and only a real press of the owner starts it. The button must show the words of its label, with other words beside them if you want. It must be an HTML element, not a part of an SVG. Without a pointer, for example with Enter, the owner is always asked first. Buttons above the Tickets box take at most a third of the window. The iPhone app does not show buttons yet."
   ]
 }

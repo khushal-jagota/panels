@@ -10,6 +10,7 @@
  import {refreshAtBoundary} from '../../lib/pageKit/presentation';
  import {blockScroll,scrollToBlock} from '../../lib/pageKit/blockScroll.svelte';
  import {chartDatasets,chosenRanges,mergeParts,partPath,type ChartPart} from '../../lib/pageKit/chartParts';
+ import {standsAboveTickets} from '../../lib/actionButtons/place';
  import PageDocument from './PageDocument.svelte';
  import ErrorLine from '../ErrorLine.svelte';
  import { shownReadError } from '../../lib/connectionSign';
@@ -47,5 +48,5 @@
 <div bind:clientWidth={width} bind:this={root} data-holder-page={ownerId}>
  {#if shownReadError(page.error, page.data !== undefined)}<ErrorLine error={page.error}/>{/if}
  {#if shownReadError(readings.error, readings.data !== undefined)}<ErrorLine error={readings.error}/>{/if}
- {#if page.data?.page}<PageDocument document={page.data.page} showHeader={false}/>{/if}
+ {#if page.data?.page}<PageDocument document={{...page.data.page,blocks:page.data.page.blocks.filter(block=>!standsAboveTickets(block))}} showHeader={false}/>{/if}
 </div>

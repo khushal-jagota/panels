@@ -34,6 +34,7 @@ const reads = new Set([
   '/api/headlines',
   '/api/managers/chief/conversation',
   '/api/managers/chief/page',
+  '/api/managers/chief/review-page',
   '/api/managers/chief/settings',
   '/api/conversation-history/:kind/:owner_id',
   '/api/machines',
@@ -58,6 +59,7 @@ const bodyReads = new Set(['/api/navigation/view/snapshot']);
 const resources = new Set([
   '/api/headlines',
   '/api/managers/chief/page',
+  '/api/managers/chief/review-page',
   '/api/managers/chief/conversation/start-values',
   '/api/managers/chief/settings',
   '/api/projects?detail=full',

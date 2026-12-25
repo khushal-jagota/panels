@@ -17,4 +17,6 @@ export type ManagedFilesManifest = Record<string, Record<string, string>>;
 
 export interface RestoreOptions {
   readonly live_stopped: boolean;
+  /** Changes the checked copy before it replaces the database. Without it, the copy is exact. */
+  readonly prepare_copy?: (copy_path: string, database_path: string) => Promise<void>;
 }
