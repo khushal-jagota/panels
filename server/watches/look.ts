@@ -70,8 +70,12 @@ export class Looks {
         http_status,
       }),
     });
-    const end = (code: 'signed_out' | 'needs_answer', message: string): ScriptAnswer => {
-      ended ??= { state: 'failed', fault: { code, message }, reads };
+    const end = (
+      code: 'signed_out' | 'needs_answer',
+      message: string,
+      next_step: string,
+    ): ScriptAnswer => {
+      ended ??= { state: 'failed', fault: { code, message, next_step }, reads };
       return refuse(code, message);
     };
     const pause = (until: number, service: string): ScriptAnswer => {
@@ -113,12 +117,14 @@ export class Looks {
         if (answer.state === 'waiting')
           return end(
             'needs_answer',
-            `The User must allow ${tool} for this script. The card waits in your chat. Test again after the answer.`,
+            `The User must allow ${tool} for this script.`,
+            'The card waits in your chat. Test again after the answer.',
           );
         if (answer.code === SIGNED_OUT)
           return end(
             'signed_out',
-            `${service_name} is signed out. Ask the User to sign in with \`panels service request ${service}\`.`,
+            `${service_name} is signed out.`,
+            `Ask the User to sign in with \`panels service request ${service}\`.`,
           );
         if (answer.status === 429) {
           const wait = this.now() + pause_seconds(answer.headers['retry-after'], this.now());

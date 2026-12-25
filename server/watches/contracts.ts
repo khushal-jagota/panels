@@ -20,6 +20,8 @@ export interface WatchFault {
   code: WatchFaultCode;
   /** One or more whole sentences for a person and for the agent. */
   message: string;
+  /** What the agent does now. Only the agent reads it, Settings does not show it. */
+  next_step?: string;
 }
 /** `held` is news that went to the agent as a note, because the last Ticket is still open. */
 export type WatchNews = 'woke' | 'ticket' | 'held';

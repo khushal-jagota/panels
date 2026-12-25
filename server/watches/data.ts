@@ -22,7 +22,7 @@ import type {
   WatchSummary,
   WatchTest,
 } from './contracts.ts';
-import { sentence, tells_agent } from './logic/faults.ts';
+import { fault_for_agent, tells_agent } from './logic/faults.ts';
 import { most_reads, service_reads } from './logic/totals.ts';
 
 export interface WatchRow {
@@ -388,7 +388,7 @@ export function finish_failed_look(
       tx,
       row.id,
       owner_of(row),
-      `Your script “${row.name}” is broken. ${sentence(fault.message)} Its memory is safe, and it tries again ${row.every_seconds === 60 ? 'each minute' : `every ${row.every_seconds / 60} minutes`}. You hear this one time until it works again.`,
+      `Your script “${row.name}” is broken. ${fault_for_agent(fault)} Its memory is safe, and it tries again ${row.every_seconds === 60 ? 'each minute' : `every ${row.every_seconds / 60} minutes`}. You hear this one time until it works again.`,
       now,
     );
   tx.run(

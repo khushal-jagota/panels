@@ -50,6 +50,9 @@ export function look_fault(fault: ScriptFault): WatchFault {
     ),
   };
 }
+export function fault_for_agent({ message, next_step }: WatchFault): string {
+  return [sentence(message), next_step].filter(Boolean).join(' ');
+}
 /** The agent hears one time that its script is broken, until the script works again. */
 export function tells_agent(fault: WatchFault, failures: number, already_told: boolean): boolean {
   return !already_told && (fault.code === 'signed_out' || failures >= LOOKS_BEFORE_NOTICE);
