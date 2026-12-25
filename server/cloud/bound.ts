@@ -1,7 +1,8 @@
 /** The cloud computers of a home, for the parts that have only its database. */
 import type { Database, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import type { CloudComputers, CloudDestination, KeptCloudWork } from './index.ts';
+import type { KeptCloudWork } from '../shared/cloud.ts';
+import type { CloudComputers, CloudDestination } from './index.ts';
 
 /** The destination that asks for a new cloud computer. */
 export const CLOUD_DESTINATION = 'cloud';

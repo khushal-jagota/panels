@@ -4,7 +4,7 @@ import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { cloud_computers, cloud_destination } from './bound.ts';
-import type { KeptCloudWork } from './index.ts';
+import type { KeptCloudWork } from '../shared/cloud.ts';
 import { cloud_is_on, turn_cloud } from './switch.ts';
 import { cloud_computer_rows } from './view.ts';
 

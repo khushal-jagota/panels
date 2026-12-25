@@ -3,9 +3,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { now_ms } from '../executor/clock.ts';
-import type { KeptWorkView } from '../machines/contracts.ts';
 import { machine_joined } from '../machines/removal.ts';
-import type { CloudView, OfferedAgent } from '../shared/cloud.ts';
+import type { CloudView, KeptCloudWork, OfferedAgent } from '../shared/cloud.ts';
 import { read_work } from '../work_moves/data.ts';
 import { work_on_machine } from '../work_moves/removed_machine.ts';
 import { CLOUD_DESTINATION } from './bound.ts';
@@ -17,11 +16,6 @@ import { cloud_view } from './view.ts';
 
 export type { CloudParts } from './contracts.ts';
 
-/** `kept` can be shorter than `count`. */
-export interface KeptCloudWork {
-  readonly kept: readonly KeptWorkView[];
-  readonly count: number;
-}
 export interface CloudDestination {
   readonly machine_id: string;
   readonly name: string;

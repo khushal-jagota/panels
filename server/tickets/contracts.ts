@@ -1,4 +1,4 @@
-import type { KeptCloudWork } from '../cloud/index.ts';
+import type { KeptCloudWork } from '../shared/cloud.ts';
 import { NEED_BY_GROUP } from './logic/status_presentation.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { NumericJSON } from '../core/http/numeric_json.ts';

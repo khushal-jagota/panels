@@ -5,7 +5,7 @@ import { requireAbove } from '../core/authority/service.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
 import { cloud_kept_work, delete_cloud_computer } from '../cloud/bound.ts';
-import type { KeptCloudWork } from '../cloud/index.ts';
+import type { KeptCloudWork } from '../shared/cloud.ts';
 import { require_sources_handed_off } from '../measure_sources/responsibility.ts';
 import { conversation_link_lock } from '../runtime/conversation_start.ts';
 import { with_agents_stopped } from '../runtime/forced_stop.ts';
