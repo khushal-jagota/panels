@@ -38,7 +38,7 @@ export interface Asked {
 }
 export type Decision =
   | { state: 'run' }
-  | { state: 'blocked'; reason: string }
+  | { state: 'blocked'; reason: string; signed_out?: true }
   | { state: 'ask'; tool: AskedTool | null };
 
 const blocked = (reason: string): Decision => ({ state: 'blocked', reason });
@@ -50,9 +50,11 @@ export function decide(
   if (!account) return blocked('This account is not connected.');
   const { service, service_name } = account;
   if (account.state !== 'active')
-    return blocked(
-      `${service_name} is signed out. Ask the User with \`panels service request ${service}\`.`,
-    );
+    return {
+      state: 'blocked',
+      signed_out: true,
+      reason: `${service_name} is signed out. Ask the User with \`panels service request ${service}\`.`,
+    };
   const choices = (actions === 'request' ? [null] : actions).map((action) => ({
     action,
     choice: tool_choice(

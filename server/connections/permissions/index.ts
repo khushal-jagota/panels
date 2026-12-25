@@ -22,9 +22,10 @@ import { find_account, read_account } from '../accounts/data.ts';
 import { cards_in_state, connection_cards, pending_cards, save_result } from '../cards/data.ts';
 import type { CardMutation, ConnectionCards } from '../cards/index.ts';
 import { MAXIMUM_ASKED_INPUT_BYTES, MAXIMUM_PROMPT_RESULT_CHARACTERS } from '../configuration.ts';
-import { failed, NO_ANSWER, NO_ANSWER_MESSAGE } from '../contracts.ts';
+import { failed, NO_ANSWER, NO_ANSWER_MESSAGE, SIGNED_OUT } from '../contracts.ts';
 import type {
   ActionResult,
+  AfterAllow,
   AskedTool,
   BuiltInScript,
   Caller,
@@ -74,8 +75,6 @@ function frozen_copy<T>(value: T): T {
   return copy;
 }
 
-/** What happens after a late "Allow once". A repeated `git push` is safe, a repeated `gh` is not. */
-export type AfterAllow = 'home_does_it' | 'agent_repeats_it';
 export interface Question {
   ctx: Caller;
   account_id: string;
@@ -103,11 +102,9 @@ export interface PermissionsRuntime {
   readonly cards: ConnectionCards;
   now(): number;
   /** Does an action that a person allowed after the question. */
-  perform(
-    permit: Permit,
-    by_program: boolean,
-    asker: RequestContext['principal'],
-  ): Promise<ActionResult>;
+  perform(permit: Permit, by_program: boolean, asker: RequestContext): Promise<ActionResult>;
+  /** Asks for a sign-in in the chat of this agent, and gives the words for the agent. */
+  ask_for_sign_in(asker: RequestContext, account_id: string): Promise<string>;
   /** The tools with these names. A name that the service does not have is left out. */
   tools(account_id: string, names: readonly string[]): Promise<AskedTool[]>;
 }
@@ -136,7 +133,7 @@ export class Permissions {
       }),
     );
     if (decision.state === 'run') return { state: 'run', permit: this.valid(permit) };
-    if (decision.state === 'blocked') return decision;
+    if (decision.state === 'blocked') return { state: 'blocked', reason: decision.reason };
     if ('built_in' in ctx || ctx.conversationId === null) {
       const { service_name } = database.read((sql) => read_account(sql, account_id));
       return {
@@ -360,13 +357,13 @@ export class Permissions {
     const { database, cards } = this.runtime;
     const { card } = database.read((sql) => connection_cards.read(sql, card_id));
     if (card.type !== 'action') return;
-    const { requester_kind, requester_id } = database.read((sql) =>
+    const { requester_kind, requester_id, conversation_id } = database.read((sql) =>
       connection_cards.row(sql, card_id),
     );
     const result = await this.result_of(card, {
-      kind: requester_kind,
-      id: requester_id,
-    } as RequestContext['principal']);
+      principal: { kind: requester_kind, id: requester_id } as RequestContext['principal'],
+      conversationId: conversation_id,
+    });
     const tell = (told: ActionResult) =>
       cards.change(card_id, (tx, body) => this.tell_result(tx, body, told));
     await tell(result).catch(async (error: unknown) => {
@@ -375,10 +372,7 @@ export class Permissions {
     });
   }
   /** Never throws, because the card must end and its agent must hear what happened. */
-  private async result_of(
-    card: ActionCard,
-    asker: RequestContext['principal'],
-  ): Promise<ActionResult> {
+  private async result_of(card: ActionCard, asker: RequestContext): Promise<ActionResult> {
     let permit: Permit | null = null;
     try {
       // The account can be gone, signed out, or a tool Off since the question.
@@ -393,7 +387,10 @@ export class Permissions {
           script: null,
         }),
       );
-      if (decision.state === 'blocked') return failed('blocked', decision.reason);
+      if (decision.state === 'blocked')
+        return decision.signed_out
+          ? failed(SIGNED_OUT, await this.runtime.ask_for_sign_in(asker, card.account_id))
+          : failed('blocked', decision.reason);
       permit = this.valid(
         this.permit(
           card.account_id,
