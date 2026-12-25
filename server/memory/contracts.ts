@@ -184,6 +184,15 @@ export interface LearningView {
   /** The list of the first removal of weak ideas, while it waits for the yes of the User. */
   readonly first_removal: string | null;
 }
+/** A lesson that did not go into the memory, because a second reader gave no clear yes. */
+export interface LessonNotUsed {
+  readonly title: string;
+  readonly text: string;
+  /** Exact words of the User. */
+  readonly words: readonly string[];
+  /** Unix seconds. */
+  readonly stopped_at: number;
+}
 /** What someone believes, as the night found it on a page. It counts only after a yes of the User. */
 export interface FoundClaim {
   readonly id: number;

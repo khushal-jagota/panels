@@ -1,26 +1,24 @@
 /**
- * A lesson or a taste page speaks for the User, so each new remark in one has the User's exact words
- * from the note that the agent files.
+ * A lesson or a taste page speaks for the User. Each new remark in one has the User's exact words from
+ * the note that the agent files, and a second model says that the page means the same.
  */
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { atomic_write_json } from '../../environments/updates/attempts.ts';
-import { one_line, TIMELINE, with_marks_again } from './page_parts.ts';
+import type { OwnWords } from './contracts.ts';
+import { are_words_of, plain } from './exact_words.ts';
+import { one_line, TIMELINE } from './page_parts.ts';
 import { above_timeline, IS_JOINED, type LearnedPages } from './pages.ts';
+import { means_the_same } from './second_reader.ts';
 
 type Pages = ReadonlyMap<string, string>;
 export type AllowedChange =
   /** New remarks from the words of the User in this one note. */
-  | { readonly kind: 'filing'; readonly note: string; readonly own_words: readonly string[] }
+  | { readonly kind: 'filing'; readonly note: string }
   /** The same remarks in fewer pages. */
   | { readonly kind: 'join' }
   /** Lines that name another page. */
   | { readonly kind: 'links' };
 
-/** What a model writes in another way, although the words are the same. */
-const plain = (text: string) =>
-  one_line(
-    with_marks_again(text).replace(/[“”„]/g, '"').replace(/[‘’]/g, "'").replaceAll('\\"', '"'),
-  );
 /** GBrain adds such a block to a page by itself, at any time, when another page names it. */
 const BLOCK_OF_GBRAIN =
   /(?:^## \w+\s+)?<!--- gbrain:([\w-]+):begin -->[\s\S]*?<!--- gbrain:\1:end -->\s*/gm;
@@ -66,44 +64,23 @@ export function remarks_and_summary(content: string): { remarks: string; summary
 }
 /** What an agent reads first. GBrain writes the other fields at the top itself. */
 const point_of = (page: string) =>
-  one_line([...(page.match(/^(type|title):.*$/gm) ?? []), above_timeline(page)].join('\n'));
-
-/** These have no space between words. */
-const JOINED_WORDS =
-  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
-/** Each piece is there, in this order and with whole words. */
-function has_in_order(message: string, pieces: readonly string[]): boolean {
-  let from = 0;
-  return pieces.every((piece) => {
-    for (let at = message.indexOf(piece, from); at >= 0; at = message.indexOf(piece, at + 1)) {
-      from = at + piece.length;
-      const cuts_a_word = (where: number) => {
-        const around = message.slice(where - 1, where + 1);
-        return /^[\p{L}\p{N}]{2}$/u.test(around) && !JOINED_WORDS.test(around);
-      };
-      if (!cuts_a_word(at) && !cuts_a_word(from)) return true;
-    }
-    return false;
-  });
-}
-/** A model leaves out a sentence in the middle, with or without a mark for it. */
-export function are_words_of(said: readonly string[], quoted: string): boolean {
-  const messages = said.map(plain);
-  const words = plain(quoted);
-  if (!/[\p{L}\p{N}]/u.test(words)) return false;
-  const parts = words.split(/ ?\[?(?:…|\.\.\.)\]? ?/).filter(Boolean);
-  const sentences = parts.flatMap((part) => part.split(/(?<=[.!?]["')]?) /));
-  return [[words], parts, sentences].some(
-    (pieces) => pieces.length > 0 && messages.some((message) => has_in_order(message, pieces)),
-  );
-}
+  [/^type:.*$/m.exec(page)?.[0], title_of(page), one_line(above_timeline(page))].join('\n');
+/** GBrain writes a long title over more than one line. */
+const title_of = (page: string) =>
+  one_line(/^title:(.*(?:\n[ \t]+.*)*)/m.exec(page)?.[1] ?? '')
+    .replace(/^[>|][-+]? /, '')
+    .replace(/^(['"])(.*)\1$/, '$2');
 
 const guides = (slug: string) => /^(lessons|taste)\//.test(slug);
 const folder_of = (slug: string) => slug.slice(0, slug.lastIndexOf('/'));
 /** What is wrong with the changes. Empty when each one is allowed. */
-export function wrong_changes(old_pages: Pages, pages: Pages, allowed: AllowedChange): string[] {
+export function wrong_changes(
+  old_pages: Pages,
+  pages: Pages,
+  allowed: AllowedChange,
+  messages: readonly string[],
+): string[] {
   const [before, after] = [text_of(old_pages), text_of(pages)];
-  const messages = allowed.kind === 'filing' ? allowed.own_words : [];
   const in_folder = (pages: Pages, folder: string) =>
     [...pages].flatMap(([slug, page]) =>
       folder_of(slug) === folder && !slug.includes(IS_JOINED) ? remarks_of(page) : [],
@@ -159,25 +136,78 @@ export function wrong_changes(old_pages: Pages, pages: Pages, allowed: AllowedCh
   return wrong;
 }
 
+/** What a second model reads: each page that speaks for the User and that says something new. */
+function pages_to_read(old_pages: Pages, pages: Pages): string[] {
+  const [before, after] = [text_of(old_pages), text_of(pages)];
+  return [...after].flatMap(([slug, page]) => {
+    const old = before.get(slug);
+    if (!guides(slug) || slug.includes(IS_JOINED) || old === page) return [];
+    const old_remarks = remarks_of(old);
+    const is_new =
+      old === undefined ||
+      point_of(old) !== point_of(page) ||
+      remarks_of(page).some((one) => !old_remarks.includes(one));
+    return is_new ? [slug] : [];
+  });
+}
+/** GBrain wants this behind each statement. */
+const CITATION = / ?\[Source:[^\]]*\]/g;
+/** The page without each line below its text that names one of these pages. */
+function without_links_to(page: string, gone: readonly string[]): string {
+  const [top, ...below] = page.split(TIMELINE);
+  const lines = below.join(TIMELINE).split('\n');
+  return [top, lines.filter((line) => !gone.some((slug) => line.includes(slug))).join('\n')].join(
+    TIMELINE,
+  );
+}
+
+/** A page that did not go into the memory, because the second model gave no clear yes. */
+export interface StoppedPage {
+  readonly slug: string;
+  readonly title: string;
+  readonly text: string;
+  /** The new words of the User in it. */
+  readonly words: readonly string[];
+}
+export interface PageCheckOptions {
+  readonly pages: LearnedPages;
+  /** The file keeps the pages from before the agent, so a stop in the middle loses nothing. */
+  readonly file: string;
+  /** What the User wrote in the messages of a note. */
+  own_words(note: string): readonly OwnWords[];
+  /** Asks the second model. */
+  ask(text: string): Promise<string>;
+}
 /** Runs each agent that can change the pages, and takes back what it must not change. */
 export class PageCheck {
-  readonly #pages: LearnedPages;
-  readonly #file: string;
-  /** The file keeps the pages from before the agent, so a stop in the middle loses nothing. */
-  constructor(pages: LearnedPages, file: string) {
-    this.#pages = pages;
-    this.#file = file;
+  readonly #options: PageCheckOptions;
+  constructor(options: PageCheckOptions) {
+    this.#options = options;
   }
-  async run<T>(allowed: AllowedChange, work: (before: Pages) => Promise<T>): Promise<T> {
+  async run<T>(
+    allowed: AllowedChange,
+    work: (before: Pages) => Promise<T>,
+  ): Promise<{ readonly answer: T; readonly stopped: readonly StoppedPage[] }> {
+    const { pages, file, own_words } = this.#options;
     const note = allowed.kind === 'filing' ? [allowed.note] : [];
-    const before = await this.#pages.read_guiding(note);
-    atomic_write_json(this.#file, Object.fromEntries(before));
+    const before = await pages.read_guiding(note);
+    atomic_write_json(file, Object.fromEntries(before));
     try {
       const answer = await work(before);
-      const wrong = wrong_changes(before, await this.#pages.read_guiding(note), allowed);
+      const after = await pages.read_guiding(note);
+      const messages = note.flatMap(own_words).map(({ text }) => text);
+      const wrong = wrong_changes(before, after, allowed, messages);
       if (wrong.length) throw new Error(`The pages go back, because ${wrong.join('\n')}`);
-      rmSync(this.#file);
-      return answer;
+      const stopped = await this.#read_again(before, after);
+      if (stopped.length)
+        await this.#take_back(
+          before,
+          after,
+          stopped.map(({ slug }) => slug),
+          allowed,
+        );
+      rmSync(file);
+      return { answer, stopped };
     } catch (error) {
       // When this fails too, the next work starts with it.
       await this.put_back().catch((problem: unknown) => {
@@ -186,16 +216,67 @@ export class PageCheck {
       throw error;
     }
   }
+  async #read_again(before: Pages, after: Pages): Promise<StoppedPage[]> {
+    const { own_words, ask } = this.#options;
+    const stopped: StoppedPage[] = [];
+    for (const slug of pages_to_read(before, after)) {
+      const page = without_blocks(after.get(slug)!);
+      const title = title_of(page);
+      const text = above_timeline(page).replace(CITATION, '');
+      const remarks = remarks_of(page).sort().reverse();
+      const read = remarks.flatMap((one) => read_remark(one) ?? []);
+      const quoted = read.map(({ note, words }) => ({
+        words,
+        message: own_words(note).find((said) => are_words_of([said.text], words)) ?? null,
+      }));
+      if (await means_the_same({ title, text, quoted }, ask)) continue;
+      const old = remarks_of(before.get(slug));
+      const words = remarks
+        .filter((one) => !old.includes(one))
+        .flatMap((one) => read_remark(one)?.words ?? []);
+      stopped.push({ slug, title, text, words });
+    }
+    return stopped;
+  }
+  /** The other pages stay. The weekly join moves remarks inside a folder, so there the folder goes back. */
+  async #take_back(
+    before: Pages,
+    after: Pages,
+    stopped: readonly string[],
+    { kind }: AllowedChange,
+  ): Promise<void> {
+    const { pages } = this.#options;
+    const folders = stopped.map((slug) => `${folder_of(slug)}/`);
+    const slugs =
+      kind === 'join'
+        ? [...new Set([...before.keys(), ...after.keys()])].filter((slug) =>
+            folders.some((folder) => slug.startsWith(folder)),
+          )
+        : stopped;
+    for (const slug of slugs) {
+      const old = before.get(slug);
+      if (old === undefined) await pages.remove(slug);
+      else if (old !== after.get(slug)) await pages.bring_back(slug, old);
+    }
+    const gone = slugs.filter((slug) => !before.has(slug));
+    if (!gone.length) return;
+    const names_one = [...after].filter(
+      ([slug, page]) => !slugs.includes(slug) && gone.some((one) => page.includes(one)),
+    );
+    for (const { slug, content } of await pages.read(names_one.map(([slug]) => slug)))
+      await pages.write(slug, without_links_to(content, gone));
+  }
   /** Does nothing when the last agent ended and its changes were good. */
   async put_back(): Promise<void> {
-    if (!existsSync(this.#file)) return;
+    const { pages, file } = this.#options;
+    if (!existsSync(file)) return;
     const before = new Map(
-      Object.entries(JSON.parse(readFileSync(this.#file, 'utf8')) as Record<string, string>),
+      Object.entries(JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>),
     );
     const notes = [...before.keys()].filter((slug) => slug.startsWith('sources/'));
-    for (const slug of (await this.#pages.read_guiding(notes)).keys())
-      if (!before.has(slug)) await this.#pages.remove(slug);
-    for (const [slug, content] of before) await this.#pages.bring_back(slug, content);
-    rmSync(this.#file);
+    for (const slug of (await pages.read_guiding(notes)).keys())
+      if (!before.has(slug)) await pages.remove(slug);
+    for (const [slug, content] of before) await pages.bring_back(slug, content);
+    rmSync(file);
   }
 }

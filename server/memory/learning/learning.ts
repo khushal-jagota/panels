@@ -8,7 +8,7 @@ import { apply } from '../../tickets/core/apply.ts';
 import { read_worker_type_learning } from '../../worker_settings/service.ts';
 import { find_definition, read_definitions } from '../../worker_types/store.ts';
 import { read_stage_learning } from '../../worker_types/versions.ts';
-import type { LearningView } from '../contracts.ts';
+import type { LearningView, LessonNotUsed } from '../contracts.ts';
 import { day_bounds, days_after, local_time } from '../night.ts';
 import { MemoryFolder } from '../folder.ts';
 import type { MemoryService } from '../service.ts';
@@ -36,7 +36,7 @@ import {
   read_reading,
   text_parts,
 } from './note.ts';
-import { PageCheck, type AllowedChange } from './page_check.ts';
+import { PageCheck, type AllowedChange, type StoppedPage } from './page_check.ts';
 import { LearnedPages } from './pages.ts';
 import { LearningQueue, type QueuedWork } from './queue.ts';
 import {
@@ -87,10 +87,12 @@ export class Learning {
     this.#options = options;
     this.#queue = new LearningQueue(options.database);
     this.#pages = new LearnedPages(options.memory);
-    this.#check_of_pages = new PageCheck(
-      this.#pages,
-      new MemoryFolder(options.db_path).pages_before_agent,
-    );
+    this.#check_of_pages = new PageCheck({
+      pages: this.#pages,
+      file: new MemoryFolder(options.db_path).pages_before_agent,
+      own_words: (note) => this.#queue.own_words(note),
+      ask: (text) => this.#ask('middle', text),
+    });
     this.#writer = new GuidanceWriter({
       database: options.database,
       memory: options.memory,
@@ -123,12 +125,20 @@ export class Learning {
   view(): LearningView {
     return this.#queue.view(this.#now);
   }
+  /** Lessons that the second reader stopped. Only the User gets them. */
+  not_used(): readonly LessonNotUsed[] {
+    return this.#queue.not_used();
+  }
 
   get #now(): number {
     return Math.floor(this.#options.now().getTime() / 1000);
   }
   #read<T>(read: (sql: ReadSql) => T): T {
     return this.#options.database.read(read);
+  }
+  /** One question without the tools of the memory. */
+  async #ask(size: 'small' | 'middle', text: string): Promise<string> {
+    return (await this.#options.memory.run_agent({ size, text, uses_memory: false })).text;
   }
   #check(): void {
     if (this.#closed || this.#running !== null || this.#now < this.#wait_until) return;
@@ -234,7 +244,7 @@ export class Learning {
         break;
       case 'remove':
         if (work.state === 'read' && !this.#queue.removal_allowed()) {
-          const list = await this.#work_in_pages(
+          const { answer: list } = await this.#work_in_pages(
             { kind: 'links' },
             () => FIRST_REMOVAL_INSTRUCTION,
           );
@@ -262,7 +272,6 @@ export class Learning {
   /** The models read the work. Without a word of the User there is no note. */
   async #take_note(work: QueuedWork, { time_zone }: Ready): Promise<void> {
     const { kind, subject_id, moment } = work;
-    const { memory } = this.#options;
     const found = this.#read((sql): Work | null => {
       const table = kind === 'ticket' ? 'tickets' : 'managers';
       if (!sql.get(`SELECT 1 FROM ${table} WHERE id=?`, [subject_id])) return null;
@@ -275,11 +284,10 @@ export class Learning {
     const { read_until, note } =
       kind === 'ticket' ? this.#queue.ticket_before(work) : { read_until: null, note: null };
     const is_new = found.said.some(({ at }) => read_until === null || at > read_until);
-    const ask = async (size: 'small' | 'middle', text: string) =>
-      (await memory.run_agent({ size, text, uses_memory: false })).text;
     const answers: string[] = [];
-    const pieces = is_new ? await who_wrote(found.said, (text) => ask('middle', text)) : [];
-    for (const text of reading_questions(found, pieces)) answers.push(await ask('small', text));
+    const pieces = is_new ? await who_wrote(found.said, (text) => this.#ask('middle', text)) : [];
+    for (const text of reading_questions(found, pieces))
+      answers.push(await this.#ask('small', text));
     const reading = read_reading(answers, pieces);
     if (kind === 'ticket')
       this.#options.database.write((tx) =>
@@ -356,8 +364,8 @@ export class Learning {
   async #work_in_pages(
     allowed: AllowedChange,
     instruction: (pages: ReadonlyMap<string, string>) => string,
-  ): Promise<string> {
-    const words = await this.#check_of_pages.run(allowed, async (pages) => {
+  ): Promise<{ readonly answer: string; readonly stopped: readonly StoppedPage[] }> {
+    const done = await this.#check_of_pages.run(allowed, async (pages) => {
       const answer = await this.#options.memory.run_agent({
         size: 'middle',
         text: `${instruction(pages)}\n\n${FINISH}`,
@@ -366,7 +374,7 @@ export class Learning {
       return finished_work(answer.text);
     });
     await this.#repair_links();
-    return words;
+    return done;
   }
   /** One try for each missing link, or one bad page asks an agent after each note. */
   async #repair_links(): Promise<void> {
@@ -381,12 +389,15 @@ export class Learning {
   }
   async #file(work: QueuedWork, ready: Ready): Promise<void> {
     const note = work.note!;
-    const own_words = this.#queue.own_words(note);
-    await this.#work_in_pages({ kind: 'filing', note, own_words }, (pages) =>
+    const { stopped } = await this.#work_in_pages({ kind: 'filing', note }, (pages) =>
       filing_instruction(note, this.#read(read_definitions), {
         only_my_taste: ready.only_my_taste,
         filed_before: [...pages.values()].some((page) => page.includes(`[[${note}]]`)),
       }),
+    );
+    this.#queue.keep_not_used(
+      note,
+      stopped.map(({ title, text, words }) => ({ title, text, words, stopped_at: this.#now })),
     );
     await this.#plan_guidance(work.updated_at, ready);
     this.#queue.done(work, this.#now);

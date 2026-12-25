@@ -52,6 +52,9 @@ function learning_with(
 ) {
   /** What the next readings say in place of the writers. */
   const other_answers: unknown[] = [];
+  /** Each question of the second reader, and its answer. */
+  const compared: string[] = [];
+  let compare: (question: string) => unknown = () => ({ same: 'yes' });
   const database: Database = fixture();
   const pages = new Map<string, string>();
   const originals = new Map<string, { text?: string }>();
@@ -97,17 +100,21 @@ function learning_with(
     },
     run_agent: async (work: Asked) => {
       const reads_writers = work.text.includes('Say for each piece who wrote it');
-      if (!reads_writers) asked.push(work);
+      const compares = work.text.includes('Compare the page with the words');
+      if (compares) compared.push(work.text);
+      else if (!reads_writers) asked.push(work);
       const pieces = [...work.text.matchAll(/^\[[0-9a-f]{8} (\d+)\] (.*)$/gm)];
-      const value = !reads_writers
-        ? answer(work)
-        : other_answers.length
-          ? { pieces: other_answers.shift() }
-          : {
-              pieces: pieces.map(([, number, piece]) => ({
-                ...{ from: Number(number), to: Number(number), by: who_wrote(piece!) },
-              })),
-            };
+      const value = compares
+        ? compare(work.text)
+        : !reads_writers
+          ? answer(work)
+          : other_answers.length
+            ? { pieces: other_answers.shift() }
+            : {
+                pieces: pieces.map(([, number, piece]) => ({
+                  ...{ from: Number(number), to: Number(number), by: who_wrote(piece!) },
+                })),
+              };
       if (is_record(value) && value.pieces instanceof Error) throw value.pieces;
       const text = typeof value === 'string' ? value : JSON.stringify(value);
       return { text, input_tokens: 1, output_tokens: 1 };
@@ -135,6 +142,9 @@ function learning_with(
     pages,
     originals,
     asked,
+    compared,
+    compare_with: (next: typeof compare) => void (compare = next),
+    not_used: () => learning.not_used(),
     options: () => ({ now, database_parent: dirname(fixture_path(database)) }),
     /** Lets the time go by and does all the work that is due then. */
     async work_after(seconds = 0) {
@@ -168,11 +178,10 @@ test('a note has only the words of the User, and work that failed is done later'
   const { database, pages, asked, work_after, state, answer_next } = learning_with(
     ({ size, text }) => {
       if (size === 'middle') return agent_works ? 'Filed.\n\nDONE' : 'I could not write a file.';
-      const item = (what: string, words?: string) => ({ what, words, cause: 'worker' });
+      const item = (words?: string) => ({ what: 'They agree', words, cause: 'worker' });
       const liked = [
-        ...[item('Own view', 'I do not agree.'), item('Of the cousin', 'Always add tables.')],
-        ...[item('Uncertain', 'Say what to do.'), item('Of nobody'), item('Empty', ' " ')],
-        item('In other letters', '**I do NOT agree**'),
+        ...[item('I do not agree.'), item('Always add tables.'), item('Say what to do.')],
+        ...[item(), item(' " '), item('not agr'), item('**i do NOT agree** … no')],
       ];
       return text.includes('Frost alerts')
         ? { ...READING, note: { ...READING.note, liked } }
@@ -231,9 +240,10 @@ test('a note has only the words of the User, and work that failed is done later'
   const [alerts] = small.filter(({ text }) => text.includes('Frost alerts'));
   expect(alerts!.text).toMatch(/possibly wrote\.\]\nI do not agree\. Aunt:\n\[Here/);
   expect(alerts!.text).not.toMatch(/tables\.|want lists|Never cut|Say what to do|Use red/);
-  expect(said.match(/^- \*\*Liked:.*$/gm)).toEqual(
-    ['Own view', 'In other letters'].map((what) => expect.stringContaining(what)),
-  );
+  expect(said.match(/^- \*\*.*$/gm)).toEqual([
+    '- **Liked:** "I do not agree." Cause: the Worker.',
+    '- **Liked:** "I do not agree. … No." Cause: the Worker.',
+  ]);
   expect(small[0]!.text).toMatch(/BEGIN (\w{16})\n[^]+\nEND \1\n[^]+starts with \{"note":$/);
 
   const talk = [{ by: 'user', text: 'My cousin likes it. I do not.' }] as const;
@@ -271,7 +281,10 @@ test('a note has only the words of the User, and work that failed is done later'
     database.read((sql) => sql.get('SELECT own_words FROM learning_notes ORDER BY rowid DESC')),
   ).toEqual({
     own_words: JSON.stringify([
-      ['Only a message at night.', 'Too long.', 'Show them.'].join(' \0 '),
+      {
+        text: ['Only a message at night.', 'Too long.', 'Show them.'].join(' \0 '),
+        answers: `It answers these words of the Worker, which are not the User's: "${plan.slice(0, 350)} […] ${plan.slice(-350)}"`,
+      },
     ]),
   });
 
@@ -452,6 +465,58 @@ test('a lesson changes only with words of the User, and any other change goes ba
   });
   expect(state_of_good).toEqual({ state: 'done', attempts: 0 });
   expect(pages.get(OLD)).toBe(good);
+
+  // A right quotation can stand below a text that says the opposite. Only a clear yes keeps a page.
+  const { compared, compare_with, not_used } = made;
+  expect(compared).toHaveLength(1);
+  expect(compared[0]).toContain('Talk like a neighbor: \\"Frost tonight.\\" I like it warm.');
+  expect(compared[0]).not.toMatch(/aunt|liked, disliked/);
+  const opposite = 'lessons/coding/what-changes/loud';
+  for (const answer of [{ same: 'no' }, { same: 'unclear' }, {}, 'I cannot say.']) {
+    compare_with((question) => (question.includes('Shout always.') ? answer : { same: 'yes' }));
+    let kept_page = '';
+    const done = await file((all, note) => {
+      const see = `- **2026-03-02** | Referenced in [Loud](${opposite}) -- same note`;
+      const one = remark(note, 'Never shout.');
+      kept_page = lesson('Talk quietly.', one);
+      all.set('taste/quiet', lesson('Talk quietly.', one, see));
+      all.set(opposite, lesson('Shout always. [Source: User, message]', one));
+      all.set('taste/warm', lesson('Shout always.', old_remark, one));
+      all.set(note, `${all.get(note)!}\n${see}\n`);
+    });
+    expect(done).toEqual({ state: 'done', attempts: 0 });
+    expect(pages.get('taste/quiet')).toBe(kept_page);
+    expect(pages.get('taste/warm')).toBe(facts('taste/warm'));
+    expect([...pages.values()].join()).not.toMatch(/Shout always|Loud/);
+    const stopped = { title: 'Alerts', words: ['Never shout.'], stopped_at: START };
+    expect(not_used().slice(0, 2)).toEqual([
+      { ...stopped, text: 'Shout always.' },
+      { ...stopped, text: 'Shout always.' },
+    ]);
+    pages.delete('taste/quiet');
+  }
+
+  // The weekly join moves remarks and writes a new text, so a wrong text takes its folder back.
+  const twin = lesson('Warm too.', remark('sources/notes/2026-01-02-t-old', 'I like it warm.'));
+  pages.set('lessons/coding/what-changes/twin', twin);
+  const before_join = new Map(pages);
+  change = (all) => {
+    if (!made.asked.at(-1)!.text.includes('Join two lessons')) return;
+    all.delete('lessons/coding/what-changes/twin');
+    all.set('lessons/coding/what-changes/_merged/twin', twin);
+    all.set(
+      OLD,
+      good
+        .replace('Warm words.', 'Shout always.')
+        .replace(link, `${twin.split('\n').at(-2)!}\n${link}`),
+    );
+  };
+  const SUNDAY = 7 * DAY;
+  await work_after(SUNDAY);
+  expect(compared.at(-1)).toContain('The whole message is not kept.');
+  expect(pages).toEqual(before_join);
+  const last_join = `SELECT state,attempts FROM learning_work WHERE kind='join' ORDER BY moment DESC`;
+  expect(database.read((sql) => sql.get(last_join))).toEqual({ state: 'done', attempts: 0 });
 });
 
 // Risk: a text of a model or of an agent looks like a part of the note, so a lesson gets words that
@@ -467,7 +532,10 @@ test('each text stays in its own part of a note', async () => {
         ...READING,
         note: {
           ...READING.note,
-          liked: [{ what: others, why: others, words: 'Never shout.', cause: 'worker' }],
+          liked: [
+            { words: `Never shout. ${others}`, cause: others },
+            { words: said, cause: others },
+          ],
         },
       };
     const note = NOTE_LINK.exec(text)?.[0];
@@ -673,7 +741,18 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     database.read((sql) =>
       sql.get('SELECT own_words FROM learning_notes WHERE note=?', [edits().at(-1)!]),
     ),
-  ).toEqual({ own_words: '["Draw it by hand.","Show the flow."]' });
+  ).toEqual({
+    own_words: JSON.stringify([
+      {
+        text: 'Draw it by hand.',
+        answers: 'The User wrote this text by hand into the guidance.',
+      },
+      {
+        text: 'Show the flow.',
+        answers: 'The User took this text out of the guidance by hand.',
+      },
+    ]),
+  });
 
   // The model leaves out the User's sentence two times.
   await work_after(DAY);

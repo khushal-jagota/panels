@@ -54,8 +54,8 @@ export interface Work {
 
 export const REMARK_KINDS = ['liked', 'disliked', 'problems'] as const;
 export interface Remark {
-  readonly what: string;
-  readonly why: string | null;
+  /** Copied from a message of the User, letter by letter. */
+  readonly words: string;
   readonly cause: string;
 }
 /** What the small model read in one piece of work. */
@@ -65,6 +65,12 @@ export interface Reading {
 }
 /** `person` is the User. `unsure` never counts as their words. */
 export type Writer = 'person' | 'other' | 'unsure';
+/** What the User wrote in one message, without the parts from somebody else and the uncertain ones. */
+export interface OwnWords {
+  readonly text: string;
+  /** What the message answers, in one sentence of Panels. Empty when it answers nothing. */
+  readonly answers: string;
+}
 /** Exact words of one message, with who wrote them. */
 export interface Piece {
   readonly text: string;
