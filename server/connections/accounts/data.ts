@@ -2,6 +2,7 @@ import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type {
   AccountState,
+  ApprovedScript,
   ConnectionAccount,
   ConnectionPermission,
 } from '../../shared/connections.ts';
@@ -72,6 +73,7 @@ export function resolve_account(sql: ReadSql, named: string): AccountRow {
 export function public_account(
   row: AccountRow,
   permission: ConnectionPermission,
+  scripts: ApprovedScript[],
 ): ConnectionAccount {
   return {
     account_id: row.account_id,
@@ -80,6 +82,7 @@ export function public_account(
     name: row.name,
     auth_type: row.auth_type,
     permission,
+    scripts,
     state: row.state,
     stopped_at: row.stopped_at,
     updated_at: row.updated_at,
@@ -135,6 +138,10 @@ export function stop_account(tx: TransactionSql, account_id: string, now: number
 }
 export function mark_checked(tx: TransactionSql, account_id: string, now: number): void {
   tx.run('UPDATE connection_accounts SET checked_at=? WHERE account_id=?', [now, account_id]);
+}
+/** The next check then asks the service about each account. */
+export function forget_checks(tx: TransactionSql): void {
+  tx.run('UPDATE connection_accounts SET checked_at=NULL');
 }
 export function delete_account(tx: TransactionSql, account_id: string): void {
   tx.run('DELETE FROM connection_accounts WHERE account_id=?', [account_id]);

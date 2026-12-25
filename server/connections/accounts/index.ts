@@ -71,7 +71,13 @@ export class Accounts {
     return database.read((sql) =>
       data
         .list_accounts(sql)
-        .map((row) => data.public_account(row, permissions.permission(sql, row.account_id))),
+        .map((row) =>
+          data.public_account(
+            row,
+            permissions.permission(sql, row.account_id),
+            permissions.scripts(sql, row.account_id),
+          ),
+        ),
     );
   }
   show(account_id: string): ConnectionAccount {
@@ -80,6 +86,7 @@ export class Accounts {
       data.public_account(
         data.read_account(sql, account_id),
         permissions.permission(sql, account_id),
+        permissions.scripts(sql, account_id),
       ),
     );
   }
@@ -452,6 +459,10 @@ export class Accounts {
 
   // Checks
 
+  /** A backup can hold a login that the service replaced since, so its earlier check says nothing. */
+  after_restore(): void {
+    this.runtime.database.write((tx) => data.forget_checks(tx));
+  }
   async check(): Promise<void> {
     const { database, client, now } = this.runtime;
     if (database.read((sql) => data.list_accounts(sql)).length === 0) return;
