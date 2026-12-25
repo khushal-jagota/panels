@@ -1,3 +1,4 @@
+import { remove_watches } from '../../watches/lifecycle.ts';
 import { reviewerLabel } from '../../shared/identity.ts';
 import { agentReviewerChoice, reviewedStage } from '../../shared/agentReviewer.ts';
 import { CHIEF_ID, ORDINARY_MANAGERS, supervisor_with_id } from '../../managers/supervisors.ts';
@@ -1595,6 +1596,7 @@ export function delete_ticket_records(
     if (r.blocking_ticket_id === id) blocks.touch_blocked_ticket(tx, r.blocked_ticket_id, o.now);
   }
   capture_gate(tx, { ticket_id: id, active: false, now: o.now });
+  remove_watches(tx, { kind: 'ticket', id });
   // A Worker that did not stop yet can do nothing more in Panels.
   revoke_agents(tx, { kind: 'ticket', id, conversation_id: t.conversation_id }, o.now);
   for (const agent of review_agents(tx, id)) {
