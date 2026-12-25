@@ -57,7 +57,7 @@ A chart script calls `service(account, tool, input)` ([Project measures](measure
 
 ## Ready-made checks
 
-The connector has 14 checks that say what is new in a service since a starting point, for example new mail in Gmail. They stand in the list of tools with a name that starts with `check:`, and they count as reading. The input has `config` and `checkpoint`, and the answer has `events`, the next `checkpoint` and `hasMore`. The first call, without a checkpoint, gives only a starting point. The code is `connector/checks.ts`.
+The connector has 14 checks that say what is new in a service since a starting point, for example new mail in Gmail. They stand in the list of tools with a name that starts with `check:`, and they count as reading. The input has `config` and `checkpoint`, and the answer has `events`, the next `checkpoint` and `hasMore`. The first call, without a checkpoint, gives only a starting point. A check is a line of its own in the permissions of the account. So if a person turns a tool such as "read messages" to Off, the check for new mail still gives the text of new mail until its own line is Off. The code is `connector/checks.ts`.
 
 A caller of `run` can say `only_reads`. Then each tool that does not say that it reads is refused, also under "No permissions" and in Dangerous mode. If the account is signed out, `run` answers with the code `signed_out`, also when the home knew it before.
 
