@@ -17,8 +17,9 @@ export function refusedToken(error: unknown): keyof SlackTokens | null {
   return field === "bot_token" || field === "app_token" ? field : null;
 }
 
+export const SLACK_APPS = "https://api.slack.com/apps";
 /** Slack opens its page for a new app with these settings filled in. */
-export const CREATE_SLACK_APP = `https://api.slack.com/apps?new_app=1&manifest_json=${encodeURIComponent(JSON.stringify({
+export const CREATE_SLACK_APP = `${SLACK_APPS}?new_app=1&manifest_json=${encodeURIComponent(JSON.stringify({
   display_information: { name: "The Boss", description: "Write to The Boss in Regular Staff." },
   features: {
     bot_user: { display_name: "The Boss" },

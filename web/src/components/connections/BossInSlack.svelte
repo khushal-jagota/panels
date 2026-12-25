@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import type { SlackState, SlackTokens } from "../../../../server/boss_chat/slack/contracts";
-  import { connectBossInSlack, CREATE_SLACK_APP, disconnectBossInSlack, refusedToken } from "../../lib/connections/bossInSlack";
+  import { connectBossInSlack, CREATE_SLACK_APP, disconnectBossInSlack, refusedToken, SLACK_APPS } from "../../lib/connections/bossInSlack";
   import { messageTimeLabel } from "../../lib/conversation/transcript";
   import { queries } from "../../lib/queryCatalogue";
   import { errorMessage } from "../../lib/ui";
@@ -55,11 +55,13 @@
   <SecretInput bind:value={tokens[field]} {label} placeholder={`${start}…`} disabled={busy !== null} onenter={connect} />
   {#if error?.field === field}<p class="error" role="alert">{error.text}</p>{/if}
 {/snippet}
-{#snippet steps()}
+{#snippet steps(hasApp: boolean)}
   <form autocomplete="off" onsubmit={event => { event.preventDefault(); connect(); }}>
     <ol>
-      <li><p>Create the app in Slack. Pick your workspace and press Create. Then press Install to Workspace.</p>
-        <Button href={CREATE_SLACK_APP} target="_blank" rel="noopener noreferrer">Create the app in Slack ↗</Button></li>
+      {#if hasApp}<li><p>Open “The Boss” in the list of your Slack apps.</p>
+        <Button href={SLACK_APPS} target="_blank" rel="noopener noreferrer">Open your Slack apps ↗</Button></li>
+      {:else}<li><p>Create the app in Slack. Pick your workspace, press Next and then Create. On the next page, press Install to Workspace.</p>
+        <Button href={CREATE_SLACK_APP} target="_blank" rel="noopener noreferrer">Create the app in Slack ↗</Button></li>{/if}
       <li><p>Paste the bot token. In Slack, it is on the page OAuth &amp; Permissions.</p>{@render token("bot_token", "Bot token", "xoxb-")}</li>
       <li><p>Paste the app-level token. In Slack, open Basic Information and go to App-Level Tokens. Generate a token with the scope connections:write.</p>{@render token("app_token", "App-level token", "xapp-")}</li>
     </ol>
@@ -82,10 +84,10 @@
     <div class="slack" data-boss-in-slack={slack.state}>
       {#if slack.state === "not_connected"}
         {#if slack.problem}<p class="error" role="alert">Slack did not let the app post. Use the two tokens of the same app, and connect again.</p>
-        {:else}<p>Write to The Boss from Slack and get the answer there. This takes about 3 minutes.</p>{/if}
-        {@render steps()}
+        {:else}<p>Write to The Boss from Slack and get the answer there.</p>{/if}
+        {@render steps(slack.problem !== undefined)}
       {:else if slack.state === "waiting_for_code"}
-        <p>Send this code to the app The Boss in Slack:</p>
+        <p>Send this code to “The Boss” in Slack:</p>
         <CopyLine text={`${slack.code.slice(0, 4)} ${slack.code.slice(4)}`} label="Code" large />
         <p class="waiting" role="status"><span class="spin" aria-hidden="true"></span>Waits for your message. The code works until {time(slack.ends_at)}.</p>
         <div class="foot">
@@ -94,10 +96,10 @@
         </div>
       {:else if slack.state === "connect_again"}
         <p class="error" role="alert">{AGAIN[slack.reason]} Connect again.</p>
-        {@render steps()}
+        {@render steps(true)}
       {:else}
         {#if slack.state === "no_connection"}<p role="status">No connection to Slack since {time(slack.since)}. It tries again by itself.</p>
-        {:else}<p>Write to the app The Boss in Slack. 👀 on your message means that The Boss has it.</p>{/if}
+        {:else}<p>Write to “The Boss” in Slack. 👀 on your message means that The Boss has it.</p>{/if}
         <div class="foot"><span></span>{@render end()}</div>
       {/if}
       {#if error && !error.field && slack.state !== "not_connected" && slack.state !== "connect_again"}<p class="error" role="alert">{error.text}</p>{/if}
@@ -110,11 +112,12 @@
 {/if}
 
 <style>
-  .slack, form, li { display:grid; grid-template-columns:minmax(0, 1fr); gap:var(--space-2); }
-  .slack, form { gap:var(--space-3); }
+  .slack, form { display:grid; grid-template-columns:minmax(0, 1fr); gap:var(--space-3); }
   p { margin:0; font-size:var(--type-row); line-height:1.5; color:var(--tone-secondary); }
   ol { display:grid; gap:var(--space-4); margin:0; padding:0 0 0 20px; font-size:var(--type-row); color:var(--tone-tertiary); }
-  li { padding-left:var(--space-1); justify-items:start; }
+  li { padding-left:var(--space-1); }
+  li p { margin-bottom:var(--space-2); }
+  li .error { margin:var(--space-2) 0 0; }
   li > :global(.secret) { width:100%; background:var(--surface-recessed); }
   .small { font-size:var(--type-small); color:var(--tone-tertiary); }
   .error { color:var(--accent-error); }
