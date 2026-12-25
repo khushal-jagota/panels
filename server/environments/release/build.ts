@@ -37,7 +37,11 @@ import {
 import { complete_node_runtime } from './native_inventory.ts';
 import { complete_mac_home_runtime } from './mac_home_native.ts';
 import { validate_public_cli_entrypoint, write_app_entrypoints } from './entrypoints.ts';
-import { assert_release_execution, run_release_command } from './process.ts';
+import {
+  assert_release_execution,
+  ReleaseCommandTimedOut,
+  run_release_command,
+} from './process.ts';
 import { PROBE_HOME_DIRECTORIES, probe_environment } from './admission_process.ts';
 import { extract_git_export, remove_owned_tree } from './archive.ts';
 import { require_generated_schema_frontier } from './migrations.ts';
@@ -127,17 +131,30 @@ async function install_app_dependencies(
         },
         execution,
       );
+    } catch (error) {
+      if (error instanceof AppValidationError && !(error instanceof ReleaseCommandTimedOut))
+        throw new AppValidationError(`${package_name}: ${error.message}`, { cause: error });
+      throw error;
     } finally {
       if (owned) await unlink(globalconfig);
       if (created !== undefined) await rmdir(directory);
     }
   };
-  await timed_step('server packages', () =>
-    run('server', ['npm', 'ci', '--omit=dev', '--prefix', join(root, 'server')]),
-  );
+  // Both end before an error goes on, because the cleanup must not delete a folder that npm still fills.
+  const failures: unknown[] = [];
+  const keep_failure = (error: unknown) => void failures.push(error);
+  await Promise.all([
+    timed_step('server packages', () =>
+      run('server', ['npm', 'ci', '--omit=dev', '--prefix', join(root, 'server')]),
+    ).catch(keep_failure),
+    timed_step('web packages', async () => {
+      if (await exists(join(root, 'web/package-lock.json')))
+        await run('web', ['npm', 'ci', '--prefix', join(root, 'web')]);
+    }).catch(keep_failure),
+  ]);
+  if (failures.length) throw failures[0];
+  // The web app uses code of the server, so its build waits for the server packages.
   await timed_step('web app', async () => {
-    if (await exists(join(root, 'web/package-lock.json')))
-      await run('web', ['npm', 'ci', '--prefix', join(root, 'web')]);
     if (await exists(join(root, 'web/package.json')))
       await run('web', ['npm', 'run', 'build', '--prefix', join(root, 'web')]);
   });
