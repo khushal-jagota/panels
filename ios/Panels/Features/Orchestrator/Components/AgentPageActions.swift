@@ -19,6 +19,7 @@ struct AgentActionsSheet: View {
     let settled: Bool?
     let refresh: () async -> Void
     @Environment(AppStore.self) private var store
+    @Environment(RowActions.self) private var actions
     @State private var action = SheetAction()
     @State private var running: String?
     @State private var opened: PageAction?
@@ -41,7 +42,7 @@ struct AgentActionsSheet: View {
                 ForEach(groups[0]) { item in
                     switch item {
                     case .moveMachine: moveRow
-                    case .archive: askRow(item, .archive)
+                    case .archive: archiveRow
                     case .restore: row(item.title, systemImage: item.systemImage, id: item.id, work: restore)
                     default: row(item.title, systemImage: item.systemImage, id: "settle", work: setSettled)
                     }
@@ -49,7 +50,7 @@ struct AgentActionsSheet: View {
                 Button { copyLink() } label: { Label(PageAction.copyLink.title, systemImage: PageAction.copyLink.systemImage) }
                     .foregroundStyle(.primary).accessibilityIdentifier("agent-action-copy-link")
             }
-            if groups.count > 1 { Section { askRow(.deleteManager, .delete) } }
+            if groups.count > 1 { Section { deleteRow } }
         }.presentationDetents([asks ? askHeight.map { .height($0) } ?? .medium : .medium])
             .resourceDemand([content].compactMap { $0 })
             .sheet(item: $opened, onDismiss: { if moveStarted { dismiss() } }) { _ in
@@ -63,12 +64,25 @@ struct AgentActionsSheet: View {
         }
     }
 
-    private func askRow(_ item: PageAction, _ action: ManagerRetirement) -> some View {
-        Button {
-            retirement = ManagerRetirementModel(action, managerID: target.id, client: store.client, finish: { [store] in store.managerLeft(target.id, $0) })
+    /// The sheet closes at the press. A failure comes as an alert.
+    private var archiveRow: some View {
+        let item = PageAction.archive
+        return Button {
+            let title = store.presentation?.managersById[target.id]?.title ?? RoleName.manager
+            actions.run(item, on: target, title: title, client: store.client) { [store] in await store.managerArchived(target.id) }
+            dismiss()
+        } label: { Label(item.title, systemImage: item.systemImage) }
+            .foregroundStyle(.primary).accessibilityIdentifier("agent-action-\(item.id)")
+            .disabled(!actions.can(item, target.id))
+    }
+
+    private var deleteRow: some View {
+        let item = PageAction.deleteManager
+        return Button {
+            retirement = ManagerRetirementModel(managerID: target.id, client: store.client, finish: { [store] in store.managerDeleted(target.id, ticketIDs: $0) })
             askHeight = nil; asks = true
         } label: { Label(item.title, systemImage: item.systemImage) }
-            .foregroundStyle(item.destructive ? PanelsTheme.error : Color.primary).accessibilityIdentifier("agent-action-\(item.id)")
+            .foregroundStyle(PanelsTheme.error).accessibilityIdentifier("agent-action-\(item.id)")
     }
 
     private var moveRow: some View {

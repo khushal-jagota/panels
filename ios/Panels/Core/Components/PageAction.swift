@@ -13,7 +13,7 @@ enum PageAction: String, Identifiable, Sendable {
         case .resume: "Resume"
         case .settle: "Settle"
         case .reopen: "Reopen"
-        case .archive: "Archive…"
+        case .archive: "Archive"
         case .restore: "Restore"
         case .moveMachine: "Move machine…"
         case .startingBranch: "Starting branch"
@@ -156,11 +156,16 @@ private struct PageActionMenu: ViewModifier {
             Haptics.play(.success)
         case .copyLink:
             PageAction.copyLink(to: target, baseURL: client.baseURL)
-        case .moveMachine, .startingBranch, .archive, .deleteManager:
+        case .moveMachine, .startingBranch, .deleteManager:
             opened = Opened(action: action, target: target, machineID: machineID, machineName: machineName)
         case .backlog, .resume:
             write(action, id, title) {
                 try await client.setTicketBacklogged(client.ticket(id), backlogged: action == .backlog)
+                await refresh()
+            }
+        case .archive:
+            write(action, id, title) {
+                if let failure = await client.archiveManager(id) { throw APIError(status: 0, message: failure) }
                 await refresh()
             }
         case .settle, .reopen:
@@ -217,8 +222,8 @@ struct RowActionSheets: ViewModifier {
                 LoadedSheet { try await client.ticket(id) } content: { ticket in
                     StartingBranchSheet(current: ticket.startingBranch) { try await client.setStartingBranch(id, branch: $0) }
                 }
-            } else if opened.action == .archive || opened.action == .deleteManager {
-                ManagerRetirementSheet(opened.action == .archive ? .archive : .delete, managerID: id, store: store)
+            } else if opened.action == .deleteManager {
+                ManagerRetirementSheet(managerID: id, store: store)
             } else if opened.target.kind == "manager" {
                 LoadedSheet { () async throws -> ManagerDocumentContent in try await client.get(ManagerResources.content(id).key) } content: {
                     WorkMoveSheet(owner: WorkMoveOwner(opened.target), currentMachineID: $0.machineId)

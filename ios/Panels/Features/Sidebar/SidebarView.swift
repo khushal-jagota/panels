@@ -146,7 +146,9 @@ struct SidebarView: View {
     }
 
     private func run(_ action: PageAction, on target: Principal, title: String) {
-        actions.run(action, on: target, title: title, machineID: store.chief?.machineId, client: store.client) { await store.refresh() }
+        actions.run(action, on: target, title: title, machineID: store.chief?.machineId, client: store.client) {
+            if action == .archive { await store.managerArchived(target.id) } else { await store.refresh() }
+        }
     }
 
     /// A card's content stops at about half the Sidebar and scrolls past it.

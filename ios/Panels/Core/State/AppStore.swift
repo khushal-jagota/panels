@@ -549,14 +549,17 @@ import SwiftUI
         return resources.handle(ManagerResources.archived).value?.managers.first { $0.id == managerID }?.archivedAt
     }
 
-    func managerLeft(_ id: String, _ outcome: ManagerRetirementModel.Outcome) {
-        if outcome.deleted { deletedManager = DeletedManager(id: id, ticketIDs: outcome.ticketIDs) }
+    func managerDeleted(_ id: String, ticketIDs: [String]) {
+        deletedManager = DeletedManager(id: id, ticketIDs: ticketIDs)
         resources.invalidate([ManagerResources.archived.key])
-        Task {
-            // An archived Manager has no live row when its page opens from Settings.
-            if !outcome.deleted { await resources.handle(ManagerResources.detail(id)).refresh() }
-            await refresh()
-        }
+        Task { await refresh() }
+    }
+
+    func managerArchived(_ id: String) async {
+        resources.invalidate([ManagerResources.archived.key])
+        // An archived Manager has no live row when its page opens from Settings.
+        await resources.handle(ManagerResources.detail(id)).refresh()
+        await refresh()
     }
 
     /// The live view can bring the restored Manager's row a moment later.

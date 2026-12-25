@@ -33,7 +33,7 @@ struct ArchivedManagersView: View {
         .resourceDemand(resource)
         .panelsRefreshable { await resource.refresh() }
         .onChange(of: store.deletedManager) { _, deleted in if let deleted { leave(deleted.id) } }
-        .sheet(item: $deleting) { ManagerRetirementSheet(.delete, managerID: $0.id, store: store) }
+        .sheet(item: $deleting) { ManagerRetirementSheet(managerID: $0.id, store: store) }
         .accessibilityIdentifier("archived-managers")
     }
 
