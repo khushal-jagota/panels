@@ -51,6 +51,7 @@ test('a pass opens one service of one account', async () => {
   const messages = 'https://gmail.googleapis.com/gmail/v1/users/me/messages?q=in%3Ainbox';
   expect(await ask(mail, messages)).toBe(200);
   expect(asked).toEqual([['a1', '/users/me/messages', { q: 'in:inbox' }]]);
+  expect(await ask(mail, `${messages}&labelIds=A&labelIds=B`)).toBe(400);
   expect(await ask(calendar, messages)).toBe(403);
   expect(await ask(mail, messages, 'another')).toBe(401);
   expect(await ask(mail, 'https://example.com/')).toBe('no way out');

@@ -136,6 +136,9 @@ export class Door {
     const known = HOSTS[host];
     if (!known?.services.includes(service) || !pathname.startsWith(known.path + '/'))
       return refused(403, 'This pass is for another service.');
+    // Connections takes each field of a query one time, so the other values would be lost.
+    if (new Set(searchParams.keys()).size < searchParams.size)
+      return refused(400, 'Regular Staff does not take a field two times.');
     return await this.#ask(account, {
       method: request.method ?? 'GET',
       endpoint: pathname.slice(known.path.length),

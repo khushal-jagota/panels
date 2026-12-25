@@ -44,6 +44,8 @@ test('the setup goes on after a refused key, a reload and a failed start, up to 
   await press('Continue');
   await step('models');
   await press('Continue');
+  await step('accounts');
+  await press('Skip');
   await step('search');
   await page.getByText('OpenAI', { exact: true }).click();
   await page.getByLabel('Paste the key here').fill('wrong');

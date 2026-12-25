@@ -141,8 +141,10 @@ export const circleback: CustomProvider = {
       async apiKey({ apiKey }, { fetcher, signal }) {
         const asking = { apiKey, fetcher, ...(signal ? { signal } : {}) };
         const { answer } = await ask(asking, '/oauth/test');
-        const email = is_record(answer) ? String(answer.email) : 'unknown';
-        return { profile: { accountId: email, displayName: email } };
+        const email = is_record(answer) && typeof answer.email === 'string' && answer.email;
+        // Connections knows that `unknown` is nobody. Two keys without an email stay two accounts.
+        const accountId = email || 'unknown';
+        return { profile: { accountId, displayName: accountId } };
       },
     },
   }),
