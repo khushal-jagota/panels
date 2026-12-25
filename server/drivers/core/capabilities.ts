@@ -12,6 +12,8 @@ export interface BackendCapabilities {
   readonly turns: {
     readonly supportsActiveSteering: boolean;
     readonly requiresCancellationResult?: boolean;
+    /** After this time without an answer, the agent takes its own ask as refused. */
+    readonly permissionAskLimitSeconds?: number;
     readonly wakesOnBackgroundCompletion: boolean;
   };
 }

@@ -7,6 +7,7 @@ import { message_content_text } from '../message_content.ts';
 import { conversation_event_payload_from_canonical_json } from '../record/codec.ts';
 import { from_owner, is_worker_step_opener } from '../views/logic/bodies.ts';
 import type { DeliveryServices, Message } from './contracts.ts';
+import { has_full_access } from './answers.ts';
 import { dispatch_note } from './messages.ts';
 import type { ConversationState } from './state.ts';
 
@@ -29,7 +30,9 @@ export async function bring_memories(
       // A notice of Panels alone is about nothing that the memory knows.
       if (talk.moment === 'message' && now.length === 0) return null;
       const turns = [...talk.turns, ...now].slice(-TURNS);
-      return turns.length === 0 ? null : { ...talk, turns };
+      return turns.length === 0
+        ? null
+        : { ...talk, turns, asks_first: !has_full_access(host, state) };
     });
     return (
       memories &&

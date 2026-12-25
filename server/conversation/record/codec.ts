@@ -415,7 +415,9 @@ export function conversation_event_payload_from_canonical_json(
             ? 'full_access'
             : stored.answered_by_dangerous_mode === true
               ? 'dangerous_mode'
-              : null,
+              : stored.answered_by_time_limit === true
+                ? 'time_limit'
+                : null,
       });
     case 'answer_applied':
       return new E.AnswerAppliedEventPayload({ answer_id: text(stored, 'answer_id') });

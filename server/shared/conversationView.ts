@@ -210,6 +210,8 @@ export interface PermissionRowBody {
   answered_option_label: string | null;
   answer_fate: 'saved' | 'applied' | 'unconfirmed';
   answered_by_full_access?: boolean;
+  /** Nobody answered in time, and this agent takes that as a no. */
+  answered_by_time_limit?: boolean;
   /** On answers from before each agent program had its own choice. */
   answered_by_dangerous_mode?: boolean;
 }

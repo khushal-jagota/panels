@@ -10,7 +10,12 @@ export const codex_manifest: DriverManifest = {
   },
   // The login is in `auth.json`. The keychain option names its entry for the folder.
   accounts: 'several',
-  access: { choice: 'ask', starts_with: 'full' },
+  access: {
+    choice: 'ask',
+    starts_with: 'full',
+    without_full_access:
+      'Asks before it changes something outside its own folder or uses the internet.',
+  },
   launcher_environment_names: ['OPENAI_API_KEY'],
   install: { release_check: true, darwin_path_executable: true },
   account_install: { kind: 'npm', package: '@openai/codex', tells_progress: true },
