@@ -122,10 +122,11 @@
   const installs = $derived(action === "sign_in" && choices.some(choice => !choice.snapshot.installed));
   const anyTicked = $derived(choices.some(choice => ticked[choice.machineId]));
 
+  const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
   function stepLine(step: SheetStep): string {
     if (step.status === "queued") return "Waiting";
     if (step.status === "installing")
-      return "Installing… This can take a few minutes. You can close this. The install goes on, and you sign in later.";
+      return `Installing… ${step.progress ? `${megabytes(step.progress.installed_bytes)} of ${megabytes(step.progress.total_bytes)} MB on the disk.` : "This can take a few minutes."} You can close this. The install goes on, and you sign in later.`;
     if (step.status === "signing_out") return "Signing out…";
     if (step.status === "signing_in") return "Signing in";
     return step.detail ?? (step.status === "done" ? "Done." : "Did not finish.");

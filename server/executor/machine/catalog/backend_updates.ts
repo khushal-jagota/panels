@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
-import type { BackendUpdateResult } from '../../../conversation/snapshot/contracts.ts';
+import type {
+  BackendUpdateResult,
+  InstallProgress,
+} from '../../../conversation/snapshot/contracts.ts';
 import type { BackendLaunchGuard } from '../runner/backend_launch_guard.ts';
 
 interface Job {
@@ -11,6 +14,7 @@ interface Job {
   readonly cancel: AbortController;
   readonly queued: PromiseWithResolvers<void>;
   workers?: () => number;
+  progress?: InstallProgress;
   result?: BackendUpdateResult;
 }
 const cancelled: BackendUpdateResult = {
@@ -42,6 +46,7 @@ export class BackendUpdates {
       outcome: 'queued',
       update_id: job.id,
       workers,
+      ...(job.progress ? { progress: job.progress } : {}),
       output_tail: '',
       detail: workers
         ? `Update waiting for ${workers} task${workers === 1 ? '' : 's'}`
@@ -68,7 +73,10 @@ export class BackendUpdates {
   async start(
     key: BackendInstanceId,
     signal: AbortSignal,
-    update: (signal: AbortSignal) => Promise<BackendUpdateResult>,
+    update: (
+      signal: AbortSignal,
+      progress: (value: InstallProgress | undefined) => void,
+    ) => Promise<BackendUpdateResult>,
     /** The page's own number for an install. Asked again with it, the machine answers for that
      * install and starts no second one. So a page that lost an answer only repeats its question. */
     install_id?: string,
@@ -95,7 +103,9 @@ export class BackendUpdates {
     const task = (async () => {
       let result: BackendUpdateResult;
       try {
-        result = await update(AbortSignal.any([signal, job.cancel.signal]));
+        result = await update(AbortSignal.any([signal, job.cancel.signal]), (value) => {
+          job.progress = value;
+        });
       } catch {
         result = job.cancel.signal.aborted
           ? cancelled

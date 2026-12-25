@@ -4,7 +4,7 @@ One command installs the server and machine code on Apple Silicon or Linux x86_6
 The server holds the record. Machine code runs as a separate service on the same account.
 The installer connects the two through the local executor link, without a credential prompt. The Mac home runs in your graphical login session.
 Logout stops the Mac home. Sleep makes it unreachable. Linux uses a systemd user service.
-Linux setup requires user lingering so that the home and its backup stay available after logout.
+On Linux, setup turns on user lingering, so that the home and its backup stay available after logout.
 Regular Staff requires Tailscale for supported use from other devices and for extra machines.
 A release home runs the TypeScript server and supports updates and rollback.
 The home supplies native previews, metrics, maintenance, and stall alarms.
@@ -16,27 +16,44 @@ The test home does not create, replace, or remove the account command.
 
 ## Set up on a Mac with the app
 
-On an Apple Silicon Mac, the Regular Staff app can set up the home with no terminal and no Python. Choose **On this Mac**, then **No, install it**, then **Set up**. The app downloads the same trusted release as the command below, about 800 MB, and runs its installer with the default root, service name and port. Then it opens the home. The steps under [After the install](#after-the-install) still apply. See [the desktop app](../../docs/desktop.md#set-up-on-this-mac).
+On an Apple Silicon Mac, the Regular Staff app can set up the home with no terminal and no Python. Choose **On this Mac**, then **No, install it**, then **Set up**. The app downloads the same trusted release as the command below, about 90 MB, and runs its installer with the default root, service name and port. Then it opens the home. The steps under [After the install](#after-the-install) still apply. See [the desktop app](../../docs/desktop.md#set-up-on-this-mac).
 
 ## Install with one command
 
-The server release carries its own Node. The installer needs `curl` and Python 3.11.8 or newer. The Mac requires macOS 15 or newer.
-Linux requires x86_64, an active systemd user manager, and user lingering.
-If lingering is absent, setup refuses before installation. Run `loginctl enable-linger "$USER"`, then repeat the command.
-The sealed release also checks its native runtime requirements before the service starts.
+The server release carries its own Node. The command needs only Python 3.11.8 or newer, which Ubuntu 24.04 and Debian 13 have. The Mac requires macOS 15 or newer.
+Linux requires x86_64, an active systemd user manager, and 5 GB of free disk.
+An install needs the 1 GiB that the installer always keeps free, and about 11 times the size of the download. Setup reads that size from the release, and checks the system, the processor and the disk before the download. If there is too little space, it names the disk and the space that it needs.
+On Linux it downloads and unpacks in `~/.cache`, or in `XDG_CACHE_HOME` or `TMPDIR` if you set one, and then removes those files. It turns on lingering just before the installation. If the system does not allow that, setup gives the command for it.
 
 Mac release jobs use bundled tools, resolved provider CLI directories, common user bins, and standard system directories.
 The bundled Node directory precedes provider directories.
 Jobs do not inherit the entire installation shell PATH. Direct use of the packaged installer preserves an explicit `PLAN_CLAUDE_EXECUTABLE`.
 On Linux, use the machine account's `~/.local/bin` or the system bin directories for provider commands you install yourself.
 
-Setup uses the host's time zone for attention and daily measures. To choose a different IANA time zone, add an option like `--time-zone Asia/Tokyo` after `home` in the command.
+Setup uses the host's time zone for attention and daily measures. To choose a different IANA time zone, add an option like `--time-zone Asia/Tokyo` after `home` at the end of the command.
 
 ```sh
-(panels_setup=$(mktemp) && trap 'rm -f -- "$panels_setup"' EXIT && curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$panels_setup" 'https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_install.py' && python3 "$panels_setup" home)
+python3 -I -c '
+import runpy, sys, tempfile, urllib.request as web
+try:
+    https = web.OpenerDirector()
+    for part in (web.ProxyHandler, web.HTTPSHandler, web.HTTPRedirectHandler,
+                 web.HTTPErrorProcessor, web.HTTPDefaultErrorHandler, web.UnknownHandler):
+        https.add_handler(part())
+    file = tempfile.NamedTemporaryFile()
+    file.write(https.open("https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_install.py", timeout=30).read())
+    file.flush()
+except BaseException:
+    sys.exit("The download did not start. Check the internet connection and the free space on the disk, then run the command again.")
+with file:
+    runpy.run_path(file.name, run_name="__main__")
+' home
 ```
 
-The command uses the official public releases. Anyone can download them without a GitHub login.
+To add an option, write it after `home` at the end.
+
+The command uses HTTPS only, also after a redirect. It keeps the installer in a private temporary file, which goes at the end.
+It uses the official public releases. Anyone can download them without a GitHub login.
 It selects the newest [trusted release](../../docs/deployment.md#which-release-is-trusted) that has a package for this machine.
 It checks the publication identity, target, and archive checksum before it executes the sealed installer.
 It refuses an existing installation root, service name, or occupied port. It also refuses a Mac account that already does work for another home.
@@ -44,7 +61,7 @@ It also refuses if a numbered folder next to the root, such as `PanelsHome-2`, h
 Before download, it checks that the full path to `data/executor-link/server.sock` fits in 103 UTF-8 bytes.
 If the path exceeds that limit, choose a shorter `--root`.
 It starts only the new server and machine code.
-It checks the exact release health and an accepted machine connection before it reports its address.
+It checks the exact release health and an accepted machine connection before it reports its address. On a computer with a desktop, it then opens that address in the browser.
 It writes a small command to `~/.local/bin/panels` that runs the installed app. If a command is already there, it stays, and the installer names this home's own command, `app/bin/panels` in the installation root.
 
 The Mac default root is `~/Library/Application Support/PanelsHome`. The service name is `com.panels.home`.
