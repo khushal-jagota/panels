@@ -16,6 +16,7 @@ import { ConnectorProcess } from '../connections/connector/process.ts';
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
 import { check_early_renewal } from '../connections/testing/early_renewal.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
+import { check_request_words } from '../connections/testing/request_words.ts';
 import { is_raw_read } from '../connections/permissions/logic/raw_reads.ts';
 import { mark_restored, unsettled_restore } from '../connections/restored.ts';
 import { reads_that_nobody_looked_at } from '../connections/tools/doubtful_reads.ts';
@@ -252,6 +253,7 @@ async function home(programs: Record<string, ServiceProgram> = {}) {
 }
 
 test('an action reaches the service only as the permissions of its account say', async () => {
+  check_request_words();
   const { f, ticket_id, operations, connector, sent, call, agent, connect, card } = await home();
   connector.accepts = false;
   expect((await connect()).json().error.message).toBe('The service did not accept this key.');

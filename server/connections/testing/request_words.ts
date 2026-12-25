@@ -1,8 +1,8 @@
-import { expect, test } from 'vitest';
-import { request_words } from './request_words.ts';
+import { expect } from 'vitest';
+import { request_words } from '../cards/logic/request_words.ts';
 
-// Risk: a person allows a message on the closed row and does not see who else gets it.
-test('the closed row names each person who gets a request', () => {
+/** Risk: a person allows a message on the closed row and does not see who else gets it. */
+export function check_request_words(): void {
   const words = (input: object, direct = false) => {
     const { about, recipients } = request_words(JSON.stringify(input), direct);
     return { about, recipients: recipients?.replaceAll('\u00a0', ' ') ?? null };
@@ -47,4 +47,4 @@ test('the closed row names each person who gets a request', () => {
     { people: { email: 'ada@x.example' } },
   ])
     expect(words(nobody)).toEqual({ about: null, recipients: null });
-});
+}
