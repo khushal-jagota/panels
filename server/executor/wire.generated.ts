@@ -106,6 +106,8 @@ export type BackendRequest = {
     | 'sign_out'
     | 'read_usage_summary'
     | 'github_status'
+    | 'github_repositories'
+    | 'github_use_for_git'
     | 'github_install_git';
   secret_id?: string;
   session_id?: string;
@@ -405,6 +407,7 @@ export type LeaseRequest = {
   cleanup_uncertainties?: WorkerCleanupUncertainty[];
   command_runs?: boolean;
   driver_kinds?: ConversationBackendKey[];
+  github?: boolean;
   github_relay?: boolean;
   going_to_sleep?: boolean;
   holds_old_server?: boolean;

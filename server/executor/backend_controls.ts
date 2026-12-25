@@ -138,6 +138,10 @@ export async function run_backend_request(
       case 'github_install_git':
         await github!.install_git();
         return {};
+      // Only the wire still names these, because it keeps every name that older code can send.
+      case 'github_repositories':
+      case 'github_use_for_git':
+        throw new SignInUnavailable('GitHub is a connection of the home now.');
     }
     const service = source?.sign_in;
     if (service === undefined)
