@@ -504,15 +504,18 @@ export function map_content(
 export function open_html_start(text: string): number {
   const { lines, tags } = read_lines(text);
   const failed = new Set<number>();
+  const last_line = lines.at(-1)?.start ?? 0;
+  const empty = lines.findLast(
+    ({ start, end, next }) => next > end && !text.slice(start, end).trim(),
+  );
+  const settled = Math.max(text.lastIndexOf('>'), empty?.start ?? -1);
+  /** A tag that has no end yet is no tag for `read_lines`. Its attributes can stand on more lines. */
+  const is_open_tag = (start: number) =>
+    start > settled &&
+    (start === last_line ? /^ {0,3}</ : /^ {0,3}<[a-z!/]/i).test(text.slice(start, start + 5));
   for (let at = 0; at < lines.length;) {
     const line = lines[at]!;
-    // A tag that has no end yet is no tag for `read_lines`.
-    if (
-      !line.in_fence &&
-      at === lines.length - 1 &&
-      /^ {0,3}<[a-z!/]?[^>]*$/i.test(text.slice(line.start))
-    )
-      return line.start;
+    if (!line.in_fence && is_open_tag(line.start)) return line.start;
     if (!starts_html(text, line, tags)) {
       at += 1;
       continue;
@@ -523,8 +526,7 @@ export function open_html_start(text: string): number {
       next += 1;
     if (next >= lines.length) return line.start;
     const after = lines[next]!;
-    const arrives =
-      next === lines.length - 1 && /^ {0,3}<[a-z!/]?[^>]*$/i.test(text.slice(after.start));
+    const arrives = is_open_tag(after.start);
     const is_open =
       starts_html(text, after, tags) &&
       tags.slice(after.first_tag, after.after_tags).some((tag) => tag.closed_at < 0);

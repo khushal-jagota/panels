@@ -170,7 +170,7 @@ export function run_owner_send(
         submission_id: message_id,
         in_admission: (tx, conversation_id) => {
           save_request(tx, conversation_id, message_id, digest);
-          if (answers_page) save_page_answers(tx, conversation_id, answers_page);
+          if (answers_page) save_page_answers(tx, body.conversation_id!, answers_page, message_id);
           if (body.reconciles_sequence !== null)
             stop_push_of_resent_reply(tx, {
               conversation_id,

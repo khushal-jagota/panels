@@ -9,6 +9,7 @@ export const message_pages_step: SchemaStepBody = {
       conversation_id TEXT NOT NULL, sequence INTEGER NOT NULL,
       place INTEGER NOT NULL CHECK(place>=0),
       answers TEXT CHECK(answers IS NULL OR json_valid(answers)),
+      message_id TEXT CHECK((message_id IS NULL)=(answers IS NULL)),
       PRIMARY KEY(conversation_id,sequence,place),
       FOREIGN KEY(conversation_id,sequence) REFERENCES conversation_events(conversation_id,sequence) ON DELETE CASCADE
     ) WITHOUT ROWID`);
