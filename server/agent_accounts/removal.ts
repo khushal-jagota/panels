@@ -26,17 +26,9 @@ export interface AccountName {
   readonly account_id: string;
 }
 
-export function removed_account_of_conversation(
-  sql: ReadSql,
-  conversation_id: string,
-): AgentAccount | null {
-  const row = sql.get<{ account_id: string | null }>(
-    'SELECT account_id FROM conversations WHERE conversation_id=?',
-    [conversation_id],
-  );
-  const account = row?.account_id == null ? undefined : find_account(sql, row.account_id);
-  return account?.removed_at == null ? null : account;
-}
+/** What the person reads before the removal. A sign-out ends every login of the program, or not. */
+export const can_sign_out = (program: string) =>
+  built_in_driver_of(program)?.manifest.removal_sign_out === 'every_login';
 
 /** The account that can go, or the refusal. A removed account comes back, so a repeat succeeds. */
 function removable(sql: ReadSql, account_id: string): AgentAccount {
@@ -134,7 +126,7 @@ export function account_use(sql: ReadSql, account_id: string): AccountUse {
       account_id,
       name,
     })),
-    can_sign_out: built_in_driver_of(account.program)?.manifest.removal_sign_out === 'every_login',
+    can_sign_out: can_sign_out(account.program),
   };
 }
 

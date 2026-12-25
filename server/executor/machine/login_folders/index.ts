@@ -61,13 +61,36 @@ export class NotSignedInHere extends BackendSpawnFailed {}
 /** The ID becomes a folder name, and it comes from the wire. */
 export const ACCOUNT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
-export function names_in(folder: string): string[] {
-  try {
-    return readdirSync(folder);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
-  }
+/** A stray file beside the folders must not stop the work with every account. */
+export const missing = (error: unknown) =>
+  ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
+export interface AccountFolder extends AddedAccount {
+  readonly folder: string;
+  /** Only a removal looks at a link, to refuse it. */
+  readonly is_link: boolean;
+}
+/** What `root` holds for each account, also of a program that this machine code does not know. */
+export function account_folders(root: string): AccountFolder[] {
+  const entries = (folder: string) => {
+    try {
+      return readdirSync(folder, { withFileTypes: true });
+    } catch (error) {
+      if (missing(error)) return [];
+      throw error;
+    }
+  };
+  return entries(root)
+    .filter(({ name }) => ACCOUNT_ID.test(name))
+    .flatMap(({ name: program }) =>
+      entries(join(root, program))
+        .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
+        .map((entry) => ({
+          program,
+          account_id: entry.name,
+          folder: join(root, program, entry.name),
+          is_link: entry.isSymbolicLink(),
+        })),
+    );
 }
 /**
  * The folder below the executor root, or null when it is missing. It refuses a link at each step,
@@ -163,11 +186,12 @@ export function create_login_folders(options: LoginFolderOptions): LoginFolders 
     open: (program, account_id) => login_folder(program, account_id, false),
     create: (program, account_id) => login_folder(program, account_id, true),
     list: () =>
-      [...programs.keys()].flatMap((program) =>
-        names_in(join(root, program))
-          .filter((name) => ACCOUNT_ID.test(name) && is_folder(join(root, program, name)))
-          .map((account_id) => ({ program, account_id })),
-      ),
+      account_folders(root)
+        .filter(
+          ({ program, account_id, is_link }) =>
+            programs.has(program) && ACCOUNT_ID.test(account_id) && !is_link,
+        )
+        .map(({ program, account_id }) => ({ program, account_id })),
     leave: (account) => void leaving.add(key(account)),
     stay: (account) => void leaving.delete(key(account)),
     open_for_sign_out({ program, account_id }) {
@@ -178,18 +202,12 @@ export function create_login_folders(options: LoginFolderOptions): LoginFolders 
       return in_folder(manifest, join(root, program, account_id));
     },
     usage_folders: () =>
-      [...programs].flatMap(([program, { manifest }]) => {
-        if (manifest.home === undefined) return [];
-        return [root, join(options.executor_root, KEPT_FOLDERS)].flatMap((folders) =>
-          names_in(join(folders, program))
-            .map((name) => join(folders, program, name))
-            .filter(is_folder)
-            .map((folder) => ({
-              program,
-              folder,
-              environment: in_folder(manifest, folder).environment,
-            })),
-        );
-      }),
+      [root, join(options.executor_root, KEPT_FOLDERS)]
+        .flatMap(account_folders)
+        .flatMap(({ program, folder, is_link }) => {
+          const manifest = programs.get(program)?.manifest;
+          if (manifest?.home === undefined || is_link) return [];
+          return [{ program, folder, environment: in_folder(manifest, folder).environment }];
+        }),
   };
 }

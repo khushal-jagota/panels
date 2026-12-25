@@ -232,6 +232,7 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     expect((await reconcile(folder, { runtime: supervision })).complete).toBe(true);
     await runner.refresh_worker_cleanup();
     expect(runner.cleanup_uncertainties).toEqual([]);
+    expect(runner.can_still_use_account('claude', 'acc_work')).toBe(false);
     const repeat = async () => {
       supervision.unfinished.set(record_path, { delay: 60, due: 0 });
       await runner.repeat_open_cleanups();
@@ -365,6 +366,8 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     await runner.refresh_worker_cleanup();
     expect(runner.legacy_cleanup_notice).toContain(broken);
     expect(runner.cleanup_uncertainties.some((item) => item.ticket_id === '')).toBe(false);
+    // The record of t_left cannot say whose login its agent has.
+    expect(runner.can_still_use_account('claude', 'acc_work')).toBe(true);
     await writeFile(broken, '{');
     const try_start = async (id: string) => {
       const command = start(id, 't_' + id);

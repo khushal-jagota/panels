@@ -1,6 +1,7 @@
 import type { BackendSnapshotSource } from '../../../conversation/snapshot/contracts.ts';
 import type { BackendSnapshot } from '../../wire.generated.ts';
 import type { AddedAccount } from '../login_folders/index.ts';
+import type { SignOutResult } from '../login_folders/sign_out.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 export interface MachineCatalogDependencies {
   readonly snapshots: BackendSnapshotSource;
@@ -13,8 +14,7 @@ export interface MachineCatalogDependencies {
   ): Promise<import('../../wire.generated.ts').JsonObject>;
   /** Ends each process of an added account that leaves, and forgets the account. */
   end_account?(account: AddedAccount): Promise<void>;
-  /** False when its sign-out failed. */
-  sign_out_account?(account: AddedAccount): Promise<boolean>;
+  sign_out_account?(account: AddedAccount): Promise<SignOutResult>;
   readonly backend_ids: readonly string[];
   /** Cancel current provider probes without sealing later reads. */
   cancel_sources?(reason: unknown): Promise<void>;

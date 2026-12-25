@@ -268,6 +268,20 @@ test('home removes only an added account, names a new default and tells how it e
     database.write((tx) => close_removal_notice(tx, notice_id, now));
   report({ outcome: 'sign_out_failed' });
   expect(notices()).toEqual([]);
+  // Home promised no sign-out for this program, so a folder that went without one is no news.
+  const pi = database.write((tx) =>
+    add_account(tx, { program: 'pi_coding_agent', name: 'Pi', now }),
+  ).account_id;
+  remove(pi);
+  database.write((tx) =>
+    keep_removal_reports(
+      tx,
+      ORIGINAL_MAC_MACHINE_ID,
+      [{ program: 'pi_coding_agent', account_id: pi, outcome: 'sign_out_failed' }],
+      now,
+    ),
+  );
+  expect(notices()).toEqual([]);
 
   // With one account left, there is nothing to choose.
   remove(team);

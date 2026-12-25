@@ -478,6 +478,17 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   writeFileSync(join(programs, 'systemctl'), `#!/bin/sh\necho "$@" >> ${home}/systemctl.log\n`, {
     mode: 0o755,
   });
+  // Only fakes and these tools, so that no case can sign out the login of the person who runs it.
+  const machine_path = join(home, 'machine-path');
+  mkdirSync(machine_path);
+  for (const tool of ['git'])
+    symlinkSync(
+      process.env
+        .PATH!.split(':')
+        .map((folder) => join(folder, tool))
+        .find((path) => existsSync(path))!,
+      join(machine_path, tool),
+    );
   const start_file = join(home, '.config/systemd/user/ours.service');
   mkdirSync(dirname(start_file), { recursive: true });
   writeFileSync(start_file, `[Service]\nEnvironment="PLAN_EXECUTOR_ROOT=${paths.root}"\n`);
@@ -492,7 +503,7 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
         executor_id: machine_id,
         revision: 'b'.repeat(40),
         panels_server_url: socket,
-        environment: { PATH: `${programs}:${process.env.PATH}`, HOME: home },
+        environment: { PATH: `${programs}:${machine_path}`, HOME: home },
       },
       new AbortController().signal,
     );

@@ -8,12 +8,16 @@ import {
   ACCOUNT_ID,
   KEPT_FOLDERS,
   LOGIN_FOLDERS,
-  names_in,
+  account_folders,
+  missing,
   own_folder,
   type AddedAccount,
 } from './index.ts';
 
-/** How the login of a removed account ended. It is on disk until home has it. */
+/**
+ * How the login of a removed account ended. The folder is gone in both cases. It is on disk until
+ * home has it.
+ */
 export type RemovalOutcome = 'deleted' | 'sign_out_failed';
 const OUTCOME_FILE = 'removal-outcome.json';
 
@@ -27,28 +31,13 @@ function check_account({ program, account_id }: AddedAccount): void {
     throw new Error('This is not an added account.');
 }
 
-/** A stray file beside the folders must not stop the cleanup of every account. */
-const missing = (error: unknown) =>
-  ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
-/** The accounts that have a folder in `root`, also of a program that this machine code does not know. */
-function accounts_in(root: string): AddedAccount[] {
-  return names_in(root)
-    .filter((program) => ACCOUNT_ID.test(program))
-    .flatMap((program) => {
-      let names: string[];
-      try {
-        names = names_in(join(root, program));
-      } catch (error) {
-        if (missing(error)) return [];
-        throw error;
-      }
-      return names
-        .filter((name) => ACCOUNT_ID.test(name) && name !== program)
-        .map((account_id) => ({ program, account_id }));
-    });
-}
+/** A link is in the list, so that its refusal reaches the person. */
 export const login_folders_on_disk = (executor_root: string) =>
   accounts_in(join(executor_root, LOGIN_FOLDERS));
+const accounts_in = (root: string): AddedAccount[] =>
+  account_folders(root)
+    .filter(({ program, account_id }) => ACCOUNT_ID.test(account_id) && account_id !== program)
+    .map(({ program, account_id }) => ({ program, account_id }));
 
 const outcome_path = (executor_root: string, { program, account_id }: AddedAccount) =>
   join(executor_root, KEPT_FOLDERS, program, account_id, OUTCOME_FILE);

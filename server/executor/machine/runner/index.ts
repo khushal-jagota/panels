@@ -367,6 +367,10 @@ export class MachineRunner implements MachineRunnerContract {
     const known = new Set(unkilled.map((item) => item.conversation_id));
     return [...unkilled, ...this.uncertainties.filter((item) => !known.has(item.conversation_id))];
   }
+  /** A record of an earlier machine process names no account, so each one without a proven end counts. */
+  can_still_use_account(program: string, account_id: string): boolean {
+    return this.native_children.uses_account(program, account_id) || this.uncertainties.length > 0;
+  }
   /** Repeats each open cleanup that is due, also of an earlier machine process. */
   async repeat_open_cleanups(): Promise<void> {
     if (await repeat_open_cleanups(this.options.cleanup.runtime))

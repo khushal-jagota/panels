@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -9,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { uncontained_worker_supervision } from '../../../drivers/testing/uncontained_supervision.ts';
@@ -18,7 +19,7 @@ import type { AgentAccountFolder } from '../../wire.generated.ts';
 import { load_executor_drivers } from '../adapters.ts';
 import { ExecutorPaths } from '../configuration.ts';
 import { production_bindings } from '../host/entry.ts';
-import { RemovedAccounts, SIGN_OUT_TRIES } from './removed_accounts.ts';
+import { RemovedAccounts, TRIES } from './removed_accounts.ts';
 
 const drivers = await load_executor_drivers();
 const real_now = performance.now.bind(performance);
@@ -29,6 +30,7 @@ function machine() {
   const bin = join(root, 'bin');
   const calls = join(root, 'calls');
   mkdirSync(bin);
+  symlinkSync('/bin/rm', join(bin, 'rm'));
   // Without a login, the status ends with code 1, as in the real program, and a sign-out fails. `no-network` makes each one fail.
   writeFileSync(
     join(bin, 'claude'),
@@ -59,7 +61,8 @@ echo 'Not logged in' >&2; exit 1
     { mode: 0o700 },
   );
   const environment = {
-    PATH: `${bin}:${process.env.PATH}`,
+    // Only fakes, so that no case can sign out the login of the person who runs it.
+    PATH: bin,
     HOME: root,
     CLAUDE_CONFIG_DIR: join(root, 'claude'),
     CODEX_HOME: join(root, 'codex'),
@@ -110,7 +113,7 @@ echo 'Not logged in' >&2; exit 1
       adapters,
       catalog,
       client: { removed_accounts },
-      children: { uses_account: (program, id) => running.has(`${program}/${id}`) },
+      runner: { can_still_use_account: (program, id) => running.has(`${program}/${id}`) },
       warn: (message) => void warnings.push(message),
     });
   let cleanup = start();
@@ -231,7 +234,7 @@ test('a machine signs a removed account out after its agents stopped, and its us
   expect(m.signed_out().sort()).toEqual([stopped_sign_in, stopped_in_codex, work].sort());
   expect(existsSync(join(team, '.credentials.json'))).toBe(true);
   expect(existsSync(join(person, '.credentials.json'))).toBe(true);
-  expect(m.warnings).toEqual([]);
+  expect(m.warnings).toEqual([expect.stringContaining('An agent can still run with it.')]);
   expect(await usage()).toEqual(counted);
 
   // Home hears of it one time, and only now that the folders are gone.
@@ -243,7 +246,13 @@ test('a machine signs a removed account out after its agents stopped, and its us
       .filter(({ outcome }) => outcome === 'deleted')
       .map((one) => one.account_id)
       .sort(),
-  ).toEqual(['acc_empty', 'acc_empty_too', 'acc_new', 'acc_work']);
+  ).toEqual(['acc_empty', 'acc_empty_too', 'acc_work']);
+  // This machine code cannot sign the unknown program out, and home may have promised it.
+  expect(told).toContainEqual({
+    program: 'later_program',
+    account_id: 'acc_new',
+    outcome: 'sign_out_failed',
+  });
   await m.minute();
   expect(m.asked.at(-1)).toEqual([{ program: 'claude', account_id: 'acc_team' }]);
   expect(await usage()).toEqual(counted);
@@ -259,12 +268,12 @@ test('a sign-out that fails for one hour ends with a deleted login, and home hea
   writeFileSync(join(m.root, 'no-network'), '');
   m.removed.add('claude/acc_work');
   const outcomes = () => m.asked.flat().filter(({ outcome }) => outcome !== undefined);
-  for (let tries = 1; tries < SIGN_OUT_TRIES; tries++) await m.minute();
+  for (let tries = 1; tries < TRIES; tries++) await m.minute();
   // Time without an answer of home does not count.
   m.home.answers = false;
   for (let away = 0; away < 5; away++) await expect(m.minute()).rejects.toThrow('Home is away.');
   m.home.answers = true;
-  expect(m.signed_out()).toHaveLength(SIGN_OUT_TRIES - 1);
+  expect(m.signed_out()).toHaveLength(TRIES - 1);
   expect(existsSync(join(work, '.credentials.json'))).toBe(true);
   await m.minute();
   expect(existsSync(work)).toBe(false);
@@ -285,12 +294,42 @@ test('a sign-out that fails for one hour ends with a deleted login, and home hea
   m.login('claude', 'acc_team');
   m.removed.add('claude/acc_team');
   writeFileSync(join(m.kept, 'claude/acc_team'), 'in the way');
-  for (let tries = 0; tries <= SIGN_OUT_TRIES; tries++) await m.minute();
+  for (let tries = 0; tries <= TRIES; tries++) await m.minute();
   expect(m.asked.flat().filter(({ outcome }) => outcome === 'deleted')).toEqual([]);
   expect(m.warnings).toHaveLength(1);
   expect(m.asked.findLast((folders) => folders.some(({ stays_because }) => stays_because))).toEqual(
     [{ program: 'claude', account_id: 'acc_team', stays_because: expect.any(String) }],
   );
+
+  // An agent that never ends keeps the login, and home hears that too.
+  const kept = machine();
+  const in_use = kept.login('claude', 'acc_work');
+  kept.removed.add('claude/acc_work');
+  kept.running.add('claude/acc_work');
+  for (let tries = 0; tries <= TRIES; tries++) await kept.minute();
+  expect(existsSync(join(in_use, '.credentials.json'))).toBe(true);
+  expect(kept.asked.at(-1)).toEqual([
+    {
+      program: 'claude',
+      account_id: 'acc_work',
+      stays_because: 'An agent can still run with it.',
+    },
+  ]);
+  // It signs out, but its folder cannot go. Then home comes back from a copy from before the
+  // removal, and the person signs in again. The next removal must sign that login out too.
+  kept.running.clear();
+  chmodSync(dirname(in_use), 0o500);
+  await kept.minute();
+  chmodSync(dirname(in_use), 0o700);
+  expect(kept.signed_out()).toEqual([in_use]);
+  kept.removed.clear();
+  await kept.minute();
+  kept.login('claude', 'acc_work');
+  kept.removed.add('claude/acc_work');
+  await kept.minute();
+  expect(existsSync(in_use)).toBe(false);
+  expect(kept.signed_out()).toEqual([in_use, in_use]);
+  expect(kept.asked.at(-1)).toEqual([{ program: 'claude', account_id: 'acc_work' }]);
 
   // A link in the path can lead to the login of the person, so no sign-out may follow it.
   for (const step of ['', 'claude', 'claude/acc_work']) {
@@ -301,7 +340,7 @@ test('a sign-out that fails for one hour ends with a deleted login, and home hea
     const person = join(linked.root, 'of-the-person');
     renameSync(from, person);
     symlinkSync(person, from);
-    for (let tries = 0; tries <= SIGN_OUT_TRIES; tries++) await linked.minute();
+    for (let tries = 0; tries <= TRIES; tries++) await linked.minute();
     expect(linked.signed_out(), step).toEqual([]);
     expect(existsSync(join(linked.folder('claude', 'acc_work'), '.credentials.json'))).toBe(true);
     expect(linked.asked.flat().filter(({ outcome }) => outcome !== undefined)).toEqual([]);

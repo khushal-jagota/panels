@@ -20,6 +20,7 @@ import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import type { MachineAdapterHost, MachineDriver } from '../adapters.ts';
 import { NotSignedInHere } from '../login_folders/index.ts';
 import type { AddedAccount as LeavingAccount } from '../login_folders/index.ts';
+import type { SignOutResult } from '../login_folders/sign_out.ts';
 import { BackendSpawnFailed } from '../../../conversation/backends/contracts.ts';
 import type { BackendRequest, JsonObject } from '../../wire.generated.ts';
 import { MachineCatalog } from './index.ts';
@@ -264,22 +265,22 @@ export function create_machine_catalog(options: {
     for (const [failure, of_key] of failed_cleanup) if (of_key === key) await retry(failure, key);
     added.delete(key);
   }
-  /** False when the program could not sign out and does not say that nobody is signed in. */
-  async function sign_out_account(account: LeavingAccount): Promise<boolean> {
+  /** It failed when the program could not sign out and does not say that nobody is signed in. */
+  async function sign_out_account(account: LeavingAccount): Promise<SignOutResult> {
     const key = account_key(account.program, account.account_id);
     await end_account(key);
     // This looks for a link in the path, so nothing may wait between it and the sign-out.
     const driver = options.host.account_to_sign_out(account);
-    if (driver === null) return true;
+    if (driver === null) return 'not_promised';
     const { program } = make_account(driver, key);
     try {
       await program.source.sign_in!.sign_out!();
-      return true;
+      return 'signed_out';
     } catch (error) {
       if (closed) throw error;
       // The message of the program can name the person.
       console.warn('The sign-out of a removed account failed', account.program);
-      return false;
+      return driver.manifest.removal_sign_out === 'every_login' ? 'failed' : 'not_promised';
     } finally {
       await end_account(key);
     }

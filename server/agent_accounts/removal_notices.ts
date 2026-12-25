@@ -4,7 +4,7 @@ import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { AgentAccountFolder } from '../executor/wire.generated.ts';
 import { OWNER } from './index.ts';
-import { removed_accounts } from './removal.ts';
+import { can_sign_out, removed_accounts } from './removal.ts';
 
 export interface RemovalNotice {
   readonly notice_id: string;
@@ -38,7 +38,8 @@ export function keep_removal_reports(
       "DELETE FROM removal_notices WHERE account_id=? AND machine_id=? AND kind='login_stays'",
       [account_id, machine_id],
     );
-    if (outcome === 'sign_out_failed') add('sign_out_failed', null);
+    // For the other programs, the person already read that the provider can still list the login.
+    if (outcome === 'sign_out_failed' && can_sign_out(program)) add('sign_out_failed', null);
   }
 }
 

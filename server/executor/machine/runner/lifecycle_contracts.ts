@@ -117,6 +117,7 @@ export interface MachineRunnerContract
   readonly native_children: MachineNativeChildrenContract;
   cleanup_workspaces(states: readonly WorkspaceState[], now: number): Promise<void>;
   readonly cleanup_uncertainties: WorkerCleanupUncertainty[];
+  can_still_use_account(program: string, account_id: string): boolean;
   readonly legacy_cleanup_notice: string | null;
   /** The host calls this again and again. Only cleanups that are due do any work. */
   repeat_open_cleanups(): Promise<void>;

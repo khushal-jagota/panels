@@ -406,7 +406,7 @@ export class MachineHostService {
         adapters,
         catalog: this.catalog,
         client: this.client,
-        children: this.runner.native_children,
+        runner: this.runner,
         warn: console.warn,
       }),
       updates: this.updates,
