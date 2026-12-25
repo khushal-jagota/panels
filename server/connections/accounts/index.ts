@@ -23,6 +23,7 @@ import * as data from './data.ts';
 import type { AccountRow } from './data.ts';
 import type { Logins } from './logins.ts';
 import { own_account_id } from './logic/account_identity.ts';
+import { has_string } from './logic/has_string.ts';
 import { is_same_login, signed_in_again } from './logic/made_for.ts';
 import type { NewLogin, SignInState, StartedSignIn, WaysToSignIn } from './ways/contracts.ts';
 
@@ -115,6 +116,20 @@ export class Accounts {
     return data.named_account(
       rows.filter((row) => !this.runtime.home_only(row.service)),
       named,
+    );
+  }
+  /** The accounts that a program names in its text, with a name that `find` takes. */
+  named_in(text: string): AccountRow[] {
+    const rows = this.runtime.database.read(data.list_accounts);
+    return rows.filter((row) =>
+      [row.account_id, ...data.names_of(row)].some((name) => {
+        if (!has_string(text.toLowerCase(), name.toLowerCase())) return false;
+        try {
+          return this.find(name).account_id === row.account_id;
+        } catch {
+          return false;
+        }
+      }),
     );
   }
   /** For the home itself, which already has the ID. */

@@ -1,5 +1,7 @@
 /** Asks the User for each command that waits: one card, where the person looks for it. */
+import type { NamedAccount } from '../connections/permissions/index.ts';
 import type { ConnectionOperations } from '../connections/service.ts';
+import { encoded } from '../request_cards/delivery.ts';
 import type { ChangeSignal } from '../core/changes/index.ts';
 import type { Principal, RequestContext } from '../core/contracts.ts';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
@@ -24,10 +26,22 @@ interface Ended {
   readonly command: WaitingCommand;
   readonly state: 'full_access' | 'allowed_before' | 'gone';
 }
+/** For each waiting command. Null: the tools could not be read, so the first run asks for them. */
+type Named = ReadonlyMap<string, readonly NamedAccount[] | null>;
 export interface CommandApprovalsRuntime {
   readonly database: Database;
   readonly changes: ChangeSignal;
-  readonly cards: Pick<ConnectionOperations['cards'], 'record' | 'create' | 'waiting' | 'correct'>;
+  readonly connections: {
+    readonly cards: Pick<
+      ConnectionOperations['cards'],
+      'record' | 'create' | 'waiting' | 'correct'
+    >;
+    readonly accounts: Pick<ConnectionOperations['accounts'], 'named_in'>;
+    readonly permissions: Pick<
+      ConnectionOperations['permissions'],
+      'named_in_script' | 'accounts_to_ask'
+    >;
+  };
   now(): number;
 }
 
@@ -67,33 +81,70 @@ export class CommandApprovals {
           commands.some((command) => command.sha256 === sha256),
       )
       .map(({ approval_id }) => approval_id);
-    const waiting = this.runtime.cards.waiting(sql, 'command');
+    const waiting = this.runtime.connections.cards.waiting(sql, 'command');
     return waiting.find(({ body }) => approvals.includes(body.card.approval_id))?.body ?? null;
   }
   /** Each waiting command has one card in the right chat, and no other card waits. */
   async settle(): Promise<void> {
-    const { database, cards } = this.runtime;
+    const { database } = this.runtime;
+    const { cards } = this.runtime.connections;
     this.settle_commands();
-    const { shown, waiting } = database.read((sql) => ({
+    const waiting = database.read(data.waiting_commands);
+    const named = await this.named_accounts(waiting);
+    const { shown, of_services } = database.read((sql) => ({
       shown: cards.waiting(sql, 'command'),
-      waiting: data.waiting_commands(sql),
+      of_services: cards.waiting(sql, 'script'),
     }));
     for (const { conversation_id, body } of shown) {
-      const correction = (sql: ReadSql) => this.correction(sql, conversation_id, body.card);
+      const correction = (sql: ReadSql) => this.correction(sql, conversation_id, body.card, named);
       if (database.read(correction) !== null) await cards.correct(body.card_id, correction);
     }
+    // An earlier text of the script can still ask for the same account.
+    for (const { body } of of_services) {
+      const replaced = (sql: ReadSql) =>
+        waiting.some(
+          ({ approval_id, owner_id }) =>
+            owner_id === body.card.script_id &&
+            this.question(sql, approval_id, named)?.card.accounts.some(
+              ({ account_id }) => account_id === body.card.account_id,
+            ),
+        )
+          ? { state: 'canceled' as const }
+          : null;
+      if (database.read(replaced) !== null) await cards.correct(body.card_id, replaced);
+    }
     for (const { approval_id } of waiting) {
-      const question = database.read((sql) => this.missing_question(sql, approval_id));
+      const question = database.read((sql) => this.missing_question(sql, approval_id, named));
       if (question === null) continue;
       const conversation = question.ctx.conversationId;
       await cards.record(conversation, (tx) => {
-        const now_missing = this.missing_question(tx, approval_id);
+        const now_missing = this.missing_question(tx, approval_id, named);
         if (now_missing === null || now_missing.ctx.conversationId !== conversation)
           return { value: null, payloads: [] };
         const { ctx, card } = now_missing;
         return cards.create(tx, { ctx, conversation, account_id: null, card }, 'pending');
       });
     }
+  }
+  private async named_accounts(waiting: readonly WaitingCommand[]): Promise<Named> {
+    const { database, connections } = this.runtime;
+    const named = new Map<string, readonly NamedAccount[] | null>();
+    for (const command of waiting) {
+      if (command.kind !== 'watch_script') continue;
+      const text = database.read((sql) => this.find(sql, command))?.command.text;
+      if (text === undefined) continue;
+      try {
+        const accounts = connections.accounts.named_in(text).map(({ account_id }) => account_id);
+        named.set(
+          command.approval_id,
+          await connections.permissions.named_in_script(accounts, text),
+        );
+      } catch (error) {
+        console.warn('the services of a script could not be read', command.owner_id, String(error));
+        named.set(command.approval_id, null);
+      }
+    }
+    return named;
   }
   /** Ends the wait for a program that has full access now, for a command that the User allowed in
    * another Ticket, and for a command that is gone. */
@@ -118,26 +169,37 @@ export class CommandApprovals {
     });
   }
   /** Null: the card is still right. */
-  private correction(sql: ReadSql, conversation_id: string, card: CommandCard) {
+  private correction(sql: ReadSql, conversation_id: string, card: CommandCard, named: Named) {
     const { state, answered_by_user } = data.approval_state(sql, card.approval_id) ?? {};
     if (state === 'allowed')
       return {
         state: answered_by_user ? ('allowed_once' as const) : ('allowed_by_full_access' as const),
       };
-    const question = state === 'waiting' ? this.question(sql, card.approval_id) : null;
-    return question?.ctx.conversationId === conversation_id ? null : { state: 'canceled' as const };
+    const question = state === 'waiting' ? this.question(sql, card.approval_id, named) : null;
+    if (question?.ctx.conversationId !== conversation_id) return { state: 'canceled' as const };
+    // Other accounts get a new card, so a press on an old screen allows only what it showed.
+    const known = named.get(card.approval_id);
+    return known && encoded(question.card.accounts) !== encoded(card.accounts)
+      ? { state: 'canceled' as const }
+      : null;
   }
-  private missing_question(sql: ReadSql, approval_id: string): Question | null {
-    const shown = this.runtime.cards.waiting(sql, 'command');
+  private missing_question(sql: ReadSql, approval_id: string, named: Named): Question | null {
+    const shown = this.runtime.connections.cards.waiting(sql, 'command');
     return shown.some(({ body }) => body.card.approval_id === approval_id)
       ? null
-      : this.question(sql, approval_id);
+      : this.question(sql, approval_id, named);
   }
-  private question(sql: ReadSql, approval_id: string): Question | null {
+  private question(sql: ReadSql, approval_id: string, named: Named): Question | null {
     const waiting = data.waiting_commands(sql).find((row) => row.approval_id === approval_id);
     const found = waiting ? this.find(sql, waiting) : null;
     if (!waiting || !found) return null;
     const { command, agents, place } = found;
+    const { owner_id: script_id, sha256 } = waiting;
+    const accounts = this.runtime.connections.permissions.accounts_to_ask(
+      sql,
+      { script_id, name: command.name, sha256 },
+      named.get(approval_id) ?? [],
+    );
     for (const principal of agents) {
       const conversationId = principal && chat_of(sql, principal);
       if (!conversationId) continue;
@@ -158,6 +220,7 @@ export class CommandApprovals {
           text: command.text,
           secret_names: [...command.secret_names],
           place: in_its_ticket ? null : place,
+          accounts,
         },
       };
     }

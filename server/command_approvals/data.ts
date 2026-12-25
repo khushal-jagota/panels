@@ -226,10 +226,17 @@ export function waiting_commands(sql: ReadSql): WaitingCommand[] {
 export const approval_state = (
   sql: ReadSql,
   approval_id: string,
-): { state: ApprovalState; answered_by_user: number } | undefined =>
-  sql.get('SELECT state,answered_by_user FROM command_approvals WHERE approval_id=?', [
-    approval_id,
-  ]);
+):
+  | (Pick<WaitingCommand, 'owner_id' | 'sha256'> & {
+      name: string;
+      state: ApprovalState;
+      answered_by_user: number;
+    })
+  | undefined =>
+  sql.get(
+    'SELECT owner_id,sha256,name,state,answered_by_user FROM command_approvals WHERE approval_id=?',
+    [approval_id],
+  );
 /** False if the command does not wait any more. */
 export const settle_command = (
   tx: TransactionSql,

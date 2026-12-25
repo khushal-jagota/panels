@@ -22,7 +22,7 @@ A script works only with connected accounts, not with a service that has only a 
 
 A saved text runs only after a good test. A test runs the script one time. It does the real write and throws it away, so it finds each refusal that the timer would find. It wakes nobody, starts no Ticket and saves no memory. If the User set a reading tool to "Ask", the card comes in the test, while the agent is there. On the timer no card can appear.
 
-A changed text needs a new test. The old text runs until then. The approval of the User counts for one text, so a changed script asks again. If the agent asks first, the script itself also needs a yes [before its first test](conversations.md#the-access-of-an-agent-program).
+A changed text needs a new test. The old text runs until then. The approval of the User counts for one text, so a changed script asks again. If the agent asks first, the script itself also needs a yes [before its first test](conversations.md#the-access-of-an-agent-program). One card then asks for the script and for its accounts.
 
 ## One look
 

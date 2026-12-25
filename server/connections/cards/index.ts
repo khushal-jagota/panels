@@ -171,6 +171,10 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
     }
   }
   async close_for_account(account_id: string, message: string): Promise<void> {
+    // The script still waits, so it gets a new card that shows the accounts of that moment.
+    for (const { body } of this.runtime.database.read((sql) => this.waiting(sql, 'command')))
+      if (body.card.accounts.some((account) => account.account_id === account_id))
+        await this.correct(body.card_id, () => ({ state: 'canceled' }));
     await this.close(
       (card) => 'account_id' in card && card.type !== 'sign_in' && card.account_id === account_id,
       message,

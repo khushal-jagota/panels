@@ -445,6 +445,8 @@ export type ConnectionCard =
       secret_names: string[];
       /** Where it runs, if the chat does not say it: a Ticket or a Worker type. */
       place: string | null;
+      /** The accounts that a watch script asks for. The answer counts for them too. */
+      accounts: ConnectionCardAccount[];
     };
 
 /** The home chooses the words of a card, so that each app says the same. */
