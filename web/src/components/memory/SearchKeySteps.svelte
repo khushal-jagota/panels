@@ -12,7 +12,8 @@
 <ol class="memory-card">
   <li><span>Make an account at {service.name}</span><Button href={service.url} target="_blank" rel="noreferrer">Open {service.name}</Button></li>
   {#if service.id === "voyage"}<li><span>Add a payment card there<small>Without one, Voyage answers only a few times a minute.</small></span></li>
-  {:else}<li><span>Set up payment there<small>{service.id === "google" ? "Google has a free tier. Above it, you pay for what you use." : `${service.name} charges for what you use.`}</small></span></li>{/if}
+  {:else if service.id === "google"}<li><span>Set up payment there, if you need more<small>Google has a free tier. Above it, you pay for what you use.</small></span></li>
+  {:else}<li><span>Set up payment there<small>{service.name} charges for what you use.</small></span></li>{/if}
   <li><span>Open API keys, and create a key</span></li>
   <li><label><span>Paste the key here</span><input class="settings-input" type="password" autocomplete="off" bind:value={key} aria-invalid={!!problem} aria-describedby="key-problem"
     onkeydown={event => { if (event.key === "Enter") { event.preventDefault(); onenter(); } }} />{#if problem}<span id="key-problem" class="office-problem" role="alert">{problem}</span>{/if}</label></li>
