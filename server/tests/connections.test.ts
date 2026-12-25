@@ -7,6 +7,8 @@ import { connection_paths } from '../connections/configuration.ts';
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
 import { is_raw_read } from '../connections/permissions/logic/raw_reads.ts';
 import { mark_restored } from '../connections/restored.ts';
+import { reads_that_nobody_looked_at } from '../connections/tools/doubtful_reads.ts';
+import { tool_effect } from '../connections/connector/tool_effect.ts';
 import { createConnectionRoutes } from '../connections/routes.ts';
 import {
   ConversationRoleMaterials,
@@ -292,7 +294,7 @@ test('an action reaches the service only as the permissions of its account say',
   expect(connector.calls).toHaveLength(before);
   await call('PUT', '/dangerous-mode', { enabled: false });
 
-  // `git` asks about all its tools at once. A push runs again after "Allow once", one time.
+  // `git` asks about all its tools at once, and a tool that nobody lists can do anything. A push runs again after "Allow once", one time.
   const { permissions } = operations;
   const ctx = {
     principal: { kind: 'ticket', id: ticket_id },
@@ -302,10 +304,7 @@ test('an action reaches the service only as the permissions of its account say',
     permissions.ask({
       ctx: { ...ctx, conversationId },
       account_id: account,
-      actions: [
-        { tool: 'list_notes', description: null, effect: 'read' },
-        { tool: 'push', description: null, effect: 'change' },
-      ],
+      actions: ['list_notes', 'push'],
       input: { ...input },
       after_allow: 'agent_repeats_it',
     });
@@ -315,8 +314,11 @@ test('an action reaches the service only as the permissions of its account say',
   expect((await card(first.card_id)).card.tool).toBe('push');
   await answer(first.card_id, 'once');
   expect((await push({ commit: 2 })).state).toBe('waiting');
-  const allowed = await push({ commit: 1 });
+  const pushed = { commit: 1 };
+  const allowed = await push(pushed);
   if (allowed.state !== 'run') throw new Error('the allowed push did not run');
+  pushed.commit = 3;
+  expect(allowed.permit).toMatchObject({ actions: ['list_notes', 'push'], input: { commit: 1 } });
   expect(operations.accounts.login_for(allowed.permit).account_id).toBe(account);
   expect(() => operations.accounts.login_for(allowed.permit)).toThrow('used before');
   expect((await push({ commit: 1 })).state).toBe('waiting');
@@ -417,10 +419,15 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   const saved = f.database.read((sql) => sql.all('SELECT * FROM connection_accounts'));
   expect(JSON.stringify(saved)).not.toContain(KEY);
 
+  // A tool that only reads never asks. An update of the connector can bring a wrong mark, so a
+  // person looks at each doubtful one: see tools/doubtful_reads.ts.
+  expect(reads_that_nobody_looked_at()).toEqual([]);
+
   // The real process starts with its own key, opens no port, and lists the tools of a service.
   const real = create_connections(runtime);
   cleanups.push(() => real.close({ deadline: monotonic_seconds() + 10 }));
   const { tools } = await real.tools(ada);
   expect(tools.find(({ tool }) => tool === 'send_email')!.effect).toBe('change');
+  expect(tool_effect('okta', 'lifecycle_user', 'read', false)).toBe('change');
   expect(statSync(connection_paths(config.db_path).key).mode & 0o777).toBe(0o600);
 }, 30_000);

@@ -11,7 +11,7 @@ const RAW_READS: Readonly<Record<string, readonly RawRead[]>> = {};
 
 export function is_raw_read(
   service: string,
-  { method, endpoint, headers }: Record<string, unknown>,
+  { method, endpoint, headers }: Readonly<Record<string, unknown>>,
   reads: Readonly<Record<string, readonly RawRead[]>> = RAW_READS,
 ): boolean {
   if (typeof method !== 'string' || typeof endpoint !== 'string') return false;

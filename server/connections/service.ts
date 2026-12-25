@@ -12,7 +12,7 @@ import type { ConnectorOutcome, ConnectorTool } from './connector/client.ts';
 import { ConnectorUnavailable } from './connector/process.ts';
 import type { Connector } from './connector/process.ts';
 import { failed, NO_ANSWER, NO_ANSWER_MESSAGE } from './contracts.ts';
-import type { ActionAnswer, ActionRequest, ActionResult, Caller } from './contracts.ts';
+import type { ActionAnswer, ActionRequest, ActionResult, AskedTool, Caller } from './contracts.ts';
 import { Permissions } from './permissions/index.ts';
 import type { Permit } from './permissions/index.ts';
 
@@ -23,7 +23,7 @@ export interface ServiceProgram {
   /** What to use in place of `panels service run` for these tools. */
   readonly use_instead: string;
   /** Does one request that a person allowed after the question. */
-  perform(permit: Permit, input: Record<string, unknown>): Promise<ConnectorOutcome>;
+  perform(permit: Permit): Promise<ConnectorOutcome>;
 }
 export interface ConnectionRuntime
   extends
@@ -51,11 +51,9 @@ export class ConnectionOperations {
       database: runtime.database,
       cards: this.cards,
       now: runtime.now,
-      perform: (permit, action) =>
-        action.by_program
-          ? this.perform_by_program(permit, action.input)
-          : this.perform(permit, action),
-      tool_names: async (row) => (await this.all_tools(row)).map(({ tool }) => tool),
+      perform: (permit, by_program) =>
+        by_program ? this.perform_by_program(permit) : this.perform(permit),
+      tools: async (account_id, names) => await this.tools_named(account_id, names),
     });
     this.accounts = new Accounts({ ...runtime, cards: this.cards, permissions: this.permissions });
   }
@@ -85,6 +83,17 @@ export class ConnectionOperations {
     const listed = await this.runtime.client.tools(row.connector_service, row.mcp_address !== null);
     return [...listed, ...(this.program(row)?.tools ?? [])];
   }
+  /** Git works also when the connector does not, so its own lines need no list of the connector. */
+  private async tools_named(account_id: string, names: readonly string[]): Promise<AskedTool[]> {
+    const row = this.accounts.find(account_id);
+    const own = this.program(row)?.tools ?? [];
+    const of = (tools: readonly ConnectorTool[]): AskedTool[] =>
+      tools
+        .filter(({ tool }) => names.includes(tool))
+        .map(({ tool, description, effect }) => ({ tool, description, effect }));
+    const found = of(own);
+    return found.length === new Set(names).size ? found : of(await this.all_tools(row));
+  }
   private async find_tool(row: AccountRow, name: string): Promise<ConnectorTool> {
     const tool = (await this.all_tools(row)).find((candidate) => candidate.tool === name);
     if (!tool)
@@ -106,30 +115,30 @@ export class ConnectionOperations {
       const answer = await this.permissions.ask({
         ctx,
         account_id: row.account_id,
-        actions: tool ? [tool] : 'request',
+        actions: tool ? [tool.tool] : 'request',
         input: request.input,
         script: request.script,
       });
       if (answer.state === 'waiting') return answer;
       if (answer.state === 'blocked') throw new PlannerError('agent_forbidden', answer.reason);
-      return await this.perform(answer.permit, request);
+      return await this.perform(answer.permit);
     });
   }
-  /** Only here does an action go to the connector. */
-  private async perform(
-    permit: Permit,
-    { tool, input }: Pick<ActionRequest, 'tool' | 'input'>,
-  ): Promise<ActionResult> {
+  /** Only here does an action go to the connector, and only the action of the permit. */
+  private async perform(permit: Permit): Promise<ActionResult> {
     const { client } = this.runtime;
+    const { actions, input } = permit;
+    if (actions !== 'request' && actions.length !== 1)
+      throw new Error('The connector does one action at a time.');
     // After a restore, an account waits until this check asked its service.
     if (this.accounts.find(permit.account_id).checked_at === null) await this.checking;
     const row = this.accounts.login_for(permit);
     let outcome: ConnectorOutcome;
     try {
       outcome =
-        tool === null
+        actions === 'request'
           ? await client.direct(row.connector_service, row.connector_id!, input)
-          : await client.run(row.connector_service, tool, row.connector_id!, input);
+          : await client.run(row.connector_service, actions[0]!, row.connector_id!, input);
     } catch (error) {
       if (!(error instanceof ConnectorUnavailable)) throw error;
       return failed(NO_ANSWER, NO_ANSWER_MESSAGE);
@@ -137,12 +146,9 @@ export class ConnectionOperations {
     await this.accounts.heard(row, outcome);
     return action_result(row, outcome);
   }
-  private async perform_by_program(
-    permit: Permit,
-    input: Record<string, unknown>,
-  ): Promise<ActionResult> {
+  private async perform_by_program(permit: Permit): Promise<ActionResult> {
     const row = this.accounts.find(permit.account_id);
-    return action_result(row, await this.program(row)!.perform(permit, input));
+    return action_result(row, await this.program(row)!.perform(permit));
   }
 
   /** Runs by itself: after a start, and then once each day for each account. */
