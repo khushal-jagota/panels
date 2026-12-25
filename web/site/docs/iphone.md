@@ -25,14 +25,14 @@ You need iOS 18 or newer. The app is a beta version, which you get through TestF
 
 1. Install Tailscale on your iPhone, and sign in with the same account as on the computer where your agents run. Tailscale is a private network between your own devices.
 2. [Get Regular Staff for iPhone on TestFlight](https://testflight.apple.com/join/xggptFBx), and open it.
-3. On your computer, open Regular Staff, go to Settings and choose **Add iPhone**. If your computer is not ready for other devices, set that up first: see [[Your other devices]].
+3. On your computer, open Regular Staff, go to Settings and choose **Add iPhone**. If your Mac is not ready for [[Your other devices|other devices]] yet, the app takes you through that first.
 4. Scan the code with your iPhone, and confirm the connection.
 
 ## Get notifications
 
 In this version, the iPhone app does not send you notifications. You can get them from the browser version of Regular Staff, added to your Home Screen:
 
-1. In the iPhone app, open Settings. Press and hold the server address to copy it.
+1. In the iPhone app, open Settings. The top row shows the address of your Regular Staff. Press and hold it to copy the address.
 2. Open that address in Safari, tap Share, then **Add to Home Screen**.
 3. Open Regular Staff from your Home Screen. Go to Settings, **Notifications**, and tap **Turn on**.
 
