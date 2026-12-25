@@ -24,7 +24,7 @@ export function next_step(facts: CloudFacts): CloudStep | null {
   // The person decides about lost work, and nothing is left to decide without an owner.
   if (facts.problem === 'lost') return facts.has_owner ? null : 'forget_lost';
   if (!facts.joined) {
-    if (!facts.has_owner) return 'remove';
+    if (!facts.has_owner && !facts.waits) return 'remove';
     return facts.waits && facts.ready && facts.problem !== 'setup_failed' ? 'set_up' : null;
   }
   const leaves = !facts.has_owner && facts.problem !== 'work_not_pushed';

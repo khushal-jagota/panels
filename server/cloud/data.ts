@@ -19,6 +19,8 @@ interface Row extends Omit<CloudComputer, 'problem'> {
   readonly problem_detail: string | null;
   readonly kept_work_json: string | null;
 }
+/** A removed machine without an account has no box, so nothing is left to do. */
+const KEPT = '(removed_at_ms IS NULL OR account_id IS NOT NULL)';
 function stored_problem(row: Row): CloudProblem | null {
   switch (row.problem_kind) {
     case null:
@@ -43,11 +45,31 @@ function computer({ problem_kind, problem_detail, kept_work_json, ...stored }: R
   return { ...stored, problem };
 }
 export function list_cloud_computers(sql: ReadSql): CloudComputer[] {
-  return sql.all<Row>('SELECT * FROM cloud_computers ORDER BY machine_id').map(computer);
+  return sql
+    .all<Row>(
+      `SELECT cloud_computers.* FROM cloud_computers JOIN machines USING(machine_id) WHERE ${KEPT} ORDER BY machine_id`,
+    )
+    .map(computer);
 }
 export function read_cloud_computer(sql: ReadSql, machine_id: string): CloudComputer | null {
-  const row = sql.get<Row>('SELECT * FROM cloud_computers WHERE machine_id=?', [machine_id]);
+  const row = sql.get<Row>(
+    `SELECT cloud_computers.* FROM cloud_computers JOIN machines USING(machine_id) WHERE machine_id=? AND ${KEPT}`,
+    [machine_id],
+  );
   return row ? computer(row) : null;
+}
+/** True until its box is deleted, also while it is not made yet. */
+export function is_cloud_computer(sql: ReadSql, machine_id: string): boolean {
+  return Boolean(
+    sql.get(
+      `SELECT 1 FROM cloud_computers JOIN machines USING(machine_id) WHERE machine_id=? AND ${KEPT}`,
+      [machine_id],
+    ),
+  );
+}
+/** Its row stays, so that a message to its finished Ticket can start a new one. */
+export function was_cloud_computer(sql: ReadSql, machine_id: string): boolean {
+  return Boolean(sql.get('SELECT 1 FROM cloud_computers WHERE machine_id=?', [machine_id]));
 }
 /** The tasks that need this account. A finished one counts until the seller deleted its computer. */
 export function tasks_on(sql: ReadSql, account_id: string): number {
@@ -78,8 +100,10 @@ export function insert_cloud_computer(
   ]);
   return machine_id;
 }
-export function delete_cloud_computer(tx: TransactionSql, machine_id: string): void {
-  tx.run('DELETE FROM cloud_computers WHERE machine_id=?', [machine_id]);
+/** The seller has no box of it any more. */
+export function end_cloud_computer(tx: TransactionSql, machine_id: string): void {
+  write_problem(tx, machine_id, null, 0);
+  tx.run('UPDATE cloud_computers SET account_id=NULL WHERE machine_id=?', [machine_id]);
 }
 export function write_account(tx: TransactionSql, machine_id: string, account_id: string): void {
   tx.run('UPDATE cloud_computers SET account_id=? WHERE machine_id=?', [account_id, machine_id]);

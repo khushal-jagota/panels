@@ -10,10 +10,12 @@ import { machine_is_removed } from '../../machines/data.ts';
 import { machine_joined } from '../../machines/removal.ts';
 import { read_server_location } from '../../server_link/data.ts';
 import type { CloudProblem } from '../../shared/cloud.ts';
+import { read_work } from '../../work_moves/data.ts';
+import { read_active_operations } from '../../work_moves/operations.ts';
 import { work_on_machine } from '../../work_moves/removed_machine.ts';
 import type { CloudParts, HomeLink } from '../contracts.ts';
 import {
-  delete_cloud_computer,
+  end_cloud_computer,
   list_cloud_computers,
   read_cloud_computer,
   write_account,
@@ -143,14 +145,14 @@ export class CloudLife {
         [machine_id],
       )?.at ?? 0;
     const link = this.links.get(machine_id)?.at(-1);
-    // Work that moves here names this machine only at the end of its move.
     const held = (this.held_awake.get(machine_id) ?? 0) > now;
+    const moving = move_uses(sql, machine_id);
     return {
       removed: machine_is_removed(sql, machine_id),
-      has_owner: held || work_on_machine(sql, machine_id).length > 0,
+      has_owner: moving || work_on_machine(sql, machine_id).length > 0,
       joined: machine_joined(sql, machine_id),
       ready: this.parts.account(sql) !== null,
-      waits: held || waiting_work(sql, machine_id),
+      waits: held || moving || waiting_work(sql, machine_id),
       problem: problem?.kind ?? null,
       link: link === undefined ? 'closed' : link.renew_at_ms <= now ? 'ends_soon' : 'open',
       present: judge_presence(presence, now).presence === 'present',
@@ -216,7 +218,7 @@ export class CloudLife {
     this.close_links(machine_id);
     if (account_id !== null)
       await this.within_life(this.parts.seller(account_id).remove(this.name(machine_id)));
-    this.parts.database.write((tx) => delete_cloud_computer(tx, machine_id));
+    this.parts.database.write((tx) => end_cloud_computer(tx, machine_id));
     this.held_awake.delete(machine_id);
   }
   private async remove(machine_id: string): Promise<void> {
@@ -366,6 +368,22 @@ export class CloudLife {
       .remove(this.name(machine_id))
       .catch((error: unknown) => console.warn('Cannot delete the box of a failed setup', error));
   }
+}
+/** Work that moves here names this machine only at the end, and work that leaves needs both machines. */
+function move_uses(sql: ReadSql, machine_id: string): boolean {
+  return read_active_operations(sql).some(
+    (move) =>
+      move.machine_id === machine_id ||
+      move.items.some((item) => {
+        if (item.result !== null) return false;
+        try {
+          return read_work(sql, item.owner).machine_id === machine_id;
+        } catch (error) {
+          if (error instanceof PlannerError) return false;
+          throw error;
+        }
+      }),
+  );
 }
 /** The other refusals end by themselves or after an act of the person, so they are no failed try. */
 function refusal_is_final(refusal: BoxRefusal | null): boolean {
