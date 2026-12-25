@@ -28,6 +28,7 @@ import {
   ConversationStartRequest,
   PromptDeliveryStarted,
 } from '../conversation/contracts.ts';
+import { end_cloud_computer, insert_cloud_computer, tasks_on } from '../cloud/data.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { loadConfig } from '../core/config.ts';
 import { NotTaken } from '../core/http/not_taken.ts';
@@ -388,7 +389,7 @@ test('a program signs in with a short code, and acts only through one allowed us
   const dead = new Set<string>();
   const ended: string[] = [];
   // The login of `rented` is for the home only.
-  let [renewed, tasks] = [0, 1];
+  let renewed = 0;
   const sent_late: unknown[] = [];
   const tool = (name: string, effect: 'read' | 'change') => ({
     ...{ tool: name, effect },
@@ -436,7 +437,7 @@ test('a program signs in with a short code, and acts only through one allowed us
         ...{ service_name: 'Rented', script: { built_in: 'rent', name: 'Rent' } },
         ...{ renew_after_seconds: 50, billing_address: 'https://invented.example/bill' },
         renew: async () => ({ state: 'renewed', login: `${KEY}-rented-${++renewed}` }),
-        task_count: () => tasks,
+        task_count: tasks_on,
       },
     },
   });
@@ -603,6 +604,7 @@ test('a program signs in with a short code, and acts only through one allowed us
   const in_connector = connector.logins.size;
   const rented = await rent();
   expect(connector.logins.size).toBe(in_connector);
+  const computer = f.database.write((tx) => insert_cloud_computer(tx, rented, 0));
   expect((await call('GET', '')).json()).toMatchObject({
     accounts: [],
     cloud_accounts: [{ account_id: rented, name: 'mira@example.com', task_count: 1 }],
@@ -648,12 +650,13 @@ test('a program signs in with a short code, and acts only through one allowed us
   };
   expect(await check()).toBe('active');
   expect(renewed).toBe(4);
-  // A disconnect that must wait changes nothing.
+  // A disconnect changes nothing while a cloud computer exists. No machine code runs here, so it
+  // counts also while it sleeps.
   await expect(accounts.disconnect(rented)).rejects.toThrow('1 Ticket still uses');
   expect(await use()).toEqual({ state: 'done', value: 'done' });
   dead.add(`${KEY}-rented-5`);
   expect(await check()).toBe('signed_out');
-  tasks = 0;
+  f.database.write((tx) => end_cloud_computer(tx, computer));
   expect(await accounts.disconnect(rented)).toEqual({ ended: true });
   expect(ended).toEqual([`${KEY}-rented-5`]);
   expect(accounts.cloud()).toEqual([]);
