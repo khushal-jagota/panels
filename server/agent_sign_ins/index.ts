@@ -1,6 +1,7 @@
 /** The sign-ins that the home keeps for agents on machines that have none of their own. */
 import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
 import { default_instance_id_for_driver } from '../drivers/core/identity.ts';
+import type { DriverManifest, HomeSignInKind } from '../drivers/core/manifest.ts';
 import type { PrivateTexts } from '../connections/private_texts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { models_seen } from '../conversation/backend_state.ts';
@@ -34,7 +35,12 @@ export type {
 /** An unused sign-in ends after 30 days, so the home renews it although no machine asks. */
 const KEEP_INTERVAL_MS = 24 * 60 * 60_000;
 
-const AGENTS = new Map(
+interface Agent {
+  readonly label: string;
+  readonly manifest: DriverManifest;
+  readonly kind: HomeSignInKind;
+}
+const AGENTS = new Map<string, Agent>(
   BUILT_IN_MANIFESTS.flatMap(({ driver_kind, client, manifest }) =>
     manifest.home_sign_in === undefined
       ? []
