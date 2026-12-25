@@ -25,7 +25,7 @@ The User cannot answer a card, change Settings or send a file from Slack.
 
 ## What goes out
 
-An answer goes to Slack if the last message of the User before that answer came from Slack. Only what The Boss writes to the User goes out, and short lines of the home: Slack is connected, a card waits, The Boss stopped with a problem, a message did not reach The Boss, an answer could not be posted, or the home was restored. The app always has every message.
+An answer goes to Slack if the last message of the User before that answer came from Slack. What The Boss sends to the User goes out. If The Boss takes a message from Slack, ends its turn normally, and after that message sent the User nothing and opened no card, its last text goes out. The working text of any other turn stays in the app. Short lines of the home also go out: Slack is connected, a card waits, The Boss stopped with a problem, a message did not reach The Boss, an answer could not be posted, or the home was restored. The app always has every message.
 
 ## Known limits
 
