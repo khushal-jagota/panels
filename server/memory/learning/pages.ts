@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { is_record } from '../../core/records.ts';
 import type { MemoryService } from '../service.ts';
+import { TIMELINE } from './page_parts.ts';
 
 const LIST_SIZE = 100;
 /** The weekly join keeps a copy of each page that went into another one here, with its old type. */
@@ -170,5 +171,5 @@ export function field_number(content: string, name: string): number | null {
 export const above_timeline = (content: string) =>
   content
     .replace(/^---\n[\s\S]*?\n---\n/, '')
-    .split('<!-- timeline -->')[0]!
+    .split(TIMELINE)[0]!
     .trim();

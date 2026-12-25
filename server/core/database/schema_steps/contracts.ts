@@ -90,6 +90,7 @@ import { github_connection_step } from './ts_20270214_github_connection.ts';
 import { check_waits_step } from './ts_20270216_check_waits.ts';
 import { memory_sources_step } from './ts_20270215_memory_sources.ts';
 import { learning_step } from './ts_20270216_learning.ts';
+import { learning_notes_step } from './ts_20270217_learning_notes.ts';
 import { device_notifications_step } from './ts_20270104_device_notifications.ts';
 import { manager_archive_step } from './ts_20270105_manager_archive.ts';
 import { one_attention_step } from './ts_20270106_one_attention.ts';
@@ -251,6 +252,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   check_waits_step,
   memory_sources_step,
   learning_step,
+  learning_notes_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

@@ -10,7 +10,8 @@ import {
   save_model_advice,
 } from '../../worker_settings/service.ts';
 import type { MemoryService } from '../service.ts';
-import { json_answer, render_page } from './note.ts';
+import { json_answer } from './note.ts';
+import { list, markdown, paragraph, render_page } from './page_parts.ts';
 import { remarks_and_summary } from './page_check.ts';
 import { MODEL_FOLDER, guided_stages, stage_folder, type_folder } from './instructions.ts';
 import {
@@ -236,17 +237,17 @@ Answer with JSON only: {"advice":"..."}`,
           locked: [...(guidance_locked ? ['the paragraph'] : []), ...locked_questions],
         },
         [
-          stage.learned ?? '',
-          stage.instructions,
-          (stage.review_questions ?? []).map((one) => `- ${one}`).join('\n'),
+          markdown(stage.learned ?? ''),
+          markdown(stage.instructions),
+          list(stage.review_questions ?? []),
         ],
         [
-          versions
-            .map(
+          list(
+            versions.map(
               (one) =>
-                `- **${date(one.saved_at)}** | Version ${one.version} — ${one.reason ?? (one.saved_by === 'owner' ? 'The User changed it. Reason unknown.' : 'Reason unknown.')}${one.problem ? ` It must fix: ${one.problem}` : ''}`,
-            )
-            .join('\n'),
+                `**${date(one.saved_at)}** | Version ${one.version} — ${one.reason ?? (one.saved_by === 'owner' ? 'The User changed it. Reason unknown.' : 'Reason unknown.')}${one.problem ? ` It must fix: ${one.problem}` : ''}`,
+            ),
+          ),
         ],
       ),
     );
@@ -262,7 +263,10 @@ Answer with JSON only: {"advice":"..."}`,
       `worker-types/${type_folder(worker_type)}`,
       render_page(
         { type: 'worker-type', title: definition.label, worker_type },
-        [definition.guidance, advice && `**Model and effort.** ${advice}`],
+        [
+          markdown(definition.guidance),
+          ...(advice ? [paragraph(`**Model and effort.** ${advice}`)] : []),
+        ],
         [],
       ),
     );
