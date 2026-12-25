@@ -51,7 +51,7 @@ A script of Regular Staff itself is a built-in script. The home passes its name 
 
 A built-in script that only reads has its own list in `permissions/logic/built_in_scripts.ts`: the tools by name, and the requests outside the list of tools. The list holds for each approval, also for one that covers everything. All else is blocked and never makes a card, also a tool that says it reads. A test fails when a tool of the list is gone or no longer says that it reads. Only the approval counts, so a tool that is Off for agents does not stop a built-in script. A signed-out account does.
 
-The memory ([Self-improving staff](memory.md)) is a built-in script with a switch of its own, "Learn from this account". The list of approved scripts leaves it out, so that the page shows it one time.
+The memory ([Self-improving staff](memory.md)) is a built-in script with a switch of its own, "Learn from this account". The list of approved scripts leaves it out, so that the page shows it one time. "Off" and the choices for each tool are for agents. They do not stop the memory, and only its own switch does.
 
 The User and The Boss can change permissions. Only the User can answer a card. The Boss changes them with `panels service permissions`, and the chat shows the change with "Undo".
 
@@ -90,7 +90,7 @@ Some services want an ID and a secret that the person makes there. Google calls 
 
 The connector takes the address of the home only when it starts. If a sign-in brings another address, the home waits for the calls that run and then starts the connector again.
 
-Google Contacts is not in the connector. `connector/google_contacts.ts` adds it as one more service, with tools to read and to change, and it follows the same rules as the others.
+Google Contacts is not in the connector. `connector/google_contacts.ts` adds it as one more service, with tools to read and to change, and it follows the same rules as the others. Circleback is not there either. `connector/circleback.ts` adds it with a pasted key and three tools that only read. The marks of both are in the last places of our icon pictures, and `tools/build_catalog.ts` holds their entries.
 
 A sign-in ends at `/connections/oauth/callback` of the home. A sign-in that began in the iPhone app then goes to `panels://`, with no login, code or key in that address. If the service says that a new sign-in is the same person, the account keeps its permissions. If the service does not say who it is, the account keeps its permission choice and loses each tool that was on Allow. Its approved scripts ask again. Its waiting cards and each "Allow once" that no agent used yet end, and the agents hear it.
 

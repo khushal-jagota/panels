@@ -54,9 +54,15 @@ The owner chooses them on the page of self-improving staff, or with "Learn from 
 - If another person signs in to the account, its switch goes off and its channels are forgotten.
 - A pasted key of Slack or X cannot read, so the page asks for a sign-in.
 - Public links to videos, podcasts and blogs need no account.
-- GBrain has no reader for X and Quo. `server/memory_sources/readers` gives their new posts, messages and calls as pages. If a page was not saved, the next read gives it again.
+- "Off" for agents on the page of the account does not stop the memory. Only "Learn from this account" does.
+- **All agents of the home can find what it read,** also a private Slack channel that the person chose and a private event. GBrain hides these pages from agents by itself, and the setting `search.remote_private_pages` shows them.
 
-**Nothing starts these reads yet.** The door that lets GBrain ask Connections, and the times of the reads, come next.
+**How it reads.** Each minute, `server/memory_sources` looks for what is due and reads at most three places at one time. The times are GBrain's own: 5 minutes for mail, calendar, contacts and GitHub, 30 minutes for Slack, X and Quo, one hour for Fireflies, 6 hours for public links, and 10, 16 and 21 h on weekdays for Circleback. If a service says "slow down", its account waits as long as the service asked. The first reading of a large account can take hours. A stop ends it, and the next one goes on.
+
+- **GBrain never gets a login.** Its process has `door/` as its proxy, and a pass that opens one service of one account. The door gives each request to Connections, which looks at the switch and the list of allowed reads each time.
+- GBrain has no reader for X, Quo and Circleback. `readers/` gives their new posts, messages, calls and meetings as pages. If a page was not saved, the next read gives it again.
+- The same person at the same service is always the same source of GBrain. An account that somebody connects again goes on where it stopped.
+- GBrain asks the small model one question for each new page, so a first reading uses tokens of the agent.
 
 ## Search by meaning
 
@@ -75,7 +81,7 @@ Everything is in `data/memory`. The pages are in `pages`, the database is in `da
 
 - A [backup](backups.md) and a [move of the home](environments.md) hold only `data/memory/copy`: a database dump, the pages, the choices and the GBrain version. It has no password, token or search key, so the owner enters the search key again after a restore. If the copy fails, the backup goes on with the older copy and the log says so.
 - Before a new GBrain version changes the database, the server makes `copy-before-update`. If the owner goes back to the older release, that copy is loaded.
-- A restored memory starts as a new GBrain installation that takes over the pages, because GBrain ties a page folder to one machine and one path.
+- A restored memory starts as a new GBrain installation that takes over the pages, because GBrain ties a page folder to one machine and one path. The outside sources go on there too. Their pages are in the database, and the copy leaves out their files.
 - **Never open a copy on the machine where its home still runs.** The take-over removes the marks of the living home, which then refuses to save.
 
 ## What we change in GBrain's settings
@@ -96,14 +102,14 @@ It shows no card and no page for this yet.
 
 `server/memory/` is one module with three submodules. Nothing goes around these entry points.
 
-| Part | Its one job | Entry points |
-|---|---|---|
-| `service.ts`, the front | What the owner chose, who can use the memory, when the night runs, what the page says | `view`, `change`, `try_again`, `commands`, `use`, `tokens`, `start`, `close` |
-| `search/search.ts` | Holds the key of the search service, and lets only a search go out with it | `check`, `start`, `stop`, `refused` |
-| `brain/brain.ts` | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `night`, `try_again`, `tokens` |
-| `agents/agents.ts` | Knows which agent gives each model, and answers GBrain | `options`, `models`, `check`, `start`, `stop` |
-| `backup.ts` | The one door for a backup, a restore and a move of the home | `memory_backup(database_path)`: `folder`, `refresh`, `restored` |
+| Part                    | Its one job                                                                              | Entry points                                                                            |
+| ----------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `service.ts`, the front | What the owner chose, who can use the memory, when the night runs, what the page says    | `view`, `change`, `try_again`, `commands`, `use`, `reading`, `tokens`, `start`, `close` |
+| `search/search.ts`      | Holds the key of the search service, and lets only a search go out with it               | `check`, `start`, `stop`, `refused`                                                     |
+| `brain/brain.ts`        | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `read`, `night`, `try_again`, `tokens`                |
+| `agents/agents.ts`      | Knows which agent gives each model, and answers GBrain                                   | `options`, `models`, `check`, `start`, `stop`                                           |
+| `backup.ts`             | The one door for a backup, a restore and a move of the home                              | `memory_backup(database_path)`: `folder`, `refresh`, `restored`                         |
 
 Only `backup.ts` uses the one function of `brain/` that copies the database from another process. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page, and `web/src/components/memory/MemorySetup.svelte` is the setup.
 
-`server/memory_sources/` holds the accounts, the Slack channels and the public links. It has four ways in: `view`, `channels`, `change` and `read`. `web/src/components/memory/MemorySources.svelte` is its list, for the setup and the page.
+`server/memory_sources/` holds the accounts, the Slack channels and the public links. It has five ways in: `view`, `channels`, `change`, `start` and `close`. It gives its pages and accounts to the memory only through `reading()` of the front. `web/src/components/memory/MemorySources.svelte` is its list, for the setup and the page.
