@@ -1,6 +1,6 @@
 /** Antigravity's static facts. Panels runs the `agy` CLI already on PATH and installs nothing. */
 import type { DriverManifest } from '../core/manifest.ts';
-import { antigravity_offered_models } from './offered_models.ts';
+import { antigravity_offered_models } from './models.ts';
 
 export const antigravity_manifest: DriverManifest = {
   executable: { name: 'agy', override_environment_name: 'PLAN_ANTIGRAVITY_EXECUTABLE' },
