@@ -1396,6 +1396,7 @@ test('the Chief door makes each app body whole against what runs', async () => {
       f.database.read((sql) => read_conversation_run_choice(sql, 'chief-conversation'));
     expect(started()).toEqual({
       backend_key: saved.employee_backend,
+      account_id: saved.employee_backend,
       model: saved.employee_launch_model,
       reasoning_effort: saved.employee_launch_reasoning_effort,
     });
@@ -1410,6 +1411,7 @@ test('the Chief door makes each app body whole against what runs', async () => {
     await f.core.wait_until_quiescent();
     expect(started()).toEqual({
       backend_key: saved.employee_backend,
+      account_id: saved.employee_backend,
       model: saved.employee_launch_model,
       reasoning_effort: null,
     });
