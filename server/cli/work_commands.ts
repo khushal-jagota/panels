@@ -1103,16 +1103,19 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         words.every((word) => full_name.toLowerCase().includes(word)),
       );
       return emit(
-        { repositories },
+        { repositories, not_listed: data.not_listed },
         as_json,
-        lines(repositories, (row) =>
-          [
-            row.full_name,
-            row.default_branch,
-            `account ${scalar(row.account)}`,
-            row.project_id ?? 'not in a Project',
-          ].join('\t'),
-        ),
+        [
+          lines(repositories, (row) =>
+            [
+              row.full_name,
+              row.default_branch,
+              `account ${scalar(row.account)}`,
+              row.project_id ?? 'not in a Project',
+            ].join('\t'),
+          ),
+          ...data.not_listed.map((reason: string) => `Not listed. ${reason}`),
+        ].join('\n'),
       );
     }
     case 'project list':

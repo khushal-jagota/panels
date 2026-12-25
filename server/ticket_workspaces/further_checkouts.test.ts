@@ -103,6 +103,15 @@ test('each checkout of a Ticket starts, is cleaned, comes back and moves with it
     name: 'shop-server',
     unpushed_files: 0,
   });
+  // Nothing but its own list shows a stash, so this checkout looks finished.
+  writeFileSync(join(further, 'code.txt'), 'set aside\n');
+  await run(further, 'stash');
+  await expect(inspect_work_move(folder, true, options, repository)).rejects.toThrow(
+    `stashed work in ${further}`,
+  );
+  await clean();
+  expect(await run(further, 'stash', 'list')).toContain('stash@{0}');
+  await run(further, 'stash', 'drop');
   const proof = await inspect_work_move(folder, true, options, repository);
   expect(proof.further).toEqual([
     { name: 'shop-server', published_branch: branch, published_revision: work },

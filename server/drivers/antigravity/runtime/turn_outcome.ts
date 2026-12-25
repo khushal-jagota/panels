@@ -8,7 +8,8 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
-import type { AcpPromptOutcomeWatch } from '../../acp/flavor.ts';
+import { parse_datetime } from '../../../conversation/backend_usage/logic/windows.ts';
+import type { AcpPromptFailure, AcpPromptOutcomeWatch } from '../../acp/flavor.ts';
 import {
   AGY_APP_DATA_DIRECTORY_NAME,
   ERROR_STEP_PAYLOAD_READ_LIMIT_BYTES,
@@ -17,7 +18,10 @@ import {
 
 const ERROR_STEP_TYPE = 17;
 const API_ERROR = /Error (\d{3}), Message: (.+?), Status: ([A-Z_]+)/s;
-const QUOTA_EXHAUSTED = /\breason:QUOTA_EXHAUSTED\b/;
+// agy 1.6 writes the error as JSON. Older versions wrote it as a Go map, without the quotes.
+const QUOTA_EXHAUSTED = /\breason(?:"\s*)?:\s*"?QUOTA_EXHAUSTED\b/;
+const QUOTA_RESETS_AT = /\bquotaResetTimeStamp(?:"\s*)?:\s*"?([^"\s\]]+)/;
+const QUOTA_OF_SOME_MODELS = /\bquota reached\. Please switch to [^.]+ models\b/;
 const SESSION_ID = /^[\w-]+$/;
 export const QUOTA_EXHAUSTED_TEXT = 'You have reached your Antigravity quota for this period.';
 const KEY_REFUSED = /\breason:API_KEY_INVALID\b/;
@@ -56,13 +60,23 @@ function newest_step_after(
     .get(ERROR_STEP_PAYLOAD_READ_LIMIT_BYTES, index) as
     { type: unknown; payload: unknown } | undefined;
 }
-function error_step_text(type: unknown, payload: unknown): string | null {
+function error_step_failure(type: unknown, payload: unknown): AcpPromptFailure | null {
   if (type !== ERROR_STEP_TYPE) return null;
   const text = new TextDecoder().decode(payload instanceof Uint8Array ? payload : undefined);
-  if (QUOTA_EXHAUSTED.test(text)) return QUOTA_EXHAUSTED_TEXT;
-  if (KEY_REFUSED.test(text)) return KEY_REFUSED_TEXT;
+  if (QUOTA_EXHAUSTED.test(text))
+    return {
+      text: QUOTA_EXHAUSTED_TEXT,
+      account_limit: {
+        resets_at: parse_datetime(QUOTA_RESETS_AT.exec(text)?.[1])?.toISOString() ?? null,
+        this_model_only: QUOTA_OF_SOME_MODELS.test(text),
+      },
+    };
+  if (KEY_REFUSED.test(text)) return { text: KEY_REFUSED_TEXT, account_limit: null };
   const api_error = API_ERROR.exec(text);
-  return api_error === null ? UNEXPLAINED_ERROR_TEXT : api_error[2]!.trim();
+  return {
+    text: api_error === null ? UNEXPLAINED_ERROR_TEXT : api_error[2]!.trim(),
+    account_limit: null,
+  };
 }
 /** Take the baseline now, before the prompt is written. */
 export function watch_antigravity_prompt_outcome(
@@ -82,7 +96,7 @@ export function watch_antigravity_prompt_outcome(
       if (baseline === null) return null;
       try {
         const step = read_steps(path, (database) => newest_step_after(database, baseline!));
-        return step === undefined ? null : error_step_text(step.type, step.payload);
+        return step === undefined ? null : error_step_failure(step.type, step.payload);
       } catch {
         return null;
       }

@@ -11,6 +11,7 @@ struct AppShell: View {
     @State private var savedReviewWork = ReviewSavedWork()
     @State private var reviewSession = ReviewSession()
     @State private var rowActions = RowActions()
+    @State private var archivedFrom: [String: (from: AppPlace, to: AppPlace)] = [:]
     @State private var destination: AppDestination = .review
     @State private var paths: [AppDestination: [AppRoute]] = [:]
     /// The Sidebar's offset lives in this object, so a moving finger redraws the Sidebar, not the shell.
@@ -123,7 +124,6 @@ struct AppShell: View {
         .resourceDemand(reviewQueue)
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
-                reviewSession.leaveApp(session: store.connectionSession)
                 saveWorkerTypes()
             }
         }
@@ -140,9 +140,17 @@ struct AppShell: View {
         }
         .onChange(of: store.deletedManager) { _, deleted in
             guard let deleted else { return }
-            paths[.manager(deleted.id)] = nil
-            for (place, path) in paths { paths[place] = AppRoute.path(path, without: deleted) }
-            if destination == .manager(deleted.id) { showDestination(.chief) }
+            go(place.without(deleted))
+        }
+        .onChange(of: store.archives.leaving) { old, new in
+            for id in new.subtracting(old) {
+                let from = place, to = from.without(DeletedManager(id: id, ticketIDs: []))
+                if from != to { go(to); archivedFrom[id] = (from, to) }
+            }
+            // A failed archive takes a person back, only if they are still where the press left them.
+            for id in old.subtracting(new) {
+                if let left = archivedFrom.removeValue(forKey: id), store.archives.failures[id] != nil, place == left.to { go(left.from) }
+            }
         }
         .modifier(SharePortraits())
         .modifier(SidebarPictures())
@@ -241,6 +249,13 @@ struct AppShell: View {
         }
     }
 
+    private var place: AppPlace { AppPlace(destination: destination, paths: paths) }
+
+    private func go(_ next: AppPlace) {
+        paths = next.paths
+        showDestination(next.destination)
+    }
+
     private func showDestination(_ next: AppDestination) {
         guard next != destination else { return }
         var transaction = Transaction(animation: nil)
@@ -295,7 +310,7 @@ struct AppShell: View {
     private var reviewInputs: [String] {
         [store.baseURL.absoluteString, String(reviewQueue.entry.publication), String(reviewQueue.isStale),
          store.view?.contentVersion ?? "", savedReviewWork.key.map { "\($0.server):\($0.revision)" } ?? "",
-         String(store.followsChanges), String(store.connectionSession)]
+         String(store.followsChanges), String(store.connectionSession), store.archives.leaving.sorted().joined()]
     }
 
     private struct ShownPage: Equatable {
