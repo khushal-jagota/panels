@@ -108,6 +108,8 @@ export function commandTarget(
   if (route.endsWith('/send') && body.owner_read_through_sequence != null) return panels;
   // Every agent can ask for fresh figures. It changes nothing that belongs to a person.
   if (route === '/api/agent-accounts/refresh') return null;
+  // An agent sets this wait in its own name. The address takes no other agent.
+  if (route === '/api/github/check-waits') return null;
   if (family === 'schedules' && actor.kind === 'manager') return owned(actor);
   // The route takes only the scripts of the caller itself.
   if (family === 'watches' && (actor.kind === 'manager' || actor.kind === 'ticket'))
