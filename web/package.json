@@ -24,7 +24,7 @@
     "remark-parse": "11.0.0",
     "remark-rehype": "11.1.2",
     "remark-stringify": "11.0.0",
-    "svelte": "5.56.4",
+    "svelte": "5.57.3",
     "unified": "11.0.5",
     "unist-util-visit": "5.0.0",
     "uqr": "0.1.3",

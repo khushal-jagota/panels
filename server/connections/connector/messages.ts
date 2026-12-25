@@ -25,7 +25,11 @@ export interface ConnectorCall {
   /** A file of the home that goes as a form, in place of the body. */
   file?: { path: string; name: string };
 }
-export type ConnectorMessage = ConnectorSetup | ConnectorCall;
+/** The process ends after its running calls, also after those that the home gave up. */
+export interface ConnectorFinish {
+  kind: 'finish';
+}
+export type ConnectorMessage = ConnectorSetup | ConnectorCall | ConnectorFinish;
 export type ConnectorReply =
   | { kind: 'ready' }
   | { kind: 'refused'; message: string }

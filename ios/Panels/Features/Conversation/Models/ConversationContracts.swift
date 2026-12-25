@@ -422,6 +422,8 @@ struct ConversationConfiguration: Decodable, Sendable {
         let body: ConversationBody
         var content: [ConversationBody.Piece] { body.content ?? [] }
         var queueSender: String? { otherSenderLabel(body.senderLabel) }
+        /// What the conversation switches to when this message runs. Older servers omit it.
+        var selectionChange: SelectionChange? = nil
         var taken: PendingMessage? { senderMessageId.map { PendingMessage(senderMessageId: $0, body: body) } }
         var queueLabel: String {
             content.compactMap { part in
@@ -430,6 +432,10 @@ struct ConversationConfiguration: Decodable, Sendable {
             }.filter { !$0.isEmpty }.joined(separator: ", ")
         }
         var text: String { content.compactMap(\.text).joined(separator: "\n") }
+    }
+    struct SelectionChange: Equatable, Decodable, Sendable {
+        let model: String
+        let reasoningEffort: String?
     }
     struct PendingMessage: Equatable, Decodable, Sendable {
         let senderMessageId: String
@@ -478,12 +484,13 @@ extension ConversationConfiguration.PendingMessage {
     }
 }
 extension ConversationConfiguration.HeldPrompt {
-    private enum Keys: String, CodingKey { case heldPromptId, senderMessageId }
+    private enum Keys: String, CodingKey { case heldPromptId, senderMessageId, selectionChange }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: Keys.self)
         heldPromptId = try values.decode(String.self, forKey: .heldPromptId)
         senderMessageId = try values.decodeIfPresent(String.self, forKey: .senderMessageId)
         body = try ConversationBody(waiting: decoder)
+        selectionChange = try values.decodeIfPresent(ConversationConfiguration.SelectionChange.self, forKey: .selectionChange)
     }
 }
 struct ConversationRow: Identifiable, Equatable {

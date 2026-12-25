@@ -1,3 +1,4 @@
+import { uses_home_sign_ins } from '../agent_sign_ins/index.ts';
 import type { BackendRequest, ServerMoveNotice } from './wire.generated.ts';
 /** The committed lease cache, incarnation fence, contact flush and memory-only stalls. */
 import type { Database, ReadSql } from '../core/database/contracts.ts';
@@ -276,6 +277,9 @@ export class MachinePresenceService {
     let reply: WireValue<'LeaseReply'> = {
       agent_started_turns: true,
       native_timers: true,
+      ...(this.database.read((sql) => uses_home_sign_ins(sql, this.machine_id))
+        ? { home_sign_ins: true }
+        : {}),
       accepted_at_vps_ms: now,
       away_after_seconds: MACHINE_AWAY_AFTER_SECONDS,
       update: await this.check_update(),

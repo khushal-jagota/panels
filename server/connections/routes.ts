@@ -2,6 +2,7 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
+import { NotTaken } from '../core/http/not_taken.ts';
 import { requestOrigin } from '../core/http/origin.ts';
 import { sendFile } from '../core/http/static.ts';
 import { is_record } from '../core/records.ts';
@@ -99,7 +100,11 @@ export function createConnectionRoutes(
       };
     };
 
-    app.get('/connections', async () => ({ accounts: active().accounts.list() }));
+    app.get('/connections', async (request) => ({
+      accounts: active().accounts.list(),
+      cloud_accounts:
+        services.identity(request).principal.kind === 'owner' ? active().accounts.cloud() : [],
+    }));
     app.get('/connections/dangerous-mode', () => active().permissions.dangerous_mode());
     app.put('/connections/dangerous-mode', async (request) => {
       require_owner(request, 'Only the User can change Dangerous mode for connections.');
@@ -172,9 +177,13 @@ export function createConnectionRoutes(
     });
     app.post('/connections/sign-ins', async (request) => {
       const body = body_of(request);
+      const own = active().only_for_the_home(optional_text(body, 'service'));
+      if (own) require_owner(request, 'Only the User can connect this service.');
       return await active().accounts.start_sign_in(
         {
-          ...wanted(body),
+          ...(own
+            ? { service: own, mcp_address: null, account_id: optional_text(body, 'account_id') }
+            : wanted(body)),
           client: body.client == null ? null : fields(body.client),
           setup_of: optional_text(body, 'setup_of'),
           from_iphone: body.return_to === 'iphone_app',
@@ -197,7 +206,11 @@ export function createConnectionRoutes(
     app.delete<{ Params: { account_id: string } }>(
       '/connections/accounts/:account_id',
       async (request) => {
-        const { ended } = await active().accounts.disconnect(request.params.account_id);
+        const { account_id } = request.params;
+        const { accounts } = active();
+        if (active().only_for_the_home(accounts.read(account_id).service))
+          require_owner(request, 'Only the User can disconnect this account.');
+        const { ended } = await accounts.disconnect(account_id);
         return { disconnected: true, ended };
       },
     );
@@ -285,17 +298,29 @@ export function createSignInReturnRoute(
     app.get(SIGN_IN_RETURN_PATH, async (request, reply) => {
       const origin = services.config.trusted_ingress_canonical_origin ?? requestOrigin(request);
       const query = request.url.indexOf('?');
-      const { connected, from_iphone } = operations
-        ? await operations.accounts.finish_sign_in(
-            query < 0 ? '' : request.url.slice(query),
-            origin + CONNECTOR_MOUNT_PATH,
-          )
-        : { connected: false, from_iphone: false };
-      if (from_iphone) return reply.redirect(IPHONE_RETURN_ADDRESS, 302);
       reply
         .type('text/html; charset=utf-8')
         .header('cache-control', 'no-store')
         .header('referrer-policy', 'no-referrer');
+      let finished = { connected: false, from_iphone: false };
+      try {
+        if (operations)
+          finished = await operations.accounts.finish_sign_in(
+            query < 0 ? '' : request.url.slice(query),
+            origin + CONNECTOR_MOUNT_PATH,
+          );
+      } catch (error) {
+        if (!(error instanceof NotTaken)) throw error;
+        // The service sent a code that works one time, and nobody used it yet.
+        return reply
+          .code(503)
+          .header('refresh', '5')
+          .send(
+            return_page('Regular Staff pauses for a moment.', 'This page tries again by itself.'),
+          );
+      }
+      const { connected, from_iphone } = finished;
+      if (from_iphone) return reply.redirect(IPHONE_RETURN_ADDRESS, 302);
       return return_page(
         connected ? 'You can close this page.' : 'The sign-in did not finish.',
         connected ? 'Regular Staff shows the result.' : 'Go back to Regular Staff and try again.',

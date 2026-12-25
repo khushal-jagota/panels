@@ -37,6 +37,8 @@ import { createConversationSearchRoutes } from '../conversation/search/routes.ts
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { create_github_routes } from '../github/routes.ts';
 import { HomeGitHub } from '../github/compose.ts';
+import { FLY_SERVICE } from '../fly/accounts.ts';
+import { fly_program } from '../fly/compose.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
 import { createDriverRoutes } from '../drivers/http/routes.ts';
@@ -47,6 +49,9 @@ import { CredentialRequestOperations } from '../connections/keys/requests/servic
 import { ConnectionOperations } from '../connections/service.ts';
 import { SavedKeys } from '../connections/keys/index.ts';
 import { move_voice_key } from '../conversation/voice_transcription/key.ts';
+import { PrivateTexts } from '../connections/private_texts.ts';
+import { AgentSignIns } from '../agent_sign_ins/index.ts';
+import { create_agent_sign_in_routes } from '../agent_sign_ins/routes.ts';
 import { create_connections } from '../connections/compose.ts';
 import {
   createConnectionRoutes,
@@ -157,6 +162,9 @@ export class ServerServices {
     'credential requests',
     (value, stop) => value.finish_operations(stop),
     (value) => value.settled(),
+  );
+  readonly agent_sign_ins = this.resources.service<AgentSignIns>('agent sign-ins', async (value) =>
+    value.close(),
   );
   readonly connections = this.resources.service<ConnectionOperations>(
     'connections',
@@ -298,6 +306,9 @@ export class ServerServices {
     areas.initialize(database, config, clock, open_runs);
     saved_keys.move_old_values();
     move_voice_key(saved_keys, config);
+    this.agent_sign_ins.own(
+      new AgentSignIns(database, new PrivateTexts(database, config.db_path, () => clock.nowUnix())),
+    );
     const context: ConversationCompositionContext = {
       ...before_record,
       record: areas.getRuntime(),
@@ -339,7 +350,7 @@ export class ServerServices {
               writes: conversationWrites,
               now: () => clock.nowUnix(),
             },
-            { github: github.program },
+            { github: github.program, [FLY_SERVICE]: fly_program({ task_count: () => 0 }) },
           )
         : undefined;
     this.connections.own(connections);
@@ -389,6 +400,7 @@ export class ServerServices {
       core,
       conversationSystem,
       backendServices,
+      connections,
     };
     return {
       core,
@@ -474,6 +486,7 @@ export class ServerServices {
     } = conversation;
     const { media_lifetime, request_lifetime } = this.lifetime;
     const executor = this.executor.value ?? null;
+    const agent_sign_ins = this.agent_sign_ins.value!;
     this.assert_startup_open();
     const testAreas =
       typeof options.testAreas === 'function'
@@ -489,6 +502,7 @@ export class ServerServices {
       request_lifetime,
       database,
       saved_keys: context.saved_keys,
+      agent_sign_ins,
       readers: this.readers,
       changes,
       previews: areas.previews,
@@ -501,6 +515,7 @@ export class ServerServices {
           routes: createConversationSearchRoutes(this.lifetime.one_shot_children),
         },
         { prefix: '/api', routes: createCredentialRequestRoutes(credentials ?? null) },
+        { prefix: '/api', routes: create_agent_sign_in_routes(agent_sign_ins) },
         { prefix: '/api', routes: createConnectionRoutes(connections ?? null) },
         { prefix: '', routes: createSignInReturnRoute(connections ?? null) },
         { prefix: '', routes: createServiceFileRoute(connections ?? null) },
@@ -729,6 +744,7 @@ export class ServerServices {
         await background.start();
         background_ready();
         this.connections.value?.start_checks();
+        if (!this.config.test_mode) this.agent_sign_ins.value?.start_keeping();
         this.assert_startup_open();
         normal_started = true;
       });

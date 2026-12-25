@@ -5,6 +5,7 @@ import { parse_safety_refusal } from '../../../conversation/safety_refusal.ts';
 import { encode_backend_event, decode_event_arguments } from '../../../executor/backend_events.ts';
 import { CommandReplyReported } from '../../../conversation/backends/contracts.ts';
 import { readFileSync } from 'node:fs';
+import type { HomeSignInOnMachine } from '../../core/executor.ts';
 import { parse_backend_instance_id } from '../../core/identity.ts';
 /** A terminal reader failure must not prevent cleanup of its exact injected client. */
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
@@ -39,6 +40,7 @@ import {
   CLAUDE_BACKGROUND_HISTORY_LIMIT,
   CLAUDE_CANCEL_SETTLEMENT_TIMEOUT_SECONDS,
 } from './configuration.ts';
+import { claude_account_limit } from './account_limit.ts';
 
 it('clears a failed reader and disconnects once across repeated stop calls', async () => {
   const next = new Deferred<IteratorResult<ClaudeSdkMessage>>();
@@ -216,6 +218,7 @@ async function live_child(
     message_files?: import('../../../conversation/message_files.ts').ConversationMessageFiles;
     admits_native_timers?: boolean;
     worker?: boolean;
+    home_sign_in?: HomeSignInOnMachine;
   } = {},
 ) {
   const delivered: IteratorResult<ClaudeSdkMessage>[] = [];
@@ -281,7 +284,7 @@ async function live_child(
     child_processes,
     one_shot_children,
     worker_supervision: uncontained_worker_supervision(one_shot_children),
-    launch: { claude_executable: '/synthetic/claude' },
+    launch: { claude_executable: '/synthetic/claude', home_sign_in: options.home_sign_in },
     resolved_start: start,
     client_factory: (value) => {
       sdk_options = value;
@@ -424,6 +427,13 @@ it('ends the turn broken after a cancel that Claude never settles, ignoring its 
 });
 
 /** A started child whose results name the prompts that the test says they name. */
+const home_sign_in: HomeSignInOnMachine = {
+  command: '/synthetic/node',
+  args: ['print.ts', "/a person's/sign-in.sock"],
+  state: 'signed_in',
+  check: async () => 'signed_in',
+  secret: async () => null,
+};
 async function child_with_named_results(
   conversation_id: string,
   client: Partial<ClaudeSdkClient> = {},
@@ -433,6 +443,7 @@ async function child_with_named_results(
   const named_by_result = new Map<string, ReadonlySet<string>>();
   const live = await live_child(conversation_id, {
     worker,
+    home_sign_in,
     client: {
       ...client,
       watch_user_message: (uuid) => void prompt_uuids.push(uuid),
@@ -570,10 +581,46 @@ it('restarts shell clocks after a Worker turn and retries only a shell Claude st
   }
 });
 
+// Risk: the clear sentence says that an allowance comes back when a person must raise a spend
+// limit, when paid usage goes on, or when the scope of the limit is unknown.
+function check_account_limits(): void {
+  const now = new Date('2026-12-25T12:00:00Z');
+  const resetsAt = Date.parse('2026-12-26T14:00:00Z') / 1000;
+  // The shape that Claude Code 2.1.354 saves with its weekly limit error.
+  const weekly = {
+    status: 'rejected',
+    resetsAt,
+    rateLimitType: 'seven_day',
+    overageStatus: 'rejected',
+    overageDisabledReason: 'org_level_disabled',
+    isUsingOverage: false,
+  };
+  const read = (change: Record<string, unknown>) =>
+    claude_account_limit({ ...weekly, ...change }, now);
+  const resets_at = '2026-12-26T14:00:00.000Z';
+  expect(read({})).toEqual({ resets_at, this_model_only: false });
+  expect(read({ resetsAt: undefined })).toEqual({ resets_at: null, this_model_only: false });
+  expect(read({ rateLimitType: 'seven_day_opus' })).toEqual({ resets_at, this_model_only: true });
+  for (const change of [
+    { status: 'allowed_warning' },
+    { overageDisabledReason: 'org_level_disabled_until' },
+    { overageDisabledReason: 'out_of_credits' },
+    { overageStatus: 'allowed' },
+    { isUsingOverage: true },
+    { rateLimitType: 'overage' },
+    { rateLimitType: undefined },
+    { resetsAt: now.getTime() / 1000 - 1 },
+  ])
+    expect(read(change), JSON.stringify(change)).toBeNull();
+  // An API key gives the error without an event.
+  expect(claude_account_limit(null, now)).toBeNull();
+}
+
 // Risk: after a restart killed background tasks, the resumed CLI answers its own task notice
 // with an empty result after the Panels prompt is queued. That result ended the Panels turn,
 // and the real answer then ran with no turn open, so Panels dropped it.
 it('ends a resumed turn on the result for its prompt, not on the CLI result before it', async () => {
+  check_account_limits();
   const { child, prompt, deliver, turn_endings, reported, prompt_uuids, result } =
     await child_with_named_results('resume-own-turn');
   await prompt(1, 'low');
@@ -631,6 +678,41 @@ it('ends a resumed turn on the result for its prompt, not on the CLI result befo
   result('refused-result', [prompt_uuids[1]!], { is_error: true, result: 'No.' });
   await vi.waitFor(() => expect(turn_endings).toHaveLength(2));
   expect(turn_endings.map((ending) => ending.model_not_found)).toEqual([false, true]);
+  // Claude reports a limit only when it changes, so the second failed turn gets no new event. An
+  // answer after the rate limit error proves that the turn went on, so its failure is another one.
+  const resetsAt = Math.floor(Date.now() / 1000) + 3600;
+  frame({
+    type: 'rate_limit_event',
+    rate_limit_info: { status: 'rejected', resetsAt, rateLimitType: 'seven_day' },
+    uuid: 'limit',
+    session_id: null,
+  });
+  for (const [index, errors] of [
+    ['rate_limit'],
+    ['rate_limit'],
+    ['rate_limit', undefined],
+  ].entries()) {
+    await prompt(3 + index, 'low');
+    for (const error of errors)
+      frame({
+        type: 'assistant',
+        uuid: `limited-${index}-${error}`,
+        session_id: null,
+        parent_tool_use_id: null,
+        ...(error && { error }),
+        message: { role: 'assistant', model: 'sample', content: [{ type: 'text', text: 'No.' }] },
+      });
+    result(`limited-${index}`, [prompt_uuids[2 + index]!], { is_error: true, result: 'No.' });
+    await vi.waitFor(() => expect(turn_endings).toHaveLength(3 + index));
+  }
+  const limit = { resets_at: new Date(resetsAt * 1000).toISOString(), this_model_only: false };
+  expect(turn_endings.map((ending) => ending.account_limit)).toEqual([
+    null,
+    null,
+    limit,
+    limit,
+    null,
+  ]);
   await child.stop();
 });
 
@@ -681,6 +763,17 @@ it('ends a turn without a prompt id, and a cancelled turn, on a result that name
   result('interrupted-result', [], { terminal_reason: 'aborted_streaming' });
   expect(await cancelled).toEqual({ unread_steers: [unread] });
   expect(turn_endings[1]).toMatchObject({ ending: 'interrupted', child_disposition: 'reusable' });
+  // Claude refused the key of the home, so the words send the person there.
+  await child.write_prompt({ ...token, turn_number: 3 }, content, {
+    sender_label: 'Owner',
+    sender_content: content,
+    mode: 'send_now',
+    selection_change: null,
+    automatic_compaction: true,
+  });
+  result('refused-key', [], { is_error: true, api_error_status: 401 });
+  await vi.waitFor(() => expect(turn_endings).toHaveLength(3));
+  expect(turn_endings[2]!.error_summary).toContain('Claude needs a new key');
   await child.stop();
 });
 
@@ -708,7 +801,7 @@ it.each([null, 'existing-session'])(
       child_processes,
       one_shot_children,
       worker_supervision: uncontained_worker_supervision(one_shot_children),
-      launch: { claude_executable: '/synthetic/claude' },
+      launch: { claude_executable: '/synthetic/claude', home_sign_in },
       resolved_start: start,
       client_factory: client_factory as never,
       event_sink: { report: async () => {} },
@@ -725,6 +818,9 @@ it.each([null, 'existing-session'])(
     expect(options.permissionMode).toBe('bypassPermissions');
     expect(options.resume).toBe(resume ?? undefined);
     expect(options).not.toHaveProperty('allowDangerouslySkipPermissions');
+    expect(options.settings).toEqual({
+      apiKeyHelper: `'/synthetic/node' 'print.ts' '/a person'\\''s/sign-in.sock'`,
+    });
   },
 );
 
@@ -1339,7 +1435,7 @@ it.each(['owned-first', 'background-first'] as const)(
       native_children:
         children as unknown as import('../../../executor/machine/runner/contracts.ts').MachineNativeChildrenContract,
       publication: { add: async () => {} },
-      machine_credential: () => null,
+      secrets: () => [],
       supports_agent_turns: () => true,
       confirm_agent_turn: confirm,
     }).event_sink(reference);

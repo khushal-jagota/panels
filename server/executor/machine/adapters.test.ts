@@ -1,4 +1,6 @@
 import { expect, test, vi } from 'vitest';
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   ConversationAccess,
@@ -8,7 +10,7 @@ import {
 } from '../../conversation/contracts.ts';
 import type { AcpFlavor } from '../../drivers/acp/flavor.ts';
 import { acp_child_environment } from '../../drivers/acp/environment.ts';
-import type { ExecutorCatalogCustody } from '../../drivers/core/executor.ts';
+import type { ExecutorCatalogCustody, HomeSignInOnMachine } from '../../drivers/core/executor.ts';
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import type { ClaudeAgentSdkChildLaunch } from '../../drivers/claude/runtime/adapter.ts';
 import type { AntigravityLaunchOptions } from '../../drivers/antigravity/runtime/flavor.ts';
@@ -18,6 +20,7 @@ import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../lifecycle/
 import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';
 import { BackendSpawnFailed } from '../../conversation/backends/contracts.ts';
 import { create_machine_adapter_host, load_executor_drivers } from './adapters.ts';
+import type { MachineAdapterOptions } from './adapters.ts';
 import { BUILT_IN_DRIVERS } from '../../drivers/built_in.ts';
 
 const { claude_launches, antigravity_flavors } = vi.hoisted(() => ({
@@ -54,8 +57,13 @@ vi.mock('../../conversation/backends/cli_compatibility.ts', async (original) => 
 
 const home = '/synthetic/owner';
 const drivers = await load_executor_drivers();
-function mac_host(environment: NodeJS.ProcessEnv, platform: NodeJS.Platform = 'darwin') {
+function mac_host(
+  environment: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = 'darwin',
+  agent_sign_ins?: MachineAdapterOptions['agent_sign_ins'],
+) {
   return create_machine_adapter_host({
+    agent_sign_ins,
     drivers,
     panels_server_url: 'http://127.0.0.1:9',
     child_processes: {} as OwnedChildProcesses,
@@ -92,6 +100,20 @@ test('a Claude launch in the default folder omits CLAUDE_CONFIG_DIR but publishe
       path: join(home, '.claude'),
       skills_directory: 'skills',
     });
+  }
+  // Nobody signed in on a machine that uses the sign-ins of the home, so no folder exists yet.
+  const folder = mkdtempSync(join(tmpdir(), 'adapters-'));
+  try {
+    for (const environment of [{}, { CODEX_HOME: join(folder, 'own/codex') }])
+      for (const for_agent of [() => undefined, () => ({}) as HomeSignInOnMachine]) {
+        const host = mac_host({ HOME: folder, ...environment }, 'linux', { for_agent });
+        const { path } = host.native_skill_home('codex');
+        expect(path).toBe(environment.CODEX_HOME ?? join(folder, '.codex'));
+        const made = statSync(path, { throwIfNoEntry: false });
+        expect(made && made.mode & 0o777).toBe(for_agent() && 0o700);
+      }
+  } finally {
+    rmSync(folder, { recursive: true });
   }
 });
 

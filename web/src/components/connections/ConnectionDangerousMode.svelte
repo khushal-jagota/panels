@@ -13,7 +13,7 @@
 
 {#snippet row()}
   <SettingsSwitchRow label="Dangerous mode for connections" danger {rowId}
-    description="Agents use every tool of your connected services without asking you. A tool that is Off stays blocked."
+    description="Connected services stop asking. Your agents can send, change and delete without you. A tool that is Off stays blocked."
     checked={mode.data?.enabled ?? false} save={saveConnectionDangerousMode}
     failureText="Could not save. Regular Staff did not change Dangerous mode for connections." />
 {/snippet}

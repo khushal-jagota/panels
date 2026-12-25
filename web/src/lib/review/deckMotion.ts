@@ -101,13 +101,13 @@ export function deckItemIn(node: HTMLElement): TransitionConfig {
 
 /** The keys for the parts of one card. A part that comes back while it still leaves must get a new
  *  element: Svelte would take back the leaving one, which stays pinned, unseen and closed to presses. */
-export function partSlots(): <T extends { name: string }>(parts: T[]) => (T & { slot: string })[] {
+export function partSlots(): <T extends { id: string }>(parts: T[]) => (T & { slot: string })[] {
   const times = new Map<string, number>();
   let shown = new Set<string>();
   return (parts) => {
-    for (const { name } of parts) if (!shown.has(name)) times.set(name, (times.get(name) ?? 0) + 1);
-    shown = new Set(parts.map((part) => part.name));
-    return parts.map((part) => ({ ...part, slot: `${part.name}:${times.get(part.name)}` }));
+    for (const { id } of parts) if (!shown.has(id)) times.set(id, (times.get(id) ?? 0) + 1);
+    shown = new Set(parts.map((part) => part.id));
+    return parts.map((part) => ({ ...part, slot: `${part.id}:${times.get(part.id)}` }));
   };
 }
 

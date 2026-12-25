@@ -63,6 +63,7 @@ import {
   ClaudeEvents,
   composer_catalog,
   durable_session_id,
+  record,
   validate_message,
   result_matches_background_task,
   is_background_result,
@@ -71,6 +72,7 @@ import { ClaudeBackground } from './background.ts';
 import { ClaudeAsks } from './asks.ts';
 import { native_timer_hooks, timer_turn_reason } from './native_timers.ts';
 import { system_notice } from './notices.ts';
+import { claude_account_limit } from './account_limit.ts';
 import {
   CLAUDE_CAPABILITIES,
   claude_selection_transition,
@@ -85,9 +87,13 @@ import {
   normalized_failure_summary,
 } from '../../../conversation/backends/failure_summary.ts';
 
+import type { HomeSignInOnMachine } from '../../core/executor.ts';
+import { claude_key_settings, refused_key_words } from './home_sign_in.ts';
+
 export interface ClaudeAgentSdkChildLaunch {
   claude_executable: string;
   environment_overrides?: readonly (readonly [string, string])[];
+  home_sign_in?: HomeSignInOnMachine;
 }
 interface ChildOptions {
   child_processes: OwnedChildProcesses;
@@ -141,6 +147,8 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
   private readonly client_settlements = new Set<Promise<void>>();
   private reader_cancel: AbortController | null = null;
   private wire_broken = false;
+  /** Claude sends this only when it changes, so it outlives a turn. */
+  private rate_limit_info: Record<string, unknown> | null = null;
   private wire_failure: { why: string; cause: unknown } | null = null;
   private readonly standard_error: string[] = [];
   private available_command_names = new Set<string>();
@@ -279,6 +287,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       ...(resume !== null ? { resume } : {}),
       ...(sessionId !== null ? { sessionId } : {}),
       env: environment,
+      ...claude_key_settings(this.launch.home_sign_in),
       includePartialMessages: true,
       canUseTool: this.asks.can_use_tool,
       hooks: native_timer_hooks((timers_can_fire) => this.report_native_timers(timers_can_fire)),
@@ -740,6 +749,10 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
             ending === ConversationTurnEnding.failed ? this.standard_error_tail() : null,
           child_disposition: this.wire_broken ? 'broken' : 'reusable',
           model_not_found: ending === ConversationTurnEnding.failed && turn.model_not_found,
+          account_limit:
+            ending === ConversationTurnEnding.failed && turn.rate_limited
+              ? claude_account_limit(this.rate_limit_info, new Date())
+              : null,
         }),
       );
     } finally {
@@ -850,6 +863,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     const session_id = durable_session_id(message);
     if (session_id !== null) await this.note_session_id(session_id);
     if (this.wire_broken) return;
+    if (message.type === 'rate_limit_event') this.rate_limit_info = record(message.rate_limit_info);
     let result_names: ReadonlySet<string> | undefined;
     const activation = this.agent_turn_activation;
     if (message.type === 'result' && activation !== null) {
@@ -909,6 +923,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     else if (message.type === 'assistant') {
       if (message.error === 'model_not_found' && message.parent_tool_use_id == null)
         turn.model_not_found = true;
+      if (message.parent_tool_use_id == null) turn.rate_limited = message.error === 'rate_limit';
       await this.events.assistant_message(turn, message);
     } else if (message.type === 'user') await this.events.user_message(turn, message);
     else if (message.type === 'result') await this.result_message(turn, message, result_names);
@@ -999,7 +1014,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     ) {
       await this.end_turn(turn, ConversationTurnEnding.interrupted, null);
     } else if (message.is_error)
-      await this.end_turn(turn, ConversationTurnEnding.failed, result_error_summary(message));
+      await this.end_turn(turn, ConversationTurnEnding.failed, this.result_error_summary(message));
     else {
       await this.events.flush_replies(turn);
       await this.end_turn(turn, ConversationTurnEnding.completed, null);
@@ -1013,6 +1028,16 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       this.standard_error.length > 1
     )
       this.standard_error.shift();
+  }
+  private result_error_summary(message: Record<string, unknown>): string {
+    const status = typeof message.api_error_status === 'number' ? message.api_error_status : null;
+    if (status === 401)
+      return this.launch.home_sign_in === undefined
+        ? normalized_failure_summary(null, status)
+        : refused_key_words(this.launch.home_sign_in);
+    if (Array.isArray(message.errors) && message.errors.length)
+      return normalized_failure_summary(message.errors.map(display_text).join('; '), status);
+    return normalized_failure_summary(message.result || message.subtype, status);
   }
   private standard_error_tail(): string | null {
     if (!this.standard_error.length) return null;
@@ -1038,11 +1063,4 @@ export function create_claude_backend_child_factory(
   },
 ): B.BackendChildFactory {
   return (values) => new ClaudeAgentSdkBackendChild({ ...values, launch, ...options });
-}
-function result_error_summary(message: Record<string, unknown>): string {
-  const status = typeof message.api_error_status === 'number' ? message.api_error_status : null;
-  if (status === 401) return normalized_failure_summary(null, status);
-  if (Array.isArray(message.errors) && message.errors.length)
-    return normalized_failure_summary(message.errors.map(display_text).join('; '), status);
-  return normalized_failure_summary(message.result || message.subtype, status);
 }

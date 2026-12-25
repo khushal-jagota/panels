@@ -6,6 +6,7 @@ import type {
   InitializeResponse,
   SessionNotification,
 } from '@agentclientprotocol/sdk/unstable';
+import type { AccountLimit } from '../../conversation/backends/contracts.ts';
 import type { ResolvedConversationStart } from '../../conversation/contracts.ts';
 import type { UserInputAnswer, UserInputQuestion } from '../../conversation/events.ts';
 import type { BackendCapabilities } from '../core/capabilities.ts';
@@ -34,9 +35,13 @@ export interface AcpLaunch {
   readonly environment_overrides: readonly (readonly [string, string])[];
   readonly inherited_environment?: Readonly<NodeJS.ProcessEnv>;
 }
+export interface AcpPromptFailure {
+  readonly text: string;
+  readonly account_limit: AccountLimit | null;
+}
 /** Taken before a prompt is written. Read once the agent has answered that prompt `end_turn`. */
 export interface AcpPromptOutcomeWatch {
-  failure(): Promise<string | null>;
+  failure(): Promise<AcpPromptFailure | null>;
 }
 export interface AcpFlavor {
   readonly label: string;
