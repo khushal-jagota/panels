@@ -5,7 +5,7 @@ import type { ReadSql, Database, TransactionSql } from '../core/database/contrac
 import type { MachinePresenceService } from '../executor/home_presence.ts';
 import type { MachineRemovals } from '../machines/removal.ts';
 import type { OfferedAgent } from '../shared/cloud.ts';
-import type { WorkMoveOperation } from '../work_moves/contracts.ts';
+import type { WorkMoveOperation, WorkMoveOwner } from '../work_moves/contracts.ts';
 import type { BoxSeller } from './host/contracts.ts';
 
 export interface HomeLink {
@@ -40,7 +40,10 @@ export interface CloudParts {
     use_on(tx: TransactionSql, machine_id: string): void;
     offers(): Promise<readonly OfferedAgent[]>;
     state(sql: ReadSql, backend_key: string): HomeSignInView['state'];
+    signed_in_at_ms(sql: ReadSql, backend_key: string): number;
   };
+  /** Tells the agent to go on with what its failed turn left. It does nothing for a repeated `message_id`. */
+  continue_work(owner: WorkMoveOwner, conversation_id: string, message_id: string): Promise<void>;
   /** Throws when the box did not become a joined machine. */
   set_up(box: EmptyBox): Promise<void>;
 }

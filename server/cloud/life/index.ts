@@ -2,16 +2,25 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
+import { sign_in_failure } from '../../conversation/record/data/sign_in_failure.ts';
 import { now_ms } from '../../executor/clock.ts';
 import { read_presence } from '../../executor/home_presence_store.ts';
 import { judge_presence } from '../../executor/logic/presence.ts';
 import { waiting_work } from '../../executor/waiting_work.ts';
 import { machine_is_removed } from '../../machines/data.ts';
 import { machine_joined } from '../../machines/removal.ts';
+import { supervisor_id, supervisor_with_id } from '../../managers/supervisors.ts';
+import { recipient_keeps_notices } from '../../message_delivery/data/lifecycles.ts';
+import {
+  conversation_has_open_messages,
+  message_has_outcome,
+} from '../../message_delivery/data/messages.ts';
 import { read_server_location } from '../../server_link/data.ts';
 import type { CloudProblem } from '../../shared/cloud.ts';
 import type { TrackedWaitHandle } from '../../stalls/contracts.ts';
 import { WAITS } from '../../stalls/registry.ts';
+import { may_start_turn } from '../../tickets/data/index.ts';
+import type { WorkMoveOwner } from '../../work_moves/contracts.ts';
 import { read_work } from '../../work_moves/data.ts';
 import { read_active_operations } from '../../work_moves/operations.ts';
 import { work_on_machine } from '../../work_moves/removed_machine.ts';
@@ -46,6 +55,7 @@ const LONGEST_RETRY_MS = 10 * 60_000;
 /** The caller of `awake` has this long to send its request. */
 const HELD_AWAKE_MS = 60_000;
 const RESERVED_MS = 60_000;
+const CONTINUE_AGAIN_MS = 60_000;
 /** The lease must be newer than the end of the last command, or it can miss the turn that it began. */
 const LEASE_MARGIN_MS = 2_000;
 
@@ -65,6 +75,7 @@ export class CloudLife {
   private readonly held_awake = new Map<string, number>();
   private readonly reserved = new Map<string, number>();
   private readonly replacing = new Set<string>();
+  private readonly continued = new Map<string, number>();
   private readonly failing = new Map<string, TrackedWaitHandle>();
   private readonly stopping = new AbortController();
   private interval: ReturnType<typeof setInterval> | undefined;
@@ -154,6 +165,7 @@ export class CloudLife {
       try {
         if (this.lost_its_account(computer)) continue;
         this.check_sign_in(computer);
+        this.continue_after_sign_in(machine_id);
         const step = next_step(database.read((sql) => this.facts(sql, computer)));
         if (step !== null) this.begin(computer, step);
       } catch (error) {
@@ -198,12 +210,54 @@ export class CloudLife {
   }
   private missing_sign_in(sql: ReadSql, machine_id: string): StoredProblem | null {
     const owner = work_on_machine(sql, machine_id)[0];
-    if (owner === undefined || !accounts_connected(sql) || !waiting_work(sql, machine_id))
-      return null;
+    if (owner === undefined || !accounts_connected(sql)) return null;
+    const failed = this.failed_without_sign_in(sql, owner);
+    if (failed === null && !waiting_work(sql, machine_id)) return null;
     const { backend } = read_work(sql, owner);
     const state = this.parts.sign_ins.state(sql, backend);
-    if (state === 'signed_in') return null;
+    if (state === 'signed_in' && (failed === null || failed.has_new_sign_in)) return null;
     return state === 'none' ? { kind: 'first_sign_in' } : { kind: 'sign_in', account: backend };
+  }
+  /** Null after each later message, and while the agent must not work. */
+  private failed_without_sign_in(sql: ReadSql, owner: WorkMoveOwner) {
+    const { conversation_id, backend } = read_work(sql, owner);
+    if (conversation_id === null) return null;
+    const failure = sign_in_failure(sql, conversation_id);
+    if (
+      failure === null ||
+      conversation_has_open_messages(sql, conversation_id) ||
+      may_start_turn(sql, conversation_id, null, 'message') !== null ||
+      (owner.kind !== 'ticket' &&
+        !recipient_keeps_notices(sql, supervisor_with_id(supervisor_id(owner))))
+    )
+      return null;
+    const { sign_ins } = this.parts;
+    return {
+      conversation_id,
+      message_id: `sign_in:${conversation_id}:${failure.sequence}`,
+      has_new_sign_in:
+        sign_ins.state(sql, backend) === 'signed_in' &&
+        sign_ins.signed_in_at_ms(sql, backend) > failure.failed_at * 1000,
+    };
+  }
+  private continue_after_sign_in(machine_id: string): void {
+    const { database } = this.parts;
+    const next = database.read((sql) => {
+      const owner = work_on_machine(sql, machine_id)[0];
+      const failed = owner && this.failed_without_sign_in(sql, owner);
+      return failed?.has_new_sign_in &&
+        !message_has_outcome(sql, failed.conversation_id, failed.message_id)
+        ? { owner, ...failed }
+        : null;
+    });
+    if (next === null || (this.continued.get(next.message_id) ?? 0) > now_ms()) return;
+    this.continued.set(next.message_id, now_ms() + CONTINUE_AGAIN_MS);
+    void this.parts
+      .continue_work(next.owner, next.conversation_id, next.message_id)
+      .catch((error: unknown) => {
+        if (!this.stopping.signal.aborted)
+          console.error(`The agent on cloud computer ${machine_id} did not go on`, error);
+      });
   }
   private is_present(sql: ReadSql, machine_id: string): boolean {
     return judge_presence(read_presence(sql, machine_id), now_ms()).presence === 'present';

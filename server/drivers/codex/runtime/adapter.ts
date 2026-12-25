@@ -1023,6 +1023,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         child_disposition: this.client.is_alive ? 'reusable' : 'broken',
         model_not_found: error?.codexErrorInfo === 'modelNotFound',
         account_limit: codex_account_limit(error, new Date()),
+        sign_in_needed: error?.codexErrorInfo === 'unauthorized',
       }),
     );
     turn.ended.resolve();

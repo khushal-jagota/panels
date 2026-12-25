@@ -256,6 +256,8 @@ export interface World {
   end_turn(ticket: string, ending?: 'completed' | 'failed'): Promise<void>;
   /** The Worker's tool says that it cannot use the model. The machine lists only these. */
   refuse_model(ticket: string, listed: string[]): Promise<void>;
+  /** The turn failed because the sign-in of the home is missing. */
+  miss_sign_in(ticket: string): Promise<void>;
   /** The Worker's tool fails the turn with its own words, and says that they mean this limit. */
   reach_limit(ticket: string, limit: AccountLimit): Promise<void>;
   /** End the running turn of a supervisor. */
@@ -986,6 +988,11 @@ export async function open_world(): Promise<World> {
       current.context.database.write((tx) => save_machine_model_list(tx, HOME_MACHINE_ID, card));
       const child = current.registry.child(ticket_conversation(ticket)!);
       await child.emit(new TurnEnded({ ending: 'failed', model_not_found: true }));
+      await child.flush_events();
+    },
+    async miss_sign_in(ticket) {
+      const child = current.registry.child(ticket_conversation(ticket)!);
+      await child.emit(new TurnEnded({ ending: 'failed', sign_in_needed: true }));
       await child.flush_events();
     },
     async reach_limit(ticket, account_limit) {

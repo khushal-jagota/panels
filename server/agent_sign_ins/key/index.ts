@@ -21,6 +21,8 @@ interface Saved {
   readonly refused: boolean;
   readonly ends_at_ms: number | null;
   readonly models: readonly OfferedModel[];
+  /** Absent in a sign-in that an older version saved. */
+  readonly signed_in_at_ms?: number;
 }
 type Tested = Pick<Saved, 'ends_at_ms' | 'models'> | 'refused' | 'no_answer';
 
@@ -53,6 +55,9 @@ export class KeySignIn implements HomeSignIn {
       account_label: null,
     };
   }
+  signed_in_at_ms(sql?: ReadSql): number {
+    return this.read(sql)?.signed_in_at_ms ?? 0;
+  }
   facts(): HomeSignInFacts {
     const { company, page, pays } = this.recipe;
     const ends_at_ms = this.read()?.ends_at_ms ?? null;
@@ -69,8 +74,8 @@ export class KeySignIn implements HomeSignIn {
         'retry_later',
         `${this.recipe.company} did not confirm this key. Check that it is complete, or try again later.`,
       );
-    this.save({ key, refused: false, ...tested });
     this.tested_at_ms = this.now_ms();
+    this.save({ key, refused: false, ...tested, signed_in_at_ms: this.tested_at_ms });
     return this.view();
   }
   async sign_out(): Promise<void> {

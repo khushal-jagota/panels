@@ -558,11 +558,22 @@ test('a signed-out agent fails its start and its prompt with the flavor sign-in 
     COPILOT_GITHUB_TOKEN: 'invented-key',
   });
   expect(JSON.stringify([refused.resolved, refused.writes, refused.events])).not.toContain(key);
+  // A key that ends during the work: the running process cannot take the new one.
+  const refused_later = scripted({ requires_sign_in, home_key }, ordinary);
+  await refused_later.child.start(refused_later.resolved, { vendor_session_cursor: null });
+  await refused_later.prompt();
+  refused_later.reply('session/prompt', signed_out);
+  expect(await refused_later.ended).toMatchObject({
+    error_summary: home_key.refused,
+    sign_in_needed: true,
+    child_disposition: 'broken',
+  });
+  await refused_later.child.stop();
   key = null;
   const ended_key = scripted({ home_key }, ordinary);
   await expect(
     ended_key.child.start(ended_key.resolved, { vendor_session_cursor: null }),
-  ).rejects.toThrow('Put a new key in at the home');
+  ).rejects.toThrow('needs a new key');
   expect(ended_key.writes).toEqual([]);
 });
 

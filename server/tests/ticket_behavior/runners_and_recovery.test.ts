@@ -52,6 +52,19 @@ test('a step goes on when its tool drops the model, and a turn that fails for go
     { to: `ticket:${ticket}`, text: expect.stringContaining('You now run on') },
   ]);
   expect(world.attention(ticket)).toEqual({ on: [], raised: {} });
+  // Without a sign-in of the home, the step waits for the turn that comes after a new one.
+  await world.miss_sign_in(ticket);
+  await world.settle();
+  // A person sees that it stopped. Its Manager cannot help, so nothing tells the Manager.
+  expect(await world.ticket(ticket)).toMatchObject({
+    ticket_status: 'agent_owned',
+    needs: 'errored',
+  });
+  expect(world.take()).toEqual([]);
+  await world.owner.message({ ticket }, 'go on');
+  await world.settle();
+  expect(await world.ticket(ticket)).toMatchObject(working);
+  world.take();
   // The step follows the new turn, so the same answer without a newer model ends it.
   await world.refuse_model(ticket, ['south-2-3', 'south-2-9']);
   await world.settle();

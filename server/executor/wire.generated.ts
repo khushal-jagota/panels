@@ -683,6 +683,7 @@ export type TurnEnded = {
   ending: ConversationTurnEnding;
   error_summary?: string | null;
   model_not_found?: boolean;
+  sign_in_needed?: boolean;
   standard_error_tail?: string | null;
 };
 export type TurnToken = { conversation_id: string; turn_number: number };

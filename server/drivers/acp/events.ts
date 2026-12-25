@@ -527,6 +527,7 @@ export class AcpEvents {
     let response: PromptResponse | null = null;
     let silent = false;
     let refused = false;
+    let sign_in_refused = false;
     const heard = await Promise.race([
       turn.prompt.then(
         (value) => ({ response: value }),
@@ -547,6 +548,7 @@ export class AcpEvents {
     } else if ('error' in heard) {
       ending = ConversationTurnEnding.failed;
       error_summary = normalized_failure_summary(this.failure_text(heard.error));
+      sign_in_refused = Boolean(this.flavor.requires_sign_in?.(heard.error));
     } else response = heard.response;
     if (this.turn !== turn) return;
     if (response) {
@@ -560,7 +562,7 @@ export class AcpEvents {
         error_summary = normalized_failure_summary(
           `${this.flavor.label} refused to complete this turn.` +
             (this.flavor.home_key
-              ? ' If its last message says that the key failed, put a new key in at the home.'
+              ? ` If its last message says that the key failed, ${this.flavor.label} needs a new key.`
               : ''),
         );
         refused = true;
@@ -587,10 +589,14 @@ export class AcpEvents {
           ending = ConversationTurnEnding.failed;
           error_summary = normalized_failure_summary(failure.text);
           account_limit = failure.account_limit;
+          sign_in_refused = failure.sign_in_refused === true;
         }
       }
     }
     if (this.turn !== turn) return;
+    // The process holds the refused key until its end, so the next prompt needs a new one.
+    if (sign_in_refused && (this.flavor.home_key || this.flavor.sign_in))
+      facts.break_wire(new Error(error_summary ?? 'The key was refused.'));
     this.turn = null;
     await this.flush(turn);
     if (ending === ConversationTurnEnding.completed && turn.agent_outcome === null) {
@@ -618,6 +624,7 @@ export class AcpEvents {
             : null,
         child_disposition: silent || facts.wire_ended() ? 'broken' : 'reusable',
         account_limit,
+        sign_in_needed: sign_in_refused,
       }),
     );
   }

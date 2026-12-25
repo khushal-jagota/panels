@@ -82,6 +82,9 @@ test('one sign-in gives each marked machine a token, and one renewal serves all 
   const both = await Promise.all([1, 2].map(() => sign_ins.material('codex', machine_id)));
   expect(both.map(({ secret }) => secret)).toEqual(Array(2).fill(openai.state.secrets[2]));
   expect(openai.state.renewals).toBe(1);
+  // The renewal is no new sign-in of the person, so no agent goes on because of it.
+  const signed_in_at = database.read((sql) => sign_ins.signed_in_at_ms(sql, 'codex'));
+  expect([signed_in_at > 0, signed_in_at < now]).toEqual([true, true]);
 
   // A key is one secret for all machines too.
   const opus = { id: 'model', display_name: 'Model', line: 'opus' };
@@ -241,6 +244,7 @@ test('a fault of a company keeps the sign-in, and a refused one asks for a perso
   company = () => Response.json({ data: [] });
   await sign_ins.save_key('claude', 'other-key');
   expect((await ask()).secret).toBe('other-key');
+  expect(database.read((sql) => sign_ins.signed_in_at_ms(sql, 'claude'))).toBe(now);
 
   // The home must have the program of the agent, in a version that can sign in.
   await expect(sign_ins.start('pi_coding_agent', { another_account: false })).rejects.toThrow(

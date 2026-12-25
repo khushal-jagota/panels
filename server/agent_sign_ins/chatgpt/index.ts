@@ -21,6 +21,8 @@ interface Saved {
   readonly host_id: string;
   readonly account: (Person & { readonly client_id: string }) | null;
   readonly tokens: Tokens | null;
+  /** Absent in a sign-in that an older version saved. */
+  readonly signed_in_at_ms?: number;
 }
 interface Attempt {
   readonly state: string;
@@ -53,6 +55,9 @@ export class ChatGptSignIn implements PageSignIn {
       state: saved?.tokens ? 'signed_in' : saved?.account ? 'ended' : 'none',
       account_label: saved?.account?.email ?? null,
     };
+  }
+  signed_in_at_ms(sql?: ReadSql): number {
+    return this.read(sql)?.signed_in_at_ms ?? 0;
   }
   facts(): HomeSignInFacts {
     return { kind: 'address', company: 'ChatGPT', page: null, pays: 'plan', ends_at: null };
@@ -127,6 +132,7 @@ export class ChatGptSignIn implements PageSignIn {
       host_id: this.read()?.host_id ?? `urn:uuid:${randomUUID()}`,
       account: { ...person, client_id },
       tokens: answer.tokens,
+      signed_in_at_ms: this.now_ms(),
     });
     return this.view();
   }

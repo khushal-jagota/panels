@@ -1,8 +1,7 @@
 import type { HomeSignInOnMachine } from '../../core/executor.ts';
 
 /** The words for a person when only a new sign-in at the home helps. */
-export const HOME_SIGN_IN_NEEDED =
-  'The home is signed out of ChatGPT. Sign in again at the home with `panels agent-sign-in start codex`.';
+export const HOME_SIGN_IN_NEEDED = 'Codex needs a new sign-in.';
 const PROVIDER = 'openai_chatgpt_plan';
 /** Codex fails the turn when its command is late, so this is longer than any time without the home. */
 const COMMAND_TIMEOUT_MS = 24 * 60 * 60_000;
