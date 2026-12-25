@@ -8,6 +8,7 @@ import { open_connector_key, seal, unseal } from './connector/key.ts';
 import { ConnectorProcess } from './connector/process.ts';
 import type { Connector, ConnectorSettings } from './connector/process.ts';
 import { remove_old_key_file } from './keys/old_store.ts';
+import { take_restored_mark } from './restored.ts';
 import { ConnectionOperations } from './service.ts';
 import type { ConnectionRuntime } from './service.ts';
 
@@ -30,6 +31,7 @@ export function create_connections(
     client: new ConnectorClient(connector),
     service: describe_service,
     remove_old_key_file: () => remove_old_key_file(database, config),
+    was_restored: () => take_restored_mark(paths.directory),
     seal: (text) => seal(paths.key, text),
     unseal: (sealed) => unseal(paths.key, sealed),
   });

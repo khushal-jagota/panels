@@ -21,6 +21,7 @@ import { request as http_request } from 'node:http';
 import type { IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import BetterSqlite3 from 'better-sqlite3';
 import Fastify from 'fastify';
 import { afterEach, expect, test, vi } from 'vitest';
 import { create, fixture, fixture_path } from '../tests/ticket_fixture.ts';
@@ -70,7 +71,7 @@ const revision = 'c'.repeat(40);
 const WAIT = { timeout: 60_000, interval: 10 };
 vi.setConfig({ testTimeout: 120_000 });
 const folders: string[] = [];
-const databases: Database[] = [];
+const databases: Pick<Database, 'close'>[] = [];
 afterEach(() => {
   for (const database of databases.splice(0)) database.close();
   for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
@@ -98,10 +99,17 @@ async function server_folder() {
   for (const [path, text] of [
     ['files/tickets/t_1/artifacts/plan.md', 'plan'],
     ['skills/example/SKILL.md', 'skill'],
+    ['connection-secrets/key', 'key'],
   ]) {
     mkdirSync(dirname(join(root, path!)), { recursive: true });
     writeFileSync(join(root, path!), text!);
   }
+  // The connector still has this open during the move.
+  mkdirSync(join(root, 'connections'));
+  const logins = new BetterSqlite3(join(root, 'connections/connect.sqlite'));
+  logins.pragma('journal_mode = WAL');
+  logins.exec("CREATE TABLE logins (sealed TEXT); INSERT INTO logins VALUES ('sealed')");
+  databases.push({ close: () => void logins.close() });
   const admission = new WriteAdmission(join(root, 'update-barrier.json'));
   return {
     root,
@@ -217,10 +225,6 @@ test('the pause holds the server and lists the database copy with every earlier 
       emit_change: () => states.push(folder.database.read(read_server_location)?.state),
     },
   );
-  // Without this key the new server can read no login and no saved key.
-  const connections_key = connection_paths(folder.database_path).key;
-  mkdirSync(dirname(connections_key), { mode: 0o700 });
-  writeFileSync(connections_key, 'connections key', { mode: 0o600 });
   expect(() =>
     move.start(folder.target.machine_id, { server_url: 'https://old.example', port: 8767 }),
   ).toThrow(/address of this server/);
@@ -288,6 +292,7 @@ test('the pause holds the server and lists the database copy with every earlier 
   expect(files.complete).toBe(true);
   expect(Object.keys(files.manifest).sort()).toEqual([
     'connection-secrets/key',
+    'connections/connect.sqlite',
     'files/tickets/t_1/artifacts/plan.md',
     'planner.db',
     'secrets/apns-key.p8',
@@ -295,7 +300,7 @@ test('the pause holds the server and lists the database copy with every earlier 
     'skills/example/SKILL.md',
   ]);
   for (const [path, text] of [
-    ['connection-secrets/key', 'connections key'],
+    ['connection-secrets/key', 'key'],
     ['secrets/apns-key.p8', 'apple key'],
     ['secrets/voice-transcription-key', 'voice secret\n'],
   ] as const) {
@@ -309,6 +314,15 @@ test('the pause holds the server and lists the database copy with every earlier 
   expect(database_file.path).not.toBe(folder.database_path);
   expect(await sha256_file(database_file.path)).toBe(files.manifest['planner.db']);
   verifyDatabaseIntegrity(database_file.path);
+  const logins_file = move.file(
+    folder.target.machine_id,
+    view.move_id,
+    'connections/connect.sqlite',
+  );
+  expect(await sha256_file(logins_file.path)).toBe(files.manifest['connections/connect.sqlite']);
+  const copied_logins = new BetterSqlite3(logins_file.path, { readonly: true });
+  expect(copied_logins.prepare('SELECT sealed FROM logins').pluck().get()).toBe('sealed');
+  copied_logins.close();
   const copied = createDatabase(database_file.path);
   expect(last_check_in(folder, copied)).toBeGreaterThanOrEqual(before_pause);
   copied.close();

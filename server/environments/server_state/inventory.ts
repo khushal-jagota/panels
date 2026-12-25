@@ -1,5 +1,9 @@
 import { lstat } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import {
+  CONNECTIONS_DATABASE_FILE,
+  CONNECTIONS_KEY_FILE,
+} from '../../connections/configuration.ts';
 import { path_is_within } from '../../core/path_containment.ts';
 import { is_private_ticket_name } from '../../files/logic/paths.ts';
 import { relative_manifest, sha256_file } from './checksums.ts';
@@ -47,9 +51,12 @@ export async function server_state_manifest(
   if (!(await info(root))?.isDirectory())
     throw new Error('The server folder must be a real directory');
   const running = options.database_copy !== undefined;
-  const wal = await info(database + '-wal');
-  if (!running && wal && (!wal.isFile() || wal.size !== 0))
-    throw new Error('Stop the server and checkpoint its database before the full checksum');
+  const logins = join(root, CONNECTIONS_DATABASE_FILE);
+  for (const path of running ? [] : [database, logins]) {
+    const wal = await info(path + '-wal');
+    if (wal && (!wal.isFile() || wal.size !== 0))
+      throw new Error('Stop the server and checkpoint its database before the full checksum');
+  }
   const manifest: ChecksumManifest = Object.create(null);
   async function file(path: string, required = false, name = path): Promise<void> {
     const present = await info(path);
@@ -57,9 +64,14 @@ export async function server_state_manifest(
     if (!present?.isFile()) throw new Error(`Server state is not a regular file: ${path}`);
     manifest[relative(root, name).split(sep).join('/')] = await sha256_file(path);
   }
-  if (!running) await file(database, true);
-  else if (options.database_copy !== null)
-    await file(resolve(options.database_copy), true, database);
+  if (!running) {
+    await file(database, true);
+    await file(logins);
+  } else if (options.database_copy !== null) {
+    const copy = resolve(options.database_copy);
+    await file(copy, true, database);
+    await file(join(dirname(copy), CONNECTIONS_DATABASE_FILE), false, logins);
+  }
   let ancestor = dirname(key);
   while (ancestor !== root) {
     const present = await info(ancestor);
@@ -68,6 +80,7 @@ export async function server_state_manifest(
     ancestor = dirname(ancestor);
   }
   await file(key);
+  await file(join(root, CONNECTIONS_KEY_FILE));
   for (const name of ['files', 'skills', 'secrets'] as const) {
     const directory = join(root, name);
     if (!(await info(directory))) continue;

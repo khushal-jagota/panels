@@ -13,6 +13,10 @@ import { createApp } from '../app.ts';
 import { create_connections } from '../connections/compose.ts';
 import { connection_paths } from '../connections/configuration.ts';
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
+import { is_raw_read } from '../connections/permissions/logic/raw_reads.ts';
+import { mark_restored } from '../connections/restored.ts';
+import { reads_that_nobody_looked_at } from '../connections/tools/doubtful_reads.ts';
+import { tool_effect } from '../connections/connector/tool_effect.ts';
 import { createConnectionRoutes } from '../connections/routes.ts';
 import {
   ConversationRoleMaterials,
@@ -45,6 +49,7 @@ class InventedConnector implements Connector {
   /** The person who signs in next, and the ID that the last sign-in used. */
   person = '';
   client = '';
+  private made = 0;
   private key: string | null = null;
   readonly settings: () => ConnectorSettings;
   constructor(settings: () => ConnectorSettings) {
@@ -83,7 +88,7 @@ class InventedConnector implements Connector {
         authorizationUrl: 'https://invented.example/?state=x',
       });
     if (path.startsWith('/v1/connection-requests/')) {
-      const id = 'login-' + (this.logins.size + 1);
+      const id = 'login-' + ++this.made;
       const service = path.split('/').at(-1)!;
       this.logins.set(id, { key: this.key, service, person: this.person });
       return data({ status: 'connected', appId: id });
@@ -95,7 +100,7 @@ class InventedConnector implements Connector {
       return data({});
     }
     if (path.endsWith('/connect/custom-credential')) {
-      const id = 'login-' + (this.logins.size + 1);
+      const id = 'login-' + ++this.made;
       this.logins.set(id, { key: this.key, service: 'invented' });
       return data(login(id));
     }
@@ -192,8 +197,11 @@ async function home() {
     await operations.close({ deadline: monotonic_seconds() + 10 });
   });
   const headers = { Authorization: `Bearer ${issue_launch_token(f.database, conversation_id)}` };
-  const call = async (method: 'GET' | 'POST' | 'PATCH' | 'PUT', path: string, payload?: object) =>
-    await app.inject({ method, url: '/api/connections' + path, payload });
+  const call = async (
+    method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
+    path: string,
+    payload?: object,
+  ) => await app.inject({ method, url: '/api/connections' + path, payload });
   const agent = async (path: string, payload: object) =>
     await app.inject({ method: 'POST', url: '/api/connections' + path, payload, headers });
   const connect = async (extra: object = {}) =>
@@ -227,7 +235,7 @@ async function home() {
 }
 
 test('an action reaches the service only as the permissions of its account say', async () => {
-  const { ticket_id, operations, connector, sent, call, agent, connect, card } = await home();
+  const { f, ticket_id, operations, connector, sent, call, agent, connect, card } = await home();
   connector.accepts = false;
   expect((await connect()).json().error.message).toBe('The service did not accept this key.');
   expect(connector.logins.size).toBe(0);
@@ -294,7 +302,7 @@ test('an action reaches the service only as the permissions of its account say',
   expect(connector.calls).toHaveLength(before);
   await call('PUT', '/dangerous-mode', { enabled: false });
 
-  // `git` asks about all its tools at once. A push runs again after "Allow once", one time.
+  // `git` asks about all its tools at once, and a tool that nobody lists can do anything. A push runs again after "Allow once", one time.
   const { permissions } = operations;
   const ctx = {
     principal: { kind: 'ticket', id: ticket_id },
@@ -304,10 +312,7 @@ test('an action reaches the service only as the permissions of its account say',
     permissions.ask({
       ctx: { ...ctx, conversationId },
       account_id: account,
-      actions: [
-        { tool: 'list_notes', description: null, effect: 'read' },
-        { tool: 'push', description: null, effect: 'change' },
-      ],
+      actions: ['list_notes', 'push'],
       input: { ...input },
       after_allow: 'agent_repeats_it',
     });
@@ -317,8 +322,11 @@ test('an action reaches the service only as the permissions of its account say',
   expect((await card(first.card_id)).card.tool).toBe('push');
   await answer(first.card_id, 'once');
   expect((await push({ commit: 2 })).state).toBe('waiting');
-  const allowed = await push({ commit: 1 });
+  const pushed = { commit: 1 };
+  const allowed = await push(pushed);
   if (allowed.state !== 'run') throw new Error('the allowed push did not run');
+  pushed.commit = 3;
+  expect(allowed.permit).toMatchObject({ actions: ['list_notes', 'push'], input: { commit: 1 } });
   expect(operations.accounts.login_for(allowed.permit).account_id).toBe(account);
   expect(() => operations.accounts.login_for(allowed.permit)).toThrow('used before');
   expect((await push({ commit: 1 })).state).toBe('waiting');
@@ -333,6 +341,34 @@ test('an action reaches the service only as the permissions of its account say',
   expect((await run(null, { script: { ...script, sha256: 'b'.repeat(64) } })).state).toBe(
     'waiting',
   );
+  const [approved] = (await call('GET', '')).json().accounts[0].scripts;
+  expect(approved).toMatchObject({ name: 'check.py', covers: 'everything', built_in: false });
+  const taken = `/accounts/${account}/scripts/${approved.approval_id}`;
+  expect((await call('DELETE', taken)).json().scripts).toEqual([]);
+  expect((await run(null, { script })).state).toBe('waiting');
+
+  // A script of the home never asks. Its approval for reading holds back all else, also under
+  // "No permissions", and an agent cannot use its name.
+  const memory = { built_in: 'memory', name: 'Memory' };
+  const home_run = (tool: string | null) =>
+    operations.run(memory, { account, tool, input: { method: 'GET', endpoint: '/notes' } });
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
+  await expect(home_run('list_notes')).rejects.toThrow('not approved');
+  f.database.write((tx) => permissions.approve_built_in(tx, account, memory, 'reading'));
+  expect((await home_run('list_notes')).state).toBe('done');
+  for (const blocked of ['add_note', 'unlabelled', null])
+    await expect(home_run(blocked)).rejects.toThrow('can only read');
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'changes' });
+  const named = { script_id: 'memory', name: 'Memory', sha256: 'c'.repeat(64) };
+  expect((await run(null, { script: named })).state).toBe('waiting');
+  const reads = { invented: [{ method: 'GET', endpoint: '/notes/*' }] } as const;
+  const raw = (endpoint: string, method = 'GET', headers = {}) =>
+    is_raw_read('invented', { method, endpoint, headers }, reads);
+  expect(raw('/notes/1')).toBe(true);
+  expect([raw('/notes/..'), raw('/notes/1/x'), raw('/notes/1?a'), raw('/notes/1', 'POST')]).toEqual(
+    [false, false, false, false],
+  );
+  expect(raw('/notes/1', 'GET', { 'X-HTTP-Method-Override': 'DELETE' })).toBe(false);
 });
 
 // Risk: a chart script could pass the permissions, or a night run could wait for an answer that
@@ -461,6 +497,20 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   await operations.accounts.check();
   expect(operations.accounts.list()[0]!.state).toBe('signed_out');
 
+  // After a restore, an old ask ends and each account waits for its own check.
+  connector.accepts = true;
+  await connect({ account_id: account });
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'changes' });
+  const old = (await agent('/run', { account, tool: 'add_note', input: {} })).json();
+  await mark_restored(connection_paths(config.db_path).directory);
+  connector.accepts = false;
+  const earlier = connector.calls.length;
+  operations.start_checks();
+  await vi.waitFor(async () => expect((await card(old.card_id)).state).toBe('canceled'));
+  expect((await agent('/run', { account, tool: 'list_notes', input: {} })).statusCode).toBe(400);
+  expect(connector.calls).toHaveLength(earlier);
+  connector.accepts = true;
+
   // A Google setup works for one Google account, so each account signs in with its own.
   const sign_in = async (service: string, person: string, extra: object = {}) => {
     connector.person = person;
@@ -481,10 +531,15 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   const saved = f.database.read((sql) => sql.all('SELECT * FROM connection_accounts'));
   expect(JSON.stringify(saved)).not.toContain(KEY);
 
+  // A tool that only reads never asks. An update of the connector can bring a wrong mark, so a
+  // person looks at each doubtful one: see tools/doubtful_reads.ts.
+  expect(reads_that_nobody_looked_at()).toEqual([]);
+
   // The real process starts with its own key, opens no port, and lists the tools of a service.
   const real = create_connections(runtime);
   cleanups.push(() => real.close({ deadline: monotonic_seconds() + 10 }));
   const { tools } = await real.tools(ada);
   expect(tools.find(({ tool }) => tool === 'send_email')!.effect).toBe('change');
+  expect(tool_effect('okta', 'lifecycle_user', 'read', false)).toBe('change');
   expect(statSync(connection_paths(config.db_path).key).mode & 0o777).toBe(0o600);
 }, 30_000);
