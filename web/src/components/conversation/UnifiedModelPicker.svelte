@@ -5,7 +5,8 @@
     type ModelPickerView
   } from "../../lib/conversation/modelPicker";
   import { effortOptionsFor } from "../../lib/conversation/composer";
-  import { readBackends, type BackendModel, type BackendSnapshot, type ConversationBackendKey } from "../../lib/conversation/wire";
+  import { readBackends, type BackendModel, type BackendSnapshot } from "../../lib/conversation/wire";
+  import { accountCards } from "../../lib/conversation/accountCards";
   import { failureNote, refreshUsageAccounts } from "../../lib/usage/usageAccounts";
   import RefreshIcon from "../RefreshIcon.svelte";
   import BackendMark from "./BackendMark.svelte";
@@ -39,6 +40,7 @@
     onClose,
     afterChoose,
     onChooseBackend,
+    onSaveAccount,
     onChooseModel
   }: {
     readError?: string | null;
@@ -61,7 +63,9 @@
     onOpen?: () => void;
     onClose?: () => void;
     afterChoose?: () => void;
-    onChooseBackend: (backend: ConversationBackendKey) => void;
+    onChooseBackend: (row: string) => void;
+    /** A running conversation keeps its account. The choice is for the next one. */
+    onSaveAccount?: (accountId: string) => void;
     onChooseModel: (model: string, reasoningEffort: string | null) => void;
   } = $props();
 
@@ -71,6 +75,8 @@
   let refreshing = $state(false);
   let picker = $state<ListboxPickerController>(null!);
 
+  let cards = $derived(accountCards(snapshots));
+  let severalAccounts = $derived(view.backends.some(row => row.account !== null));
   let displayed = $derived({
     backendKey: view.backendKey,
     model: view.modelValue,
@@ -89,9 +95,9 @@
     if (!preferUsedProviders || showAllProviders) return view.backends;
     const used = new Set(snapshots.filter(card => card.used_in_conversation).map(card => card.backend_key));
     if (!used.size) return view.backends;
-    return view.backends.filter(row => row.key === activeBackendKey || used.has(row.key));
+    return view.backends.filter(row => row.key === activeBackendKey || used.has(row.program));
   });
-  let usageChecking = $derived(showUsage && snapshots.some((snapshot) => snapshot.cached_usage?.checking === true));
+  let usageChecking = $derived(showUsage && cards.some((snapshot) => snapshot.cached_usage?.checking === true));
   let usageBusy = $derived(refreshing || usageChecking);
   let usageFailures = $derived(showUsage
     ? visibleProviders.flatMap((backend) => {
@@ -103,11 +109,11 @@
   let foot = $derived(feedback ?? readError ?? (showing === "models" ? view.emptyReason : null) ?? usageFailures ?? view.incompleteReason);
   let pickerBusy = $derived(disabled);
 
-  function snapshotFor(key: ConversationBackendKey): BackendSnapshot | null {
-    return snapshots.find((snapshot) => snapshot.backend_key === key) ?? null;
+  function snapshotFor(key: string): BackendSnapshot | null {
+    return cards.find((card) => card.account_id === key) ?? null;
   }
 
-  function showsBackendUsage(key: ConversationBackendKey): boolean {
+  function showsBackendUsage(key: string): boolean {
     const snapshot = snapshotFor(key);
     return snapshot?.readiness.login.state !== "signed_out";
   }
@@ -144,13 +150,19 @@
     if (afterChoose) void tick().then(afterChoose);
   }
 
-  function chooseBackend(key: ConversationBackendKey): void {
+  function chooseBackend(key: string): void {
     if (disabled) return;
     feedback = null;
     showing = "models";
     pendingModel = null;
     if (view.backendLocked && key !== activeBackendKey) {
-      feedback = "Start a new conversation to use " + view.backends.find(row => row.key === key)?.name + ".";
+      const next = view.backends.find(row => row.key === key);
+      if (onSaveAccount && next?.account && next.program === view.program) {
+        onSaveAccount(key);
+        picker.close();
+        return;
+      }
+      feedback = "Start a new conversation to use " + next?.name + ".";
       return;
     }
     if (key !== activeBackendKey) onChooseBackend(key);
@@ -186,7 +198,7 @@
   selectedValue={chosenValue}
   {disabled}
   selectionDisabled={pickerBusy || !!view.emptyReason}
-  label={`${label}: ${triggerView.backendName} ${triggerFace}`.trim()}
+  label={`${label}: ${triggerView.backendName} ${triggerFace} ${triggerView.account ?? ""}`.trim()}
   listLabel={showing === "models" ? "Models" : "Reasoning efforts"}
   kind="rail"
   {chevron}
@@ -212,7 +224,7 @@
   {#snippet triggerContent(open)}
     {#if triggerView.backendMark || triggerFace}<span class="model-picker-trigger-face" in:arrive={{ from: { opacity: 0 }, timing: "state" }}>
     {#if triggerView.backendMark}<BackendMark mark={triggerView.backendMark} toned={tonedMark} />{/if}
-    {#if triggerFace}<span class="model-picker-face">{triggerView.modelFace}{#if triggerView.effortFace}{" "}<span class="model-picker-effort">{triggerView.effortFace}</span>{/if}</span>{/if}
+    {#if triggerFace}<span class="model-picker-face">{triggerView.modelFace}{#if triggerView.effortFace}{" "}<span class="model-picker-effort">{triggerView.effortFace}</span>{/if}{#if triggerView.account}{" "}<span class="model-picker-account">{triggerView.account}</span>{/if}</span>{/if}
     </span>{/if}
   {/snippet}
   {#snippet beforeList()}
@@ -223,6 +235,7 @@
           on={backend.key === activeBackendKey && showing === "models"}
           disabled={pickerBusy || !!backend.reason}
           label={backend.name}
+          detail={backend.detail}
           attributes={{
             title: backend.reason ?? undefined,
             "aria-description": backend.reason ?? undefined,
@@ -235,7 +248,7 @@
           {#snippet icon()}<BackendMark mark={backend.mark} />{/snippet}
           {#snippet trailing()}
             {#if showUsage && showsBackendUsage(backend.key)}
-              <UsageRings windows={snapshotFor(backend.key)?.cached_usage?.windows ?? []} checking={snapshotFor(backend.key)?.cached_usage?.checking ?? false} compact />
+              <UsageRings windows={snapshotFor(backend.key)?.cached_usage?.windows ?? []} checking={snapshotFor(backend.key)?.cached_usage?.checking ?? false} compact lowest={severalAccounts} />
             {/if}
           {/snippet}
         </PickerRailRow>
@@ -289,6 +302,11 @@
   .model-picker-trigger-face { display: inline-flex; align-items: center; gap: inherit; min-width: 0; }
   .model-picker-face { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-default); }
   .model-picker-effort { color: var(--text-faint); }
+  .model-picker-account { display: inline-block; max-width: 12ch; margin-left: .45em; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; font-weight: 400; color: var(--tone-tertiary); }
+  @media (max-width:720px) {
+    .model-picker-face:has(.model-picker-account) .model-picker-effort { display: none; }
+    .model-picker-account { max-width: 7ch; }
+  }
   .model-picker-tools { padding-top: var(--space-1); border-top: var(--border-hairline) solid var(--border-color); }
   .model-picker-tools svg { width: 13px; height: 13px; }
   .model-picker-choice-name { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
