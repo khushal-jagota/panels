@@ -350,6 +350,8 @@ export class MemoryService {
     this.#update_state({
       gbrain_version: shipped,
       ...(version === null ? { applied_settings: {} } : {}),
+      // A restored home has the choices of the old one, but no plan.
+      next_night: this.state!.next_night ?? first_night(this.#local_time(this.choices!)),
     });
     await rm(folder.load_copy_mark, { force: true });
   }
@@ -424,7 +426,11 @@ export class MemoryService {
     this.#keep_on(running, 'job_worker', start_job_worker);
     if (new_search) {
       this.#update_state({ applied_search_key: state.search_key });
-      if (state.search_key !== null) await gbrain.must(['embed', '--stale']);
+      if (state.search_key !== null) {
+        // The page names the cost before the person saves the key. Each night tries again.
+        const { code, err } = await gbrain.run(['embed', '--stale', '--yes']);
+        if (code !== 0) console.error('Better search has no old pages yet', err.slice(-1000));
+      }
     }
   }
   async #server_ready(running: RunningMemory): Promise<void> {
