@@ -19,6 +19,8 @@ export interface HomeSignInOnMachine {
   readonly state: 'signed_in' | 'signed_out' | 'unknown';
   /** Asks the home first if this machine holds no secret now. */
   check(): Promise<HomeSignInOnMachine['state']>;
+  /** The secret itself. It waits while the home is away. Null: only a person can help. */
+  secret(): Promise<string | null>;
 }
 export interface ExecutorDriverHost {
   readonly environment: Readonly<Record<string, string | undefined>>;

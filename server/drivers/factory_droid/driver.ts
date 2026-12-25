@@ -1,6 +1,7 @@
 import { ACP_CHILD_CAPABILITIES } from '../core/capabilities.ts';
 import { NO_DRIVER_CONFIG, type AgentDriver } from '../core/driver.ts';
 import { parse_driver_kind } from '../core/identity.ts';
+import { offered_models } from '../core/offered_models.ts';
 import { acp_selection_transition } from '../core/selection.ts';
 
 export const factory_droid_driver: AgentDriver<null> = {
@@ -45,6 +46,16 @@ export const factory_droid_driver: AgentDriver<null> = {
       keeps_running: true,
     },
     sign_out: { kind: 'acp', arguments: ['exec', '--output-format', 'acp-daemon'] },
+    home_sign_in: {
+      page: 'https://app.factory.ai/settings/api-keys',
+      pays: 'plan',
+      environment_name: 'FACTORY_API_KEY',
+      test: {
+        address: 'https://api.factory.ai/api/cli/whoami',
+        refused: [{ status: 400, says: 'Invalid api key' }, { status: 401 }],
+      },
+      models: () => offered_models({ auto: 'Auto' }),
+    },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

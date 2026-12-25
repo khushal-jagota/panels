@@ -7,6 +7,7 @@ import {
 import { expand_path } from '../../environments/paths.ts';
 import { worker_process_root_environment } from '../../worker_supervision/config.ts';
 import { create_acp_child_factory } from './child.ts';
+import { acp_home_key } from './home_key.ts';
 import type { DriverCreateInput, DriverInstance } from '../core/driver.ts';
 import type { DriverHost } from '../core/host.ts';
 import type { ExecutorDriver, ExecutorDriverHost } from '../core/executor.ts';
@@ -18,7 +19,12 @@ export function acp_runtime(
   function child_factory(
     host: Pick<
       ExecutorDriverHost,
-      'executable' | 'panels_server_url' | 'environment' | 'child_processes' | 'worker_supervision'
+      | 'executable'
+      | 'panels_server_url'
+      | 'environment'
+      | 'child_processes'
+      | 'worker_supervision'
+      | 'home_sign_in'
     >,
     root?: string,
   ) {
@@ -31,6 +37,7 @@ export function acp_runtime(
     return create_acp_child_factory(
       {
         ...flavor,
+        home_key: acp_home_key(source.driver, host.home_sign_in),
         launch: () => {
           const overrides = configuration(host.environment);
           overrides.push(['PLAN_SERVER_URL', host.panels_server_url]);

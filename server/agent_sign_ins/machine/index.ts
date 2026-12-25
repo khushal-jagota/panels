@@ -71,6 +71,7 @@ export class MachineSignIns {
         if (current(agent) === null) await this.ask(backend_key, agent);
         return agent.state;
       },
+      secret: () => this.secret(backend_key, this.stopping.signal),
     };
   }
   /** The newest secrets, so that nothing that an agent prints keeps them. */

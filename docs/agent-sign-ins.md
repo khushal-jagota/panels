@@ -41,3 +41,24 @@ Codex gets a model provider whose sign-in is a command (`server/drivers/codex/ru
 The Codex card does not offer a sign-in on that machine. It shows no usage, because Codex cannot read it with this sign-in. ChatGPT shows it.
 
 An agent can run the command itself. The events of the agent then show `[redacted:AGENT_SIGN_IN]` or `[redacted]`, so the conversation and the home do not get the token. Codex writes the output of each command into its own session file on that machine, and there the token stays. It ends within the hour.
+
+## Agents with a key
+
+Some companies give a person one lasting key for use on other computers. The driver manifest then holds the facts as data (`HomeKey` in `server/drivers/core/manifest.ts`): the page for the key, who pays, the name that the agent reads, a test that costs nothing, and the models to offer before a machine exists.
+
+| Agent | Test of the key | Who pays |
+|---|---|---|
+| GitHub Copilot | The account at GitHub. It does not show if the key has the right for Copilot. The link of the page sets that right | the Copilot plan |
+| Factory Droid | Its `whoami` | probably the plan: no page says it |
+| Qoder CLI | The exchange that Qoder itself does at its start. Its documents do not name it | probably the plan: no page says it |
+| Kilo Code | A request for a model that does not exist. Kilo checks the key first | Kilo credits |
+| fx | The credits of the Vercel AI Gateway | pay by use |
+
+Only a clear refusal of the company ends a key. Each other answer says nothing about it.
+
+These agents share one start (`server/drivers/acp/home_key.ts`). It puts the key in the environment of the process of the agent, and nowhere else: no file, log or database of Regular Staff holds it. This differs from Codex:
+
+- **The agent and its commands can read the key.** The conversation shows `[redacted:AGENT_SIGN_IN]`. But an agent that prints its key can write it into its own session file on that machine.
+- **The key does not end after an hour.** To end it, the person removes it on the page of the company.
+- **A running agent keeps its key.** A new key reaches it at its next start.
+- **fx ends a turn with a refused key as "refused to complete this turn".** The reason stands in its last message. After the home tested the key again, the next start asks for a new key.

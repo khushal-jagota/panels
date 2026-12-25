@@ -30,7 +30,7 @@ const KEEP_INTERVAL_MS = 24 * 60 * 60_000;
 
 const KINDS = new Map<string, HomeSignInKind>(
   BUILT_IN_MANIFESTS.flatMap(({ driver_kind, manifest }) =>
-    manifest.home_sign_in === undefined
+    typeof manifest.home_sign_in !== 'string'
       ? []
       : [[default_instance_id_for_driver(driver_kind), manifest.home_sign_in] as const],
   ),

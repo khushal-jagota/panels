@@ -1,6 +1,7 @@
 import { ACP_CHILD_CAPABILITIES } from '../core/capabilities.ts';
 import { NO_DRIVER_CONFIG, type AgentDriver } from '../core/driver.ts';
 import { parse_driver_kind } from '../core/identity.ts';
+import { offered_models } from '../core/offered_models.ts';
 import { acp_selection_transition } from '../core/selection.ts';
 
 export const fx_driver: AgentDriver<null> = {
@@ -46,6 +47,16 @@ export const fx_driver: AgentDriver<null> = {
       arguments: ['login', 'vercel'],
       link: /https:\/\/vercel\.com\/oauth\/device\S*/,
       code: /Code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
+    },
+    home_sign_in: {
+      page: 'https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys%3FshowCreateKeyModal',
+      pays: 'use',
+      environment_name: 'AI_GATEWAY_API_KEY',
+      test: {
+        address: 'https://ai-gateway.vercel.sh/v1/credits',
+        refused: [{ status: 401 }],
+      },
+      models: () => offered_models({ 'vercel/auto': 'Auto' }),
     },
   },
   home_instructions_file: 'AGENTS.md',

@@ -1,10 +1,36 @@
 /** Server-side static data about a driver. Readable without loading the driver's runtime. */
 import type { AccountInstall, ProgramCheck } from './account_install.ts';
+import type { OfferedModel } from '../../agent_sign_ins/contracts.ts';
 import type { SignInRecipe, SignOutRecipe } from './sign_in.ts';
 import type { ProbeRecipe } from './status.ts';
 
 /** The sign-ins that the home can keep for the agents of other machines. */
 export type HomeSignInKind = 'chatgpt';
+
+/** One lasting key that a person makes one time, for all machines that borrow it. */
+export interface HomeKey {
+  /** Where the person makes the key, and ends it. */
+  readonly page: string;
+  readonly pays: 'plan' | 'plan_first' | 'use';
+  /** Absent: the driver gives the key to its agent in another way. */
+  readonly environment_name?: string;
+  /** A request that costs nothing. An answer that is not named here says nothing about the key. */
+  readonly test: {
+    readonly address: string;
+    /** Absent: `Authorization: Bearer`. */
+    readonly key_header?: string;
+    readonly headers?: Readonly<Record<string, string>>;
+    /** Present: a POST. */
+    readonly body?: (key: string) => unknown;
+    /** Beside each 2xx. */
+    readonly works?: readonly number[];
+    /** `says`: this text must be in the answer. */
+    readonly refused: readonly { readonly status: number; readonly says?: string }[];
+    readonly end_header?: string;
+  };
+  /** Reads the answer of the test, or gives a fixed list. The best model is first. */
+  models(answer: unknown): readonly OfferedModel[];
+}
 
 export interface DriverManifest {
   readonly executable: {
@@ -49,7 +75,7 @@ export interface DriverManifest {
   };
   readonly status_recipe: ProbeRecipe;
   /** The kind that this agent takes on a machine without a sign-in of its own. Absent: none. */
-  readonly home_sign_in?: HomeSignInKind;
+  readonly home_sign_in?: HomeSignInKind | HomeKey;
   readonly sign_in?: SignInRecipe;
   readonly sign_out?: SignOutRecipe;
 }

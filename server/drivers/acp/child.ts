@@ -60,7 +60,7 @@ import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.
 import { CANCELLED_TURN_ENDING_TIMEOUT_SECONDS } from '../../conversation/runtime/configuration.ts';
 import { observe_promise } from '../../core/promise_observer.ts';
 import { Deferred } from '../../core/deferred.ts';
-import { AcpLauncher } from './client.ts';
+import { AcpLauncher, without_texts } from './client.ts';
 import type { AcpClient, AcpInitializeResponse } from './client.ts';
 import {
   AVAILABLE_COMMANDS_WAIT_TIMEOUT_SECONDS,
@@ -108,6 +108,7 @@ export class AcpBackendChild implements BackendChild {
   private readonly events: AcpEvents;
   private client: AcpClient | null = null;
   private configuration: AcpSessionConfiguration | null = null;
+  private secrets: readonly string[] = [];
   private stopped = false;
   private ready = false;
   private unprompted_notice?: SessionNotice;
@@ -157,14 +158,17 @@ export class AcpBackendChild implements BackendChild {
     if (this.stopped) throw new BackendSpawnFailed('this child is being shut down');
     this.resolved_start = resolved_start;
     let launch: AcpLaunch;
+    let home_key: AcpLaunch['environment_overrides'];
     try {
       launch = await this.flavor.launch(resolved_start);
+      home_key = (await this.flavor.home_key?.environment()) ?? [];
+      this.secrets = home_key.map(([, key]) => key);
     } catch (error) {
       if (error instanceof BackendAdapterError) throw error;
       throw new BackendSpawnFailed(acp_error_text(error), { cause: error });
     }
     const environment = acp_child_environment(
-      launch.environment_overrides,
+      [...launch.environment_overrides, ...home_key],
       resolved_start,
       launch.inherited_environment,
     );
@@ -176,7 +180,7 @@ export class AcpBackendChild implements BackendChild {
         this.flavor.check_resume!(cursor, environment, resolved_start),
       );
     try {
-      const client = await this.launcher.start({ argv: launch.argv, environment }, resolved_start, {
+      const client = await this.launcher.start({ argv: launch.argv, environment, secrets: this.secrets }, resolved_start, {
         session_update: async (params) => {
           if (this.quarantined || this.stopped) return;
           // Only the bound session's news reaches the turn, catalog, timers and background tasks.
@@ -793,7 +797,8 @@ export class AcpBackendChild implements BackendChild {
     await this.launcher.stop(options);
   }
   private log(error: unknown): void {
-    console.warn(`conversation ${this.resolved_start.conversation_id}: ${acp_error_text(error)}`);
+    const text = without_texts(acp_error_text(error), this.secrets);
+    console.warn(`conversation ${this.resolved_start.conversation_id}: ${text}`);
   }
 }
 export function create_acp_child_factory(

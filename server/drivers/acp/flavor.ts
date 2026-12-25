@@ -6,6 +6,7 @@ import type {
 } from '@agentclientprotocol/sdk/unstable';
 import type { ResolvedConversationStart } from '../../conversation/contracts.ts';
 import type { UserInputAnswer, UserInputQuestion } from '../../conversation/events.ts';
+import type { AcpHomeKey } from './home_key.ts';
 import type { BackendCapabilities } from '../core/capabilities.ts';
 
 /** One decoded interactive form: the questions a person answers, and the way back to the wire. */
@@ -70,6 +71,8 @@ export interface AcpFlavor {
    * this text.
    */
   requires_sign_in?(error: unknown): string | null;
+  /** Set on a machine that borrows the sign-in of the home. */
+  readonly home_key?: AcpHomeKey;
   /** A turn whose agent sends nothing for this long fails, and its child is not reused. */
   readonly prompt_inactivity_timeout_ms?: number;
   /**
@@ -89,5 +92,6 @@ export interface AcpFlavor {
 
 export function signed_out_text(flavor: AcpFlavor, error: unknown): string | null {
   const signed_out = flavor.requires_sign_in?.(error);
+  if (signed_out && flavor.home_key) return flavor.home_key.refused;
   return signed_out ? `${signed_out} Or sign in from Settings → Backends in Regular Staff.` : null;
 }

@@ -51,6 +51,8 @@ import { AcpBackendChild } from './child.ts';
 import { AcpClient, AcpLauncher, type AcpHandlers } from './client.ts';
 import { OPEN_TOOL_CALL_SILENCE_LIMITS } from './configuration.ts';
 import type { AcpFlavor } from './flavor.ts';
+import { acp_home_key } from './home_key.ts';
+import { copilot_driver } from '../copilot/driver.ts';
 import { oh_my_pi_elicitation } from '../oh_my_pi/elicitation.ts';
 import { session_models } from '../hermes_agent/runtime.ts';
 import { antigravity_schedules_native_timer } from '../antigravity/runtime/background_work.ts';
@@ -465,7 +467,7 @@ test('Hermes requires exact session provenance before it can select a model', as
 });
 
 // Hook requires_sign_in. Risk: a signed-out agent reads as a lost session (retried forever) or
-// as an unexplained failure.
+// as an unexplained failure, or the key of the home reaches more than the process of the agent.
 test('a signed-out agent fails its start and its prompt with the flavor sign-in text', async () => {
   const requires_sign_in = (error: unknown) =>
     is_sign_in_error(error) ? 'Scripted is not signed in.' : null;
@@ -497,6 +499,33 @@ test('a signed-out agent fails its start and its prompt with the flavor sign-in 
   const ended = await mid_session.ended;
   expect([ended.ending, ended.error_summary]).toEqual(['failed', signed_out_text]);
   await mid_session.child.stop();
+  vi.restoreAllMocks();
+  // With the key of the home, only the process gets the key, and the words send nobody to a
+  // sign-in on this machine.
+  let key: string | null = 'invented-key';
+  const home_key = acp_home_key(copilot_driver, {
+    command: 'print',
+    args: [],
+    state: 'signed_in',
+    check: async () => 'signed_in',
+    secret: async () => key,
+  })!;
+  const refused = scripted({ requires_sign_in, home_key }, (method) =>
+    method === 'session/new' ? signed_out : ordinary(method),
+  );
+  await expect(
+    refused.child.start(refused.resolved, { vendor_session_cursor: null }),
+  ).rejects.toThrow(home_key.refused);
+  expect(vi.mocked(AcpLauncher.prototype.start).mock.calls[0]![0].environment).toMatchObject({
+    COPILOT_GITHUB_TOKEN: 'invented-key',
+  });
+  expect(JSON.stringify([refused.resolved, refused.writes, refused.events])).not.toContain(key);
+  key = null;
+  const ended_key = scripted({ home_key }, ordinary);
+  await expect(
+    ended_key.child.start(ended_key.resolved, { vendor_session_cursor: null }),
+  ).rejects.toThrow('Put a new key in at the home');
+  expect(ended_key.writes).toEqual([]);
 });
 
 // The outcome watch must be taken before the prompt reaches the agent, or a fast failure is

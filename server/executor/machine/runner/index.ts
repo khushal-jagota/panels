@@ -137,6 +137,7 @@ export class MachineRunner implements MachineRunnerContract {
     });
     const retirement = new MachineRetirement({ native_children: native, state, sources });
     const commands = new MachineCommandService({
+      secrets: options.secrets,
       report_failure: options.native.report_failure,
       incarnation: options.incarnation,
       native_children: native,

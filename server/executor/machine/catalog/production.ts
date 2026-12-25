@@ -170,7 +170,7 @@ export function create_machine_catalog(options: {
       executable_name: driver.manifest.executable.name,
       home: driver.manifest.home,
       account_install: driver.manifest.account_install,
-      source: with_sign_in(source, driver.manifest, engine),
+      source: with_sign_in(source, driver, engine),
       engine,
     };
   });
@@ -286,10 +286,12 @@ export function create_machine_catalog(options: {
  */
 function with_sign_in(
   source: ExecutorCatalogSource,
-  manifest: Pick<DriverManifest, 'sign_in' | 'status_recipe'>,
+  { manifest, host }: Pick<MachineAdapterHost['drivers'][number], 'manifest' | 'host'>,
   engine: SignInEngine | null,
 ): ExecutorCatalogSource {
   if (engine === null) return source;
+  // The home can take over the sign-in later, so each use asks again.
+  const own_engine = () => (host.home_sign_in === undefined ? engine : undefined);
   const recipe = manifest.sign_in;
   if (
     recipe &&
@@ -301,7 +303,9 @@ function with_sign_in(
     const status = source.status;
     return {
       ...source,
-      sign_in: engine,
+      get sign_in() {
+        return own_engine();
+      },
       status: {
         ...status,
         freshness_key: (now) =>
@@ -325,12 +329,17 @@ function with_sign_in(
       },
     };
   }
-  if (manifest.sign_in !== undefined) return { ...source, sign_in: engine };
+  if (manifest.sign_in !== undefined)
+    return {
+      ...source,
+      get sign_in() {
+        return own_engine();
+      },
+    };
   const { sign_out } = engine;
   if (source.sign_in === undefined || sign_out === undefined) return source;
   return {
     ...source,
-    // The home can take over the sign-in later, so each use asks the source again.
     get sign_in(): DriverSignInController | undefined {
       const own = source.sign_in;
       if (own === undefined) return undefined;
