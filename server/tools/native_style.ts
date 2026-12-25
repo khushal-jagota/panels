@@ -94,7 +94,7 @@ export function native_style_findings(diff: string): Finding[] {
       add('Keep Python path, integer and whitespace compatibility at the executor wire boundary.');
     if (goes_around_connections(path, text, imported))
       add(
-        'Go through Connections: run in service.ts, ask in permissions/index.ts, SavedKeys in keys/index.ts, waiting.ts or home_files.ts.',
+        'Go through Connections: run in service.ts, ask in permissions/index.ts, SavedKeys in keys/index.ts, waiting.ts, connected.ts or home_files.ts.',
       );
     if (fake_python_error_name.test(text))
       add('Use native error classes instead of Python error-name assignments or branches.');
