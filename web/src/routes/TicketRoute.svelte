@@ -42,6 +42,7 @@
   import InlineEdit from "../components/InlineEdit.svelte";
   import ResourceState from "../components/ResourceState.svelte";
   import TicketLifecycleControls from "../components/TicketLifecycleControls.svelte";
+  import CloudProblemLine from "../components/cloud/CloudProblemLine.svelte";
   import WorkerErrorLine from "../components/WorkerErrorLine.svelte";
   import { WorkerRestart, provideWorkerRestart } from "../lib/workerRestart.svelte";
   import type { InlineEditDraft } from "../lib/inlineEditDraft";
@@ -418,6 +419,7 @@
               {/each}
             </div>
           {/if}
+          <CloudProblemLine cloud={detail.cloud} owner={{kind:"ticket",id:detail.id}} machineId={detail.machine_id ?? ""} conversationId={detail.conversation_id} agent={detail.employee_backend} />
           <WorkerErrorLine ticket={detail} restart={workerRestartAction} />
           {#if headerError}<ErrorLine error={headerError} />{/if}
           </div>
@@ -504,6 +506,7 @@
             {historyOwner}
             bind:selectedPastConversationId
             workerSetup={selectedPastConversationId === null ? masthead.worker_setup : null}
+            cloud={selectedPastConversationId === null ? healthyTicket?.cloud : null}
             runningCommand={selectedPastConversationId === null && sectionFacts?.agent_state === "running_command"}
             readOnly={selectedPastConversationId !== null}
             readOnlyNotice={openReview ? reviewNotice : undefined}
