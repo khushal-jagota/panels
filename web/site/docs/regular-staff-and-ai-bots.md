@@ -1,0 +1,87 @@
+---
+description: Do you want an assistant that acts for you, or a say on the plan and the result of each piece of work?
+---
+Choose a bot if you want an assistant that acts for you. Choose Regular Staff if you want to agree the plan and judge the result of each piece of work.
+
+## What each one is
+
+A bot is an assistant or a teammate that you send messages to. Some bots answer mail and book things. Some do large work, such as a whole website or a project for a team.
+
+Regular Staff is an app that runs AI agents, such as Claude Code and Codex, on your own computer. You give each agent one piece of work. A Manager, which is also an agent, can look after that work for you.
+
+## What a bot does better
+
+Choose a bot for these:
+
+- **Help across your own apps.** Mail, calendar, chat apps and, with some bots, buying things.
+- **Work while your computer is off.** Many bots run on a computer in the cloud. Regular Staff needs your computer or your server to be on.
+- **A quick start.** With many bots there is nothing to install on a computer.
+
+## One job: a booking form
+
+You want people to book a visit on your website.
+
+Many bots ask you before they act, for example before they send an email or spend money. That protects you from an action that you did not want. It does not tell you if the form is the one that you had in mind.
+
+With Regular Staff and its Coding package, you can choose to see two things:
+
+1. You ask: "Add a booking form to my website."
+2. An agent reads the code of your website and writes a plan. It has not changed anything yet.
+3. In the plan, the form asks for a home address. You do not want that. You send the plan back with one sentence.
+4. You read the new plan and approve it.
+5. The agent builds the form and shows it to you.
+6. On a phone, the Book button is hard to find. You send the form back with one note.
+7. You approve the repaired form, and it goes into the code of your website.
+
+You can also ask a bot for a plan first. In Regular Staff the plan is a step of the job, so you do not have to remember to ask.
+
+## More agents. Less to watch.
+
+Now say that you also want new prices on the website, a fix for a broken link and a new page about your work.
+
+Each piece of work gets its own agent. The four do not mix in one long chat. When one needs you, it shows in one list, [[Review]], and you do not have to open each chat to look.
+
+You also do not have to check all of it. Each step of a job is a [[Stages|stage]], and you choose who checks it:
+
+- **You,** where your taste or your aim matters, such as how the booking form looks.
+- **A Manager,** where someone can compare the work with what you asked. It approves the work or sends it back.
+- **None,** where a mistake costs little. The work goes on at once.
+
+This sets the order of the work. It is not a lock: an agent can reach what your account can reach on that computer. Read [[Permissions]] before you start.
+
+## Some bots check work too
+
+Review steps are not ours alone. [Hermes Agent](https://hermesagent.com/docs/user-guide/features/kanban) has a task board where a second agent can review a task and ask for changes. [Manus](https://manus.im/docs/features/parallel-tasks) has a main task that reads the results of other tasks and sends changes to them. [Paperclip](https://docs.paperclip.ing/guides/power/execution-policy/) lets you set review and approval steps on a task, and the app itself sends the work to the reviewer.
+
+If you want this inside one of those products, compare it with Regular Staff before you choose.
+
+## What Regular Staff asks of you
+
+- A Mac with Apple silicon or a Linux server, which stays on while the agents work.
+- Your own account with an AI company. Regular Staff is free, and you pay that company.
+- Windows works through a browser, but you cannot install Regular Staff on it.
+- On a phone you get less than many bots give you. The iPhone app is a beta and sends no notifications. A web version on your Home Screen sends them. There is no Android app.
+
+Coding is the package that you can add today. You can give agents other work, but you start without a ready-made Manager for it.
+
+## Which one to pick
+
+| Pick | When |
+| --- | --- |
+| [OpenClaw](https://openclaw.ai/) | You want one assistant on your own computer, also Windows, that you message from your chat apps. |
+| [Hermes Agent](https://hermes-agent.nousresearch.com/) | You want an agent that remembers you and can run all the time in the cloud. |
+| [Dots](https://learn.chatgpt.com/docs/dots) | You use ChatGPT and want an agent that keeps work moving across your tools. |
+| [Claude Duet](https://claude.com/blog/claude-duet) | You use Claude and want a morning brief and help with mail and calendar. |
+| [Muse](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/) | You want a personal agent for daily tasks and purchases, also in WhatsApp. |
+| [Manus](https://manus.im/) | You want finished work, such as slides or a website, made in the cloud. |
+| [Lindy](https://www.lindy.ai/) | You want repeated business work done, such as leads and invoices. |
+| [Grok Bot](https://x.ai/bot) | Your team works in Slack or Teams and wants several bots, each with its own job. |
+| [Viktor](https://www.getviktor.com/) | You want one AI colleague in Slack, Teams or email. |
+| [Paperclip](https://github.com/paperclipai/paperclip) | You want to run agents as a company, with an org chart, budgets that can stop the spending, and review steps that the app enforces, for one person or several. It is free, runs on your computer or a server, and can run agents such as Claude Code and Codex. |
+| Regular Staff | You want to hand out pieces of work, agree the plan, and judge the result, with a Manager to check what you leave to it. |
+
+Some of these bots are not sold in every country, so check that before you choose. For one bot in detail, read Regular Staff and OpenClaw, Hermes Agent, Dots, Claude Duet, Muse, Manus, Lindy, Grok Bot or Paperclip.
+
+You can also use both: a bot for your mail and calendar, and Regular Staff for your projects.
+
+_Checked on 25 December 2026. Products change fast. The links go to each maker's own pages._
