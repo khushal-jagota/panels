@@ -11,6 +11,18 @@ const is_overview = (/** @type {Page} */ page) => page.title === page.group;
 /** The word list and the overviews link to many pages, so they say nothing about one of them. */
 const NO_BACK_LINK = "Word list", MOST_CARDS = 6;
 const SITE = "https://regularstaff.com/docs/";
+/** The names are those of the app, in Settings, Appearance. */
+const LOOKS = {
+  system: ["System", '<circle cx="12" cy="12" r="8.2"/><path d="M12 3.800a8.200 8.200 0 0 1 0 16.400Z" fill="currentColor"/>'],
+  light: ["Light", '<circle cx="12" cy="12" r="3.8"/><path d="M12 3v1.8M12 19.200V21M3 12h1.800M19.200 12H21M5.640 5.640l1.270 1.270M17.090 17.090l1.270 1.270M5.640 18.360l1.270-1.270M17.090 6.910l1.270-1.270"/>'],
+  dark: ["Dark", '<path d="M19.800 14.300A8.200 8.200 0 0 1 9.700 4.200a8.200 8.200 0 1 0 10.100 10.100Z"/>'],
+};
+const look_icon = (/** @type {keyof typeof LOOKS} */ look) => `<svg class="${look}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LOOKS[look][1]}</svg>`;
+const looks = /** @type {(keyof typeof LOOKS)[]} */ (Object.keys(LOOKS));
+const look_button = `<button class="look" type="button" popovertarget="looks" aria-label="Appearance" title="Appearance">${looks.map(look_icon).join("")}</button>`;
+const look_list = `<div class="looks" id="looks" popover role="group" aria-label="Appearance">${looks.map((look) => `<button type="button" data-look="${look}">${look_icon(look)}${LOOKS[look][0]}</button>`).join("")}</div>`;
+/** It runs before the first paint, so the page never shows the other look first. */
+const EARLY = 'try{const look=localStorage.getItem("docs.appearance");if(look==="light"||look==="dark")document.documentElement.dataset.appearance=look}catch{}';
 const safe = (/** @type {string} */ text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 
 /** @param {Page} page @param {Page[]} pages */
@@ -48,13 +60,14 @@ export function docs_page(/** @type {Page} */ page, /** @type {Page[]} */ pages)
 <link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="../apple-touch-icon.png">
 <link rel="alternate" type="text/plain" href="./all.txt" title="All pages as one text">
+<script>${EARLY}</script>
 <link rel="stylesheet" href="./docs.css">
 <script src="./docs.js" defer></script>
 </head>
-<body style="${["deep", "rest", "lit", "fill", "light"].map((step) => `--${step}:var(--${colour}-${step})`).join(";")}">
+<body style="${["fill", "light"].map((step) => `--${step}:var(--${colour}-${step})`).join(";")};--ground:var(--frame-${colour})">
 <div class="frame"></div>
-<header class="top">${brand}<button class="bars" aria-label="Pages" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 8.5h16M4 15.5h16"/></svg></button></header>
-<nav class="rail" aria-label="Docs">${brand}<div class="list">
+<header class="top">${brand}${look_button}<button class="bars" aria-label="Pages" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 8.5h16M4 15.5h16"/></svg></button></header>
+<nav class="rail" aria-label="Docs"><div class="bar">${brand}${look_button}</div><div class="list">
 ${menu(page, pages)}
 </div></nav>
 <main class="sheet">
@@ -64,6 +77,7 @@ ${page.sections.map(({ id, title: name, html }) => `<section id="${id}"><h2>${sa
 ${back.length ? `<section class="back" id="back"><h2>Pages that link here</h2><ul${back.length > MOST_CARDS ? ' class="many"' : ""}>${back.map((one) => `<li><a href="${one.address}"><span><b>${safe(one.title)}</b>${back.length > MOST_CARDS ? "" : `<small>${safe(one.description)}</small>`}</span></a></li>`).join("")}</ul></section>` : ""}</article>
 ${headings.length > 1 ? `<aside class="out"><b>On this page</b>${headings.join("")}</aside>` : ""}</div>
 </main>
+${look_list}
 </body>
 </html>
 `;
