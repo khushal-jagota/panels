@@ -1,3 +1,4 @@
+import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { RELEASE_COPY, managed_root } from '../../conversation/snapshot/bundled.ts';
@@ -171,6 +172,9 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
     native_skill_home(backend) {
       const driver = driver_of(backend);
       if (driver.host.home === null) throw cannot_run(backend);
+      // Nobody signs in there, so the agent did not run yet and did not make its folder.
+      if (driver.host.home_sign_in !== undefined)
+        mkdirSync(driver.host.home, { recursive: true, mode: 0o700 });
       return {
         path: driver.host.home,
         skills_directory: driver.manifest.home!.skills_directory ?? 'skills',
