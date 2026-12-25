@@ -1,4 +1,7 @@
-import type { LaunchConfiguration } from '../drivers/core/launch_configuration.ts';
+import type {
+  AccountLaunchConfiguration,
+  LaunchConfiguration,
+} from '../drivers/core/launch_configuration.ts';
 import type { ManagedSkill } from '../skills/contracts.ts';
 import type { WorkerTypeManifest } from '../worker_types/contracts.ts';
 export type ManagedWorkerLaunchDefaults = LaunchConfiguration;
@@ -16,7 +19,7 @@ export interface ManagedChiefSettings {
   recap_requested_at: number | null;
   machine_id: string;
   skill: ManagedSkill;
-  launch_defaults: ManagedWorkerLaunchDefaults;
+  launch_defaults: AccountLaunchConfiguration;
 }
 export interface WorkerManagementSummary {
   worker_type: string;

@@ -330,6 +330,7 @@ async function first_manager_reset_after_a_recovery(path: 'direct' | 'queued' | 
     expect(await reset_agent_conversation(f.core, f.database, key)).toBeNull();
     await f.core.start_conversation(
       new ConversationStartRequest({
+        account_id: null,
         conversation_id: 'fresh',
         model: 'model',
         workspace_folder: '/workspace',
@@ -376,6 +377,7 @@ test('durable admission releases two senders and another recipient before a nati
     ).toEqual(['first', 'second']);
     await f.core.start_conversation(
       new ConversationStartRequest({
+        account_id: null,
         conversation_id: 'other',
         model: 'model',
         workspace_folder: '/workspace',
@@ -1394,6 +1396,7 @@ test('the Chief door makes each app body whole against what runs', async () => {
       f.database.read((sql) => read_conversation_run_choice(sql, 'chief-conversation'));
     expect(started()).toEqual({
       backend_key: saved.employee_backend,
+      account_id: saved.employee_backend,
       model: saved.employee_launch_model,
       reasoning_effort: saved.employee_launch_reasoning_effort,
     });
@@ -1408,6 +1411,7 @@ test('the Chief door makes each app body whole against what runs', async () => {
     await f.core.wait_until_quiescent();
     expect(started()).toEqual({
       backend_key: saved.employee_backend,
+      account_id: saved.employee_backend,
       model: saved.employee_launch_model,
       reasoning_effort: null,
     });

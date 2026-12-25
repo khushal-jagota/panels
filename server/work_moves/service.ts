@@ -29,9 +29,11 @@ import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import { PromptDeliveryQueued, PromptDeliveryRefused } from '../conversation/contracts.ts';
 import { leave_removed_machine, pushed_branches } from './removed_machine.ts';
+import type { BranchReader } from './removed_machine.ts';
 import { text_message_content, type MessageContent } from '../conversation/message_content.ts';
 import { quote_messages } from '../conversation/deploy_interruptions/logic/quote.ts';
 import { is_command_stage } from '../runtime/command_step_start.ts';
+import { account_refusal_for_move } from '../agent_accounts/index.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
 import { machine_is_removed, read_machine, read_present_machine } from '../machines/data.ts';
 import { machine_can_run, machine_driver_kinds } from '../executor/machine_drivers.ts';
@@ -59,6 +61,7 @@ import { read_work, write_work_destination } from './data.ts';
 import { restart_review } from './reviews.ts';
 
 export interface WorkMoveServices {
+  readonly github?: BranchReader;
   database: Database;
   system: ConversationSystem;
   registry: Pick<
@@ -233,7 +236,10 @@ export async function move_work(
             );
       if (!machine_can_run(machine_driver_kinds(sql, machine_id), work.backend))
         throw new PlannerError('validation', 'The selected machine cannot run this backend.');
-      if (work.model !== null) require_usable_model(sql, work.backend, work.model, machine_id);
+      const { backend, model, account_id } = work;
+      const refusal = account_refusal_for_move(sql, { program: backend, account_id, machine_id });
+      if (refusal !== null) throw new PlannerError('validation', refusal);
+      if (model !== null) require_usable_model(sql, backend, model, machine_id, account_id);
       return work;
     });
   let home_move: HomeMove | undefined;
@@ -266,7 +272,7 @@ export async function move_work(
         const previous = read_movable_work();
         if (previous.machine_id !== machine_id && source_removed) {
           progress('recording');
-          const branches = await pushed_branches(database, [owner]);
+          const branches = await pushed_branches(database, [owner], services.github);
           for (const id of stop_reviews())
             await system.leave_removed_machine(id, { for_good: true });
           database.write((tx) => {

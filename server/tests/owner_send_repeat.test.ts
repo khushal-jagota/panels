@@ -1,3 +1,5 @@
+import { seed_card } from '../conversation/account_readings/fixture.ts';
+import { read_account } from '../conversation/account_readings/index.ts';
 import {
   BackgroundTaskStarted,
   BackgroundTaskEnded,
@@ -50,7 +52,9 @@ test('a repeated first message reaches each owner once and the repeat is answere
     // The rows application bootstrap writes and the rules seed lacks.
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'repeat-view',0)");
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'repeat')");
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-manager','high')");
+    tx.run(
+      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-manager','high')",
+    );
     return create_manager(tx, {
       title: 'Repeat Manager',
       project_id: 'project_other',
@@ -209,25 +213,25 @@ test('a repeated first message reaches each owner once and the repeat is answere
     // A cold Chief, a saved Worker model and a new Manager pick must reach the real
     // delivery checks even when the machine cannot refresh an obsolete list.
     expect(
-      database.read((sql) =>
-        sql.get('SELECT 1 FROM machine_backend_snapshots WHERE machine_id=? AND backend_key=?', [
-          HOME_MACHINE_ID,
-          'codex',
-        ]),
+      database.read(
+        (sql) =>
+          read_account(sql, {
+            machine_id: HOME_MACHINE_ID,
+            backend_key: 'codex',
+            account_id: 'codex',
+          }).snapshot,
       ),
-    ).toBeUndefined();
+    ).toBeNull();
     const first_bodies = new Map<string, string>();
     for (const owner of owners) {
       if (owner.kind === 'ticket')
         database.write((tx) =>
-          tx.run(
-            'INSERT INTO machine_backend_snapshots (machine_id,backend_key,snapshot_json,read_at) VALUES (?,?,?,?)',
-            [
-              HOME_MACHINE_ID,
-              'codex',
-              JSON.stringify({ models_complete: true, available_models: [{ model_id: 'older' }] }),
-              new Date(0).toISOString(),
-            ],
+          seed_card(
+            tx,
+            HOME_MACHINE_ID,
+            'codex',
+            { models_complete: true, available_models: [{ model_id: 'older' }] },
+            new Date(0),
           ),
         );
       const before = conversations().length;
@@ -334,17 +338,10 @@ test('a repeated first message reaches each owner once and the repeat is answere
     }
     const supported_model = 'available-model';
     database.write((tx) =>
-      tx.run(
-        'INSERT OR REPLACE INTO machine_backend_snapshots (machine_id,backend_key,snapshot_json) VALUES (?,?,?)',
-        [
-          HOME_MACHINE_ID,
-          'codex',
-          JSON.stringify({
-            models_complete: true,
-            available_models: [{ model_id: supported_model, display_name: 'Available Model' }],
-          }),
-        ],
-      ),
+      seed_card(tx, HOME_MACHINE_ID, 'codex', {
+        models_complete: true,
+        available_models: [{ model_id: supported_model, display_name: 'Available Model' }],
+      }),
     );
     for (const owner of owners) {
       const conversation_id = owner.link()!;

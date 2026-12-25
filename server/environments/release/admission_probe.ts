@@ -114,10 +114,11 @@ try {
         value: message.callback === 'clock' ? 0 : { proof: { input_cost_per_token: 1, output_cost_per_token: 2 } } });
       else if (message.kind === 'error') reject(new Error(message.error.message));
       else if (message.kind === 'result') {
-        try { assert.equal(message.value.knownModels, 1); resolve(); } catch (error) { reject(error); }
+        try { assert.equal(message.value.pricing.knownModels, 1); resolve(); } catch (error) { reject(error); }
       }
     });
-    usage.postMessage({ kind: 'refresh', id: 1 });
+    usage.postMessage({ kind: 'summary', id: 1, directories: [], settings: { usagePriceOverrides: {} },
+      input: { sinceDay: '1970-01-01', untilDay: '1970-01-01', timeZone: 'UTC' } });
   });
 const loaded_libraries = loaded();
 for (const path of loaded_libraries) {

@@ -8,6 +8,9 @@ import { resourceQuery, type ResourceQueryData } from "./resourceVersions/query"
 import type { ConversationStartValues, OwnerMessage } from "./conversation/wire";
 import { backendQuery } from "./conversation/backendQuery";
 import { recordedUsagePath, type RecordedUsage, type RecordedUsageRead, type UsageSummaryInput } from "./conversation/recordedUsageWire";
+import type { ConnectionAccount, ConnectionTool } from "../../../server/shared/connections";
+import { readSavedKeys } from "./connections/savedKeys";
+import { readServiceCatalog } from "./connections/catalog";
 import { readDrivers } from "./drivers/read";
 import type { DriversResponse } from "./drivers/contracts";
 import type { WorkspaceTicket } from "./ticketWorkspace/contracts";
@@ -76,6 +79,7 @@ export const queries = {
     queryKey: ["drivers"], queryFn: readDrivers, staleTime: Infinity, retry: false,
     meta: { followsChangeStream: false }
   }),
+  agentAccounts: () => ({...jsonQuery<import("./agentAccounts").AgentAccounts>(["agent-accounts"], "/api/agent-accounts"), retry: false}),
   backends: (refresh = false) => backendQuery(["backends"], undefined, refresh),
   ticketBackends: (ticketId: string, machineId: string | undefined, locale: TicketLocale | undefined,
     values: ConversationStartValues | null | undefined, refresh = false) =>
@@ -254,6 +258,20 @@ export const queries = {
     refetchInterval: query => query.state.data?.first_task ? FIRST_TASK_POLL_MS : false,
     retry: false, meta: { followsChangeStream: false }
   }),
+  connections: () => jsonQuery<{ accounts: ConnectionAccount[] }>(["connections"], "/api/connections"),
+  savedKeys: () => queryOptions({ queryKey: ["saved-keys"], queryFn: readSavedKeys, retry: false }),
+  connectionCatalog: () => queryOptions({
+    queryKey: ["connection-catalog"], queryFn: readServiceCatalog, staleTime: Infinity, retry: false, meta: { followsChangeStream: false }
+  }),
+  /** Read again when the account changes. Each read asks the connector, so it does not follow every other change. */
+  connectionTools: (account: Pick<ConnectionAccount, "account_id" | "updated_at">) => queryOptions({
+    queryKey: ["connection-tools", account.account_id, account.updated_at],
+    queryFn: () => fetchJson<{ tools: ConnectionTool[] }>(`/api/connections/accounts/${account.account_id}/tools`),
+    placeholderData: (previous, query) => query?.queryKey[1] === account.account_id ? previous : undefined,
+    retry: false, meta: { followsChangeStream: false }
+  }),
+  connectionDangerousMode: () =>
+    jsonQuery<{ enabled: boolean; changed_at: number | null }>(["connection-dangerous-mode"], "/api/connections/dangerous-mode"),
   dangerousMode: () =>
     jsonQuery<{ enabled: boolean; changed_at: number | null }>(["dangerous-mode"], "/api/dangerous-mode")
 };

@@ -1,0 +1,842 @@
+import { SourceDispatcher } from '../measure_sources/dispatcher.ts';
+import { create_source, submit_script } from '../measure_sources/actions.ts';
+import { read_run_detail, read_source } from '../measure_sources/data.ts';
+import { admit_scheduled_run, request_run } from '../measure_sources/run_actions.ts';
+import { source_slot } from '../measure_sources/logic/local_time.ts';
+import { Runtime } from '../measure_sources/runtime/supervisor.ts';
+import { ChangeSignal } from '../core/changes/index.ts';
+import { TestClock } from '../core/clock.ts';
+import { rmSync, statSync } from 'node:fs';
+import { afterEach, expect, test, vi } from 'vitest';
+import { issue_launch_token } from '../agent_identity/data.ts';
+import { createApp } from '../app.ts';
+import { create_connections } from '../connections/compose.ts';
+import { connection_paths } from '../connections/vault.ts';
+import { ConnectorProcess } from '../connections/connector/process.ts';
+import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
+import { check_early_renewal } from '../connections/testing/early_renewal.ts';
+import { check_connector_borders } from '../connections/testing/connector_borders.ts';
+import { check_request_words } from '../connections/testing/request_words.ts';
+import { is_raw_read } from '../connections/permissions/logic/raw_reads.ts';
+import { mark_restored, unsettled_restore } from '../connections/restored.ts';
+import { reads_that_nobody_looked_at } from '../connections/tools/doubtful_reads.ts';
+import { tool_effect } from '../connections/connector/tool_effect.ts';
+import { MATCHED_TOOLS } from '../github/logic/tools.ts';
+import { createConnectionRoutes } from '../connections/routes.ts';
+import type { Acted, Caller, ServiceProgram } from '../connections/contracts.ts';
+import {
+  ConversationRoleMaterials,
+  ConversationStartRequest,
+  PromptDeliveryStarted,
+} from '../conversation/contracts.ts';
+import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
+import { loadConfig } from '../core/config.ts';
+import { NotTaken } from '../core/http/not_taken.ts';
+import { ChildProcesses } from '../lifecycle/owned_processes.ts';
+import { monotonic_seconds } from '../lifecycle/configuration.ts';
+import { setup } from './conversation_core_fixture.ts';
+import { create, fixture_path } from './ticket_fixture.ts';
+import { saved_keys_at } from '../testing/saved_keys.ts';
+
+// Risk: an action that the User blocked or did not answer must never reach the service. The
+// connector here is invented, so the test sees each call that arrives.
+const cleanups: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+const KEY = 'invented-key';
+const ADDRESS = 'https://invented.example/mcp';
+
+/** Answers as the connector does. Its logins are gone when the home opens it with another key. */
+class InventedConnector implements Connector {
+  readonly calls: string[] = [];
+  readonly logins = new Map<string, { key: string; service: string; person?: string }>();
+  accepts = true;
+  /** The one tool that the service refuses, while the login still works. */
+  refuses = '';
+  /** The one tool that the service does, before the home gets an error that nobody expected. */
+  breaks = '';
+  /** How the connector gives the end of each action: its status, code, words and details. */
+  ends: { status: number; errorCode: string; message: string; data?: object } | null = null;
+  /** The person who signs in next, and the ID that the last sign-in used. */
+  person = '';
+  client = '';
+  private made = 0;
+  private key: string | null = null;
+  readonly settings: () => ConnectorSettings;
+  constructor(settings: () => ConnectorSettings) {
+    this.settings = settings;
+  }
+  async stop() {
+    this.key = null;
+  }
+  async rest() {
+    await this.stop();
+  }
+  async call(
+    _origin: string | null,
+    { method, path, headers, body }: Parameters<Connector['call']>[1],
+  ) {
+    this.key ??= this.settings().encryption_key;
+    const sent = body === null ? {} : JSON.parse(body);
+    const login = (id: string) => ({
+      id,
+      service: this.logins.get(id)!.service,
+      status: 'active',
+      alias: id,
+      authType: 'custom_credential',
+      displayName: this.logins.get(id)!.person ?? 'invented',
+      providerAccountId: this.logins.get(id)!.person ?? 'custom_credential',
+    });
+    const data = (value: unknown) => ({
+      refusal: null,
+      unanswered: false,
+      status: 200,
+      body: JSON.stringify(path.startsWith('/v1/') ? { success: true, data: value } : value),
+    });
+    if (path.startsWith('/api/oauth/configs/')) {
+      this.client = sent.clientId;
+      return data({});
+    }
+    if (path.endsWith('/connect'))
+      return data({
+        connectionRequestId: path.split('/').at(-2),
+        authorizationUrl: 'https://invented.example/?state=x',
+      });
+    if (path.startsWith('/v1/connection-requests/')) {
+      const id = 'login-' + ++this.made;
+      const service = path.split('/').at(-1)!;
+      this.logins.set(id, { key: this.key, service, person: this.person });
+      return data({ status: 'connected', appId: id });
+    }
+    if (path === '/api/custom-mcp') return data(method === 'GET' ? [] : { service: 'invented' });
+    if (path.endsWith('/sync')) return data(this.accepts ? {} : { syncError: 'no' });
+    if (method === 'DELETE') {
+      this.logins.delete(sent.connectionName);
+      return data({});
+    }
+    if (path.endsWith('/connect/api-key')) {
+      const id = 'login-' + (this.logins.size + 1);
+      this.logins.set(id, { key: this.key, service: 'github', person: this.person });
+      return data(login(id));
+    }
+    if (path.endsWith('/connect/custom-credential')) {
+      const id = 'login-' + ++this.made;
+      this.logins.set(id, { key: this.key, service: 'invented' });
+      return data(login(id));
+    }
+    if (path.startsWith('/v1/connections/by-id/')) return data(login(path.split('/').at(-1)!));
+    if (path === '/v1/connections')
+      return data(
+        [...this.logins].filter(([, saved]) => saved.key === this.key).map(([id]) => login(id)),
+      );
+    if (path.startsWith('/v1/actions?'))
+      return data(
+        [
+          ['list_notes', 'read'],
+          ['add_note', 'write'],
+          ['unlabelled', 'destructive'],
+        ].map(([name, operationType]) => ({
+          name,
+          operationType,
+          description: name,
+          inputSchema: { type: 'object' },
+        })),
+      );
+    if (method === 'POST' && this.logins.has(headers['x-oo-connector-app-id']!)) {
+      const called = path.startsWith('/v1/proxy/') ? 'direct' : path.split('.').at(-1)!;
+      if (!this.accepts || called === this.refuses)
+        return {
+          status: 403,
+          unanswered: false,
+          refusal: { status: this.accepts ? 403 : 401, retry_after: '30' },
+          body: JSON.stringify({
+            success: false,
+            errorCode: 'authorization_failed',
+            message: 'You cannot read this one.',
+            data: { headers: { link: '<https://invented.example/2>; rel="next"' } },
+          }),
+        };
+      this.calls.push(called);
+      if (called === this.breaks) throw new Error('invented fault');
+      if (this.ends) {
+        const { status, ...said } = this.ends;
+        const body = JSON.stringify({ success: false, ...said });
+        return { status, unanswered: false, refusal: null, body };
+      }
+      return data({ done: path, sent: sent.input });
+    }
+    throw new Error(`unexpected ${method} ${path}`);
+  }
+}
+async function home(programs: Record<string, ServiceProgram> = {}) {
+  const f = setup();
+  const ticket = create(f.database);
+  const conversation_id = 'connections-conversation';
+  await f.core.start_conversation(
+    new ConversationStartRequest({
+      conversation_id,
+      account_id: null,
+      model: 'model',
+      workspace_folder: '/workspace',
+      role_materials: new ConversationRoleMaterials({
+        role_text: 'Invented employee.',
+        identity_environment_variables: [
+          ['PLAN_ACTOR', 'worker'],
+          ['PLAN_TICKET_ID', ticket.id],
+        ],
+      }),
+    }),
+  );
+  f.database.write((tx) => {
+    tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [conversation_id, ticket.id]);
+    tx.run('INSERT INTO ticket_conversations(conversation_id,ticket_id) VALUES (?,?)', [
+      conversation_id,
+      ticket.id,
+    ]);
+  });
+  const sent = vi.spyOn(f.core, 'send').mockResolvedValue(new PromptDeliveryStarted());
+  const config = loadConfig(undefined, {
+    PLAN_TEST_MODE: '1',
+    PLAN_DB_PATH: fixture_path(f.database),
+  });
+  // Each test database is a file in one shared folder, so its connections get their own.
+  config.db_path = `${f.database_path}.home/db.sqlite`;
+  const child_processes = new ChildProcesses();
+  let connector!: InventedConnector;
+  const runtime = {
+    database: f.database,
+    core: f.core,
+    config,
+    writes: new ConversationHttpWriteScope(),
+    child_processes,
+    saved_keys: saved_keys_at(f.database, config.db_path, 100),
+    now: () => 100,
+  };
+  const operations = create_connections(
+    runtime,
+    programs,
+    (settings) => (connector = new InventedConnector(settings)),
+  );
+  const app = await createApp(config, {
+    database: f.database,
+    areas: [{ prefix: '/api', routes: createConnectionRoutes(operations) }],
+  });
+  cleanups.push(async () => {
+    await app.close();
+    await operations.close({ deadline: monotonic_seconds() + 10 });
+  });
+  const headers = { Authorization: `Bearer ${issue_launch_token(f.database, conversation_id)}` };
+  const call = async (
+    method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
+    path: string,
+    payload?: object,
+  ) => await app.inject({ method, url: '/api/connections' + path, payload });
+  const agent = async (path: string, payload: object) =>
+    await app.inject({ method: 'POST', url: '/api/connections' + path, payload, headers });
+  const connect = async (extra: object = {}) =>
+    await call('POST', '/keys', {
+      mcp_address: ADDRESS,
+      auth_type: 'api_key',
+      fields: { apiKey: KEY },
+      ...extra,
+    });
+  const card = async (card_id: string) =>
+    JSON.parse(
+      f.database.read(
+        (sql) =>
+          sql.get<{ body: string }>('SELECT body FROM connection_cards WHERE card_id=?', [card_id])!
+            .body,
+      ),
+    );
+  return {
+    ticket_id: ticket.id,
+    f,
+    operations,
+    connector,
+    runtime,
+    config,
+    sent,
+    call,
+    agent,
+    connect,
+    card,
+  };
+}
+
+test('an action reaches the service only as the permissions of its account say', async () => {
+  check_request_words();
+  const { f, ticket_id, operations, connector, sent, call, agent, connect, card } = await home();
+  connector.accepts = false;
+  expect((await connect()).json().error.message).toBe(
+    'The service did not answer, or it did not accept this. Check what you entered.',
+  );
+  expect(connector.logins.size).toBe(0);
+  connector.accepts = true;
+  const connected = await connect();
+  expect(connected.statusCode, connected.body).toBe(200);
+  const { account_id: account, permission } = connected.json();
+  expect(permission).toBe('changes');
+  const run = async (tool: string | null, extra: object = {}) =>
+    (await agent('/run', { account, tool, input: { text: 'x' }, ...extra })).json();
+  const answer = (card_id: string, value: string) =>
+    call('POST', `/cards/${card_id}/answer`, { answer: value });
+
+  expect((await run('list_notes')).state).toBe('done');
+  const waiting = await run('add_note');
+  expect(waiting.state).toBe('waiting');
+  expect((await run('add_note')).card_id).toBe(waiting.card_id);
+  const unlabelled = await run('unlabelled');
+  expect((await card(unlabelled.card_id)).card.effect).toBe('unknown');
+  expect(connector.calls).toEqual(['list_notes']);
+
+  // The agent cannot answer its own ask, change its permissions, or turn the switch on.
+  expect((await agent(`/cards/${waiting.card_id}/answer`, { answer: 'once' })).statusCode).toBe(
+    400,
+  );
+  expect((await agent('/keys', {})).statusCode).toBe(400);
+
+  await answer(unlabelled.card_id, 'decline');
+  await answer(waiting.card_id, 'once');
+  await answer(waiting.card_id, 'once');
+  await vi.waitFor(async () => expect((await card(waiting.card_id)).card.outcome).toBe('done'));
+  await operations.cards.settled();
+  expect(connector.calls).toEqual(['list_notes', 'add_note']);
+  expect(JSON.stringify(sent.mock.calls.at(-1))).toContain('invented.add_note');
+  expect(JSON.stringify(sent.mock.calls)).not.toContain(KEY);
+
+  // A fault after the action began ends the card, and nobody says that the action failed.
+  connector.breaks = 'add_note';
+  const broken = await run('add_note');
+  await answer(broken.card_id, 'once');
+  await operations.cards.settled();
+  connector.breaks = '';
+  expect((await card(broken.card_id)).card.outcome).toBe('unknown');
+  expect(JSON.stringify(sent.mock.calls.at(-1))).toContain('It can have happened.');
+  connector.calls.pop();
+
+  // "Always allow" opens this one tool and shows the list.
+  const again = await run('add_note');
+  await answer(again.card_id, 'always');
+  await operations.cards.settled();
+  expect((await run('add_note')).state).toBe('done');
+  // A refusal goes back whole. The account stops only if the service refuses its own check too.
+  connector.refuses = 'add_note';
+  expect(await run('add_note')).toMatchObject({
+    state: 'failed',
+    message: 'You cannot read this one.',
+    status: 403,
+    headers: { 'retry-after': '30', link: expect.stringContaining('rel="next"') },
+  });
+  expect(operations.accounts.list()[0]!.state).toBe('active');
+  connector.refuses = '';
+  // Risk: an email that went out reads as failed, and the agent sends it again.
+  const provider_error = (status: number, message: string, data?: object) =>
+    ({ status, errorCode: 'provider_error', message, ...(data && { data }) }) as const;
+  connector.ends = provider_error(500, 'invented is down.', { status: 503 });
+  expect(await run('add_note')).toMatchObject({
+    code: 'no_answer',
+    message: expect.stringMatching(/invented is down\. It can have happened\./),
+  });
+  expect(await run('list_notes')).toMatchObject({ code: 'provider_error' });
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
+  for (const [method, code] of [
+    ['POST', 'no_answer'],
+    ['GET', 'provider_error'],
+  ])
+    expect(await run(null, { input: { method, path: '/notes' } })).toMatchObject({ code });
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'custom' });
+  // Risk: a clear refusal reads as an action that can have happened.
+  for (const refused of [
+    provider_error(400, 'channel_not_found', { status: 400 }),
+    provider_error(500, 'invented MCP request failed', { status: 400 }),
+    provider_error(500, 'invented MCP tool add_note returned an error: no', { status: 502 }),
+    provider_error(500, 'provider network request failed (ENOTFOUND)', { status: 502 }),
+  ]) {
+    connector.ends = refused;
+    expect(await run('add_note')).toMatchObject({
+      code: 'provider_error',
+      message: refused.message,
+    });
+  }
+  connector.ends = null;
+  expect((await run('unlabelled')).state).toBe('waiting');
+  const listed = (await call('GET', `/accounts/${account}/tools`)).json();
+  expect(listed.account.permission).toBe('custom');
+  expect(listed.tools.map((tool: any) => tool.choice)).toEqual(['allow', 'allow', 'ask']);
+
+  // Off also stops an ask that waited, and Dangerous mode does not open it.
+  const held = await run('unlabelled');
+  await call('PATCH', `/accounts/${account}/permissions`, { choices: { unlabelled: 'off' } });
+  const before = connector.calls.length;
+  expect((await call('PUT', '/dangerous-mode', { enabled: true })).json().enabled).toBe(true);
+  await operations.cards.settled();
+  expect((await card(held.card_id)).card.outcome).toBe('failed');
+  expect((await agent('/run', { account, tool: 'unlabelled', input: {} })).statusCode).toBe(400);
+  expect(connector.calls).toHaveLength(before);
+  await call('PUT', '/dangerous-mode', { enabled: false });
+
+  // One approval holds for one script, until the script changes.
+  const script = { script_id: '/invented/check.py', name: 'check.py', sha256: 'a'.repeat(64) };
+  const asked = await run(null, { script });
+  expect((await answer(asked.card_id, 'always')).statusCode).toBe(400);
+  await answer(asked.card_id, 'once');
+  expect((await run(null, { script })).state).toBe('done');
+  expect((await run(null, { script: { ...script, sha256: 'b'.repeat(64) } })).state).toBe(
+    'waiting',
+  );
+  // The command of a stage has no chat for a card, so it uses only what needs no answer now.
+  const stage_run = (tool: string | null, extra: object = {}) =>
+    operations.run(
+      { principal: { kind: 'ticket', id: ticket_id }, conversationId: null },
+      { account, tool, input: { text: 'x' }, ...extra },
+    );
+  expect((await stage_run('list_notes')).state).toBe('done');
+  expect((await stage_run(null, { script })).state).toBe('done');
+  await expect(stage_run(null)).rejects.toThrow('only an agent in its conversation can ask');
+  const [approved] = (await call('GET', '')).json().accounts[0].scripts;
+  expect(approved).toMatchObject({ name: 'check.py', covers: 'everything', built_in: false });
+  const taken = `/accounts/${account}/scripts/${approved.approval_id}`;
+  expect((await call('DELETE', taken)).json().scripts).toEqual([]);
+  expect((await run(null, { script })).state).toBe('waiting');
+
+  // A script of the home never asks. Its approval for reading holds back all else, also under
+  // "No permissions", and an agent cannot use its name.
+  const memory = { built_in: 'memory', name: 'Memory' };
+  const home_run = (tool: string | null) =>
+    operations.run(memory, { account, tool, input: { method: 'GET', endpoint: '/notes' } });
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
+  await expect(home_run('list_notes')).rejects.toThrow('not approved');
+  f.database.write((tx) => operations.permissions.approve_built_in(tx, account, memory, 'reading'));
+  expect((await home_run('list_notes')).state).toBe('done');
+  for (const blocked of ['add_note', 'unlabelled', null])
+    await expect(home_run(blocked)).rejects.toThrow('can only read');
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'changes' });
+  const named = { script_id: 'memory', name: 'Memory', sha256: 'c'.repeat(64) };
+  expect((await run(null, { script: named })).state).toBe('waiting');
+  const reads = { invented: [{ method: 'GET', endpoint: '/notes/*' }] } as const;
+  const raw = (endpoint: string, method = 'GET', headers = {}) =>
+    is_raw_read('invented', { method, endpoint, headers }, reads);
+  expect(raw('/notes/1')).toBe(true);
+  expect([raw('/notes/..'), raw('/notes/1/x'), raw('/notes/1?a'), raw('/notes/1', 'POST')]).toEqual(
+    [false, false, false, false],
+  );
+  expect(raw('/notes/1', 'GET', { 'X-HTTP-Method-Override': 'DELETE' })).toBe(false);
+});
+
+// Gap: only here does a program of ours, such as `git`, get a login. It signs in with a short code,
+// `use` gives the login for one allowed action, and one place decides that a refused login is dead.
+test('a program signs in with a short code, and acts only through one allowed use', async () => {
+  let approved = false;
+  const dead = new Set<string>();
+  const ended: string[] = [];
+  const sent_late: unknown[] = [];
+  const tool = (name: string, effect: 'read' | 'change') => ({
+    ...{ tool: name, effect },
+    ...{ description: '', input_schema: {} },
+  });
+  const { ticket_id, f, operations, connector, sent, call, agent, card } = await home({
+    github: {
+      tools: [tool('read', 'read'), tool('push', 'change')],
+      use_instead: '',
+      send: async (login, input) => {
+        const value = { ok: true, data: null } as const;
+        if (dead.has(login)) return { signed_in: false, pass_on: () => value };
+        sent_late.push(input);
+        return { signed_in: true, value };
+      },
+      login_works: async (login) => !dead.has(login),
+      sign_in: {
+        start: async () => ({
+          user_code: 'ABCD-1234',
+          sign_in_url: 'https://invented.example/device',
+          expires_at: 1000,
+          poll: async () =>
+            approved
+              ? { state: 'approved', login: `${KEY}-of-${connector.person}` }
+              : { state: 'waiting' },
+        }),
+        end: async (login) => ended.push(login) < 2,
+      },
+    },
+  });
+  // The update leaves this for a home with Projects on GitHub.
+  f.database.write((tx) =>
+    tx.run(`INSERT INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,state,stopped_at,created_at,updated_at)
+      VALUES('left','github','GitHub','github','short_code','none','signed_out',1,1,1)`),
+  );
+  const sign_in = async (person: string) => {
+    connector.person = person;
+    approved = false;
+    const started = (await call('POST', '/sign-ins', { service: 'github' })).json();
+    expect(started).toMatchObject({ user_code: 'ABCD-1234' });
+    const read = async () => (await call('GET', '/sign-ins/' + started.attempt_id)).json();
+    expect((await read()).state).toBe('waiting');
+    approved = true;
+    return (await read()).account_id as string;
+  };
+  const asked = (await agent('/sign-in-requests', { service: 'github', reason: 'Push' })).json();
+  expect(await sign_in('mira')).toBe('left');
+  expect((await card(asked.card_id)).state).toBe('connected');
+  const second = await sign_in('sam');
+  expect(second).not.toBe('left');
+  const states = () => operations.accounts.list().map(({ name, state }) => [name, state]);
+  expect(states()).toEqual([
+    ['mira', 'active'],
+    ['sam', 'active'],
+  ]);
+  const saved = f.database.read((sql) => sql.all('SELECT * FROM connection_accounts'));
+  expect(JSON.stringify(saved)).not.toContain(KEY);
+
+  const worker = {
+    principal: { kind: 'ticket', id: ticket_id },
+    conversationId: 'connections-conversation',
+  } as const;
+  const logins: string[] = [];
+  const works = async (login: string): Promise<Acted<string>> => {
+    logins.push(login);
+    return { signed_in: true, value: 'sent' };
+  };
+  const refuses = async (): Promise<Acted<string>> => ({
+    signed_in: false,
+    pass_on: () => 'You cannot push here.',
+  });
+  const push = (
+    input: object,
+    act = works,
+    {
+      caller = worker as Caller | null,
+      tools = ['read', 'push'],
+      after_allow = 'agent_repeats_it' as 'agent_repeats_it' | 'home_does_it',
+    } = {},
+  ) =>
+    operations.use(
+      caller,
+      { account_id: second, tools, input: { ...input }, after_allow, sign_in_reason: 'To push' },
+      act,
+    );
+  const answer = (used: Awaited<ReturnType<typeof push>>, value: string) => {
+    if (used.state !== 'waiting') throw new Error(`the push did not wait: ${used.state}`);
+    return call('POST', `/cards/${used.card_id}/answer`, { answer: value });
+  };
+  expect(await push({ commit: 1 })).toEqual({ state: 'done', value: 'sent' });
+  expect(logins.splice(0)).toEqual([`${KEY}-of-sam`]);
+  // Regular Staff itself only reads. Its named scripts need an approval.
+  await expect(push({}, works, { caller: null })).rejects.toThrow('only reads');
+  expect(await push({}, works, { caller: null, tools: ['read'] })).toMatchObject({ value: 'sent' });
+  const script = { built_in: 'boxes', name: 'Boxes' };
+  expect(await push({}, works, { caller: script })).toMatchObject({ state: 'blocked' });
+  f.database.write((tx) =>
+    operations.permissions.approve_built_in(tx, second, script, 'everything'),
+  );
+  expect(await push({}, works, { caller: script })).toMatchObject({ value: 'sent' });
+  logins.length = 0;
+
+  // All tools of one push count. After "Allow once" the same push runs again, one time.
+  await call('PATCH', `/accounts/${second}/permissions`, { permission: 'changes' });
+  const alone = { caller: { ...worker, conversationId: null } };
+  expect(await push({ commit: 1 }, works, alone)).toMatchObject({ state: 'blocked' });
+  const first = await push({ commit: 1 });
+  await answer(first, 'once');
+  expect((await push({ commit: 2 })).state).toBe('waiting');
+  expect(logins).toEqual([]);
+  expect(await push({ commit: 1 })).toMatchObject({ value: 'sent' });
+  expect((await push({ commit: 1 })).state).toBe('waiting');
+  expect(logins).toHaveLength(1);
+
+  // A pause of the home refuses the question before anything goes out. A push that already runs
+  // does not hold the pause back.
+  const { write_admission } = f.core;
+  let finish!: () => void;
+  const finished = new Promise<void>((resolve) => (finish = resolve));
+  const long = push({}, async () => (await finished, { signed_in: true, value: 'late' }), {
+    tools: ['read'],
+  });
+  await vi.waitFor(() => expect(write_admission.active).toBe(false));
+  write_admission.close('update', 'writes_closed');
+  await expect(push({}, works, { tools: ['read'] })).rejects.toThrow('Writes are paused');
+  expect(logins).toHaveLength(1);
+  write_admission.reopen('update');
+  finish();
+  expect(await long).toEqual({ state: 'done', value: 'late' });
+
+  // A refusal goes back whole while the login works.
+  await call('PATCH', `/accounts/${second}/permissions`, { permission: 'none' });
+  expect(await push({}, refuses)).toEqual({ state: 'done', value: 'You cannot push here.' });
+  expect(states()[1]).toEqual(['sam', 'active']);
+  // The User allows two changes late. The first is sent. Then the login ends before the answer.
+  await call('PATCH', `/accounts/${second}/permissions`, { permission: 'changes' });
+  const late = { after_allow: 'home_does_it' as const };
+  await answer(await push({ issue: 1 }, works, late), 'once');
+  await operations.cards.settled();
+  expect(sent_late).toEqual([{ issue: 1 }]);
+  const [held, after] = [
+    await push({ issue: 2 }, works, late),
+    await push({ issue: 3 }, works, late),
+  ];
+  dead.add(`${KEY}-of-sam`);
+  for (const waiting of [held, after]) {
+    await answer(waiting, 'once');
+    await operations.cards.settled();
+    expect((await card((waiting as { card_id: string }).card_id)).card).toMatchObject({
+      outcome: 'failed',
+      failure: expect.stringContaining('the User has the request in the chat'),
+    });
+    expect(JSON.stringify(sent.mock.calls.at(-1))).toContain('GitHub is signed out');
+  }
+  expect(sent_late).toHaveLength(1);
+  expect(states()[1]).toEqual(['sam', 'signed_out']);
+  const requests = f.database.read((sql) =>
+    sql.all<{ body: string }>('SELECT body FROM connection_cards').filter(({ body }) => {
+      const { state, card } = JSON.parse(body);
+      return state === 'pending' && card.type === 'sign_in' && card.account_id === second;
+    }),
+  );
+  expect(requests).toHaveLength(1);
+  // A direct push hears the same, and the sign-in opens the account again.
+  dead.clear();
+  expect(await sign_in('sam')).toBe(second);
+  dead.add(`${KEY}-of-sam`);
+  await call('PATCH', `/accounts/${second}/permissions`, { permission: 'none' });
+  // The answer of the second one comes when the first has stopped the account.
+  const one = push({}, refuses);
+  const two = push({}, async () => (await one, await refuses()));
+  for (const used of await Promise.all([one, two]))
+    expect(used).toMatchObject({
+      state: 'signed_out',
+      message: expect.stringContaining('the User has the request in the chat'),
+    });
+
+  const { accounts } = operations;
+  expect(await accounts.disconnect(second)).toEqual({ ended: true });
+  expect(await accounts.disconnect('left')).toEqual({ ended: false });
+  expect(ended).toEqual([`${KEY}-of-sam`, `${KEY}-of-mira`]);
+  expect(accounts.list()).toEqual([]);
+});
+
+// Risk: a chart script could pass the permissions, or a night run could wait for an answer that
+// nobody sees. The other tests call the service directly, not from the process of a script.
+test('a chart script uses a service through the same permissions as its agent', async () => {
+  const { f, operations, runtime, connector, config, call, connect } = await home();
+  const account: string = (await connect()).json().account_id;
+  const { id } = f.database.read((sql) => sql.get<{ id: string }>('SELECT id FROM tickets')!);
+  const principal = { kind: 'ticket', id } as const;
+  const clock = new TestClock('2026-10-14T12:00:00Z');
+  const now = clock.nowUnix();
+  const source = f.database.write((tx) =>
+    create_source(
+      tx,
+      {
+        name: 'Invented notes',
+        scope: { project_id: 'project_vylo', account: 'invented' },
+        responsible: principal,
+      },
+      { principal, now },
+    ),
+  );
+  const submit = (body: string) =>
+    f.database.write((tx) =>
+      submit_script(
+        tx,
+        source.id,
+        {
+          expected_revision: read_source(tx, source.id).source_revision,
+          text: `export default async ({service}) => {
+            const account = ${JSON.stringify(account)};
+            ${body}
+          };`,
+        },
+        { principal, now },
+      ),
+    );
+  const dispatcher = new SourceDispatcher({
+    context: {
+      database: f.database,
+      changes: new ChangeSignal(),
+      clock,
+      config,
+      connections: operations,
+      saved_keys: runtime.saved_keys,
+      assert_database_owned() {},
+    },
+    runtime: new Runtime(),
+  });
+  cleanups.push(() => dispatcher.stop({ deadline: monotonic_seconds() + 5 }));
+  const finish = async (run_id: string) => {
+    expect(dispatcher.poll_once()).toEqual([run_id]);
+    await dispatcher.settled();
+    return f.database.read((sql) => read_run_detail(sql, run_id)).run.failure;
+  };
+  const run = async () =>
+    await finish(
+      f.database.write((tx) =>
+        request_run(tx, source.id, {
+          mode: 'test',
+          history: null,
+          expected_script_revision: read_source(tx, source.id).active_script!.revision,
+          principal,
+          now,
+        }),
+      ).id,
+    );
+  const cards = () =>
+    f.database.read((sql) =>
+      sql.all<{ card_id: string }>('SELECT card_id FROM connection_cards').map((c) => c.card_id),
+    );
+
+  submit(`const {done} = await service(account, 'list_notes');
+    if (!done.endsWith('list_notes')) throw new Error('wrong result');`);
+  expect((await run())?.code).not.toBe('service_failed');
+  expect(connector.calls).toEqual(['list_notes']);
+  expect(cards()).toEqual([]);
+
+  const direct = "await service(account, null, {method: 'GET', endpoint: '/notes'});";
+  submit(direct);
+  expect(await run()).toMatchObject({
+    code: 'service_failed',
+    response_body: expect.stringContaining('The User must allow this script first.'),
+  });
+  await run();
+  expect(cards()).toHaveLength(1);
+  expect(connector.calls).toEqual(['list_notes']);
+  await call('POST', `/cards/${cards()[0]}/answer`, { answer: 'once' });
+  await operations.cards.settled();
+  expect((await run())?.code).not.toBe('service_failed');
+  expect(connector.calls).toEqual(['list_notes', 'direct']);
+
+  // A changed script has no approval, and its night run has no chat to ask in.
+  submit(`${direct} // changed`);
+  const slot = source_slot(new Date(now * 1000));
+  const scheduled = f.database.write((tx) => {
+    tx.run('UPDATE measure_sources SET enabled=1,local_time=? WHERE id=?', [slot[1], source.id]);
+    return admit_scheduled_run(tx, source.id, { local_now: new Date(now * 1000), now, slot });
+  });
+  expect(await finish(scheduled.id)).toMatchObject({
+    code: 'service_failed',
+    response_body: expect.stringContaining('An agent must run it'),
+  });
+  expect(cards()).toHaveLength(1);
+  expect(connector.calls).toEqual(['list_notes', 'direct']);
+});
+
+test('a refused login and a lost key show signed out, and a new sign-in continues the agent', async () => {
+  const { ticket_id, f, operations, connector, runtime, config, sent, call, agent, connect, card } =
+    await home();
+  const { account_id: account, service: name } = (await connect()).json();
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
+  await connector.stop();
+  rmSync(connection_paths(config.db_path).key);
+
+  await operations.accounts.check();
+  expect(operations.accounts.list()[0]).toMatchObject({ state: 'signed_out', permission: 'none' });
+  const asked = (await agent('/sign-in-requests', { service: name, reason: 'Read notes' })).json();
+  expect(asked.state).toBe('waiting');
+  const next = (await connect({ account_id: account })).json();
+  expect(next).toMatchObject({ account_id: account, state: 'active', permission: 'none' });
+  expect((await card(asked.card_id)).state).toBe('connected');
+  expect(JSON.stringify(sent.mock.calls.at(-1))).toContain('is connected. Continue the work.');
+
+  connector.accepts = false;
+  f.database.write((tx) => tx.run('UPDATE connection_accounts SET checked_at=NULL'));
+  await operations.accounts.check();
+  expect(operations.accounts.list()[0]!.state).toBe('signed_out');
+
+  // A new sign-in can be another person's, so an ask and an unused "Allow once" end.
+  connector.accepts = true;
+  await connect({ account_id: account });
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'changes' });
+  const waits = (await agent('/run', { account, tool: 'add_note', input: {} })).json();
+  const allowed = (await agent('/run', { account, tool: null, input: {} })).json();
+  await connect({ account_id: account });
+  for (const { card_id } of [waits, allowed]) expect((await card(card_id)).state).toBe('canceled');
+  expect(JSON.stringify(sent.mock.calls.at(-1))).toContain('it can be another account');
+
+  // After a restore, an old ask ends and each account waits for its own check.
+  const old = (await agent('/run', { account, tool: 'add_note', input: {} })).json();
+  await mark_restored(connection_paths(config.db_path).directory);
+  connector.accepts = false;
+  const earlier = connector.calls.length;
+  // A stop before the work of the restore is done must not lose it.
+  const stopped = vi.spyOn(operations.accounts, 'check').mockRejectedValueOnce(new Error('stop'));
+  operations.start_checks();
+  await operations.cards.settled();
+  expect(unsettled_restore(connection_paths(config.db_path).directory)).not.toBeNull();
+  stopped.mockRestore();
+  operations.start_checks();
+  await vi.waitFor(async () => expect((await card(old.card_id)).state).toBe('canceled'));
+  expect((await agent('/run', { account, tool: 'list_notes', input: {} })).statusCode).toBe(400);
+  expect(connector.calls).toHaveLength(earlier);
+  connector.accepts = true;
+  await operations.cards.settled();
+  expect(unsettled_restore(connection_paths(config.db_path).directory)).toBeNull();
+
+  // A Google setup works for one Google account, so each account signs in with its own.
+  const sign_in = async (service: string, person: string, extra: object = {}) => {
+    connector.person = person;
+    const started = (await call('POST', '/sign-ins', { service, ...extra })).json();
+    return (await call('GET', '/sign-ins/' + started.attempt_id)).json().account_id;
+  };
+  const client = (clientId: string) => ({ client: { clientId, clientSecret: KEY } });
+  const ada = await sign_in('gmail', 'ada@invented.example', client('of-ada'));
+  await sign_in('gmail', 'ben@invented.example', client('of-ben'));
+  expect(await sign_in('gmail', 'ada@invented.example', { account_id: ada })).toBe(ada);
+  expect(connector.client).toBe('of-ada');
+  // Risk: a login that comes back during a move is saved after the copy, and is lost.
+  runtime.core.write_admission.close('move', 'sealed', 'move');
+  await expect(operations.accounts.finish_sign_in('?state=x', 'https://h.example')).rejects.toThrow(
+    NotTaken,
+  );
+  runtime.core.write_admission.reopen('move', 'move');
+  expect(
+    operations.accounts
+      .saved_setups('googlecalendar')
+      .map((saved) => saved.name)
+      .sort(),
+  ).toEqual(['ada@invented.example', 'ben@invented.example']);
+  const saved = f.database.read((sql) => sql.all('SELECT * FROM connection_accounts'));
+  expect(JSON.stringify(saved)).not.toContain(KEY);
+
+  // Risk: a restored database names an older login than the home has, and the good one is deleted.
+  const rows = () =>
+    f.database.read((sql) =>
+      sql.all<{ account_id: string; connector_id: string; state: string }>(
+        'SELECT account_id,connector_id,state FROM connection_accounts',
+      ),
+    );
+  const newest = rows().find((row) => row.account_id === ada)!.connector_id;
+  f.database.write((tx) =>
+    tx.run("UPDATE connection_accounts SET connector_id='replaced' WHERE account_id=?", [ada]),
+  );
+  connector.logins.set('of-nobody', { ...connector.logins.get(newest)!, person: 'eve@invented' });
+  await operations.accounts.check();
+  expect(rows().find((row) => row.account_id === ada)).toMatchObject({
+    connector_id: newest,
+    state: 'active',
+  });
+  expect(connector.logins.has('of-nobody')).toBe(false);
+
+  // A tool that only reads never asks. An update of the connector can bring a wrong mark, so a
+  // person looks at each doubtful one: see tools/doubtful_reads.ts.
+  expect(reads_that_nobody_looked_at()).toEqual([]);
+
+  // The real process starts with its own key, opens no port, and lists the tools of a service.
+  let process!: ConnectorProcess;
+  const real = create_connections(
+    runtime,
+    {},
+    (settings) => (process = new ConnectorProcess(runtime.child_processes, settings)),
+  );
+  cleanups.push(() => real.close({ deadline: monotonic_seconds() + 10 }));
+  const { tools } = await real.tools(ada);
+  expect(tools.find(({ tool }) => tool === 'send_email')!.effect).toBe('change');
+  await check_connector_borders(process, real.files, { github: MATCHED_TOOLS });
+  await check_early_renewal();
+  // Risk: the connector changes a login after a move of the home copied it, or never works again.
+  await process.rest();
+  expect(
+    (await process.call(null, { method: 'GET', path: '/v1/connections', headers: {}, body: null }))
+      .status,
+  ).toBe(200);
+  expect(tool_effect('okta', 'lifecycle_user', 'read', false)).toBe('change');
+  expect(statSync(connection_paths(config.db_path).key).mode & 0o777).toBe(0o600);
+}, 30_000);

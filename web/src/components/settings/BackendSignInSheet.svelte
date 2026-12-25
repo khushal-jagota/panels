@@ -1,5 +1,7 @@
 <script module lang="ts">
-  import type { BackendSnapshot } from "../../lib/conversation/wire";
+  import type { BackendSnapshot, ConversationBackendKey } from "../../lib/conversation/wire";
+  /** The label names the account too while its program has several. */
+  export type SheetBackend = { key: ConversationBackendKey; label: string; canAddAccount?: boolean };
   export type SheetChoice = { machineId: string; name: string; available: boolean; snapshot: BackendSnapshot };
   /** What a read before the sign-in found: the machine to sign in, or why nobody can sign in. */
   export type SheetReading = { choice: SheetChoice } | { problem: string; canTryAgain: boolean };
@@ -24,11 +26,10 @@
     type SheetState,
     type SheetStep
   } from "../../lib/conversation/backendSignInSheet";
-  import type { ConversationBackendKey } from "../../lib/conversation/wire";
 
   let { ports }: { ports: SheetPorts } = $props();
   let frame: SettingsSheet;
-  let backend = $state<{ key: ConversationBackendKey; label: string } | null>(null);
+  let backend = $state<SheetBackend | null>(null);
   let action = $state<SheetAction>("sign_in");
   let choices = $state<SheetChoice[]>([]);
   let ticked = $state<Record<string, boolean>>({});
@@ -38,7 +39,7 @@
   let reading = $state<{ problem: string | null; tryAgain: (() => void) | null } | null>(null);
   let readings = 0;
 
-  export function open(next: { key: ConversationBackendKey; label: string }, nextAction: SheetAction, nextChoices: SheetChoice[],
+  export function open(next: SheetBackend, nextAction: SheetAction, nextChoices: SheetChoice[],
     tick?: ReadonlySet<string>): void {
     if (frame.isOpen()) return;
     show(next, nextAction);
@@ -46,7 +47,7 @@
   }
 
   /** Opens at once for a sign-in whose machine is not read yet, and says what the read finds. */
-  export function openAfterReading(next: { key: ConversationBackendKey; label: string }, read: (again: boolean) => Promise<SheetReading>): void {
+  export function openAfterReading(next: SheetBackend, read: (again: boolean) => Promise<SheetReading>): void {
     if (frame.isOpen()) return;
     show(next, "sign_in");
     void readFirst(read, false);
@@ -62,7 +63,7 @@
     else reading = { problem: found.problem, tryAgain: found.canTryAgain ? () => void readFirst(read, true) : null };
   }
 
-  function show(next: { key: ConversationBackendKey; label: string }, nextAction: SheetAction): void {
+  function show(next: SheetBackend, nextAction: SheetAction): void {
     stop();
     backend = next;
     action = nextAction;
@@ -121,10 +122,11 @@
   const installs = $derived(action === "sign_in" && choices.some(choice => !choice.snapshot.installed));
   const anyTicked = $derived(choices.some(choice => ticked[choice.machineId]));
 
+  const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
   function stepLine(step: SheetStep): string {
     if (step.status === "queued") return "Waiting";
     if (step.status === "installing")
-      return "Installing… This can take a few minutes. You can close this. The install goes on, and you sign in later.";
+      return `Installing… ${step.progress ? `${megabytes(step.progress.installed_bytes)} of ${megabytes(step.progress.total_bytes)} MB on the disk.` : "This can take a few minutes."} You can close this. The install goes on, and you sign in later.`;
     if (step.status === "signing_out") return "Signing out…";
     if (step.status === "signing_in") return "Signing in";
     return step.detail ?? (step.status === "done" ? "Done." : "Did not finish.");
@@ -148,7 +150,7 @@
   {:else if progress === null}
     <p>
       {action === "sign_out" ? "Signs out on each ticked machine."
-        : action === "switch" ? "Signs out, then signs in again on each ticked machine. Choose the new account on the sign-in page."
+        : action === "switch" ? `Signs out, then signs in again on each ticked machine. Choose the new account on the sign-in page.${backend?.canAddAccount ? " Old conversations of this login can stop working. To keep both logins, use Add account." : ""}`
         : choices.length === 1 ? `${installs ? `Installs ${backend?.label} and signs in` : "Signs in"} on ${choices[0]!.name}.`
         : `Each machine keeps its own login, so Regular Staff signs in on each ticked machine in turn.${installs ? ` Where ${backend?.label} is missing, it installs it first.` : ""}`}
     </p>

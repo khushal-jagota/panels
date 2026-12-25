@@ -56,6 +56,7 @@ const home = '/synthetic/owner';
 const drivers = await load_executor_drivers();
 function mac_host(environment: NodeJS.ProcessEnv, platform: NodeJS.Platform = 'darwin') {
   return create_machine_adapter_host({
+    executor_root: '/synthetic/executor',
     drivers,
     panels_server_url: 'http://127.0.0.1:9',
     child_processes: {} as OwnedChildProcesses,
@@ -77,7 +78,7 @@ function claude_launch(environment: NodeJS.ProcessEnv, platform: NodeJS.Platform
   };
 }
 
-test('a Claude launch in the default folder omits CLAUDE_CONFIG_DIR but publishes to ~/.claude', () => {
+test('Claude gets CLAUDE_CONFIG_DIR unchanged, but not for the default folder on Linux or when it is unset', () => {
   for (const [platform, environment] of [
     ['darwin', {}],
     ['darwin', { CLAUDE_CONFIG_DIR: '' }],
@@ -91,11 +92,9 @@ test('a Claude launch in the default folder omits CLAUDE_CONFIG_DIR but publishe
     expect(launch.host.native_skill_home('claude')).toEqual({
       path: join(home, '.claude'),
       skills_directory: 'skills',
+      skill_form: 'links',
     });
   }
-});
-
-test('a CLAUDE_CONFIG_DIR that is set goes to Claude unchanged, except the default folder on Linux', () => {
   const configured = '/synthetic/configured-claude';
   const launch = claude_launch({
     CLAUDE_CONFIG_DIR: configured,
@@ -134,6 +133,7 @@ test('a backend this build has no driver for is refused, not launched as another
   );
   let installed: string | null = null;
   const empty = create_machine_adapter_host({
+    executor_root: '/synthetic/executor',
     drivers,
     panels_server_url: 'http://127.0.0.1:9',
     child_processes: {} as OwnedChildProcesses,
@@ -161,6 +161,7 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
   antigravity_flavors.length = 0;
   let executable = '/synthetic/bin/agy';
   const host = create_machine_adapter_host({
+    executor_root: '/synthetic/executor',
     drivers,
     panels_server_url: 'http://127.0.0.1:9',
     child_processes: {} as OwnedChildProcesses,
@@ -177,6 +178,7 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
   expect(host.native_skill_home('antigravity')).toEqual({
     path: join(home, '.gemini'),
     skills_directory: 'config/skills',
+    skill_form: 'links',
   });
   const start = new ResolvedConversationStart({
     conversation_id: 'conv-1',

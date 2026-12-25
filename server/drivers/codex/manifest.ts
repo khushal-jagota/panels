@@ -6,10 +6,13 @@ export const codex_manifest: DriverManifest = {
     environment_name: 'CODEX_HOME',
     default_path: '~/.codex',
     isolated_directory_name: 'codex',
+    skills: { directory: 'skills', form: 'links' },
   },
+  // The login is in `auth.json`. The keychain option names its entry for the folder.
+  accounts: 'several',
   launcher_environment_names: ['OPENAI_API_KEY'],
   install: { release_check: true, darwin_path_executable: true },
-  account_install: { kind: 'npm', package: '@openai/codex' },
+  account_install: { kind: 'npm', package: '@openai/codex', tells_progress: true },
   status_recipe: {
     executable_name: 'codex',
     missing_binary_diagnosis: '`codex` is not installed or not on PATH.',

@@ -3,6 +3,8 @@ import type { BackendSnapshot } from '../../wire.generated.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 export interface MachineCatalogDependencies {
   readonly snapshots: BackendSnapshotSource;
+  /** The cards of an account that a request names. */
+  account_snapshots?(backend: string, account_id: string): BackendSnapshotSource;
   launched?(backend: string): void;
   backend_request?(
     request: import('../../wire.generated.ts').BackendRequest,

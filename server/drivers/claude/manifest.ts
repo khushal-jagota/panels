@@ -12,9 +12,12 @@ export const claude_manifest: DriverManifest = {
     environment_name: 'CLAUDE_CONFIG_DIR',
     default_path: '~/.claude',
     isolated_directory_name: 'claude',
+    skills: { directory: 'skills', form: 'links' },
     // With CLAUDE_CONFIG_DIR set, Claude reads its account from another file than a terminal does.
     leave_default_unset: true,
   },
+  // The login is in `.credentials.json`. On a Mac, a keychain entry that is named for the folder.
+  accounts: 'several',
   launcher_environment_names: ['PLAN_CLAUDE_EXECUTABLE', 'ANTHROPIC_API_KEY'],
   install: {
     release_check: true,
@@ -24,7 +27,12 @@ export const claude_manifest: DriverManifest = {
     // The app always passes the SDK the Claude it found, so the SDK never looks up its own copy.
     pruned_paths: ['darwin-arm64', 'linux-x64', 'linux-x64-musl'].map((name) => `${SDK}-${name}`),
   },
-  account_install: { kind: 'npm', package: '@anthropic-ai/claude-code', runs_own_script: true },
+  account_install: {
+    kind: 'npm',
+    package: '@anthropic-ai/claude-code',
+    runs_own_script: true,
+    tells_progress: true,
+  },
   status_recipe: {
     executable_name: 'claude',
     missing_binary_diagnosis: '`claude` is not installed or not on PATH.',

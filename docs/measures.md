@@ -13,7 +13,7 @@ A measure is a dated number that belongs to a Project, such as monthly revenue o
 - **Measures.** A name, unit, Project and timezone.
 - **Sources.** A saved JavaScript script that collects values, on a schedule or on request. A source belongs to the Chief, a Manager or a Ticket ([Authority](authority.md)).
 - **Datasets.** A table that a source owns, with rows by date, for breakdowns such as events by team.
-- **Credentials.** Named API keys that scripts look up by name ([Credentials](credentials.md)).
+- **Connections.** Scripts use the services that the User connected, under the permissions of each account, and look up saved keys by name ([Connections](connections.md)).
 
 For daily work counts, a source can fetch `GET /api/work-activity` with [a dedicated credential](authority.md#reads-and-requests). If a Worker starts one or more work turns on a UTC day, its Ticket counts once for that day. Agent runs count every work turn that a Worker, Manager or the Chief starts. A batch of prompts counts once. Extra instructions during a turn and automatic compaction add no runs. The same read counts Tickets created and Tickets finished on each day. A reopened Ticket counts as finished on the day of its last Done, and a deleted Ticket leaves both counts.
 
@@ -33,4 +33,4 @@ Agents use `panels measure`, `panels dataset`, `panels measure-source` and `pane
 
 - `server/measures/`: definitions, formulas, coverage and manual writes.
 - `server/measure_sources/`: sources, the script runtime, scheduling and failure notices.
-- `server/datasets/` and `server/credentials/`.
+- `server/datasets/` and `server/connections/`.

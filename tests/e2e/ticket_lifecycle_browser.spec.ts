@@ -57,7 +57,7 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   page.setDefaultTimeout(WAIT_MS);
   const lifecycleViewport = { width: 560, height: 1100 };
   await page.setViewportSize(lifecycleViewport);
-  const worker = page.locator('[data-screen="ticket"]');
+  const worker = page.locator('[data-screen="ticket"]:not([data-page-copy] *)');
   await expect(worker.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
   const brief = worker.locator('[data-stage-state][data-field="brief"]');
   const heading = brief.locator('.step');
@@ -98,7 +98,7 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await expect(worker.locator('[data-page-state]')).toHaveText('For later');
   await expect(worker.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
   await page.goto(server.base + '/#/backlog');
-  await page.waitForFunction("location.hash === '#/workspace'", undefined, { timeout: WAIT_MS });
+  await page.waitForFunction("location.hash === '#/review'", undefined, { timeout: WAIT_MS });
   await expect(page.locator('[data-backlog-tickets]')).toHaveCount(0);
   const sibling = await api.post(server, '/api/tickets', {
     title: 'Second backlogged Ticket',
@@ -185,11 +185,12 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await expectLifecycleAction('Save for later');
   await page.reload();
   await expectLifecycleAction('Save for later');
-  await page.locator('[data-conversation-expand]').click({ timeout: WAIT_MS });
+  await worker.locator('[data-conversation-expand]').click({ timeout: WAIT_MS });
   await chooseLens(page, 'full');
   await expect(page.getByText(transcript, { exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Close the conversation' }).click();
+  // A phone has Back in place of the close button, and its sidebar is a drawer.
+  await worker.locator('[data-conversation-collapse]').click();
 
   await api.patch(server, `/api/managers/${item.id}/settled`, { settled: true });
   await page.goto(server.base + '/#/workspace');
@@ -204,6 +205,7 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await expect(settings).toBeInViewport({ ratio: 1 });
   await settings.click();
   await page.setViewportSize(viewport);
+  await page.locator('[data-phone-top-button="sidebar"]:not([data-page-copy] *)').click();
   const settled = page.locator('[data-stage-bottom-card] [data-stage-place="settled"]');
   await expect(settled).toBeVisible();
   await settled.click();
