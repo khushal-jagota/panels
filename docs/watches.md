@@ -6,7 +6,7 @@ An agent can save a small script that looks at a [connected service](connections
 
 A script belongs to the Manager, The Boss or the Worker that saved it, and a note goes only to that agent. The User sees each script in Settings, Schedules, under its Manager. A script of a Worker shows the title of its Ticket, and it cannot start a Ticket.
 
-A script rests while its Manager is settled or archived, and while its Ticket is in the backlog or done. It goes when its Manager or Ticket is deleted.
+A script of a Manager rests while that Manager is settled or archived. A script of a Worker rests while its Ticket is in the backlog or done. It goes on while the Manager of the Ticket is settled, as the work of the Worker does. A script goes when its Manager or Ticket is deleted.
 
 The User can turn each script off and on. If the User turned it off, only the User can turn it on again. If its agent turned it off, both can. The agent cannot delete a script that the User turned off, and a new save keeps it off. Capitals and spaces do not make another name.
 
@@ -37,7 +37,7 @@ The script gets its memory, reads, can ask a small agent, and returns its new me
 
 An update or a move of the home waits for the looks that run, two minutes at most. A look that the home had to cut leaves no trace.
 
-A note holds words from outside, so it tells the agent to treat them as data.
+A note, the Brief of a Ticket that a script starts, and the notice of a broken script can hold words from outside. Each one tells the agent to treat them as data.
 
 ## The small agent
 

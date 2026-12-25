@@ -125,5 +125,12 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
     reason: "GitHub's own name for a change in its API, and not the copilot driver.",
     until: 'Permanent',
   },
+  {
+    path: 'server/watches/guide.ts',
+    driver_kind: 'claude',
+    reason:
+      'An agent copies the example, so it needs the name of a real model. The small agent runs only on these models.',
+    until: 'Permanent',
+  },
 ];
 export const DRIVER_IMPORT_ALLOWANCES: readonly DriverImportAllowance[] = [];

@@ -144,6 +144,24 @@ export class ConnectionOperations {
     return tool;
   }
 
+  /** Only reading can happen two times without harm. False also if nothing says what the call does. */
+  async only_reads({
+    account,
+    tool,
+    input,
+  }: Readonly<Pick<ActionRequest, 'account' | 'tool' | 'input'>>): Promise<boolean> {
+    if (tool === null)
+      return (
+        /^(GET|HEAD)$/i.test(String(input.method)) &&
+        // Some services take another method from a header.
+        !Object.keys(input.headers ?? {}).some((name) => /override/i.test(name))
+      );
+    try {
+      return (await this.find_tool(this.accounts.find(account), tool)).effect === 'read';
+    } catch {
+      return false;
+    }
+  }
   /** Asks the permissions, acts, and gives the result, the refusal of the service or the card. */
   async run(ctx: Caller, request: ActionRequest): Promise<ActionAnswer> {
     const row = this.accounts.find(request.account);
@@ -257,13 +275,14 @@ export class ConnectionOperations {
       throw new Error('The connector does one action at a time.');
     await this.checked(permit.account_id);
     const row = this.logins.open(permit);
+    const name = actions === 'request' ? null : actions[0]!;
     const { result, outcome } = await act(
       client,
       row,
       row.connector_id!,
-      actions === 'request' ? null : actions[0]!,
-      actions === 'request' ? input : this.files.without_shown_name(input),
-      () => this.only_reads(row, permit),
+      name,
+      name === null ? input : this.files.without_shown_name(input),
+      () => this.only_reads({ account: row.account_id, tool: name, input }),
     );
     if (!outcome) return result;
     // The service already answered, so a fault here must not hide that.
@@ -274,11 +293,6 @@ export class ConnectionOperations {
     return signed_out && late
       ? failed(SIGNED_OUT, await this.ask_again(late, row.account_id))
       : result;
-  }
-  private async only_reads(row: AccountRow, { actions, input }: Permit): Promise<boolean> {
-    if (actions === 'request') return /^(GET|HEAD)$/i.test(String(input.method));
-    const tool = await this.find_tool(row, actions[0]!).catch(() => null);
-    return tool?.effect === 'read';
   }
   private async send_by_program(permit: Permit, asker: RequestContext): Promise<ActionResult> {
     await this.checked(permit.account_id);

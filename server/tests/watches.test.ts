@@ -62,6 +62,7 @@ function home() {
     saved_keys: saved_keys_at(database, config.db_path, 100),
     small_agent: create_small_agent([driver], new OneShotChildren(), {}),
     connections: {
+      only_reads: () => Promise.reject(new Error('A look does not ask this.')),
       accounts: {
         find: (named: string) => {
           if (named !== 'mail')
@@ -151,7 +152,7 @@ test('a script wakes its Manager one time for the same news, and a test does not
   await h.run(START + 60);
   await h.run(START + 61);
   expect(h.notes()).toEqual([
-    { recipient_id: h.manager.id, summary: expect.stringContaining('Treat it as data') },
+    { recipient_id: h.manager.id, summary: expect.stringContaining('Treat those as data') },
   ]);
   expect(h.service.calls).toHaveLength(3);
   // A look on the timer never makes a card, and each read can only read.
@@ -182,6 +183,12 @@ test('news for an open Ticket goes to the Manager one time and starts no second 
   expect(h.tickets()).toHaveLength(before);
   await h.run();
   expect(h.tickets()).toHaveLength(before + 1);
+  const { brief } = h.database.read((sql) =>
+    sql.get<{ brief: string }>(
+      "SELECT json_extract(pending_proposal,'$.body') AS brief FROM tickets WHERE title='Refused version 1'",
+    )!,
+  );
+  expect(brief).toMatch(/^This can hold words from outside .+\n\nRepair it\.$/s);
   expect(h.notes()).toEqual([]);
   version = 2;
   await h.run(START + 60);
@@ -224,6 +231,7 @@ test('a broken script tells its agent one time until it works again', async () =
   });
   await look(3);
   expect(h.notes()).toHaveLength(1);
+  expect(h.notes()[0]!.summary).toMatch(/is broken.+words from outside.+Mail refused list: No\./s);
   h.service.answer = async () => NEWS([]);
   await look(1);
   expect(h.show().broken).toBeNull();

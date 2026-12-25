@@ -15,11 +15,11 @@ export function cardAnswers({ card }: ConnectionCardRowBody): Answer[] {
   return [once, { value: "always", label: "Always allow" }, { value: "everything", label: `Always allow everything in ${card.service_name}` }, no];
 }
 
-/* Emoji use two of these characters, and there they hide nothing. */
-const HIDDEN = /(?<!\p{Extended_Pictographic})\uFE0F|(?<!\p{Extended_Pictographic}[\uFE0F\u{1F3FB}-\u{1F3FF}]?)\u200D|(?![\n\t\uFE0F\u200D]|\r\n)[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
+/* The first part stays as it is: an emoji with the characters that belong to it, and line breaks. */
+const HIDDEN = /(\p{Extended_Pictographic}[\uFE0F\u{1F3FB}-\u{1F3FF}]?\u200D?|\r\n|[\n\t])|[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
 /** A character that the screen does not show can make one address read as another, so its code stands there. */
 const visible = (text: string): string =>
-  text.replace(HIDDEN, found => `[U+${found.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`);
+  text.replace(HIDDEN, (found: string, keep?: string) => keep ?? `[U+${found.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`);
 
 /** What a tool gets, as lines to read. */
 export function requestLines(input: string): Array<{ name: string; value: string }> {
