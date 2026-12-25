@@ -84,8 +84,8 @@ export class AgentSignIns {
     return this.of(backend_key).material();
   }
   /** From saved facts only, so it also works inside a write. */
-  is_signed_in(sql: ReadSql, backend_key: string): boolean {
-    return this.sign_ins.get(backend_key)?.view(sql).state === 'signed_in';
+  state(sql: ReadSql, backend_key: string): HomeSignInView['state'] {
+    return this.sign_ins.get(backend_key)?.view(sql).state ?? 'none';
   }
   /** The agents that have a sign-in at the home, with their models. A service that does not answer is left out. */
   async offers(): Promise<readonly OfferedAgent[]> {

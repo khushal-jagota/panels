@@ -41,6 +41,8 @@ The person makes the key at the page of the company. The driver says where that 
 
 Claude does not say when a normal key ends, so `ends_at` is null.
 
+**Make one key only for Regular Staff.** Give it an end date on the page of Claude. Put it in a workspace of its own and set a spending limit for that workspace in the Claude Console. Then you can end this key at any time, and nothing else stops.
+
 Antigravity takes a Gemini key. The person pays Google for each use, and the Antigravity plan does not count. [Google's terms](https://antigravity.google/terms) do not permit its Antigravity sign-in in other software, so the home does not keep that one.
 
 ## On the machine
@@ -48,6 +50,10 @@ Antigravity takes a Gemini key. The person pays Google for each use, and the Ant
 `MachineSignIns` in `server/agent_sign_ins/machine/index.ts` asks the home for a token when an agent needs one. It keeps the token in memory only. No file, database, log, environment variable or argument of a process holds it.
 
 Codex gets a model provider whose sign-in is a command (`server/drivers/codex/runtime/home_sign_in.ts`). The command is `print_sign_in.ts`. It asks the machine code through a private socket and prints the token. Codex runs it again after one minute, and also when OpenAI refuses a token. So a new token reaches a turn that already runs.
+
+Claude gets the same command as its `apiKeyHelper` setting (`server/drivers/claude/runtime/home_sign_in.ts`), as an argument at its start and in no settings file. So its tools do not inherit the key. Claude runs the command again after five minutes, and also when Claude's service refuses the key. The card shows no plan usage for a key. The Claude Console shows its use.
+
+Claude ends the command after 10 minutes and tries it two more times. So if a machine has no key yet and the home stays away for longer, the turn fails and says that the home did not answer.
 
 An agent that takes a key only from its environment gets it from `secret()` on `HomeSignInOnMachine`, at its launch. It gets a replaced key at its next launch. Never put the key in `role_materials`, because that goes into the database.
 
@@ -60,3 +66,9 @@ Antigravity gets its key as a message on its own pipe (ACP `authenticate`), so t
 The Codex card does not offer a sign-in on that machine. It shows no usage, because Codex cannot read it with this sign-in. ChatGPT shows it.
 
 An agent can run the command itself. The events of the agent then show `[redacted:AGENT_SIGN_IN]` or `[redacted]`, so the conversation and the home do not get the token. Codex writes the output of each command into its own session file on that machine, and there the token stays. It ends within the hour.
+
+**An agent that works with a key can read that key.** If it prints the key, Claude Code writes the key into its own session file on that machine, under `~/.claude/projects/`. The key does not end by itself. The file stays on the machine and goes away with it:
+
+- A move of the work starts a fresh conversation from the record. It takes only the `artifacts/` and `logs/` folders of a Ticket or the home folder of a Manager.
+- The usage reader opens the session files on the machine and sends only counts, names of models and times, and no text of a session.
+- A failure report holds only a short error text.

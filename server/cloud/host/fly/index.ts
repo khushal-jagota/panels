@@ -27,9 +27,9 @@ const RUN = 'script=$(cat); exec </dev/null; eval "$script"';
 export function fly_boxes({ use, address }: { use: UseLogin; address?: string }): BoxSeller {
   return new FlyBoxes(new FlyApi(use, address));
 }
-/** False: this login cannot make the key that each link needs, so `connect` can never work. */
-export async function login_opens_links(use: UseLogin, address?: string): Promise<boolean> {
-  return (await read_login(new FlyApi(use, address))).max_child_ttl > 0;
+/** Zero: this login cannot make the key that each link needs, so `connect` can never work. */
+export async function link_key_seconds(use: UseLogin, address?: string): Promise<number> {
+  return (await read_login(new FlyApi(use, address))).max_child_ttl;
 }
 const read_login = async (api: FlyApi) =>
   (await api.request('GET', '/tokens/self')) as {

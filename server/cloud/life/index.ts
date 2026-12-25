@@ -29,7 +29,7 @@ import {
   write_problem,
   write_waking,
 } from '../data.ts';
-import type { CloudComputer } from '../data.ts';
+import type { CloudComputer, StoredProblem } from '../data.ts';
 import { BoxRefusal } from '../host/contracts.ts';
 import type { BoxSeller } from '../host/contracts.ts';
 import { cloud_is_on } from '../switch.ts';
@@ -175,23 +175,20 @@ export class CloudLife {
   /** The seller has no part in this problem, so the computer goes on with its other steps. */
   private check_sign_in({ machine_id, problem }: CloudComputer): void {
     const missing = this.parts.database.read((sql) => this.missing_sign_in(sql, machine_id));
-    const shown = problem?.kind === 'sign_in' && problem.account !== CLOUD_ACCOUNT;
-    if (missing !== null ? problem !== null : !shown) return;
-    this.parts.database.write((tx) =>
-      write_problem(
-        tx,
-        machine_id,
-        missing === null ? null : { kind: 'sign_in', account: missing },
-        now_ms(),
-      ),
-    );
+    const shown =
+      problem?.kind === 'first_sign_in' ||
+      (problem?.kind === 'sign_in' && problem.account !== CLOUD_ACCOUNT);
+    if ((problem !== null && !shown) || missing?.kind === problem?.kind) return;
+    this.parts.database.write((tx) => write_problem(tx, machine_id, missing, now_ms()));
   }
-  private missing_sign_in(sql: ReadSql, machine_id: string): string | null {
+  private missing_sign_in(sql: ReadSql, machine_id: string): StoredProblem | null {
     const owner = work_on_machine(sql, machine_id)[0];
     if (owner === undefined || !accounts_connected(sql) || !waiting_work(sql, machine_id))
       return null;
     const { backend } = read_work(sql, owner);
-    return this.parts.sign_ins.is_signed_in(sql, backend) ? null : backend;
+    const state = this.parts.sign_ins.state(sql, backend);
+    if (state === 'signed_in') return null;
+    return state === 'none' ? { kind: 'first_sign_in' } : { kind: 'sign_in', account: backend };
   }
   private is_present(sql: ReadSql, machine_id: string): boolean {
     return judge_presence(read_presence(sql, machine_id), now_ms()).presence === 'present';
@@ -465,8 +462,9 @@ function move_uses(sql: ReadSql, machine_id: string): boolean {
   );
 }
 /** The computer still runs when an agent has no sign-in, or when only it has some work. */
-function stops_the_computer(problem: CloudProblem | null): boolean {
-  if (problem === null || problem.kind === 'work_not_pushed') return false;
+function stops_the_computer(problem: StoredProblem | null): boolean {
+  if (problem === null || problem.kind === 'work_not_pushed' || problem.kind === 'first_sign_in')
+    return false;
   return problem.kind !== 'sign_in' || problem.account === CLOUD_ACCOUNT;
 }
 /** The other refusals end by themselves or after an act of the person, so they are no failed try. */

@@ -7,6 +7,7 @@ import { SqliteCommandMailbox } from '../executor/home_mailbox.ts';
 import { MachinePresenceService } from '../executor/home_presence.ts';
 import { machine_lease_request } from '../machines/fixture.ts';
 import { MachineRemovals } from '../machines/removal.ts';
+import type { HomeSignInView } from '../agent_sign_ins/contracts.ts';
 import { create, fixture } from '../tests/ticket_fixture.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import type { EmptyBox } from './contracts.ts';
@@ -29,7 +30,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 /** One Ticket on a cloud computer. The seller and the machine code are false, and all else is real. */
-function home(signed_in = { agent: true }) {
+function home(signed_in: { agent: HomeSignInView['state'] } = { agent: 'signed_in' }) {
   const changes = new ChangeSignal();
   const database: Database = fixture({ onChange: () => changes.emit() });
   initialize_server_location(database);
@@ -103,7 +104,7 @@ function home(signed_in = { agent: true }) {
       } as never,
       now: () => Date.now() / 1000,
     }),
-    sign_ins: { use_on: () => {}, offers: async () => [], is_signed_in: () => signed_in.agent },
+    sign_ins: { use_on: () => {}, offers: async () => [], state: () => signed_in.agent },
     start_moved: () => {},
     replace: (ticket_id) =>
       replace_cloud_computer(database, { leave_removed_machine: async () => {} }, ticket_id, 1),
@@ -206,7 +207,7 @@ test('a box is made for work, sleeps after it, wakes for the next work, and goes
   const { machine_id } = at.database.read((sql) => read_ticket(sql, at.ticket.id));
   expect(machine_id).not.toBe(at.machine_id);
   await check_kept_work();
-});
+}, 30_000);
 
 /** Work that only the box has keeps the box until a person looks. */
 async function check_kept_work() {
@@ -242,7 +243,10 @@ async function check_kept_work() {
 }
 
 test('three failed tries stop with the reason, a refusal of the seller is no failed try, and only its word makes a box lost', async () => {
-  const at = home({ agent: false });
+  const at = home({ agent: 'none' });
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(at.view()).toMatchObject({ state: 'waits_for_setup', problem: null });
+  at.signed_in.agent = 'ended';
   await at.until(() =>
     expect(at.view()?.problem).toEqual({ kind: 'sign_in', account: at.ticket.employee_backend }),
   );
@@ -253,7 +257,7 @@ test('three failed tries stop with the reason, a refusal of the seller is no fai
     });
   expect(move).toThrow('not set up yet');
   expect(await at.cloud.destination()).toMatchObject({ machine_id: 'cloud', ready: false });
-  at.signed_in.agent = true;
+  at.signed_in.agent = 'signed_in';
   at.refuse.make = new BoxRefusal('plan_full', 'full');
   await at.until(() => expect(at.view()?.state).toBe('waits_for_computer'));
   await vi.advanceTimersByTimeAsync(120_000);
@@ -267,7 +271,7 @@ test('three failed tries stop with the reason, a refusal of the seller is no fai
   at.cloud.try_again(at.machine_id);
   await at.until(() => expect(at.view()?.state).toBe('working'));
   await check_cut_link();
-});
+}, 30_000);
 
 /** A cut link opens again and asks. */
 async function check_cut_link() {

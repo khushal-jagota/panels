@@ -5,6 +5,8 @@ import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { KeptWorkView } from '../machines/contracts.ts';
 import type { CloudProblem } from '../shared/cloud.ts';
 
+/** Nobody signed this agent in yet. A person sees it as a part of the setup, not as a problem. */
+export type StoredProblem = CloudProblem | { readonly kind: 'first_sign_in' };
 export interface CloudComputer {
   readonly machine_id: string;
   /** The account that has its box. Null while no account is connected. */
@@ -12,17 +14,17 @@ export interface CloudComputer {
   readonly starting_since_ms: number;
   readonly waking_since_ms: number | null;
   readonly failed_tries: number;
-  readonly problem: CloudProblem | null;
+  readonly problem: StoredProblem | null;
   readonly problem_since_ms: number | null;
 }
 interface Row extends Omit<CloudComputer, 'problem'> {
-  readonly problem_kind: CloudProblem['kind'] | null;
+  readonly problem_kind: StoredProblem['kind'] | null;
   readonly problem_detail: string | null;
   readonly kept_work_json: string | null;
 }
 /** A removed machine without an account has no box, so nothing is left to do. */
 const KEPT = '(removed_at_ms IS NULL OR account_id IS NOT NULL)';
-function stored_problem(row: Row): CloudProblem | null {
+function stored_problem(row: Row): StoredProblem | null {
   switch (row.problem_kind) {
     case null:
       return null;
@@ -138,7 +140,7 @@ export function write_waking(tx: TransactionSql, machine_id: string, now_ms: num
 export function write_problem(
   tx: TransactionSql,
   machine_id: string,
-  problem: CloudProblem | null,
+  problem: StoredProblem | null,
   now_ms: number,
 ): void {
   const detail =
