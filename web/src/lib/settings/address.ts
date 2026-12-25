@@ -2,7 +2,7 @@ import { parseUsageSelection } from "../usageAddress";
 
 /** Where a Settings page can be, and the address of each.
  *
- * Settings has thirteen sections in three groups, and Order stickers under them. Agents, Workers, Packages, Devices and Machines also have a detail
+ * Settings has fifteen sections in three groups, and Order stickers under them. Agents, Workers, Packages, Projects, Devices and Machines also have a detail
  * page for one row, and Usage one for each of its tabs. Every other place reads this one list,
  * so the section list and the router cannot disagree about which sections exist.
  */
@@ -11,10 +11,12 @@ export type SettingsSection =
   | "appearance"
   | "notifications"
   | "agents"
+  | "projects"
   | "workers"
   | "packages"
   | "schedules"
   | "archived"
+  | "self-improving"
   | "usage"
   | "devices"
   | "machines"
@@ -27,7 +29,7 @@ export type SettingsSectionDefinition = { key: SettingsSection; label: string };
 
 export const SETTINGS_GROUPS: readonly (readonly SettingsSectionDefinition[])[] = [
   [{ key: "appearance", label: "Appearance" }, { key: "notifications", label: "Notifications" }],
-  [{ key: "agents", label: "Managers and staff" }, { key: "workers", label: "Task types" }, { key: "packages", label: "Packages" }, { key: "schedules", label: "Schedules" }, { key: "archived", label: "Archived" }],
+  [{ key: "agents", label: "Managers and staff" }, { key: "projects", label: "Projects" }, { key: "workers", label: "Task types" }, { key: "packages", label: "Packages" }, { key: "schedules", label: "Schedules" }, { key: "archived", label: "Archived" }, { key: "self-improving", label: "Self-improving staff" }],
   [{ key: "usage", label: "Usage" }, { key: "devices", label: "Devices" }, { key: "machines", label: "Machines" }, { key: "backends", label: "Backends" }, { key: "github", label: "GitHub" }, { key: "diagnostics", label: "Diagnostics" }]
 ];
 
@@ -68,7 +70,7 @@ export function parseSettingsPath(path: readonly string[]): SettingsPlace | null
   if (section === "usage") {
     return parseUsageSelection([detail]) ? { section, detail, chosen: true } : null;
   }
-  if ((section === "workers" || section === "packages" || section === "devices" || section === "machines") && detail) {
+  if ((section === "workers" || section === "packages" || section === "projects" || section === "devices" || section === "machines") && detail) {
     let decoded = detail;
     try { decoded = decodeURIComponent(detail); } catch { /* Keep a malformed segment as it is. */ }
     return { section, detail: decoded, chosen: true };

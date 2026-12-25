@@ -244,8 +244,7 @@ struct CommandRunLine: View {
     var body: some View {
         if let run = proposal.commandRun {
             VStack(alignment: .leading, spacing: 4) {
-                let words = "Proposed by the command. [Run record](\(run.recordPath(ticketID: ticketID)))"
-                Text(LocalizedStringKey(words))
+                InlineProse("Proposed by the command. [Run record](\(run.recordPath(ticketID: ticketID)))")
                 if run.checkoutChanged { Text("Checkout changed during the run") }
             }
             .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)

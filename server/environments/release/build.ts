@@ -35,6 +35,7 @@ import { extract_git_export, remove_owned_tree } from './archive.ts';
 import { require_generated_schema_frontier } from './migrations.ts';
 import { resolved_path, expand_path } from '../paths.ts';
 import { exists, is_symlink } from '../backup/evidence.ts';
+import { add_memory_programs } from '../../memory/release_programs.ts';
 import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
 
 const BUILD_PATH = dirname(process.execPath) + ':/usr/local/bin:/usr/bin:/bin';
@@ -243,6 +244,8 @@ export async function build_exported_app(
     if (options.install_dependencies) {
       await require_generated_schema_frontier(payload);
       await install_app_dependencies(payload, join(workspace, 'npm-home'), execution);
+      if (options.target.role === 'home')
+        await add_memory_programs(payload, options.target, execution);
       runtime_contract = await complete_node_runtime(payload, execution, options.target);
     }
     assert_release_execution(execution);

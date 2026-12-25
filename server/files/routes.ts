@@ -19,6 +19,8 @@ import {
   QueryIntegerError,
 } from '../list_reads/http.ts';
 import { body_str } from '../tickets/routes.ts';
+import { page_html, page_html_part } from '../managers/page_html.ts';
+import { CHIEF_ID } from '../managers/supervisors.ts';
 import { filed_reference } from '../tickets/logic/proposal_parts/addresses.ts';
 import { read_filed_file, read_filed_html_part } from '../tickets/proposal_files.ts';
 import { read_stage_design } from '../worker_types/stage_designs.ts';
@@ -151,6 +153,29 @@ function text_part(text: string, start: string): FilePart {
 const requested_part = (request: FastifyRequest) =>
   (request.query as Record<string, string | undefined>)[FILE_PART_QUERY];
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
+  /** The copy of HTML that a page shows, or null for any other file. */
+  const send_page_html = (
+    manager_id: string,
+    path: string,
+    part: string | undefined,
+    reply: FastifyReply,
+  ) =>
+    services.database.read((sql) => {
+      if (part === undefined) {
+        const html = page_html(sql, manager_id, path);
+        return html === null ? null : send_sealed_page(reply, [html]);
+      }
+      if (filed_reference(path) === null) return null;
+      const found = page_html_part(sql, manager_id, path, part_start(part), FILE_PART_BYTES);
+      return (
+        found &&
+        ({
+          base64: Buffer.from(found.bytes).toString('base64'),
+          size: found.size,
+          version: found.sha256,
+        } satisfies FilePart)
+      );
+    });
   for (const family of ['tickets', 'managers', 'sprint-items'] as const) {
     const kind: OwnerKind = family === 'tickets' ? 'ticket' : 'manager';
     const parameter = kind === 'ticket' ? 'ticket_id' : 'manager_id';
@@ -167,6 +192,10 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           const key = `${kind}/${owner}/${params['*']!}`;
           const part = requested_part(request);
           let file: string;
+          if (kind === 'manager' && !preview) {
+            const answer = send_page_html(owner, params['*']!, part, reply);
+            if (answer) return answer;
+          }
           const stored_id = kind === 'ticket' ? filed_reference(params['*']!) : null;
           if (stored_id !== null && part !== undefined && !preview) {
             const from = part_start(part);
@@ -271,6 +300,10 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           throw new PlannerError('agent_forbidden', 'this request has no Regular Staff identity');
         if (unsafeEncoded.test((request.raw.url ?? '').split('?')[0]!)) throw missing();
         const path = (request.params as { '*': string })['*'];
+        const page = preview
+          ? null
+          : send_page_html(CHIEF_ID, path, requested_part(request), reply);
+        if (page) return page;
         const key = `chief/${path}`;
         let file: string;
         try {

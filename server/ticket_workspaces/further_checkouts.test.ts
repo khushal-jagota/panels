@@ -1,0 +1,185 @@
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { cleanup_local_workspaces, prepare_workspace } from './filesystem.ts';
+import { git } from './filesystem/shared.ts';
+import { inspect_work_move } from './filesystem/work_move.ts';
+import { unpushed_files } from './filesystem/unpushed_files.ts';
+import type { ProjectRepository, WorkspaceOptions } from './contracts.ts';
+
+let root: string;
+const ticket = 't_01234567';
+const AUTHOR = ['-c', 'user.name=Synthetic proof', '-c', 'user.email=proof@example.test'];
+const options: WorkspaceOptions = {
+  snapshot_ticket_scratch: () => [],
+  prune_ticket_scratch: () => true,
+};
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'further-')));
+});
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+async function run(path: string, ...args: string[]): Promise<string> {
+  const result = await git(path, [...AUTHOR, ...args], options);
+  expect(result.returncode, result.stderr).toBe(0);
+  return result.stdout.trim();
+}
+async function published(name: string, branches: readonly string[]): Promise<string> {
+  const remote = join(root, `${name}.git`);
+  const source = join(root, `${name}-source`);
+  mkdirSync(source);
+  await run(root, 'init', '--bare', '-b', 'main', remote);
+  await run(source, 'init', '-b', 'main');
+  await run(source, 'remote', 'add', 'origin', remote);
+  for (const branch of branches) {
+    if (branch !== 'main') await run(source, 'switch', '-c', branch);
+    writeFileSync(join(source, 'code.txt'), `${name} ${branch}\n`);
+    await run(source, 'add', '.');
+    await run(source, 'commit', '-m', branch);
+    await run(source, 'push', 'origin', branch);
+  }
+  return remote;
+}
+const head = (checkout: string) => run(checkout, 'rev-parse', 'HEAD');
+
+// Risk: the work in a second repository is lost, or the Ticket stands in the way of its own cleanup,
+// because only the main checkout was looked at.
+test('each checkout of a Ticket starts, is cleaned, comes back and moves with its own work', async () => {
+  const app = await published('shop-app', ['main', 'release']);
+  const server = await published('shop-server', ['main']);
+  const repository: ProjectRepository = {
+    name: 'shop-app',
+    repository_url: app,
+    default_branch: 'main',
+    starting_branch: 'release',
+    further: [{ name: 'shop-server', repository_url: server, default_branch: 'main' }],
+  };
+  const tickets = join(root, 'files', 'tickets');
+  const folder = join(tickets, ticket);
+  mkdirSync(folder, { recursive: true });
+  const main = await prepare_workspace(folder, ticket, repository, options);
+  const further = join(folder, 'shop-server');
+  // The starting branch counts where it exists. Code can name its neighbor by its repository name.
+  expect(readFileSync(join(main, 'code.txt'), 'utf8')).toBe('shop-app release\n');
+  expect(readFileSync(join(further, '../shop-app/code.txt'), 'utf8')).toBe('shop-app release\n');
+  expect(readFileSync(join(further, 'code.txt'), 'utf8')).toBe('shop-server main\n');
+  const branch = await run(main, 'branch', '--show-current');
+  expect(await run(further, 'branch', '--show-current')).toBe(branch);
+
+  writeFileSync(join(further, 'code.txt'), 'changed\n');
+  writeFileSync(join(further, 'new.txt'), 'new\n');
+  expect(await unpushed_files(folder, repository, options)).toEqual([
+    { name: 'shop-app', unpushed_files: 0 },
+    { name: 'shop-server', unpushed_files: 2 },
+  ]);
+  await run(further, 'add', '.');
+  await run(further, 'commit', '-m', 'work in the server');
+  expect(await unpushed_files(folder, repository, options)).toContainEqual({
+    name: 'shop-server',
+    unpushed_files: 2,
+  });
+  const done = new Map([[ticket, { ticket_id: ticket, done_at: 1, deleted: false }]]);
+  const clean = () =>
+    cleanup_local_workspaces(tickets, done, 2, { ...options, report_path: join(root, 'report') });
+  await expect(inspect_work_move(folder, true, options, repository)).rejects.toThrow();
+  await clean();
+  expect([main, further].map((path) => existsSync(path))).toEqual([true, true]);
+
+  await run(further, 'push', 'origin', 'HEAD');
+  await run(main, 'push', 'origin', 'HEAD');
+  const work = await head(further);
+  expect(await unpushed_files(folder, repository, options)).toContainEqual({
+    name: 'shop-server',
+    unpushed_files: 0,
+  });
+  // Nothing but its own list shows a stash, so this checkout looks finished.
+  writeFileSync(join(further, 'code.txt'), 'set aside\n');
+  await run(further, 'stash');
+  await expect(inspect_work_move(folder, true, options, repository)).rejects.toThrow(
+    `stashed work in ${further}`,
+  );
+  await clean();
+  expect(await run(further, 'stash', 'list')).toContain('stash@{0}');
+  await run(further, 'stash', 'drop');
+  const proof = await inspect_work_move(folder, true, options, repository);
+  expect(proof.further).toEqual([
+    { name: 'shop-server', published_branch: branch, published_revision: work },
+  ]);
+  await clean();
+  expect([main, further].map((path) => existsSync(path))).toEqual([false, false]);
+  // The Ticket moves after its cleanup too, from the record that cleanup left.
+  expect(await inspect_work_move(folder, true, options, repository)).toEqual(proof);
+
+  await prepare_workspace(folder, ticket, repository, options);
+  expect(await head(further)).toBe(work);
+  const elsewhere = join(root, 'other-machine', ticket);
+  mkdirSync(elsewhere, { recursive: true });
+  await prepare_workspace(
+    elsewhere,
+    ticket,
+    {
+      ...repository,
+      published_branch: proof.published_branch,
+      published_revision: proof.published_revision,
+      further: [{ ...repository.further![0]!, ...proof.further![0]! }],
+    },
+    options,
+  );
+  expect(await head(join(elsewhere, 'shop-server'))).toBe(work);
+  expect(await run(join(elsewhere, 'shop-server'), 'branch', '--show-current')).toBe(branch);
+
+  // The folder is gone, and so is its branch on origin.
+  await run(further, 'push', 'origin', '--delete', branch);
+  rmSync(further, { recursive: true });
+  const tell_worker = vi.fn(async (_words: string) => {});
+  await prepare_workspace(folder, ticket, repository, { ...options, tell_worker });
+  expect(readFileSync(join(further, 'code.txt'), 'utf8')).toBe('shop-server main\n');
+  expect(tell_worker.mock.calls).toEqual([[expect.stringContaining('shop-server was lost')]]);
+}, 20_000);
+
+// Risk: after seven days only the logs are left, and the reopened Ticket forgets the branches that
+// its Worker pushed.
+test('a Ticket that reopens after seven days gets each checkout back on its own branch', async () => {
+  const [app, server, wiki] = [
+    await published('shop-app', ['main']),
+    await published('shop-server', ['main']),
+    await published('wiki', ['main']),
+  ];
+  const further = [
+    { name: 'shop-server', repository_url: server, default_branch: 'main' },
+    { name: 'wiki', repository_url: wiki, default_branch: 'main' },
+  ];
+  const repository = { name: 'shop-app', repository_url: app, default_branch: 'main', further };
+  const tickets = join(root, 'files', 'tickets');
+  const folder = join(tickets, ticket);
+  mkdirSync(folder, { recursive: true });
+  const main = await prepare_workspace(folder, ticket, repository, options);
+  const checkout = join(folder, 'shop-server');
+  for (const path of [main, checkout]) {
+    await run(path, 'switch', '-c', 'own-name');
+    await run(path, 'commit', '--allow-empty', '-m', 'work');
+    await run(path, 'push', 'origin', 'HEAD');
+  }
+  // One checkout without a branch does not cost the others theirs.
+  await run(join(folder, 'wiki'), 'switch', '--detach');
+  const work = [await head(main), await head(checkout)];
+  const done = new Map([[ticket, { ticket_id: ticket, done_at: 1, deleted: false }]]);
+  const report_path = join(root, 'report');
+  await cleanup_local_workspaces(tickets, done, 8 * 86_400, { ...options, report_path });
+  expect(readdirSync(folder)).toEqual(['logs']);
+
+  await prepare_workspace(folder, ticket, repository, options);
+  expect([await head(main), await head(checkout)]).toEqual(work);
+  expect(await run(checkout, 'branch', '--show-current')).toBe('own-name');
+}, 20_000);

@@ -4,6 +4,7 @@
   import ErrorLine from "./ErrorLine.svelte";
   import RefreshIcon from "./RefreshIcon.svelte";
   import ReviewCardMenu from "./ReviewCardMenu.svelte";
+  import { archiveFailures } from "../lib/managers/archive.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import PageLine from "./pageHeader/PageLine.svelte";
   import PageLinePlace from "./pageHeader/PageLinePlace.svelte";
@@ -29,6 +30,8 @@
   const openLabel = $derived(ticket ? "Open task" : "Open conversation");
   let cleanupNote = $state<string | null>(null);
   let error = $state<unknown>(null);
+  const archiveError = $derived(card && card.item.review_item_type !== "ticket" && card.item.owner_kind === "manager"
+    ? archiveFailures.get(card.item.owner_id) : undefined);
 
   // PageLine lifts them in the wide layout.
   $effect(() => {
@@ -92,7 +95,7 @@
   <div class="owner" data-review-place><PageLinePlace {...line} /></div>
 </div>
 {#if wideLayout.current}<PageLine {...line} placeOnPage foldControls={!card} bind:width={lineWidth} {controls} />{/if}
-{#if error}<ErrorLine {error} />{:else if cleanupNote}<p role="status" data-worker-cleanup-result>{cleanupNote}</p>{/if}
+{#if error ?? archiveError}<ErrorLine error={error ?? archiveError} />{:else if cleanupNote}<p role="status" data-worker-cleanup-result>{cleanupNote}</p>{/if}
 
 <style>
   .review-actions, .fixed, .optional, .refresh { display:flex; align-items:center; flex:none; }

@@ -7,6 +7,7 @@ import { LOGS_DIRECTORY } from '../../agent_homes/agent_home.ts';
 import { basename, dirname, join } from 'node:path';
 import { record_checkout } from './checkout_record.ts';
 import { clean_mirrors } from './mirror.ts';
+import { further_checkouts } from './further_folders.ts';
 import { clean_npm_dependency_cache } from '../npm_dependency_cache.ts';
 import { flock } from '../../core/locks/flock.ts';
 import {
@@ -16,12 +17,13 @@ import {
 import { OWNERSHIP_FILE, RETENTION_SECONDS } from '../contracts.ts';
 import {
   BUILD_CACHE_DIRECTORY,
+  WORKTREE_DIRECTORY,
   retired_ticket_folders,
   ticket_worktree,
 } from '../../files/logic/ticket_folder.ts';
 import type {
   CleanupResult,
-  CheckoutHeads,
+  TicketHeads,
   DirectoryIdentity,
   WorkspaceIdentity,
   MaybePromise,
@@ -54,8 +56,9 @@ import {
   reason_to_keep,
   remove_throwaway_files,
   remove_anchored,
-  published_checkout,
-  checkout_heads,
+  published_checkouts,
+  stashed_work,
+  ticket_heads,
   workspace_ticket_owners,
 } from './safety.ts';
 
@@ -71,6 +74,7 @@ function clear_checkout(path: string): void {
     'checkout_kind',
     'fresh_copy_notice',
     'temporary',
+    'further',
   ] as const)
     delete marker[key];
   write_json_sync(marker_path, { ...marker, workspace_id: token() });
@@ -80,11 +84,21 @@ export function detach_workspace(path: string, target: string, checkout_only: bo
     renameSync(path, target);
     return;
   }
-  renameSync(ticket_worktree(path), ticket_worktree(target));
+  const marker = JSON.parse(readFileSync(join(path, OWNERSHIP_FILE), 'utf8')) as WorkspaceMarker;
+  // The main one goes last. A stop in between leaves it, and the next start clones the others again.
+  const names = [
+    ...Object.keys(marker.further ?? {}).filter((name) => stat_sync(join(path, name))),
+    WORKTREE_DIRECTORY,
+  ];
+  const moved: string[] = [];
   try {
+    for (const name of names) {
+      renameSync(join(path, name), join(target, name));
+      moved.push(name);
+    }
     clear_checkout(path);
   } catch (error) {
-    renameSync(ticket_worktree(target), ticket_worktree(path));
+    for (const name of moved.reverse()) renameSync(join(target, name), join(path, name));
     throw error;
   }
 }
@@ -274,8 +288,24 @@ async function remove_own_throwaway_files(
   active: ReadonlySet<string>,
   options: WorkspaceCleanupOptions,
 ): Promise<void> {
-  const checkout = ticket_worktree(path);
-  if (options.apply === false || !(await entry_stat(join(checkout, '.git')))) return;
+  if (options.apply === false) return;
+  for (const checkout of await managed_checkouts(path))
+    await remove_throwaway_files_of(checkout, ticket_id, states, active, options);
+}
+async function managed_checkouts(path: string): Promise<string[]> {
+  const main = ticket_worktree(path);
+  return [
+    ...((await entry_stat(join(main, '.git'))) ? [main] : []),
+    ...(await further_checkouts(path)).map(([, checkout]) => checkout),
+  ];
+}
+async function remove_throwaway_files_of(
+  checkout: string,
+  ticket_id: string,
+  states: ReadonlyMap<string, WorkspaceState>,
+  active: ReadonlySet<string>,
+  options: WorkspaceCleanupOptions,
+): Promise<void> {
   try {
     const branch = await git(checkout, ['symbolic-ref', '--short', 'HEAD'], options);
     if ([...branch.stdout.matchAll(ticket_mentions)].some((match) => match[0] !== ticket_id))
@@ -302,14 +332,16 @@ async function done_checkout(
   states: ReadonlyMap<string, WorkspaceState>,
   active: ReadonlySet<string>,
   options: WorkspaceCleanupOptions,
-): Promise<string | CheckoutHeads> {
+): Promise<string | TicketHeads> {
   const checkout = ticket_worktree(path);
   if (!(await entry_stat(join(checkout, '.git')))) return 'Ticket artifacts remain for seven days';
-  if ((await workspace_ticket_owners(checkout, options)).some((owner) => owner !== ticket_id))
-    return 'mixed Ticket ownership requires User review';
-  const kept = await reason_to_keep(checkout, states, active, options, 'discard');
-  if (kept) return kept;
-  const published = await published_checkout(path, options);
+  for (const checkout of await managed_checkouts(path)) {
+    if ((await workspace_ticket_owners(checkout, options)).some((owner) => owner !== ticket_id))
+      return 'mixed Ticket ownership requires User review';
+    const kept = await reason_to_keep(checkout, states, active, options, 'discard');
+    if (kept) return kept;
+  }
+  const published = await published_checkouts(path, options);
   return typeof published === 'string' ? `${published}; the code waits for day seven` : published;
 }
 export async function retry_retired_workspaces(
@@ -403,7 +435,7 @@ async function cleanup_pass(
       path: string;
       served_files: boolean;
       checkout_only: boolean;
-      published?: CheckoutHeads;
+      published?: TicketHeads;
       workspace: DirectoryIdentity;
       identity?: WorkspaceIdentity;
       keep: boolean;
@@ -425,7 +457,7 @@ async function cleanup_pass(
         state = states.get(ticket_id ?? ''),
         eligible_at = state?.done_at == null ? null : state.done_at + RETENTION_SECONDS,
         expired = state?.deleted || (eligible_at !== null && now >= eligible_at);
-      let published: CheckoutHeads | undefined;
+      let published: TicketHeads | undefined;
       let cache: DirectoryIdentity | undefined;
       let identity: WorkspaceIdentity | undefined;
       let cache_outcome = 'absent';
@@ -560,12 +592,16 @@ async function cleanup_pass(
         if (item.published) {
           if (
             !(await entry_stat(checkout))?.isDirectory() ||
-            !isDeepStrictEqual(await checkout_heads(checkout, options), item.published)
+            !isDeepStrictEqual(await ticket_heads(path, options), item.published)
           )
             return 'Ticket branches changed before cleanup';
-          const status = await git(checkout, ['status', '--porcelain'], options);
-          if (status.returncode || status.stdout.trim())
-            return 'Ticket checkout contains uncommitted work';
+          for (const checkout of await managed_checkouts(path)) {
+            const status = await git(checkout, ['status', '--porcelain'], options);
+            if (status.returncode || status.stdout.trim())
+              return 'Ticket checkout contains uncommitted work';
+            const stashed = await stashed_work(checkout, options);
+            if (stashed) return stashed;
+          }
         } else if (
           !keep &&
           !state.deleted &&
@@ -573,7 +609,7 @@ async function cleanup_pass(
           (await entry_stat(checkout))?.isDirectory() &&
           (await entry_stat(join(checkout, '.git')))
         ) {
-          heads = (await checkout_heads(checkout, options)) ?? undefined;
+          heads = (await ticket_heads(path, options, 'readable')) ?? undefined;
         }
         if (!cache) return null;
         if (!same_directory(cache_path, cache)) return 'Build cache changed before removal';

@@ -568,7 +568,7 @@ it('the release chain brings a used database to the exact seed and preserves its
     assert.deepEqual(
       project_reader.read((sql) =>
         sql.all(
-          "SELECT id, repository_url, default_branch FROM projects WHERE id IN ('project_panels', 'project_wren', 'project_rewire', 'project_vylo', 'project_personal') ORDER BY id",
+          "SELECT p.id, r.repository_url, r.default_branch FROM projects p LEFT JOIN project_repositories r ON r.project_id=p.id WHERE p.id IN ('project_panels', 'project_wren', 'project_rewire', 'project_vylo', 'project_personal') ORDER BY p.id",
         ),
       ),
       [

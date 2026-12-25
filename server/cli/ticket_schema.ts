@@ -22,6 +22,8 @@ const CREATE: Record<TicketCreateKey, string> = {
   deadline: 'A date (YYYY-MM-DD) or ISO week (YYYY-Www), or null.',
   starting_branch:
     'Remote branch for the initial checkout and default pull request target, or null.',
+  repositories:
+    'Further repositories of the project that this Ticket needs too, by name (panels project show). A repository with ticket_use every_ticket comes without this. The Worker can also add one later.',
   project:
     'Project name. Default: the project of the Manager. If the Manager has none, name one, or the Worker gets no code.',
   project_id: 'Project id. Use project or project_id.',

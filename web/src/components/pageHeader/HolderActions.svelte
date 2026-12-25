@@ -8,7 +8,8 @@
   import { mutateJsonAndWaitForScreen } from "../../lib/mutate";
   import { queries } from "../../lib/queryCatalogue";
   import { restoreManager } from "../../lib/managers/restore";
-  import { managerRetirement } from "../ManagerRetirementDialog.svelte";
+  import { managerDeletion } from "../ManagerRetirementDialog.svelte";
+  import { archiveManager } from "../../lib/managers/archive.svelte";
   import { machineName } from "../../lib/ticketMachines";
 
   let { owner, machineId, settled = false, archived = false, error = $bindable(null), at = undefined, onclose = undefined, menuState = $bindable(false), lead = [] }: {
@@ -27,7 +28,7 @@
   let move = $state<{ openDialog: () => void } | null>(null);
   let busy = $state(false);
 
-  const retire = managerRetirement();
+  const deleteManager = managerDeletion();
 
   async function change(write: () => Promise<unknown>): Promise<void> {
     busy = true;
@@ -49,10 +50,10 @@
       : archived ? [{ id: "restore", label: "Restore", disabled: busy, run: () => void change(() => restoreManager(owner.id)) }]
       : [
         { id: "settle", label: settled ? "Reopen" : "Settle", disabled: busy, run: () => void change(() => setSettled(owner.id, !settled)) },
-        { id: "archive", label: "Archive…", disabled: busy, run: () => retire("archive", owner.id) }
+        { id: "archive", label: "Archive", disabled: busy, run: () => void archiveManager(owner.id) }
       ]),
     ...(settled ? [] : [{ id: "move", label: "Move machine…", value: machineName(undefined, machineId, machines.data?.machines), run: () => move?.openDialog() }])
-  ], owner.kind === "manager" ? [{ id: "delete", label: "Delete…", destructive: true, disabled: busy, run: () => retire("delete", owner.id) }] : []]);
+  ], owner.kind === "manager" ? [{ id: "delete", label: "Delete…", destructive: true, disabled: busy, run: () => deleteManager(owner.id) }] : []]);
 </script>
 
 <WorkMoveDialog bind:this={move} {owner} currentMachineId={machineId} trigger="status" />

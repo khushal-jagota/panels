@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  mkdirSync,
   mkdtempSync,
   openSync,
   readdirSync,
@@ -13,7 +14,7 @@ import {
   closeSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
 import { afterEach, expect, test } from 'vitest';
 import {
@@ -23,6 +24,7 @@ import {
   verify_update_snapshot,
 } from './capture.ts';
 import { apply_retention, check_snapshot, verified_snapshots } from './evidence.ts';
+import { restore_database_snapshot } from './restore.ts';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -46,9 +48,13 @@ function home() {
 }
 const bytes = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
 
-test('a staged copy larger than the stopped database shrinks to it', async () => {
+test('a staged copy larger than the stopped database shrinks to it, and the memory comes back', async () => {
   // A VACUUM or a freed tail after the staged check leaves a shorter file to match.
   const { database, backups } = home();
+  const folder = dirname(database);
+  mkdirSync(join(folder, 'memory/copy'), { recursive: true });
+  writeFileSync(join(folder, 'memory/copy/database.dump'), 'saved');
+  writeFileSync(join(folder, 'memory/state.json'), JSON.stringify({ database_password: 'secret' }));
   const staged = await stage_database_copy(database, backups);
   const db = new BetterSqlite3(database);
   db.exec('DELETE FROM rows WHERE id > 200; VACUUM');
@@ -59,6 +65,11 @@ test('a staged copy larger than the stopped database shrinks to it', async () =>
   });
   expect(bytes(join(snapshot, 'database.sqlite'))).toBe(bytes(database));
   expect(await check_snapshot(snapshot)).toBeDefined();
+  expect(readdirSync(join(snapshot, 'files/memory'))).toEqual(['database.dump']);
+  writeFileSync(join(folder, 'memory/copy/database.dump'), 'later');
+  await restore_database_snapshot(snapshot, database, { live_stopped: true });
+  expect(readFileSync(join(folder, 'memory/copy/database.dump'), 'utf8')).toBe('saved');
+  expect(readdirSync(join(folder, 'memory'))).toContain('load-copy');
 });
 
 test('a damaged image fails the late check and leaves retention and restore', async () => {

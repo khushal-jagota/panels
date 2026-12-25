@@ -80,6 +80,8 @@ Charts read the shared, dated [measures](measures.md) and datasets. The server d
 
 A table can hold authored rows or bind to a dataset. The binding selects a date, dimensions, or numeric fields for its columns and specifies how many recent periods to display. The table refreshes with the page readings after the source publishes results. A note reports unavailable data and incomplete coverage.
 
+An `html` block shows an HTML file live, in the same sealed frame as a proposal. `panels page edit` packs the pictures, styles and scripts of the file into it and sends it first. The home keeps its own copy (`manager_page_html`), and the block then names that copy. So the page stays as it was saved when the file changes or goes, and an agent saves the page again to show a new version. A copy leaves with the page that last named it. Everyone who can read the page can read its copies. Tall HTML scrolls in a window of at most 640 pixels or 70% of the screen height, and it never opens to its whole length on the page, because a side panel inside it would then be as tall as the whole HTML. Full screen shows more. A form in it cannot send answers.
+
 The page can name one chart or checklist block as its **headline**: `page.headline = {block_id, deadline?}`. Regular Staff computes its status: a chart from its own target, and a checklist from whether every item is done by the optional deadline. The web and desktop sidebars show the status on hover.
 
 The owner, Chief, Managers, and Workers talk through Send Message, which delivers a real prompt into the recipient's conversation. Two Managers can message each other. That is speech, not authority over each other's Tickets.
@@ -109,7 +111,7 @@ The User and The Boss can settle a Manager. A Manager cannot settle another Mana
 
 Only the owner and the Chief can archive, restore or delete a Manager. The Manager's menu, **Settings › Archived** and `panels manager` offer the same actions.
 
-**Archive ends a Manager and keeps its record.** The Manager stops, also in the middle of a turn. It leaves the sidebar for Settings › Archived. Its chat, page, files and done Tickets stay readable. Its open and backlogged Tickets go to the Chief or to a Manager that the caller names, and their Workers keep going. An archived Manager is also settled, so every rule for settled Managers covers it. In addition, it takes no message, no notice and no new Ticket.
+**Archive ends a Manager and keeps its record.** The Manager stops, also in the middle of a turn. It leaves the sidebar for Settings › Archived. Its chat, page, files and done Tickets stay readable. Its open and backlogged Tickets go to the Chief or to a Manager that the caller names, and their Workers keep going. In the web, Mac and iPhone apps, one press on Archive archives, with no question, and the Tickets go to the Chief. The Manager leaves the screen at the press. If the archive fails, it comes back with the reason. After a lost answer, the app reads the Manager again before it reports a failure. An archived Manager is also settled, so every rule for settled Managers covers it. In addition, it takes no message, no notice and no new Ticket.
 
 **Restore makes it active again**, at its old place in the sidebar and with the same chat. Tickets that moved stay with their new holder. If the old agent still runs, new messages wait until its process is gone. So one chat never has two agents.
 
@@ -158,6 +160,7 @@ Chief and Manager recaps keep the time of their latest nonempty recap. Manager l
 - `server/managers/`: the record, settlement, archive and deletion (`service.ts`), launch settings, and avatars (`logic/avatar.ts` holds the catalog and the default rule).
 - `server/managers/supervisors.ts`: the agent key and the ID of the Chief and of each Manager, and `ORDINARY_MANAGERS`, the read that leaves The Boss out. Every list of Managers uses it.
 - `server/pages/`: page charts, readings, and headlines.
+- `server/managers/page_html.ts`: the copies of the HTML on a page. `server/cli/page_files.ts` sends them.
 - `server/packages/`: the format, Add, drafts and Publish. `package_list/`: the list service and its runbook.
 - `server/schedules/`: the clock, saved Ticket definitions, commands and API.
 - `server/needs/`: notices and the mover that delivers them.

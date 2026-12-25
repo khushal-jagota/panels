@@ -263,7 +263,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       const { confirmation } = await api.get(server, `/api/managers/${item.id}/deletion`);
       await head.click({ button: 'right' });
       await rowMenu.locator('[data-page-action="delete"]').click();
-      const dialog = page.locator('dialog[data-manager-retirement="delete"]');
+      const dialog = page.locator('dialog[data-manager-deletion]');
       await dialog.getByRole('radio', { name: 'Delete it too' }).check();
       const [asked] = await Promise.all([
         page.waitForRequest((request) => request.method() === 'DELETE'),

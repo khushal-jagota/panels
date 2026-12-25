@@ -1419,11 +1419,16 @@ test('the Chief door makes each app body whole against what runs', async () => {
       reasoning_effort: null,
     });
     await send('iphone effort behind it', { reasoning_effort: 'low' });
-    expect(
-      f.core.conversations
-        .get('chief-conversation')!
-        .held_prompts.map((held) => held.selection_change),
-    ).toEqual([
+    // The apps read the change of each waiting message, to say what Send now switches to.
+    const shown = f.database.read((sql) =>
+      read_conversation_state(sql, {
+        conversation_id: 'chief-conversation',
+        is_running: true,
+        steering_backends: [],
+        now_ms: 0,
+      }),
+    )!;
+    expect(shown.held_prompts.map((held) => held.selection_change)).toEqual([
       { model: 'next-model', reasoning_effort: null },
       { model: 'next-model', reasoning_effort: 'low' },
     ]);

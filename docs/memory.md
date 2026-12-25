@@ -1,0 +1,65 @@
+# Self-improving staff
+
+Regular Staff can remember how the owner judges work, so that agents do not make the same mistake twice. The memory is [GBrain](https://github.com/garrytan/gbrain), which ships in the package and runs beside the server. It is off until the owner sets it up in Settings → Self-improving staff. The card in the sidebar opens that page. No screen shows the memory itself.
+
+Nothing writes notes yet. An agent can read and save with `panels memory`, but no skill tells it to.
+
+## How it runs
+
+```
+agent ── panels memory ──► server ──► GBrain server ──┐
+                             │        job worker ─────┼──► Postgres
+                             │        the night ──────┘
+                             └◄── a question of GBrain, answered by the agent of the owner
+```
+
+- The server starts three programs when the memory is on: Postgres, one GBrain server and GBrain's job worker. They listen on this machine only. A program that ends starts again. With the memory off, none of them runs.
+- An agent reaches GBrain only through `panels memory commands` and `panels memory use`. The server is therefore the one place that can refuse. Every Worker, every Manager and The Boss can use every command, for a read and for a write. Only the User can change the settings of the memory. A command gets GBrain's answer without a change.
+- After a sudden stop of the machine, searches and saves work again within seconds. The job worker waits up to a few minutes, because GBrain keeps the lock of the old one that long.
+
+## The night
+
+GBrain's own night, `gbrain dream`, tidies the notes and writes pages about themes that come back. It starts at a quiet moment between 01:00 and 05:00 in the time zone of the owner. A moment is quiet when no agent works. If no moment is quiet, the night starts at 05:00. If the home was off, it starts when the home is back. A night that a stop cut short runs again. Searches and saves work during the night.
+
+GBrain counts the failures of a step and stops asking after three in a day. The page then shows "Try again", which clears that count.
+
+## Which agent answers
+
+The owner chooses one agent of the home machine and two models. The small model reads the notes, and the middle one writes the pages. Claude, Codex and Antigravity have the newest models of a family filled in, so a new model takes over by itself. The families stand in the manifest of each driver. GBrain asks Claude by itself. For the other agents, the server answers at a private address in the usual OpenAI form. Codex and Antigravity get one question without a conversation. Every other agent gets a conversation that Regular Staff does not record. A tool that it asks for ends the question, but an agent that does not ask can use its tools, as in every conversation.
+
+If the agent goes away or the owner switches its model off, searches and saves go on, because they need no model. No night starts, and the page says why. The night runs when the two models are there again.
+
+An agent that is signed in on another machine only cannot answer. The questions run on the account of the home, in an empty folder.
+
+At a usage limit, the server gives GBrain the answer 429, and GBrain waits and tries again. For a login that ended, it gives 401, and GBrain stops at once.
+
+By day, GBrain asks the small model one question for each saved page, to read its facts. For agents other than Claude it is the middle model. GBrain's limit in dollars for this work counts only for its built-in database, so with Postgres there is no limit for a day.
+
+The token count comes from GBrain's record. It is not in the normal usage. It leaves out failed questions and search.
+
+## Files, backup and restore
+
+Everything is in `data/memory`. The pages are in `pages`, the database is in `database`, and `logs` holds the last night.
+
+- A [backup](backups.md) and a [move of the home](environments.md) hold only `data/memory/copy`: a database dump, the pages, the choices and the GBrain version. It has no password, token or search key, so the owner enters the search key again after a restore. If the copy fails, the backup goes on with the older copy and the log says so.
+- Before a new GBrain version changes the database, the server makes `copy-before-update`. If the owner goes back to the older release, that copy is loaded.
+- A restored memory starts as a new GBrain installation that takes over the pages, because GBrain ties a page folder to one machine and one path.
+- **Never open a copy on the machine where its home still runs.** The take-over removes the marks of the living home, which then refuses to save.
+
+## What we change in GBrain's settings
+
+GBrain's list of claims in the night is off. Its reports about usage are off. It never updates itself. It keeps no archive of conversations. It reads the notes for themes from `sources/notes`. All other settings are GBrain's own. `server/memory/service.ts` holds the list.
+
+## How a release gets the programs
+
+`server/memory/release.json` names each file with its version and checksum. They come from the public repository [khushal-jagota/gbrain](https://github.com/khushal-jagota/gbrain). The build stops if a checksum differs. [Take in a new GBrain](../ops/runbooks/gbrain-update.md) says how to change them.
+
+Postgres is a build of theseus-rs. We pack it again without the parts that we do not ship. The Mac files carry an ad hoc signature of their makers. A Mac accepts that, because the package comes through the Mac app or the install script and never through a browser.
+
+## The iPhone app
+
+It shows no card and no page for this yet.
+
+## Code
+
+`server/memory/`: `service.ts` (start, night, stop), `gbrain.ts` and `postgres.ts` (the programs), `answers.ts` and `agents.ts` (questions), `copy.ts` (backup), `release_programs.ts` (package). `web/src/components/settings/MemorySettings.svelte` is the page.

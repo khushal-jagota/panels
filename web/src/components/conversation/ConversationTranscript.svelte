@@ -28,7 +28,7 @@
     turnEndingStatus,
     TURN_STOPPED_STATUS,
   } from "../../lib/conversation/transcript";
-  import { modelDisplayName } from "../../lib/conversation/composer";
+  import { runValuesName } from "../../lib/conversation/composer";
   import type { BackendModel } from "../../lib/conversation/wire";
   import { SvelteSet } from "svelte/reactivity";
 
@@ -58,12 +58,6 @@
     models?: readonly BackendModel[];
     ownSenderLabel?: string | null;
   } = $props();
-
-  function runValuesLine(model: string | null, reasoningEffort: string | null): string {
-    const parts = [modelDisplayName(models, model) ?? "the backend's own model"];
-    if (reasoningEffort) parts.push(reasoningEffort.charAt(0).toUpperCase() + reasoningEffort.slice(1));
-    return `Model changed to ${parts.join(" ")}`;
-  }
 
   /** Which items the reader opened, by row key. Each row draws its own transcript, so this
    *  lives as long as the row. */
@@ -118,7 +112,7 @@
     {:else if item.row.kind === "permission_ask" || item.row.kind === "user_input"}
       <AskItem row={item.row} {activityUncertain} {destinationName} {conversationId}/>
     {:else if item.row.kind === "model_changed"}
-      <SystemLine mark="model" role="separator" data-conversation-row="model_changed">{runValuesLine(item.row.model, item.row.reasoningEffort)}</SystemLine>
+      <SystemLine mark="model" role="separator" data-conversation-row="model_changed">Model changed to {runValuesName(models, item.row.model, item.row.reasoningEffort)}</SystemLine>
     {:else if item.row.kind === "context_compacted"}
       <!-- The seam the old pane drew for the same thing, in the same stylesheet. What was
            before it has gone from the agent's memory, and a thread that just stopped

@@ -2,6 +2,7 @@ import { lstat } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { path_is_within } from '../../core/path_containment.ts';
 import { is_private_ticket_name } from '../../files/logic/paths.ts';
+import { MEMORY_COPY } from '../../memory/configuration.ts';
 import { relative_manifest, sha256_file } from './checksums.ts';
 import type {
   ChecksumManifest,
@@ -68,7 +69,7 @@ export async function server_state_manifest(
     ancestor = dirname(ancestor);
   }
   await file(key);
-  for (const name of ['files', 'skills', 'secrets'] as const) {
+  for (const name of ['files', 'skills', 'secrets', MEMORY_COPY] as const) {
     const directory = join(root, name);
     if (!(await info(directory))) continue;
     const tree = await relative_manifest(directory, {

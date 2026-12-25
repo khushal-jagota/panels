@@ -70,6 +70,8 @@ export async function run(
         return await (await import('../previews/cli/index.ts')).run_preview_command(invocation);
       case 'file':
         return await (await import('../files/cli/index.ts')).run_file_command(invocation);
+      case 'memory':
+        return await (await import('../memory/cli/index.ts')).run_memory_command(invocation);
       case 'dataset':
         return await (await import('../datasets/cli/index.ts')).run_dataset_command(invocation);
     }

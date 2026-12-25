@@ -4,9 +4,11 @@
   import NotificationSettings from "../components/settings/NotificationSettings.svelte";
   import AgentSettings from "../components/settings/AgentSettings.svelte";
   import ScheduleSettings from "../components/settings/ScheduleSettings.svelte";
+  import ProjectSettings from "../components/settings/ProjectSettings.svelte";
   import WorkerSettings from "../components/settings/WorkerSettings.svelte";
   import PackageSettings from "../components/settings/PackageSettings.svelte";
   import ArchivedSettings from "../components/settings/ArchivedSettings.svelte";
+  import MemorySettings from "../components/settings/MemorySettings.svelte";
   import UsageSettings from "../components/settings/UsageSettings.svelte";
   import MachineSettings from "../components/settings/MachineSettings.svelte";
   import DeviceSettings from "../components/settings/DeviceSettings.svelte";
@@ -24,10 +26,12 @@
   {#if section === "appearance"}<AppearanceSettings />
   {:else if section === "notifications"}<NotificationSettings />
   {:else if section === "agents"}<AgentSettings {detail} />
+  {:else if section === "projects"}<ProjectSettings {detail} />
   {:else if section === "schedules"}<ScheduleSettings />
   {:else if section === "workers"}<WorkerSettings {detail} />
   {:else if section === "packages"}<PackageSettings {detail} />
   {:else if section === "archived"}<ArchivedSettings />
+  {:else if section === "self-improving"}<MemorySettings />
   {:else if section === "usage"}<UsageSettings tab={parseUsageSelection(detail ? [detail] : [])?.tab ?? "limits"} />
   {:else if section === "devices"}<DeviceSettings {detail} />
   {:else if section === "machines"}<MachineSettings {detail} />

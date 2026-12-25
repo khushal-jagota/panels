@@ -10,6 +10,7 @@
     disabled = false,
     showSteer = false,
     running = false,
+    sendNowSwitches = false,
     onDiscard,
     onPromote,
     onEdit
@@ -19,6 +20,8 @@
     disabled?: boolean;
     showSteer?: boolean;
     running?: boolean;
+    /** Send now shows beside the menu, because it switches the model. */
+    sendNowSwitches?: boolean;
     onDiscard?: () => Promise<unknown> | void;
     onPromote?: (mode: "send_now" | "steer") => Promise<unknown> | void;
     onEdit?: () => Promise<unknown> | void;
@@ -100,6 +103,16 @@
 </script>
 
 {#if canAct}
+  {#if sendNowSwitches && onPromote}
+    <button
+      type="button"
+      class="chat-qrow-switch"
+      data-conversation-held-switch
+      title="Stop the running turn, switch, and run this next"
+      disabled={busy || disabled}
+      onclick={() => void act(() => onPromote?.("send_now"))}
+    >Send now to switch</button>
+  {/if}
   <span class="chat-qrow-anchor" style:display={contextOnly ? "contents" : undefined} bind:this={anchor}
     {@attach contextMenu("[data-conversation-held-row]", (at) => void showMenu(false, at))}>
     {#if !contextOnly}
@@ -198,6 +211,22 @@
 
 <style>
   .chat-qrow-anchor { position: relative; display: inline-flex; }
+  .chat-qrow-switch {
+    flex: none;
+    height: 28px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--cv-r-pill);
+    background: var(--cv-control);
+    color: var(--cv-ink);
+    font: var(--cv-weight-label) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color var(--cv-dur-fast) var(--cv-ease-out);
+  }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .chat-qrow-switch:hover:not(:disabled) { background: var(--cv-control-edge); } }
+  .chat-qrow-switch:disabled { color: var(--cv-t3); cursor: default; }
+  .chat-qrow-switch:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: 2px; }
   .chat-qrow-more {
     flex: none;
     display: inline-grid;

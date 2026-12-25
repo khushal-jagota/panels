@@ -1,5 +1,6 @@
 import { clear_abandoned_server_state } from './abandoned_state_cleanup.ts';
 import { writeSync } from 'node:fs';
+import type { MemoryRuntime } from '../memory/composition.ts';
 import type { AreaLoopOptions } from '../areas.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import { loadConfig, SHUTDOWN_GRACE_SECONDS } from './config.ts';
@@ -71,6 +72,10 @@ export interface TestCompositionContext extends ConversationCompositionContext {
   core?: SqliteProcessConversationSystem;
   conversationSystem?: ConversationSystem;
 }
+export interface MemoryCompositionContext extends ConversationCompositionContext {
+  readonly core: SqliteProcessConversationSystem | undefined;
+  readonly backends: BackendHttpRuntime;
+}
 export interface ServerOptions {
   config?: Config;
   httpExposure?: HttpExposure;
@@ -80,6 +85,7 @@ export interface ServerOptions {
   onShutdownComplete?: ShutdownCompletion;
   createExecutor?: (context: ExecutorCompositionContext) => HomeExecutorRegistry | null;
   createUsageService?: (context: ConversationCompositionContext) => RecordedUsageService;
+  createMemory?: (context: MemoryCompositionContext) => MemoryRuntime;
   createBackendServices?: (context: ConversationCompositionContext) => BackendHttpRuntime;
   enableWorkerReadiness?: boolean;
   beforeWorkerReadinessPoll?: () => boolean;
@@ -219,7 +225,12 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       stages.own('publication', services.revokeSignal);
       stages.own('record admission and subscriptions', () => areas.sealRecord());
       // Stop order is explicit; every independent stop starts before a drain waits.
-      for (const resource of [services.recorded_usage, services.background, services.environments])
+      for (const resource of [
+        services.recorded_usage,
+        services.background,
+        services.memory,
+        services.environments,
+      ])
         resource.begin(stages, stop);
       stages.own('environment setup', () =>
         services.environmentsStarting?.catch((error: unknown) =>

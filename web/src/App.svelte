@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { leavingManagers } from "./lib/managers/archive.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { arrive, leave } from "./lib/motion/presence";
   import { queries } from "./lib/queryCatalogue";
@@ -24,6 +25,7 @@
   import BoardRoute from "./routes/BoardRoute.svelte";
   import AddIPhone from "./components/AddIPhone.svelte";
   import { addIPhone, continueAddIPhone, offerIPhone } from "./lib/iphone/addIPhone.svelte";
+  import { offerMemory } from "./lib/memory/memory";
   import { offerStickers, stickerOfferShown } from "./lib/stickers/offer";
   import { sidebarQueue, sidebarRequests, type SidebarCard } from "./lib/sidebarCards";
   import ShellStatus from "./components/ShellStatus.svelte";
@@ -109,7 +111,8 @@
       const ticket = presented?.ticketsById.get(id);
       return ticket?.awaiting_approval && !ticket.conversation_signal?.message_for_owner && ticket.group !== "awaiting_answer";
     });
-    return Math.max(0, (presented?.globalCounts?.review ?? 0) - left.length);
+    const archiving = presented?.messages.filter(message => message.kind === "manager" && leavingManagers.has(message.id)).length ?? 0;
+    return Math.max(0, (presented?.globalCounts?.review ?? 0) - left.length - archiving);
   });
 
   // A server receipt can predate the Mac restart, or a dismissed failure.
@@ -274,6 +277,9 @@
     offerStickers(presented.managers.filter(manager => !manager.settled), sidebar.dismiss);
   });
   $effect(() => stickerOfferShown($sidebar));
+  // The iPhone's step goes first, for the same reason.
+  const memory = createQuery(() => ({ ...queries.memory(), enabled: iPhoneOffered && !!presented }));
+  $effect(() => offerMemory(memory.data));
   let route = $state<ShellDestination>(parseRoute());
   let reviewTicket = $state<string | null>(null);
   const ticketPage = $derived(route.workspace?.selection.kind === "ticket" ? route.workspace.selection.id : null);

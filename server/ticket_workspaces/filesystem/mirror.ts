@@ -69,6 +69,16 @@ async function fill(
     await rm(partial, { recursive: true, force: true });
   }
 }
+export async function fill_missing_mirror(
+  repository_url: string,
+  options: WorkspaceOptions,
+): Promise<void> {
+  if (
+    options.mirror_root !== undefined &&
+    !(await entry_stat(join(options.mirror_root, `${mirror_name(repository_url)}.git`)))
+  )
+    await with_mirror(repository_url, options, async () => {});
+}
 /**
  * The mirror lock stays held while `use` runs, so cleanup cannot remove the mirror under a clone.
  */

@@ -91,6 +91,11 @@ export function modelDisplayName(
   return model_name(value, match?.resolved_display_name ?? match?.display_name);
 }
 
+export function runValuesName(models: Parameters<typeof modelDisplayName>[0], model: string | null, reasoningEffort: string | null): string {
+  const name = modelDisplayName(models, model) ?? "the backend's own model";
+  return reasoningEffort ? `${name} ${reasoningEffort.charAt(0).toUpperCase()}${reasoningEffort.slice(1)}` : name;
+}
+
 export function preselectedValue(
   currentValue: string | null,
   whatItWouldStartOn: string | null | undefined

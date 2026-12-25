@@ -235,7 +235,7 @@ A busy agent is not a refusal. The sender picks how a busy agent meets the messa
 
 The recipient's machine prepares and verifies all attachments before the steer deadline starts. Text steers and turn completion can proceed during the transfer. If the same turn still accepts the message, it receives the original text and attachments. If the turn changes, the same message waits for the next eligible prompt. Older machines hold attachment messages until the turn ends.
 
-A model change or a refused steer waits in the queue with a visible reason. A held message promoted to steer keeps its place when the steer is refused. **Stop** interrupts the current turn.
+A steer that changes the model or the reasoning level waits, because a running turn cannot change them. In the web app and the iPhone app, the message names the model and level that it switches to and offers **Send now to switch**. A refused steer also waits. A held message promoted to steer keeps its place when the steer is refused. **Stop** interrupts the current turn.
 
 Stop also works before the agent answers a new prompt. If no machine fetched the prompt yet, the save of the Stop also refuses its messages, so nothing sends them later. The conversation says that each one was stopped before the agent got it. If a machine already fetched the prompt, Stop waits for the answer and then ends the turn. If the machine process then ends and never had the prompt, its messages are refused too. The conversation stays, also when it has no other message. Messages that wait in the queue go out after the Stop. A one-time notice from Regular Staff, such as the end of a background command, that is part of the stopped prompt is refused with it, and the conversation shows it.
 

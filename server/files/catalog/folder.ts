@@ -7,7 +7,7 @@ import type { Dirent } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { absent } from '../logic/listing.ts';
-import { symlink, is_private_manager_name, is_private_ticket_name } from '../logic/paths.ts';
+import { symlink, is_private_manager_name, is_private_ticket_entry } from '../logic/paths.ts';
 import type { CatalogEntry, FolderListing } from '../contracts.ts';
 /** An owner folder under a symlink lists nothing. */
 export function unsafe_root(root: string): boolean {
@@ -27,13 +27,13 @@ async function page(path: string): Promise<boolean> {
   const index = join(path, 'index.html');
   return Boolean((await lstat(index).catch(absent(index, null)))?.isFile());
 }
-export function private_name(ticket: boolean, name: string): boolean {
-  return ticket ? is_private_ticket_name(name) : is_private_manager_name(name);
+export function private_name(root: string, ticket: boolean, name: string): boolean {
+  return ticket ? is_private_ticket_entry(root, name) : is_private_manager_name(name);
 }
 async function reachable(root: string, directory: string, ticket: boolean): Promise<boolean> {
   if (!directory) return true;
   const parts = directory.split('/');
-  if (private_name(ticket, parts[0]!)) return false;
+  if (private_name(root, ticket, parts[0]!)) return false;
   let path = root;
   for (const part of parts) {
     path = join(path, part);
@@ -52,7 +52,7 @@ export async function list_folder(
   const listed =
     unsafe_root(root) || !(await reachable(root, directory, ticket))
       ? []
-      : await visible(folder, (name) => !directory && private_name(ticket, name));
+      : await visible(folder, (name) => !directory && private_name(root, ticket, name));
   const entries: { name: string; opens: string | null; modified: number; count: number }[] = [];
   for (const entry of listed) {
     const path = directory ? directory + '/' + entry.name : entry.name,
@@ -120,7 +120,7 @@ export async function listed_targets(
     } catch {
       continue;
     }
-    if (private_name(ticket, parts[0]!)) continue;
+    if (private_name(root, ticket, parts[0]!)) continue;
     let path = root;
     for (const [index, part] of parts.entries()) {
       path = join(path, part);
