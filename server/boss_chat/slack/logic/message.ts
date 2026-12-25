@@ -9,6 +9,7 @@ export function is_typed(message: SlackMessage): boolean {
   return (
     Boolean(message.client_msg_id && message.text?.trim()) &&
     !by_a_program(message) &&
+    message.subtype !== 'me_message' &&
     !message.edited &&
     !message.files?.length &&
     !message.attachments?.some(({ is_share }) => is_share)
@@ -17,7 +18,11 @@ export function is_typed(message: SlackMessage): boolean {
 /** Null is for a message that gets no answer: of another person or a program, an edit, a deletion. */
 export function judge(message: SlackMessage, link: SlackLink): 'typed' | 'not_typed' | null {
   if (message.user !== link.member || by_a_program(message)) return null;
-  if (message.subtype && !['file_share', 'thread_broadcast'].includes(message.subtype)) return null;
+  if (
+    message.subtype &&
+    !['file_share', 'thread_broadcast', 'me_message'].includes(message.subtype)
+  )
+    return null;
   return is_typed(message) ? 'typed' : 'not_typed';
 }
 

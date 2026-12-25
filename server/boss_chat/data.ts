@@ -6,6 +6,7 @@ import { CHIEF, OWNER } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { CHIEF_AGENT_KEY, IS_CHIEF_CONVERSATION } from '../managers/supervisors.ts';
 import { recipient_lifecycle } from '../message_delivery/data/lifecycles.ts';
+import { message_row } from '../message_delivery/data/messages.ts';
 
 /** Everything up to `sequence` is done. Null means that The Boss had no conversation yet. */
 export interface Position {
@@ -109,6 +110,7 @@ const SHOWN = [
   'dangerous_mode_released',
   'turn_ended',
   'prompt_delivery_refused',
+  'prompt_delivery_uncertain',
   'prompt_discarded',
 ] satisfies ConversationEventKind[];
 
@@ -189,6 +191,14 @@ export function was_dropped_by_reset(sql: ReadSql, conversation_id: string): boo
   return (
     conversation_id !== current_conversation(sql) || recipient_lifecycle(sql, CHIEF).retiring !== 0
   );
+}
+/** The home can put an uncertain message back in the queue, or learn later that it arrived. */
+export function is_still_uncertain(
+  sql: ReadSql,
+  conversation_id: string,
+  message_id: string,
+): boolean {
+  return message_row(sql, conversation_id, message_id)?.state === 'uncertain';
 }
 /** The question that this event asks, while it waits for the User. */
 export function waiting_question(sql: ReadSql, event: BossEvent): ConversationEventPayload | null {
