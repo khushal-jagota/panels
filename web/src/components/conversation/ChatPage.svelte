@@ -3,8 +3,8 @@
   import { getContext, onDestroy, untrack } from "svelte";
   import { answersKind, chatAnswersOwner, copyAddress, needsCopy, pageName, readCopy, savedAnswers, sentFromHere,
     type ChatAnswersOwner, type ChatPage, type MessagePages } from "../../lib/chatPages/chatPage";
-  import type { AnswerFields } from "../../lib/htmlAnswers";
-  import { answerFields, answersIn, forgetAnswers, moveAnswers } from "../../lib/htmlAnswersKept.svelte";
+  import { pressedText, type AnswerFields } from "../../lib/htmlAnswers";
+  import { answersIn, forgetAnswers, moveAnswers, pageAnswers } from "../../lib/htmlAnswersKept.svelte";
   import { sendAnswers } from "../../lib/sendAnswers";
   import AnswersBar from "../AnswersBar.svelte";
   import LivePage from "../proposalCard/LivePage.svelte";
@@ -41,7 +41,7 @@
 
   const answers = $derived(answersIn(scope, id));
   const kind = $derived(owner && source !== undefined ? answersKind(source) : null);
-  const sent = $derived(owner && key ? sentFromHere(owner, key) : null);
+  const sent = $derived(owner && key ? sentFromHere(owner, conversationId, key) : null);
   const isSaved = $derived(message?.answered(page.place) ?? false);
   let saved = $state.raw<AnswerFields>([]);
   $effect(() => {
@@ -55,12 +55,14 @@
   let sending = $state(false);
   const waits = $derived(kind === "press" && !answered && answers.count > 0);
   $effect(() => {
-    if (waits) untrack(() => { if (!sending && live?.pressedJustNow()) void send(); });
+    const press = waits ? live?.pressedAnswer() : null;
+    const text = press && pressedText(pageAnswers(scope, id), press);
+    if (text) untrack(() => { if (!sending) void send(text); });
   });
-  async function send(): Promise<string | null> {
+  async function send(text: string): Promise<string | null> {
     if (!owner || !key) return null;
     sending = true;
-    const error = await sendAnswers(owner, answers.text, { ...key, fields: answerFields(scope, id) });
+    const error = await sendAnswers(owner, text, { conversationId, page: { ...key, fields: pageAnswers(scope, id)?.fields ?? [] } });
     sending = false;
     return error;
   }

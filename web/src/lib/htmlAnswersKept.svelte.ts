@@ -29,7 +29,7 @@ export function forgetAnswers(scope: string): void {
   try { localStorage.removeItem(PREFIX + scope); } catch { /* Nothing was kept. */ }
 }
 
-export const answerFields = (scope: string, page: string): AnswerFields => pagesOf(scope)[page]?.fields ?? [];
+export const pageAnswers = (scope: string, page: string): PageAnswers | undefined => pagesOf(scope)[page];
 /** A message that was still on its way is now saved, so its pages start again under another scope. */
 export function moveAnswers(from: string, to: string, page: string): void {
   const { [page]: moved, ...rest } = pagesOf(from);

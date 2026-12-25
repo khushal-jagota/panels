@@ -6,6 +6,7 @@
   import { appearance } from "../../lib/appearance.svelte";
   import { panelsOrigin } from "../../lib/appPreview";
   import { registerEscapeCloser } from "../../lib/keyboard/layer.svelte";
+  import type { AnswerPress } from "../../lib/htmlAnswers";
   import { FRAME_HEIGHT_LIMIT, FRAME_SEAL, frameDocument, frameFont, frameLink, frameThemeCss, isWholePage, readFrameMessage, type FrameAct, type FramePress } from "../../lib/proposalCard/frame";
   import { guessedHeight } from "../../lib/proposalCard/guessedHeight";
   import { keepHeight, lastHeight } from "../../lib/proposalCard/htmlHeights";
@@ -96,6 +97,7 @@
   let freeing: ReturnType<typeof setTimeout> | undefined;
   /** When a person last pressed in the HTML. */
   let heardAt = -Infinity;
+  let answerPress = $state.raw<(AnswerPress & { at: number }) | null>(null);
   const column = () => place?.closest("[data-page-scroll]") ?? place;
   // A touch screen has no pointer that rests, and its :hover can come late.
   const pointed = () => matchMedia("(hover: hover)").matches && (column()?.matches(":hover") ?? false);
@@ -241,6 +243,7 @@
         // A press counts only if it is newer than the last focus in the page.
         const at = performance.now() - data.age;
         heardAt = at;
+        if (data.answer) answerPress = { ...data.answer, at };
         if (at > backAt) pressedAt = at;
         if (data.href !== undefined) follow(data.href, data.inPart ? new Set() : files, data.direct === true);
       };
@@ -311,8 +314,8 @@
     }, 50);
   }
 
-  /** True when a person pressed in the HTML a moment ago. The writer of the HTML cannot say it. */
-  export const pressedJustNow = (): boolean => within(1000, heardAt);
+  /** The answer that a person pressed in the HTML a moment ago. The writer of the HTML cannot say it. */
+  export const pressedAnswer = (): AnswerPress | null => (answerPress && within(1000, answerPress.at) ? answerPress : null);
 
   let stopEscape = () => {};
   export async function openFull(): Promise<void> {

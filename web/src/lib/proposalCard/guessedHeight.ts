@@ -7,18 +7,34 @@ const NOTHING = new Set(["SCRIPT", "STYLE", "TITLE", "TEMPLATE", "DATALIST", "LI
 const INLINE = new Set(["A", "B", "BR", "CODE", "EM", "I", "SMALL", "SPAN", "STRONG", "LABEL"]);
 const CONTROL = 34;
 
+const PROPERTIES = ["height", "min-height", "display", "grid-template-columns"];
+/** The rules of a style sheet that say something about a height. */
+function rulesOf(css: string): { selectors: string; values: Record<string, string> }[] {
+  return css.split("}").flatMap((rule) => {
+    const [body = "", selectors = ""] = rule.split("{").reverse();
+    const values = Object.fromEntries(body.split(";").flatMap((one) => {
+      const [name = "", value] = one.split(":", 2);
+      return value?.trim() && PROPERTIES.includes(name.trim()) ? [[name.trim(), value]] : [];
+    }));
+    // `:has` looks at all that stands in an element.
+    return Object.keys(values).length && !selectors.includes(":has") ? [{ selectors: selectors.trim(), values }] : [];
+  });
+}
+
 export function guessedHeight(html: string, width: number): number {
   const page = new DOMParser().parseFromString(html, "text/html");
-  const css = [...page.querySelectorAll("style")].map((one) => one.textContent ?? "").join("\n");
+  let rules = rulesOf([...page.querySelectorAll("style")].map((one) => one.textContent ?? "").join("\n"));
+  // Each element is matched with each rule. Above this the guess goes without the styles.
+  if (rules.reduce((sum, { selectors }) => sum + selectors.length, 0) * page.body.getElementsByTagName("*").length > 1_000_000) rules = [];
   /** The value that a style of the page gives to this element, by its class, ID or attribute. */
   const styled = (one: Element, property: string): string => {
     const own = new RegExp(`(?:^|;)\\s*${property}\\s*:\\s*([^;]+)`).exec(one.getAttribute("style") ?? "")?.[1];
     if (own) return own;
     let found = "";
-    for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      const value = new RegExp(`(?:^|;)\\s*${property}\\s*:\\s*([^;]+)`).exec(body)?.[1];
+    for (const { selectors, values } of rules) {
+      const value = values[property];
       if (!value) continue;
-      try { if (one.matches(selectors.trim())) found = value; } catch { /* Not a selector, such as a media rule. */ }
+      try { if (one.matches(selectors)) found = value; } catch { /* Not a selector, such as a media rule. */ }
     }
     return found;
   };

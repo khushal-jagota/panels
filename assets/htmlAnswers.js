@@ -82,8 +82,10 @@
   /** The page has its one answer: its forms show it and take no other. */
   let answer = [];
   let shown = 0;
+  /** A control can stand outside its form. */
+  const setInert = (inert) => { for (const one of [...document.querySelectorAll("form[data-answers]"), ...controls()]) if (one.inert !== inert) one.inert = inert; };
   const lock = () => {
-    for (const one of document.querySelectorAll("form[data-answers]")) one.inert = true;
+    setInert(true);
     // The page can make its controls later.
     if (controls().length === shown) return;
     shown = controls().length;
@@ -101,7 +103,7 @@
       return look();
     }
     if (data.lock === false && state === "locked") {
-      for (const one of document.querySelectorAll("form[data-answers]")) one.inert = false;
+      setInert(false);
       state = "asked";
     }
     if (state !== "asked") return;

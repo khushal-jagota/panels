@@ -21,15 +21,15 @@ export async function conversationOf({ kind, id }: SendOwner): Promise<string | 
 }
 
 /** Send the answers of a page as a message of the User. Hands back why they could not go, or null. */
-export async function sendAnswers(owner: SendOwner, text: string, page?: OwnerSendBody["answers_page"]): Promise<string | null> {
+export async function sendAnswers(owner: SendOwner, text: string, from?: { conversationId: string; page: OwnerSendBody["answers_page"] }): Promise<string | null> {
   let conversationId: string | null;
-  try { conversationId = await conversationOf(owner); } catch { return "Regular Staff can’t be reached. Your answers are still here."; }
+  try { conversationId = from?.conversationId ?? await conversationOf(owner); } catch { return "Regular Staff can’t be reached. Your answers are still here."; }
   const sentAt = Date.now();
   const messageId = mintSentMessageId(sentAt);
   return sentMessageLedgerFor(owner).add({
     messageId, restored: false, conversationId, content: [{ piece: "text", text }], senderLabel: "owner", mode: "steer",
     sentAtUnixMilliseconds: sentAt, queueWhilePending: false,
-    request: { conversation_id: conversationId, sender_label: "owner", mode: "steer", sender_message_id: messageId, sent_at_unix_milliseconds: sentAt, ...(page && { answers_page: page }) },
+    request: { conversation_id: conversationId, sender_label: "owner", mode: "steer", sender_message_id: messageId, sent_at_unix_milliseconds: sentAt, ...(from && { answers_page: from.page }) },
     fate: { kind: "waiting" },
   });
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
   /** HTML that stands in the text of a proposal or on a page of the page kit, as wide as its place. */
-  import type { AnswerFields } from "../../lib/htmlAnswers";
+  import type { AnswerFields, AnswerPress } from "../../lib/htmlAnswers";
   import "./card.css";
   import FullScreenButton from "./FullScreenButton.svelte";
   import SealedFrame from "./SealedFrame.svelte";
@@ -19,7 +19,7 @@
     answered?: AnswerFields | null;
   } = $props();
   let frame = $state<SealedFrame>();
-  export const pressedJustNow = (): boolean => frame?.pressedJustNow() ?? false;
+  export const pressedAnswer = (): AnswerPress | null => frame?.pressedAnswer() ?? null;
 </script>
 
 <div class="sp-card live-page" class:on-page={onPage} data-live-page={id}>

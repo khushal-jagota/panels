@@ -59,8 +59,8 @@ export async function readCopy(address: string, signal: AbortSignal): Promise<st
 
 const isSame = (one: MessagePageKey | undefined, page: MessagePageKey) => one?.sequence === page.sequence && one.place === page.place;
 /** What this browser sent from the page, also while the home did not take it yet. */
-export function sentFromHere(owner: SendOwner, page: MessagePageKey): AnswerFields | null {
-  const sent = sentMessageLedgerFor(owner).messages.find(({ request, fate }) => isSame(request?.answers_page, page) && fate.kind !== "refused");
+export function sentFromHere(owner: SendOwner, conversationId: string, page: MessagePageKey): AnswerFields | null {
+  const sent = sentMessageLedgerFor(owner).messages.find(({ request, fate }) => request?.conversation_id === conversationId && isSame(request.answers_page, page) && fate.kind !== "refused");
   return sent?.request?.answers_page?.fields ?? null;
 }
 export async function savedAnswers(conversationId: string, page: MessagePageKey): Promise<AnswerFields> {

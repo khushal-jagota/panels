@@ -53,6 +53,8 @@ describe("the parts of a message", () => {
     expect(read(`Look:\n\n${html}\n\nDone.\n\n<div><b>On`, { pages: { kept: [] }, growing: true })).toEqual(["Look:", "page", "Done.", "coming"]);
     expect(read("```html\n<div>One</div>\n```", { pages: { kept: [] } })).toEqual(["```html\n<div>One</div>\n```"]);
     expect(read(html)).toEqual([html]);
+    // The two rules for a code block differ here, and the code stays as written.
+    expect(read("- a\n  ```\n<div>One</div>\n  ```", { pages: { kept: [] } })).toEqual(["- a\n  ```\n<div>One</div>\n  ```"]);
     // The home finds the same pages, and previews show words for them.
     const talk = "Look:\n\n<title>Pick</title>\n<form data-answers>\n\n<button name=\"Size\">Small</button></form>\n<script>let a = 1 < 2;</script>\n\nDone **now**.\n<b>Note</b> that this is a sentence."
       + "\n\n```html\n<div>code</div>\n```\nA link ![Plan](/files/tickets/t_a/artifacts/plan.html) in a line.\n![Plan](/files/tickets/t_a/artifacts/plan.html)\n![Other](https://example.com/files/tickets/t_a/artifacts/plan.html)";
