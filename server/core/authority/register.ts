@@ -13,6 +13,7 @@ import type { AttachmentUploadService } from '../../conversation/attachment_uplo
 import type { ConversationSystem } from '../../conversation/contracts.ts';
 import type { NavigationAuthority } from '../../navigation/contracts.ts';
 import type { ChatPreviews } from '../../files/chat_previews.ts';
+import type { HomeGitHubAccess } from '../../github/access.ts';
 import type { LiveSubscriptions } from '../../live_updates/registry.ts';
 export interface AreaServices {
   /** Shared by the reads enabled in the server configuration. */
@@ -24,6 +25,7 @@ export interface AreaServices {
   signalAuthority?: NavigationAuthority;
   live_subscriptions?: LiveSubscriptions;
   allowsResourceKey?: (key: string) => boolean;
+  github?: Pick<HomeGitHubAccess, 'pull_requests' | 'branch_heads'>;
   database: Database;
   config: Config;
   clock: Clock;

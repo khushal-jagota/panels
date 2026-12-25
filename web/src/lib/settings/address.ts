@@ -2,7 +2,7 @@ import { parseUsageSelection } from "../usageAddress";
 
 /** Where a Settings page can be, and the address of each.
  *
- * Settings has fifteen sections in three groups, and Order stickers under them. Agents, Workers, Packages, Projects, Devices and Machines also have a detail
+ * Settings has fourteen sections in three groups, and Order stickers under them. Agents, Workers, Packages, Projects, Devices and Machines also have a detail
  * page for one row, and Usage one for each of its tabs. Every other place reads this one list,
  * so the section list and the router cannot disagree about which sections exist.
  */
@@ -20,7 +20,6 @@ export type SettingsSection =
   | "devices"
   | "machines"
   | "backends"
-  | "github"
   | "connections"
   | "diagnostics"
   | "stickers";
@@ -30,7 +29,7 @@ export type SettingsSectionDefinition = { key: SettingsSection; label: string };
 export const SETTINGS_GROUPS: readonly (readonly SettingsSectionDefinition[])[] = [
   [{ key: "appearance", label: "Appearance" }, { key: "notifications", label: "Notifications" }],
   [{ key: "agents", label: "Managers and staff" }, { key: "projects", label: "Projects" }, { key: "workers", label: "Task types" }, { key: "packages", label: "Packages" }, { key: "schedules", label: "Schedules" }, { key: "archived", label: "Archived" }],
-  [{ key: "usage", label: "Usage" }, { key: "devices", label: "Devices" }, { key: "machines", label: "Machines" }, { key: "backends", label: "Backends" }, { key: "connections", label: "Connections" }, { key: "github", label: "GitHub" }, { key: "diagnostics", label: "Diagnostics" }]
+  [{ key: "usage", label: "Usage" }, { key: "devices", label: "Devices" }, { key: "machines", label: "Machines" }, { key: "backends", label: "Backends" }, { key: "connections", label: "Connections" }, { key: "diagnostics", label: "Diagnostics" }]
 ];
 
 export const SETTINGS_SECTIONS: readonly SettingsSectionDefinition[] = [...SETTINGS_GROUPS.flat(), { key: "stickers", label: "Order stickers" }];
@@ -110,6 +109,7 @@ export function redirectedSettingsPath(path: string): string | null {
   if (match) return redirectedSettingsPath(`#/settings${match[1] ?? ""}`) ?? `#/settings${match[1] ?? ""}`;
   match = path.match(/^#\/workspace\/utility\/usage\/config(\/.*)?$/);
   if (match) return config(match[1] ?? "", "#/settings/agents");
+  if (path === "#/settings/github") return "#/settings/connections";
   if (path === "#/settings/vps" || path === "#/vps") return "#/settings/diagnostics";
   if (path === "#/notifications" || path === "#/settings/general") return "#/settings/notifications";
   if (path === "#/workers") return "#/settings/workers";

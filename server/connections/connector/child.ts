@@ -124,7 +124,7 @@ process.on('message', (message: ConnectorMessage) => {
     },
   );
 });
+const stop = () => void Promise.resolve(runtime?.close()).finally(() => process.exit(0));
+process.on('SIGTERM', stop);
 // The home went away. Nothing else can stop this process then.
-process.on('disconnect', () => {
-  void Promise.resolve(runtime?.close()).finally(() => process.exit(0));
-});
+process.on('disconnect', stop);

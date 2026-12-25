@@ -38,7 +38,10 @@ import { COMMAND_RUN_STREAM_PREFIX } from '../command_runs/contracts.ts';
 import {
   admit_command_run_credential,
   command_run_credential_value,
+  require_open_command_run,
 } from '../command_runs/home.ts';
+import type { GitHubCaller } from '../github/access.ts';
+import type { RelayRequest } from '../github/relay/contracts.ts';
 import type { SavedKeys } from '../connections/keys/index.ts';
 import {
   agent_request_context,
@@ -790,6 +793,30 @@ export class HomeExecutor {
     this.require_agent_request(identity, child);
     const principal = this.database.read((sql) => current_agent_owner(sql, child));
     return agent_request_context(principal, child.conversation_id);
+  }
+  /** Who sent a request of `git` or `gh` from this machine. */
+  github_caller(
+    identity: ExecutorIdentity,
+    { child, command_run }: Pick<RelayRequest, 'child' | 'command_run'>,
+  ): GitHubCaller {
+    if (child !== null) {
+      const ctx = this.attachment_sender(identity, child);
+      return { ctx, ticket_id: ctx.principal.kind === 'ticket' ? ctx.principal.id : null };
+    }
+    this.admit();
+    return this.database.read((sql) => {
+      require_current_incarnation_in_transaction(
+        sql,
+        identity.executor_incarnation,
+        this.machine_id,
+      );
+      if (command_run === null) return { ctx: null, ticket_id: null };
+      const { ticket_id } = require_open_command_run(sql, this.machine_id, command_run);
+      return {
+        ctx: { principal: { kind: 'ticket', id: ticket_id }, conversationId: null },
+        ticket_id,
+      };
+    });
   }
   /** The connector sets the time limit. A second call does not wait for the first. */
   async service_call(

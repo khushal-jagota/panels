@@ -15,9 +15,9 @@ const retired_python_error_class =
 const fake_python_error_name =
   /(?:\.name\s*(?:={1,3}|!={1,2})|\bname\s*:)\s*['"](?:ValueError|RuntimeError|OSError|FileNotFoundError|PermissionError|NotADirectoryError|IsADirectoryError|JSONDecodeError|KeyError|IndexError|OverflowError|UnicodeDecodeError|UnicodeEncodeError|PydanticSerializationError|CalledProcessError|BlockingIOError)['"]/;
 
-/** Nothing reaches a connected service past its permissions. */
+/** Nothing reaches a connected service past its permissions. Outside, no type names a permit. */
 const connections_inside =
-  /['"][^'"]*\bconnections\/(?:connector\/(?:client|process|child)|accounts\/|permissions\/(?:data|logic))/;
+  /['"][^'"]*\bconnections\/(?:connector\/(?:client|process|child)|accounts\/|permissions\/)/;
 /** Nothing outside knows how a key is saved, or where the key file is. Also a type tells that. */
 const saved_keys_inside =
   /['"][^'"]*\bconnections\/(?:vault|keys\/(?!(?:index|routes)\.ts|cli\/|requests\/(?:service|routes|data)\.ts))/;
@@ -46,11 +46,12 @@ export function goes_around_connections(path: string, text: string, imported: bo
 }
 function passes_permissions(path: string, text: string, imported: boolean): boolean {
   if (permission_tables.test(text) && !permission_table_owners.test(path)) return true;
+  if (!imported || path.endsWith('.test.ts')) return false;
+  if (!path.startsWith('server/connections/')) return connections_inside.test(text);
   // A type cannot act.
-  if (!imported || /^\s*import type\b/.test(text) || path.endsWith('.test.ts')) return false;
-  return path.startsWith('server/connections/')
-    ? connector_import.test(text) && !connector_owners.test(path)
-    : connections_inside.test(text);
+  return (
+    !/^\s*import type\b/.test(text) && connector_import.test(text) && !connector_owners.test(path)
+  );
 }
 
 export function native_style_findings(diff: string): Finding[] {
@@ -94,7 +95,7 @@ export function native_style_findings(diff: string): Finding[] {
       add('Keep Python path, integer and whitespace compatibility at the executor wire boundary.');
     if (goes_around_connections(path, text, imported))
       add(
-        'Go through Connections: run in service.ts, ask in permissions/index.ts, SavedKeys in keys/index.ts, waiting.ts or home_files.ts.',
+        'Go through Connections: run or use in service.ts, SavedKeys in keys/index.ts, waiting.ts, connected.ts or home_files.ts.',
       );
     if (fake_python_error_name.test(text))
       add('Use native error classes instead of Python error-name assignments or branches.');

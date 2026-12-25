@@ -1,5 +1,6 @@
 /** The accounts of connected services: connect, sign in, renew, check and disconnect. */
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { EventMutation } from '../../conversation/record/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { RequestContext } from '../../core/contracts.ts';
@@ -14,37 +15,26 @@ import type {
 import type { ConnectionCard } from '../../shared/conversationView.ts';
 import type { ConnectionCards } from '../cards/index.ts';
 import { CHECK_INTERVAL_SECONDS, CONNECT_ATTEMPT_SECONDS } from '../configuration.ts';
-import { login_state } from '../connector/client.ts';
-import type {
-  ConnectorAuth,
-  ConnectorClient,
-  ConnectorFailure,
-  ConnectorLogin,
-  ConnectorOutcome,
-} from '../connector/client.ts';
+import type { ConnectorAuth, ConnectorClient, ConnectorLogin } from '../connector/client.ts';
 import type { SignInAsked } from '../contracts.ts';
-import type { Permissions, Permit } from '../permissions/index.ts';
+import type { Permissions } from '../permissions/index.ts';
 import * as data from './data.ts';
 import type { AccountRow } from './data.ts';
+import type { Logins } from './logins.ts';
 import { own_account_id } from './logic/account_identity.ts';
-import { check_tool } from './logic/check_tool.ts';
+import { KEY_REFUSED } from './ways/connector.ts';
+import type { NewLogin, StartedSignIn, WaysToSignIn } from './ways/contracts.ts';
 
 interface Attempt {
-  /** The mark that the service sends back with the person. */
-  oauth_state: string | null;
+  readonly sign_in: StartedSignIn;
+  readonly service: string;
   /** The iPhone app opened the sign-in, so the last page sends the person back to it. */
-  from_iphone: boolean;
-  started: ConnectStarted;
-  service: string;
-  connector_service: string;
-  mcp_address: string | null;
-  target: string | null;
-  /** The ID and secret that the person made at the service. */
-  setup: Record<string, string> | null;
+  readonly from_iphone: boolean;
+  readonly target: string | null;
   result: ConnectAttempt | null;
   finishing: Promise<void> | null;
 }
-const KEY_REFUSED = 'The service did not accept this key.';
+const FOLLOW_MILLISECONDS = 2000;
 const invalid = (message: string): PlannerError => new PlannerError('validation', message);
 
 export interface AccountsRuntime {
@@ -52,6 +42,8 @@ export interface AccountsRuntime {
   readonly client: ConnectorClient;
   readonly cards: ConnectionCards;
   readonly permissions: Permissions;
+  readonly logins: Logins;
+  ways(service: string): WaysToSignIn;
   now(): number;
   /** What a service is called, and its MCP address when it signs in through one. */
   service(service: string): { name: string; mcp_address: string | null; google: boolean };
@@ -99,31 +91,6 @@ export class Accounts {
   find(named: string): AccountRow {
     return this.runtime.database.read((sql) => data.resolve_account(sql, named));
   }
-  /** The one way to a login. It uses the permit up. */
-  login_for(permit: Permit): AccountRow {
-    const row = this.runtime.database.read((sql) => data.read_account(sql, permit.account_id));
-    if (row.state !== 'active') throw invalid(`${row.service_name} is signed out.`);
-    // Last, because a used permit says that the action can have happened.
-    this.runtime.permissions.redeem(permit);
-    return row;
-  }
-  /** Shows the account as signed out, and "Sign in again". */
-  mark_signed_out(account_id: string): void {
-    this.runtime.database.write((tx) => data.stop_account(tx, account_id, this.runtime.now()));
-  }
-
-  /** Stops the account only when its login is dead. One refusal can be about one calendar. */
-  async heard(row: AccountRow, outcome: ConnectorOutcome): Promise<void> {
-    const state = login_state(outcome);
-    if (state === 'works') return;
-    if (state === 'unsure' && !outcome.ok && !(await this.login_is_refused(row, outcome))) return;
-    this.runtime.database.write((tx) => {
-      // A new sign-in can have replaced the login during the call.
-      if (data.find_account(tx, row.account_id)?.connector_id === row.connector_id)
-        data.stop_account(tx, row.account_id, this.runtime.now());
-    });
-  }
-
   /**
    * Renews each of these accounts when less than half of its time is left, so that a copy of its
    * login on another machine works for long after the home goes away.
@@ -136,7 +103,7 @@ export class Accounts {
       if (!login || !account_ids.has(row.account_id)) continue;
       if (login.ends_at - this.runtime.now() * 1000 >= login.lifetime / 2) continue;
       try {
-        await this.heard(
+        await this.runtime.logins.heard(
           row,
           await client.renew(row.connector_service, row.connector_id!, login.ends_at),
         );
@@ -146,38 +113,14 @@ export class Accounts {
     }
   }
 
-  /** Asks the service with a small read. Without one, only its 401 says that the login is dead. */
-  private async login_is_refused(row: AccountRow, refused: ConnectorFailure): Promise<boolean> {
-    try {
-      const outcome = await this.small_read(row);
-      return outcome === null ? refused.status === 401 : login_state(outcome) !== 'works';
-    } catch (error) {
-      console.warn('one connection check did not finish', row.service, String(error));
-      return false;
-    }
-  }
-
-  /** Null if the service has no read that is safe to call alone. */
-  private async small_read({
-    account_id,
-    connector_service,
-    mcp_address,
-  }: AccountRow): Promise<ConnectorOutcome | null> {
-    const { client, permissions } = this.runtime;
-    const tool = check_tool(await client.tools(connector_service, mcp_address !== null));
-    if (tool === null) return null;
-    const { connector_id } = this.login_for(
-      await permissions.for_regular_staff(account_id, [tool], {}),
-    );
-    return await client.run(connector_service, tool, connector_id!, {});
-  }
-
   // Requests of agents
 
+  /** With an account ID it asks for that account, also when another account of the service works. */
   async request_sign_in(
     ctx: RequestContext,
     service: string,
     reason: string,
+    account_id: string | null = null,
   ): Promise<SignInAsked> {
     const { cards } = this.runtime;
     const origin = ctx.conversationId;
@@ -185,7 +128,12 @@ export class Accounts {
     const known = this.runtime.service(service);
     return await cards.record(origin, (tx): EventMutation<SignInAsked> => {
       const conversation = origin_conversation(tx, ctx);
-      const accounts = data.list_accounts(tx).filter((row) => row.service === service);
+      const accounts = data
+        .list_accounts(tx)
+        .filter(
+          (row) =>
+            row.service === service && (account_id === null || row.account_id === account_id),
+        );
       const active = accounts.find((row) => row.state === 'active');
       if (active)
         return { value: { state: 'connected', account_id: active.account_id }, payloads: [] };
@@ -201,7 +149,10 @@ export class Accounts {
       const made = cards.create_once(
         tx,
         { ctx, conversation, account_id: card.account_id, card },
-        (other) => other.type === 'sign_in' && other.service === service,
+        (other) =>
+          other.type === 'sign_in' &&
+          other.service === service &&
+          (account_id === null || other.account_id === account_id),
       );
       return { value: { state: 'waiting', card_id: made.value }, payloads: made.payloads };
     });
@@ -211,7 +162,7 @@ export class Accounts {
 
   /** The ways to connect that a service takes, with the fields of each. */
   async ways(service: string): Promise<ConnectorAuth[]> {
-    return await this.runtime.client.setup(service);
+    return this.runtime.ways(service).offered(await this.runtime.client.setup(service));
   }
   async start_sign_in(
     request: {
@@ -225,47 +176,45 @@ export class Accounts {
     },
     public_origin: string,
   ): Promise<ConnectStarted> {
-    const { client } = this.runtime;
     const now = this.runtime.now();
-    for (const [id, attempt] of this.attempts)
-      if (attempt.started.expires_at + CONNECT_ATTEMPT_SECONDS < now) this.attempts.delete(id);
+    for (const [id, { sign_in }] of this.attempts)
+      if (sign_in.started.expires_at + CONNECT_ATTEMPT_SECONDS < now) this.attempts.delete(id);
+    const { service, account_id, from_iphone } = request;
+    const known = this.runtime.service(service);
     const setup =
       request.client ??
       this.saved_setup(
         request.setup_of ??
-          request.account_id ??
-          (this.runtime.service(request.service).google
-            ? undefined
-            : this.saved_setups(request.service)[0]?.account_id),
+          account_id ??
+          (known.google ? undefined : this.saved_setups(service)[0]?.account_id),
       );
     const mcp_address = setup
       ? null
-      : (request.mcp_address ??
-        this.saved_address(request.account_id) ??
-        this.runtime.service(request.service).mcp_address);
-    const connector_service = mcp_address
-      ? await client.mcp_service(mcp_address, { auth: 'oauth2', public_origin })
-      : request.service;
-    if (setup) await client.save_client(connector_service, setup);
-    const begun = await client.start_sign_in(connector_service, public_origin);
-    const started: ConnectStarted = {
-      attempt_id: begun.connectionRequestId,
-      sign_in_url: begun.authorizationUrl,
-      expires_at: now + CONNECT_ATTEMPT_SECONDS,
-    };
+      : (request.mcp_address ?? this.saved_address(account_id) ?? known.mcp_address);
+    const sign_in = await this.runtime
+      .ways(service)
+      .start({ service, mcp_address, setup }, public_origin);
+    const { started } = sign_in;
     this.attempts.set(started.attempt_id, {
-      started,
-      oauth_state: new URL(begun.authorizationUrl).searchParams.get('state'),
-      from_iphone: request.from_iphone,
-      service: request.service,
-      connector_service,
-      mcp_address,
-      target: request.account_id,
-      setup,
+      ...{ sign_in, service, from_iphone },
+      target: account_id,
       result: null,
       finishing: null,
     });
+    if (sign_in.home_follows) void this.follow(started.attempt_id);
     return started;
+  }
+  /** The person can close the app before they type the code, and the sign-in must still count. */
+  private async follow(attempt_id: string): Promise<void> {
+    for (;;) {
+      await delay(FOLLOW_MILLISECONDS, undefined, { ref: false });
+      try {
+        if ((await this.attempt(attempt_id)).state !== 'waiting') return;
+      } catch (error) {
+        console.warn('a sign-in did not finish', error instanceof Error ? error.name : '');
+        return;
+      }
+    }
   }
   async connect_with_fields(request: {
     service: string;
@@ -274,37 +223,23 @@ export class Accounts {
     auth_type: 'api_key' | 'custom_credential';
     fields: Record<string, string>;
   }): Promise<ConnectionAccount> {
-    const { client } = this.runtime;
     this.connecting += 1;
     const connected = this.runtime.cards.shield_operation(async () => {
-      // A listed service takes a key itself. Only a service that a person added needs its address.
-      const mcp_address = request.mcp_address ?? this.saved_address(request.account_id);
-      const connector_service = mcp_address
-        ? await client.mcp_service(mcp_address, { auth: 'headers' })
-        : request.service;
-      const connecting = mcp_address
-        ? client.connect_with_mcp_key(connector_service, request.fields.apiKey ?? '')
-        : request.auth_type === 'api_key'
-          ? client.connect_with_key(connector_service, request.fields)
-          : client.connect_with_fields(connector_service, request.fields);
-      const login = await connecting.catch((error: unknown) => {
-        // The service can repeat the key in its own words.
-        if (
-          error instanceof PlannerError &&
-          error.detail.connector_code === 'credential_verification_failed'
-        )
-          throw invalid(KEY_REFUSED);
-        throw error;
-      });
-      // The connector saves a key for an address without a try.
-      if (mcp_address && !(await client.read_mcp_tools(connector_service, login.id))) {
-        await client.disconnect(login, false);
-        throw invalid(KEY_REFUSED);
-      }
-      return await this.adopt(
-        { ...request, connector_service, mcp_address, target: request.account_id, setup: null },
-        login.id,
-      );
+      const { service, account_id } = request;
+      const mcp_address = request.mcp_address ?? this.saved_address(account_id);
+      const login = await this.runtime
+        .ways(service)
+        .connect({ ...request, mcp_address })
+        .catch((error: unknown) => {
+          // The service can repeat the key in its own words.
+          if (
+            error instanceof PlannerError &&
+            error.detail.connector_code === 'credential_verification_failed'
+          )
+            throw invalid(KEY_REFUSED);
+          throw error;
+        });
+      return await this.adopt(service, account_id, login);
     });
     return await connected.finally(() => (this.connecting -= 1));
   }
@@ -360,19 +295,14 @@ export class Accounts {
     return attempt.result ?? { attempt_id, state: 'waiting', account_id: null };
   }
   private async finish_attempt(attempt: Attempt): Promise<void> {
-    const attempt_id = attempt.started.attempt_id;
-    const done = (state: ConnectAttempt['state'], account_id: string | null = null): void => {
-      attempt.result = { attempt_id, state, account_id };
-    };
-    const request = await this.runtime.client.sign_in(attempt_id);
-    if (request.status === 'connected' && request.appId) {
-      const account = await this.adopt(attempt, request.appId);
-      return done('connected', account.account_id);
-    }
-    if (request.status === 'expired' || attempt.started.expires_at <= this.runtime.now())
-      return done('timed_out');
-    if (request.status === 'failed')
-      return done(/denied/i.test(request.errorMessage ?? '') ? 'not_approved' : 'failed');
+    const { sign_in, service, target } = attempt;
+    const { attempt_id } = sign_in.started;
+    const answer = await sign_in.poll();
+    if (answer.state === 'waiting') return;
+    if (answer.state === 'approved') {
+      const { account_id } = await this.adopt(service, target, answer.login);
+      attempt.result = { attempt_id, state: 'connected', account_id };
+    } else attempt.result = { attempt_id, account_id: null, ...answer };
   }
   /** The browser comes back from the service. */
   async finish_sign_in(
@@ -381,8 +311,9 @@ export class Accounts {
   ): Promise<{ connected: boolean; from_iphone: boolean }> {
     const state = new URLSearchParams(query).get('state');
     const [attempt_id, attempt] =
-      [...this.attempts].find(([, { oauth_state }]) => state !== null && oauth_state === state) ??
-      [];
+      [...this.attempts].find(
+        ([, { sign_in }]) => state !== null && sign_in.oauth_state === state,
+      ) ?? [];
     const from_iphone = attempt?.from_iphone ?? false;
     try {
       // A move copies the logins during a pause, so a login that is saved then is lost.
@@ -399,14 +330,9 @@ export class Accounts {
   }
   /** Gives a new login to the account that it belongs to, or makes a new account. */
   private async adopt(
-    {
-      service,
-      connector_service,
-      mcp_address,
-      target,
-      setup,
-    }: Pick<Attempt, 'service' | 'connector_service' | 'mcp_address' | 'target' | 'setup'>,
-    login_id: string,
+    service: string,
+    target: string | null,
+    { connector_service, mcp_address, setup, login_id, auth_type, own_login }: NewLogin,
   ): Promise<ConnectionAccount> {
     const { client, database, cards, permissions, now } = this.runtime;
     const known = this.runtime.service(service);
@@ -418,9 +344,11 @@ export class Accounts {
       mcp_address,
       connector_id: login.id,
       provider_account_id,
-      name: provider_account_id === null ? null : login.displayName,
-      auth_type: login.authType,
+      // People and agents choose between accounts of a program by the name that the service knows.
+      name: provider_account_id && (own_login === null ? login.displayName : provider_account_id),
+      auth_type: auth_type ?? login.authType,
       sealed_setup: setup && this.runtime.seal(JSON.stringify(setup)),
+      sealed_login: own_login && this.runtime.seal(own_login),
     };
     const account_of = (rows: AccountRow[]): { current?: AccountRow; is_same: boolean } => {
       const same =
@@ -430,7 +358,15 @@ export class Accounts {
       const asked = rows.find((row) => row.account_id === target);
       const unverified =
         asked && (provider_account_id === null || asked.provider_account_id === null);
-      return { current: same ?? (unverified ? asked : undefined), is_same: same !== undefined };
+      // An update leaves this one, so that the person sees that the service needs a sign-in.
+      const never_used = rows.find(
+        (row) =>
+          row.connector_id === null && row.provider_account_id === null && row.checked_at === null,
+      );
+      return {
+        current: same ?? (unverified ? asked : undefined) ?? never_used,
+        is_same: same !== undefined,
+      };
     };
     const of_service = (sql: ReadSql) =>
       data.list_accounts(sql).filter((row) => row.service === service);
@@ -453,7 +389,7 @@ export class Accounts {
         data.use_login(tx, current.account_id, next, now());
         return {
           row: data.read_account(tx, current.account_id),
-          replaced: current.connector_id === login.id ? null : current.connector_id,
+          replaced: current.connector_id === login.id ? null : current,
         };
       }
       const created = {
@@ -471,7 +407,11 @@ export class Accounts {
       data.insert_account(tx, created);
       return { row: created, replaced: null };
     });
-    if (replaced) await this.forget_login(replaced);
+    if (replaced) {
+      if (replaced.connector_id) await this.forget_login(replaced.connector_id);
+      if (this.runtime.logins.own_login(replaced) !== own_login)
+        await this.runtime.ways(service).end(replaced);
+    }
     await cards.close(
       (card) =>
         card.type === 'sign_in' &&
@@ -494,9 +434,12 @@ export class Accounts {
       console.warn('an old connection login could not be removed', String(error));
     }
   }
-  async disconnect(account_id: string): Promise<void> {
-    await this.runtime.cards.shield_operation(async () => {
+  /** `ended` is false when the service did not confirm that the login ended there too. */
+  async disconnect(account_id: string): Promise<{ ended: boolean | null }> {
+    return await this.runtime.cards.shield_operation(async () => {
       const row = this.runtime.database.read((sql) => data.read_account(sql, account_id));
+      // Nothing can use it from now on, also if the connector does not answer.
+      this.runtime.database.write((tx) => data.stop_account(tx, account_id, this.runtime.now()));
       if (row.connector_id) {
         const logins = await this.runtime.client.logins();
         const login = logins.find(({ id }) => id === row.connector_id);
@@ -511,6 +454,7 @@ export class Accounts {
         account_id,
         `The User disconnected ${row.service_name}, so this did not happen.`,
       );
+      return { ended: await this.runtime.ways(row.service).end(row) };
     });
   }
 
@@ -549,8 +493,8 @@ export class Accounts {
   private async settle_unnamed_logins(logins: ConnectorLogin[]): Promise<void> {
     const { database, client, now } = this.runtime;
     const signing_in = [...this.attempts.values()].some(
-      ({ result, finishing, started }) =>
-        finishing !== null || (result === null && started.expires_at > now()),
+      ({ result, finishing, sign_in }) =>
+        finishing !== null || (result === null && sign_in.started.expires_at > now()),
     );
     if (signing_in || this.connecting > 0) return;
     const works = new Set(logins.filter(({ status }) => status === 'active').map(({ id }) => id));
@@ -564,6 +508,8 @@ export class Accounts {
           (row) =>
             person !== null &&
             works.has(login.id) &&
+            // Its program needs the login too, and the connector does not give one out.
+            row.sealed_login === null &&
             row.connector_service === login.service &&
             row.provider_account_id === person &&
             !(row.state === 'active' && works.has(row.connector_id ?? '')),
@@ -587,11 +533,9 @@ export class Accounts {
           console.warn('a login without an account could not be removed', String(error)),
         );
   }
-  /** A service without a small read waits for its next use. */
   private async check_account(row: AccountRow, login: ConnectorLogin): Promise<void> {
     if (row.mcp_address) await this.runtime.client.read_mcp_tools(row.connector_service, login.id);
-    const outcome = await this.small_read(row);
-    if (outcome) await this.heard(row, outcome);
+    await this.runtime.logins.check(row);
     this.runtime.database.write((tx) => data.mark_checked(tx, row.account_id, this.runtime.now()));
   }
 }
