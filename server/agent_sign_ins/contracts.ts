@@ -28,6 +28,8 @@ export interface HomeSignInFacts {
 }
 export interface ListedSignIn extends HomeSignInView, HomeSignInFacts {
   readonly backend_key: string;
+  /** All agents that use this one sign-in or key, in the order of the list. */
+  readonly agents: readonly string[];
   /** The tasks on machines that use this sign-in. While there is one, a sign-out is refused. */
   readonly task_count: number;
 }

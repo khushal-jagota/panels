@@ -132,6 +132,7 @@ export class AgentSignIns {
   list(): readonly ListedSignIn[] {
     return [...this.sign_ins].map(([backend_key, sign_in]) => ({
       backend_key,
+      agents: this.sharing(backend_key),
       ...sign_in.view(),
       ...sign_in.facts(),
       task_count: this.task_count(backend_key),
@@ -199,12 +200,14 @@ export class AgentSignIns {
         })),
     ];
   }
-  /** The tasks of all agents that use the same sign-in. */
-  private task_count(backend_key: string): number {
+  /** All agents that use the same sign-in as this one. */
+  private sharing(backend_key: string): string[] {
     const sign_in = this.sign_ins.get(backend_key);
-    const sharing = [...this.sign_ins].filter(([, other]) => other === sign_in);
+    return [...this.sign_ins].flatMap(([key, other]) => (other === sign_in ? [key] : []));
+  }
+  private task_count(backend_key: string): number {
     return this.database.read((sql) =>
-      sharing.reduce((count, [key]) => count + data.task_count(sql, key), 0),
+      this.sharing(backend_key).reduce((count, key) => count + data.task_count(sql, key), 0),
     );
   }
   private of(backend_key: string): HomeSignIn {
