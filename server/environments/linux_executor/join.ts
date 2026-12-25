@@ -13,6 +13,7 @@ import type { ReleaseExecution } from '../release/contracts.ts';
 import { validate_app_sha } from '../release/logic/manifest.ts';
 import { assert_release_execution, run_release_command } from '../release/process.ts';
 import { environment_lines } from '../../installation/service_definition.ts';
+import { stay_awake_command_path } from '../../executor/machine/host/stay_awake.ts';
 import type { LinuxExecutorInstallation, LinuxExecutorJoinRequest } from './contracts.ts';
 import { install } from './install.ts';
 import { absolute_executor_path, linux_executor_path } from './logic/paths.ts';
@@ -39,16 +40,29 @@ export function parse_join_request(value: unknown): LinuxExecutorJoinRequest {
     'home',
     'node_executable',
     'isolated_providers',
+    'stay_awake_command',
   ];
   if (Object.keys(value).some((key) => !fields.includes(key)))
     throw new Error('Join inputs contain an unknown field');
-  for (const key of fields.filter((key) => !['archive_size', 'isolated_providers'].includes(key)))
+  for (const key of fields.filter(
+    (key) => !['archive_size', 'isolated_providers', 'stay_awake_command'].includes(key),
+  ))
     if (typeof value[key] !== 'string' || value[key] === '')
       throw new Error(`Invalid join field: ${key}`);
   if (!Number.isSafeInteger(value.archive_size) || (value.archive_size as number) <= 0)
     throw new Error('Invalid join archive size');
   if (value.isolated_providers !== undefined && typeof value.isolated_providers !== 'boolean')
     throw new Error('Invalid isolated providers choice');
+  const { stay_awake_command } = value;
+  if (
+    stay_awake_command !== undefined &&
+    !(
+      Array.isArray(stay_awake_command) &&
+      stay_awake_command.length > 0 &&
+      stay_awake_command.every((part) => typeof part === 'string')
+    )
+  )
+    throw new Error('Invalid stay awake command');
   return {
     ...value,
     isolated_providers: value.isolated_providers ?? false,
@@ -209,6 +223,12 @@ export async function install_linux_executor(
     } finally {
       await rm(temporary, { recursive: true });
     }
+    if (request.stay_awake_command)
+      await writeFile(
+        stay_awake_command_path(configuration.data),
+        JSON.stringify(request.stay_awake_command),
+        { mode: 0o600 },
+      );
     const private_environment = await provider_environment(
       request.root,
       request.isolated_providers,

@@ -554,6 +554,9 @@ export class MachineRunner implements MachineRunnerContract {
   working_turns() {
     return this.maintenance.working_turns();
   }
+  works(): boolean {
+    return this.maintenance.works();
+  }
   quiesce(signal: AbortSignal) {
     return this.maintenance.quiesce(signal);
   }
