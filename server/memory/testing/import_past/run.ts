@@ -255,8 +255,8 @@ try {
           };
           // A small model sometimes writes JSON with a fault.
           const { note } = await ask().catch((error: unknown) => {
-            if (error instanceof SyntaxError) return ask();
-            throw error;
+            if (error instanceof AgentAnswerRefused) throw error;
+            return ask();
           });
           const views = Object.values(note).flat().length;
           if (views === 0) no_view++;

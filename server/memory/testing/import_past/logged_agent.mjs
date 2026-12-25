@@ -66,14 +66,8 @@ const finish = (out, code, paid) => {
     failed: code !== 0 || answer.is_error === true,
   };
   appendFileSync(log, `${JSON.stringify(row)}\n`, { mode: 0o600 });
-  if (
-    is_kept &&
-    paid &&
-    !row.failed &&
-    typeof answer.result === 'string' &&
-    is_whole(answer.result)
-  )
-    writeFileSync(kept, out, { mode: 0o600 });
+  if (is_kept && paid && !row.failed && typeof answer.result === 'string')
+    writeFileSync(is_whole(answer.result) ? kept : `${kept}.refused`, out, { mode: 0o600 });
   process.stdout.write(out);
   process.exitCode = code;
 };
