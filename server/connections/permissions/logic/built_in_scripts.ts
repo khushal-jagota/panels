@@ -120,10 +120,15 @@ export function is_listed_read(
   const { tools = [], direct = [], graphql } = reads[service]!;
   if (actions !== 'request')
     return actions.length > 0 && actions.every((tool) => tools.includes(tool));
-  const { method, endpoint, headers, body } = input;
+  const { method, endpoint, headers, query, body } = input;
   if (typeof endpoint !== 'string') return false;
-  // Some services take another method from a header.
+  // Some services take another method from a header or from the query.
   if (is_record(headers) && Object.keys(headers).some((name) => /override/i.test(name)))
+    return false;
+  if (
+    query != null &&
+    (!is_record(query) || Object.keys(query).some((name) => /method|override/i.test(name)))
+  )
     return false;
   if (method === 'GET') return body == null && direct.some((read) => fits(read, endpoint));
   return (
