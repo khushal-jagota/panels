@@ -1,15 +1,18 @@
 import type { CloudProblem, CloudView } from "../../../../server/shared/cloud";
 import type { KeptWorkView } from "../../../../server/machines/contracts";
+import type { DriverPresentation } from "../drivers/contracts";
+import { backendLabel, driverFor } from "../drivers/presentation";
 
 /** The company that runs the computers. Its key is the `account` of a problem with its sign-in. */
 export const CLOUD_SELLER = {
   key: "fly", name: "Fly.io",
-/** Its one page for the card, the spending and the plan. */
+  /** Its one page for the card, the spending and the plan. */
   billing_page: "https://fly.io/dashboard/personal/billing",
 } as const;
-/** What a person signs in to, where it is not the name of the agent. */
-const ACCOUNT_NAMES: Readonly<Record<string, string>> = { [CLOUD_SELLER.key]: CLOUD_SELLER.name, codex: "ChatGPT", claude: "Claude" };
-export const cloudAccountName = (key: string): string => ACCOUNT_NAMES[key] ?? key;
+/** What a person signs in to: the company of the computers, or the account that the agent itself names. */
+export function cloudAccountName(key: string, drivers: readonly DriverPresentation[] | undefined): string {
+  return key === CLOUD_SELLER.key ? CLOUD_SELLER.name : driverFor(key, drivers)?.account_name ?? backendLabel(key, drivers);
+}
 
 export type CloudStatusLine = {
   words: string;
@@ -41,11 +44,11 @@ export type CloudProblemWords = {
   work: { kept: readonly KeptWorkView[]; count: number } | null;
   steps: readonly { step: CloudStep; label: string; variant: "primary" | "secondary" | "ghost" }[];
 };
-export function cloudProblemWords(problem: CloudProblem, owner: CloudOwnerKind): CloudProblemWords {
+export function cloudProblemWords(problem: CloudProblem, owner: CloudOwnerKind, drivers: readonly DriverPresentation[] | undefined): CloudProblemWords {
   const noun = owner === "ticket" ? "task" : "Manager";
   const seller = CLOUD_SELLER.name;
   switch (problem.kind) {
-    case "sign_in": return { tone: "red", line: `${cloudAccountName(problem.account)} needs a new sign-in.`, body: `The ${noun} goes on by itself after that. Nothing is lost.`, work: null,
+    case "sign_in": return { tone: "red", line: `${cloudAccountName(problem.account, drivers)} needs a new sign-in.`, body: `The ${noun} goes on by itself after that. Nothing is lost.`, work: null,
       steps: [{ step: "sign_in", label: "Sign in again", variant: "primary" }] };
     case "payment": return { tone: "red", line: `${seller} stopped the computer. It needs a payment.`, body: `Nothing is lost. The ${noun} goes on after you pay.`, work: null,
       steps: [{ step: "try_again", label: "Try again", variant: "secondary" }, { step: "open_billing", label: `Open billing at ${seller} ↗`, variant: "primary" }] };
