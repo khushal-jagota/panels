@@ -100,6 +100,10 @@ async function execute(config: Record<string, unknown>): Promise<void> {
   const helpers = {
     context: freeze(config.context),
     agent_activity: (query: unknown) => call('agent_activity', { query }),
+    async service(account: string, tool: string | null, input: Record<string, unknown> = {}) {
+      failedReply = undefined;
+      return await call('service', { account, tool, input });
+    },
     latest: (measure_id: string) => call('latest', { measure_id }),
     async credential_fields(credential_ref: CredentialRef) {
       const secret = await credential(credential_ref);

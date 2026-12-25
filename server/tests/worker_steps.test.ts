@@ -1158,12 +1158,10 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
   }
 
   // Each cause that a person can cure passes alone: not the text around it, and with the machine.
-  const { GIT_MISSING, github_not_connected, github_other_account, github_no_access } =
+  const { GIT_MISSING, github_not_connected, github_no_access } =
     await import('../ticket_workspaces/start_failures.ts');
   for (const [cause, sentence] of [
     ['git_missing', GIT_MISSING],
-    ['github_not_connected', github_not_connected('acorn-books/shop')],
-    ['github_other_account', github_other_account('acorn-books/shop', 'sam', 'mira')],
     ['github_no_access', github_no_access('acorn-books/shop', 'mira')],
   ]) {
     const curable = create_ticket(db);
@@ -1178,6 +1176,16 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
     expect(r_curable.alerts[0]?.summary).toContain(reason);
     expect(JSON.stringify(r_curable)).not.toContain('SENSITIVE_START_MARKER');
   }
+
+  // Without a GitHub sign-in the step fails for nobody: it waits, and the sign-in starts it.
+  const signed_out = create_ticket(db);
+  const r_signed_out = settle_case(
+    signed_out.id,
+    'refused',
+    `fatal: ${github_not_connected('acorn-books/shop')}`,
+  );
+  expect(read(db, signed_out.id).step_attempt?.state).toBe('queued');
+  expect(r_signed_out.alerts).toEqual([]);
 
   // Paired resumed start preserves recognized overflow and blocks sensitive marker.
   const t_paired = create_ticket(db);

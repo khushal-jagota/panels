@@ -4,6 +4,7 @@
   import { is_brief_field } from "../../../server/shared/workflow";
   import { createQueries, createQuery } from "@tanstack/svelte-query";
   import type { ViewerTarget } from "../lib/filePreview";
+  import { keepLayer } from "../lib/phone/travel.svelte";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
   import { proposalAnswers } from "../lib/htmlAnswersKept.svelte";
   import { viewerFades } from "../lib/artifactViewer.svelte";
@@ -541,6 +542,7 @@
     dismissConversation: () => undefined,
     root: () => screenElement,
   });
+  keepLayer("file", () => heldFile !== null, (open) => { if (!open) void artifact.close(); });
   // The owner's own act finished the card under its file, such as a decision that waits.
   $effect(() => {
     if (!heldFile || landing || !now.finished) return;

@@ -35,6 +35,7 @@ const reads = new Set([
   '/api/managers/chief/conversation',
   '/api/managers/chief/page',
   '/api/managers/chief/review-page',
+  '/api/managers/chief/review-page/readings',
   '/api/managers/chief/settings',
   '/api/conversation-history/:kind/:owner_id',
   '/api/machines',

@@ -287,7 +287,7 @@
   .status-error { display: block; margin: calc(var(--space-1) * -1) var(--space-1) var(--stage-gap); color: var(--accent-error); font-size: var(--type-small); white-space: normal; }
   /* The felt room: words on its empty wall, by day or, for a problem, by night. The scene has its
      own light, so its colours are the same in both themes. */
-  [data-picture="cant-reach"] { --wall: var(--sidebar-card-night-wall); --ink: var(--sidebar-card-light-ink); --soft-ink: var(--sidebar-card-night-soft-ink); }
+  :is([data-picture="cant-reach"], [data-picture="connection-stopped"], [data-picture="connections-stopped"]) { --wall: var(--sidebar-card-night-wall); --ink: var(--sidebar-card-light-ink); --soft-ink: var(--sidebar-card-night-soft-ink); }
   [data-kind="problem"]:not([data-phase="done"]) { --action: var(--final-square-5); --action-ink: var(--sidebar-card-problem-action-ink); }
   [data-size="slim"] { --ink: var(--tone-strong); }
   /* The app's one focus ring reads these. The slot clips anything outside the card, so the ring
@@ -306,7 +306,7 @@
   .title { text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: 18px; font-weight: 600; line-height: 1.08; letter-spacing: -.035em; overflow-wrap: anywhere;
     /* The tight lines clip a descender without this. */
     padding-bottom: 3px; margin-bottom: -3px; }
-  .line { display: block; margin-top: 6px; font-size: 12px; line-height: 1.35; color: var(--soft-ink); }
+  .line { display: block; margin-top: 6px; text-wrap: balance; font-size: 12px; line-height: 1.35; color: var(--soft-ink); }
   .card-action {
     position: relative; margin-top: auto; height: 28px; padding: 0 13px; border-radius: var(--radius-pill);
     background: var(--action); color: var(--action-ink); font-size: 13px; font-weight: 500; display: flex;
