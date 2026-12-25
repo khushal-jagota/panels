@@ -100,7 +100,8 @@ async function capture_managed_files(
   const manifest: ManagedFilesManifest = {};
   for (const name of present as Exclude<ManagedRootName, 'files'>[]) {
     const target = join(destination, name);
-    await copy_managed_tree(roots[name], target);
+    const copy = () => copy_managed_tree(roots[name], target);
+    await (name === 'memory' ? memory_backup(source).read(copy) : copy());
     manifest[name] = await relative_manifest(target);
   }
   const bytes = Buffer.from(JSON.stringify(manifest, null, 2) + '\n');

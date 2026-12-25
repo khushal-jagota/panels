@@ -47,11 +47,14 @@ async function restore_managed_files(
   source: string,
   recorded: ManagedFilesEvidence,
   destination: string,
+  failed_update: boolean,
 ): Promise<void> {
   const roots = await managed_file_roots(destination);
+  // The live memory is newer than the snapshot, and it returns to an older version by itself.
+  const names = recorded.roots.filter((name) => !(failed_update && name === 'memory'));
   const replaced: { target: string; old?: string }[] = [];
   try {
-    for (const name of recorded.roots) {
+    for (const name of names) {
       const target = roots[name as ManagedRootName];
       if (target === undefined) throw new Error(`unknown managed root: ${name}`);
       await fs.mkdir(dirname(target), { recursive: true });
@@ -74,7 +77,7 @@ async function restore_managed_files(
       }
       replaced.push({ target, old });
     }
-    if (recorded.roots.includes('memory')) await memory_backup(destination).restored();
+    if (names.includes('memory')) await memory_backup(destination).restored();
     for (const { old } of replaced)
       if (old !== undefined)
         await fs.rm(old, { recursive: true, force: true }).catch((cleanup: unknown) => {
@@ -139,5 +142,6 @@ export async function restore_database_snapshot(
       join(snapshot, 'files'),
       managed as ManagedFilesEvidence,
       destination,
+      options.failed_update ?? false,
     );
 }

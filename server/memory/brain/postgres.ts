@@ -55,7 +55,7 @@ export class MemoryPostgres {
   get url(): string {
     return `postgresql://${DATABASE_USER}:${this.#password}@127.0.0.1:${this.#port}/${DATABASE_NAME}`;
   }
-  async #run(name: PostgresProgram, args: readonly string[], allowed = [0]): Promise<number> {
+  async #run(name: PostgresProgram, args: readonly string[], allowed = [0]) {
     const result = await run_command(
       this.#children,
       [this.#programs.postgres(name), ...args],
@@ -64,7 +64,7 @@ export class MemoryPostgres {
     );
     if (result.code === null || !allowed.includes(result.code))
       throw new MemoryCommandFailed(name, result);
-    return result.code;
+    return result;
   }
   get #server() {
     return ['-h', '127.0.0.1', '-p', String(this.#port), '-U', DATABASE_USER];
@@ -118,7 +118,8 @@ export class MemoryPostgres {
     );
     recorded.add(child, program);
     const limit = performance.now() + START_LIMIT_SECONDS * 1000;
-    while ((await this.#run('pg_isready', [...this.#server.slice(0, 4), '-q'], [0, 1, 2])) !== 0) {
+    const ready = [...this.#server.slice(0, 4), '-q'];
+    while ((await this.#run('pg_isready', ready, [0, 1, 2])).code !== 0) {
       if (child.exitCode !== null || child.signalCode !== null || performance.now() > limit)
         throw new Error('Postgres did not start. Its log is in the folder of the memory.');
       await new Promise((resolve) => setTimeout(resolve, 200));
@@ -139,6 +140,25 @@ export class MemoryPostgres {
       DATABASE_NAME,
       dump,
     ]);
+  }
+  /** The rows of one table, as the text of COPY. */
+  async rows_in_dump(dump: string, table: string): Promise<Record<string, string | undefined>[]> {
+    const { out } = await this.#run('pg_restore', [
+      '--data-only',
+      `--table=${table}`,
+      '-f',
+      '-',
+      dump,
+    ]);
+    const lines = out.split('\n');
+    const start = lines.findIndex((line) => line.startsWith('COPY '));
+    const columns = /\((.*)\) FROM stdin;$/.exec(lines[start] ?? '')?.[1]?.split(', ');
+    const end = lines.indexOf('\\.', start);
+    if (columns === undefined || end === -1) throw new Error(`The copy has no table ${table}`);
+    return lines.slice(start + 1, end).map((line) => {
+      const values = line.split('\t');
+      return Object.fromEntries(columns.map((column, index) => [column, values[index]]));
+    });
   }
   async dump(file: string): Promise<void> {
     await this.#run('pg_dump', [

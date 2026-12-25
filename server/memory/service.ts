@@ -42,6 +42,7 @@ export class MemoryService {
   readonly #options: MemoryServiceOptions;
   #did_not_start = false;
   #models_are_missing = false;
+  #copy_failed = false;
   #night: Promise<void> | null = null;
   #work: Promise<void> = Promise.resolve();
   #timer: ReturnType<typeof setInterval> | undefined;
@@ -147,15 +148,30 @@ export class MemoryService {
   }
   async #problem(choices: MemoryChoices | null): Promise<MemoryProblem | null> {
     const { brain, agents } = this.#options;
-    if (!choices?.enabled) return null;
+    if (choices === null) return null;
+    if (!choices.enabled) return this.#old_copy();
     if (!brain.available) return { kind: 'not_in_package' };
     const { problem } = await agents.models(model_choices(choices));
     if (problem !== null) return problem;
-    if (this.#did_not_start) return { kind: 'did_not_start' };
     const state = this.#state;
+    if (this.#did_not_start)
+      return {
+        kind: 'did_not_start',
+        copied_at: this.#options.folder.loads_copy ? this.#copied_at : null,
+      };
+    const old_copy = this.#old_copy();
+    if (old_copy !== null) return old_copy;
     return state?.last_night?.completed === false || state?.health_problem
       ? { kind: 'night_failed' }
       : null;
+  }
+  get #copied_at(): string | null {
+    const { folder } = this.#options;
+    return folder.read_copy_facts(folder.copy)?.copied_at ?? null;
+  }
+  #old_copy(): MemoryProblem | null {
+    if (!existsSync(this.#options.folder.copy_failed_mark)) return null;
+    return { kind: 'old_copy', copied_at: this.#copied_at };
   }
   /** An agent that is gone must not keep the person from turning the memory off. */
   async #checked_agent(wanted: Parameters<MemoryService['change']>[0]) {
@@ -198,6 +214,12 @@ export class MemoryService {
     });
   }
   #check(): void {
+    // The backup is another process.
+    const copy_failed = existsSync(this.#options.folder.copy_failed_mark);
+    if (copy_failed !== this.#copy_failed) {
+      this.#copy_failed = copy_failed;
+      this.#options.announce();
+    }
     const choices = this.#choices;
     if (this.#closed || !choices?.enabled || this.#night !== null) return;
     const { activity } = this.#options.brain;

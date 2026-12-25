@@ -41,8 +41,10 @@ The token count comes from GBrain's record. It is not in the normal usage. It le
 
 Everything is in `data/memory`. The pages are in `pages`, the database is in `database`, and `logs` holds the last night.
 
-- A [backup](backups.md) and a [move of the home](environments.md) hold only `data/memory/copy`: a database dump, the pages, the choices and the GBrain version. It has no password, token or search key, so the owner enters the search key again after a restore. If the copy fails, the backup goes on with the older copy and the log says so.
-- Before a new GBrain version changes the database, the server makes `copy-before-update`. If the owner goes back to the older release, that copy is loaded.
+- A [backup](backups.md) and a [move of the home](environments.md) hold only `data/memory/copy`: a database dump, the pages, the choices and the GBrain version. It has no password, token or search key, so the owner enters the search key again after a restore. Panels keeps a copy only if GBrain can load it: GBrain takes over no database with unfinished work, so a copy that caught a save is made again, for up to three minutes. Without a new copy, the backup goes on with the older one, and the page names its day until the next good copy. A move of the home stops instead. One copy is made or read at a time.
+- After a failed update, the live memory stays as it is, with each note from before the update. Only a restore that a person asks for loads the copy.
+- An update prepares its backup while the home still runs, possibly hours before. So the backup of an update can hold an older memory than its database. A person who restores it by hand later does not get the notes from between.
+- Before a new GBrain version changes the database, the server makes `copy-before-update` and writes down that the change starts. If the owner goes back to the older release, or if the change was cut off, that copy goes back into the same folders. GBrain finishes saves that a stop cut off about two minutes later, and new saves can wait that long.
 - A restored memory starts as a new GBrain installation that takes over the pages, because GBrain ties a page folder to one machine and one path.
 - **Never open a copy on the machine where its home still runs.** The take-over removes the marks of the living home, which then refuses to save.
 
@@ -69,6 +71,6 @@ It shows no card and no page for this yet.
 | `service.ts`, the front | What the owner chose, who can use the memory, when the night runs, what the page says | `view`, `change`, `try_again`, `commands`, `use`, `tokens`, `start`, `close` |
 | `brain/brain.ts` | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `night`, `try_again`, `tokens` |
 | `agents/agents.ts` | Knows which agent gives each model, and answers GBrain | `options`, `models`, `start`, `stop` |
-| `backup.ts` | The one door for a backup, a restore and a move of the home | `memory_backup(database_path)`: `folder`, `refresh`, `restored` |
+| `backup.ts` | The one door for a backup, a restore and a move of the home | `memory_backup(database_path)`: `folder`, `refresh`, `read`, `restored` |
 
-Only `backup.ts` uses the one function of `brain/` that copies the database from another process. The front gives each model its own agent and search its service, but the saved choices hold one agent for both models. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page.
+`brain/copy.ts` makes each copy. From outside `brain/`, only `backup.ts` uses it. The front gives each model its own agent and search its service, but the saved choices hold one agent for both models. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page.
