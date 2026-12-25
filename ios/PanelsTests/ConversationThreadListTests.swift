@@ -790,7 +790,7 @@ import XCTest
         let model = ConversationModel()
         let held = #"{"backend_key":"codex","held_prompts":[{"held_prompt_id":"a","text":"Check the pier"},{"held_prompt_id":"b","text":"Then the lamps"}]}"#
         model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(held.utf8)))
-        let tray = ConversationQueueTray(model: model, keyboardUp: false, card: false,
+        let tray = ConversationQueueTray(model: model, backend: nil, keyboardUp: false, card: false,
                                          changingID: nil, change: { _, _ in }, edit: { _ in })
         func height(_ size: DynamicTypeSize, _ category: UIContentSizeCategory) -> (tray: CGFloat, line: CGFloat) {
             let host = UIHostingController(rootView: tray.environment(\.dynamicTypeSize, size))
