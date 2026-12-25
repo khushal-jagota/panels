@@ -44,6 +44,9 @@ export interface CloudParts {
   };
   /** Tells the agent to go on with what its failed turn left. It does nothing for a repeated `message_id`. */
   continue_work(owner: WorkMoveOwner, conversation_id: string, message_id: string): Promise<void>;
-  /** Throws when the box did not become a joined machine. */
-  set_up(box: EmptyBox): Promise<void>;
+  /**
+   * Gets the machine code before a box exists, so a download that fails makes none. The function that
+   * it gives throws when the box did not become a joined machine.
+   */
+  prepare_set_up(signal: AbortSignal): Promise<(box: EmptyBox) => Promise<void>>;
 }

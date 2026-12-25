@@ -14,6 +14,7 @@ import {
   connected_account,
   insert_cloud_computer,
   is_cloud_computer,
+  read_cloud_computer,
 } from './data.ts';
 import { CloudLife } from './life/index.ts';
 import { cloud_is_on, require_cloud_on } from './switch.ts';
@@ -90,7 +91,13 @@ export class CloudComputers {
     const late = Promise.withResolvers<never>();
     const timer = setTimeout(() => late.reject(new Error('It did not answer.')), ANSWER_MS);
     try {
-      const { removals } = this.parts;
+      const { database, removals } = this.parts;
+      // The home gave this computer up. A person who deletes it gets one more try to see its work.
+      if (
+        database.read((sql) => read_cloud_computer(sql, machine_id))?.problem?.kind ===
+        'setup_failed'
+      )
+        this.life.try_again(machine_id);
       const asked = this.life.awake(machine_id, true).then(() => removals.kept_work(machine_id));
       return await Promise.race([asked, late.promise]);
     } catch (error) {

@@ -1,5 +1,6 @@
 /** Decides and does the next step of each cloud computer, one step at a time for each. */
 import { setTimeout as delay } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { sign_in_failure } from '../../conversation/record/data/sign_in_failure.ts';
@@ -47,8 +48,11 @@ import { next_step } from './step.ts';
 import type { CloudFacts, CloudStep } from './step.ts';
 
 const START_TRIES = 3;
-/** A box that starts answers in seconds. An update of its machine code needs longer. */
 const SILENT_MS = 5 * 60_000;
+/** The home refuses old machine code, which then updates itself over the link. */
+const UPDATE_MS = 15 * 60_000;
+/** After this time, a person must hear why the setup does not start. */
+const BUSY_MS = 60 * 60_000;
 const LOOK_MS = 5_000;
 /** A burst of saves asks once. */
 const QUIET_MS = 200;
@@ -74,7 +78,10 @@ export class CloudLife {
   /** The newest link is the last one. An older one ends by itself, after its last request. */
   private readonly links = new Map<string, OpenLink[]>();
   private readonly steps = new Map<string, Promise<void>>();
-  private readonly retries = new Map<string, { at_ms: number; wait_ms: number }>();
+  private readonly retries = new Map<
+    string,
+    { at_ms: number; wait_ms: number; busy_since_ms: number | null }
+  >();
   private readonly held_awake = new Map<string, number>();
   private readonly reserved = new Map<string, number>();
   private readonly replacing = new Set<string>();
@@ -230,7 +237,7 @@ export class CloudLife {
     const shown =
       problem?.kind === 'first_sign_in' ||
       (problem?.kind === 'sign_in' && problem.account !== CLOUD_ACCOUNT);
-    if ((problem !== null && !shown) || missing?.kind === problem?.kind) return;
+    if ((problem !== null && !shown) || isDeepStrictEqual(missing, problem)) return;
     this.parts.database.write((tx) => write_problem(tx, machine_id, missing, now_ms()));
   }
   private missing_sign_in(
@@ -329,7 +336,10 @@ export class CloudLife {
       present: judge_presence(presence, now).presence === 'present',
       silent:
         link !== undefined &&
-        Math.max(link.opened_at_ms, presence?.last_contact_at_ms ?? 0) + SILENT_MS < now,
+        // Refused machine code also makes contact, but nothing can work with it.
+        Math.max(link.opened_at_ms, presence?.last_lease_at_ms ?? 0) +
+          (presence?.refusal == null ? SILENT_MS : UPDATE_MS) <
+          now,
       asleep: presence?.asleep_since_ms != null,
       can_sleep:
         presence?.lease?.can_sleep === true &&
@@ -447,11 +457,12 @@ export class CloudLife {
     const seller = this.parts.seller(account_id);
     const name = this.name(machine_id);
     this.close_links(machine_id);
+    const set_up = await this.within_life(this.parts.prepare_set_up(this.stopping.signal));
     // An earlier try can still run in its box, and only an empty one has a known state.
     await this.within_life(this.empty_box(seller, name));
     try {
       await this.within_life(
-        this.parts.set_up({
+        set_up({
           seller,
           name,
           machine_id,
@@ -513,7 +524,12 @@ export class CloudLife {
   }
   private async end_silent_link(machine_id: string): Promise<void> {
     await this.close_links(machine_id);
-    throw new Error('The cloud computer started, but it did not answer.');
+    const presence = this.parts.database.read((sql) => read_presence(sql, machine_id));
+    throw new Error(
+      presence?.refusal == null
+        ? 'The cloud computer started, but it did not answer.'
+        : 'The cloud computer has an old version of Regular Staff, and its update did not work.',
+    );
   }
   private async let_sleep(machine_id: string): Promise<void> {
     await this.close_links(machine_id);
@@ -524,24 +540,28 @@ export class CloudLife {
     const refusal = error instanceof BoxRefusal ? error : null;
     const reason = error instanceof Error ? error.message : String(error);
     console.warn(`Cloud computer ${machine_id}: ${step} failed: ${with_causes(error)}`);
+    const retry = this.retries.get(machine_id);
+    const busy_since_ms =
+      step === 'set_up' && refusal?.kind === 'busy' ? (retry?.busy_since_ms ?? now_ms()) : null;
     const problem = this.parts.database.write((tx) => {
       const computer = read_cloud_computer(tx, machine_id);
       if (computer === null) return null;
       // A box that joined is complete, also when its last command then lost its connection.
-      const counts =
-        is_failed_try(step, refusal) && !(step === 'set_up' && machine_joined(tx, machine_id));
-      const problem = problem_after(computer, step, refusal, counts ? reason : null);
+      const complete = step === 'set_up' && machine_joined(tx, machine_id);
+      const counts = is_failed_try(step, refusal) && !complete;
+      const stops =
+        (counts && computer.failed_tries + 1 >= START_TRIES) ||
+        (!complete && busy_since_ms !== null && busy_since_ms + BUSY_MS <= now_ms());
+      const problem = problem_after(step, refusal, stops ? reason : null);
       if (counts) write_failed_tries(tx, machine_id, computer.failed_tries + 1);
       if (problem !== null) write_problem(tx, machine_id, problem, now_ms());
       return problem;
     });
-    const wait_ms = Math.min(
-      LONGEST_RETRY_MS,
-      (this.retries.get(machine_id)?.wait_ms ?? FIRST_RETRY_MS / 2) * 2,
-    );
+    const wait_ms = Math.min(LONGEST_RETRY_MS, (retry?.wait_ms ?? FIRST_RETRY_MS / 2) * 2);
     const asked = refusal?.retry_after_seconds;
     this.retries.set(machine_id, {
       wait_ms,
+      busy_since_ms,
       at_ms: now_ms() + (asked == null ? wait_ms : asked * 1000),
     });
     if (problem?.kind === 'setup_failed' && step === 'set_up') this.drop_failed_box(machine_id);
@@ -569,12 +589,11 @@ export class CloudLife {
       .catch((error: unknown) => console.warn('Cannot delete the box of a failed setup', error));
   }
 }
-/** `failed_try` is the reason of a try that counts, or null. */
+/** `stop_reason` is null while the home tries again by itself. */
 function problem_after(
-  computer: CloudComputer,
   step: CloudStep,
   refusal: BoxRefusal | null,
-  failed_try: string | null,
+  stop_reason: string | null,
 ): CloudProblem | null {
   switch (refusal?.kind) {
     case 'payment':
@@ -586,9 +605,7 @@ function problem_after(
       // The seller also says so for a moment after we removed a box ourselves.
       if (step === 'open_link') return { kind: 'lost' };
   }
-  return failed_try !== null && computer.failed_tries + 1 >= START_TRIES
-    ? { kind: 'setup_failed', reason: failed_try }
-    : null;
+  return stop_reason === null ? null : { kind: 'setup_failed', reason: stop_reason };
 }
 /** The words for a person hide what the seller or the network said. */
 function with_causes(error: unknown): string {
