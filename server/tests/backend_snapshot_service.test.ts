@@ -1003,7 +1003,8 @@ test('Claude freshness_key invalidates on credentials metadata and oauthAccount 
     const vps_env = new RecordingBackendProbeEnvironment();
     vps_env.executables.set('claude', '/synthetic/claude');
     vps_env.outcomes.set(JSON.stringify(['/synthetic/claude', '--version']), recorded('2.1.326'));
-    let vps_identity = recorded(JSON.stringify({ loggedIn: false }));
+    let vps_identity = recorded(JSON.stringify({ loggedIn: false }), 1);
+    const vps_settings: NodeJS.ProcessEnv = {};
     let vps_probes = 0;
     const vps_service = new BackendSnapshotService({
       environment: vps_env,
@@ -1019,6 +1020,7 @@ test('Claude freshness_key invalidates on credentials metadata and oauthAccount 
                 default_model_id: null,
               }),
               read_freshness: () => read_claude_auth_freshness(vps_paths),
+              environment: vps_settings,
             }),
             probe: async (context) => {
               vps_probes++;
@@ -1033,6 +1035,7 @@ test('Claude freshness_key invalidates on credentials metadata and oauthAccount 
                   default_model_id: null,
                 }),
                 read_freshness: () => read_claude_auth_freshness(vps_paths),
+                environment: vps_settings,
               }).probe(context);
             },
           },
@@ -1090,9 +1093,20 @@ test('Claude freshness_key invalidates on credentials metadata and oauthAccount 
     await vps_service.snapshot(claude);
     expect(vps_probes).toBe(2);
 
+    vps_identity = recorded(JSON.stringify({ loggedIn: false }), 1);
     utimesSync(vps_paths.credentials_path, new Date(2_000_000), new Date(2_000_000));
-    await vps_service.snapshot(claude);
+    expect((await vps_service.snapshot(claude)).identity?.status).toBe('unauthenticated');
     expect(vps_probes).toBe(3);
+    // Claude is asked without the API key that its agents start with. Only a clear answer takes
+    // the place of "signed out" on the last card.
+    vps_settings.ANTHROPIC_API_KEY = 'invented';
+    utimesSync(vps_paths.credentials_path, new Date(3_000_000), new Date(3_000_000));
+    expect((await vps_service.snapshot(claude)).identity).toMatchObject({
+      status: 'authenticated',
+      account_label: null,
+      detail: 'API key',
+    });
+    expect(vps_probes).toBe(4);
 
     // Mac layout: no .credentials.json exists; Keychain login switches update ~/.claude.json.
     const mac_home = join(root, 'mac-home');
@@ -1109,6 +1123,7 @@ test('Claude freshness_key invalidates on credentials metadata and oauthAccount 
     const mac_status = create_claude_status({
       catalog: null,
       read_freshness: () => read_claude_auth_freshness(mac_paths),
+      environment: {},
     });
     const mac_service = new BackendSnapshotService({
       environment: vps_env,
