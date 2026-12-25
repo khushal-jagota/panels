@@ -13,6 +13,7 @@
   import WorkMoveDialog from "../machines/WorkMoveDialog.svelte";
   import ServerMoveDialog from "../machines/ServerMoveDialog.svelte";
   import { canMoveServerTo, serverMoveActive, serverMovePhaseText } from "../../lib/machines/logic/serverMove";
+  import { loginNames, worksAloneText } from "../../lib/machines/logic/worksAlone";
   import { machinePresenceLabel } from "../../lib/ticketMachines";
   import type { PageMenuEntry } from "../../lib/pageHeader/contracts";
   import { settingsHref } from "../../lib/settings/address";
@@ -131,6 +132,14 @@
     }
     finally { saving = false; }
   }
+  let endingLogins = $state(false);
+  let loginsError = $state<string | null>(null);
+  async function loginsEnded(machineId: string) {
+    endingLogins = true; loginsError = null;
+    try { await mutateJson(`/api/machines/${encodeURIComponent(machineId)}/logins-ended`, { method: "POST" }); }
+    catch (cause) { loginsError = errorMessage(cause); }
+    finally { endingLogins = false; }
+  }
   function focus(node: HTMLInputElement) { node.focus({ preventScroll: true }); }
   function colorKeydown(event: KeyboardEvent) {
     const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
@@ -164,6 +173,7 @@
           {/snippet}
           {#snippet description()}
             <div>{#if !machine.joined}{status.rest}{:else}{#if status.away}<span class="machine-away">Away</span>{:else}Available{/if}, {status.rest}{/if}</div>
+            {#if machine.works_alone}<div data-works-alone>{worksAloneText(machine.works_alone)}</div>{/if}
             {#if presence}<div data-machine-presence>{presence}</div>{/if}
           {/snippet}
           {#snippet actions()}
@@ -218,15 +228,20 @@
     {#if machines.data?.removed_with_work.length}
       <SettingsSection title="Removed, but not finished">
         {#each machines.data.removed_with_work as machine (machine.machine_id)}
-          <SettingsRow label={machine.name} rowId={`machines:removed:${machine.machine_id}`} description={machine.erase_error ? "Regular Staff stopped there, but could not delete everything." : "It came back and does no work. This is only there:"}>
+          <SettingsRow label={machine.name} rowId={`machines:removed:${machine.machine_id}`} description={machine.erase_error ? "Regular Staff stopped there, but could not delete everything." : machine.count ? "It came back and does no work. This is only there:" : undefined}>
             {#snippet lead()}<span class="machine-mark" data-machine-color={machine.color}><MachineSymbol icon={machine.icon} /></span>{/snippet}
             {#snippet after()}
               {#if machine.erase_error}
                 <p class="machine-error" role="alert">{machine.erase_error}</p>
                 <p class="settings-note">Correct this on {machine.name}. It tries again every ten minutes, and then this row goes.</p>
-              {:else}
+              {:else if machine.count}
                 <KeptWorkList kept={machine.kept} count={machine.count} />
                 <p class="settings-note">Push or copy it, or delete it on {machine.name}. Then {machine.name} removes the rest itself, and this row goes.</p>
+              {/if}
+              {#if machine.logins.length}
+                <p class="settings-note">{machine.name} still has a copy of these logins: {loginNames(machine.logins)}. It deletes them if it runs again. If somebody else can have {machine.name}, end them at each service. Then press Done.</p>
+                <div class="settings-actions"><Button variant="secondary" disabled={endingLogins} onclick={() => void loginsEnded(machine.machine_id)}>Done</Button></div>
+                {#if loginsError}<p class="machine-error" role="alert">{loginsError}</p>{/if}
               {/if}
             {/snippet}
           </SettingsRow>

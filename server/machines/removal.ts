@@ -6,7 +6,7 @@ import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import type { WorkMoveOperation, WorkMoveOwner } from '../work_moves/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { forget_copies } from '../connections/copies.ts';
+import { copies_of, forget_copies, works_alone } from '../connections/copies.ts';
 import { settle_commands_of_removed_machine } from '../executor/data/mailbox.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import { machine_can_run, machine_driver_kinds } from '../executor/machine_drivers.ts';
@@ -116,6 +116,8 @@ export class MachineRemovals {
       const machine = read_machine(sql, machine_id);
       if (machine_is_removed(sql, machine_id)) return null;
       const presence = read_presence(sql, machine_id);
+      const available = machine_is_present(sql, now_ms(), machine_id);
+      const last_seen_at_ms = presence?.last_contact_at_ms ?? null;
       const work = [
         ...work_on_machine(sql, machine_id).map((owner) => machine_work(sql, owner)),
         ...schedules_on_machine(sql, machine_id).map(({ id, name }) => ({
@@ -133,8 +135,10 @@ export class MachineRemovals {
         platform: executor_platform(sql, machine_id) as 'darwin' | 'linux',
         is_home: machine.is_home,
         joined: machine_joined(sql, machine_id),
-        available: machine_is_present(sql, now_ms(), machine_id),
-        last_seen_at_ms: presence?.last_contact_at_ms ?? null,
+        available,
+        last_seen_at_ms,
+        works_alone: available ? null : works_alone(sql, machine_id, last_seen_at_ms, now_ms()),
+        logins: copies_of(sql, machine_id),
         had_server: presence?.lease?.holds_old_server === true,
         work,
         destinations: list_machines(sql)
@@ -325,20 +329,30 @@ export function removal_problems(sql: ReadSql): ReadonlyMap<string, string> {
       .map((row) => [row.machine_id, row.problem]),
   );
 }
+/** A person ended the logins at the services, so the notice goes. */
+export function logins_ended(tx: TransactionSql, machine_id: string): void {
+  if (!machine_is_removed(tx, machine_id)) throw refused('Remove this machine first.');
+  forget_copies(tx, machine_id);
+}
 export function removed_machines_with_work(sql: ReadSql): RemovedMachineWithWork[] {
   return sql
-    .all<{ machine_id: string; kept_work_json: string }>(
-      'SELECT machine_id,kept_work_json FROM machines WHERE removed_at_ms IS NOT NULL AND kept_work_json IS NOT NULL ORDER BY name,machine_id',
+    .all<{ machine_id: string; kept_work_json: string | null }>(
+      'SELECT machine_id,kept_work_json FROM machines WHERE removed_at_ms IS NOT NULL ORDER BY name,machine_id',
     )
-    .map(({ machine_id, kept_work_json }) => {
+    .flatMap(({ machine_id, kept_work_json }) => {
+      const logins = copies_of(sql, machine_id);
+      if (kept_work_json === null && !logins.length) return [];
       const { name, icon, color } = read_machine(sql, machine_id);
-      const report = JSON.parse(kept_work_json) as KeptWork;
+      const report: KeptWork = kept_work_json
+        ? (JSON.parse(kept_work_json) as KeptWork)
+        : { items: [], count: 0 };
       return {
         machine_id,
         name,
         icon,
         color,
         ...named_kept_work(sql, report),
+        logins,
         erase_error: report.erase_error ?? null,
       };
     });

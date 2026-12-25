@@ -5,10 +5,12 @@ import type { ConversationSystem } from '../conversation/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { RequestContext } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import type { CopiedLogin } from '../machines/contracts.ts';
 import { home_machine_id } from '../machines/home.ts';
 import type { Accounts } from './accounts/index.ts';
 import type { DoneAlone, Replica } from './replica/contracts.ts';
 import { make_replica, replica_hash } from './replica/home.ts';
+import { COPY_LIVES_MILLISECONDS } from './replica/saved.ts';
 import type { ReplicaSource } from './replica/home.ts';
 
 const RENEW_EARLY_MILLISECONDS = 5 * 60_000;
@@ -110,4 +112,21 @@ export class ConnectionCopies {
 /** For a machine that deleted its copy, or that is gone with its disk. */
 export function forget_copies(tx: TransactionSql, machine_id: string): void {
   tx.run('DELETE FROM connection_copies WHERE machine_id=?', [machine_id]);
+}
+/** The accounts whose login is still on this machine. */
+export const copies_of = (sql: ReadSql, machine_id: string): CopiedLogin[] =>
+  sql.all(
+    'SELECT service_name,account_name FROM connection_copies WHERE machine_id=? ORDER BY service_name,account_name',
+    [machine_id],
+  );
+/** How long a machine that is away works with its copy. Null when it has none. */
+export function works_alone(
+  sql: ReadSql,
+  machine_id: string,
+  last_contact_at_ms: number | null,
+  now: number,
+): { since_ms: number; until_ms: number } | null {
+  if (last_contact_at_ms === null || !copies_of(sql, machine_id).length) return null;
+  const until_ms = last_contact_at_ms + COPY_LIVES_MILLISECONDS;
+  return until_ms > now ? { since_ms: last_contact_at_ms, until_ms } : null;
 }
