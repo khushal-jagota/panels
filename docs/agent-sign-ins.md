@@ -21,6 +21,10 @@ A person uses `panels agent-sign-in start codex`, and then `panels agent-sign-in
 
 The driver manifest names the kind of sign-in that an agent takes (`home_sign_in`). This is `'chatgpt'`, a `HomeKey` (`server/drivers/core/home_key.ts`), which describes the key of that agent, or an `OwnProgramSignIn` (`server/drivers/core/own_program.ts`), which gives the commands of the agent's own program. A kind is one class that keeps to `HomeSignIn` in `contracts.ts`: `server/agent_sign_ins/chatgpt/`, `server/agent_sign_ins/key/` or `server/agent_sign_ins/own_program/`. It knows no agent.
 
+### The accounts of a person
+
+A marked machine has none of the [accounts](conversations.md#several-accounts-of-one-agent) that a person has on the other machines. `account_for_start` in `server/agent_accounts/index.ts` is the one rule. A start without a named account uses the sign-in of the home, whatever the default account is. An added account is refused, also before a move to the cloud reserves a computer. The model menu and the messages show no account there.
+
 ### Which agents a machine can ask for
 
 `agents_on` in `server/agent_sign_ins/agents_on.ts` is the one rule. It reads the records of the home at each question. These agents work on a machine:

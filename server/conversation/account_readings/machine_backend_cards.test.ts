@@ -370,6 +370,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         tx.run(
           "UPDATE machine_presence SET lease_json=json_set(lease_json,'$.agent_accounts',json('true'))",
         );
+        add_first_accounts(tx, 1);
         return add_account(tx, { program: key, name: 'Work', now: 1 });
       });
       const { account_id } = work;
@@ -1040,6 +1041,7 @@ test('a fresh card admits no command, an old card is read again, and a failed re
   background.resolve({ model_list: installed });
 
   // Older machine code would answer for its own login, so it is not asked for another account.
+  database.write((tx) => tx.run('DELETE FROM agent_sign_in_machines'));
   put.mockClear();
   answer = { model_list: installed };
   expect((await relay.snapshot(key, { account_id: 'acc_work' })).identity).toBeNull();

@@ -234,8 +234,9 @@ export class MachineRemovals {
     const { database } = this.services;
     const settled = database.write((tx) => {
       if (!still_free(tx)) return null;
-      // It answers, so it hears of the removal and deletes its files.
-      forget_copies(tx, machine_id);
+      // It answers, so it hears of the removal and deletes its files. The disk of a cloud computer
+      // goes with its box, which the seller still has to delete.
+      if (!is_cloud_computer(tx, machine_id)) forget_copies(tx, machine_id);
       // Work can come to the machine while it checks.
       this.require_no_work(tx, machine_id, this.removable(tx, machine_id).name);
       return this.end_runs(tx, machine_id);
