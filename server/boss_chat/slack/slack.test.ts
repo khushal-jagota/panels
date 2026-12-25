@@ -107,7 +107,7 @@ const last = (slack: SlackStandIn) => slack.chat.at(-1)!;
 
 // Risk: a stranger, or a program, becomes the person whose words The Boss follows.
 test('only the newest code, typed in a direct chat, links Slack', async () => {
-  const { place, slack, connect, open, saved_keys, kept, texts } = await home();
+  const { place, slack, connect, open, saved_keys, kept, texts, link } = await home();
   open();
   await expect(place.connect({ ...STAND_IN_TOKENS, bot_token: 'xoxp-invented' })).rejects.toThrow(
     'This is not a bot token. It must start with xoxb-.',
@@ -118,7 +118,7 @@ test('only the newest code, typed in a direct chat, links Slack', async () => {
   expect(place.state()).toEqual({ state: 'not_connected' });
 
   const old_code = await connect();
-  const code = await connect();
+  let code = await connect();
   await until(() =>
     expect(place.state()).toMatchObject({
       state: 'waiting_for_code',
@@ -130,16 +130,37 @@ test('only the newest code, typed in a direct chat, links Slack', async () => {
   slack.write(code, { channel_type: 'channel' });
   slack.write(code, { app_id: 'A_OTHER' });
   slack.write(code, { client_msg_id: undefined });
+  kept.now += 15 * 60;
+  slack.write(code);
   await until(() => expect(slack.unconfirmed.size).toBe(0));
   expect(place.state().state).toBe('waiting_for_code');
   expect(kept.text).toBeNull();
   expect(saved_keys.get(SLACK_KEY)).toBeNull();
 
+  // The tokens are of two apps, so the bot cannot post in the chat that the code came from.
+  code = await connect();
+  await until(() =>
+    expect(place.state()).toMatchObject({ open_slack: expect.stringContaining('A_BOSS') }),
+  );
+  slack.fail_next('chat.postMessage', { error: 'channel_not_found' });
+  slack.write(code);
+  await until(() =>
+    expect(place.state()).toEqual({ state: 'not_connected', problem: 'cannot_post' }),
+  );
+  expect(kept.text).toBeNull();
+
+  code = await connect();
+  await until(() =>
+    expect(place.state()).toMatchObject({ open_slack: expect.stringContaining('A_BOSS') }),
+  );
+  const { lines } = slack;
   slack.write(`${code.slice(0, 4)} ${code.slice(4)}`.toLowerCase());
   await until(() => expect(slack.posted()).toEqual(['Connected. Write to me here.']));
-  expect(place.state()).toEqual({ state: 'connected', team_name: 'Example Team' });
-  expect(JSON.parse(kept.text!)).toMatchObject({ member: STAND_IN_USER, chat: STAND_IN_CHAT });
-  expect(slack.lines).toBe(2);
+  await until(() =>
+    expect(place.state()).toEqual({ state: 'connected', team_name: 'Example Team' }),
+  );
+  expect(link()).toMatchObject({ member: STAND_IN_USER, chat: STAND_IN_CHAT });
+  expect(slack.lines).toBe(lines);
   expect(texts()).toEqual([]);
 
   place.disconnect();
@@ -161,16 +182,21 @@ test('each kind of message gets its own treatment, live and read back', async ()
     slack.write('edited', { subtype: 'message_changed' });
     slack.write('text with a file', { subtype: 'file_share', files: [{}] });
     slack.write('no mark', { client_msg_id: undefined });
+    slack.write('changed by a program', { edited: { user: STAND_IN_USER } });
+    slack.write('forwarded', { attachments: [{ is_share: true }] });
+    slack.write('', {});
+    slack.write('a link', { attachments: [{}] });
   };
   const not_taken =
     'I did not take this message. Here I can only take text that you type. Send files in Regular Staff.';
   write_all();
-  await until(() => expect(slack.posted()).toEqual([not_taken, not_taken]));
+  await until(() => expect(slack.posted()).toEqual(Array(5).fill(not_taken)));
   await until(() => expect(slack.unconfirmed.size).toBe(0));
-  expect(texts()).toEqual(['typed', 'in a thread']);
+  expect(texts()).toEqual(['typed', 'in a thread', 'a link']);
   expect(slack.chat.filter(({ reactions }) => reactions.length).map(({ text }) => text)).toEqual([
     'typed',
     'in a thread',
+    'a link',
   ]);
   const [{ id, written_at }] = take.mock.calls[0]!;
   expect(id).toBe(`slack:T_EXAMPLE:${STAND_IN_CHAT}:${slack.chat[0]!.ts}`);
@@ -178,8 +204,8 @@ test('each kind of message gets its own treatment, live and read back', async ()
 
   // The read-back does not give a reply in a thread. That gap is known.
   await restart(write_all);
-  await until(() => expect(slack.posted()).toHaveLength(4));
-  expect(texts()).toEqual(['typed', 'in a thread', 'typed']);
+  await until(() => expect(slack.posted()).toHaveLength(10));
+  await until(() => expect(texts()).toEqual(['typed', 'in a thread', 'a link', 'typed', 'a link']));
 });
 
 // Risk: a message is lost or taken two times when the line breaks, the home is off, or Slack repeats.
@@ -326,12 +352,14 @@ test('a changed key connects again, and one for another workspace or bot stops',
   expect(slack.posted()).toEqual(['waits for a good key']);
   await until(() => expect(reason()).toBe('connected'));
 
-  slack.fail_next('chat.postMessage', { too_many_for_seconds: 0.1 });
-  slack.tokens.bot_token = 'xoxb-third';
+  slack.fail_next('chat.postMessage', { too_many_for_seconds: 60 });
+  const posts = () => slack.calls.filter((method) => method === 'chat.postMessage').length;
+  const before = posts();
   const ended = expect(place.post('m2', 'for the old link')).rejects.toThrow('disconnected');
-  await until(() => expect(reason()).toBe('key_refused'));
+  await until(() => expect(posts()).toBe(before + 1));
   place.disconnect();
   await ended;
+  expect(slack.posted()).toEqual(['waits for a good key']);
   expect(kept.text).toBeNull();
 });
 

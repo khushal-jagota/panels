@@ -4,7 +4,8 @@ export interface SlackTokens {
 }
 /** What Settings shows. Times are Unix seconds. */
 export type SlackState =
-  | { state: 'not_connected' }
+  /** `cannot_post`: Slack refused the first post, for example because the tokens are of two apps. */
+  | { state: 'not_connected'; problem?: 'cannot_post' }
   | {
       state: 'waiting_for_code';
       code: string;
@@ -43,6 +44,9 @@ export interface SlackMessage {
   app_id?: string | null;
   bot_id?: string | null;
   files?: unknown[];
+  edited?: unknown;
+  /** Previews of links, and messages that the User forwards. */
+  attachments?: { is_share?: boolean }[];
   metadata?: { event_type?: string; event_payload?: { id?: unknown; part?: unknown } };
 }
 export interface SlackEvent extends SlackMessage {

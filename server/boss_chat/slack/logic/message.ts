@@ -4,8 +4,15 @@ import type { SlackLink, SlackMessage } from '../contracts.ts';
 function by_a_program(message: SlackMessage): boolean {
   return Boolean(message.app_id || message.bot_id);
 }
+/** An edit does not count, because a program with a login of the User can change a typed text. */
 export function is_typed(message: SlackMessage): boolean {
-  return Boolean(message.client_msg_id) && !by_a_program(message) && !message.files?.length;
+  return (
+    Boolean(message.client_msg_id && message.text?.trim()) &&
+    !by_a_program(message) &&
+    !message.edited &&
+    !message.files?.length &&
+    !message.attachments?.some(({ is_share }) => is_share)
+  );
 }
 /** Null is for a message that gets no answer: of another person or a program, an edit, a deletion. */
 export function judge(message: SlackMessage, link: SlackLink): 'typed' | 'not_typed' | null {

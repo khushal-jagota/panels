@@ -68,7 +68,7 @@ export class SlackPlace implements Place {
   private readonly call: SlackCall;
   private session: Session | null = null;
   private pending: Pending | null = null;
-  private problem: 'key_refused' | 'other_workspace' | null = null;
+  private problem: 'key_refused' | 'other_workspace' | 'cannot_post' | null = null;
   private down_since: number | null;
   /** Null until Slack says that the saved key is for the linked workspace and bot. */
   private bot_token: string | null = null;
@@ -122,11 +122,16 @@ export class SlackPlace implements Place {
       return { state: 'waiting_for_code', code, ends_at, team_name, open_slack };
     }
     const link = this.link();
-    if (!link) return { state: 'not_connected' };
+    const { problem } = this;
+    if (!link)
+      return problem === 'cannot_post'
+        ? { state: 'not_connected', problem }
+        : { state: 'not_connected' };
     const { team_name } = link;
     if (!this.saved_tokens())
       return { state: 'connect_again', team_name, reason: 'key_needs_value' };
-    if (this.problem) return { state: 'connect_again', team_name, reason: this.problem };
+    if (problem && problem !== 'cannot_post')
+      return { state: 'connect_again', team_name, reason: problem };
     if (this.down_since !== null && this.setup.now() - this.down_since > DOWN_SECONDS)
       return { state: 'no_connection', team_name, since: this.down_since };
     return { state: 'connected', team_name };
@@ -144,7 +149,11 @@ export class SlackPlace implements Place {
       team_name: String(bot.team),
       bot: String(bot.user_id),
       open_slack: String(bot.url),
-      timer: setTimeout(() => this.disconnect(), CODE_SECONDS * 1000).unref(),
+      // It writes nothing, because a write fails while the home rests, and that would end the server.
+      timer: setTimeout(() => {
+        this.pending = null;
+        this.connect_again();
+      }, CODE_SECONDS * 1000).unref(),
     };
     this.connect_again();
     return this.state();
@@ -204,7 +213,7 @@ export class SlackPlace implements Place {
     this.problem = null;
     this.restart();
   }
-  private stop_for(problem: 'key_refused' | 'other_workspace'): void {
+  private stop_for(problem: NonNullable<SlackPlace['problem']>): void {
     this.problem = problem;
     this.restart();
   }
@@ -219,15 +228,15 @@ export class SlackPlace implements Place {
     while (!session.stop.signal.aborted) {
       this.again = new AbortController();
       const signal = AbortSignal.any([session.stop.signal, this.again.signal]);
-      const linked = this.link() !== null;
-      const saved = linked ? this.saved_tokens() : null;
-      this.key_in_use = linked ? JSON.stringify(saved) : null;
-      const tokens = this.pending?.tokens ?? (this.problem ? null : saved);
-      if (!tokens) {
-        await aborted(signal);
-        continue;
-      }
       try {
+        const linked = this.link() !== null;
+        const saved = linked ? this.saved_tokens() : null;
+        this.key_in_use = linked ? JSON.stringify(saved) : null;
+        const tokens = this.pending?.tokens ?? (this.problem ? null : saved);
+        if (!tokens) {
+          await aborted(signal);
+          continue;
+        }
         await this.hold(tokens, session, signal, () => {
           pause = FIRST_WAIT_MS;
           this.down_since = null;
@@ -285,10 +294,11 @@ export class SlackPlace implements Place {
     received: () => void,
     signal: AbortSignal,
   ): Promise<void> {
-    received();
     const sent = (event.text ?? '').toUpperCase().replace(/[^A-Z]/g, '');
-    if (event.channel_type !== 'im' || !event.channel || !event.user) return;
-    if (!is_typed(event) || sent !== pending.code) return;
+    if (event.channel_type !== 'im' || !event.channel || !event.user) return received();
+    if (!is_typed(event) || sent !== pending.code) return received();
+    // The timer is late if the computer slept.
+    if (this.setup.now() >= pending.ends_at) return received();
     const { team, team_name, bot, tokens } = pending;
     const link: SlackLink = {
       team,
@@ -300,6 +310,18 @@ export class SlackPlace implements Place {
       settled: event.ts,
       answer: null,
     };
+    try {
+      const text = { channel: link.chat, markdown_text: CONNECTED };
+      await this.call('chat.postMessage', tokens.bot_token, text, signal);
+    } catch (error) {
+      if (!(error instanceof SlackRefusal)) throw error;
+      received();
+      clearTimeout(pending.timer);
+      this.pending = null;
+      return this.stop_for('cannot_post');
+    }
+    signal.throwIfAborted();
+    received();
     this.key_in_use = JSON.stringify(tokens);
     this.setup.saved_keys.set(SLACK_KEY, { kind: 'fields', fields: { ...tokens } });
     this.setup.saved.write(JSON.stringify(link));
@@ -307,7 +329,6 @@ export class SlackPlace implements Place {
     this.pending = null;
     this.bot_token = tokens.bot_token;
     this.access_changed.emit();
-    await this.say(CONNECTED, link, tokens.bot_token, signal);
   }
 
   /** The saved time moves only after the message is taken, refused, or answered with a line. */
@@ -394,13 +415,15 @@ export class SlackPlace implements Place {
     let pause = FIRST_WAIT_MS;
     for (;;) {
       const token = await this.access(link, signal);
+      // A disconnect or another key also ends a wait that Slack asked for.
+      const attempt = AbortSignal.any([signal, this.again.signal]);
       const send = async (part: number, markdown_text: string) => {
         const metadata = { event_type: ANSWER_EVENT, event_payload: { id, part } };
         await this.call(
           'chat.postMessage',
           token,
           { channel: link.chat, markdown_text, metadata: JSON.stringify(metadata) },
-          signal,
+          attempt,
         );
         there.add(part);
       };
@@ -408,7 +431,7 @@ export class SlackPlace implements Place {
         if (!saved) this.change_link(link, { answer: { id, since } });
         saved = true;
         if (look)
-          for (const { metadata } of await this.read_back(token, link.chat, since, signal))
+          for (const { metadata } of await this.read_back(token, link.chat, since, attempt))
             if (metadata?.event_type === ANSWER_EVENT && metadata.event_payload?.id === id)
               there.add(metadata.event_payload.part);
         look = false;
@@ -421,7 +444,7 @@ export class SlackPlace implements Place {
         signal.throwIfAborted();
         if (!(error instanceof SlackRefusal)) {
           look = true;
-          await wait(pause, undefined, { signal });
+          await wait(pause, undefined, { signal: attempt }).catch(() => {});
           pause = Math.min(pause * 2, LONGEST_WAIT_MS);
         } else if (error.about_the_key) {
           if (token === this.bot_token) this.stop_for('key_refused');
