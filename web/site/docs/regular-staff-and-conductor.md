@@ -8,7 +8,7 @@ Choose Conductor if you want to work close to the code. Choose Regular Staff if 
 ## What Conductor does better
 
 - **The code is in front of you.** You read each change and [comment on its lines](https://www.conductor.build/docs/guides/review-and-merge). One button has an agent open the pull request, repair failed checks and merge it.
-- **Agents can run in its cloud.** With a [paid plan](https://www.conductor.build/docs/cloud/faq), they [keep running when you close your Mac](https://www.conductor.build/docs/cloud).
+- **Agents can run in its cloud.** With a [Pro, Teams or Enterprise plan](https://www.conductor.build/docs/cloud/faq), they [keep running when you close your Mac](https://www.conductor.build/docs/cloud).
 - **A team can share the work.** In the cloud, teammates [open the same chats](https://www.conductor.build/docs/cloud/collaboration) and write to the agents.
 
 ## The difference
@@ -17,13 +17,15 @@ In Conductor you can ask for a plan first, with [plan mode](https://www.conducto
 
 In Regular Staff each job has set steps, called [[Stages|stages]]. For each stage you choose who says yes: you, a [[Managers|Manager]] or nobody. A Manager is an agent that looks after one line of work, such as your website. It can approve a result or send it back.
 
+A Conductor asks you when it needs a decision. In Regular Staff you can also set, before the work starts, which results come to you.
+
 ## One job, step by step
 
 You want a page with photos from the matches of your club, on its website. With the [[Packages|Coding package]], you tell the Manager what you want and that you want to see the plan and the finished change. A [[Workers|Worker]] takes the job.
 
 1. **The plan.** The Worker reads your code and plans to put the photos on a paid photo service. You did not want a new bill. You press **Send back** and write: "Keep the photos with the website." Nothing is built yet.
 2. **The new plan.** It keeps the photos with the website. You press **Approve**.
-3. **The result.** The Worker builds the page on its own copy of your code and shows it to you. It says that the page loads each photo at full size, so it is slow on a phone. You send it back with one note: "Show small photos first."
+3. **The result.** The Worker builds the page on its own copy of your code and shows it to you. You try the page on your phone, and the photos are slow to appear. You send it back with one note: "Show small photos first."
 4. **The merge.** The new result is right. You approve it, and the change goes into your code.
 
 In Conductor you can make the same two corrections. You turn on plan mode for the chat and answer the plan, also [from its iPhone app](https://www.conductor.build/changelog). Then you read the change and comment on it.
@@ -37,7 +39,7 @@ The difference grows with ten jobs. In Regular Staff, a Manager can check the st
 
 ## Before you choose Regular Staff
 
-It needs [[Does my computer have to stay on?|a computer that stays on]]: a Mac with Apple silicon, or a Linux server. Its [[iPhone|iPhone app]] is a beta version that sends no notifications. Stages set the order of work, and they [[Permissions|do not limit what an agent can do]].
+It needs [[Does my computer have to stay on?|a computer that stays on]]: a Mac with Apple silicon, or a Linux server. Its [[iPhone|iPhone app]] is a beta version that sends no notifications.
 
 To try it, [[Install it|install Regular Staff]] and give it one change that you can check yourself.
 
