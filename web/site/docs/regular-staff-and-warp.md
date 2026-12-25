@@ -15,13 +15,13 @@ You can run agents such as Claude Code and Codex [in Warp](https://docs.warp.dev
 4. You read what changed, and you can comment on the lines.
 5. You say what comes next: repair this, commit it, open a pull request.
 
-With ten tabs, you still keep the place of each one in your head.
+Warp shows you which agent needs you. With ten agents, you still say what each one does next.
 
 ## Where Warp is better
 
 - **The terminal and the code.** It is a fine modern terminal with your files and changes beside the agent, and it is [open source](https://www.warp.dev/open-source/warp-terminal).
 - **More computers.** It [runs on](https://docs.warp.dev/getting-started/quickstart/installation-and-setup/) Mac, Linux and Windows. Regular Staff installs on a Mac with Apple silicon or a Linux server, and from Windows you [[Can I use it on Windows?|use it in a browser]].
-- **On your phone.** You can [share a session](https://docs.warp.dev/agents/cli-agents/remote-control/) and steer it from a phone browser.
+- **On your phone.** You can [share a session](https://docs.warp.dev/agents/cli-agents/remote-control/) and steer it from a phone browser. Our iPhone app is a beta that needs Tailscale, a private network for your devices, and it sends no notifications. Our browser version on your Home Screen [[Notifications|can send them]].
 
 ## In Regular Staff, you give a job
 
@@ -47,12 +47,10 @@ Regular Staff is free, and you pay your AI company, with the plan that you may h
 
 ## Which one to choose
 
-| | Warp terminal | Warp Factories | Regular Staff |
-| --- | --- | --- | --- |
-| **You want to** | Work beside your agents | Build a process for a team | Hand out jobs, as one person |
-| **Who says yes** | You | A person, at the steps that the team sets | You, a Manager or none, for each step |
-| **Where the agents run** | Your computer | Warp's cloud | Your computer |
+- **Warp terminal:** you want to work beside your agents and say each next step.
+- **Warp Factories:** you want to build a process for a team, which runs in Warp's cloud.
+- **Regular Staff:** you want to hand out jobs as one person, and decide at the steps that you chose.
 
-You can also keep Warp as your terminal and give Regular Staff the jobs. Claude Code or Codex can use the same plan in both.
+You can also keep Warp as your terminal and give Regular Staff the jobs. Claude Code or Codex can use [[Can I use my Claude or ChatGPT plan?|the same plan]] in both.
 
 _Checked on 25 December 2026. What we say about Warp comes from its [website](https://www.warp.dev/) and its [docs](https://docs.warp.dev/). It changes often, so check there for what is new._
