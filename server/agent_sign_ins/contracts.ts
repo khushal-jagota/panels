@@ -40,6 +40,7 @@ export interface HomeSignIn {
   sign_out(): Promise<void>;
   material(): Promise<AgentSignInMaterial>;
   models(): Promise<readonly OfferedModel[]>;
+  close(): void;
 }
 
 /** Where a machine asks for the material of one agent. */

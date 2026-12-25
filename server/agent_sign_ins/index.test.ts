@@ -30,7 +30,7 @@ function home() {
 // Risk: two renewals at one time use up the lasting sign-in, a machine without the mark gets a
 // token, or a token is readable in the database.
 test('one sign-in gives each marked machine a token, and one renewal serves all that ask', async () => {
-  const { database, sign_ins, machine_id, sign_in } = home();
+  const { database, sign_ins, machine_id } = home();
   const older = openai.person_signs_in(sign_ins.start('codex', { another_account: false }));
   const newest = sign_ins.start('codex', { another_account: false });
   await expect(sign_ins.finish('codex', older)).rejects.toThrow('from another sign-in');
@@ -62,7 +62,11 @@ test('one sign-in gives each marked machine a token, and one renewal serves all 
     database.read((sql) => sql.all('SELECT * FROM connection_private_texts')),
   );
   for (const secret of openai.state.secrets) expect(saved).not.toContain(secret);
-  await sign_in();
+  // The browser of the person runs on the home, so the answer comes by itself.
+  const back = openai.person_signs_in(sign_ins.start('codex', { another_account: false }));
+  expect(await (await fetch(back)).text()).toContain('You are signed in');
+  expect((await sign_ins.material('codex', machine_id)).secret).toBe(openai.state.secrets[4]);
+  await expect(fetch(back)).rejects.toThrow();
   await sign_ins.sign_out('codex');
   expect(sign_ins.list()).toMatchObject([{ state: 'ended', task_count: 0 }]);
 });

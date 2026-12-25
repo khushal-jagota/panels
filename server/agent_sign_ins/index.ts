@@ -126,6 +126,7 @@ export class AgentSignIns {
   }
   close(): void {
     clearInterval(this.timer);
+    for (const sign_in of Object.values(this.sign_ins)) sign_in.close();
   }
   private task_count(backend_key: string): number {
     return this.database.read((sql) => data.task_count(sql, backend_key));

@@ -6,13 +6,15 @@ export const OPENAI = {
   revoke: 'https://auth.openai.com/api/accounts/oauth/revoke',
   keys: 'https://auth.openai.com/.well-known/jwks.json',
   api: 'https://api.openai.com/v1',
+  /** On the computer of the person. OpenAI allows only this one. `codex login` uses the same port. */
+  returns_to: 'http://127.0.0.1:1455/auth/callback',
 };
 export type OpenAiAddresses = typeof OPENAI;
 /** The client of a person who signs in the first time. OpenAI then issues an own client. */
 export const NEW_CLIENT = 'dynamic_agent_client';
 export const AGENT_NAME = 'Panels';
-/** Nothing listens here. The person copies the address, because the home can be another computer. */
-export const RETURN_ADDRESS = 'http://127.0.0.1:1455/auth/callback';
+/** The home then gives the port back. */
+export const RETURN_WAIT_MS = 10 * 60_000;
 export const PLAN_SCOPE = 'chatgpt.tokens.use.direct';
 export const SCOPES = `openid profile email offline_access resource.invoke ${PLAN_SCOPE}`;
 /** Used only if OpenAI does not say when it renews a token. */

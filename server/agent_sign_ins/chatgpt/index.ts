@@ -9,14 +9,8 @@ import type {
   HomeSignInView,
   OfferedModel,
 } from '../contracts.ts';
-import {
-  AGENT_NAME,
-  NEW_CLIENT,
-  PLAN_SCOPE,
-  RETURN_ADDRESS,
-  SCOPES,
-  USED_UP_CODES,
-} from './configuration.ts';
+import { AGENT_NAME, NEW_CLIENT, PLAN_SCOPE, SCOPES, USED_UP_CODES } from './configuration.ts';
+import { ReturnPage } from './return_page.ts';
 import type { OpenAiAddresses } from './configuration.ts';
 import { OpenAiRefused, OpenAiRequests } from './requests.ts';
 import type { Person, Tokens } from './requests.ts';
@@ -42,6 +36,7 @@ export class ChatGptSignIn implements HomeSignIn {
   private readonly now_ms: () => number;
   private readonly addresses: OpenAiAddresses;
   private readonly openai: OpenAiRequests;
+  private readonly return_page: ReturnPage;
   private attempt: Attempt | null = null;
   private renewing: Promise<Tokens> | null = null;
   constructor(texts: PrivateTexts, now_ms: () => number, addresses: OpenAiAddresses) {
@@ -49,6 +44,7 @@ export class ChatGptSignIn implements HomeSignIn {
     this.now_ms = now_ms;
     this.addresses = addresses;
     this.openai = new OpenAiRequests(addresses, now_ms);
+    this.return_page = new ReturnPage(addresses.returns_to, (address) => this.finish(address));
   }
   view(sql?: ReadSql): HomeSignInView {
     const saved = this.read(sql);
@@ -66,6 +62,7 @@ export class ChatGptSignIn implements HomeSignIn {
     const account = another_account ? null : saved.account;
     const attempt = { state: random(), nonce: random(), verifier: random(), account };
     this.attempt = attempt;
+    this.return_page.open();
     const address = new URL(this.addresses.authorize);
     address.search = new URLSearchParams({
       ...(account === null
@@ -76,7 +73,7 @@ export class ChatGptSignIn implements HomeSignIn {
           }),
       ext_agent_host_id: saved.host_id,
       response_type: 'code',
-      redirect_uri: RETURN_ADDRESS,
+      redirect_uri: this.addresses.returns_to,
       scope: SCOPES,
       resource: this.addresses.api,
       state: attempt.state,
@@ -95,6 +92,7 @@ export class ChatGptSignIn implements HomeSignIn {
     if (given.get('state') !== attempt.state)
       throw refused('This address is from another sign-in. Use the newest link.');
     this.attempt = null;
+    this.return_page.close();
     if (given.has('error')) throw refused('ChatGPT did not allow the sign-in. Start it again.');
     const code = given.get('code');
     const issued = given.get('client_id');
@@ -108,7 +106,7 @@ export class ChatGptSignIn implements HomeSignIn {
         client_id,
         code,
         code_verifier: attempt.verifier,
-        redirect_uri: RETURN_ADDRESS,
+        redirect_uri: this.addresses.returns_to,
       });
       person = await this.openai.person(answer.id_token ?? '', client_id, attempt.nonce);
     } catch (error) {
@@ -125,6 +123,9 @@ export class ChatGptSignIn implements HomeSignIn {
       tokens: answer.tokens,
     });
     return this.view();
+  }
+  close(): void {
+    this.return_page.close();
   }
   async sign_out(): Promise<void> {
     const saved = this.read();

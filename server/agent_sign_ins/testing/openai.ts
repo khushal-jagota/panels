@@ -47,6 +47,10 @@ export async function open_test_openai(now_ms: () => number) {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const free = createServer().listen(0, '127.0.0.1');
+  await once(free, 'listening');
+  const { port } = free.address() as AddressInfo;
+  await new Promise((resolve) => free.close(resolve));
   const addresses: OpenAiAddresses = {
     issuer: origin,
     authorize: `${origin}/authorize`,
@@ -54,6 +58,7 @@ export async function open_test_openai(now_ms: () => number) {
     revoke: `${origin}/revoke`,
     keys: `${origin}/keys`,
     api: `${origin}/v1`,
+    returns_to: `http://127.0.0.1:${port}/auth/callback`,
   };
   return {
     state,
