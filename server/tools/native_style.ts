@@ -21,6 +21,9 @@ const connections_inside =
 /** Nothing outside knows how a key is saved, or where the key file is. Also a type tells that. */
 const saved_keys_inside =
   /['"][^'"]*\bconnections\/(?:vault|keys\/(?!(?:index|routes)\.ts|cli\/|requests\/(?:service|routes|data)\.ts))/;
+/** `waiting.ts` says what waits. Only `areas.ts` puts these records into the conversations. */
+const waiting_inside = /['"][^'"]*\bconnections\/(?:cards|keys\/requests)\/data\.ts/;
+const waiting_owners = /^server\/(?:connections\/|areas\.ts$)|\.test\.ts$/;
 const connection_sql =
   /\b(?:FROM|JOIN|INTO|UPDATE|TABLE)\s+"?connection_[a-z_]+|\bname='connection_[a-z_]+/;
 const connection_sql_owners =
@@ -35,6 +38,7 @@ const permission_table_owners =
 /** For one line, or for one whole import that has more lines. */
 export function goes_around_connections(path: string, text: string, imported: boolean): boolean {
   if (connection_sql.test(text) && !connection_sql_owners.test(path)) return true;
+  if (imported && waiting_inside.test(text) && !waiting_owners.test(path)) return true;
   if (
     imported &&
     saved_keys_inside.test(text) &&
