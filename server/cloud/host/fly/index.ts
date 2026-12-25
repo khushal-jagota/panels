@@ -42,11 +42,14 @@ const read_login = async (api: FlyApi) =>
   };
 
 class FlyBoxes implements BoxSeller {
-  /** Fly holds a box awake for a fixed time only, so this asks again before the time ends. */
+  /**
+   * Fly holds a box awake for a fixed time only, so this asks again before the time ends.
+   * The search path of the machine code does not have the folder of this program.
+   */
   readonly stay_awake_command = [
     '/bin/sh',
     '-c',
-    'while :; do sprite-env keep-awake --for 3m; sleep 60; done',
+    'while :; do /.sprite/bin/sprite-env keep-awake --for 3m || exit; sleep 60; done',
   ];
   private readonly api: FlyApi;
   constructor(api: FlyApi) {
