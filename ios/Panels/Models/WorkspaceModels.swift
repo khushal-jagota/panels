@@ -8,8 +8,7 @@ extension Principal {
     }
     var agentRun: ModelChoice? {
         guard kind == "agent", let first = id.firstIndex(of: "/"), let last = id.lastIndex(of: "/"), first < last else { return nil }
-        // The program can have an account after it: PROGRAM@ACCOUNT.
-        return ModelChoice(backend: String(id[..<first].prefix { $0 != "@" }), model: String(id[id.index(after: first)..<last]),
+        return ModelChoice(backend: String(id[..<first]), model: String(id[id.index(after: first)..<last]),
                            effort: String(id[id.index(after: last)...]))
     }
     /// The port of `agentReviewerName` in server/shared/agentReviewer.ts.
