@@ -4,6 +4,8 @@
   import { is_brief_field } from "../../../server/shared/workflow";
   import { createQueries, createQuery } from "@tanstack/svelte-query";
   import type { ViewerTarget } from "../lib/filePreview";
+  import { offerLeftDrag } from "../lib/phone/leftDrag";
+  import { keepLayer } from "../lib/phone/travel.svelte";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
   import { proposalAnswers } from "../lib/htmlAnswersKept.svelte";
   import { viewerFades } from "../lib/artifactViewer.svelte";
@@ -25,7 +27,7 @@
   import ReviewFinalSquare from "../components/ReviewFinalSquare.svelte";
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
   import { reviewSeams, type ReviewSeamView } from "../lib/stage/seams";
-  import { Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut, partSlots } from "../lib/review/deckMotion";
+  import { Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut, partSlots, swipeCard } from "../lib/review/deckMotion";
   import { finishRun, partsOnPage, runShown, withNews, type MessageRun, type PagePart, type ReviewPage } from "../lib/review/arrivals";
   import { gatherLateDrafts } from "../lib/review/lateDrafts";
   import type { SendOwner } from "../lib/conversation/ownerSend";
@@ -457,6 +459,11 @@
     }, 'under');
   }
 
+  $effect(() => offerLeftDrag(() => {
+    const item = currentItem, card = screenElement?.querySelector<HTMLElement>("[data-deck-item]:not([data-deck-leaving])");
+    return card && item && !showFinal && !messageBusy && !landing ? swipeCard(card, deck, () => skip(item)) : null;
+  }));
+
   function openTicket(item: ReviewItem): void {
     if (messageBusy) return;
     window.location.hash = reviewItemHref(item);
@@ -541,6 +548,7 @@
     dismissConversation: () => undefined,
     root: () => screenElement,
   });
+  keepLayer("file", () => heldFile !== null, (open) => { if (!open) void artifact.close(); });
   // The owner's own act finished the card under its file, such as a decision that waits.
   $effect(() => {
     if (!heldFile || landing || !now.finished) return;
@@ -901,6 +909,7 @@
 <style>
   .review-root { position:relative; isolation:isolate; flex:1; min-height:0; display:flex; flex-direction:column; }
   /* The pages of the deck. What moves past the edges is cut, and nothing can scroll it into view. */
+  @media (max-width:720px) { .review-pages :global(.review-keys) { display:none; } }
   .review-pages { position:absolute; inset:0; overflow:clip; }
   .review-pages > :global(.resource) { height:100%; }
   .review-layer { position:absolute; inset:0; z-index:1; }

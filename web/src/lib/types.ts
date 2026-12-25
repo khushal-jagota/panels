@@ -219,6 +219,8 @@ export type TicketDetail = Partial<ReviewChoices> & EmployeeConfigurationSnapsho
   unresolved_decision_feedback?: UnresolvedDecisionFeedback[];
   worker_error_reason?: string;
   worker_error_detail?: string;
+  /** Why the Worker waits for GitHub before it starts. */
+  github_wait?: string;
   awaiting_reply?: boolean;
   awaiting_answer?: boolean;
   awaiting_approval?: boolean;

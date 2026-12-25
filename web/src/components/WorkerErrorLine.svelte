@@ -9,9 +9,8 @@
   import { removedAccount } from "../lib/agentAccounts";
   import { jsonQuery } from "../lib/queryCatalogue";
   import type { ConversationView } from "../lib/conversation/wire";
+  import ConnectGitHubLink from "./connections/ConnectGitHubLink.svelte";
   import DetailsChevron from "./conversation/DetailsChevron.svelte";
-  import { settingsHref } from "../lib/settings/address";
-  import { useForGit } from "../lib/github/github";
   import { queries } from "../lib/queryCatalogue";
   import { machineName } from "../lib/ticketMachines";
   import { isCommandStage } from "../lib/lifecycle";
@@ -60,23 +59,6 @@
     return { employee_backend: runs.backend_key, employee_launch_model: model,
       employee_launch_reasoning_effort: runs.model ? runs.reasoning_effort : start.data?.reasoning_effort ?? null, employee_account_id: account };
   }
-  let curing = $state(false);
-  let cured = $state(false);
-  let cureError = $state<unknown>(null);
-  const errorKey = $derived(JSON.stringify([ticket.id, ticket.worker_error_reason]));
-  $effect(() => { void errorKey; cured = false; cureError = null; });
-  async function useConnectedAccount(): Promise<void> {
-    curing = true;
-    cureError = null;
-    try {
-      await useForGit(ticket.machine_id);
-      cured = true;
-    } catch (error) {
-      cureError = error;
-    } finally {
-      curing = false;
-    }
-  }
   const uid = $props.id();
   $effect(() => { if (restart.error) open = true; });
 </script>
@@ -90,10 +72,8 @@
     {#if open}
       <div class="worker-error-card" id={`worker-error-${uid}`}>
         {#each words.body as sentence, index}
-          <p>{sentence}{#if words.action && index === 0}{" "}{#if words.action.kind === "connect_github"}<a href={settingsHref("github")}>{words.action.words}</a>{:else}<button type="button" class="text-link" disabled={curing} onclick={() => void useConnectedAccount()} data-worker-error-cure>{words.action.words}</button>{/if}, then press Restart and retry.{/if}</p>
+          <p>{sentence}{#if words.action && index === 0}{" "}<ConnectGitHubLink />, then press Restart and retry.{/if}</p>
         {/each}
-        {#if cured}<p role="status">Git uses the new account now.</p>{/if}
-        {#if cureError}<p class="worker-error-failure" role="alert">{errorMessage(cureError)}</p>{/if}
         {#if words.ends}<pre class="worker-error-ends">{words.ends}</pre>{/if}
         {#if words.link}<p><a href={words.link.href} target="_blank" rel="noopener" data-worker-error-link>{words.link.label}</a></p>{/if}
         {#if words.warn}<p>{words.warn}</p>{/if}
@@ -118,8 +98,7 @@
   .worker-error-card { background: var(--error-surface); border-radius: 0 0 var(--radius-md) var(--radius-md); padding: 0 var(--space-3) var(--space-3) calc(var(--space-3) + 6px + var(--space-2)); color: var(--tone-secondary); }
   .worker-error-card p { margin: 0 0 var(--space-1); }
   .worker-error-ends { margin:0 0 var(--space-2); white-space:pre-wrap; overflow-wrap:anywhere; font-family:var(--font-mono); font-size:var(--type-xs); color:var(--tone-primary); }
-  .worker-error-card button.text-link { padding:0; border:0; background:none; font:inherit; cursor:pointer; }
-  button.text-link:disabled { color:inherit; cursor:default; }
+  .worker-error-card a { color:var(--link-ink); }
   .worker-error-failure { color: var(--accent-error); }
   .worker-error-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
 </style>

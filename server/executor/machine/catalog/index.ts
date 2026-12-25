@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { ModelProbeUnavailable } from '../../../conversation/backends/catalog_cleanup.ts';
 import { APP_CARD_READ_LIMIT_SECONDS } from '../../../conversation/snapshot/configuration.ts';
 import { failure_reason } from '../runner/logic/failure_reason.ts';
@@ -16,6 +17,7 @@ import {
   model_catalog_cleanup_pending,
   remember_model_catalog_failure,
 } from '../../../conversation/backends/catalog_cleanup.ts';
+import { GITHUB_CONTROL_KEY } from '../../../github/contracts.ts';
 import type { ModelListRequest } from '../../wire.generated.ts';
 import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import type { CanonicalCatalogResult } from '../mailbox/contracts.ts';
@@ -191,6 +193,22 @@ export class MachineCatalog {
   }
   launched(backend: string) {
     if (!this.closed) this.dependencies.launched?.(backend);
+  }
+  private github_was_used = false;
+  /** Agents need `gh` only on a machine that works with GitHub. The first request installs it. */
+  github_used(): void {
+    if (this.github_was_used || this.closed) return;
+    this.github_was_used = true;
+    void this.dependencies
+      .backend_request?.(
+        {
+          backend_key: GITHUB_CONTROL_KEY,
+          operation: 'install_backend',
+          update_id: randomUUID(),
+        },
+        this.cancellation.signal,
+      )
+      .catch(() => console.warn('Could not install gh on this machine.'));
   }
   read_result(command_id: string, request: ModelListRequest): Promise<CanonicalCatalogResult> {
     if (this.closed)

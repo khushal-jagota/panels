@@ -1,8 +1,7 @@
-/** A machine sends these sentences as failure text, and the home reads the cause back from them. */
+/** A machine or its Git shows these sentences, and the home reads the cause back from the failure text. */
 export type StartFailureCause =
   | 'git_missing'
   | 'github_not_connected'
-  | 'github_other_account'
   | 'github_no_access'
   | 'account_removed'
   | 'account_not_signed_in'
@@ -10,17 +9,10 @@ export type StartFailureCause =
 
 export const GIT_MISSING = 'Git is missing on this machine.';
 export function github_not_connected(repository: string): string {
-  return `GitHub is not connected on this machine. The Worker could not get ${repository}.`;
-}
-export function github_other_account(
-  repository: string,
-  git_account: string,
-  connected_account: string,
-): string {
-  return `Git on this machine cannot open ${repository}. Git there uses the account ${git_account}, not ${connected_account}.`;
+  return `GitHub is not connected. The Worker could not get ${repository}.`;
 }
 export function github_no_access(repository: string, account: string): string {
-  return `GitHub does not let ${account} open ${repository} from this machine.`;
+  return `GitHub does not let ${account} open ${repository}.`;
 }
 export const MACHINE_CODE_OLD = 'Update Regular Staff on this machine first.';
 export const ACCOUNT_NOT_SIGNED_IN = 'This account is not signed in on this machine.';
@@ -32,25 +24,13 @@ export function account_removed(name: string): string {
 }
 
 const REPOSITORY = '[\\w.-]+/[\\w.-]+';
-const ACCOUNT = '[\\w-]+';
 const SENTENCES: readonly (readonly [StartFailureCause, RegExp])[] = [
   ['git_missing', /Git is missing on this machine\./],
   [
     'github_not_connected',
-    new RegExp(
-      `GitHub is not connected on this machine\\. The Worker could not get ${REPOSITORY}\\.`,
-    ),
+    new RegExp(`GitHub is not connected\\. The Worker could not get ${REPOSITORY}\\.`),
   ],
-  [
-    'github_other_account',
-    new RegExp(
-      `Git on this machine cannot open ${REPOSITORY}\\. Git there uses the account ${ACCOUNT}, not ${ACCOUNT}\\.`,
-    ),
-  ],
-  [
-    'github_no_access',
-    new RegExp(`GitHub does not let ${ACCOUNT} open ${REPOSITORY} from this machine\\.`),
-  ],
+  ['github_no_access', new RegExp(`GitHub does not let .{1,100}? open ${REPOSITORY}\\.`)],
   ['account_removed', /The account "[^"\n]{1,24}" was removed\./],
   [
     'account_not_signed_in',

@@ -364,7 +364,6 @@ export function create_machine_catalog(options: {
         ...all_sources().map(({ engine }) =>
           Promise.resolve().then(() => engine?.shutdown(stop_options)),
         ),
-        Promise.resolve().then(() => options.github?.shutdown(stop_options)),
         Promise.resolve().then(() => options.recorded_usage?.stop(stop_options)),
       ];
       const cleanup = await Promise.allSettled([...shutdowns, ...probes]);

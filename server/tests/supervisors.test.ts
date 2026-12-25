@@ -17,7 +17,7 @@ import {
 } from '../conversation/deploy_interruptions/data.ts';
 import { search_query } from '../conversation/search/contracts.ts';
 import { search_messages } from '../conversation/search/read.ts';
-import { origin_conversation } from '../credentials/requests/actions.ts';
+import { origin_conversation } from '../connections/keys/requests/actions.ts';
 import { read_avatars } from '../managers/avatars.ts';
 import { create_manager, read_manager } from '../managers/data.ts';
 import { read_manager_order } from '../managers/order.ts';
