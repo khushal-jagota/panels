@@ -217,6 +217,10 @@ test('the pause holds the server and lists the database copy with every earlier 
       emit_change: () => states.push(folder.database.read(read_server_location)?.state),
     },
   );
+  // Without this key the new server can read no login and no saved key.
+  const connections_key = connection_paths(folder.database_path).key;
+  mkdirSync(dirname(connections_key), { mode: 0o700 });
+  writeFileSync(connections_key, 'connections key', { mode: 0o600 });
   expect(() =>
     move.start(folder.target.machine_id, { server_url: 'https://old.example', port: 8767 }),
   ).toThrow(/address of this server/);
@@ -249,6 +253,7 @@ test('the pause holds the server and lists the database copy with every earlier 
   const running = await move.files(folder.target.machine_id, view.move_id);
   expect(running.complete).toBe(false);
   expect(Object.keys(running.manifest)).toEqual([
+    'connection-secrets/key',
     'files/tickets/t_1/artifacts/plan.md',
     'skills/example/SKILL.md',
   ]);
@@ -282,6 +287,7 @@ test('the pause holds the server and lists the database copy with every earlier 
   expect(move.update_refusal()).toMatch(/server move is running/);
   expect(files.complete).toBe(true);
   expect(Object.keys(files.manifest).sort()).toEqual([
+    'connection-secrets/key',
     'files/tickets/t_1/artifacts/plan.md',
     'planner.db',
     'secrets/apns-key.p8',
@@ -289,6 +295,7 @@ test('the pause holds the server and lists the database copy with every earlier 
     'skills/example/SKILL.md',
   ]);
   for (const [path, text] of [
+    ['connection-secrets/key', 'connections key'],
     ['secrets/apns-key.p8', 'apple key'],
     ['secrets/voice-transcription-key', 'voice secret\n'],
   ] as const) {
