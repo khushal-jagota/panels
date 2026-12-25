@@ -9,6 +9,10 @@ import {
   PromptEventPayload,
   ToolCallFinishedEventPayload,
   ToolCallStartedEventPayload,
+  UserInputAnswer,
+  UserInputAnsweredEventPayload,
+  UserInputQuestion,
+  UserInputRequestedEventPayload,
   type ConversationEventPayload,
 } from '../../../conversation/events.ts';
 import { MessageText } from '../../../conversation/message_content.ts';
@@ -17,6 +21,8 @@ import { apply } from '../../../tickets/core/apply.ts';
 
 export type InventedLine =
   | { readonly by: 'user' | 'manager' | 'agent'; readonly text: string }
+  /** An answer to a question of the Worker. Old records do not say who gave it. */
+  | { readonly answer: string; readonly by: Principal | null; readonly question: string }
   /** A step of the Worker that failed after some seconds. */
   | { readonly failed: string; readonly detail: string; readonly seconds?: number };
 export interface InventedTicket {
@@ -88,6 +94,29 @@ function add_talk(
         }),
         at,
       );
+      continue;
+    }
+    if ('answer' in line) {
+      const [request_id, question_id] = [`ask_${sequence}`, 'one'];
+      const { question, by } = line;
+      add(
+        new UserInputRequestedEventPayload({
+          request_id,
+          questions: [
+            new UserInputQuestion({
+              question_id,
+              header: 'One',
+              question,
+              options: [],
+              multi_select: false,
+              allow_other: true,
+            }),
+          ],
+        }),
+        at,
+      );
+      const answers = [new UserInputAnswer({ question_id, answers: [line.answer] })];
+      add(new UserInputAnsweredEventPayload({ request_id, answers, answered_by: by }), at);
       continue;
     }
     const content = [new MessageText({ text: line.text })];

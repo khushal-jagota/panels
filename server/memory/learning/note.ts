@@ -11,18 +11,21 @@ import {
   type WorkStage,
 } from './contracts.ts';
 import { local_time } from '../night.ts';
+import { above_timeline } from './pages.ts';
 
 const PART_CHARACTERS = 100_000;
 /** The words of agents explain the User's words, so a long text of theirs is cut. */
 const AGENT_TEXT = 1500;
 const MAX_SLOWED = 5;
-const TIMELINE = '<!-- timeline -->';
+export const TIMELINE = '<!-- timeline -->';
+const USERS_WORDS = '## What the User said';
 const NAMES: Readonly<Record<Speaker, string>> = {
   user: 'The User',
   boss: 'The Boss',
   manager: 'A Manager',
   worker: 'The Worker',
   system: 'Regular Staff',
+  unknown: 'Somebody, and nobody knows who',
 };
 
 const cut = (text: string, limit: number) =>
@@ -139,6 +142,8 @@ export function read_reading(answers: readonly string[]): Reading {
 }
 
 const PASTED = 'Somebody else wrote this. The User pasted it, and it is not their view:';
+/** No quotation goes across a part that somebody else wrote. */
+const NOT_IN_ONE_PIECE = ' \u0000 ';
 const UNCERTAIN =
   'This message is uncertain. Somebody else wrote a part of it, and it is not known which part:';
 type Part = Reading['pasted'][number];
@@ -186,7 +191,12 @@ function with_marks(text: string, parts: readonly Part[]): string {
  * A model can name the wrong message, so a part also belongs to each message that has all of it. A
  * part that no message has, with no message to blame, makes each one uncertain.
  */
-function parts_of(said: Said, number: number, { pasted }: Reading, all: readonly Said[]): Part[] {
+function parts_of(
+  said: Said,
+  number: number,
+  pasted: readonly Part[],
+  all: readonly Said[],
+): Part[] {
   return pasted.filter((part) => {
     const named = all[part.message - 1];
     if (part.message === number) return true;
@@ -194,6 +204,22 @@ function parts_of(said: Said, number: number, { pasted }: Reading, all: readonly
     if (find_part(part, said.text)) return true;
     return !named && !all.some(({ text }) => find_part(part, text));
   });
+}
+
+/** A model also names a part of the text that only explains the messages, such as the guidance. */
+function pasted_in_messages({ pasted }: Reading, work: Work): Part[] {
+  const others = [
+    work.brief?.text ?? '',
+    ...work.stages.map(({ guidance }) => guidance),
+    ...work.lines.flatMap(({ by, text }) => (by === 'user' ? [] : [text])),
+  ];
+  return pasted.filter(
+    (part) =>
+      !others.some((text) => find_part(part, text)) ||
+      work.said.some(({ text }) =>
+        [part.starts, part.ends].some((end) => places_of(end, text).length > 0),
+      ),
+  );
 }
 
 const TITLES = {
@@ -207,6 +233,12 @@ const CAUSES: Readonly<Record<string, string>> = {
   manager: 'the direction of the Manager',
   guidance: 'our guidance',
 };
+function answered_words({ by, text }: NonNullable<Said['answers']>): string {
+  const name = NAMES[by].replace(/^(The|A|Somebody) /, (word) => word.toLowerCase());
+  return text === null
+    ? `It answers a proposal of ${name}. The text of that proposal is not kept.`
+    : `It answers these words of ${name}, which are not the User's: "${text.replaceAll('[[', '[ [').replace(/\s+/g, ' ')}"`;
+}
 export function render_page(
   fields: Readonly<Record<string, string | number | readonly string[] | null>>,
   above: readonly string[],
@@ -224,6 +256,7 @@ export function render_page(
  */
 export function note_page(work: Work, reading: Reading, time_zone: string): string {
   const { note } = reading;
+  const pasted = pasted_in_messages(reading, work);
   const remarks = REMARK_KINDS.flatMap((kind) =>
     note[kind].map(
       ({ what, why, cause }) =>
@@ -237,13 +270,11 @@ export function note_page(work: Work, reading: Reading, time_zone: string): stri
       one.model && `model ${one.model}`,
       local_time(new Date(one.at * 1000), time_zone).date,
     ];
-    const answers = one.answers
-      ? `It answers these words of ${NAMES[one.answers.by].replace(/^(The|A) /, (word) => word.toLowerCase())}, which are not the User's: "${one.answers.text.replaceAll('[[', '[ [').replace(/\s+/g, ' ')}"`
-      : '';
+    const answers = one.answers ? answered_words(one.answers) : '';
     return [
       `### ${index + 1}. ${where.filter(Boolean).join(', ')}`,
       answers,
-      with_marks(one.text, parts_of(one, index + 1, reading, work.said)),
+      with_marks(one.text, parts_of(one, index + 1, pasted, work.said)),
     ]
       .filter(Boolean)
       .join('\n\n');
@@ -261,7 +292,7 @@ export function note_page(work: Work, reading: Reading, time_zone: string): stri
       remarks.length
         ? `A model read this in the words below.\n\n${remarks.join('\n')}`
         : 'A model found no view of the User in the words below.',
-      '## What the User said',
+      USERS_WORDS,
       ...said,
     ],
     [
@@ -302,7 +333,7 @@ export function edit_page(edit: {
       version: stage.version,
     },
     [
-      '## What the User said',
+      USERS_WORDS,
       `The User changed this text by hand in Settings, so the new text is their own words. It is ${stage_name(stage)} now. The reason is unknown.`,
       block('The User wrote', added),
       block('The User removed', removed),
@@ -312,6 +343,28 @@ export function edit_page(edit: {
       `## The text after\n\n${quoted(after.join('\n'))}`,
     ],
   );
+}
+
+/**
+ * The User's own words in a saved note, one text for each message. A part from somebody else and an
+ * uncertain message are not in it.
+ */
+export function own_words(note: string): string[] {
+  const [, said = ''] = `\n${above_timeline(note)}`.split(`\n${USERS_WORDS}\n`);
+  return `\n${said}`
+    .split('\n### ')
+    .slice(1)
+    .map((message) => {
+      const blocks = message.split(/\n\n+/).map((block) => block.trim());
+      return blocks
+        .filter(
+          (block, index) =>
+            block.startsWith('>') && ![PASTED, UNCERTAIN].includes(blocks[index - 1] ?? ''),
+        )
+        .map((block) => block.replace(/^> ?/gm, ''))
+        .join(NOT_IN_ONE_PIECE);
+    })
+    .filter(Boolean);
 }
 
 /** One answer of GBrain can hold 1 MB, so a long original is in parts. */

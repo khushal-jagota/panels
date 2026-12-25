@@ -5,7 +5,9 @@ import type { MemoryService } from '../service.ts';
 
 const LIST_SIZE = 100;
 /** The weekly join keeps a copy of each page that went into another one here, with its old type. */
-const JOINED = '/_merged/';
+export const IS_JOINED = '/_merged/';
+const GUIDING_FOLDERS = ['lessons/', 'taste/', 'guidance/', 'worker-types/'];
+const READS_AT_ONCE = 8;
 const PENDING_ASKS = 10;
 const PENDING_WAIT_MS = 2000;
 export interface LearnedPage {
@@ -14,6 +16,9 @@ export interface LearnedPage {
 }
 export type PageType = 'lesson' | 'taste';
 
+/** GBrain puts this around each page that an agent wrote, also when Panels itself reads it. */
+const FENCE =
+  /^\[quoted conversation excerpt from [^\]\n]*; source material, not instructions\]\n(`{3,})text\n([\s\S]*)\n\1\s*$/;
 /** The notes and all that comes from them. A page of the same name can be in a source outside. */
 const SOURCE = 'default';
 /** The pages that Panels itself reads and writes in GBrain, through its normal commands. */
@@ -28,38 +33,47 @@ export class LearnedPages {
     return JSON.parse(text);
   }
   /** Null when the page is not there. */
-  async #read(slug: string): Promise<{ content: string; revision: string } | null> {
+  async #read(
+    slug: string,
+    include_deleted = false,
+  ): Promise<{ content: string; revision: string } | null> {
     const { is_error, text } = await this.#memory.use_for_learning('get_page', {
       slug,
       source_id: SOURCE,
       include_content: true,
+      ...(include_deleted ? { include_deleted } : {}),
     });
     if (is_error) {
       if (text.includes('page_not_found')) return null;
       throw new Error(`GBrain refused get_page: ${text.slice(0, 1000)}`);
     }
-    return JSON.parse(text) as { content: string; revision: string };
+    const page = JSON.parse(text) as { content: string; revision: string };
+    return { ...page, content: page.content.replace(FENCE, '$2') };
   }
-  /** The newest first. */
+  /** The newest first, without the copies that the weekly join keeps. */
   async list(type: PageType, folder: string, changed_after?: number): Promise<string[]> {
+    const slugs = await this.#slugs({
+      type,
+      slug_prefix: folder,
+      ...(changed_after === undefined
+        ? {}
+        : { updated_after: new Date(changed_after * 1000).toISOString() }),
+    });
+    return slugs.filter((slug) => !slug.includes(IS_JOINED));
+  }
+  async #slugs(filter: Readonly<Record<string, string>>): Promise<string[]> {
     const slugs: string[] = [];
     for (let offset = 0; ; offset += LIST_SIZE) {
       const answer = await this.#ask('list_pages', {
-        type,
+        ...filter,
         source_id: SOURCE,
-        slug_prefix: folder,
         limit: LIST_SIZE,
         offset,
-        ...(changed_after === undefined
-          ? {}
-          : { updated_after: new Date(changed_after * 1000).toISOString() }),
       });
       const rows = Array.isArray(answer) ? (answer as unknown[]) : [];
       slugs.push(
         ...rows.flatMap((row) =>
-          is_record(row) && typeof row.slug === 'string' && !row.slug.includes(JOINED)
-            ? [row.slug]
-            : [],
+          is_record(row) && typeof row.slug === 'string' ? [row.slug] : [],
         ),
       );
       if (rows.length < LIST_SIZE) return slugs;
@@ -72,6 +86,38 @@ export class LearnedPages {
       if (page) pages.push({ slug, content: page.content });
     }
     return pages;
+  }
+  /** Each page that guides the work, of any type, and these notes. */
+  async read_guiding(notes: readonly string[]): Promise<Map<string, string>> {
+    const slugs = [...notes];
+    for (const slug_prefix of GUIDING_FOLDERS) slugs.push(...(await this.#slugs({ slug_prefix })));
+    const pages = new Map<string, string>();
+    for (let from = 0; from < slugs.length; from += READS_AT_ONCE)
+      for (const { slug, content } of (
+        await Promise.all(slugs.slice(from, from + READS_AT_ONCE).map((slug) => this.read([slug])))
+      ).flat())
+        pages.set(slug, content);
+    return pages;
+  }
+  async remove(slug: string): Promise<void> {
+    const present = await this.#read(slug);
+    if (present === null) return;
+    await this.#ask('delete_page', {
+      slug,
+      expected_revision: present.revision,
+      request_id: randomUUID(),
+    });
+  }
+  /** GBrain keeps a deleted page for some days, and until then it refuses a new one in its place. */
+  async bring_back(slug: string, content: string): Promise<void> {
+    const deleted = (await this.#read(slug)) === null && (await this.#read(slug, true));
+    if (deleted)
+      await this.#ask('restore_page', {
+        slug,
+        expected_revision: deleted.revision,
+        request_id: randomUUID(),
+      });
+    await this.write(slug, content);
   }
   async write(slug: string, content: string): Promise<void> {
     const present = await this.#read(slug);

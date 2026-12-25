@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PlannerError, type Principal } from '../core/contracts.ts';
+import { is_record } from '../core/records.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { AgentAnswer } from '../drivers/core/question.ts';
 import type { AgentTokens } from './agent_tokens.ts';
@@ -40,6 +41,8 @@ export interface MemoryServiceOptions {
   agents_work(): boolean;
   /** The User can let one Ticket work without the memory. */
   works_without(caller: Principal): boolean;
+  /** As the search of Panels decides it, for a Ticket, a Manager or The Boss with this ID. */
+  reads_conversations_of(caller: Principal, id: string): boolean;
   now(): Date;
   announce(): void;
 }
@@ -151,6 +154,7 @@ export class MemoryService {
   }
   async use(caller: Principal, name: string, input: unknown): Promise<MemoryCommandAnswer> {
     this.#admit(caller);
+    if (name === 'get_raw_data') this.#admit_original(caller, input);
     return this.#options.brain.use(name, input);
   }
   /**
@@ -208,6 +212,13 @@ export class MemoryService {
     const on_since = this.#state?.on_since;
     if (this.#closed || !choices?.enabled || this.#models_are_missing || !on_since) return null;
     return this.#options.brain.activity === 'on' ? { ...choices, on_since } : null;
+  }
+  /** Unix seconds, when what the learning did later is not in the memory any more. */
+  get went_back_to(): number | null {
+    return this.#options.folder.read_state()?.went_back_to ?? null;
+  }
+  later_work_is_queued(): void {
+    this.#options.folder.change_state({ went_back_to: null });
   }
   use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     return this.#options.brain.use_for_learning(name, input);
@@ -276,6 +287,17 @@ export class MemoryService {
       throw new PlannerError(
         'memory_off',
         'This Ticket works without the memory. Go on without it.',
+      );
+  }
+  /** The raw data of a note is a whole conversation. The note itself is open to all. */
+  #admit_original(caller: Principal, input: unknown): void {
+    const slug = is_record(input) ? String(input.slug) : '';
+    const [, subject] = /sources\/+notes\/+(?:\d+-\d+-\d+-)?(.*)/is.exec(slug) ?? [];
+    if (subject === undefined) return;
+    if (!this.#options.reads_conversations_of(caller, subject.trim().replaceAll('-', '_')))
+      throw new PlannerError(
+        'agent_forbidden',
+        'This conversation is not open to you. The note itself has the words of the User.',
       );
   }
   async #problem(choices: MemoryChoices | null): Promise<MemoryProblem | null> {
@@ -411,7 +433,7 @@ export class MemoryService {
     // A restored home has the choices of the old one, but no plan.
     if (!this.#state?.next_night)
       this.#update_state({ next_night: first_night(this.#local_time(choices)) });
-    if (!this.#state?.on_since) this.#update_state({ on_since: this.#now });
+    if (!this.#state?.on_since) this.#update_state({ on_since: this.went_back_to ?? this.#now });
   }
 
   #start_night(): void {

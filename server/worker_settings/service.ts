@@ -298,7 +298,7 @@ export interface SeenStage {
 }
 /**
  * The memory wrote this text for a stage. The first one waits until the User lets the stage use it.
- * A later one is a version at once, and the answer is its number. Nothing is saved when somebody
+ * A later one is a version at once, and the answer is its number, except when it only waits. Nothing is saved when somebody
  * changed the stage or a lock while the model wrote.
  */
 export function save_learned_guidance(
@@ -308,6 +308,7 @@ export function save_learned_guidance(
   written: WaitingGuidance,
   seen: SeenStage,
   options: SaveOptions,
+  only_waits = false,
 ): number | 'waits' | 'changed_meanwhile' {
   const { stage, locks } = database.read((sql) => ({
     stage: find_definition(sql, worker_type)?.stages.find(({ id }) => id === stage_id),
@@ -320,7 +321,8 @@ export function save_learned_guidance(
     !isDeepStrictEqual(locks.locked_questions, seen.locked_questions)
   )
     return 'changed_meanwhile';
-  if (stage.learned) return put_into_use(database, worker_type, stage_id, written, options);
+  if (stage.learned && !only_waits)
+    return put_into_use(database, worker_type, stage_id, written, options);
   database.write((tx) => write_waiting_guidance(tx, worker_type, stage_id, written));
   return 'waits';
 }

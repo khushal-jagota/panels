@@ -1,8 +1,17 @@
+import { rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
-import { OWNER } from '../../core/contracts.ts';
+import { OWNER, type Principal } from '../../core/contracts.ts';
 import type { Database } from '../../core/database/index.ts';
-import { fixture, fixture_path } from '../../tests/ticket_fixture.ts';
+import {
+  accept,
+  create,
+  fixture,
+  fixture_path,
+  propose,
+  start_step,
+} from '../../tests/ticket_fixture.ts';
+import { apply } from '../../tickets/core/apply.ts';
 import {
   change_guidance_lock,
   read_worker_type_learning,
@@ -11,8 +20,10 @@ import {
 } from '../../worker_settings/service.ts';
 import { read_definition } from '../../worker_types/store.ts';
 import type { AgentWork } from '../agents/agents.ts';
+import { MemoryFolder } from '../folder.ts';
 import type { MemoryService } from '../service.ts';
 import { Learning } from './learning.ts';
+import { own_words } from './note.ts';
 import {
   add_invented_ticket,
   INVENTED_MANAGER,
@@ -30,18 +41,31 @@ afterEach(() => close());
 function learning_with(answer: (asked: Asked) => unknown) {
   const database: Database = fixture();
   const pages = new Map<string, string>();
+  const originals = new Map<string, { text?: string }>();
   const asked: Asked[] = [];
+  rmSync(new MemoryFolder(fixture_path(database)).pages_before_agent, { force: true });
   let now = START;
+  let is_ready = true;
+  let went_back_to: number | null = null;
   const page = (slug: string) => pages.get(slug);
   const memory = {
-    ready: { only_my_taste: false, time_zone: 'UTC', on_since: START - DAY },
+    get ready() {
+      return is_ready ? { only_my_taste: false, time_zone: 'UTC', on_since: START - DAY } : null;
+    },
+    get went_back_to() {
+      return went_back_to;
+    },
+    later_work_is_queued: () => void (went_back_to = null),
     use_for_learning: async (name: string, input: Record<string, string>) => {
       const reply = (value: unknown, is_error = false) => ({
         is_error,
         text: JSON.stringify(value),
         notices: ['a notice for an agent'],
       });
+      if (name === 'put_raw_data') originals.set(input.source!, input.data as never);
       if (name === 'put_page') pages.set(input.slug!, input.content!);
+      if (!is_ready) throw new Error('The memory stops');
+      if (name === 'delete_page') pages.delete(input.slug!);
       if (name === 'get_page')
         return page(input.slug!) === undefined
           ? reply({ code: 'page_not_found' }, true)
@@ -81,6 +105,7 @@ function learning_with(answer: (asked: Asked) => unknown) {
   return {
     database,
     pages,
+    originals,
     asked,
     options: () => ({ now, database_parent: dirname(fixture_path(database)) }),
     /** Lets the time go by and does all the work that is due then. */
@@ -88,6 +113,9 @@ function learning_with(answer: (asked: Asked) => unknown) {
       now += seconds;
       await vi.advanceTimersByTimeAsync(60_000);
     },
+    turn: (on: boolean) => void (is_ready = on),
+    /** Another start of Panels, after a copy took the place of the memory. */
+    go_back_to: (time: number) => void (went_back_to = time),
     state: (id: string) =>
       database.read((sql) =>
         sql.get('SELECT state,attempts FROM learning_work WHERE subject_id=?', [id]),
@@ -155,6 +183,9 @@ test('a note has only the words of the User, and work that failed is done later'
   );
   expect(asked.find(({ size }) => size === 'middle')!.text).toContain('marked as uncertain');
   expect(said).not.toMatch(/^>.*exclamation marks|Good now/m);
+  // This work is from before a send back kept its proposal.
+  expect(said).toMatch(/not kept\.\n[^>]+uncertain/);
+  expect(said).not.toContain('A list of texts.');
   expect(
     database.read((sql) => sql.get('SELECT stage,slowed_down FROM tickets WHERE id=?', [quiet])),
   ).toEqual({ stage: 'done', slowed_down: '["The key for git was missing."]' });
@@ -164,6 +195,169 @@ test('a note has only the words of the User, and work that failed is done later'
   await work_after(60);
   expect(state(id)).toEqual({ state: 'done', attempts: 0 });
   expect(asked.filter(({ size }) => size === 'small')).toHaveLength(2);
+});
+
+// Risk: a remark explains the text that was approved in the end and not the one that was sent back,
+// or the answer of a Manager becomes the taste of the User.
+test('a note says which proposal each remark is about, and who gave each answer', async () => {
+  const { database, pages, originals, work_after } = learning_with(({ size }) =>
+    size === 'small' ? READING : 'DONE',
+  );
+  const answer = (text: string, by: Principal | null) => ({ answer: text, by, question: 'Which?' });
+  add_invented_ticket(
+    database,
+    ticket({
+      talk: [answer('Blue.', OWNER), answer('Red.', INVENTED_MANAGER), answer('Green.', null)],
+    }),
+  );
+  const at = START - 7200;
+  const made = create(database, { now: at, settle_kickoff: false });
+  const { id } = accept(database, made, 'brief', 'what_changes', OWNER, at);
+  const decide = (decision: 'approve' | 'send_back', body: string, message: string) => {
+    const { proposal_id, pending_proposal } = propose(database, made, body, at);
+    const { field } = pending_proposal!;
+    const next = decision === 'approve' ? { next_ceiling: 'none', next_holder: OWNER } : {};
+    database.write((tx) =>
+      apply(tx, 'decide', id, body, { decision, field, proposal_id, message, ...next }, OWNER, at),
+    );
+  };
+  const refused = `Three pages. ${'Long. '.repeat(300)}The end.`;
+  decide('send_back', refused, 'Too long.');
+  const { attempt_id } = start_step(database, id, at)!.step_attempt!;
+  database.write((tx) => {
+    apply(tx, 'opener_dispatched', attempt_id, at);
+    apply(tx, 'opener_outcome', attempt_id, { kind: 'delivered' }, at);
+  });
+  decide('approve', 'Three lines.', 'Now I can read it.');
+  database.write((tx) =>
+    tx.run(
+      "UPDATE tickets SET stage='done',ceiling='done',stage_reviewers='{}',done_at=? WHERE id=?",
+      [START - 60, id],
+    ),
+  );
+  await work_after();
+
+  const [answered, decided] = [...pages.values()].map((page) => page.split('<!-- timeline')[0]!);
+  expect(answered).toContain('> Blue.');
+  expect(answered).not.toMatch(/Red|Green/);
+  expect(decided).toMatch(/"Three pages\. [^"]+The end\."\n\n> Too long\./);
+  expect(decided).toMatch(/"Three lines\."\n\n> Now I can read it\./);
+  expect([...originals.values()].map(({ text }) => text)).toContain(refused);
+});
+
+const NOTE_LINK = /sources\/notes\/[\w-]+/;
+const lesson = (point: string, ...remarks: string[]) =>
+  `---\ntype: lesson\ntitle: "Alerts"\n---\n\n${point}\n\n<!-- timeline -->\n\n${remarks.join('\n')}\n`;
+const remark = (note: string, words: string) =>
+  `- **2026-03-02** | [[${note}]] (version 1, model-a) — "${words}" [Source: User, message, 2026-03-02]`;
+
+// Risk: a lesson has words that the User did not say, or loses words that they said. A stop in the
+// middle leaves a half-made change in place.
+test('a lesson changes only with words of the User, and any other change goes back', async () => {
+  const OLD = 'lessons/coding/what-changes/alerts';
+  const old_remark = remark('sources/notes/2026-01-01-t-old', 'Say what to do.');
+  const kept = lesson('Say what to do.', old_remark);
+  const said = 'Talk like a neighbor: "Frost tonight." I like it warm. Never shout.';
+  const words = 'Talk like a neighbor: “Frost tonight.” Never shout.';
+  type Change = (pages: Map<string, string>, note: string) => void;
+  let change: Change = () => {};
+  const made = learning_with(({ size, text }) => {
+    if (size === 'middle') change(made.pages, NOTE_LINK.exec(text)?.[0] ?? '');
+    if (size === 'middle') return 'DONE';
+    const pasted = [
+      { message: 1, starts: 'The aunt', ends: 'use red.' },
+      // This is in the Brief and in no message.
+      { message: 1, starts: 'Write the texts', ends: 'frost alerts.' },
+    ];
+    return { ...READING, pasted };
+  });
+  const { database, pages, work_after, state, turn } = made;
+  pages.set(OLD, kept);
+  const file = async (next: Change) => {
+    change = next;
+    const talk = [{ by: 'user', text: `The aunt wrote: Always use red. ${said}` }] as const;
+    const id = add_invented_ticket(database, ticket({ talk }));
+    await work_after();
+    return state(id);
+  };
+  const bad: Record<string, Change> = {
+    'words of somebody else': (all, note) =>
+      all.set(OLD, lesson('Use red.', old_remark, remark(note, 'Always use red.'))),
+    'words of nobody': (all, note) =>
+      all.set(OLD, lesson('Use red.', old_remark, remark(note, 'Shout.'))),
+    'a part of a word': (all, note) =>
+      all.set(OLD, lesson('Use red.', old_remark, remark(note, 'Never sh'))),
+    'another note': (all) =>
+      all.set(OLD, lesson('Use red.', old_remark, remark('sources/notes/x', 'Never shout.'))),
+    'an old remark that is gone': (all, note) => all.set(OLD, lesson('Warm.', remark(note, words))),
+    'a point without a remark': (all) => all.set(OLD, lesson('Use red.', old_remark)),
+    'a line that is no remark': (all, note) =>
+      all.set(OLD, lesson('Warm.', old_remark, remark(note, words), '- They want red.')),
+    'a page without a remark': (all) => all.set('taste/red', lesson('Use red.')),
+    'a page that is gone': (all) => all.delete(OLD),
+    'another text of the guidance': (all) => all.set('guidance/coding/red', lesson('Use red.')),
+    'other words in the note': (all, note) =>
+      all.set(note, all.get(note)!.replace('Never shout.', 'Use red.')),
+  };
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  for (const [what, next] of Object.entries(bad)) {
+    expect(await file(next), what).toEqual({ state: 'file', attempts: 1 });
+    expect(pages.get(OLD), what).toBe(kept);
+    expect(
+      [...pages.keys()].filter((slug) => !slug.startsWith('sources/')),
+      what,
+    ).toEqual([OLD]);
+    expect([...pages.values()].join(), what).not.toMatch(/^> .*Use red/m);
+    database.write((tx) => tx.run("UPDATE learning_work SET state='done'"));
+  }
+
+  expect(
+    await file((all) => {
+      bad['a point without a remark']!(all, '');
+      turn(false);
+    }),
+  ).toEqual({ state: 'file', attempts: 0 });
+  expect(pages.get(OLD)).not.toBe(kept);
+  change = () => {};
+  turn(true);
+  await work_after();
+  expect(pages.get(OLD)).toBe(kept);
+
+  let good = '';
+  const state_of_good = await file((all, note) => {
+    good = lesson('Warm words.', old_remark, remark(note, words), '- See [[taste/warm]].');
+    all.set(OLD, good);
+  });
+  expect(state_of_good).toEqual({ state: 'done', attempts: 0 });
+  expect(pages.get(OLD)).toBe(good);
+});
+
+// Risk: after a restore, the notes of the last days never come again, or a note comes twice.
+test('work from after the copy is done again, once', async () => {
+  const { database, pages, work_after, go_back_to, state, options } = learning_with(({ size }) =>
+    size === 'small' ? READING : 'DONE',
+  );
+  const talk = [{ by: 'user', text: 'Say what to do.' }] as const;
+  add_invented_ticket(database, ticket({ talk }));
+  await work_after();
+  const old = new Map(pages);
+  await work_after(600);
+  const copied_at = options().now;
+  const present = add_invented_ticket(database, ticket({ talk, done_at: START + 60 }));
+  const gone = add_invented_ticket(database, ticket({ talk, done_at: START + 90 }));
+  await work_after(600);
+  const all = new Map(pages);
+  expect(all.size).toBe(3);
+
+  // The note of one of them was saved before the copy, and its work ended after it.
+  for (const slug of [...pages.keys()])
+    if (!old.has(slug) && !slug.endsWith(present.replace('_', '-'))) pages.delete(slug);
+  pages.set([...old.keys()][0]!, 'not read again');
+  go_back_to(copied_at);
+  await work_after(60);
+  expect(new Set(pages.keys())).toEqual(new Set(all.keys()));
+  expect(pages.get([...old.keys()][0]!)).toBe('not read again');
+  expect(state(gone)).toEqual({ state: 'done', attempts: 0 });
 });
 
 // Risk: an agent changes what a Worker reads before the User agreed, changes a locked text, takes the
@@ -239,6 +433,17 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(edits()).toHaveLength(notes + 1);
   const note = pages.get(edits().at(-1)!)!.split('<!-- timeline -->')[0]!;
   expect(note).toMatch(/wrote\n\n> Draw it by hand\.\n\n### The User removed\n\n> Show the flow\./);
+
+  expect(own_words(note)).toEqual(['Draw it by hand.', 'Show the flow.']);
+
+  // The model leaves out the User's sentence two times.
+  await work_after(DAY);
+  expect(asked.at(-1)!.text).toContain('gone. Put each one back word for word');
+  expect(stage().learned).toBe('My own line. Draw it by hand.');
+  expect(learned().waiting).toMatchObject({
+    learned: 'Show the flow.',
+    reason: expect.stringContaining('"Draw it by hand."'),
+  });
 
   change_guidance_lock(database, 'coding', { stage: stage().id, locked: true });
   written.guidance = 'Another text.';

@@ -83,6 +83,10 @@ export class MemoryFolder {
   get copy_failed_mark() {
     return join(this.root, 'copy-failed');
   }
+  /** While an agent works in the pages that guide the work, their texts from before. */
+  get pages_before_agent() {
+    return join(this.root, 'pages-before-agent.json');
+  }
   get copy_lock() {
     return join(this.root, 'copy.lock');
   }

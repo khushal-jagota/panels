@@ -476,6 +476,7 @@ export function conversation_event_payload_from_canonical_json(
         answer_id: stored.answer_id as string | null | undefined,
         operation_id: stored.operation_id as string | null | undefined,
         user_input_action,
+        answered_by: principal(stored, 'answered_by'),
         answers: parsed,
       });
     }
@@ -753,6 +754,7 @@ export function conversation_event_payload_json_object(
         ...(payload.user_input_action === UserInputAction.decline
           ? { user_input_action: payload.user_input_action }
           : {}),
+        ...minted('answered_by', payload.answered_by),
         answers: Object.fromEntries(
           payload.answers.map((answer) => [
             answer.question_id,

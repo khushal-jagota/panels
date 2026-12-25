@@ -154,7 +154,13 @@ test('a restored copy loads once, with its notes and a new token', async () => {
   writeFileSync(join(folder.copy, 'pages/note.md'), 'restored');
   mkdirSync(join(folder.copy, 'files'));
   writeFileSync(join(folder.copy, 'files/picture.png'), 'a picture');
-  writeFileSync(join(folder.copy, 'version.json'), '{"gbrain_version":"1"}');
+  writeFileSync(
+    join(folder.copy, 'version.json'),
+    '{"gbrain_version":"1","copied_at":"2026-03-01T12:00:00.000Z"}',
+  );
+  // An agent was at work when the copy was made, and another one before the restore.
+  writeFileSync(join(folder.copy, 'pages-before-agent.json'), 'of the copy');
+  writeFileSync(folder.pages_before_agent, 'of the old memory');
   writeFileSync(folder.load_copy_mark, '');
   writeFileSync(join(folder.pages, 'note.md'), 'before');
   // The first process has the folder in its command line, as a Postgres does.
@@ -178,7 +184,9 @@ test('a restored copy loads once, with its notes and a new token', async () => {
   expect(calls().filter((call) => /^pg_restore .*--dbname/.test(call))).toEqual([
     expect.stringContaining(join(folder.copy, 'database.dump')),
   ]);
+  expect(readFileSync(folder.pages_before_agent, 'utf8')).toBe('of the copy');
   expect(folder.read_state()).toMatchObject({
+    went_back_to: Date.UTC(2026, 2, 1, 12) / 1000,
     gbrain_token: 'gbrain_token',
     agents_login: { client_id: 'gbrain_agents' },
   });
@@ -243,6 +251,7 @@ test('a new version copies the database first, and the older version gets that c
   expect(folder.read_state()).toMatchObject({ gbrain_version: '1', database_is_changing: false });
   expect(calls().join()).not.toContain('apply-migrations');
   renameSync(`${folder.choices_file}.away`, folder.choices_file);
+  const updated_at = Math.floor(Date.now() / 1000);
   await run('2');
   const steps = calls().filter((call) => /copy-before-update|apply-migrations/.test(call));
   expect(steps).toEqual([
@@ -252,7 +261,9 @@ test('a new version copies the database first, and the older version gets that c
   ]);
   writeFileSync(note, 'changed by the new version');
   writeFileSync(mail, 'read by the new version');
+  expect(folder.read_state()?.went_back_to).toBeUndefined();
   await run('1');
+  expect(folder.read_state()?.went_back_to).toBeGreaterThanOrEqual(updated_at);
   expect(readFileSync(note, 'utf8')).toBe('old');
   expect(readFileSync(mail, 'utf8')).toBe('old');
   const loaded = () => calls().filter((call) => /^pg_restore .*--dbname/.test(call));
@@ -303,7 +314,15 @@ test('a copy waits for unfinished work and for another copy, and a failed one le
       read({ state: caught ? 'running' : 'committed', recovery: '\\N' });
     },
   };
+  const begins = postgres.dump.bind(postgres);
+  let last_dump = 0;
+  postgres.dump = (...input) => {
+    last_dump = Date.now();
+    return begins(...input);
+  };
   await Promise.all([renew_copy(folder, postgres), renew_copy(folder, postgres)]);
+  // Work that ends during the copy is not in it.
+  expect(Date.parse(folder.read_copy_facts(folder.copy)!.copied_at)).toBeLessThanOrEqual(last_dump);
   const copied = () => readFileSync(join(folder.copy, 'database.dump'), 'utf8');
   expect(dumps).toBe(4);
   expect(copied()).toBe('dump 4');

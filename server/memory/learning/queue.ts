@@ -69,6 +69,19 @@ export class LearningQueue {
       now,
     ]);
   }
+  /** The memory came back as it was at this time, so the notes of all later work are gone. */
+  do_again(done_after: number): void {
+    this.#database.write((tx) =>
+      tx.run(
+        `UPDATE learning_work SET attempts=0,next_try_at=0,
+           state=CASE WHEN kind='remove' AND note IS NOT NULL THEN 'file' ELSE 'read' END
+         WHERE updated_at>=? AND (
+           (kind IN ('version','join','remove') AND state='done')
+           OR (kind IN ('ticket','day','version') AND note IS NOT NULL))`,
+        [done_after],
+      ),
+    );
+  }
   /** After the last failure the work waits for the User, and the next work goes on. */
   failed(work: QueuedWork, now: number): void {
     const wait = RETRY_SECONDS[work.attempts];
