@@ -1,38 +1,37 @@
 import { PlannerError } from '../core/contracts.ts';
+import type { RequestContext } from '../core/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import type { RequestCardRuntime } from '../request_cards/service.ts';
 import type { ConnectionAccount, ConnectionTool } from '../shared/connections.ts';
 import { Accounts } from './accounts/index.ts';
 import type { AccountsRuntime } from './accounts/index.ts';
 import type { AccountRow } from './accounts/data.ts';
+import { Logins } from './accounts/logins.ts';
+import { connector_ways } from './accounts/ways/connector.ts';
+import { program_ways } from './accounts/ways/program.ts';
+import type { WaysToSignIn } from './accounts/ways/contracts.ts';
 import { ConnectionCards } from './cards/index.ts';
 import { tool_label } from './cards/logic/card_words.ts';
 import { DIRECT_NEEDS_OTHER_WAY } from './connector/client.ts';
 import type { ConnectorOutcome, ConnectorTool } from './connector/client.ts';
 import { ConnectorUnavailable } from './connector/process.ts';
 import type { Connector } from './connector/process.ts';
-import { failed, NO_ANSWER, NO_ANSWER_MESSAGE } from './contracts.ts';
+import { failed, NO_ANSWER, NO_ANSWER_MESSAGE, SIGNED_OUT } from './contracts.ts';
 import type {
   ActionAnswer,
   ActionRequest,
   ActionResult,
+  Acted,
   AskedTool,
   Caller,
-  ProgramSignIn,
+  ProgramAction,
+  ProgramAnswer,
+  ServiceProgram,
 } from './contracts.ts';
 import { ServiceFiles } from './files/index.ts';
 import { Permissions } from './permissions/index.ts';
 import type { Permit } from './permissions/index.ts';
 
-/** A service whose own program, such as `git`, acts beside the connector. */
-export interface ServiceProgram extends ProgramSignIn {
-  /** Lines in the list of tools that only the program can use. */
-  readonly tools: readonly ConnectorTool[];
-  /** What to use in place of `panels service run` for these tools. */
-  readonly use_instead: string;
-  /** Does one request that a person allowed after the question. */
-  perform(permit: Permit): Promise<ConnectorOutcome>;
-}
 export interface ConnectionRuntime
   extends
     RequestCardRuntime,
@@ -48,12 +47,18 @@ export interface ConnectionRuntime
   restore_is_settled(): void;
 }
 
-/** Connected services. An agent or a script calls `run`. A program of a service asks `permissions`. */
+/**
+ * Connected services. An agent or a script calls `run`, and the connector acts. A program of ours
+ * calls `use` and acts itself. Nothing else gives a login out.
+ */
 export class ConnectionOperations {
-  readonly permissions: Permissions;
+  /** The choices and answers of a person. Only `run` and `use` ask the question. */
+  readonly permissions: Omit<Permissions, 'ask' | 'for_regular_staff' | 'redeem'>;
   readonly accounts: Accounts;
   readonly cards: ConnectionCards;
   readonly files: ServiceFiles;
+  private readonly rule: Permissions;
+  private readonly logins: Logins;
   private readonly runtime: ConnectionRuntime;
   private checking: Promise<void> | null = null;
   private timer: NodeJS.Timeout | null = null;
@@ -62,18 +67,31 @@ export class ConnectionOperations {
     this.runtime = runtime;
     this.cards = new ConnectionCards(runtime);
     this.files = new ServiceFiles(runtime);
-    this.permissions = new Permissions({
+    this.permissions = this.rule = new Permissions({
       database: runtime.database,
       cards: this.cards,
       now: runtime.now,
       perform: async (permit, by_program, asker) =>
         await this.files.hand_over(
-          asker,
-          await (by_program ? this.perform_by_program(permit) : this.perform(permit)),
+          asker.principal,
+          await (by_program ? this.send_by_program(permit, asker) : this.perform(permit, asker)),
         ),
+      ask_for_sign_in: async (asker, account_id) => await this.ask_again(asker, account_id),
       tools: async (account_id, names) => await this.tools_named(account_id, names),
     });
-    this.accounts = new Accounts({ ...runtime, cards: this.cards, permissions: this.permissions });
+    const { client, now, programs } = runtime;
+    const shared = { ...runtime, cards: this.cards, permissions: this.rule };
+    const ways = (service: string): WaysToSignIn => by_service.get(service) ?? of_connector;
+    const logins = (this.logins = new Logins({ ...shared, ways }));
+    const for_ways = { client, now, permissions: this.rule, logins };
+    const of_connector = connector_ways(for_ways);
+    const by_service = new Map(
+      Object.entries(programs).map(([service, program]) => [
+        service,
+        program_ways(for_ways, program),
+      ]),
+    );
+    this.accounts = new Accounts({ ...shared, logins, ways });
   }
 
   /** The inputs of all tools together are large, so only one named tool brings its input. */
@@ -130,7 +148,7 @@ export class ConnectionOperations {
     if (tool && program?.tools.some((own) => own.tool === tool.tool))
       throw new PlannerError('validation', program.use_instead);
     return await this.cards.shield_operation(async () => {
-      const answer = await this.permissions.ask({
+      const answer = await this.rule.ask({
         ctx,
         account_id: row.account_id,
         actions: tool ? [tool.tool] : 'request',
@@ -144,15 +162,83 @@ export class ConnectionOperations {
       return 'principal' in ctx ? await this.files.hand_over(ctx.principal, result) : result;
     });
   }
+  /**
+   * Asks the permissions, gives the login to `act` for this one action, and judges a refused login.
+   * Null is Regular Staff in its own work, such as a checkout. It only reads, needs no approval, and
+   * no person can turn it off. A script of Regular Staff that can do more names itself.
+   */
+  async use<T>(
+    caller: Caller | null,
+    action: ProgramAction,
+    act: (login: string) => Promise<Acted<T>>,
+  ): Promise<ProgramAnswer<T>> {
+    const { account_id, tools, input, after_allow, sign_in_reason } = action;
+    // A lease of the cards still saves in a pause, and no new work can start there.
+    const { write_admission } = this.runtime.core;
+    if (!write_admission.admits('write')) throw write_admission.refusal();
+    // The write permit ends with the question. A push can last longer than an update can wait.
+    const opened = await this.cards.shield_operation(async () => {
+      const answer =
+        caller === null
+          ? {
+              state: 'run' as const,
+              permit: await this.rule.for_regular_staff(account_id, tools, input),
+            }
+          : await this.rule.ask({ ctx: caller, account_id, actions: tools, input, after_allow });
+      return answer.state === 'run'
+        ? { state: 'run' as const, ...this.logins.open_own(answer.permit) }
+        : answer;
+    });
+    if (opened.state !== 'run') return opened;
+    const asker = caller !== null && 'principal' in caller ? caller : null;
+    return await this.judged(asker, opened.row, sign_in_reason, await act(opened.login));
+  }
+  /** The caller gets the answer of the service, except when it came from a dead login. */
+  private async judged<T>(
+    caller: RequestContext | null,
+    row: AccountRow,
+    reason: string,
+    acted: Acted<T>,
+  ): Promise<Extract<ProgramAnswer<T>, { state: 'done' | 'signed_out' }>> {
+    if (acted.signed_in) return { state: 'done', value: acted.value };
+    if (!(await this.logins.refused(row))) return { state: 'done', value: await acted.pass_on() };
+    const message = await this.ask_for_sign_in(caller, row.service, reason, row.account_id);
+    return { state: 'signed_out', message };
+  }
+  /** Gives the words for the agent. */
+  async ask_for_sign_in(
+    ctx: RequestContext | null,
+    service: string,
+    reason: string,
+    account_id: string | null,
+  ): Promise<string> {
+    const { name } = this.runtime.service(service);
+    const alone = `${name} is signed out. The User must sign in to it.`;
+    if (ctx?.conversationId == null) return alone;
+    try {
+      const asked = await this.accounts.request_sign_in(ctx, service, reason, account_id);
+      return asked.state === 'connected'
+        ? `The User signed in to ${name} again. Do this again.`
+        : `${name} is signed out, and the User has the request in the chat. You get a message after the sign-in. Then do this again.`;
+    } catch (error) {
+      console.warn('a sign-in could not be asked for', service, String(error));
+      return alone;
+    }
+  }
+  /** For an action that the User allowed when the login was already dead. */
+  private async ask_again(asker: RequestContext, account_id: string): Promise<string> {
+    const { service } = this.accounts.find(account_id);
+    return await this.ask_for_sign_in(asker, service, 'To do what you allowed', account_id);
+  }
   /** Only here does an action go to the connector, and only the action of the permit. */
-  private async perform(permit: Permit): Promise<ActionResult> {
+  private async perform(permit: Permit, late: RequestContext | null = null): Promise<ActionResult> {
     const { client } = this.runtime;
     const { actions, input } = permit;
     if (actions !== 'request' && actions.length !== 1)
       throw new Error('The connector does one action at a time.');
     // After a restore, an account waits until this check asked its service.
     if (this.accounts.find(permit.account_id).checked_at === null) await this.checking;
-    const row = this.accounts.login_for(permit);
+    const row = this.logins.open(permit);
     let outcome: ConnectorOutcome;
     try {
       outcome =
@@ -169,14 +255,21 @@ export class ConnectionOperations {
       return failed(NO_ANSWER, NO_ANSWER_MESSAGE);
     }
     // The service already answered, so a fault here must not hide that.
-    await this.accounts
-      .heard(row, outcome)
-      .catch((error: unknown) => console.error('a connection answer was not used', String(error)));
-    return action_result(row, outcome);
+    const signed_out = await this.logins.heard(row, outcome).catch((error: unknown) => {
+      console.error('a connection answer was not used', String(error));
+      return false;
+    });
+    return signed_out && late
+      ? failed(SIGNED_OUT, await this.ask_again(late, row.account_id))
+      : action_result(row, outcome);
   }
-  private async perform_by_program(permit: Permit): Promise<ActionResult> {
-    const row = this.accounts.find(permit.account_id);
-    return action_result(row, await this.program(row)!.perform(permit));
+  private async send_by_program(permit: Permit, asker: RequestContext): Promise<ActionResult> {
+    const { row, login } = this.logins.open_own(permit);
+    const acted = await this.program(row)!.send(login, permit.input);
+    const answer = await this.judged(asker, row, 'To do what you allowed', acted);
+    return answer.state === 'done'
+      ? action_result(row, answer.value)
+      : failed(SIGNED_OUT, answer.message);
   }
 
   /** Runs by itself: after a start, and then once each day for each account. */
@@ -210,6 +303,10 @@ export class ConnectionOperations {
       .catch((error: unknown) =>
         console.error('interrupted connection actions could not be told', error),
       );
+  }
+  /** For a move of the home: nothing changes a login between this and the next action. */
+  async rest(): Promise<void> {
+    await this.runtime.connector.rest();
   }
   async close(options: StopOptions): Promise<void> {
     if (this.timer) clearInterval(this.timer);

@@ -7,8 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createConnectorRuntime } from '@oomol-lab/open-connector';
 import { expect, vi } from 'vitest';
-import { LoginTurns } from '../connector/login_turns.ts';
+import { EarlyClock } from '../connector/early_clock.ts';
 import { LOGIN_HEADER } from '../connector/messages.ts';
+import { LoginTurns } from '../login_turns.ts';
 
 const ADMIN = 'a'.repeat(40);
 // Risk: a call sends a login that its renewal just ended, or the renewal saves a wrong end time or
@@ -38,8 +39,9 @@ async function renew_between_calls(cleanups: (() => unknown)[]): Promise<void> {
   const first_call = Promise.withResolvers<void>();
   const token_answer = Promise.withResolvers<void>();
   const turns = new LoginTurns();
+  const clock = new EarlyClock();
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-    turns.request_leaves();
+    clock.request_leaves();
     const url = String(input instanceof Request ? input.url : input);
     if (url.includes('token')) {
       sent.push('token');
@@ -61,7 +63,7 @@ async function renew_between_calls(cleanups: (() => unknown)[]): Promise<void> {
       runtimeToken: ADMIN,
       providerHttpDispatch: {
         beforeAttempt: ({ context }) =>
-          turns.may_send(context.operation) ? { allow: true } : { allow: false },
+          clock.may_send(context.operation) ? { allow: true } : { allow: false },
       },
     });
   await (await start()).close();
@@ -110,7 +112,7 @@ async function renew_between_calls(cleanups: (() => unknown)[]): Promise<void> {
 
   const first = turns.call('login', request);
   await vi.waitFor(() => expect(sent).toEqual(['Bearer old']));
-  const renewal = turns.renew('login', ends_at, request);
+  const renewal = turns.renew('login', () => clock.renew(ends_at, request));
   const later = turns.call('login', request);
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(sent).toEqual(['Bearer old']);

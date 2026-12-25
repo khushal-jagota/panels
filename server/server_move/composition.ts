@@ -60,6 +60,7 @@ export function create_server_move(input: {
   readonly database: Database;
   readonly data_directory: string;
   readonly database_path: string;
+  readonly rest_connections: () => Promise<void>;
   readonly write_admission: WriteAdmission;
   readonly update_running: () => boolean;
   readonly package_source: ServerPackageSource | null;
@@ -88,6 +89,7 @@ export function create_server_move(input: {
             allowed_login: config.trusted_ingress_allowed_login,
           }
         : null,
+    rest_connections: input.rest_connections,
     write_admission: input.write_admission,
     update_running: input.update_running,
     packages: new ServerPackageCache(data_directory, input.package_source),
