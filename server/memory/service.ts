@@ -122,14 +122,25 @@ export class MemoryService {
     this.#admit(caller);
     return this.#options.brain.use(name, input);
   }
-  /** What an agent gets without a search. Null when there is nothing, and a problem is nothing. */
-  async bring(caller: Principal, talk: Talk): Promise<BroughtPages | null> {
+  /**
+   * What an agent gets without a search. Null when there is nothing, and a problem is nothing.
+   * It reads the conversation only when the memory can bring something, so a memory that is off
+   * costs a message nothing.
+   */
+  async bring(
+    read: () => { readonly caller: Principal; readonly talk: Talk } | null,
+  ): Promise<BroughtPages | null> {
+    if (this.#options.brain.activity !== 'on') return null;
     const choices = this.#choices;
-    if (!choices?.enabled || this.#options.brain.activity !== 'on') return null;
-    const opens = talk.moment !== 'message' && choices.brings_at_start;
-    if (!opens && !choices.brings_with_messages) return null;
+    if (!choices?.enabled || !(choices.brings_at_start || choices.brings_with_messages))
+      return null;
     try {
+      const asks = read();
+      if (asks === null) return null;
+      const { caller, talk } = asks;
       this.#admit(caller);
+      const opens = talk.moment !== 'message' && choices.brings_at_start;
+      if (!opens && !choices.brings_with_messages) return null;
       const limit = AbortSignal.timeout(opens ? START_LIMIT_MS : MESSAGE_LIMIT_MS);
       return await this.#options.brain.bring(talk, opens, limit);
     } catch (error) {

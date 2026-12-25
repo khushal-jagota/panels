@@ -119,8 +119,8 @@ export interface ConversationCoreOptions {
   readonly publish_event?: (event: StoredConversationEvent) => void;
   readonly publish_frame?: (conversation_id: string, frame: ConversationLiveTailFrame) => void;
   readonly publish_status_changed?: (conversation_id: string) => void;
-  /** What the memory brings for the message that goes now. Absent brings nothing. */
-  readonly bring_memories?: (talk: Talk) => Promise<BroughtPages | null>;
+  /** What the memory brings for the message that goes now. It reads the talk only if it can. */
+  readonly bring_memories?: (read_talk: () => Talk | null) => Promise<BroughtPages | null>;
   /** Whether the owner's Dangerous mode is on now. Absent means off. */
   readonly dangerous_mode?: () => boolean;
   readonly emit_change?: () => void;

@@ -90,10 +90,12 @@ export function create_memory(context: MemoryContext): MemoryService {
 export function bring_memories(context: {
   readonly database: Database;
   memory(): MemoryService | undefined;
-}): (talk: Talk) => Promise<BroughtPages | null> {
-  return async (talk) => {
-    const memory = context.memory();
-    const caller = context.database.read((sql) => canonical_principal(sql, talk.conversation_id));
-    return memory === undefined || caller === null ? null : memory.bring(caller, talk);
-  };
+}): (read_talk: () => Talk | null) => Promise<BroughtPages | null> {
+  return async (read_talk) =>
+    (await context.memory()?.bring(() => {
+      const talk = read_talk();
+      const caller =
+        talk && context.database.read((sql) => canonical_principal(sql, talk.conversation_id));
+      return talk && caller && { caller, talk };
+    })) ?? null;
 }

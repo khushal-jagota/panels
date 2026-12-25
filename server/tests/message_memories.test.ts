@@ -15,7 +15,14 @@ test('the memory goes beside a prompt and a steer, as a row from Panels', async 
     pages: 2,
     text: 'PAGES ONE',
   }));
-  const f = setup({ core: { bring_memories: bring } });
+  const f = setup({
+    core: {
+      bring_memories: async (read_talk) => {
+        const talk = read_talk();
+        return talk && bring(talk);
+      },
+    },
+  });
   await f.start();
   const send = (text: string, mode: 'queue' | 'steer', sender_label = 'owner') =>
     f.core.send('core', text_message_content(text), {

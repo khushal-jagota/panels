@@ -23,12 +23,14 @@ export async function bring_memories(
   if (bring === undefined) return null;
   try {
     const { conversation_id } = state.record;
-    const talk = store.start_admission_database.read((sql) => read_talk(sql, conversation_id));
-    const now = turns_of(messages);
-    // A notice of Panels alone is about nothing that the memory knows.
-    if (talk.moment === 'message' && now.length === 0) return null;
-    const turns = [...talk.turns, ...now].slice(-TURNS);
-    const memories = turns.length === 0 ? null : await bring({ ...talk, turns });
+    const memories = await bring(() => {
+      const talk = store.start_admission_database.read((sql) => read_talk(sql, conversation_id));
+      const now = turns_of(messages);
+      // A notice of Panels alone is about nothing that the memory knows.
+      if (talk.moment === 'message' && now.length === 0) return null;
+      const turns = [...talk.turns, ...now].slice(-TURNS);
+      return turns.length === 0 ? null : { ...talk, turns };
+    });
     return (
       memories &&
       dispatch_note(messages.at(-1)!, {

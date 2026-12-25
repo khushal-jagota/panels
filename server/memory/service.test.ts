@@ -153,7 +153,7 @@ test('the setup starts nothing before the last step, and a failed one names the 
   }
 });
 
-// Risk: a switch does not hold, or a memory that hangs holds the message of the User.
+// Risk: a switch does not hold, a memory that is off reads the conversation for each message, or a memory that hangs holds the message of the User.
 test('the two switches hold, and a memory that hangs holds no message', async () => {
   const root = mkdtempSync(join(tmpdir(), 'memory-front-'));
   let activity: MemoryActivity = 'on';
@@ -172,9 +172,13 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
           : Promise.resolve({ pages: 1, text: with_cards ? 'cards' : 'pages' }),
     },
   } as unknown as MemoryServiceOptions);
+  let reads = 0;
   const brings = (moment: Talk['moment']) =>
     memory
-      .bring(CHIEF, { conversation_id: 'c', moment, turns: [], brought: [] })
+      .bring(() => {
+        reads++;
+        return { caller: CHIEF, talk: { conversation_id: 'c', moment, turns: [], brought: [] } };
+      })
       .then((brought) => brought?.text ?? null);
   const all = () => Promise.all([brings('start'), brings('after_compaction'), brings('message')]);
   const { brings_at_start: _start, brings_with_messages: _messages, ...saved } = CHOICES;
@@ -188,16 +192,22 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     expect(await all()).toEqual(['pages', 'pages', 'pages']);
     choose({ brings_with_messages: false });
     expect(await all()).toEqual(['cards', 'cards', null]);
+    reads = 0;
     choose({ enabled: false });
     expect(await all()).toEqual([null, null, null]);
+    choose({ brings_at_start: false, brings_with_messages: false });
+    expect(await all()).toEqual([null, null, null]);
+    expect(reads).toBe(0);
     choose({});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     hangs = true;
     const began = performance.now();
     expect(await brings('message')).toBeNull();
     expect(performance.now() - began).toBeLessThan(1400);
-    activity = 'starting';
+    reads = 0;
+    activity = 'off';
     expect(await all()).toEqual([null, null, null]);
+    expect(reads).toBe(0);
   } finally {
     vi.restoreAllMocks();
     rmSync(root, { recursive: true, force: true });
