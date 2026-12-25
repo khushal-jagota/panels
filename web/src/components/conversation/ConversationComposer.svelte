@@ -49,6 +49,7 @@
   } from "./composer/draftTransaction";
   import { untrack } from "svelte";
   import { textDraft } from "../../lib/conversation/composerDraft";
+  import { startedFromSaved } from "../../lib/phone/savedStart";
   import {
     applyComposerRunSelectionIntent,
     composerPlaceholderFor,
@@ -951,7 +952,9 @@
       bind:input={inputElement}
       placeholder={shownPlaceholder}
       inputAttributes={{ "data-conversation-input": "" }}
-      boxAttributes={{ "data-conversation-box": "", "aria-label": "Conversation composer" }}
+      boxAttributes={{ "data-conversation-box": "", "aria-label": "Conversation composer",
+        // These words come back by themselves. A saved start reloads without a press, so a second copy must not cover them.
+        ...(startedFromSaved ? { "data-composer-draft": "" } : {}) }}
       disabled={inputDisabled}
       {attachments}
       attachmentProgress={uploadProgress}

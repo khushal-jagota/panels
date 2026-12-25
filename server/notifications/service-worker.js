@@ -43,12 +43,9 @@ if (self.location.search === '?saved-start') {
 
   async function serverFirst(request) {
     const copy = await saved(request.mode === 'navigate' ? '/' : request);
-    // The two style files keep their names, so the browser can hold the ones of an old release.
-    const ask = () =>
-      request.mode === 'navigate' ? fetch(request) : fetch(request, { cache: 'no-cache' });
-    if (!copy) return ask();
+    if (!copy) return fetch(request);
     const late = new Promise((resolve) => setTimeout(resolve, ANSWER_MS, null));
-    const answer = await Promise.race([ask().catch(() => null), late]);
+    const answer = await Promise.race([fetch(request).catch(() => null), late]);
     // A proxy answers with 502 for a home that is away.
     return answer && answer.status < 500 ? answer : copy;
   }
