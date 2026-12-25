@@ -11,14 +11,19 @@ import {
 import { expect, test } from 'vitest';
 import { fixture } from '../../tests/ticket_fixture.ts';
 import { seed_machine_lease } from '../../machines/fixture.ts';
-import { BackendStateStore, save_machine_model_list, models_of_account } from '../backend_state.ts';
+import {
+  BackendStateStore,
+  backend_card_state,
+  save_machine_model_list,
+  models_of_account,
+} from '../backend_state.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { usage_window } from '../backend_usage/logic/windows.ts';
 import { read_usage_accounts, usage_accounts_json } from '../backend_usage/accounts.ts';
 import type { BackendHttpRuntime, BackendSnapshot } from '../snapshot/contracts.ts';
-import type { BackendCard } from '../snapshot/presentation.ts';
+import { snapshot_json, type BackendCard } from '../snapshot/presentation.ts';
 import { picker_cards } from '../snapshot/resource_versions.ts';
 import { add_account, add_first_accounts } from '../../agent_accounts/index.ts';
 
@@ -228,13 +233,24 @@ test('machines share usage by account and keep failures with the account they ch
     });
     const key = { ...primary, account_id };
     keep_card(tx, key, { snapshot: current });
-    const read = figures(88, '2026-12-01T16:00:00Z');
-    const windows = [{ ...read.windows[0]!, resets_at: new Date('2026-12-05T16:00:00Z') }];
-    keep_allowance(tx, key, { ...read, windows, account });
+    // The account works without a reading of its limits, so a person can choose it.
+    keep_allowance(tx, key, { ...failed, account });
     expect(work()).toMatchObject({
       readiness: { selectable: true, login: { state: 'signed_in' } },
-      cached_usage: { windows: [{ remaining_percent: 12 }] },
     });
+    // An unused account has no reset time yet. Older apps cannot read such a limit on the card.
+    keep_allowance(tx, key, { ...figures(0, '2026-12-01T16:00:00Z'), account });
+    expect(work()?.cached_usage?.windows).toMatchObject([
+      { remaining_percent: 100, resets_at: null },
+    ]);
+    const machine_card = snapshot_json(
+      current,
+      backend_card_state(tx),
+      { driver: null, can_sign_in: true, reports_allowance_usage: true },
+      HOME_MACHINE_ID,
+      account_id,
+    );
+    expect(machine_card.cached_usage?.windows).toEqual([]);
     keep_card(tx, primary, { snapshot: current });
     const usage = usage_accounts_json(read_usage_accounts(tx, null), [claude]);
     const named = usage.accounts.map((entry) => entry.account_names);

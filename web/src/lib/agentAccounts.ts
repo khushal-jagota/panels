@@ -15,6 +15,7 @@ export type AccountUse = {
   running_agents: { title: string }[];
   managers: { title: string }[];
   open_ticket_count: number;
+  schedule_count?: number;
   reviewing_agent_count: number;
   new_default_choices: { account_id: string; name: string }[];
   can_sign_out: boolean;
@@ -57,10 +58,12 @@ const counted = (count: number, one: string) => `${count} ${one}${count === 1 ? 
 /** What the removal of an account does, one paragraph for each fact that applies. */
 export function removalLines(use: AccountUse): { strong?: string; text: string }[] {
   const running = use.running_agents.length;
+  const schedules = use.schedule_count ?? 0;
   const users = [...use.managers.map(manager => manager.title),
     ...(use.open_ticket_count ? [counted(use.open_ticket_count, "task")] : []),
+    ...(schedules ? [counted(schedules, "schedule")] : []),
     ...(use.reviewing_agent_count ? [counted(use.reviewing_agent_count, "reviewing agent")] : [])];
-  const single = use.managers.length + use.open_ticket_count + use.reviewing_agent_count === 1;
+  const single = use.managers.length + use.open_ticket_count + schedules + use.reviewing_agent_count === 1;
   return [
     ...(running ? [{ strong: running === 1 ? "Its running agent stops at once:" : `Its ${running} running agents stop at once:`,
       text: `${names(use.running_agents.map(agent => agent.title))}.` }] : []),

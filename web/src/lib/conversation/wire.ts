@@ -519,7 +519,8 @@ export type BackendUsageWindow = {
   used_percent: number;
   /** Whole percentage left for display. */
   remaining_percent: number;
-  resets_at: string;
+  /** Null in an entry of `accounts`, for a limit that nobody has used yet. */
+  resets_at: string | null;
   /** The model or family the provider names for this window. Null: the whole account. */
   model_id: string | null;
   /** The catalog models this window covers. */

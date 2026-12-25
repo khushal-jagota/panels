@@ -43,12 +43,14 @@
     if (checking) return `${label}: checking`;
     if (window === null) return `${label}: nothing reported`;
     if (hasReset) return `${label}: ${RESET_LIMIT.spoken}`;
+    const warning = usageIsNearlySpent(window.used_percent) ? ", warning, nearly spent" : "";
+    const left = `${label}: ${window.remaining_percent}% remaining${warning}`;
+    if (window.resets_at === null) return left;
     const reset = new Intl.DateTimeFormat(undefined, {
       dateStyle: "medium",
       timeStyle: "short"
     }).format(new Date(window.resets_at));
-    const warning = usageIsNearlySpent(window.used_percent) ? ", warning, nearly spent" : "";
-    return `${label}: ${window.remaining_percent}% remaining${warning}, resets ${reset}`;
+    return `${left}, resets ${reset}`;
   }
 </script>
 
