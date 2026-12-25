@@ -25,7 +25,7 @@ Regular Staff also checks GitHub for updates and downloads them from there.
 
 ## What reaches us
 
-Very little. Regular Staff sends us no usage reports.
+Very little. Your home and the Mac app send us no usage reports.
 
 - **When you open the list of packages,** your home asks our list for them. The list is hosted at Cloudflare, which processes your network address.
 - **When you publish a package,** we get its text. We also save the network address that sent it, to limit how many packages one sender can publish. We delete it within about a day, and the restore history of our database can hold it for up to 30 days more.
