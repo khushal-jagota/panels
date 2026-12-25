@@ -5,7 +5,7 @@ import { model_name } from '../logic/model_name.ts';
 import type { BackendUsageWindow } from '../backend_usage/contracts.ts';
 import { remaining_percent } from '../backend_usage/logic/windows.ts';
 import { usage_window_model_ids } from '../backend_usage/logic/scopes.ts';
-import { usage_failure_json } from '../backend_usage/accounts.ts';
+import { usage_failure_json, type UsageAccount } from '../backend_usage/accounts.ts';
 import type { AgentAccount } from '../../agent_accounts/index.ts';
 import { empty_machine_snapshot } from '../../executor/backend_snapshot.ts';
 import type { SignInSession } from '../../drivers/core/sign_in.ts';
@@ -15,26 +15,33 @@ export function datetime_json(value: Date): string {
     ? iso.slice(0, -5) + 'Z'
     : iso.replace(/\.(\d{3})Z$/, (_match, fraction: string) => '.' + fraction + '000Z');
 }
+function limit_json(window: BackendUsageWindow, model_ids: string[]) {
+  return {
+    kind: window.kind,
+    used_percent: window.used_percent,
+    remaining_percent: remaining_percent(window.used_percent),
+    resets_at: window.resets_at === null ? null : datetime_json(window.resets_at),
+    model_id: window.model_scope,
+    model_ids,
+  };
+}
+type LimitJson = ReturnType<typeof limit_json>;
+function has_reset_time(limit: LimitJson): limit is LimitJson & { resets_at: string } {
+  return limit.resets_at !== null;
+}
+function account_usage_json(account: UsageAccount, models: BackendSnapshot['available_models']) {
+  const covered = usage_window_model_ids(account.windows, models);
+  return {
+    observed_at: account.observed_at === null ? null : datetime_json(account.observed_at),
+    windows: account.windows.map((window, index) => limit_json(window, covered[index]!)),
+    checking: account.checking,
+    failure: account.failure === null ? null : usage_failure_json(account.failure),
+  };
+}
 /** Keep a window without a reset time off cards, because card readers require one. */
-function card_usage_windows(
-  windows: readonly BackendUsageWindow[],
-  models: BackendSnapshot['available_models'],
-) {
-  const covered = usage_window_model_ids(windows, models);
-  return windows.flatMap((window, index) =>
-    window.resets_at === null
-      ? []
-      : [
-          {
-            kind: window.kind,
-            used_percent: window.used_percent,
-            remaining_percent: remaining_percent(window.used_percent),
-            resets_at: datetime_json(window.resets_at),
-            model_id: window.model_scope,
-            model_ids: covered[index]!,
-          },
-        ],
-  );
+function card_usage_json(account: UsageAccount, models: BackendSnapshot['available_models']) {
+  const usage = account_usage_json(account, models);
+  return { ...usage, windows: usage.windows.filter(has_reset_time) };
 }
 export interface CardFacts {
   readonly driver: CardDriver | null;
@@ -201,15 +208,7 @@ export function snapshot_json(
           reason: card.refresh_failure.reason,
         }
       : null,
-    cached_usage:
-      account === null
-        ? null
-        : {
-            observed_at: account.observed_at === null ? null : datetime_json(account.observed_at),
-            windows: card_usage_windows(account.windows, models),
-            checking: account.checking,
-            failure: account.failure === null ? null : usage_failure_json(account.failure),
-          },
+    cached_usage: account === null ? null : card_usage_json(account, models),
     can_sign_in: facts.can_sign_in,
     ...(!snapshot.installed && facts.can_install === true ? { can_install: true } : {}),
     ...(!snapshot.installed && facts.install_note ? { install_note: facts.install_note } : {}),
@@ -220,7 +219,7 @@ export function snapshot_json(
   };
 }
 export type BackendCard = ReturnType<typeof snapshot_json>;
-interface AddedAccountReading {
+interface AccountReading {
   /** Null: this machine never answered for the account. A sign-in always gets an answer. */
   readonly snapshot: BackendSnapshot | null;
   /** The name of a machine whose code cannot run an added account. */
@@ -233,11 +232,16 @@ interface AddedAccountReading {
 export function account_json(
   account: Pick<AgentAccount, 'account_id' | 'name' | 'is_default'>,
   program: BackendCard,
-  added: AddedAccountReading | null,
+  reading: AccountReading,
 ) {
-  const card = added === null ? program : added_account_card(account.account_id, program, added);
+  const { account_id } = account;
+  const { snapshot, state, machine_id } = reading;
+  const card =
+    account_id === program.backend_key ? program : added_account_card(account_id, program, reading);
+  const usage = state.read_account_usage(program.backend_key, machine_id, account_id);
+  const models = snapshot ? state.models_of_account(snapshot, machine_id, account_id) : [];
   return {
-    account_id: account.account_id,
+    account_id,
     name: account.name,
     is_default: account.is_default,
     readiness: card.readiness,
@@ -249,13 +253,13 @@ export function account_json(
     ...(card.model_read ? { model_read: card.model_read } : {}),
     read_at: card.read_at,
     refresh_failure: card.refresh_failure,
-    cached_usage: card.cached_usage,
+    cached_usage: usage === null ? null : account_usage_json(usage, models),
   };
 }
 function added_account_card(
   account_id: string,
   program: BackendCard,
-  { snapshot, machine_too_old, state, driver, machine_id }: AddedAccountReading,
+  { snapshot, machine_too_old, state, driver, machine_id }: AccountReading,
 ): BackendCard {
   const backend_key = program.backend_key;
   const never_signed_in: BackendIdentity = {

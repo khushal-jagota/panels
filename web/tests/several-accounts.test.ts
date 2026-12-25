@@ -3,13 +3,13 @@ import { render } from "svelte/server";
 import UsageRings from "../src/components/conversation/UsageRings.svelte";
 import { removalLines, type AccountUse } from "../src/lib/agentAccounts";
 import { sendBodyFor } from "../src/lib/conversation/composer";
-import { accountCards } from "../src/lib/conversation/accountCards";
+import { accountCards, leftText } from "../src/lib/conversation/accountCards";
 import { applyComposerRunSelectionIntent, resolveComposerRunControls } from "../src/lib/conversation/runControls/logic/runSelection";
 import type { ComposerRunControlsInput } from "../src/lib/conversation/runControls/contracts";
 import type { BackendAccount, BackendSnapshot, BackendUsageWindow } from "../src/lib/conversation/wire";
 import { readiness } from "./support/backendReadiness";
 
-const limit = (kind: BackendUsageWindow["kind"], remaining: number, resets_at = "2999-01-01T00:00:00Z"): BackendUsageWindow =>
+const limit = (kind: BackendUsageWindow["kind"], remaining: number, resets_at: string | null = "2999-01-01T00:00:00Z"): BackendUsageWindow =>
   ({ kind, used_percent: 100 - remaining, remaining_percent: remaining, resets_at, model_id: null, model_ids: [] });
 const models = ["large", "small"].map(model_id => ({ model_id, display_name: null, enabled: true,
   option_descriptors: [{ type: "select" as const, id: "reasoning_effort", label: "Reasoning", role: "reasoning" as const,
@@ -48,6 +48,10 @@ describe("one row for each account", () => {
     const left = accountCards([several]).map(row => row.cached_usage?.windows ?? []);
     expect(left.slice(0, 2).map(ring)).toEqual(["81", "12"]);
     expect(ring([limit("five_hour", 3, "2000-01-01T00:00:00Z"), limit("seven_day", 40)])).toBe("40");
+    // A new account has a limit without a reset time.
+    const unused = [limit("five_hour", 100, null)];
+    expect([ring(unused), leftText(usage(...unused))]).toEqual(["100", "100% left"]);
+    expect(render(UsageRings, { props: { windows: unused, compact: true, lowest: true } }).body).not.toContain("resets");
   });
 
   // Risk: a person with one account sees a name, or a send names an account that nobody chose.
@@ -87,6 +91,8 @@ it("says only what a removal really does", () => {
     "Old conversations stay readable. Their text stays on the machine.",
     "Its login and settings are deleted.",
     "Personal becomes the default."]);
+  expect(said({ managers: [{ title: "Research" }], open_ticket_count: 3, schedule_count: 1, reviewing_agent_count: 1 })[0]).toBe(
+    "Research, 3 tasks, 1 schedule and 1 reviewing agent use this account and cannot start until you choose another.");
   expect(said({ can_sign_out: false })).toEqual(["Old conversations stay readable. Their text stays on the machine.",
     "Its login and settings are deleted. The provider can still list the login."]);
 });

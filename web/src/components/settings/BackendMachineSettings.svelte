@@ -142,8 +142,9 @@
   }
   async function added(account: AgentAccount): Promise<void> {
     await readCards();
-    const row = rows.find(candidate => candidate.id === account.account_id);
-    if (row) openSheet(row, "sign_in");
+    // The query shows its new answer a moment after `refetch` resolves, so `rows` can still miss the account.
+    const backend = backends.find(candidate => candidate.key === account.program);
+    if (backend) openSheet({ ...backend, id: account.account_id, account, first: false }, "sign_in");
   }
   let noticeError = $state<string | null>(null);
   const notices = $derived(accounts.data?.removal_notices?.filter(notice => notice.machine_name === machine?.name) ?? []);
