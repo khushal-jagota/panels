@@ -1,0 +1,225 @@
+# Regular Staff docs
+
+This text holds every page of the docs of Regular Staff. Each page starts with its name and its address. When you answer from a page, give its address.
+
+- What Regular Staff is: An app that runs many AI agents for you, and brings you only what needs you.
+- Review: The one place for everything that waits for you.
+- Ship a change to your code: Take one change from a sentence to merged code, with two decisions from you.
+- Does my computer have to stay on?: Yes, the computer that your agents run on. Your phone and other devices can be off.
+
+---
+
+# What Regular Staff is
+
+Address: https://regularstaff.com/docs/
+
+Regular Staff is an app that runs AI agents for you. You give them work. They do it on your own computer, many at the same time, and come to you when they need a decision.
+
+You probably know some of the agents already, such as Claude Code and Codex. Regular Staff gives each one a job, follows the work, and keeps everything that waits for you in one place.
+
+## Why it exists
+
+One agent is easy to follow. You ask, you wait, you read the answer.
+
+Ten agents are not. One is finished and waits for you. One has a question. One went the wrong way an hour ago. To find out which, you open each chat and read. The agents do the work, and you spend your day watching them.
+
+Regular Staff does the watching. It brings a piece of work to you when it needs you. You can also look at any time.
+
+## How it works
+
+Three kinds of agent work for you:
+
+- The Boss is at the top. Tell it what you want, and it finds the right place for the work.
+- A Manager looks after one line of work, such as your app or a product launch.
+- A Worker does one piece of work, and nothing else.
+
+Here is one piece of work from start to finish. You write to The Boss: "Let people reset their password from the app."
+
+1. The Boss gives the task to the Manager of your app.
+2. The Manager starts a Worker, and tells it what you want and why.
+3. The Worker reads your code and hands in a short plan. You read it and say yes.
+4. The Worker makes the change, checks it, and shows you the result. You say yes again.
+5. The change goes into your code, and the Worker is done.
+
+You made two decisions. Between them you did something else.
+
+Each step that ends with a result is a stage. You choose which stages need your yes. A Manager can check the others for you, or they go on by themselves.
+
+## What goes in, and what comes out
+
+You put in a task, in your own words. After that you put in decisions: yes, or no and why.
+
+You get back finished work. It can be code, a design, a text or an answer to a question. On the way, you get the questions that only you can answer.
+
+## Where you see it
+
+You can use Regular Staff in the Mac app, in a browser and in the iPhone app. All of them show the same work, so you can start something at your desk and approve it on the train.
+
+What waits for you is in Review. Most days, you start there.
+
+## What you need
+
+- **A computer for the agents.** A Mac with Apple silicon and macOS 15 or newer, or a Linux computer with Ubuntu 24.04 or Debian 13. It must be on while the agents work. Read why.
+- **An account with an AI company.** Use the one that you have, for example with Claude or ChatGPT. The agents work with your account and your plan.
+
+Your work stays on your computer. An agent sends its AI company what it needs to answer, as it does when you use it without Regular Staff.
+
+## Where to go next
+
+See how one change goes from an idea to finished code, or read about Review, the part that you will use most.
+
+---
+
+# Review
+
+Address: https://regularstaff.com/docs/review
+
+Review is the one place for everything that waits for you. You open it, decide, and your agents go on.
+
+## Why it exists
+
+Each agent reaches a point where it needs you. It has a plan and wants your yes. It has a question. It is finished.
+
+With many agents, those points come all day, in many different chats. Without Review, you must look for them, and an agent that you forget waits until you find it. Review brings them to you, one at a time.
+
+## How it works
+
+Each thing that waits is a card. The oldest card comes first. A card shows what the agent made or asks, so you can usually decide without opening anything else.
+
+For a result, you have three answers:
+
+| Answer | What happens |
+| --- | --- |
+| **Approve** | The work goes on to its next stage. On the last stage, the button says **Finish**. |
+| **Send back** | The Worker does this stage again. Say what is wrong and what you want to see. |
+| **Skip** | You decide later. The card moves to the skipped cards, and the work waits. |
+
+You can add a note when you approve, too. The Worker reads it before the next stage.
+
+A message has a reply box, and **Mark read** if it needs no reply. A question shows its choices, or a field for your own words.
+
+## What comes in, and what goes out
+
+Three things come in:
+
+- Results of the stages where you are the Reviewer.
+- Messages that an agent wrote to you.
+- Questions, for example which of two designs you prefer.
+
+They come from Workers, Managers and The Boss.
+
+Your answer goes to the agent that asked, and it goes on with its work. You do not have to tell anyone else.
+
+## What does not come here
+
+A stage that a Manager reviews goes to the Manager. A stage without a Reviewer goes on by itself. You can still read both on the page of the Worker.
+
+If a piece of work waits for other work to finish, its results and messages wait too. They come to Review when the other work is done. Its questions reach you at once.
+
+## Where you see it
+
+Review is in the sidebar, with the number of cards that wait. In the iPhone app it is the first screen, so a free minute away from your desk is enough to let several agents go on.
+
+When you open Review, you see how many cards are new and how many you skipped. **Review new** starts with the new ones.
+
+## Details
+
+- **One card for each Worker.** If a Worker has a result and a message for you, they are on the same card. The iPhone app shows them as separate cards.
+- **Skipped cards still count.** They stay in the number in the sidebar. **Review skipped** shows them. A skipped card is new again when something on it changes.
+- **The same on each device.** A card that you decide or skip on your phone is also gone on your computer.
+- **Keys.** On a Mac, press ⌘ and Return to approve, and add Shift to send back. Press S to skip and O to open the Worker. On other computers, use Ctrl for ⌘.
+
+If too many cards reach you, do not read faster. Let a Manager review more of the stages. Choose what to review says which ones.
+
+---
+
+# Ship a change to your code
+
+Address: https://regularstaff.com/docs/ship-a-change-to-your-code
+
+In this guide you take one real change from a sentence to merged code. You say what you want, agree to a plan, and look at the result. The agents do the rest.
+
+Choose a change that you can describe in a few sentences and check yourself. As an example, we add a button that copies the link of a page.
+
+## Before you start
+
+You need three things. If you chose them in the setup, you have them already.
+
+1. **The Coding package.** Open Settings, Packages, and add Coding. You get a Manager that knows how to plan, build and check code. It first asks you what the product is, where the code is, and what must always wait for you.
+2. **GitHub.** Open Settings, GitHub, and connect your computer.
+3. **Your code.** Choose it from the list there. Each one that you choose becomes a project.
+
+## 1. Ask for the change
+
+Open the Manager and write what you want in your own words. Say what must be true at the end, why you want it, and what must stay as it is.
+
+> Add a button that copies the link of a page. People ask us how to share a page, and they do not find the link. It must work on a phone. Do not change the menu. Show me the plan, and show me the finished change before you merge it.
+
+You did not say how to build it. The Worker reads the code and can find a better way than the one that you had in mind. If something is not clear, the Manager asks you.
+
+The last sentence matters. It tells the Manager which two results must come to you. It then starts a Coder, the type of Worker that builds one change.
+
+## 2. Read the plan
+
+The first card in Review is the plan. The stage is called What Changes. The Worker looked at your code and did not change anything yet.
+
+Ask yourself two things. Is this what I meant? Is there something in it that I did not ask for?
+
+A wrong idea costs one sentence to correct here. After the build, it costs the whole build. If something is wrong, write it in the note and press **Send back**. If it is right, press **Approve**.
+
+## 3. Let it build
+
+Now you do nothing. The Worker changes its own copy of your code, on its own branch, so the files that you have open stay as they are. It runs the checks of your project. You can close the app and do something else.
+
+## 4. Look at the result
+
+The next card is the finished change. The stage is called Implementation. Look for four things:
+
+- **What is true now** that was not true before.
+- **The important choices** that the Worker made.
+- **How it was checked.** If people can see the change, there are pictures.
+- **What was not checked.** The Worker must say this too.
+
+If something is not clear, open the Worker and ask it. If the result is wrong, send it back. Say what you saw and what you expected: "On my phone the button is behind the menu. I expected it next to the title." The Worker repairs it and shows you the new result.
+
+## 5. Say yes, and it is merged
+
+Nothing is in your main code yet. When you approve, the Worker starts the last stage, Consequences. It brings the change in the way that your project does it. Usually that is a pull request, which it merges when the required checks pass. If somebody changed the same lines, it solves the conflict and checks again.
+
+The Worker does not release the change to the people who use your product. That is your decision. If a merge starts a release in your project, the Worker is told to ask you first. Does it release things without asking me? tells you how firm that is.
+
+## The next change
+
+Next time, you can decide less. When the plans are good, tell the Manager to show you only the finished change. When you trust that too, let the Manager check small changes alone.
+
+You also do not have to wait for one change before you ask for the next. Each Worker has its own copy of the code, so several can work at the same time. Run many Workers at once shows how to do that and still know what goes on.
+
+---
+
+# Does my computer have to stay on?
+
+Address: https://regularstaff.com/docs/does-my-computer-have-to-stay-on
+
+Yes, the computer that your agents run on. If it sleeps or is off, they stop, and you cannot open Regular Staff from your other devices.
+
+You can close the Mac app. The agents go on without it. Your phone, and each device that only shows you the work, can be off too.
+
+## Why
+
+The agents work on your computer, with your files and your sign-ins. They do not run on a server of ours, so nobody continues the work while your computer sleeps.
+
+The same computer keeps the record of all your work. Your phone and your browser read it from there.
+
+## What to do
+
+**If you use a Mac at a desk,** leave it on and stay logged in. The screen can be off. In System Settings, search for "sleep" and turn on the setting that prevents automatic sleep when the display is off. If you log out, the agents stop.
+
+**If you use a laptop,** remember that it normally sleeps when you close it. That is fine if your agents work only while you do.
+
+**If work must go on at night or while you travel,** use a computer that is always on. You can install Regular Staff on a Linux server that you rent, and use your Mac and your phone to see the work. If you already have it on your Mac, you can move it: open Settings, Machines.
+
+If you added a second machine, the Workers on it need that one to be on too.
+
+## If it stopped in the middle
+
+Your work is not lost. When the computer starts again and Regular Staff runs, a Worker that was cut off goes on with the stage that it was in. Messages that you sent from your phone in the meantime wait there, and go out when it reaches your computer again.

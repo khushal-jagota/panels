@@ -10,19 +10,23 @@ import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
-import { visit } from "unist-util-visit";
+import { SKIP, visit } from "unist-util-visit";
 import { GROUPS } from "./docs/list.mjs";
 
 const folder = resolve(dirname(fileURLToPath(import.meta.url)), "docs");
 const LINK = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
 export const slug = (/** @type {string} */ title) => title.toLowerCase().replace(/'/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
-/** @typedef {{ title: string, slug: string, group: string, description: string, html: string, text: string, links: string[] }} Page */
-/** @param {(slug: string) => string} address where a link to a page goes */
-export function docs(address) {
+/** @typedef {{ title: string, slug: string, group: string, address: string, description: string, intro: string, sections: { id: string, title: string, html: string }[], text: string, links: string[] }} Page */
+/** @param {import("hast").Nodes} node @returns {string} */
+const words_in = (node) => "children" in node ? node.children.map(words_in).join("") : "value" in node ? node.value : "";
+/** The first page of the menu is the first page of the docs. All pages stand in one folder. */
+const address = (/** @type {string} */ title) => title === GROUPS[0].pages[0] ? "./" : `./${slug(title)}`;
+
+export function docs() {
   /** @type {string[]} */
   const problems = [];
-  const names = new Map(GROUPS.flatMap(({ title: group, pages }) => pages.map((title) => [title, { title, group, slug: slug(title) }])));
+  const names = new Map(GROUPS.flatMap(({ title: group, pages }) => pages.map((title) => [title, { title, group, slug: slug(title), address: address(title) }])));
   const written = new Map();
   for (const file of readdirSync(folder).filter((name) => name.endsWith(".md"))) {
     const page = [...names.values()].find((one) => `${one.slug}.md` === file);
@@ -46,7 +50,7 @@ export function docs(address) {
         if (!names.has(name)) problems.push(`${page.slug}.md: [[${name}]] is not a page in docs/list.mjs`);
         const text = /** @type {const} */ ({ type: "text", value: words });
         parts.push({ type: "text", value: node.value.slice(end, match.index) }, target
-          ? { type: "link", url: address(target.slug), title: target.description, children: [text] }
+          ? { type: "link", url: target.address, data: { hProperties: { "aria-description": target.description, dataName: name, dataLine: target.description } }, children: [text] }
           : text);
         if (target) links.push(name);
         end = match.index + whole.length;
@@ -56,11 +60,23 @@ export function docs(address) {
       parent.children.splice(index, 1, .../** @type {any[]} */ (parts));
       return index + parts.length;
     });
+    const root = /** @type {import("hast").Root} */ (unified().use(remarkRehype).runSync(tree));
+    visit(root, "element", (node, index, parent) => {
+      if (node.tagName === "a") node.properties.className = ["w"];
+      if (node.tagName !== "table" || !parent || index === undefined) return;
+      parent.children[index] = { type: "element", tagName: "div", properties: { className: ["table"] }, children: [node] };
+      return SKIP;
+    });
+    /** @type {{ title: string, nodes: import("hast").RootContent[] }[]} */
+    const parts = [{ title: "", nodes: [] }];
+    for (const node of root.children)
+      if (node.type === "element" && node.tagName === "h2") parts.push({ title: words_in(node), nodes: [] });
+      else parts.at(-1)?.nodes.push(node);
+    const [intro, ...sections] = parts.map(({ title: name, nodes }) => ({ id: slug(name.replace(/^\d\. /, "")), title: name, html: toHtml(nodes).trim() }));
     // A table reads `|` first, so a link with its own words arrives there in two halves.
-    const html = toHtml(unified().use(remarkRehype).runSync(tree));
-    if (html.includes("[[")) problems.push(`${page.slug}.md: a [[link]] is not complete. In a table, write \\| in it`);
+    if ([intro, ...sections].some(({ html }) => html.includes("[["))) problems.push(`${page.slug}.md: a [[link]] is not complete. In a table, write \\| in it`);
     const text = source.replace(LINK, (_, name, words = name) => words);
-    return /** @type {Page} */ ({ ...page, html, text, links: [...new Set(links)] });
+    return /** @type {Page} */ ({ ...page, intro: intro.html, sections, text, links: [...new Set(links)] });
   });
   if (problems.length) throw new Error(`The docs have mistakes:\n${problems.join("\n")}`);
   return pages;

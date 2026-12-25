@@ -1,23 +1,25 @@
 /**
- * Writes the parts of `site/` that come from the app: the packages section, the packages page
- * and the characters. It also writes the content security policy, which names each inline script. With `--check` it writes nothing and fails if one of them is old.
+ * Writes the parts of `site/` that come from the app: the packages section, the packages page,
+ * the docs and the characters. It also writes the content security policy, which names each inline script. With `--check` it writes nothing and fails if one of them is old.
  */
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
 import { docs } from "./docs.mjs";
+import { docs_page, docs_text } from "./docs_page.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), site = resolve(here, "../../site");
 const read = (/** @type {string} */ path) => readFileSync(resolve(here, path), "utf8");
 /** @type {Map<string, string | Uint8Array>} */
 const files = new Map([["pictures/grain.png", readFileSync(resolve(here, "../src/lib/storybook/grain.png"))]]);
 
-async function script(/** @type {string} */ entry) {
+/** @param {string} entry @param {string} root where the website starts, seen from the page */
+async function script(entry, root = "./") {
   const result = await build({
     configFile: false, root: here, logLevel: "warn",
-    experimental: { renderBuiltUrl: (name) => ({ runtime: JSON.stringify(`./${name}`) }) },
+    experimental: { renderBuiltUrl: (name) => ({ runtime: JSON.stringify(root + name) }) },
     build: {
       write: false, target: "es2022", modulePreload: false, assetsInlineLimit: 0,
       rollupOptions: { input: resolve(here, entry), output: { format: "iife", assetFileNames: "characters/[name][extname]" } },
@@ -52,14 +54,14 @@ function piece(text, pattern) {
   return found[0];
 }
 
-const [section_script, packages_script] = [await script("section.ts"), await script("packages.ts")];
+const [section_script, packages_script] = [await script("landing.ts"), await script("packages.ts")];
 const shared = tokens() + read("shared.css");
 const SECTION = /<!-- packages section, built by web\/site\/build\.mjs -->[^]*<!-- end of packages section -->/;
 const landing = readFileSync(resolve(site, "index.html"), "utf8");
 const [start, end] = [piece(landing, /<!-- packages section, built by [^>]*-->/), "<!-- end of packages section -->"];
 piece(landing, SECTION);
 files.set("index.html", landing.replace(SECTION, () =>
-  `${start}\n<style>\n${shared}${read("section.css")}</style>\n${read("section.html")}<script>${section_script}</script>\n${end}`));
+  `${start}\n<style>\n${shared}${read("section.css")}${read("ask.css")}</style>\n${read("section.html")}<script>${section_script}</script>\n${end}`));
 /** @type {Record<string, string>} */
 const parts = {
   style: piece(landing, /(?<=<style>)[^]*?(?=<\/style>)/) + shared + read("packages.css"),
@@ -69,8 +71,15 @@ const parts = {
 };
 files.set("packages.html", read("packages.html").replace(/{{(\w+)}}/g, (_, name) => parts[name]));
 
-// The pages have no design yet, so this only fails on a mistake in them, such as a link to no page.
-docs((page) => `/docs/${page}`);
+/** Every page of the docs uses these files, so a visitor loads them one time. */
+const pages = docs(), font = /url\(data:font\/woff2;base64,([^)]+)\)/, logo = /src="data:image\/webp;base64,([^"]+)"/;
+const part_of = (/** @type {RegExp} */ pattern, text = landing) => Buffer.from(piece(text, pattern).replace(pattern, "$1"), "base64");
+files.set("docs/inter.woff2", part_of(font));
+files.set("docs/logo.webp", part_of(logo, parts.brand));
+files.set("docs/docs.css", piece(landing, /@font-face{[^}]*}/).replace(font, "url(./inter.woff2)") + "\n" + tokens() + read("docs.css") + read("ask.css"));
+files.set("docs/docs.js", await script("docs.ts", "../"));
+files.set("docs/all.txt", docs_text(pages));
+for (const page of pages) files.set(`docs/${page.address === "./" ? "index" : page.slug}.html`, docs_page(page, pages));
 
 const inline_scripts = ["index.html", "packages.html"].flatMap((name) =>
   [.../** @type {string} */ (files.get(name)).matchAll(/<script>([^]*?)<\/script>/g)].map(([, code]) =>
@@ -85,15 +94,18 @@ files.set("_headers", headers.replace(POLICY, () => `  Content-Security-Policy: 
   "base-uri 'none'", "form-action 'none'",
 ].join("; ")}`));
 
+const gone = (existsSync(resolve(site, "docs")) ? readdirSync(resolve(site, "docs")) : []).map((name) => `docs/${name}`).filter((name) => !files.has(name));
 const old = [...files].filter(([name, content]) => {
   try { return !readFileSync(resolve(site, name)).equals(Buffer.from(content)); } catch { return true; }
 });
-if (!process.argv.includes("--check"))
+if (!process.argv.includes("--check")) {
+  for (const name of gone) rmSync(resolve(site, name));
   for (const [name, content] of old) {
     mkdirSync(dirname(resolve(site, name)), { recursive: true });
     writeFileSync(resolve(site, name), content);
   }
-else if (old.length) {
-  console.error(`These files in site/ are older than their source: ${old.map(([name]) => name).join(", ")}.\nRun: node web/site/build.mjs`);
+}
+else if (old.length || gone.length) {
+  console.error(`These files in site/ are older than their source: ${[...old.map(([name]) => name), ...gone].join(", ")}.\nRun: node web/site/build.mjs`);
   process.exitCode = 1;
 }

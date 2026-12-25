@@ -31,7 +31,7 @@ Three things come in:
 
 - Results of the stages where you are the [[Reviewers|Reviewer]].
 - Messages that an agent wrote to you.
-- Questions, for example before an agent runs a command.
+- Questions, for example which of two designs you prefer.
 
 They come from Workers, [[Managers]] and [[The Boss]].
 
