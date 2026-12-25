@@ -208,7 +208,7 @@ export class MemorySources {
   }
   private places_of({ account_id, service }: MemoryAccount, time_zone: string): Place[] {
     const { database } = this.runtime;
-    const person = this.person(account_id);
+    const person = database.read((sql) => this.person(sql, account_id));
     const place = (id: string, read: Place['read']): Place => ({
       ...{ id, kind: service, account_id },
       read,
@@ -313,8 +313,8 @@ export class MemorySources {
       throw new PlannerError('validation', `The memory cannot read ${account.service_name}.`);
     return account;
   }
-  private person(account_id: string): string {
-    return this.runtime.connections.accounts.person(account_id) ?? account_id;
+  private person(sql: ReadSql, account_id: string): string {
+    return this.runtime.connections.accounts.person(sql, account_id) ?? account_id;
   }
   private learns(sql: ReadSql, account_id: string): boolean {
     return this.runtime.connections.permissions.built_in_is_approved(sql, account_id, MEMORY);
@@ -323,7 +323,7 @@ export class MemorySources {
     const { account_id, service_name, name, state } = account;
     const learns = this.learns(sql, account_id);
     const { channels, last_read } = data.read_source(sql, account_id);
-    const person = this.person(account_id);
+    const person = this.person(sql, account_id);
     const places = has_channels(service)
       ? channels.map((channel) => source_id(service, person, channel))
       : [source_id(service, person)];
@@ -338,7 +338,6 @@ export class MemorySources {
   private async learn(account: ConnectionAccount, learns: boolean): Promise<void> {
     const { database, connections } = this.runtime;
     const { account_id } = account;
-    const person = connections.accounts.person(account_id);
     if (learns && needs_sign_in(account))
       throw new PlannerError(
         'validation',
@@ -350,6 +349,7 @@ export class MemorySources {
         return false;
       }
       if (this.learns(tx, account_id)) return false;
+      const person = connections.accounts.person(tx, account_id);
       const saved = data.read_source(tx, account_id);
       const same_person = person !== null && saved.person === person;
       if (!same_person) data.save_source(tx, account_id, { person, channels: [], last_read: null });
@@ -368,7 +368,7 @@ export class MemorySources {
     }
   }
   private choose(tx: TransactionSql, account_id: string, chosen: readonly string[]): void {
-    const person = this.runtime.connections.accounts.person(account_id);
+    const person = this.runtime.connections.accounts.person(tx, account_id);
     const channels = [...new Set(chosen)];
     data.save_source(tx, account_id, { ...data.read_source(tx, account_id), person, channels });
   }

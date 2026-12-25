@@ -33,7 +33,7 @@ function home(answers: Answers) {
     accounts: {
       list: () => [...accounts.values()],
       show: (id: string) => accounts.get(id)!,
-      person: (id: string) => String(accounts.get(id)!.name),
+      person: (_: ReadSql, id: string) => String(accounts.get(id)!.name),
     },
     permissions: {
       built_in_is_approved: (_: ReadSql, id: string) => approved.has(id),
