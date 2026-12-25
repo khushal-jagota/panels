@@ -1,8 +1,31 @@
 # Self-improving staff
 
-Regular Staff can remember how the owner judges work, so that agents do not make the same mistake twice. The memory is [GBrain](https://github.com/garrytan/gbrain), which ships in the package and runs beside the server. It is off until the owner sets it up. No screen shows the memory itself.
+Regular Staff can remember how the owner judges work, so that agents do not make the same mistake twice. The memory is [GBrain](https://github.com/garrytan/gbrain), which ships in the package and runs beside the server. It is off until the owner sets it up. No screen shows the pages of the memory.
 
-Nothing writes notes yet. An agent gets pages without a search. It can also read and save with `panels memory`, but no skill tells it to.
+It learns from finished work. The next Workers get better guidance from it, and nobody has to do anything.
+
+## How it learns
+
+```
+Ticket is Done, or a day ends
+  └► page + original   small model reads, Regular Staff writes    each Ticket or day where the User said something
+       └► lessons and taste   middle model files one page        with GBrain's own skills
+            └► guidance of a stage   middle model writes         once a day, for each stage whose lessons changed
+                 └► a version of the Worker type                 new Tickets get it from Regular Staff
+```
+
+- **The page** (`sources/notes`) has what the User liked, disliked and had problems with, their exact words, what each one answers, the Brief, the guidance with its version, and facts. Only the User's own words count. Regular Staff chooses them by the saved sender. The small model marks text that the User pasted from somebody else.
+- **The original** is stored next to the page as raw data, which no search finds: the conversation without tool steps, each proposal and its HTML files. A picture of the proposal is in `data/memory/files`. It exists only where the preview browser is installed.
+- **A lesson** (`lessons/<Worker type>/<stage>`) is one thing that matters in one stage of one Worker type. **A taste page** (`taste`) is true about the User anywhere. Each remark keeps its date, the version of the guidance and the model that did the work. A remark about which model fits a Worker type is in its folder `model`.
+- **The guidance** is one paragraph of 80 words and at most five questions. An answer that is longer is asked for again, and the second one can have 90 words. Each point is a rule for the next work, and it does not name the work that it came from. The agent that writes it also sees the framing, the hard facts, the taste pages, the User's own edits and the models that do the stage now. It never changes the framing, the hard facts or a locked text.
+- **The first text of a stage waits.** The page of the Worker type shows it next to the text of today. The new text goes into use after the User presses "Use it", which counts for each stage of that type that waits then. Later versions of a stage go into use by themselves.
+- **An edit in Settings** reaches new Tickets at once and makes a page with the text before and after. The agent does not put back what the User removed. It keeps the User's own sentences until they say something newer. An edit by an agent makes no page.
+- **What slowed the Worker** is a short list on each finished Ticket. It never goes into the memory.
+- **Each Sunday** an agent joins pages that say the same. On the first Sunday of a month it removes weak idea pages. The first time it only makes a list, and Settings asks the User for a yes. It never removes a lesson or a taste page.
+
+The work stands in the table `learning_work`, one row for each piece, and runs one piece at a time. A Ticket does not know about it, so nothing here holds back Done. A failed piece tries again after 1 minute, 10 minutes, 1 hour and 4 hours. Then it is set aside, and Settings shows "Try again". At a usage limit or a login that ended, the work waits and loses nothing. Work that finished before the memory was on is not read.
+
+A Ticket can work without the memory: the switch is in its menu, or `without_memory` in the CLI. Its Worker cannot use the commands, and no pages come to it. It still gets the guidance of its stages. The memory still learns from that Ticket.
 
 ## What an agent gets without a search
 
@@ -35,7 +58,7 @@ agent ── panels memory ──► server ──► GBrain server ──┐
 ```
 
 - The server starts three programs when the memory is on: Postgres, one GBrain server and GBrain's job worker. They listen on this machine only. A program that ends starts again. With the memory off, none of them runs.
-- An agent reaches GBrain only through `panels memory commands` and `panels memory use`. The server is therefore the one place that can refuse. Every Worker, every Manager and The Boss can use every command, for a read and for a write. Only the User can change the settings of the memory. A command gets GBrain's answer without a change.
+- An agent reaches GBrain only through `panels memory commands` and `panels memory use`. The server is therefore the one place that can refuse. Every Worker, every Manager and The Boss can search and read everything, and can save pages in the folders of `AGENT_FOLDERS` in `server/memory/brain/page_types.ts`. The lessons, the taste, the guidance and the notes that they come from are written only by the learning. For this, the server has two logins at GBrain: a full one, and one for the agents that GBrain itself holds to those folders. With that login GBrain also leaves out the commands for its owner, such as its jobs and its sources. Only the User can change the settings of the memory. A command gets GBrain's answer without a change.
 - After a sudden stop of the machine, searches and saves work again within seconds. The job worker waits up to a few minutes, because GBrain keeps the lock of the old one that long.
 
 ## The night
@@ -44,9 +67,18 @@ GBrain's own night, `gbrain dream`, tidies the notes and writes pages about them
 
 GBrain counts the failures of a step and stops asking after three in a day. The page then shows "Try again", which clears that count.
 
+## What the agents of the memory can do
+
+Each of them gets one question in an empty folder. It has no shell, no file, no network, and none of the owner's settings and connections.
+
+- The small model and the agent that writes the guidance have no tool at all. The same is true for a question of GBrain.
+- The agent that files notes, joins pages and removes ideas has three tools: it lists the commands of the memory, uses one, and reads a skill of GBrain. `server/memory/agents/tools.ts` answers them over MCP at a private address, with a pass that the agent program holds and the model does not see. It has the same list of commands as every agent, but it can also write the lessons and the taste.
+
+So both rows offer only an agent that somebody tried without its own tools: `works_without_other_tools` in its manifest. Claude and Codex have it.
+
 ## Which agent answers
 
-The owner chooses two models, and each one can be of another agent of the home machine. The small model reads the notes (the row "Notes"), and the middle one writes the pages (the row "Memory"). Claude, Codex and Antigravity have the newest models of a family filled in, so a new model takes over by itself. The families stand in the manifest of each driver. GBrain asks Claude by itself. For the other agents, the server answers at a private address in the usual OpenAI form. Codex and Antigravity get one question without a conversation. Every other agent gets a conversation that Regular Staff does not record. A tool that it asks for ends the question, but an agent that does not ask can use its tools, as in every conversation.
+The owner chooses two models, and each one can be of another agent of the home machine. The small model reads the notes (the row "Notes"), and the middle one writes the pages (the row "Memory"). Claude and Codex have the newest models of a family filled in, so a new model takes over by itself. The families stand in the manifest of each driver. GBrain asks Claude by itself. For Codex, the server answers at a private address in the usual OpenAI form.
 
 If the agent goes away or the owner switches its model off, searches and saves go on, because they need no model. No night starts, and the page says why. The night runs when the two models are there again.
 
@@ -54,7 +86,7 @@ An agent that is signed in on another machine only cannot answer. The questions 
 
 At a usage limit, the server gives GBrain the answer 429, and GBrain waits and tries again. For a login that ended, it gives 401, and GBrain stops at once.
 
-By day, GBrain asks the small model one question for each saved page, to read its facts. For agents other than Claude it is the middle model. GBrain's limit in dollars for this work counts only for its built-in database, so with Postgres there is no limit for a day.
+By day, GBrain asks the small model one question for each page that the learning or an account saved, to read its facts. For a page that an agent saved it does not ask, because its login is held to folders. For agents other than Claude it is the middle model. GBrain's limit in dollars for this work counts only for its built-in database, so with Postgres there is no limit for a day.
 
 The token count comes from GBrain's record. It is not in the normal usage. It leaves out failed questions and search.
 
@@ -106,7 +138,7 @@ GBrain's list of claims in the night is off. Its reports about usage are off. It
 
 ## How a release gets the programs
 
-`server/memory/release.json` names each file with its version and checksum. They come from the public repository [khushal-jagota/gbrain](https://github.com/khushal-jagota/gbrain). The build stops if a checksum differs. [Take in a new GBrain](../ops/runbooks/gbrain-update.md) says how to change them.
+`server/memory/release.json` names each file with its version and checksum. They come from the public repository [khushal-jagota/gbrain](https://github.com/khushal-jagota/gbrain). The build stops if a checksum differs. The skills of GBrain come word for word from its own source, at the commit of the program that we ship, with a checksum too. Each agent that works in the memory gets a copy. Our own few words for it are in `server/memory/learning/instructions.ts`. [Take in a new GBrain](../ops/runbooks/gbrain-update.md) says how to change them.
 
 Postgres is a build of theseus-rs. We pack it again without the parts that we do not ship. The Mac files carry an ad hoc signature of their makers. A Mac accepts that, because the package comes through the Mac app or the install script and never through a browser.
 
@@ -118,13 +150,16 @@ It shows no card and no page for this yet.
 
 `server/memory/` is one module with three submodules. Nothing goes around these entry points.
 
-| Part                    | Its one job                                                                              | Entry points                                                                                     |
-| ----------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `service.ts`, the front | What the owner chose, who can use the memory, when the night runs, what the page says    | `view`, `change`, `try_again`, `commands`, `use`, `reading`, `bring`, `tokens`, `start`, `close` |
-| `search/search.ts`      | Holds the key of the search service, and lets only a search go out with it               | `check`, `start`, `stop`, `refused`                                                              |
-| `brain/brain.ts`        | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `read`, `bring`, `night`, `try_again`, `tokens`                |
-| `agents/agents.ts`      | Knows which agent gives each model, and answers GBrain                                   | `options`, `models`, `check`, `start`, `stop`                                                    |
-| `backup.ts`             | The one door for a backup, a restore and a move of the home                              | `memory_backup(database_path)`: `folder`, `refresh`, `read`, `restored`                          |
+| Part                    | Its one job                                                                              | Entry points                                                                                                                      |
+| ----------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `service.ts`, the front | What the owner chose, who can use the memory, when the night runs, what the page says    | `view`, `change`, `try_again`, `commands`, `use`, `use_for_learning`, `run_agent`, `reading`, `bring`, `tokens`, `start`, `close` |
+| `search/search.ts`      | Holds the key of the search service, and lets only a search go out with it               | `check`, `start`, `stop`, `refused`                                                                                               |
+| `brain/brain.ts`        | Keeps GBrain and its database running with given settings. All words of GBrain are here. | `run`, `stop`, `commands`, `use`, `use_for_learning`, `read`, `bring`, `night`, `try_again`, `tokens`                             |
+| `agents/agents.ts`      | Knows which agent gives each model, and answers GBrain                                   | `options`, `models`, `check`, `run`, `start`, `stop`                                                                              |
+| `learning/learning.ts`  | Turns finished work into pages, lessons and guidance                                     | `start`, `close`, `learn_from`, `try_again`, `allow_removal`, `view`                                                              |
+| `backup.ts`             | The one door for a backup, a restore and a move of the home                              | `memory_backup(database_path)`: `folder`, `refresh`, `read`, `restored`                                                           |
+
+`memory.ts` holds the front and the learning together. The versions, the locks and the text that waits belong to the Worker types (`server/worker_types/versions.ts`), so the guidance works with the memory off.
 
 `brain/copy.ts` makes each copy. From outside `brain/`, only `backup.ts` uses it. `server/conversation/runtime/memories.ts` is the one place in a conversation that asks for pages, for a prompt and for a steer. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page, and `web/src/components/memory/MemorySetup.svelte` is the setup.
 

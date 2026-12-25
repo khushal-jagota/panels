@@ -182,6 +182,8 @@ async function try_copy(
       );
       void same_pages.then((same) => same || stop());
     });
+    // Nothing takes a picture away, so the folder now has each one that the dump names.
+    await cp(folder.files, join(next, 'files'), { recursive: true, preserveTimestamps: true });
   } catch (error) {
     if (same_pages !== null && !(await same_pages)) return 'a page changed';
     // A save writes each page to a temporary file first.

@@ -45,10 +45,16 @@ export interface MemoryNight {
   readonly ended_at: string;
   readonly completed: boolean;
 }
+export interface AgentsLogin {
+  readonly client_id: string;
+  readonly client_secret: string;
+}
 /** What the brain keeps for itself, with the secrets of this one database. */
 export interface BrainState {
   readonly database_password: string;
   readonly gbrain_token: string | null;
+  /** The login for all who are not the memory itself. GBrain saves for it only below some folders. */
+  readonly agents_login?: AgentsLogin | null;
   /** The GBrain that last changed the database. */
   readonly gbrain_version: string | null;
   /** From the first change to the last one. Until then only `copy-before-update` is whole. */
@@ -70,6 +76,8 @@ export interface FrontState {
   readonly next_night: string | null;
   readonly last_night: MemoryNight | null;
   readonly health_problem: boolean;
+  /** Unix seconds. The memory learns only from work that ended later. */
+  readonly on_since: number | null;
 }
 export type MemoryState = BrainState & FrontState;
 
@@ -118,9 +126,23 @@ export interface MemoryView {
   readonly problem: MemoryProblem | null;
   readonly agents: readonly MemoryAgentOption[];
 }
+/** What the page of the memory gets. */
+export interface MemoryPage extends MemoryView {
+  readonly learning: LearningView;
+}
+export interface LearningView {
+  /** Notes that wait to be written or filed now. */
+  readonly waiting: number;
+  /** Work that failed five times. */
+  readonly set_aside: number;
+  /** The list of the first removal of weak ideas, while it waits for the yes of the User. */
+  readonly first_removal: string | null;
+}
 export interface MemoryCommandAnswer {
   readonly is_error: boolean;
   readonly text: string;
+  /** What GBrain tells the agent next to its answer, for example that a part of it is slow. */
+  readonly notices: readonly string[];
 }
 export interface MemoryCommandDescription {
   readonly name: string;

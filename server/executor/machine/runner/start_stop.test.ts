@@ -809,7 +809,7 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
     const home = join(root, 'machine', 'managers', 'm_one');
     expect(remote.workspace_folder).toBe(home);
     expect((await stat(join(home, 'artifacts'))).isDirectory()).toBe(true);
-    expect((await stat(join(home, 'logs'))).isDirectory()).toBe(true);
+    expect((await stat(join(home, 'rules'))).isDirectory()).toBe(true);
     expect(existsSync(join(home, 'CLAUDE.md'))).toBe(true);
     expect(remote.role_materials!.role_text).toBe(
       `role\nThe repositories on this machine are under ${root}.`,
@@ -910,7 +910,7 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
     const { localized: local } = await localize(shared, manager);
     expect(local.workspace_folder).toBe(served_home);
     expect((await stat(join(served_home, 'artifacts'))).isDirectory()).toBe(true);
-    expect(existsSync(join(served_home, 'logs'))).toBe(true);
+    expect(existsSync(join(served_home, 'rules'))).toBe(true);
     expect(await readFile(join(served_home, 'CLAUDE.md'), 'utf8')).toContain(
       'Your job is in the `panels-manager` skill',
     );
@@ -919,7 +919,7 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
     const chief_start = start([['PLAN_ACTOR', 'chief']]);
     const { localized: chief } = await localize(shared, chief_start);
     expect(chief.workspace_folder).toBe(chief_home);
-    expect(readdirSync(chief_home).sort()).toEqual(['AGENTS.md', 'CLAUDE.md', 'logs', 'rules']);
+    expect(readdirSync(chief_home).sort()).toEqual(['AGENTS.md', 'CLAUDE.md', 'rules']);
     for (const name of ['CLAUDE.md', 'AGENTS.md'])
       expect(await readFile(join(chief_home, name), 'utf8')).toBe(agent_home_text('chief'));
     // The home is the Chief's after that. A next start writes nothing, also through the link
@@ -930,7 +930,7 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
     await localize(shared, chief_start);
     expect(await readFile(join(chief_home, 'CLAUDE.md'), 'utf8')).toBe('my own router');
     expect(readlinkSync(join(chief_home, 'AGENTS.md'))).toBe('CLAUDE.md');
-    expect(readdirSync(chief_home).sort()).toEqual(['AGENTS.md', 'CLAUDE.md', 'logs', 'rules']);
+    expect(readdirSync(chief_home).sort()).toEqual(['AGENTS.md', 'CLAUDE.md', 'rules']);
     expect(existsSync(join(served, 'tickets'))).toBe(false);
   } finally {
     await rm(root, { recursive: true, force: true });

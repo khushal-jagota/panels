@@ -6,7 +6,13 @@ import type { ReleaseExecution, RuntimeTarget } from '../environments/release/co
 import { MAC_HOME_MINIMUM_OS } from '../environments/release/mac_home_configuration.ts';
 import { run_release_command } from '../environments/release/process.ts';
 import { MEMORY_PROGRAMS_DIRECTORY } from './brain/programs.ts';
-import { PINNED, read_pinned_file, type PinnedFile } from './release_files.ts';
+import {
+  PINNED,
+  folder_sha256,
+  read_gbrain_source,
+  read_pinned_file,
+  type PinnedFile,
+} from './release_files.ts';
 
 const POSTGRES_PROGRAMS = [
   'createdb',
@@ -43,9 +49,10 @@ export async function add_memory_programs(
         execution,
       )
     ).stdout;
-  const unpack = async (file: PinnedFile, strip: number): Promise<string> => {
-    const bytes = await read_pinned_file(file, execution.signal);
-    const archive = join(work, file.name);
+  const unpack = async (file: PinnedFile, strip: number): Promise<string> =>
+    open(file.name, await read_pinned_file(file, execution.signal), strip);
+  const open = async (name: string, bytes: Buffer, strip: number): Promise<string> => {
+    const archive = join(work, name);
     const folder = `${archive}.d`;
     await writeFile(archive, bytes);
     await mkdir(folder);
@@ -53,8 +60,9 @@ export async function add_memory_programs(
     return folder;
   };
   try {
-    const [gbrain, postgres, pgvector] = await Promise.all([
+    const [gbrain, source, postgres, pgvector] = await Promise.all([
       unpack(PINNED.gbrain.files[system], 0),
+      open('gbrain-source.tar.gz', await read_gbrain_source(execution.signal), 1),
       unpack(PINNED.postgres.files[system], 1),
       unpack(PINNED.pgvector.files.source, 1),
     ]);
@@ -76,6 +84,10 @@ export async function add_memory_programs(
     await mkdir(join(root, 'gbrain'), { recursive: true });
     await cp(join(gbrain, 'gbrain'), join(root, 'gbrain/gbrain'));
     await chmod(join(root, 'gbrain/gbrain'), 0o755);
+    const skills = join(root, 'gbrain/skills');
+    await cp(join(source, 'skills'), skills, { recursive: true });
+    if (folder_sha256(skills) !== PINNED.gbrain.skills.sha256)
+      throw new Error(`The skills of GBrain have another checksum: ${folder_sha256(skills)}`);
 
     const kept = join(root, 'postgres');
     const programs = POSTGRES_PROGRAMS.map((name) => join('bin', name));

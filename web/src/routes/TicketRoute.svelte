@@ -51,6 +51,7 @@
   import TicketStageSection from "../components/TicketStageSection.svelte";
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
   import CodeBand from "../components/CodeBand.svelte";
+  import PageCardRow from "../components/pageKit/PageCardRow.svelte";
   import ArtifactsBand from "../components/ArtifactsBand.svelte";
   import WorkerProposalCard from "../components/WorkerProposalCard.svelte";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
@@ -462,6 +463,14 @@
           <div class="page-list worker-bands">
             <CodeBand ticketId={stableId} ticketReadAt={ticket.dataUpdatedAt} />
             <ArtifactsBand owner={{ kind: "ticket", id: detail.id }} />
+            {#if detail.slowed_down?.length}
+              <PageCardRow icon="flag" name="What slowed this down" data-slowed-down
+                meta={`${detail.slowed_down.length} ${detail.slowed_down.length === 1 ? "thing" : "things"}`}>
+                <ul class="slowed-down">
+                  {#each detail.slowed_down as thing, index (index)}<li>{linkLabels(thing)}</li>{/each}
+                </ul>
+              </PageCardRow>
+            {/if}
           </div>
         </div>
         {/if}
@@ -531,6 +540,7 @@
 <style>
   .ticket-col { padding-top:0; }
   .command-running { margin:0; color:var(--tone-secondary); }
+  .slowed-down { margin:0; padding:var(--cv-s2) var(--list-pad) var(--cv-s3) calc(var(--list-inset) + var(--cv-s4)); font:var(--list-row); color:var(--cv-t2); }
   .github-wait { margin:var(--space-3) 0 0; color:var(--tone-secondary); }
   .ticket-doc { scrollbar-gutter:auto; isolation:isolate; }
   .ticket-head { padding-top:var(--page-top); }

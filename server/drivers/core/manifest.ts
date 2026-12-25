@@ -54,6 +54,11 @@ export interface DriverManifest {
     /** Words in the names of the models. The newest model with the word is the default. */
     readonly small_model_family: string;
     readonly middle_model_family: string;
+    /**
+     * Somebody tried this agent with a question and with the tools of the memory: it had no shell, no
+     * file and no other connection. Without this, no row of the memory offers it.
+     */
+    readonly works_without_other_tools?: true;
     /** The small model may take facts from notes. GBrain tested this for few models. */
     readonly small_model_takes_facts?: boolean;
     /**

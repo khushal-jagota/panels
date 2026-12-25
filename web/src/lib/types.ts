@@ -197,6 +197,8 @@ export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, 
   ceiling_holder: Principal;
   deadline?: string | null;
   starting_branch?: string | null;
+  without_memory?: boolean;
+  slowed_down?: readonly string[];
   project_id?: string | null;
   project?: string | null;
   manager_id?: string | null;

@@ -7,6 +7,7 @@ import {
   type AgentQuestion,
 } from '../../drivers/core/question.ts';
 import { answer_message, question_text, type ChatRequest } from './chat.ts';
+import { answer_tools, type MemoryTools, type ToolRequest } from './tools.ts';
 
 /** GBrain gives its own Claude call this long too. */
 const ANSWER_LIMIT_SECONDS = 600;
@@ -18,21 +19,35 @@ const STATUS: Readonly<Record<AgentAnswerRefusal, { status: number; code: string
   failed: { status: 502, code: 'agent_failed' },
 };
 
-/** The private address on this machine where GBrain asks the agent of the person. */
+/** The commands of GBrain, for an agent that works for the memory. */
+const TOOLS = '/tools';
+
+/**
+ * The private address on this machine where GBrain asks the agent of the person, and where an
+ * agent that works for the memory uses GBrain. Its key opens nothing else of Panels.
+ */
 export class MemoryAnswers {
   readonly key = randomUUID();
   readonly #ask: (question: Omit<AgentQuestion, 'folder'>) => Promise<AgentAnswer>;
+  readonly #tools: MemoryTools;
   readonly #stopping = new AbortController();
   readonly #server: Server;
   #port = 0;
-  constructor(ask: (question: Omit<AgentQuestion, 'folder'>) => Promise<AgentAnswer>) {
+  constructor(
+    ask: (question: Omit<AgentQuestion, 'folder'>) => Promise<AgentAnswer>,
+    tools: MemoryTools,
+  ) {
     this.#ask = ask;
+    this.#tools = tools;
     this.#server = createServer((request, response) => {
       void this.#answer(request, response);
     });
   }
   get address(): string {
     return `http://127.0.0.1:${this.#port}/v1`;
+  }
+  get tools_address(): string {
+    return `http://127.0.0.1:${this.#port}${TOOLS}`;
   }
   async start(): Promise<void> {
     await new Promise<void>((resolve, reject) => {
@@ -55,14 +70,17 @@ export class MemoryAnswers {
     const refuse = (status: number, code: string, message: string) =>
       send(status, { error: { message, type: code, code } });
     if (!this.#has_key(request)) return refuse(403, 'forbidden', 'This address is private');
+    if (request.url === TOOLS) {
+      const answer = request.method === 'POST' ? await this.#use(request) : null;
+      if (answer !== null) return send(200, answer);
+      return void response.writeHead(request.method === 'POST' ? 202 : 405).end();
+    }
     if (request.method !== 'POST' || request.url !== '/v1/chat/completions')
       return refuse(404, 'not_found', 'This address answers chat completions only');
     const gone = new AbortController();
     response.once('close', () => gone.abort(new Error('GBrain does not wait for this answer')));
     try {
-      const chunks: Buffer[] = [];
-      for await (const chunk of request) chunks.push(chunk as Buffer);
-      const chat = JSON.parse(Buffer.concat(chunks).toString('utf8')) as ChatRequest;
+      const chat = (await read_json(request)) as ChatRequest;
       const answer = await this.#ask({
         model: chat.model,
         text: question_text(chat),
@@ -92,9 +110,17 @@ export class MemoryAnswers {
       refuse(status, code, error instanceof Error ? error.message : String(error));
     }
   }
+  async #use(request: IncomingMessage): Promise<unknown> {
+    return answer_tools(this.#tools, (await read_json(request)) as ToolRequest);
+  }
   #has_key(request: IncomingMessage): boolean {
     const given = Buffer.from(request.headers.authorization ?? '');
     const wanted = Buffer.from(`Bearer ${this.key}`);
     return given.length === wanted.length && timingSafeEqual(given, wanted);
   }
+}
+async function read_json(request: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(chunk as Buffer);
+  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
 }

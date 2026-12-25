@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
@@ -10,13 +10,31 @@ const key = parse_backend_instance_id;
 /** Invented agents, each with its list of models. An agent with no answer is at its limit. */
 function agents(
   question_folder: string,
-  lists: Record<string, { models: string[]; answers?: boolean; signed_out?: boolean }>,
+  lists: Record<
+    string,
+    {
+      models: string[];
+      answers?: boolean;
+      signed_out?: boolean;
+      keeps_its_tools?: boolean;
+      asked_with?: (tools: AgentQuestion['tools']) => void;
+    }
+  >,
 ) {
   const asked: [string, string][] = [];
-  const manifest = { memory: { small_model_family: 'tiny', middle_model_family: 'large' } };
+  const manifest_of = (name: string) => ({
+    memory: {
+      small_model_family: 'tiny',
+      middle_model_family: 'large',
+      works_without_other_tools: !lists[name]!.keeps_its_tools,
+    },
+  });
   const memory = new MemoryAgents({
     backend_ids: Object.keys(lists).map(key),
-    driver_of: (name: string) => ({ client: { label: name.toUpperCase() }, manifest }),
+    driver_of: (name: string) => ({
+      client: { label: name.toUpperCase() },
+      manifest: manifest_of(name),
+    }),
     snapshot: async (name: string) => ({
       backend_key: name,
       installed: true,
@@ -26,11 +44,12 @@ function agents(
     machine: async () => ({
       drivers: Object.keys(lists).map((name) => ({
         instance_id: name,
-        manifest,
+        manifest: manifest_of(name),
         host: {},
         executor: {
-          answer_question: async (_host: unknown, { model }: AgentQuestion) => {
+          answer_question: async (_host: unknown, { model, tools }: AgentQuestion) => {
             asked.push([name, model]);
+            lists[name]!.asked_with?.(tools);
             if (!lists[name]!.answers) throw new AgentAnswerRefused('usage_limit', 'limit');
             return { text: `from ${name}`, input_tokens: 1, output_tokens: 1 };
           },
@@ -38,6 +57,11 @@ function agents(
       })),
     }),
     question_folder,
+    tools: {
+      commands: async () => [{ name: 'search', description: 'Finds pages', input_schema: {} }],
+      use: async (name: string) => ({ is_error: false, text: `${name} was used`, notices: [] }),
+      skills_folder: join(question_folder, 'skills'),
+    },
   } as unknown as MemoryAgentsOptions);
   return { memory, asked };
 }
@@ -84,6 +108,48 @@ test('each of two agents answers for its own model, also when both models have o
       kind: 'did_not_answer',
       agent_label: 'THIRD',
     });
+  } finally {
+    await memory.stop();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+// Risk: a text from outside brings an agent of the memory to another file or command of this machine.
+test('an agent that works in the memory has only the commands and the skills', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'memory-agents-'));
+  mkdirSync(join(folder, 'skills'));
+  writeFileSync(join(folder, 'skills/ingest.md'), 'How to file.');
+  writeFileSync(join(folder, 'secret'), 'A secret.');
+  let given: AgentQuestion['tools'];
+  const { memory } = agents(folder, {
+    first: { models: ['large-1'], answers: true, asked_with: (tools) => (given = tools) },
+    second: { models: ['large-1'], keeps_its_tools: true },
+  });
+  try {
+    expect((await memory.options()).map(({ backend_key }) => backend_key)).toEqual(['first']);
+    await memory.run(
+      { small: null, middle: { backend_key: key('first'), model_id: null } },
+      { size: 'middle', text: 'File it.', uses_memory: true, signal: AbortSignal.timeout(5000) },
+    );
+    const call = async (name: string, input: object, pass = given!.pass) => {
+      const response = await fetch(given!.address, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${pass}` },
+        body: JSON.stringify({
+          id: 1,
+          method: 'tools/call',
+          params: { name, arguments: input },
+        }),
+      });
+      return response.ok ? (await response.json()).result : response.status;
+    };
+    const ok = (text: string) => ({ isError: false, content: [{ type: 'text', text }] });
+    expect(await call('use_command', { name: 'search', input: {} })).toEqual(ok('search was used'));
+    expect(await call('read_skill', { path: 'skills/ingest.md' })).toEqual(ok('How to file.'));
+    for (const path of ['../secret', 'skills/../../secret', join(folder, 'secret')])
+      expect(await call('read_skill', { path })).toMatchObject({ isError: true });
+    expect(await call('use_command', { name: 'submit_job' })).toMatchObject({ isError: true });
+    expect(await call('list_commands', {}, 'false')).toBe(403);
   } finally {
     await memory.stop();
     rmSync(folder, { recursive: true, force: true });

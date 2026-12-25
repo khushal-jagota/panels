@@ -1,6 +1,6 @@
 export const DATABASE_NAME = 'gbrain';
 export const DATABASE_USER = 'gbrain';
-/** The next Ticket files the notes here. The themes step of GBrain reads this folder. */
+/** The notes of finished work. The themes step of GBrain reads this folder. */
 export const NOTES_FOLDER = 'sources/notes';
 export const COMMAND_LIMIT_SECONDS = 600;
 export const START_LIMIT_SECONDS = 60;

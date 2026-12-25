@@ -3,6 +3,7 @@ import {
   ask_program,
   json_lines,
   refusal_from_words,
+  TOOLS_PASS,
   type AgentAnswer,
   type AgentQuestion,
 } from '../../core/question.ts';
@@ -10,10 +11,9 @@ import type { ExecutorDriverHost } from '../../core/executor.ts';
 import { CodexAuthReading, read_a_failed_turn } from './auth_failure.ts';
 
 /** GBrain takes the tools of Claude away in the same way when it asks a question. */
-const OWN_TOOLS = [
+const OTHER_TOOLS = [
   'apps',
   'browser_use',
-  'code_mode_host',
   'computer_use',
   'goals',
   'hooks',
@@ -22,12 +22,13 @@ const OWN_TOOLS = [
   'multi_agent',
   'plugins',
   'remote_plugin',
-  'shell_tool',
   'sleep_tool',
   'tool_suggest',
-  'unified_exec',
   'view_image',
 ];
+const SHELL_TOOLS = ['shell_tool', 'unified_exec'];
+/** Newer models use every tool through this. It runs their code without files and network. */
+const TOOL_HOST = 'code_mode_host';
 interface CodexExecEvent {
   readonly type?: string;
   readonly item?: { readonly type?: string; readonly text?: string };
@@ -39,6 +40,7 @@ export async function answer_codex_question(
   host: ExecutorDriverHost,
   question: AgentQuestion,
 ): Promise<AgentAnswer> {
+  const { tools } = question;
   const { code, out, err } = await ask_program(
     host,
     [
@@ -47,12 +49,20 @@ export async function answer_codex_question(
       '--ignore-user-config',
       '--ignore-rules',
       '--skip-git-repo-check',
-      '-s',
-      'read-only',
+      ...['-s', 'read-only'],
       '--json',
       '-m',
       question.model,
-      ...OWN_TOOLS.flatMap((name) => ['--disable', name]),
+      ...[...OTHER_TOOLS, ...SHELL_TOOLS, ...(tools ? [] : [TOOL_HOST])].flatMap((name) => [
+        '--disable',
+        name,
+      ]),
+      ...(tools
+        ? [
+            '-c',
+            `mcp_servers.memory={url="${tools.address}",bearer_token_env_var="${TOOLS_PASS}",required=true,default_tools_approval_mode="approve"}`,
+          ]
+        : []),
       '-c',
       'web_search="disabled"',
       '-',

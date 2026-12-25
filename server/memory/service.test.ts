@@ -47,6 +47,7 @@ test('the night waits for a quiet moment until five, and for the models', async 
     },
     search: { refused: false, stop: async () => {} },
     agents_work: () => agents_work,
+    works_without: () => false,
     now: () => new Date(now),
     announce: () => {},
   } as unknown as MemoryServiceOptions);
@@ -163,6 +164,7 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
   const root = mkdtempSync(join(tmpdir(), 'memory-front-'));
   let activity: MemoryActivity = 'on';
   let hangs = false;
+  let ticket_works_without = false;
   const folder = new MemoryFolder(join(root, 'planner.db'));
   const memory = new MemoryService({
     folder,
@@ -176,6 +178,7 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
           ? new Promise((_, reject) => limit.addEventListener('abort', () => reject(limit.reason)))
           : Promise.resolve({ pages: 1, text: with_cards ? 'cards' : 'pages' }),
     },
+    works_without: () => ticket_works_without,
   } as unknown as MemoryServiceOptions);
   let reads = 0;
   const brings = (moment: Talk['moment']) =>
@@ -193,6 +196,9 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     // Saved before the switches were there.
     choose({});
     expect(await all()).toEqual(['cards', 'cards', 'pages']);
+    ticket_works_without = true;
+    expect(await all()).toEqual([null, null, null]);
+    ticket_works_without = false;
     choose({ brings_at_start: false });
     expect(await all()).toEqual(['pages', 'pages', 'pages']);
     choose({ brings_with_messages: false });

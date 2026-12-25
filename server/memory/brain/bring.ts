@@ -48,9 +48,8 @@ ${text}
 
 [/From the memory]`;
 
-/** GBrain can put notices for an agent behind its answer. */
 async function answer<T>(ask: Ask, name: string, input: unknown): Promise<T> {
   const { is_error, text } = await ask(name, input);
   if (is_error) throw new Error(`${name}: ${text.slice(0, 300)}`);
-  return JSON.parse(text.split('[gbrain notice')[0]!) as T;
+  return JSON.parse(text) as T;
 }

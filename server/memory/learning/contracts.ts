@@ -1,0 +1,71 @@
+/** Who wrote a line, by the sender that Panels saved. */
+export type Speaker = 'user' | 'boss' | 'manager' | 'worker' | 'system';
+
+/** One line of the original. Tool steps are never in it. */
+export interface Line {
+  readonly at: number;
+  readonly by: Speaker;
+  readonly text: string;
+  /** What the line is, when it is not a plain message. */
+  readonly about?: string;
+  readonly stage_id?: string;
+}
+/** Exact words of the User. */
+export interface Said {
+  readonly at: number;
+  readonly text: string;
+  readonly about: string;
+  /** What it answers. These are not the User's words. */
+  readonly answers: { readonly by: Speaker; readonly text: string } | null;
+  readonly stage: WorkStage | null;
+  /** The model that did the work. */
+  readonly model: string | null;
+}
+export interface WorkStage {
+  readonly id: string;
+  readonly label: string;
+  /** Null when the stage belongs to this one Ticket and to no Worker type. */
+  readonly version: number | null;
+  readonly guidance: string;
+  readonly questions: readonly string[];
+}
+export interface WorkProposal {
+  readonly field: string;
+  readonly label: string;
+  readonly text: string;
+}
+/** A finished Ticket, or one day of a Manager or The Boss, before a model reads it. */
+export interface Work {
+  readonly subject: 'ticket' | 'day';
+  readonly id: string;
+  readonly title: string;
+  /** The day of the words, not of the filing. */
+  readonly date: string;
+  readonly worker_type: string | null;
+  readonly brief: { readonly text: string; readonly by: string } | null;
+  readonly stages: readonly WorkStage[];
+  readonly proposals: readonly WorkProposal[];
+  readonly said: readonly Said[];
+  readonly lines: readonly Line[];
+  readonly facts: readonly string[];
+  /** Failed steps and long waits. */
+  readonly troubles: readonly string[];
+}
+
+export const REMARK_KINDS = ['liked', 'disliked', 'problems'] as const;
+export interface Remark {
+  readonly what: string;
+  readonly why: string | null;
+  readonly cause: string;
+}
+/** What the small model read in one piece of work. */
+export interface Reading {
+  readonly note: Readonly<Record<(typeof REMARK_KINDS)[number], readonly Remark[]>>;
+  /** Where text that the User pasted from somebody else begins and ends, in a message of the User. */
+  readonly pasted: readonly {
+    readonly message: number;
+    readonly starts: string;
+    readonly ends: string;
+  }[];
+  readonly slowed: readonly string[];
+}

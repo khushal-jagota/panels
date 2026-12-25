@@ -121,6 +121,8 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
     stage: ticket.stage,
     deadline: ticket.deadline,
     starting_branch: ticket.starting_branch,
+    without_memory: ticket.without_memory,
+    slowed_down: ticket.slowed_down,
     project_id: ticket.project_id,
     project: ticket.project_name,
     manager_id: ticket_manager_fields(ticket.manager_id).manager_id,

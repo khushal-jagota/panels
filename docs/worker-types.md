@@ -53,6 +53,12 @@ A Manager can save a whole Worker type, not only the parts and the card of a sta
 
 A [package](managers.md#packages) carries types to another home and saves them through this same path. It carries proposal parts and built-in layouts. A package allows 20 parts per stage and 20 per items part, 20 layout entries and 20 references, and 64 characters per part ID. Labels, choices, column names, units and fold titles each fit on one plain line of up to 120 characters. Part IDs in any Worker type cannot use names from `Object.prototype`. It refuses command stages and custom HTML cards. To use the standard card, remove the HTML design in the package copy and keep the parts. Tell the User which stage changed. To copy a whole type privately, use `worker-type show --out` and `worker-type save`. The official Coding package has Coder, Debugger, Designer, Explorer, Planner and Initiative reviewer. They are separate from the shipped types and have their own names. The New Worker type is how new types are made. Changes to an existing type go to the Chief or to a Manager. A Worker drafts the definition. At the final review, the owner can save the record directly. Before the Chief creates or changes a [specialist skill](skills.md), the owner must explicitly approve the exact change in chat. The Worker verifies the live result before that review ends. Consequences then finishes repository follow-through and records the result.
 
+## Versions, locks and what the memory learned
+
+Each change to the text, the questions or the proposal of a stage is a version with its date, who made it, the reason and the problem that it must fix. Edits of the User within ten minutes are one version. The menu on each stage shows the older versions. A Ticket keeps the version that it started with.
+
+[The memory](memory.md) writes one paragraph and the review questions of a stage. Next to the paragraph stand only the hard facts. The lock beside the paragraph or a question keeps the agent away from it. Only the User opens a lock. When the agent has a better text for a locked one, the page shows it next to it.
+
 ## Code
 
 - `server/worker_types/`: workflow definitions, preset registry, guidance assembly, and storage.

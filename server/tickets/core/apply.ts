@@ -118,6 +118,8 @@ const INTENTS = {
   move: intent(data.move_ticket, ticket_and_options),
   /** The machine that the Ticket moved to has its files. */
   files_arrived: intent(data.record_files_arrived, ticket_and_options),
+  /** The memory read the finished work. */
+  slowed_down_read: intent(data.record_what_slowed, ticket_and_options),
   /** A Worker on that machine took its first message. */
   move_note_read: intent(data.record_move_note_read, ticket_and_options),
   /** The server moved, so another machine is the home now. */

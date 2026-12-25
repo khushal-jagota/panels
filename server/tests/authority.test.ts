@@ -19,6 +19,7 @@ import { create_memory_routes } from '../memory/routes.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import type { MemoryActivity } from '../memory/contracts.ts';
 import { MemoryFolder } from '../memory/folder.ts';
+import { Memory } from '../memory/memory.ts';
 import { MemoryService } from '../memory/service.ts';
 import { monotonic_seconds } from '../lifecycle/configuration.ts';
 import { installCompatibility } from '../core/http/compatibility.ts';
@@ -55,6 +56,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
   installMiddleware(app, config);
   let memory_agent_is_there = true;
   let memory_activity: MemoryActivity = 'off';
+  let ticket_without_memory = '';
   const memory_folder = new MemoryFolder(path);
   const memory = new MemoryService({
     folder: memory_folder,
@@ -66,12 +68,15 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       run: async () => void (memory_activity = 'on'),
       stop: async () => void (memory_activity = 'off'),
       commands: async () => [],
-      use: async (name) => ({ is_error: false, text: name }),
+      use: async (name) => ({ is_error: false, text: name, notices: [] }),
+      use_for_learning: async (name) => ({ is_error: false, text: name, notices: [] }),
       bring: async () => null,
       night: async () => null,
       read: async () => {},
       try_again: async () => {},
       tokens: async () => null,
+      keep_file: async () => {},
+      check_links: async () => [],
     },
     agents: {
       options: async () =>
@@ -82,6 +87,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
                 label: 'Claude',
                 signed_out: false,
                 models: [],
+                keeps_the_memory: true,
                 newest_small_model: 'small',
                 newest_middle_model: 'middle',
               },
@@ -101,7 +107,9 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       check: async () => null,
       start: async () => ({ address: '', key: '' }),
       stop: async () => {},
+      run: async () => ({ text: '', input_tokens: 0, output_tokens: 0 }),
     },
+    agent_tokens: { add: () => {}, totals: () => ({ day: 0, week: 0, month: 0, quarter: 0 }) },
     search: {
       refused: false,
       check: async () => {},
@@ -109,6 +117,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       stop: async () => {},
     },
     agents_work: () => false,
+    works_without: ({ id }) => id === ticket_without_memory,
     now: () => new Date(),
     announce: () => {},
   });
@@ -162,7 +171,19 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         scope.post('/messages/send', async (request) => services.identity(request));
         scope.get('/updates/identity-proof', async (request) => services.identity(request));
         await scope.register(decision_routes, services);
-        await scope.register(create_memory_routes(memory), services);
+        await scope.register(
+          create_memory_routes(
+            new Memory(memory, {
+              start: () => {},
+              close: async () => {},
+              learn_from: () => {},
+              try_again: () => {},
+              allow_removal: () => {},
+              view: () => ({ waiting: 0, set_aside: 0, first_removal: null }),
+            }),
+          ),
+          services,
+        );
       },
     },
     { database: db, config, clock: buildClock(config) },
@@ -248,16 +269,26 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         const url = `/api/memory/commands/${name}`;
         const answer = await app.inject({ method: 'POST', url, headers, payload: { slug: 'a' } });
         expect(answer.statusCode).toBe(allowed ? 200 : 400);
-        if (allowed) expect(answer.json()).toEqual({ is_error: false, text: name });
+        if (allowed) expect(answer.json()).toEqual({ is_error: false, text: name, notices: [] });
       }
       for (const [method, url] of [
         ['PUT', '/api/memory'],
         ['POST', '/api/memory/try-again'],
+        ['POST', '/api/memory/allow-removal'],
       ] as const) {
         const refused = await app.inject({ method, url, headers, payload: choices });
         expect(refused.json().error.code).toBe('agent_forbidden');
       }
     }
+    // Risk: a Ticket that works without the memory can still look things up.
+    ticket_without_memory = 't';
+    const without_memory = await app.inject({
+      method: 'POST',
+      url: '/api/memory/commands/search',
+      headers: workerHeaders,
+      payload: { query: 'a' },
+    });
+    expect(without_memory.json().error.code).toBe('memory_off');
     expect(memory_folder.read_choices()?.only_my_taste).toBe(true);
     expect(await change_memory({ enabled: false })).toEqual({
       statusCode: 200,

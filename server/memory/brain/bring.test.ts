@@ -2,7 +2,7 @@ import { expect, test, vi } from 'vitest';
 import type { Talk } from '../contracts.ts';
 import { bring_pages } from './bring.ts';
 
-// Risk: a notice behind GBrain's answer, or slow cards, costs the agent the pages that it can have.
+// Risk: slow cards cost the agent the pages that it can have.
 test('slow cards leave the pages, and an unsure GBrain brings nothing', async () => {
   let pages = [{ slug: 'lessons/red', display: 'Red buttons', synopsis: 'Only for a loss.' }];
   let cards_fail = false;
@@ -11,7 +11,7 @@ test('slow cards leave the pages, and an unsure GBrain brings nothing', async ()
     asked.push([name, input]);
     if (name === 'context_pack' && cards_fail) throw new Error('too slow');
     const answer = name === 'context_pack' ? { text: 'THE CARDS' } : { pages };
-    return { is_error: false, text: `${JSON.stringify(answer)}[gbrain notice x kind=y]\nRead me.` };
+    return { is_error: false, text: JSON.stringify(answer), notices: [] };
   };
   const talk: Talk = {
     conversation_id: 'c',

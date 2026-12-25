@@ -213,6 +213,8 @@ export const queries = {
   supportedWorkerTypeManifests: () => versionedJsonQuery<WorkerTypesResponse>(["worker-types", "supported"], "/api/worker-types?supported=true"),
   workerTypeRecord: (workerType: string) =>
     jsonQuery<import("./types").WorkerTypeRecord>(["worker-type-record", workerType], `/api/worker-types/${encodeURIComponent(workerType)}`),
+  workerTypeLearning: (workerType: string) =>
+    jsonQuery<import("../../../server/shared/workflow").WorkerTypeLearning>(["worker-type-learning", workerType], `/api/worker-types/${encodeURIComponent(workerType)}/learning`),
   // The list of other people comes from the internet, so it does not follow each change here.
   packages: () => ({
     ...jsonQuery<import("../../../server/packages/contracts").PackageListResponse>(["packages", "list"], "/api/packages"),

@@ -54,7 +54,7 @@ gh release create build-<version>-<count> --repo khushal-jagota/gbrain --target 
 
 ## 5. Change Regular Staff
 
-1. Write the new address, versions, commit and sums in `server/memory/release.json`.
+1. Write the new address, versions, commit and sums in `server/memory/release.json`. The sum under `skills` is of GBrain's own source at that commit: `curl -sL https://codeload.github.com/garrytan/gbrain/tar.gz/<commit> | sha256sum`. If GBrain changed a skill that we use, tell the owner what changed.
 2. Read GBrain's list of changes for a new setting, a new step of the night or a changed command. Ask the owner about each one that changes what GBrain does here.
 3. Build the package and run `server/memory/testing/package_proof.ts` with it, on Linux and on a Mac. It uses invented text and its own folder. The hosted run `typescript-lifecycle-native.yml` with `prove_first_install` builds both packages.
 4. Try the update of an older memory: the database must be copied first and the notes must still be there.

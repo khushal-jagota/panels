@@ -215,13 +215,14 @@ const said = [
   'Too many colors. Keep it calm.',
   'The result is first. I like it.',
 ];
-const page = (n: number) => ({
-  slug: `sources/notes/note-${n}`,
+/** An agent saves in `notes`. Only the learning can save in `sources/notes`, where GBrain looks for themes. */
+const page = (n: number, folder = 'notes') => ({
+  slug: `${folder}/note-${n}`,
   content: `---\ntype: source\ntitle: Invented note ${n}\ndate: ${day(n % 8)}\n---\n\nThe invented reviewer Mara Vell said: "${said[n % 8]}"\n`,
   request_id: crypto.randomUUID(),
 });
 const can_read = async (h: Home, n: number) =>
-  (await use(h, 'get_page', { slug: `sources/notes/note-${n}` })).text.includes('Mara Vell');
+  (await use(h, 'get_page', { slug: `notes/note-${n}` })).text.includes('Mara Vell');
 const save = async (h: Home, n: number) =>
   !(await use(h, 'put_page', page(n))).is_error && (await can_read(h, n));
 const left = () =>
@@ -271,7 +272,7 @@ const night_with = async (program: string) => {
   });
   const database = createDatabase(database_of(m));
   const one_shot_children = new OneShotChildren();
-  const memory = create_memory({
+  const context = {
     config: { db_path: database_of(m), port: 0 },
     database,
     core: undefined,
@@ -293,8 +294,20 @@ const night_with = async (program: string) => {
     child_processes: new ChildProcesses(),
     one_shot_children,
     announce: () => {},
-  });
-  const direct = (name: string, input: unknown) => memory.use(OWNER, name, input);
+  };
+  const learned = create_memory(context);
+  learned.start();
+  await until(async () => (await learned.front.view()).activity === 'on', 90);
+  const saved = await Promise.all(
+    said.map((_, n) => learned.front.use_for_learning('put_page', page(n, 'sources/notes'))),
+  );
+  note(
+    'The learning saves eight notes',
+    saved.every((one: any) => !one.is_error),
+  );
+  await learned.close({ deadline: performance.now() / 1000 + 40 });
+  const memory = create_memory(context);
+  const direct = (name: string, input: unknown) => memory.front.use(OWNER, name, input);
   const state = join(m.memory, 'state.json');
   writeFileSync(
     state,
@@ -302,11 +315,11 @@ const night_with = async (program: string) => {
   );
   try {
     memory.start();
-    const night_runs = async () => (await memory.view()).night_runs;
+    const night_runs = async () => (await memory.front.view()).night_runs;
     note('A night with the real Claude starts by itself', await until(night_runs, 150));
     // The night goes on when the model list goes away, also after a change of the person.
     has_models = false;
-    await memory.change({ ...choices, only_my_taste: true });
+    await memory.front.change({ ...choices, only_my_taste: true });
     let ok = 0,
       all = 0;
     while (await night_runs()) {
@@ -318,7 +331,7 @@ const night_with = async (program: string) => {
     }
     const patterns =
       (await direct('list_pages', {})).text.match(/wiki\/personal\/patterns\/[\w-]+/g) ?? [];
-    const { last_night, next_night } = await memory.view();
+    const { last_night, next_night } = await memory.front.view();
     note(
       'The night ends well without the model list and writes theme pages',
       last_night?.completed === true && patterns.length > 0,
@@ -326,17 +339,17 @@ const night_with = async (program: string) => {
     );
     note('The next night has a plan', next_night > day(0), next_night);
     note('Saves work during the night', ok === all && all > 0, `${ok} of ${all}`);
-    const tokens = await memory.tokens();
+    const tokens = await memory.front.tokens();
     note('The token count', (tokens?.day ?? 0) > 0, tokens);
     has_models = true;
     gbrain_starts_claude = false;
-    await memory.change({ ...choices, only_my_taste: false });
+    await memory.front.change({ ...choices, only_my_taste: false });
     await memory.settled();
-    await direct('put_page', page(300));
+    await memory.front.use_for_learning('put_page', page(300, 'sources/notes'));
     note(
       'GBrain also gets an answer at the private address',
-      await until(async () => ((await memory.tokens())?.day ?? 0) > tokens.day, 120),
-      await memory.tokens(),
+      await until(async () => ((await memory.front.tokens())?.day ?? 0) > tokens.day, 120),
+      await memory.front.tokens(),
     );
   } finally {
     await memory.close({ deadline: performance.now() / 1000 + 40 });

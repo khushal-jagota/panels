@@ -4,7 +4,7 @@
 
   /* How an open stage looks: its name, its guidance and its review questions. The page of a Worker
      type puts fields in it, and the page of a package puts plain text in it. */
-  let { name = "", nameField, aside, problem, ended = false, afterEnd = false, command, afterFail, guidanceTitle = "Guidance", guidance, guidanceProblem, reviewer, questions, last }: {
+  let { name = "", nameField, aside, problem, ended = false, afterEnd = false, command, afterFail, guidanceTitle = "Guidance", guidanceAside, guidance, guidanceProblem, facts, reviewer, questions, last }: {
     name?: string;
     nameField?: Snippet;
     aside?: Snippet;
@@ -16,8 +16,12 @@
     /** What happens when the command fails. */
     afterFail?: Snippet;
     guidanceTitle?: string | null;
+    /** Stands at the end of the line of the title. */
+    guidanceAside?: Snippet;
     guidance: Snippet;
     guidanceProblem?: Snippet;
+    /** The text next to the paragraph that the memory writes. */
+    facts?: Snippet;
     reviewer?: Snippet;
     questions?: Snippet;
     /** Stands under the questions. */
@@ -49,10 +53,16 @@
     {/if}
   {/if}
   <section class="part">
-    {#if guidanceTitle}<h3>{guidanceTitle}</h3>{/if}
+    {#if guidanceTitle}<h3>{guidanceTitle}{#if guidanceAside}<span class="guidance-aside">{@render guidanceAside()}</span>{/if}</h3>{/if}
     <div class="guidance worker-type-text">{@render guidance()}</div>
     {@render guidanceProblem?.()}
   </section>
+  {#if facts}
+    <section class="part" data-stage-facts>
+      <h3>Hard facts</h3>
+      {@render facts()}
+    </section>
+  {/if}
   {#if reviewer}
     <section class="part" data-stage-reviewer>
       <h3>Reviewer</h3>
@@ -76,13 +86,14 @@
   .stage-end { margin:0; color:var(--tone-tertiary); font-size:var(--type-body); }
   .stage-end + .part, .part + .part { margin-top:var(--space-5); }
   .part > h3 { display:flex; align-items:center; min-height:20px; margin:0 0 var(--space-2); font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); }
+  .guidance-aside { display:flex; align-items:center; gap:var(--space-1); margin-left:auto; }
   .command { padding:var(--space-4) var(--page-card-pad); border-radius:var(--page-card-radius); background:var(--stage-ground); color:var(--tone-tertiary); font-size:var(--type-small); }
   .command pre { margin:0 0 var(--space-2); color:var(--tone-primary); font:var(--type-code)/1.6 var(--font-mono); white-space:pre-wrap; overflow-wrap:anywhere; }
   .command p { margin:0; }
 
-  .guidance { border-radius:var(--page-card-radius); background:var(--stage-ground); transition:box-shadow var(--motion-fast) var(--motion-ease); }
-  .guidance:focus-within:has(:global(.ed)) { box-shadow:inset 0 0 0 var(--border-hairline) var(--border-hover); }
-  .guidance :global(:is(.ed, .stage-text)) { min-height:52px; padding:var(--space-4) var(--page-card-pad); border-radius:inherit; outline:0; }
+  .guidance, .part :global(.stage-facts) { border-radius:var(--page-card-radius); background:var(--stage-ground); transition:box-shadow var(--motion-fast) var(--motion-ease); }
+  .guidance:focus-within:has(:global(.ed)), .part :global(.stage-facts:focus-within) { box-shadow:inset 0 0 0 var(--border-hairline) var(--border-hover); }
+  :is(.guidance, .part :global(.stage-facts)) :global(:is(.ed, .stage-text)) { min-height:52px; padding:var(--space-4) var(--page-card-pad); border-radius:inherit; outline:0; }
   .guidance :global(.ed:is(:empty, [data-empty="true"])::before) { float:left; height:0; color:var(--tone-tertiary); font-style:normal; pointer-events:none; }
   @media (max-width: 720px) {
     .stage-head :global(.stage-name) { height:40px; font-size:20px; }

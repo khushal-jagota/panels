@@ -65,7 +65,7 @@ import { run_automatic_recovery } from '../conversation/deploy_interruptions/coo
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
 import { create_memory_routes } from '../memory/routes.ts';
-import type { MemoryService } from '../memory/service.ts';
+import type { Memory } from '../memory/memory.ts';
 import { MemorySources } from '../memory_sources/index.ts';
 import { create_memory_source_routes } from '../memory_sources/routes.ts';
 import { createVoiceRoutes } from '../conversation/voice_transcription/routes.ts';
@@ -155,7 +155,7 @@ export class ServerServices {
     (value, stop) => value.shutdown(stop),
     (value) => value.settled(),
   );
-  readonly memory = this.resources.service<MemoryService>(
+  readonly memory = this.resources.service<Memory>(
     'memory',
     (value, stop) => value.close(stop),
     (value) => value.settled(),
@@ -774,7 +774,7 @@ export class ServerServices {
         this.connections.value?.start_checks();
         this.assert_startup_open();
         this.memory.value?.start();
-        this.memory_sources.value?.start(() => this.memory.value?.reading() ?? null);
+        this.memory_sources.value?.start(() => this.memory.value?.front.reading() ?? null);
         normal_started = true;
       });
       return normal_starting;

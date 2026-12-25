@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
@@ -36,6 +36,7 @@ import {
   write_copy_before_update,
 } from './copy.ts';
 import { GBrain, SEARCH_MODELS, model_name } from './gbrain.ts';
+import { write_page_types_and_file_store } from './page_types.ts';
 import { MemoryPostgres } from './postgres.ts';
 import { RecordedProcesses, free_port } from './processes.ts';
 import type { MemoryPrograms } from './programs.ts';
@@ -65,6 +66,7 @@ interface RunningBrain {
   models: ChosenModels | null;
   gbrain: GBrain;
   client: GBrainClient;
+  agents_client: GBrainClient;
   /** What a stop ends and waits for: the night and the readings. */
   readonly work: Set<Promise<unknown>>;
   /** The sources outside that GBrain knows, asked one time. */
@@ -136,13 +138,43 @@ export class Brain {
     await this.#stop_programs(PROGRAMS_STOP_SECONDS);
     this.#set_activity('off');
   }
+  /** The commands for all who are not the memory itself. */
   async commands(): Promise<readonly MemoryCommandDescription[]> {
-    const { client, stopping } = this.#ready();
-    return client.commands(stopping.signal);
+    const { agents_client, stopping } = this.#ready();
+    return agents_client.commands(stopping.signal);
   }
+  /** GBrain itself refuses a save outside of `AGENT_FOLDERS`, also when the page has another name. */
   async use(name: string, input: unknown): Promise<MemoryCommandAnswer> {
+    const { agents_client, stopping } = this.#ready();
+    return agents_client.use(name, input, stopping.signal);
+  }
+  /** On every page. */
+  async use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     const { client, stopping } = this.#ready();
     return client.use(name, input, stopping.signal);
+  }
+  /** Keeps a picture with a page. The bytes stay out of the search. */
+  async keep_file(slug: string, name: string, bytes: Uint8Array): Promise<void> {
+    const { gbrain } = this.#ready();
+    const folder = mkdtempSync(join(this.#options.folder.temporary, 'file-'));
+    try {
+      const path = join(folder, name);
+      writeFileSync(path, bytes, { mode: 0o600 });
+      await gbrain.must(['files', 'upload', path, '--page', slug]);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  }
+  /**
+   * GBrain counts a link in the text of a page only after its sweep. The answer has one line for
+   * each link back that is missing: the page that needs it, and the page that it must name.
+   */
+  async check_links(): Promise<readonly string[]> {
+    const { gbrain } = this.#ready();
+    await gbrain.must(['sweep', '--once']);
+    const { pages } = this.#options.folder;
+    const found = await gbrain.must(['check-backlinks', 'check', '--dir', pages]);
+    return [...found.matchAll(/^ {2}(\S.* <- .*\S)$/gm)].map(([, line]) => line!);
   }
   /** The pages that fit what is said now. With cards, GBrain also gives what it knows about each. */
   async bring(talk: Talk, with_cards: boolean, limit: AbortSignal): Promise<BroughtPages | null> {
@@ -229,6 +261,7 @@ export class Brain {
       models: null,
       gbrain: undefined as unknown as GBrain,
       client: undefined as unknown as GBrainClient,
+      agents_client: undefined as unknown as GBrainClient,
       work: new Set(),
       sources: null,
       search_key: null,
@@ -284,7 +317,7 @@ export class Brain {
       }
       const copy = restored ? folder.copy : folder.copy_before_update;
       await postgres.replace_database(join(copy, 'database.dump'));
-      if (restored) await this.#load_pages(join(copy, 'pages'));
+      if (restored) await this.#load_pages(copy);
       else {
         await this.#put_back(join(copy, 'pages'), folder.pages);
         await this.#put_back(join(copy, 'clones'), folder.clones);
@@ -292,6 +325,7 @@ export class Brain {
       this.#update_state({
         applied_settings: {},
         gbrain_token: null,
+        agents_login: null,
         applied_search_service: null,
         applied_search_key: null,
       });
@@ -304,6 +338,7 @@ export class Brain {
       await gbrain.must(init);
     } else if (!existsSync(join(folder.brain, '.gbrain/config.json')))
       await gbrain.must([...init, '--content-root', folder.pages]);
+    write_page_types_and_file_store(folder);
     const present = restored
       ? (folder.read_copy_facts(folder.copy)?.gbrain_version ?? null)
       : goes_back
@@ -338,14 +373,16 @@ export class Brain {
     }
   }
   /** GBrain starts as a new installation, because its record of the old page folder is false now. */
-  async #load_pages(copied: string): Promise<void> {
+  async #load_pages(copy: string): Promise<void> {
     const { folder } = this.#options;
-    for (const path of [folder.brain, folder.pages])
+    for (const path of [folder.brain, folder.pages, folder.files])
       await rm(path, { recursive: true, force: true });
     for (const name of await readdir(folder.root))
       if (name.startsWith('.gbrain-owner-')) await rm(join(folder.root, name));
     folder.make();
-    await cp(copied, folder.pages, { recursive: true, preserveTimestamps: true });
+    for (const name of ['pages', 'files'] as const)
+      if (existsSync(join(copy, name)))
+        await cp(join(copy, name), folder[name], { recursive: true, preserveTimestamps: true });
   }
 
   async #configure(running: RunningBrain, settings: BrainSettings): Promise<void> {
@@ -396,6 +433,8 @@ export class Brain {
       if (token === undefined) throw new Error('GBrain gave no token');
       state = this.#update_state({ gbrain_token: token });
     }
+    if (!state.agents_login)
+      state = this.#update_state({ agents_login: await gbrain.new_agents_login() });
     if (
       changed.length === 0 &&
       !new_service &&
@@ -415,6 +454,7 @@ export class Brain {
     const port = await free_port();
     const owner_token = randomBytes(32).toString('hex');
     running.client = new GBrainClient(port, state.gbrain_token!);
+    running.agents_client = new GBrainClient(port, state.agents_login!);
     const start_server = () => gbrain.start_server(port, owner_token, this.#recorded);
     const start_job_worker = () => gbrain.start_job_worker(this.#recorded);
     running.programs.set('server', start_server());

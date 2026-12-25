@@ -15,7 +15,6 @@ test('a new home gets the initial files and folders for its role', async () => {
   expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe(agent_home_text('manager'));
   expect(readFileSync(join(home, 'AGENTS.md'), 'utf8')).toBe(agent_home_text('manager'));
   expect(readdirSync(join(home, 'rules'))).toEqual([]);
-  expect(readdirSync(join(home, 'logs'))).toEqual([]);
   const worker = mkdtempSync(join(tmpdir(), 'panels-agent-home-'));
   try {
     await prepare_agent_home(worker, 'worker');
@@ -48,6 +47,8 @@ test.each(['manager', 'worker'] as const)(
     writeFileSync(join(home, 'notes.md'), 'notes');
     mkdirSync(join(home, 'rules'));
     writeFileSync(join(home, 'rules', 'distribution.md'), 'a rule');
+    mkdirSync(join(home, 'logs'));
+    writeFileSync(join(home, 'logs', 'tools.md'), '- a problem');
 
     await prepare_agent_home(home, role);
     await prepare_agent_home(home, role);
@@ -56,17 +57,45 @@ test.each(['manager', 'worker'] as const)(
     expect(readFileSync(join(home, 'AGENTS.md'), 'utf8')).toBe('my own router, for Codex');
     expect(readFileSync(join(home, 'notes.md'), 'utf8')).toBe('notes');
     expect(readFileSync(join(home, 'rules', 'distribution.md'), 'utf8')).toBe('a rule');
-    expect(readdirSync(join(home, 'logs'))).toEqual([]);
+    expect(readFileSync(join(home, 'logs', 'tools.md'), 'utf8')).toBe('- a problem');
   },
 );
+
+// Risk: an old home goes on asking for lists of problems, or loses what the agent wrote around
+// that request.
+test('an old home stops asking for lists of problems', async () => {
+  const starts = {
+    worker: 'Write down problems in `logs/`, so that they',
+    manager: 'Write each problem in `logs/` the moment that it happens, so that it',
+  };
+  for (const role of ['worker', 'manager'] as const) {
+    const old = `## logs/
+
+${starts[role]} can be found and fixed later. A problem is anything that went badly: a tool that failed, an instruction that was wrong or not clear, work that you had to do again, or time that you lost.
+
+- Keep one Markdown file for each kind of problem. Give the file a name that tells what it holds, for example \`tools.md\`. Make the file when you first need it.
+- Add one bullet for each problem. Start the bullet with the date. Tell what went badly, with enough detail for a reader who was not there.
+- Add a fix only when the fix is very clear. Record the problem. Do not try to find a solution.
+- Add new bullets at the end of the file. Do not change or delete bullets.
+${role === 'worker' ? '\nPanels keeps `logs/` when it cleans up the rest of this home.\n' : ''}`;
+    writeFileSync(
+      join(home, 'CLAUDE.md'),
+      `# My router\n\n${old}\n## My notes\n\nA line of my own.\n`,
+    );
+    await prepare_agent_home(home, role);
+    expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe(
+      '# My router\n\n## My notes\n\nA line of my own.\n',
+    );
+  }
+});
 
 // A router copied from one install's home names that install's owner, machines or projects, and
 // every new install then starts with them.
 test.each(['manager', 'chief'] as const)(
-  'the %s file is a short router for any install that names its folders and holds no rules',
+  'the %s file is a short router for any install that names its rules folder and holds no rules',
   (role) => {
     const text = agent_home_text(role);
-    for (const part of ['`rules/`', '`logs/`']) expect(text).toContain(part);
+    expect(text).toContain('`rules/`');
     expect(text.includes('## Your page')).toBe(role === 'chief');
     expect(text).not.toMatch(/Khushal|Wren|VPS|Mac 1/);
     expect(text.split('\n').length).toBeLessThan(40);

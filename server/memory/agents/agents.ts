@@ -18,6 +18,7 @@ import type {
 import { MemoryAnswers } from './answers.ts';
 import { ask_agent } from './ask.ts';
 import { full_model_id, newest_of_family } from './models.ts';
+import type { MemoryTools } from './tools.ts';
 
 /** An agent can need some time to start. */
 const CHECK_LIMIT_SECONDS = 120;
@@ -30,6 +31,15 @@ export interface MemoryAgentsOptions {
   machine(): Promise<MachineAdapterHost>;
   /** The agents answer in this empty folder. */
   readonly question_folder: string;
+  readonly tools: MemoryTools;
+}
+/** One piece of work for the small or the middle model. */
+export interface AgentWork {
+  readonly size: 'small' | 'middle';
+  readonly text: string;
+  /** The agent then has the tools in `tools.ts`: the commands of GBrain and its skills. */
+  readonly uses_memory: boolean;
+  readonly signal: AbortSignal;
 }
 interface FoundModel {
   readonly option: MemoryAgentOption;
@@ -48,7 +58,10 @@ export class MemoryAgents {
     this.#options = options;
   }
 
-  /** The agents with a program on the home machine. An agent elsewhere cannot answer. */
+  /**
+   * The agents with a program on the home machine that can work without their own tools. An agent
+   * elsewhere cannot answer.
+   */
   async options(): Promise<readonly MemoryAgentOption[]> {
     const { backend_ids, driver_of } = this.#options;
     const found = await Promise.all(backend_ids.map((key) => this.#option(key)));
@@ -121,13 +134,24 @@ export class MemoryAgents {
 
   /** Opens the private address on this machine where GBrain asks. */
   async start(): Promise<{ readonly address: string; readonly key: string }> {
-    if (this.#answers === null) {
-      const answers = new MemoryAnswers((question) => this.#ask(question));
-      await answers.start();
-      this.#answers = answers;
-    }
-    const { address, key } = this.#answers;
+    const { address, key } = await this.#open();
     return { address, key };
+  }
+  /** Starts one agent, waits for its last words and ends it. */
+  async run(choices: ModelChoices, work: AgentWork): Promise<AgentAnswer> {
+    const newest = work.size === 'small' ? 'newest_small_model' : 'newest_middle_model';
+    const found = await this.#find(choices[work.size], newest);
+    if (!found?.model_id) throw new AgentAnswerRefused('failed', 'The model is not there');
+    const { question_folder: folder } = this.#options;
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    const { tools_address: address, key: pass } = await this.#open();
+    return ask_agent(await this.#options.machine(), found.option.backend_key, {
+      model: found.model_id,
+      text: work.text,
+      folder,
+      signal: work.signal,
+      ...(work.uses_memory ? { tools: { address, pass } } : {}),
+    });
   }
   async stop(): Promise<void> {
     const answers = this.#answers;
@@ -135,12 +159,21 @@ export class MemoryAgents {
     await answers?.stop();
   }
 
+  async #open(): Promise<MemoryAnswers> {
+    if (this.#answers === null) {
+      const answers = new MemoryAnswers((question) => this.#ask(question), this.#options.tools);
+      await answers.start();
+      this.#answers = answers;
+    }
+    return this.#answers;
+  }
   async #option(
     key: BackendInstanceId,
   ): Promise<{ option: MemoryAgentOption; snapshot: BackendSnapshot } | null> {
     const snapshot = await this.#options.snapshot(key);
     if (!snapshot?.installed || snapshot.available_models.length === 0) return null;
     const driver = this.#options.driver_of(key);
+    if (!driver?.manifest.memory?.works_without_other_tools) return null;
     const families = driver?.manifest.memory;
     const { available_models: models } = snapshot;
     const option = {

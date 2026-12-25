@@ -1,0 +1,390 @@
+import { dirname } from 'node:path';
+import { PlannerError } from '../../core/contracts.ts';
+import type { Database, ReadSql } from '../../core/database/contracts.ts';
+import { AgentAnswerRefused } from '../../drivers/core/question.ts';
+import type { OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
+import type { StageGuidanceText } from '../../shared/workflow.ts';
+import { apply } from '../../tickets/core/apply.ts';
+import { read_worker_type_learning } from '../../worker_settings/service.ts';
+import { find_definition, read_definitions } from '../../worker_types/store.ts';
+import { read_stage_learning } from '../../worker_types/versions.ts';
+import type { LearningView } from '../contracts.ts';
+import { day_bounds, days_after, local_time } from '../night.ts';
+import type { MemoryService } from '../service.ts';
+import type { Work } from './contracts.ts';
+import { read_proposal_files } from './files.ts';
+import { GuidanceWriter, guidance_lines } from './guidance.ts';
+import {
+  filing_instruction,
+  FINISH,
+  finished_work,
+  FIRST_REMOVAL_INSTRUCTION,
+  guided_stages,
+  JOIN_INSTRUCTION,
+  link_instruction,
+  MODEL_FOLDER,
+  REMOVAL_INSTRUCTION,
+  stage_folder,
+  type_folder,
+} from './instructions.ts';
+import {
+  edit_page,
+  note_page,
+  original_parts,
+  reading_questions,
+  read_reading,
+  text_parts,
+} from './note.ts';
+import { LearnedPages } from './pages.ts';
+import { LearningQueue, type QueuedWork } from './queue.ts';
+import { read_day_work, read_ticket_work, supervisors_of_day } from './records.ts';
+
+const CHECK_SECONDS = 60;
+/** The agent has no use left, or somebody must sign in. The work itself did not fail. */
+const AGENT_WAIT_SECONDS = 900;
+const RESTART_WAIT_SECONDS = 60;
+/** A few edits that follow each other are one version, and one note. */
+const EDIT_IS_OVER_SECONDS = 600;
+const HOME = 'home';
+const IDEAS = 'ideas';
+
+export interface LearningOptions {
+  readonly database: Database;
+  readonly db_path: string;
+  readonly server_url: string;
+  readonly one_shot_children: OwnedOneShotChildren;
+  readonly memory: MemoryService;
+  now(): Date;
+  announce(): void;
+}
+type Ready = NonNullable<MemoryService['ready']>;
+
+/**
+ * Turns finished work into notes, pages and guidance, one piece after the other. A Ticket does not
+ * know about it, so a failure here never holds a Ticket back.
+ */
+export class Learning {
+  readonly #options: LearningOptions;
+  readonly #queue: LearningQueue;
+  readonly #pages: LearnedPages;
+  readonly #writer: GuidanceWriter;
+  /** Missing links that an agent tried to repair already. */
+  readonly #tried_links = new Set<string>();
+  #wait_until = 0;
+  #running: Promise<void> | null = null;
+  #timer: ReturnType<typeof setInterval> | undefined;
+  #closed = false;
+  constructor(options: LearningOptions) {
+    this.#options = options;
+    this.#queue = new LearningQueue(options.database);
+    this.#pages = new LearnedPages(options.memory);
+    this.#writer = new GuidanceWriter({
+      database: options.database,
+      memory: options.memory,
+      pages: this.#pages,
+      database_parent: dirname(options.db_path),
+      now: () => this.#now,
+    });
+  }
+  start(): void {
+    this.#timer = setInterval(() => this.#check(), CHECK_SECONDS * 1000);
+    this.#timer.unref();
+  }
+  /** The front ends the agents, so this waits only for the last step. */
+  async close(): Promise<void> {
+    this.#closed = true;
+    clearInterval(this.#timer);
+    await this.#running;
+  }
+  /** A finished Ticket, also one from before the memory was on. */
+  learn_from(ticket_id: string): void {
+    const done_at = this.#read((sql) =>
+      sql.get<{ done_at: number | null }>('SELECT done_at FROM tickets WHERE id=?', [ticket_id]),
+    )?.done_at;
+    if (done_at) this.#add_ticket(ticket_id, done_at);
+  }
+  /** The person says that the cause is gone. */
+  try_again(): void {
+    this.#wait_until = 0;
+    this.#queue.try_again();
+    this.#check();
+  }
+  /** The User read the list of the first removal and said yes. */
+  allow_removal(): void {
+    this.#queue.allow_removal(this.#now);
+    this.#check();
+  }
+  view(): LearningView {
+    return this.#queue.view(this.#now);
+  }
+
+  get #now(): number {
+    return Math.floor(this.#options.now().getTime() / 1000);
+  }
+  #read<T>(read: (sql: ReadSql) => T): T {
+    return this.#options.database.read(read);
+  }
+  #check(): void {
+    if (this.#closed || this.#running !== null || this.#now < this.#wait_until) return;
+    if (this.#options.memory.ready === null) return;
+    this.#running = this.#run()
+      .catch((error: unknown) => {
+        console.error('The learning stopped and tries again', error);
+      })
+      .finally(() => {
+        this.#running = null;
+        this.#options.announce();
+      });
+  }
+  async #run(): Promise<void> {
+    for (;;) {
+      const { ready } = this.#options.memory;
+      if (this.#closed || ready === null || this.#now < this.#wait_until) return;
+      this.#find_work(ready);
+      const work = this.#queue.next(this.#now);
+      if (work === null) return;
+      await this.#try(work, ready);
+      this.#options.announce();
+    }
+  }
+  async #try(work: QueuedWork, ready: Ready): Promise<void> {
+    try {
+      await this.#do(work, ready);
+    } catch (error) {
+      if (this.#closed || this.#options.memory.ready === null) return;
+      if (error instanceof AgentAnswerRefused && error.refusal !== 'failed')
+        this.#wait_until = this.#now + AGENT_WAIT_SECONDS;
+      else if (error instanceof PlannerError && error.code === 'memory_not_ready')
+        this.#wait_until = this.#now + RESTART_WAIT_SECONDS;
+      else {
+        console.error(`The memory could not learn from ${work.kind} ${work.subject_id}`, error);
+        this.#queue.failed(work, this.#now);
+      }
+    }
+  }
+
+  #add_ticket(id: string, done_at: number): void {
+    this.#queue.add({ kind: 'ticket', subject_id: id, moment: String(done_at) }, this.#now);
+  }
+  #find_work({ on_since, time_zone }: Ready): void {
+    const now = this.#now;
+    for (const { id, done_at } of this.#read((sql) =>
+      sql.all<{ id: string; done_at: number }>(
+        `SELECT id,done_at FROM tickets WHERE done_at>=? AND NOT EXISTS (SELECT 1 FROM learning_work
+           WHERE kind='ticket' AND subject_id=tickets.id AND moment=CAST(tickets.done_at AS TEXT)) ORDER BY done_at`,
+        [on_since],
+      ),
+    ))
+      this.#add_ticket(id, done_at);
+    for (const { worker_type, stage_id, version } of this.#read((sql) =>
+      sql.all<{ worker_type: string; stage_id: string; version: number }>(
+        `SELECT worker_type,stage_id,version FROM stage_versions
+         WHERE saved_by_kind IS NOT NULL AND saved_at>=? AND saved_at<? ORDER BY saved_at`,
+        [on_since, now - EDIT_IS_OVER_SECONDS],
+      ),
+    ))
+      this.#queue.add(
+        { kind: 'version', subject_id: `${worker_type}/${stage_id}`, moment: String(version) },
+        now,
+      );
+    const today = local_time(this.#options.now(), time_zone).date;
+    const first = local_time(new Date(on_since * 1000), time_zone).date;
+    const last = this.#queue.last('day_end', HOME)?.moment;
+    for (let day = last && last >= first ? days_after(last, 1) : first; day < today;) {
+      this.#queue.add({ kind: 'day_end', subject_id: HOME, moment: day }, now);
+      day = days_after(day, 1);
+    }
+  }
+
+  async #do(work: QueuedWork, ready: Ready): Promise<void> {
+    const { subject_id, moment } = work;
+    const [worker_type = '', stage_id = ''] = subject_id.split('/');
+    if (work.state === 'file' && work.kind !== 'remove') return this.#file(work, ready);
+    switch (work.kind) {
+      case 'ticket':
+      case 'day':
+        return this.#take_note(work, ready);
+      case 'version':
+        await this.#writer.write_stage_page(worker_type, stage_id);
+        this.#replace_dropped_text(worker_type, stage_id, ready);
+        return this.#take_edit(work, worker_type, stage_id, ready);
+      case 'guidance':
+        if (!ready.only_my_taste && !(await this.#writer.rewrite_stage(worker_type, stage_id)))
+          this.#plan_rewrite('guidance', subject_id, ready);
+        break;
+      case 'advice':
+        if (!ready.only_my_taste) await this.#writer.rewrite_advice(worker_type);
+        break;
+      case 'join':
+        await this.#work_in_pages(JOIN_INSTRUCTION);
+        await this.#plan_guidance(work.updated_at, ready);
+        break;
+      case 'remove':
+        if (work.state === 'read' && !this.#queue.removal_allowed()) {
+          const list = await this.#work_in_pages(FIRST_REMOVAL_INSTRUCTION);
+          if (!list.endsWith('NONE')) return this.#queue.ask_first(work, list);
+        } else await this.#work_in_pages(REMOVAL_INSTRUCTION);
+        break;
+      case 'day_end':
+        this.#end_day(moment, ready);
+    }
+    this.#queue.move_on(work, 'done', this.#now);
+  }
+  #end_day(date: string, { time_zone }: Ready): void {
+    const now = this.#now;
+    for (const { id } of this.#read((sql) => supervisors_of_day(sql, date, time_zone)))
+      this.#queue.add({ kind: 'day', subject_id: id, moment: date }, now);
+    if (new Date(`${date}T00:00:00Z`).getUTCDay() !== 0) return;
+    this.#queue.add({ kind: 'join', subject_id: IDEAS, moment: date }, now);
+    if (Number(date.slice(8)) <= 7)
+      this.#queue.add({ kind: 'remove', subject_id: IDEAS, moment: date }, now);
+  }
+
+  /** The small model reads the work. Without a word of the User there is no note. */
+  async #take_note(work: QueuedWork, { time_zone }: Ready): Promise<void> {
+    const { kind, subject_id, moment } = work;
+    const { memory } = this.#options;
+    const found = this.#read((sql): Work | null => {
+      const table = kind === 'ticket' ? 'tickets' : 'managers';
+      if (!sql.get(`SELECT 1 FROM ${table} WHERE id=?`, [subject_id])) return null;
+      return kind === 'ticket'
+        ? read_ticket_work(sql, subject_id, time_zone)
+        : read_day_work(sql, subject_id, moment, time_zone);
+    });
+    if (found === null) return this.#queue.move_on(work, 'done', this.#now);
+    const answers: string[] = [];
+    for (const text of reading_questions(found))
+      answers.push((await memory.run_agent({ size: 'small', text, uses_memory: false })).text);
+    const reading = read_reading(answers);
+    if (kind === 'ticket')
+      this.#options.database.write((tx) =>
+        apply(tx, 'slowed_down_read', subject_id, { now: this.#now, list: reading.slowed }),
+      );
+    // A Ticket that opened again has one note. New words of the User change it.
+    const before = kind === 'ticket' ? this.#queue.last(kind, subject_id) : null;
+    const is_new = found.said.some(({ at }) => before === null || at > Number(before.moment));
+    if (!is_new) return this.#queue.move_on(work, 'done', this.#now, before?.note ?? undefined);
+    const slug = before?.note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
+    await this.#pages.write(slug, note_page(found, reading, time_zone));
+    await this.#keep_original(slug, found);
+    this.#queue.move_on(work, 'file', this.#now, slug);
+  }
+  async #keep_original(slug: string, work: Work): Promise<void> {
+    const pages = this.#pages;
+    for (const [index, lines] of original_parts(work.lines).entries())
+      await pages.keep_original(slug, `conversation-${index + 1}`, { lines });
+    for (const proposal of work.proposals) {
+      const { field, label } = proposal;
+      const { texts, pictures } = await read_proposal_files(this.#options, work.id, proposal);
+      for (const [index, file] of [{ path: '', text: proposal.text }, ...texts].entries())
+        for (const [part, text] of text_parts(file.text).entries())
+          await pages.keep_original(slug, `proposal-${field}-${index + 1}-${part + 1}`, {
+            label,
+            path: file.path || null,
+            text,
+          });
+      for (const { name, bytes } of pictures)
+        await this.#options.memory.keep_file(slug, name, bytes);
+    }
+  }
+  /** An edit by an agent is not the taste of the User, so only the User's makes a note. */
+  async #take_edit(
+    work: QueuedWork,
+    worker_type: string,
+    stage_id: string,
+    { time_zone }: Ready,
+  ): Promise<void> {
+    const found = this.#read((sql) => {
+      const definition = find_definition(sql, worker_type);
+      const stage = definition?.stages.find(({ id }) => id === stage_id);
+      if (!definition || !stage) return null;
+      const { versions } = read_worker_type_learning(sql, worker_type).stages[stage_id]!;
+      const after = versions.find(({ version }) => version === Number(work.moment));
+      const before = versions.find(({ version }) => version === Number(work.moment) - 1);
+      return before && after?.saved_by === 'owner' ? { definition, stage, before, after } : null;
+    });
+    const lines = (text: StageGuidanceText) => guidance_lines(text);
+    if (!found || lines(found.before).join('\n') === lines(found.after).join('\n'))
+      return this.#queue.move_on(work, 'done', this.#now);
+    const { definition, stage, before, after } = found;
+    const { date } = local_time(new Date(after.saved_at * 1000), time_zone);
+    const slug = `sources/notes/${date}-guidance-${type_folder(worker_type)}-${stage_folder(stage_id)}-v${after.version}`;
+    await this.#pages.write(
+      slug,
+      edit_page({
+        date,
+        worker_type,
+        type_label: definition.label,
+        stage: {
+          id: stage_id,
+          label: stage.label,
+          version: after.version,
+          guidance: '',
+          questions: [],
+        },
+        before: lines(before),
+        after: lines(after),
+      }),
+    );
+    this.#queue.move_on(work, 'file', this.#now, slug);
+  }
+
+  async #work_in_pages(text: string): Promise<string> {
+    const answer = await this.#options.memory.run_agent({
+      size: 'middle',
+      text: `${text}\n\n${FINISH}`,
+      uses_memory: true,
+    });
+    const words = finished_work(answer.text);
+    await this.#repair_links();
+    return words;
+  }
+  /** One try for each missing link, or one bad page asks an agent after each note. */
+  async #repair_links(): Promise<void> {
+    const { memory } = this.#options;
+    const missing = (await memory.check_links()).filter((line) => !this.#tried_links.has(line));
+    if (!missing.length) return;
+    for (const line of missing) this.#tried_links.add(line);
+    await memory.run_agent({ size: 'middle', text: link_instruction(missing), uses_memory: true });
+    await memory.check_links();
+  }
+  async #file(work: QueuedWork, ready: Ready): Promise<void> {
+    const before = work.kind === 'ticket' ? this.#queue.last('ticket', work.subject_id) : null;
+    await this.#work_in_pages(
+      filing_instruction(work.note!, this.#read(read_definitions), {
+        only_my_taste: ready.only_my_taste,
+        filed_before: Boolean(before?.note) || work.attempts > 0,
+      }),
+    );
+    await this.#plan_guidance(work.updated_at, ready);
+    this.#queue.move_on(work, 'done', this.#now);
+  }
+  /** One rewrite when the day is over, however often this asks. */
+  #plan_rewrite(kind: 'guidance' | 'advice', subject_id: string, { time_zone }: Ready): void {
+    const { date } = local_time(this.#options.now(), time_zone);
+    const { until } = day_bounds(date, time_zone);
+    this.#queue.add({ kind, subject_id, moment: date }, this.#now, until);
+  }
+  /** A change by hand drops the text that waited, so the memory writes it again. */
+  #replace_dropped_text(worker_type: string, stage_id: string, ready: Ready): void {
+    const { stage, learning } = this.#read((sql) => ({
+      stage: find_definition(sql, worker_type)?.stages.find(({ id }) => id === stage_id),
+      learning: read_stage_learning(sql, worker_type, stage_id),
+    }));
+    if (stage && !learning.waiting && (!stage.learned || learning.guidance_locked))
+      this.#plan_rewrite('guidance', `${worker_type}/${stage_id}`, ready);
+  }
+  /** Each stage whose lessons changed gets one rewrite. */
+  async #plan_guidance(changed_after: number, ready: Ready): Promise<void> {
+    const definitions = this.#read(read_definitions);
+    for (const slug of await this.#pages.list('lesson', 'lessons/', changed_after - 1)) {
+      const [, type, folder] = slug.split('/');
+      const definition = definitions.find((one) => type_folder(one.worker_type) === type);
+      if (!definition) continue;
+      const { worker_type } = definition;
+      const stage = guided_stages(definition).find(({ id }) => stage_folder(id) === folder);
+      if (folder === MODEL_FOLDER) this.#plan_rewrite('advice', worker_type, ready);
+      else if (stage) this.#plan_rewrite('guidance', `${worker_type}/${stage.id}`, ready);
+    }
+  }
+}
