@@ -233,7 +233,7 @@ export function complete_run(
     }
   }
   if (f?.code === 'paused') {
-    // A daily run keeps its place, so it collects on the same day after the pause.
+    // It only read until here. A daily run keeps its place, so it collects on the same day after the pause.
     sql.run("UPDATE measure_source_runs SET status='pending',started_at=NULL WHERE id=?", [id]);
     return data.read_run_detail(sql, id);
   }

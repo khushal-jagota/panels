@@ -1,7 +1,7 @@
 import type { TransactionSql } from '../core/database/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { FailureCode, MeasureSource, RunFailure, SourceRun } from './contracts.ts';
-import { waits_for_user } from './contracts.ts';
+import { script_is_fine } from './contracts.ts';
 import * as data from './data.ts';
 export { failure_message } from './responsibility.ts';
 import { notify_episode as notify_stored_episode } from './responsibility.ts';
@@ -15,7 +15,7 @@ export function notify_episode(
   ]);
   if (row) notify_stored_episode(sql, row, now);
 }
-const to_do = (failed: RunFailure | null) => (waits_for_user(failed) ? failed!.code : 'repair');
+const to_do = (failed: RunFailure | null) => (script_is_fine(failed) ? failed!.code : 'repair');
 export function record_failure(
   sql: TransactionSql,
   run: SourceRun,

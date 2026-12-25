@@ -16,6 +16,7 @@ import type {
   RunFailure,
   RunResult,
   ScriptService,
+  ServiceCall,
 } from '../contracts.ts';
 import { failure, waits_for_user } from '../contracts.ts';
 import { FAILED_REPLY_EXCERPT_CHARACTERS } from '../configuration.ts';
@@ -81,6 +82,7 @@ export class Runtime {
     const observations: NumericJSON<CandidateObservation[]> = [];
     const datasets: NumericJSON<CandidateDatasetResult[]> = [];
     let ended: RunFailure | null = null;
+    const calls = new Set<ServiceCall>();
     const refused = (what: string, error: unknown, code: FailureCode): ScriptAnswer => {
       console.warn(`measure source ${what}`, run.id, error);
       return { fault: failure(code) };
@@ -105,7 +107,7 @@ export class Runtime {
         }
       },
       service: async (raw) => {
-        const answer = await use_service(run.id, service, raw);
+        const answer = await use_service(run.id, service, raw, calls);
         const met = answer.fault as RunFailure | null;
         if (met?.code === 'paused' || (ended === null && waits_for_user(met))) ended = met;
         return answer;
@@ -171,8 +173,11 @@ export class Runtime {
     });
     // The script can catch a fault and end with another one. A pause counts also when it ends well,
     // because its numbers can be incomplete.
-    const met = ended as RunFailure | null;
-    const cause = met && (met.code === 'paused' || fault !== null) ? met : fault;
+    let met = ended as RunFailure | null;
+    // The run would start again from its first line, and nothing may change two times.
+    if (met?.code === 'paused' && !(await all_read(run.id, service!, calls)))
+      met = failure('interrupted');
+    const cause = met && (!waits_for_user(met) || fault !== null) ? met : fault;
     return {
       observations: cause === null ? observations : [],
       dataset_results: cause === null ? datasets : [],
@@ -185,14 +190,30 @@ export class Runtime {
     };
   }
 }
+async function all_read(
+  run_id: string,
+  service: ScriptService,
+  calls: ReadonlySet<ServiceCall>,
+): Promise<boolean> {
+  try {
+    for (const call of calls) if (!(await service.only_reads(call))) return false;
+    return true;
+  } catch (error) {
+    console.warn('measure source calls are not known as reads', run_id, error);
+    return false;
+  }
+}
+/** `calls` keeps each call that the service can have received, also one that still runs. */
 async function use_service(
   run_id: string,
   service: ScriptService | undefined,
   raw: Record<string, unknown>,
+  calls: Set<ServiceCall>,
 ): Promise<ScriptAnswer> {
   let value: unknown = null;
   let code: FailureCode = 'service_failed';
   let refused: string | null = null;
+  let call: ServiceCall | null = null;
   try {
     if (!service) throw new Error('connected services are unavailable');
     if (typeof raw.account !== 'string' || !(raw.tool === null || typeof raw.tool === 'string'))
@@ -200,11 +221,9 @@ async function use_service(
         'validation',
         'service takes an account, a tool or null, and an input.',
       );
-    const answer = await service({
-      account: raw.account,
-      tool: raw.tool,
-      input: plain(raw.input),
-    });
+    call = { account: raw.account, tool: raw.tool, input: plain(raw.input) };
+    calls.add(call);
+    const answer = await service.run(call);
     if (answer.state === 'done') value = answer.result;
     else if (answer.state === 'failed') {
       refused = answer.message;
@@ -223,6 +242,8 @@ async function use_service(
       else if (error.code === 'agent_forbidden') code = 'needs_user';
     }
   }
+  // These codes come before anything goes out.
+  if (call && ['paused', 'needs_user', 'signed_out'].includes(code)) calls.delete(call);
   return {
     value,
     fault: refused === null ? null : failure(code, { response_body: refused }),

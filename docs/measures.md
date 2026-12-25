@@ -21,7 +21,7 @@ Agent activity and work counts use retained conversations across the home’s ma
 
 A missing value stays missing. It never becomes zero.
 
-If a chart script needs the User, because a service is signed out or the permissions stop it, the Manager or The Boss behind the source hears one time what the User must do, and that the script is fine. A run that meets the pause of an update is no failure. It waits and starts again after the pause, so a daily run collects on the same day.
+If a chart script needs the User, because a service is signed out or the permissions stop it, the Manager or The Boss behind the source hears one time what the User must do, and that the script is fine. A run that meets the pause of an update starts again after it if it only read until then, so a daily run collects on the same day. If it did another thing in a service, or if the server stopped during the run, it ends as interrupted and does not start again by itself, because nothing may change two times. Its agent hears that, and looks in the service first.
 
 ## Scripts are trusted
 

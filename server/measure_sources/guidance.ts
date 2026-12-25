@@ -70,7 +70,8 @@ export function runtime_guidance(limits: RuntimeLimits = DEFAULT_LIMITS) {
           'So test the final script yourself before its daily run, because a daily run cannot ask. ' +
           'If the User must allow something, the run fails with needs_user, and if the account is signed out, with signed_out. ' +
           'The script is fine then. Another refusal fails with service_failed. failure.response_body holds the reason. ' +
-          'A run that meets the pause of an update waits and starts again after it.',
+          'A run that only read before it meets the pause of an update waits and starts again after it. ' +
+          'If it changed something, it ends as interrupted. Look in the service before you run it again.',
       },
       agent_activity: {
         signature:

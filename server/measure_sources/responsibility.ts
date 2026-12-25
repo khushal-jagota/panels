@@ -3,9 +3,8 @@ import { supervisor } from '../core/authority/service.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import { waits_for_user } from './contracts.ts';
 import type { RunFailure } from './contracts.ts';
-import { write_source_failure_notice } from '../needs/data.ts';
+import { FROM_OUTSIDE, write_source_failure_notice } from '../needs/data.ts';
 const failure_messages: Record<string, string> = {
   runtime_failure: 'The source script failed.',
   malformed_protocol: 'The source sent an invalid host message.',
@@ -71,16 +70,28 @@ export function notify_episode(
       [String(source.id)],
     );
   const failed: RunFailure | null = run.failure ? JSON.parse(run.failure) : null;
-  const message = failure_message(failed) ?? 'No failure details.';
+  const said = failed?.code === 'service_failed' ? failed.response_body : null;
+  const message =
+    failure_message(said ? { ...failed!, response_body: null } : failed) ?? 'No failure details.';
   const dates = [
     ...(JSON.parse(run.required_outputs) as { required_date: string }[]).slice(0, 5),
     ...(JSON.parse(run.dataset_outputs) as { required_date: string }[]).slice(0, 5),
   ].map((v) => v.required_date);
   const about = `Measure source ${JSON.stringify(String(source.name))} in ${project?.name ?? source.project_id} / ${source.account}`;
   const facts = `Last successful collection timestamp: ${success?.finished_at ?? 'none'}. Suggested collection dates: ${[...new Set(dates)].join(', ')}. Inspect source ${source.id} and run ${run.id}.`;
-  const summary = waits_for_user(failed)
-    ? `${about} waits for the User. The script is fine, so do not change it. ${message} ${facts} ${failed!.code === 'signed_out' ? 'After the sign-in, collect with measure-source request-run.' : 'Collect with measure-source request-run. If the User must allow the script, that run puts the request in your chat. After the answer, request-run again.'} You hear this one time until it collects again.`
-    : `${about} failed. ${message} ${facts} Repair the source script with measure-source submit-script, then request-run to collect. Ask the User or The Boss to replace a credential. If you cannot repair it, message the User through the existing conversation route. Only a successful collection restores source health.`;
+  const once = 'You hear this one time until it collects again.';
+  const waits = `${about} waits for the User. The script is fine, so do not change it. ${message} ${facts}`;
+  let summary: string;
+  if (failed?.code === 'interrupted')
+    summary = `${about} did not collect, because an update or a stop of the server cut the run. The script is fine, so do not change it. ${facts} If the script changes something in a service, look there first. Then collect with measure-source request-run. ${once}`;
+  else if (failed?.code === 'signed_out')
+    summary = `${waits} After the sign-in, collect with measure-source request-run. ${once}`;
+  else if (failed?.code === 'needs_user')
+    summary = `${waits} Collect with measure-source request-run. If the User must allow the script, that run puts the request in your chat. After the answer, request-run again. ${once}`;
+  else {
+    summary = `${about} failed. ${message} ${facts} Repair the source script with measure-source submit-script, then request-run to collect. Ask the User or The Boss to replace a credential. If you cannot repair it, message the User through the existing conversation route. Only a successful collection restores source health.`;
+    if (said) summary += `\n${FROM_OUTSIDE}\n\n${said}`;
+  }
   let target: Principal = { kind: 'chief', id: 'chief' };
   if (source.responsible_kind === 'manager')
     target = { kind: 'manager', id: String(source.responsible_manager_id) };

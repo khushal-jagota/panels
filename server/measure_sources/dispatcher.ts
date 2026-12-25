@@ -124,7 +124,7 @@ export class SourceDispatcher {
   /** A script acts through the same rule as an agent. Only a run that an agent asked for can ask. */
   private service_of(run: SourceRun): ScriptService {
     const { database, connections } = this.options.context;
-    return async (request) => {
+    const run_call: ScriptService['run'] = async (request) => {
       if (!connections) throw new Error('connected services are unavailable');
       const { ctx, name } = database.read((sql) => {
         const source = read_source(sql, run.source_id);
@@ -143,6 +143,18 @@ export class SourceDispatcher {
         script: { script_id: run.source_id, name, sha256: run.script_sha256 },
       });
     };
+    const only_reads: ScriptService['only_reads'] = async ({ account, tool, input }) => {
+      if (tool === null) {
+        // Some services take another method from a header.
+        const headers = Object.keys(input.headers ?? {});
+        return (
+          /^(GET|HEAD)$/i.test(String(input.method)) &&
+          !headers.some((name) => /override/i.test(name))
+        );
+      }
+      return (await connections!.tools(account, tool)).tools[0]?.effect === 'read';
+    };
+    return { run: run_call, only_reads };
   }
   private async execute(run: SourceRun): Promise<void> {
     const { context, runtime } = this.options;

@@ -723,28 +723,51 @@ test('a chart script uses a service through the same permissions as its agent', 
         )
         .map(({ summary }) => summary),
     );
-  // Risk: a daily run that meets the pause of an update loses its day.
-  submit("await service(account, 'list_notes');");
-  const paused = daily('2026-10-15');
+  // Risk: a daily run that meets the pause of an update loses its day, or changes something twice.
   const { write_admission } = f.core;
-  expect(dispatcher.poll_once()).toEqual([paused]);
-  write_admission.close('update', 'sealed');
-  await dispatcher.settled();
-  expect(f.database.read((sql) => read_run_detail(sql, paused)).run).toMatchObject({
-    status: 'pending',
-    failure: null,
-  });
-  write_admission.reopen('update');
+  const paused_after = async (date: string, body: string, last: string) => {
+    connector.calls.length = 0;
+    submit(`${body} await service(account, 'list_notes');`);
+    const id = daily(date);
+    const add = connector.calls.push.bind(connector.calls);
+    const hook = vi.spyOn(connector.calls, 'push').mockImplementation((called) => {
+      if (called === last) write_admission.close('update', 'sealed');
+      return add(called);
+    });
+    expect(dispatcher.poll_once()).toEqual([id]);
+    await dispatcher.settled();
+    hook.mockRestore();
+    expect(connector.calls.at(-1)).toBe(last);
+    write_admission.reopen('update');
+    return { id, run: f.database.read((sql) => read_run_detail(sql, id)).run };
+  };
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
+  const reads = await paused_after(
+    '2026-10-15',
+    `await service(account, 'list_notes'); ${direct}`,
+    'direct',
+  );
+  expect(reads.run).toMatchObject({ status: 'pending', failure: null });
   write_admission.close('update', 'writes_closed');
   expect(dispatcher.poll_once()).toEqual([]);
   write_admission.reopen('update');
-  expect(await finish(paused)).toBeNull();
+  expect(await finish(reads.id)).toBeNull();
   expect(notices()).toEqual([]);
+  for (const [date, change, last] of [
+    ['2026-10-16', "await service(account, 'add_note');", 'add_note'],
+    ['2026-10-17', direct.replace('GET', 'POST'), 'direct'],
+  ] as const) {
+    const { run } = await paused_after(date, change, last);
+    expect(run).toMatchObject({ status: 'interrupted', failure: { code: 'interrupted' } });
+  }
+  expect(dispatcher.poll_once()).toEqual([]);
+  expect(notices()).toEqual([expect.stringContaining('look there first')]);
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'changes' });
   connector.calls.length = 0;
 
   // A changed script has no approval, and its night run has no chat to ask in.
   submit(`${direct} // changed`);
-  expect(await finish(daily('2026-10-16'))).toMatchObject({
+  expect(await finish(daily('2026-10-18'))).toMatchObject({
     code: 'needs_user',
     response_body: expect.stringContaining('An agent must run it'),
   });
@@ -759,6 +782,7 @@ test('a chart script uses a service through the same permissions as its agent', 
   submit(`try { await service(account, 'list_notes'); } catch { throw new Error('mine'); }`);
   expect((await run('collection'))?.code).toBe('signed_out');
   expect(notices()).toEqual([
+    expect.stringContaining('look there first'),
     expect.stringContaining('An agent must run it'),
     expect.stringContaining('signed out'),
   ]);
@@ -766,10 +790,15 @@ test('a chart script uses a service through the same permissions as its agent', 
     expect(notice).toContain('The script is fine');
     expect(notice).not.toMatch(/repair/i);
   }
-  submit(`throw new Error('mine');`);
-  await run('collection');
-  expect(notices()).toHaveLength(3);
-  expect(notices()[2]).toContain('Repair the source script');
+  connector.accepts = true;
+  connector.refuses = 'list_notes';
+  await connect({ account_id: account });
+  submit("await service(account, 'list_notes');");
+  expect((await run('collection'))?.code).toBe('service_failed');
+  expect(notices()).toHaveLength(4);
+  expect(notices()[3]).toMatch(
+    /Repair the source script.+words from outside.+You cannot read this one\./s,
+  );
 });
 
 test('a refused login and a lost key show signed out, and a new sign-in continues the agent', async () => {
