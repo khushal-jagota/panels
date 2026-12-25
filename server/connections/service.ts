@@ -157,11 +157,12 @@ export class ConnectionOperations {
     const run = (): void => {
       this.checking ??= cards
         .shield_operation(async () => {
-          if (this.runtime.was_restored()) {
+          const restored = this.runtime.was_restored();
+          if (restored) {
             this.accounts.after_restore();
             await this.cards.close_after_restore();
           }
-          await this.accounts.check();
+          await this.accounts.check(restored);
         })
         .catch((error: unknown) => console.warn('connection check failed', String(error)))
         .finally(() => (this.checking = null));
