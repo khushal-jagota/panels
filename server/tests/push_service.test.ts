@@ -1,5 +1,12 @@
 /** The push service with its real schema, its real sender process code and a stand-in for Apple. */
-import { generateKeyPairSync, randomBytes, randomUUID, verify } from 'node:crypto';
+import {
+  createHash,
+  createHmac,
+  generateKeyPairSync,
+  randomBytes,
+  randomUUID,
+  verify,
+} from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
@@ -11,12 +18,13 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Database, Networks, Services, Statement } from '../../push_service/contracts.ts';
 import { networks_of, respond } from '../../push_service/front.ts';
 import { HeldHealth, read_health } from '../../push_service/health.ts';
-import { ContainerHost } from '../../push_service/host.ts';
+import { ContainerHost, sender_of } from '../../push_service/host.ts';
 import { clean_up } from '../../push_service/passes.ts';
 import { serve } from '../../push_service/sender.ts';
 import type { NotificationIntent } from '../notifications/contracts.ts';
 import { failed_reply_tag } from '../notifications/logic/failed_reply.ts';
 import { live_activity_payload } from '../notifications/payload.ts';
+import { is_possible_generation } from '../notifications/logic/live_activity.ts';
 import { ServiceSender } from '../notifications/service_sender.ts';
 import { open_alert } from '../notifications/testing/open_alert.ts';
 
@@ -34,6 +42,12 @@ const THROWAWAY_KEY = JSON.stringify({
   key_id: 'TESTKEY',
   team_id: 'TESTTEAM',
 });
+
+const PROOF_KEY = secret();
+const proof_of = (token: string) =>
+  createHmac('sha256', Buffer.from(PROOF_KEY, 'hex'))
+    .update(`rs-phone-proof-1 ${token}`)
+    .digest('hex');
 
 interface Push {
   token: string;
@@ -144,9 +158,11 @@ beforeEach(async () => {
   const database = database_of(sqlite);
   services = {
     database,
+    proof_key: PROOF_KEY,
     send: (request) => ask('/send', request),
     // A later test proves how long the state holds.
-    health: () => read_health(database, (topics) => ask('/health', topics), now),
+    health: () =>
+      read_health(database, services.proof_key, (topics) => ask('/health', topics), now),
     permits: async (networks) => {
       asked_networks.push(networks);
       return permitted;
@@ -182,13 +198,20 @@ function phone() {
     card_start: pair(),
     card_update: pair(),
   };
+  // The real phone has the proof of its own alert token.
   const put = (revision: number, change: object = {}, with_key = key) =>
-    call('PUT', `/v1/passes/${id}`, with_key, { revision, addresses, ...change });
+    call('PUT', `/v1/passes/${id}`, with_key, {
+      revision,
+      proof: proof_of(addresses.alert!.token),
+      addresses,
+      ...change,
+    });
   const remove = (with_key = key) => call('DELETE', `/v1/passes/${id}`, with_key);
   const send = (kind: Kind, body: object) =>
     call('POST', '/v1/send', addresses[kind]!.address, body);
   return { id, addresses, pair, put, remove, send };
 }
+const ask_proof = (token: string) => call('POST', '/v1/proofs', null, { token });
 const sealed = (filled = 1024) => randomBytes(filled + 29).toString('base64');
 const alert = (change: object = {}) => ({
   kind: 'alert',
@@ -233,7 +256,7 @@ test('an alert reaches Apple with fixed words, a valid sign-in and room to spare
     'apns-push-type': 'alert',
     'apns-priority': '10',
     'apns-expiration': String(body.expires_at),
-    'apns-collapse-id': body.replace_id,
+    'apns-collapse-id': createHash('sha256').update(`${own.id} ${body.replace_id}`).digest('hex'),
   });
   const [head, claims, signature] = String(push.headers.authorization)
     .replace('bearer ', '')
@@ -278,7 +301,10 @@ test('a card has the form of a direct card, and its address fits only its kind',
     const content = { count: 3, skipped: 1 };
     const direct = { kind, token: '', content, generation: START };
     const push = apple.pushes.at(-1)!;
-    expect(push.body).toEqual(JSON.parse(live_activity_payload(direct, seconds).toString()));
+    const expected = JSON.parse(live_activity_payload(direct, seconds).toString());
+    // The phone ends a card of a pass that it does not have.
+    if (kind === 'start') expected.aps.attributes.pass = own.id;
+    expect(push.body).toEqual(expected);
     expect(push.headers).toMatchObject({
       'apns-topic': CARD,
       'apns-push-type': 'liveactivity',
@@ -325,6 +351,8 @@ test('an unknown field or a wrong form never reaches Apple', async () => {
     { revision: 1.5 },
     { addresses: {} },
     { addresses: { other: pair } },
+    { addresses: { card_start: own.pair() } },
+    { proof: 'Open words' },
     { addresses: { alert: { ...pair, name: 'Phone' } } },
     { addresses: { alert: { ...pair, token: 'xyz' } } },
     { addresses: { alert: pair, card_start: { ...own.pair(), token: pair!.token } } },
@@ -337,6 +365,9 @@ test('an unknown field or a wrong form never reaches Apple', async () => {
 test('only the phone key and a higher revision change a pass, and a deleted pass stays deleted', async () => {
   const own = phone();
   const first = own.addresses.alert!;
+  // A late renewal of a pass that is not there any more. Nothing is stored.
+  expect(await own.put(5)).toEqual({ status: 410, code: 'deleted' });
+  await own.put(1);
   await own.put(5);
   expect(await own.put(6, {}, secret())).toEqual({ status: 403, code: 'wrong_key' });
   expect(await own.remove(secret())).toEqual({ status: 403, code: 'wrong_key' });
@@ -363,12 +394,10 @@ test('only the phone key and a higher revision change a pass, and a deleted pass
   expect(await own.put(7)).toEqual({ status: 410, code: 'deleted' });
   expect(await own.send('alert', alert())).toEqual({ status: 410, code: 'gone' });
   expect(count('addresses')).toBe(0);
-  const never_arrived = phone();
-  expect(await never_arrived.remove()).toMatchObject({ code: 'deleted' });
-  expect(await never_arrived.put(1)).toMatchObject({ code: 'deleted', status: 410 });
   permitted = false;
   expect(await phone().put(1)).toEqual({ status: 429, code: 'limit', retry_after: 60 });
   expect(await own.remove()).toMatchObject({ status: 429 });
+  expect(await ask_proof(secret())).toMatchObject({ status: 429 });
 });
 
 test('a dead token deletes the address, unless the phone renewed it later', async () => {
@@ -389,92 +418,107 @@ test('a dead token deletes the address, unless the phone renewed it later', asyn
   expect(await call('GET', '/health')).toMatchObject({ status: 200 });
 });
 
-test('a refused token pauses the address first, and only a second refusal deletes it', async () => {
+test('a refused token pauses the address for a day, and a renewal does not end the pause', async () => {
   const own = phone();
   await own.put(1);
   apple.answer = BAD_TOKEN;
   const paused = { status: 503, code: 'unavailable', retry_after: 86400 };
   expect(await own.send('alert', alert())).toEqual(paused);
   now += 3600 * 1000;
-  // A renewal does not end the pause.
   await own.put(2);
   expect(await own.send('alert', alert())).toEqual({ ...paused, retry_after: 23 * 3600 });
   expect(apple.pushes).toHaveLength(1);
   now += DAY;
   apple.answer = { status: 200 };
   expect(await own.send('alert', alert())).toMatchObject({ code: 'sent' });
-  apple.answer = { status: 400, reason: 'DeviceTokenNotForTopic' };
-  expect(await own.send('alert', alert())).toEqual(paused);
-  now += DAY;
-  expect(await own.send('alert', alert())).toEqual({ status: 410, code: 'gone' });
-  expect(rows("SELECT kind FROM addresses WHERE kind = 'alert'")).toEqual([]);
 });
 
-test('a wrong setting deletes no address, however slowly the homes send', async () => {
-  const phones = Array.from({ length: 20 }, phone);
-  for (const own of phones) await own.put(1);
-  // The first one is proven, and the others never got a message. Both kinds must stay.
-  await phones[0].send('alert', alert());
-  apple.answer = BAD_TOKEN;
-  for (let day = 0; day < 4; day++) {
+test('a wrong setting deletes no phone, however many other passes there are', async () => {
+  const phones = Array.from({ length: 30 }, phone);
+  for (const own of phones) {
+    await own.put(1);
+    await own.send('alert', alert());
+  }
+  for (let i = 0; i < 400; i++) await phone().put(1);
+  apple.answer = { status: 400, reason: 'DeviceTokenNotForTopic' };
+  for (let day = 0; day < 3; day++) {
     for (const own of phones) {
       expect(await own.send('alert', alert())).toMatchObject({ code: 'unavailable' });
       now += 16 * 60_000;
     }
-    // All pauses ended, and all failed sends left the window of 15 minutes.
     now += 25 * 3600 * 1000;
   }
-  expect(count('addresses')).toBe(60);
   // The repair works at once for an address whose pause ended.
   apple.answer = { status: 200 };
   for (const own of phones)
     expect(await own.send('alert', alert())).toMatchObject({ code: 'sent' });
 });
 
-test('the alarm hears failures of proven passes, and not of false tokens', async () => {
+test('the alarm hears refused alerts, and nothing that one phone can cause', async () => {
   const strangers = Array.from({ length: 7 }, phone);
-  for (const own of strangers) await own.put(1);
-  apple.answer = BAD_TOKEN;
-  for (const own of strangers) await own.send('alert', alert());
-  expect(await call('GET', '/health')).toMatchObject({ code: 'ok', sends: true, pauses: true });
-
-  apple.answer = { status: 200 };
-  const phones = Array.from({ length: 7 }, phone);
-  for (const own of phones) {
+  for (const own of strangers) {
     await own.put(1);
-    await own.send('card_update', card('update'));
+    await own.send('alert', alert());
+    // New tokens for the cards, which nobody proves.
+    own.addresses.card_start = own.pair();
+    own.addresses.card_update = own.pair();
+    await own.put(2);
   }
   apple.answer = BAD_TOKEN;
-  for (const own of phones) await own.send('alert', alert());
-  expect(await call('GET', '/health')).toMatchObject({ code: 'bad', sends: false, pauses: false });
+  for (const own of strangers) {
+    await own.send('card_start', card('start'));
+    await own.send('card_update', card('update'));
+    await ask_proof(secret());
+  }
+  apple.answer = { status: 429, reason: 'TooManyRequests' };
+  for (let i = 0; i < 20; i++) await strangers[0].send('alert', alert());
+  expect(await call('GET', '/health')).toMatchObject({ code: 'ok', sends: true, pauses: true });
+
+  apple.answer = BAD_TOKEN;
+  for (const own of strangers) await own.send('alert', alert());
+  expect(await call('GET', '/health')).toMatchObject({ code: 'bad', pauses: false });
   now += 16 * 60_000;
   expect(await call('GET', '/health')).toMatchObject({ code: 'bad', sends: true, pauses: false });
 });
 
-test('the daily limit holds for the phone, and a card can still end', async () => {
+test('the daily limits hold for the phone, and a card can still end', async () => {
   const own = phone();
   await own.put(1);
-  const fill = (sends: number) => sqlite.prepare('UPDATE counts SET total = ?').run(sends);
+  const fill = (sends: number) =>
+    sqlite.prepare("UPDATE counts SET total = ? WHERE subject LIKE '%:card_update'").run(sends);
   await own.send('card_update', card('update'));
   fill(499);
   expect(await own.send('card_update', card('update'))).toMatchObject({ code: 'sent' });
   const limit = { status: 429, code: 'limit', retry_after: 12 * 3600 };
   for (let i = 0; i < 3; i++) expect(await own.send('card_update', card('update'))).toEqual(limit);
-  // Another pass for the same token shares the count.
+  // Another pass and new card tokens of the same phone share the count.
   const second = phone();
-  second.addresses.card_update!.token = own.addresses.card_update!.token;
+  second.addresses.alert!.token = own.addresses.alert!.token;
   await second.put(1);
   expect(await second.send('card_update', card('update'))).toEqual(limit);
+  // A send that Apple does not take does not count, so a card can end after a long fault.
+  apple.answer = { status: 503, reason: 'ServiceUnavailable' };
+  const { send } = services;
+  for (let i = 0; i < 120; i++) {
+    // In the second half, our own sender gives no answer.
+    if (i === 60) services.send = async () => Promise.reject(new Error('off'));
+    expect(await own.send('card_update', card('end'))).toMatchObject({ code: 'unavailable' });
+  }
+  services.send = send;
+  apple.answer = { status: 200 };
   for (let i = 0; i < 50; i++)
     expect(await own.send('card_update', card('end'))).toMatchObject({ code: 'sent' });
   expect(await own.send('card_update', card('end'))).toEqual(limit);
+  for (let i = 0; i < 50; i++)
+    expect(await own.send('card_start', card('start'))).toMatchObject({ code: 'sent' });
+  expect(await own.send('card_start', card('start'))).toEqual(limit);
   expect(await own.send('alert', alert())).toMatchObject({ code: 'sent' });
   now += DAY / 2;
   expect(await own.send('card_update', card('update'))).toMatchObject({ code: 'sent' });
 });
 
-test('an eleventh pass for one phone closes the one with the oldest renewal', async () => {
-  const token = secret();
+test('an eleventh pass of one phone closes the one with the oldest renewal', async () => {
+  const { token } = phone().addresses.alert!;
   const passes = Array.from({ length: 11 }, () => {
     const own = phone();
     own.addresses.alert!.token = token;
@@ -492,6 +536,119 @@ test('an eleventh pass for one phone closes the one with the oldest renewal', as
     expect(await own.send('alert', alert())).toMatchObject({ code: 'sent' });
   expect(await passes[1].send('card_update', card('update'))).toMatchObject({ code: 'gone' });
   expect(await passes[1].put(2)).toEqual({ status: 410, code: 'deleted' });
+});
+
+test('only the phone that gets the proof can make a pass for its alert token', async () => {
+  const own = phone();
+  await own.put(1);
+  const { token } = own.addresses.alert!;
+  // With the token alone.
+  const needed = { status: 403, code: 'proof_needed' };
+  for (const change of [{ proof: undefined }, { proof: secret() }, { proof: proof_of(secret()) }]) {
+    const other = phone();
+    other.addresses.alert!.token = token;
+    expect(await other.put(1, change)).toEqual(needed);
+  }
+  expect(count('passes')).toBe(1);
+  // A renewal needs no proof. A new alert token does, and until then the pass stays as it is.
+  expect(await own.put(2, { proof: secret() })).toMatchObject({ code: 'saved' });
+  const before = own.addresses.alert!;
+  own.addresses.alert = own.pair();
+  expect(await own.put(3, { proof: undefined })).toEqual(needed);
+  expect(await call('POST', '/v1/send', before.address, alert())).toMatchObject({ code: 'sent' });
+  expect(await own.put(3)).toMatchObject({ code: 'saved' });
+});
+
+test('a foreign token in the card fields cannot close a pass or use up its limits', async () => {
+  const own = phone();
+  await own.put(1);
+  const others = Array.from({ length: 10 }, phone);
+  const second = secret();
+  for (const other of others) {
+    now += 1000;
+    other.addresses.alert!.token = second;
+    other.addresses.card_start!.token = own.addresses.alert!.token;
+    other.addresses.card_update!.token = own.addresses.card_update!.token;
+    expect(await other.put(1)).toMatchObject({ code: 'saved' });
+  }
+  for (let i = 0; i < 510; i++) await others[0].send('card_update', card('update'));
+  expect(await others[0].send('card_update', card('update'))).toMatchObject({ code: 'limit' });
+  expect(await own.send('card_update', card('update'))).toMatchObject({ code: 'sent' });
+  expect(await own.send('alert', alert())).toMatchObject({ code: 'sent' });
+});
+
+test('the proof goes only to the phone, without a sound and at most five times a day', async () => {
+  const own = phone();
+  const { token } = own.addresses.alert!;
+  expect(await ask_proof(token)).toEqual({ status: 200, code: 'asked' });
+  const [push] = apple.pushes;
+  expect(push).toMatchObject({
+    token,
+    headers: {
+      'apns-topic': APP,
+      'apns-push-type': 'alert',
+      'apns-collapse-id': 'rs-phone-proof',
+      'apns-expiration': String(now / 1000 + 86400),
+    },
+  });
+  expect(push.body).toEqual({
+    aps: {
+      alert: { title: 'Regular Staff', body: 'This iPhone can get notifications.' },
+      'interruption-level': 'passive',
+    },
+    proof: expect.any(String),
+  });
+  expect(await own.put(1, { proof: push.body.proof })).toMatchObject({ code: 'saved' });
+  // A question that Apple does not take does not count.
+  apple.answer = { status: 503, reason: 'ServiceUnavailable' };
+  for (let i = 0; i < 6; i++) expect(await ask_proof(token)).toMatchObject({ code: 'unavailable' });
+  apple.answer = { status: 200 };
+  for (let i = 0; i < 4; i++) expect(await ask_proof(token)).toMatchObject({ code: 'asked' });
+  apple.pushes = [];
+  expect(await ask_proof(token)).toEqual({ status: 429, code: 'limit', retry_after: 43200 });
+  expect(apple.pushes).toEqual([]);
+  now += DAY / 2;
+  expect(await ask_proof(token)).toMatchObject({ code: 'asked' });
+  expect(await call('POST', '/v1/proofs', null, { token: 'xyz' })).toMatchObject({ status: 400 });
+  services.proof_key = undefined;
+  expect(await ask_proof(secret())).toMatchObject({ code: 'unavailable' });
+  expect(await phone().put(1)).toMatchObject({ code: 'unavailable' });
+});
+
+test('many questions with invented tokens hold back no message and leave nothing', async () => {
+  const own = phone();
+  await own.put(1);
+  await call('GET', '/health');
+  apple.answer = BAD_TOKEN;
+  await ask_proof(secret());
+  expect(rows("SELECT * FROM counts WHERE subject LIKE 'proof:%'")).toEqual([]);
+  apple.answer = 'silent';
+  const open = Array.from({ length: 10 }, () => ask_proof(secret()));
+  await vi.waitFor(() => expect(apple.pushes).toHaveLength(11));
+  apple.answer = { status: 200 };
+  expect(await ask_proof(secret())).toEqual({ status: 503, code: 'unavailable' });
+  expect(apple.pushes).toHaveLength(11);
+  expect(await own.send('alert', alert())).toMatchObject({ code: 'sent' });
+  // Health, proofs and messages each have their own connection.
+  expect(apple.opened).toBe(3);
+  await Promise.all(open);
+  // Their pushes can still arrive, so they count.
+  expect(rows("SELECT total FROM counts WHERE subject LIKE 'proof:%'")).toHaveLength(10);
+  expect(await ask_proof(secret())).toMatchObject({ code: 'asked' });
+}, 20_000);
+
+test('a card number has the same limit at the service and at the home', async () => {
+  const own = phone();
+  await own.put(1);
+  const most = now + DAY;
+  const start = (generation: number) => own.send('card_start', card('start', { generation }));
+  expect(await start(most + 1)).toEqual({ status: 400, code: 'bad_request' });
+  expect(await start(Number.MAX_SAFE_INTEGER)).toMatchObject({ code: 'bad_request' });
+  expect(await start(most)).toMatchObject({ code: 'sent' });
+  expect([most, most + 1].map((number) => is_possible_generation(number, now / 1000))).toEqual([
+    true,
+    false,
+  ]);
 });
 
 test('each answer of Apple becomes one of our codes', async () => {
@@ -547,7 +704,7 @@ test('health tells apart the database, the sender, the key and Apple', async () 
     apple: true,
     sends: true,
     pauses: true,
-    new_passes: true,
+    proofs: true,
   };
   const apple_answers = { [APP]: 'BadDeviceToken', [CARD]: 'BadDeviceToken' };
   expect(await call('GET', '/health')).toEqual({ status: 200, code: 'ok', ...good, apple_answers });
@@ -572,6 +729,8 @@ test('health tells apart the database, the sender, the key and Apple', async () 
     sender: true,
     apple_answers: { [APP]: 'NoKey', [CARD]: 'NoKey' },
   });
+  services.proof_key = undefined;
+  expect(await call('GET', '/health')).toMatchObject({ code: 'bad', proofs: false });
   sqlite.exec('DROP TABLE addresses');
   expect(await call('GET', '/health')).toMatchObject({ code: 'bad', database: false });
   expect(await own.send('alert', alert())).toEqual({ status: 503, code: 'unavailable' });
@@ -647,32 +806,103 @@ test('the front starts the sender from its text, and again for a new version or 
   }
 }, 30_000);
 
+test('the front replaces a sender that runs and does not answer', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout'] });
+  // The real time limit of a request does not follow the test clock.
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+    const end = new AbortController();
+    setTimeout(() => end.abort(), ms);
+    return end.signal;
+  });
+  const did: string[] = [];
+  let silent = true;
+  const container = {
+    running: false,
+    start: () => void (did.push('start'), (container.running = true)),
+    destroy: async () => void (did.push('destroy'), (container.running = false)),
+    setInactivityTimeout: async () => {},
+    getTcpPort: () => ({
+      fetch: (_url: string, init?: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          if (!silent) return resolve(Response.json({ status: 200 }));
+          init!.signal!.addEventListener('abort', () => reject(new Error('timeout')));
+        }),
+    }),
+  };
+  const stored = new Map<string, string>();
+  const storage = {
+    get: async (key: string) => stored.get(key),
+    put: async (key: string, value: string) => void stored.set(key, value),
+  };
+  class Host extends ContainerHost {
+    protected readonly source = '';
+  }
+  const host = new Host({ container, storage }, { VERSION: { id: '1' }, DB: services.database });
+  /** Moves the clock until the answer is there. */
+  const finished = async <Result>(answer: Promise<Result>): Promise<Result> => {
+    let waits = true;
+    void answer.finally(() => (waits = false));
+    while (waits) {
+      await vi.advanceTimersByTimeAsync(100);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    return answer;
+  };
+  const ask = async () => {
+    const request = new Request('http://sender/send', { method: 'POST', body: '{}' });
+    const answer = await finished(host.fetch(request));
+    const { status, reason } = (await answer.json().catch(() => ({}))) as {
+      status?: number;
+      reason?: string;
+    };
+    return reason ?? status;
+  };
+  try {
+    // The first start can take minutes, because it loads the image. Apple surely got nothing, so
+    // the questions of a phone do not count.
+    expect(await ask()).toBe('NotStarted');
+    services.send = sender_of({
+      idFromName: () => '',
+      get: () => ({ fetch: (url, init) => host.fetch(new Request(url, init)) }),
+    }).send;
+    expect(await finished(ask_proof(secret()))).toEqual({ status: 503, code: 'unavailable' });
+    expect(count('counts')).toBe(0);
+    expect(did).toEqual(['start']);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(await ask()).toBe('NotStarted');
+    expect(did.splice(0)).toEqual(['start', 'destroy']);
+    silent = false;
+    expect(await ask()).toBe(200);
+    silent = true;
+    // The first request finds out, and the next one asks if the sender is ready.
+    expect([await ask(), await ask()]).toEqual([undefined, 'NotStarted']);
+    expect(did).toEqual(['start', 'destroy']);
+    silent = false;
+    expect(await ask()).toBe(200);
+    expect(did).toEqual(['start', 'destroy', 'start']);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test('the daily job forgets old counts, unused passes and old marks of deleted passes', async () => {
   const [used, unused, deleted] = [phone(), phone(), phone()];
   for (const own of [used, unused, deleted]) await own.put(1);
   await deleted.remove();
+  now += 89 * DAY;
+  // A phone that was quiet for a long time still has its pass.
   await used.send('alert', alert());
-  now += 14 * DAY;
   await clean_up(services.database, now);
   expect(count('passes')).toBe(3);
-  now += DAY;
-  await clean_up(services.database, now);
-  // Nobody renewed the pass that never got a message through.
-  expect(rows('SELECT id FROM passes')).toEqual([{ id: used.id }]);
-  now += 74 * DAY;
-  await used.send('card_update', card('update'));
-  now += 90 * DAY;
+  now += 2 * DAY;
   await clean_up(services.database, now);
   expect(rows('SELECT id FROM passes')).toEqual([{ id: used.id }]);
   expect([count('addresses'), count('counts')]).toEqual([3, 0]);
-  // Nothing is left of the unused pass, so the phone can make it again.
-  expect(await unused.put(2)).toEqual({ status: 200, code: 'saved' });
-  now += DAY;
-  await clean_up(services.database, now);
-  expect(rows('SELECT id FROM passes')).toEqual([{ id: unused.id }]);
+  // Nothing is left of the unused pass, so its phone makes a new one.
+  expect(await unused.put(2)).toEqual({ status: 410, code: 'deleted' });
 });
 
-test('the pass requests of a network count together, and new passes have a daily total', async () => {
+test('the pass requests of a network count together, and only a proven phone has a total of new passes', async () => {
   expect(networks_of('203.0.113.7')).toEqual({ near: '203.0.113.7', wide: null });
   for (const address of ['2001:db8::1', '2001:0DB8:0:0:ffff::', '2001:db8:0:0:1:2:3:4'])
     expect(networks_of(address)).toEqual({ near: '2001:db8:0:0', wide: '2001:db8:0' });
@@ -683,17 +913,26 @@ test('the pass requests of a network count together, and new passes have a daily
   await respond(request, services, now);
   expect(asked_networks).toEqual([{ near: '2001:db8:1:2', wide: '2001:db8:1' }]);
 
+  // Requests of strangers store no pass, and they never stop a new phone.
+  sqlite.prepare('INSERT INTO counts VALUES(?, ?, ?)').run('2027-01-10', 'new passes', 20_000);
+  for (let i = 0; i < 60; i++) {
+    expect(await phone().remove()).toEqual({ status: 200, code: 'deleted' });
+    expect(await phone().put(1, { proof: secret() })).toMatchObject({ code: 'proof_needed' });
+  }
+  expect(count('passes')).toBe(0);
   const own = phone();
-  await own.put(1);
-  sqlite.exec('UPDATE counts SET total = 20000');
-  const limit = { status: 429, code: 'limit', retry_after: 3600 };
-  expect(await phone().put(1)).toEqual(limit);
-  expect(await phone().remove()).toEqual(limit);
-  expect(await call('GET', '/health')).toMatchObject({ code: 'bad', new_passes: false });
-  expect(await own.put(2)).toMatchObject({ code: 'saved' });
-  expect(await own.remove()).toMatchObject({ code: 'deleted' });
-  now += DAY;
+  expect(await own.put(1)).toMatchObject({ code: 'saved' });
+  const again = () => {
+    const other = phone();
+    other.addresses.alert!.token = own.addresses.alert!.token;
+    return other;
+  };
+  for (let i = 0; i < 49; i++) await again().put(1);
+  now += 1000;
+  expect(await again().put(1)).toEqual({ status: 429, code: 'limit', retry_after: 43199 });
   expect(await phone().put(1)).toMatchObject({ code: 'saved' });
+  now += DAY;
+  expect(await again().put(1)).toMatchObject({ code: 'saved' });
 });
 
 test('requests for one pass at the same moment never mix', async () => {
@@ -702,7 +941,11 @@ test('requests for one pass at the same moment never mix', async () => {
   const later = own.addresses;
   const again = { status: 503, code: 'unavailable', retry_after: 1 };
   own.addresses.alert = own.pair();
-  const early = { addresses: { ...own.addresses, alert: own.pair() } };
+  const other = own.pair();
+  const early = {
+    proof: proof_of(other.token),
+    addresses: { ...own.addresses, alert: other },
+  };
   meanwhile = () => own.put(3);
   expect(await own.put(2, early)).toEqual(again);
   expect(rows('SELECT revision FROM passes')).toEqual([{ revision: 3 }]);
@@ -716,11 +959,11 @@ test('requests for one pass at the same moment never mix', async () => {
   expect(await own.put(4)).toEqual(again);
   expect(count('addresses')).toBe(0);
   expect(await own.put(4)).toEqual({ status: 410, code: 'deleted' });
-  // The first request of a pass, and its delete.
+  // The first request of a pass, two times.
   const fresh = phone();
-  meanwhile = () => fresh.remove();
+  meanwhile = () => fresh.put(1);
   expect(await fresh.put(1)).toEqual(again);
-  expect(count('addresses')).toBe(0);
+  expect(await fresh.put(1)).toMatchObject({ code: 'saved' });
 });
 
 test('a sign-in that Apple calls too old is made again, but not within 20 minutes', async () => {
@@ -762,6 +1005,7 @@ test('a silent answer of Apple does not stop another message on the same connect
 test('a message that Apple took is sent, even when the database fails after it', async () => {
   const own = phone();
   await own.put(1);
+  now += DAY;
   sqlite.exec("CREATE TRIGGER full BEFORE UPDATE ON passes BEGIN SELECT RAISE(ABORT, 'full'); END");
   expect(await own.send('alert', alert())).toEqual({ status: 200, code: 'sent' });
 });
@@ -770,7 +1014,12 @@ test('the state of the service holds for two minutes, also for many requests at 
   let reads = 0;
   const held = new HeldHealth((at) => {
     reads++;
-    return read_health(services.database, async () => Promise.reject(new Error('off')), at);
+    return read_health(
+      services.database,
+      PROOF_KEY,
+      async () => Promise.reject(new Error('off')),
+      at,
+    );
   });
   await Promise.all([held.get(now), held.get(now), held.get(now + 119_000)]);
   expect(reads).toBe(1);
@@ -849,9 +1098,10 @@ test('the sender of a home and this service understand each other', async () => 
         { now: seconds },
       ),
     ).toMatchObject({ delivered: true });
-    expect(apple.pushes.at(-1)!.body).toEqual(
-      JSON.parse(live_activity_payload(plan, seconds).toString()),
-    );
+    expect(apple.pushes.at(-1)!.body.aps).toMatchObject({
+      event: kind,
+      'content-state': plan.content,
+    });
   }
   const dead_at = now + 1000;
   apple.answer = { status: 410, reason: 'Unregistered', timestamp: dead_at };

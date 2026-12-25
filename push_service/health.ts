@@ -1,27 +1,29 @@
 /** The state of the service. One object holds it, so a request for it costs almost nothing. */
 import { answer } from './common.ts';
 import type { Database, HealthState, SenderHealth } from './contracts.ts';
-import { new_passes_ok } from './passes.ts';
-import { APP_TOPIC, CARD_TOPIC, pauses_ok } from './sending.ts';
+import { proofs_ok } from './proofs.ts';
+import { pauses_ok } from './sending.ts';
+import { APP_TOPIC, CARD_TOPIC } from './topics.ts';
 
 const HOLD_MS = 2 * 60_000;
 
 export async function read_health(
   database: Database,
+  proof_key: string | undefined,
   ask_sender: (topics: string[]) => Promise<SenderHealth>,
   now: number,
 ): Promise<HealthState> {
-  const [stored, sender] = await Promise.all([
-    Promise.all([pauses_ok(database, now), new_passes_ok(database, now)]).catch(() => null),
+  const [pauses, sender] = await Promise.all([
+    pauses_ok(database, now).catch(() => null),
     ask_sender([APP_TOPIC, CARD_TOPIC]).catch(() => null),
   ]);
   return {
-    database: stored !== null,
+    database: pauses !== null,
     sender: sender !== null,
     apple: sender?.apple_ok ?? false,
     sends: sender?.sends_ok ?? false,
-    pauses: stored?.[0] ?? false,
-    new_passes: stored?.[1] ?? false,
+    pauses: pauses ?? false,
+    proofs: proofs_ok(proof_key),
     apple_answers: sender?.apple ?? {},
   };
 }
@@ -53,7 +55,7 @@ export async function health_answer(
     apple: false,
     sends: false,
     pauses: false,
-    new_passes: false,
+    proofs: false,
     apple_answers: {},
   }));
   const { apple_answers, ...parts } = state;

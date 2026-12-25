@@ -4,22 +4,27 @@ This is the service at `push.regularstaff.com`. It passes notifications from the
 
 It is not live yet. It is separate from the website and from the list of packages.
 
-- **The front** is a Cloudflare Worker with one D1 database. `passes.ts` keeps which address leads to which Apple token. `sending.ts` turns a request of a home into a request to Apple.
+- **The front** is a Cloudflare Worker with one D1 database. `proofs.ts` sends the proof that a phone needs for a pass. `passes.ts` keeps which address leads to which Apple token. `sending.ts` turns a request of a home into a request to Apple.
 - **The sender** (`sender.ts`) is one Node process in a Cloudflare Container. Only the front can reach it. It holds the connections to Apple and has the key in memory. `host.ts` starts it.
 
-It keeps no messages, names, home addresses or network addresses. Addresses and phone keys are stored as hashes. A daily job at 00:05 UTC deletes the counts of earlier days and each pass that nobody used or renewed for 90 days. A pass that never got a message through goes after 14 days without a renewal. The restore history of D1 (Time Travel) can hold deleted rows for 30 days on the paid plan, and nobody can turn it off.
+It keeps no messages, names, home addresses or network addresses. Addresses and phone keys are stored as hashes. A daily job at 00:05 UTC deletes the counts of earlier days and each pass that nobody used or renewed for 90 days. The restore history of D1 (Time Travel) can hold deleted rows for 30 days on the paid plan, and nobody can turn it off.
 
 ## Requests
 
 Each answer is JSON with a `code`. Times to wait (`retry_after`) are in seconds.
 
-- `PUT /v1/passes/ID` and `DELETE /v1/passes/ID`: a phone makes, renews or deletes its pass for one home, with its phone key. Answers: `saved`, `deleted`, `bad_request`, `wrong_key`, `old_revision`, `limit`, `unavailable`.
+- `POST /v1/proofs`: a phone asks for the proof of its alert token. The service sends it through Apple, in an alert without a sound. Answers: `asked`, `bad_request`, `limit`, `unavailable`.
+- `PUT /v1/passes/ID` and `DELETE /v1/passes/ID`: a phone makes, renews or deletes its pass for one home, with its phone key. Answers: `saved`, `deleted`, `bad_request`, `wrong_key`, `proof_needed`, `old_revision`, `limit`, `unavailable`.
 - `POST /v1/send`: a home sends an alert or a card to one address. Answers: `sent`, `bad_request`, `gone`, `limit`, `unavailable`.
 - `GET /health`: the state of the service.
 
-An Apple token can get 500 sends a day, and 50 more only to end a card. It can be in ten passes. A new one closes the pass with the oldest renewal. One network address can make about 20 pass requests a minute, and one wide IPv6 network (/48) about 100. The service takes 20,000 new passes a day. Renewals do not count.
+The proof is one fixed secret for each alert token, made from the secret `PROOF_KEY`. The service stores nothing about it. A new pass, and a pass with a new alert token, needs it. A renewal does not.
 
-If Apple refuses a token, the service pauses the address for one day. Only a second refusal after the pause deletes it. It deletes none while many sends fail, or if several addresses paused in the last seven days and got no message through since.
+One phone is one proven alert token. The tokens of its cards never count for that. In one day, a phone can get 500 alerts, 50 card starts, 500 card updates and ends, and 50 more ends. A send that Apple does not take because of a fault does not count. A phone can have ten passes. A new one closes the pass with the oldest renewal. It can make 50 new passes a day, and renewals do not count. An alert token can get five proofs a day.
+
+One network address can make about 20 requests for proofs and passes a minute, and one wide IPv6 network (/48) about 100. Ten proofs can be on their way to Apple at the same time, on their own connection.
+
+If Apple refuses a token, the service pauses the address for one day, and then tries again. It never deletes an address for this, because our own wrong setting gives the same answer. It deletes an address only when Apple says that the token is dead.
 
 ## First setup
 
@@ -60,10 +65,16 @@ npx wrangler@4.176.2 d1 execute regularstaff-push --remote --file schema.sql
 npx wrangler@4.176.2 deploy
 ```
 
-If Wrangler asks to replace an existing record, stop. The first start of the container can take some minutes. Then `/health` must say `"sender": true` and `NoKey` for both topics.
+If Wrangler asks to replace an existing record, stop. The first start of the container can take some minutes. Watch how long it takes. If a start needs more than ten minutes, the front stops the container and starts it again without an end. Then make `FIRST_ANSWER_MS` in `host.ts` higher and deploy again. After the start, `/health` must say `"sender": true` and `NoKey` for both topics.
 
 5. In the Cloudflare dashboard, set a billing alert. It warns, and it does not stop the service.
-6. The User makes the key and puts it in. See the next part.
+6. Make the secret for the proofs. It goes directly to Cloudflare and does not appear on the screen.
+
+```sh
+node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("hex"))' | npx wrangler@4.176.2 secret put PROOF_KEY --name regularstaff-push
+```
+
+7. The User makes the Apple key and puts it in. See the next part.
 
 ## The Apple key
 
@@ -95,6 +106,16 @@ The sender starts again with the new key at the next request. Then check the hea
 - **Planned.** At Apple, make the related key of the current one. Apple permits one. Do steps 4 to 8 with it. When the health is good, revoke the old key at Apple. Homes send again what fails in that moment, and no phone must register again.
 - **Stolen.** Revoke the key at Apple first. The service stops until the new key is in. Then make a new key and do steps 1 to 8.
 
+### Replace the secret for the proofs
+
+Run the command of step 6 of the first setup again. Passes and renewals continue, and a phone asks for a new proof when it needs one.
+
+If somebody else could know the old secret, also delete all passes after that. Each phone makes a new pass at its next start of the app, and gets no notifications until then.
+
+```sh
+npx wrangler@4.176.2 d1 execute regularstaff-push --remote --command "DELETE FROM addresses; DELETE FROM passes"
+```
+
 ## Check that it works
 
 `curl -s https://push.regularstaff.com/health`
@@ -106,9 +127,11 @@ It sends no notification. The sender asks Apple about a token that no phone has.
 | `database` | D1 does not answer. | Look at the status page of Cloudflare. |
 | `sender` | The container does not answer. | Wait two minutes. Then look at the container in the dashboard. |
 | `apple` | Apple refuses us or does not answer. `apple_answers` gives the reason. | `NoKey`: the secret is missing or has the wrong form. `InvalidProviderToken`: wrong Key ID, Team ID or key, or the key was revoked. `TopicDisallowed` or `DeviceTokenNotForTopic`: the key does not have that topic. |
-| `sends` | For passes that got a message through before: at least five sends failed in 15 minutes, and more than one in five. | Read the log of the Worker in the dashboard. It has one line for each fault, with its kind and status. |
-| `pauses` | For the same passes: more than five addresses are paused, and more than one in twenty. | Find and repair the wrong setting. Then end the pauses. |
-| `new_passes` | The daily total of new passes is reached. Phones with a pass are not affected. | Look at the number of requests in the dashboard. The total starts again at 00:00 UTC. |
+| `sends` | At least five sends failed in 15 minutes, and more than one in five. Faults that one phone can cause do not count. | Read the log of the Worker in the dashboard. It has one line for each fault, with its kind and status. |
+| `pauses` | More than five alert addresses are paused, and more than one in twenty. | Find and repair the wrong setting. Then end the pauses. |
+| `proofs` | The secret `PROOF_KEY` is missing or has the wrong form. Phones with a pass are not affected. | Do step 6 of the first setup. |
+
+This command ends all pauses:
 
 ```sh
 npx wrangler@4.176.2 d1 execute regularstaff-push --remote --command "UPDATE addresses SET paused_until = NULL"

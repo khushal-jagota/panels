@@ -11,21 +11,25 @@ import {
   is_whole,
   json_body,
   log_fault,
+  next_day_seconds,
+  uncount_today,
   unavailable,
 } from './common.ts';
-import type { AppleRequest, Database, SendAnswer, Services } from './contracts.ts';
+import type { AppleAnswer, AppleRequest, Database, Services } from './contracts.ts';
 import type { AddressKind } from './passes.ts';
+import { APP_TOPIC, CARD_TOPIC } from './topics.ts';
 
-export const APP_TOPIC = 'com.khushaljagota.panels';
-export const CARD_TOPIC = `${APP_TOPIC}.push-type.liveactivity`;
+/** For one phone, all its passes together. */
 const SENDS_PER_DAY = 500;
+const CARD_STARTS_PER_DAY = 50;
 /** A card must always be able to end. */
 const EXTRA_ENDS = 50;
 const PAUSE_MS = DAY_MS;
-const REMEMBERED_MS = 7 * DAY_MS;
 const CARD_LIFETIME_SECONDS = 3600;
 /** The clock of a home can be a little ahead. */
 const CLOCK_SECONDS = 300;
+/** The phone and the home have the same limit for the number of a card. */
+const GENERATION_AHEAD_SECONDS = 24 * 3600;
 const LATEST_EXPIRY_SECONDS = 24 * 3600;
 /** The version, the nonce and the check add 29 bytes to a filled message. */
 const SEALED_BYTES = [1024, 2048, 2800].map((filled) => filled + 29);
@@ -39,14 +43,14 @@ interface AddressRow {
   pass_id: string;
   kind: AddressKind;
   token: string;
+  phone: string;
   used_on: string;
-  proven: number;
   paused_until: number | null;
 }
 interface Push {
   address_kind: AddressKind;
   ends: boolean;
-  build(row: AddressRow): Omit<AppleRequest, 'proven'>;
+  build(row: AddressRow): Promise<AppleRequest> | AppleRequest;
 }
 
 function sealed_size(value: unknown): number | null {
@@ -64,12 +68,15 @@ function read_alert(value: unknown, now_seconds: number): Push | null {
   return {
     address_kind: 'alert',
     ends: false,
-    build: (row) => ({
+    build: async (row) => ({
       token: row.token,
       topic: APP_TOPIC,
       push_type: 'alert',
       expiration: expires_at,
-      collapse_id: replace_id,
+      // One home cannot replace an alert of another. The phone must find a refused reply again.
+      collapse_id: replace_id.startsWith('reply-failed-')
+        ? replace_id
+        : await hash_of(`${row.pass_id} ${replace_id}`),
       payload: JSON.stringify({
         aps: {
           alert: { title: 'Regular Staff', body: 'Something needs you.' },
@@ -89,22 +96,24 @@ function read_card(value: unknown, now_seconds: number): Push | null {
   const { kind, count, skipped, generation, at } = body;
   if (!is_whole(count, 0, 99_999) || !is_whole(skipped, 0, 99_999)) return null;
   if (!is_whole(generation, 0, Number.MAX_SAFE_INTEGER)) return null;
+  if (kind === 'start' && generation > (now_seconds + GENERATION_AHEAD_SECONDS) * 1000) return null;
   if (!is_whole(at, 1, now_seconds + CLOCK_SECONDS)) return null;
-  // Same form as live_activity_payload in server/notifications/live_activity.ts.
-  const aps = {
+  // Same form as live_activity_payload in server/notifications/payload.ts. The phone ends a card of
+  // a pass that it does not have.
+  const aps = (pass: string) => ({
     timestamp: at,
     event: kind,
     'content-state': { count, skipped },
     ...(kind === 'start'
       ? {
           'attributes-type': 'ReviewActivityAttributes',
-          attributes: { generation },
+          attributes: { generation, pass },
           alert: { title: 'Review', body: 'Ready to review.' },
           'input-push-token': 1,
         }
       : {}),
     ...(kind === 'end' ? { 'dismissal-date': at - 1 } : {}),
-  };
+  });
   return {
     address_kind: kind === 'start' ? 'card_start' : 'card_update',
     ends: kind === 'end',
@@ -113,7 +122,7 @@ function read_card(value: unknown, now_seconds: number): Push | null {
       topic: CARD_TOPIC,
       push_type: 'liveactivity',
       expiration: now_seconds + CARD_LIFETIME_SECONDS,
-      payload: JSON.stringify({ aps }),
+      payload: JSON.stringify({ aps: aps(row.pass_id) }),
     }),
   };
 }
@@ -133,7 +142,7 @@ export async function send(request: Request, services: Services, now: number): P
   const hash = await hash_of(address);
   const row = await database
     .prepare(
-      `SELECT a.pass_id, a.kind, a.token, a.paused_until, p.used_on, p.proven
+      `SELECT a.pass_id, a.kind, a.token, a.paused_until, p.used_on, p.phone
       FROM addresses a JOIN passes p ON p.id = a.pass_id WHERE a.hash = ? AND p.deleted = 0`,
     )
     .bind(hash)
@@ -143,16 +152,23 @@ export async function send(request: Request, services: Services, now: number): P
   if (row.paused_until !== null && row.paused_until > now)
     return unavailable(Math.ceil((row.paused_until - now) / 1000));
   // A refused send does not count, so ends keep their place.
-  const most = SENDS_PER_DAY + (push.ends ? EXTRA_ENDS : 0);
-  if (!(await count_today(database, await hash_of(row.token), most, now)))
-    return answer(429, 'limit', { retry_after: Math.ceil((DAY_MS - (now % DAY_MS)) / 1000) });
+  const most =
+    row.kind === 'card_start' ? CARD_STARTS_PER_DAY : SENDS_PER_DAY + (push.ends ? EXTRA_ENDS : 0);
+  const subject = `${row.phone}:${row.kind}`;
+  if (!(await count_today(database, subject, most, now)))
+    return answer(429, 'limit', { retry_after: next_day_seconds(now) });
+  // After a long fault at Apple, a card must still be able to end.
+  const failed = async () => {
+    await uncount_today(database, subject, now);
+    return unavailable();
+  };
 
-  let result: SendAnswer;
+  let result: AppleAnswer;
   try {
-    result = await services.send({ ...push.build(row), proven: row.proven === 1 });
+    result = await services.send(await push.build(row));
   } catch {
     log_fault('sender', 0);
-    return unavailable();
+    return failed();
   }
   if (result.status === 200) {
     try {
@@ -177,13 +193,14 @@ export async function send(request: Request, services: Services, now: number): P
   }
   log_fault('apple', `${result.status} ${result.reason ?? ''}`.trim());
   if (result.status === 400 && WRONG_TOKEN.includes(result.reason ?? ''))
-    return wrong_token(database, hash, row, result.sends_ok, now);
+    return pause(database, hash, row, now);
   if (
     result.status === 413 ||
     (result.status === 400 && !NOT_OUR_FORM.includes(result.reason ?? ''))
   )
     return bad_request();
-  return unavailable();
+  // Too many sends to this phone are no fault of Apple.
+  return result.reason === 'TooManyRequests' ? unavailable() : failed();
 }
 
 async function mark_used(
@@ -193,9 +210,9 @@ async function mark_used(
   now: number,
 ): Promise<void> {
   const today = day_of(now);
-  if (row.used_on < today || !row.proven)
+  if (row.used_on < today)
     await database
-      .prepare('UPDATE passes SET used_on = ?, proven = 1 WHERE id = ?')
+      .prepare('UPDATE passes SET used_on = ? WHERE id = ?')
       .bind(today, row.pass_id)
       .run();
   if (row.paused_until !== null)
@@ -204,52 +221,30 @@ async function mark_used(
       .bind(hash, row.token)
       .run();
 }
-/** A false token, or a wrong setting of ours. Only a second answer after a pause deletes it. */
-async function wrong_token(
+/**
+ * A false token of a card, or a wrong setting of ours. It never deletes, because Apple names a dead
+ * token with another answer.
+ */
+async function pause(
   database: Database,
   hash: string,
   row: AddressRow,
-  sends_ok: boolean,
   now: number,
 ): Promise<Response> {
-  const paused_before = row.paused_until !== null;
-  if (paused_before && sends_ok && !(await looks_like_our_fault(database, now))) {
-    await database
-      .prepare('DELETE FROM addresses WHERE hash = ? AND token = ?')
-      .bind(hash, row.token)
-      .run();
-    return answer(410, 'gone');
-  }
   await database
     .prepare('UPDATE addresses SET paused_until = ? WHERE hash = ? AND token = ?')
     .bind(now + PAUSE_MS, hash, row.token)
     .run();
   return unavailable(PAUSE_MS / 1000);
 }
-/**
- * Pauses that start together also end together, so this counts each address that paused in the last
- * days and had no accepted message since. Two are enough to keep the addresses.
- */
-async function looks_like_our_fault(database: Database, now: number): Promise<boolean> {
-  const since = now + PAUSE_MS - REMEMBERED_MS;
-  const { every, paused } = await count_pauses(database, 'SELECT * FROM addresses', since);
-  return paused > 1 && paused * 20 > every;
-}
-/** For the alarm. Only proven passes count, because anyone can send a false token. */
+/** For the alarm. Only alert tokens are proven, so a pause of one is probably our fault. */
 export async function pauses_ok(database: Database, now: number): Promise<boolean> {
-  const { every, paused } = await count_pauses(
-    database,
-    'SELECT a.* FROM addresses a JOIN passes p ON p.id = a.pass_id WHERE p.proven = 1',
-    now,
-  );
-  return paused <= 5 || paused * 20 <= every;
-}
-async function count_pauses(database: Database, addresses: string, since: number) {
-  const counted = await database
+  const { every, paused } = (await database
     .prepare(
-      `SELECT COUNT(*) AS every, COALESCE(SUM(paused_until > ?), 0) AS paused FROM (${addresses})`,
+      `SELECT COUNT(*) AS every, COALESCE(SUM(paused_until > ?), 0) AS paused
+      FROM addresses WHERE kind = 'alert'`,
     )
-    .bind(since)
-    .first<{ every: number; paused: number }>();
-  return counted!;
+    .bind(now)
+    .first<{ every: number; paused: number }>())!;
+  return paused <= 5 || paused * 20 <= every;
 }

@@ -14,12 +14,14 @@ interface Limit {
 }
 interface Environment {
   DB: Database;
+  PROOF_KEY?: string;
   SENDER: SenderNamespace;
   PASS_REQUESTS: Limit;
   WIDE_PASS_REQUESTS: Limit;
 }
 const services = (environment: Environment): Services => ({
   database: environment.DB,
+  proof_key: environment.PROOF_KEY,
   ...sender_of(environment.SENDER),
   permits: async ({ near, wide }: Networks) =>
     (await environment.PASS_REQUESTS.limit({ key: near })).success &&

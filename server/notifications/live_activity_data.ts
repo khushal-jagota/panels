@@ -11,7 +11,12 @@ import type {
   ReviewCardSummary,
 } from './contracts.ts';
 import { PHONE_COLUMNS } from './apns_data.ts';
-import { newest_review_activity, plan_live_activity, shown_card } from './logic/live_activity.ts';
+import {
+  is_possible_generation,
+  newest_review_activity,
+  plan_live_activity,
+  shown_card,
+} from './logic/live_activity.ts';
 import { LIVE_ACTIVITY_HISTORY_LIMIT, LIVE_ACTIVITY_HISTORY_SECONDS } from './config.ts';
 
 const DEVICE_SELECT = `SELECT a.*,${PHONE_COLUMNS}
@@ -54,6 +59,7 @@ export function register_live_activity(
     [registered.device_id, now],
   );
   const row = sql.get<DeviceRow>(`${DEVICE_SELECT} WHERE a.device_id=?`, [registered.device_id])!;
+  if (!is_possible_generation(row.generation, now)) row.generation = 0;
   const modern =
     report.activities !== undefined &&
     report.registration_version !== undefined &&
@@ -114,7 +120,15 @@ export function register_live_activity(
   let selected_id = row.selected_activity_id;
   let generation = row.generation;
   let last_cards: string | null = row.last_cards_json;
-  if (
+  const numbers = [report.observed_generation!, ...activities.map((a) => a.generation ?? 0)];
+  if (!numbers.every((number) => is_possible_generation(number, now))) {
+    // The phone ends each card with a lower number, so this home starts none.
+    phase = 'unknown';
+    token = null;
+    started_at = null;
+    selected_id = null;
+    last_cards = null;
+  } else if (
     selected !== null &&
     ((selected.generation === null && row.generation === 0) ||
       (selected.generation !== null && selected.generation >= row.generation))

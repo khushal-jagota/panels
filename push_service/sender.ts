@@ -17,6 +17,10 @@ const SIGN_IN_LEAST_MS = 20 * MINUTE_MS;
 const ANSWER_MS = 7_000;
 const HEALTH_HOLD_MS = 5 * MINUTE_MS;
 const WINDOW_MINUTES = 15;
+/** Proofs on their way. Anyone can ask for one with a false token. */
+const OPEN_PROOFS = 10;
+/** Apple's answers about one phone. A person can cause them with a false token of a card. */
+const WRONG_TOKEN = ['BadDeviceToken', 'DeviceTokenNotForTopic'];
 const NO_PHONE = '0'.repeat(64);
 
 export interface SignInKey {
@@ -89,7 +93,7 @@ class Connection {
   close(): void {
     this.session?.close();
   }
-  ask(request: Omit<AppleRequest, 'proven'>, now: number): Promise<AppleAnswer> {
+  ask(request: AppleRequest, now: number): Promise<AppleAnswer> {
     return new Promise((resolve) => {
       const none = (reason: string) => resolve({ status: 0, reason, dead_at: null });
       const session = this.open();
@@ -135,12 +139,16 @@ class Connection {
 /** The results of the last 15 minutes, as counts without tokens. */
 class Results {
   private readonly minutes = new Map<number, { all: number; failed: number }>();
-  add(answer: AppleAnswer, now: number): void {
+  add(request: AppleRequest, answer: AppleAnswer, now: number): void {
     const minute = Math.floor(now / MINUTE_MS);
     const counts = this.minutes.get(minute) ?? { all: 0, failed: 0 };
     counts.all += 1;
     // A dead token is normal. The phone is gone, and the way to Apple works.
-    if (answer.status !== 200 && answer.status !== 410) counts.failed += 1;
+    const of_phone =
+      answer.status === 410 ||
+      answer.reason === 'TooManyRequests' ||
+      (request.push_type === 'liveactivity' && WRONG_TOKEN.includes(answer.reason ?? ''));
+    if (answer.status !== 200 && !of_phone) counts.failed += 1;
     this.minutes.set(minute, counts);
   }
   ok(now: number): boolean {
@@ -159,11 +167,12 @@ class Results {
 
 class Sender {
   private readonly results = new Results();
-  private readonly proven_results = new Results();
   /** Null without a usable key. */
   private readonly messages: Connection | null = null;
   /** Test requests make errors at Apple, so they stay away from the messages. */
   private readonly tests: Connection | null = null;
+  private readonly proofs: Connection | null = null;
+  private open_proofs = 0;
   private readonly clock: () => number;
   private held: { at: number; answers: Promise<Record<string, string>> } | undefined;
   constructor(key: string, apple: string, clock: () => number) {
@@ -173,6 +182,7 @@ class Sender {
       sign_in.current(clock());
       this.messages = new Connection(apple, sign_in);
       this.tests = new Connection(apple, sign_in);
+      this.proofs = new Connection(apple, sign_in);
     } catch {
       // Say nothing about the content. Health shows NoKey.
       console.warn('The Apple key is missing or has the wrong form.');
@@ -181,25 +191,34 @@ class Sender {
   check(): void {
     this.messages?.check();
     this.tests?.check();
+    this.proofs?.check();
   }
   close(): void {
     this.messages?.close();
     this.tests?.close();
+    this.proofs?.close();
   }
-  private async ask(
-    connection: Connection | null,
-    request: Omit<AppleRequest, 'proven'>,
-  ): Promise<AppleAnswer> {
+  private async ask(connection: Connection | null, request: AppleRequest): Promise<AppleAnswer> {
     if (!connection) return { status: 0, reason: 'NoKey', dead_at: null };
     return connection
       .ask(request, this.clock())
       .catch(() => ({ status: 0, reason: 'NoConnection', dead_at: null }));
   }
-  async send(request: AppleRequest) {
+  async send(request: AppleRequest): Promise<AppleAnswer> {
+    if (request.proof) return this.send_proof(request);
     const answer = await this.ask(this.messages, request);
-    this.results.add(answer, this.clock());
-    if (request.proven) this.proven_results.add(answer, this.clock());
-    return { ...answer, sends_ok: this.results.ok(this.clock()) };
+    this.results.add(request, answer, this.clock());
+    return answer;
+  }
+  private async send_proof(request: AppleRequest): Promise<AppleAnswer> {
+    if (this.open_proofs >= OPEN_PROOFS)
+      return { status: 0, reason: 'TooManyProofs', dead_at: null };
+    this.open_proofs += 1;
+    try {
+      return await this.ask(this.proofs, request);
+    } finally {
+      this.open_proofs -= 1;
+    }
   }
   private async test(topics: string[]): Promise<Record<string, string>> {
     const answers = topics.map(async (topic) => {
@@ -221,7 +240,7 @@ class Sender {
     const apple = await this.held.answers;
     // Apple knows our sign-in and our topic, and does not know the phone.
     const apple_ok = topics.every((topic) => apple[topic] === 'BadDeviceToken');
-    return { apple, apple_ok, sends_ok: this.proven_results.ok(now) };
+    return { apple, apple_ok, sends_ok: this.results.ok(now) };
   }
 }
 

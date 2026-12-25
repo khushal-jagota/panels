@@ -369,3 +369,16 @@ test('a home sends only through a way that it has', async () => {
     await app.close();
   }
 });
+
+test('an alarm can read the phones of a database from before the message keys', () => {
+  const database = fixture();
+  database.write((sql) => {
+    sql.run('ALTER TABLE notification_apns_devices DROP COLUMN message_key');
+    sql.run(
+      `INSERT INTO notification_apns_devices(device_id,owner_id,device_token,bundle_id,environment,registration_version,created_at,updated_at)
+      VALUES('d_old','owner','ab12','test.invalid','production',1,?,?)`,
+      [now, now],
+    );
+  });
+  expect(database.read(read_phones)).toMatchObject([{ device_token: 'ab12', message_key: null }]);
+});

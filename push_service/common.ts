@@ -17,10 +17,15 @@ export const log_fault = (fault: string, status: number | string) =>
 
 export async function hash_of(text: string): Promise<string> {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return hex_of(bytes);
 }
+export const hex_of = (bytes: ArrayBuffer) =>
+  Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
+export const bytes_of = (hex: string) =>
+  Uint8Array.from(hex.match(/../g) ?? [], (byte) => parseInt(byte, 16));
 /** Phone keys and addresses have the same form: 32 random bytes in hex. */
 export const SECRET = /^[a-f0-9]{64}$/;
+export const APPLE_TOKEN = /^(?:[a-f0-9]{2}){32,256}$/;
 export function bearer(request: Request): string | null {
   const [scheme, secret = ''] = (request.headers.get('authorization') ?? '').split(' ');
   return scheme === 'Bearer' && SECRET.test(secret) ? secret : null;
@@ -48,6 +53,7 @@ export async function json_body(request: Request): Promise<unknown> {
 export const is_whole = (value: unknown, least: number, most: number): value is number =>
   Number.isSafeInteger(value) && (value as number) >= least && (value as number) <= most;
 
+export const next_day_seconds = (now: number) => Math.ceil((DAY_MS - (now % DAY_MS)) / 1000);
 /** False when the total of this day is reached. A refused request does not count. */
 export async function count_today(
   database: Database,
@@ -63,4 +69,20 @@ export async function count_today(
     .bind(day_of(now), subject, most)
     .first();
   return counted !== null;
+}
+/** Takes back one count of this day. */
+export async function uncount_today(
+  database: Database,
+  subject: string,
+  now: number,
+): Promise<void> {
+  const own = [day_of(now), subject];
+  await database.batch([
+    database
+      .prepare('UPDATE counts SET total = total - 1 WHERE day = ? AND subject = ?')
+      .bind(...own),
+    database
+      .prepare('DELETE FROM counts WHERE day = ? AND subject = ? AND total <= 0')
+      .bind(...own),
+  ]);
 }
