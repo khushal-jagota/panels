@@ -94,7 +94,11 @@ test('one sign-in gives each marked machine a token, and one renewal serves all 
       [
         machine_id,
         'copilot',
-        JSON.stringify({ available_models: [{ model_id: 'auto' }, { model_id: 'seen' }] }),
+        JSON.stringify({
+          backend_key: 'copilot',
+          identity: null,
+          available_models: [{ model_id: 'auto' }, { model_id: 'seen' }],
+        }),
       ],
     ),
   );
