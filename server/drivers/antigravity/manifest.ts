@@ -21,6 +21,7 @@ export const antigravity_manifest: DriverManifest = {
     program: '.local/bin/agy',
     needs: ['curl'],
   },
+  memory: { small_model_family: 'hydrogen', middle_model_family: 'carbon' },
   status_recipe: {
     executable_name: 'agy',
     missing_binary_diagnosis: '`agy` is not installed or not on PATH.',

@@ -7,14 +7,14 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../lib/queryCatalogue";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
-  import type { NavigationReviewItem } from "../lib/navigation/contracts";
+  import type { NavigationReviewClaimsItem, NavigationReviewItem } from "../lib/navigation/contracts";
   import type { PageMenuEntry } from "../lib/pageHeader/contracts";
   import TicketLifecycleControls from "./TicketLifecycleControls.svelte";
   import HolderActions from "./pageHeader/HolderActions.svelte";
   import PageActionsMenu from "./pageHeader/PageActionsMenu.svelte";
 
   let { item, lead, error = $bindable(null), cleanupNote = $bindable(null) }: {
-    item: NavigationReviewItem;
+    item: Exclude<NavigationReviewItem, NavigationReviewClaimsItem>;
     lead: PageMenuEntry[];
     error?: unknown;
     cleanupNote?: string | null;

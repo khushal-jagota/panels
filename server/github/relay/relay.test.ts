@@ -9,11 +9,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Replica } from '../../connections/replica/contracts.ts';
 import { connector_version } from '../../connections/replica/home.ts';
 import { MachineDoor } from '../../connections/replica/door.ts';
+import { mutations } from '../../core/graphql.ts';
 import { home_fault } from '../../executor/machine/transport/errors.ts';
 import { authorization, GitHubClient } from '../client.ts';
 import { GitHubAtMachine } from './at_machine.ts';
 import type { GitHubAtMachineOptions } from './at_machine.ts';
-import { graphql_facts, judge, mutations } from '../logic/request.ts';
+import { graphql_facts, judge } from '../logic/request.ts';
 import { GIT_TOOLS, tools_of } from '../logic/tools.ts';
 import { git_environment, git_settings } from './agent_settings.ts';
 import {

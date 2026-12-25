@@ -1,6 +1,7 @@
 import { agent_accounts_upgrade } from '../../../../agent_accounts/testing/upgrade.ts';
 import { account_readings_upgrade } from '../../../../conversation/account_readings/upgrade.ts';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { CredentialMetadata, CredentialSecret } from '../../../../connections/keys/index.ts';
 import { application_schema_seed } from '../../../../core/database/admission.ts';
@@ -963,6 +964,80 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { pages: 0 },
     };
   },
+  ts_20270216_learning(tx) {
+    // A finished Ticket and a Worker type from before the update stay as they were.
+    tx.run(
+      `INSERT INTO worker_types VALUES('orchard',90,'{"worker_type":"orchard","stages":[]}',30)`,
+    );
+    tx.run(`INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json,worker_type)
+      VALUES ('t_orchard','Prune the pear tree','codex','done','none','{}',1,30,'{"stages":[{"id":"done"}]}','orchard')`);
+    return {
+      read: (sql) => ({
+        ticket: sql.get(
+          "SELECT title,stage,updated_at,without_memory,slowed_down FROM tickets WHERE id='t_orchard'",
+        ),
+        worker_type: sql.get(
+          "SELECT definition_json,updated_at FROM worker_types WHERE worker_type='orchard'",
+        ),
+        // Work from before the memory is another Ticket, so the update puts nothing in the queue.
+        rows: sql.get(`SELECT (SELECT count(*) FROM stage_versions)+(SELECT count(*) FROM stage_learning)
+          +(SELECT count(*) FROM worker_type_learning)+(SELECT count(*) FROM learning_work) AS n`),
+      }),
+      expected: {
+        ticket: {
+          title: 'Prune the pear tree',
+          stage: 'done',
+          updated_at: 30,
+          without_memory: 0,
+          slowed_down: null,
+        },
+        worker_type: { definition_json: '{"worker_type":"orchard","stages":[]}', updated_at: 30 },
+        rows: { n: 0 },
+      },
+    };
+  },
+  ts_20270217_learning_notes(tx) {
+    // A note that waits for its filing is read again, and all other work stays as it was.
+    const has_work = tx.get("SELECT 1 FROM sqlite_schema WHERE name='learning_work'");
+    const waits = [
+      ['ticket', 't_waits', 'file', 'sources/notes/waits'],
+      ['ticket', 't_set_aside', 'set_aside', 'sources/notes/set-aside'],
+      ['ticket', 't_done', 'done', 'sources/notes/done'],
+      ['remove', 'ideas', 'file', 'A list for the User.'],
+    ];
+    // An older home has no such work before the update.
+    const works = has_work ? waits : [];
+    for (const work of works)
+      tx.run(
+        `INSERT INTO learning_work(kind,subject_id,state,note,moment,attempts,created_at,updated_at)
+         VALUES(?,?,?,?,'1',2,1,1)`,
+        work,
+      );
+    return {
+      read: (sql) => ({
+        work: sql.all(
+          "SELECT subject_id,state,attempts,note FROM learning_work WHERE moment='1' ORDER BY rowid",
+        ),
+        notes: sql.all('SELECT * FROM learning_notes'),
+      }),
+      expected: {
+        work: works.map(([, subject_id, state, note], index) => ({
+          subject_id,
+          state: index < 2 ? 'read' : state,
+          attempts: index < 2 ? 0 : 2,
+          note,
+        })),
+        notes: [],
+      },
+    };
+  },
+  ts_20270218_waiting_claims() {
+    // The switch is off after the update, so no claim waits.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS cards FROM waiting_claims'),
+      expected: { cards: 0 },
+    };
+  },
   ts_20270213_project_repositories(tx) {
     // The code of each project from before the update becomes its main repository.
     const has_columns = tx.get(
@@ -1688,11 +1763,10 @@ const assertions: Record<string, UpgradeAssertion> = {
     };
   },
   ts_20270212_connections() {
-    // New tables only. A home has no connected account and no switch before this step.
+    // New tables only, and a later step takes the approvals of scripts into its own table. A home has no connected account and no switch before this step.
     const tables = [
       'connection_accounts',
       'connection_tool_choices',
-      'connection_script_approvals',
       'connection_permission_changes',
       'connection_cards',
       'connection_card_delivery_attempts',
@@ -1962,6 +2036,15 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  // The new tables start empty. No older home could choose what the memory reads.
+  ts_20270215_memory_sources() {
+    const count = (sql: ReadSql, table: string) =>
+      sql.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)!.n;
+    return {
+      read: (sql) => [count(sql, 'memory_source_accounts'), count(sql, 'memory_source_links')],
+      expected: [0, 0],
+    };
+  },
   ts_20270219_agent_access(tx) {
     // A switch that is on gives full access to each program that it reached. A home from before the
     // switch counts as off.
@@ -1984,6 +2067,56 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270220_command_approvals(tx) {
+    // Each command of the home is allowed, and an approved script of a connected account stays so.
+    const command = { text: 'npm test', secret_names: ['b', 'a'] };
+    const after_fail = [{ label: 'Clean', command: { text: 'npm run clean' } }];
+    const workflow = JSON.stringify({ stages: [{ label: 'Checks', command, after_fail }] });
+    const types = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='worker_types'");
+    if (types)
+      tx.run('INSERT INTO worker_types VALUES(?,999,?,1)', ['approved-commands', workflow]);
+    const accounts = !!tx.get(
+      "SELECT 1 FROM sqlite_schema WHERE name='connection_script_approvals'",
+    );
+    if (accounts) {
+      tx.run(
+        `INSERT INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,state,created_at,updated_at)
+          VALUES('approved','mail','Mail','mail','oauth','changes','active',1,1)`,
+      );
+      tx.run(
+        "INSERT INTO connection_script_approvals VALUES('kept','approved',0,'/a.mjs','a.mjs','abc','everything',5)",
+      );
+    }
+    const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+    return {
+      read: (sql) => ({
+        type: sql.all(
+          "SELECT sha256,name,state FROM command_approvals WHERE owner_id='approved-commands' ORDER BY name",
+        ),
+        script: sql.get(
+          "SELECT kind,owner_id,sha256,state,covers,changed_at FROM command_approvals WHERE approval_id='kept'",
+        ),
+      }),
+      expected: {
+        type: types
+          ? [
+              { sha256: sha('["npm test",["a","b"]]'), name: 'Checks', state: 'allowed' },
+              { sha256: sha('["npm run clean",[]]'), name: 'Clean', state: 'allowed' },
+            ]
+          : [],
+        script: accounts
+          ? {
+              kind: 'service_script',
+              owner_id: '/a.mjs',
+              sha256: 'abc',
+              state: 'allowed',
+              covers: 'everything',
+              changed_at: 5,
+            }
+          : undefined,
+      },
+    };
+  },
 };
 
 function pending(revision: string) {
@@ -2000,9 +2133,11 @@ export function require_upgrade_assertions(main: string) {
 }
 
 export function prepare_assertions(tx: TransactionSql, revision: string) {
-  // The command run check takes a snapshot of all attempts after the other fixtures insert theirs.
+  // These checks take a snapshot of all attempts or Tickets after the other fixtures insert theirs.
   const snapshot = (step: { revision: string }) =>
-    Number(step.revision === 'ts_20270112_command_runs');
+    Number(
+      ['ts_20270112_command_runs', 'ts_20270217_ticket_machine_index'].includes(step.revision),
+    );
   const checks = pending(revision)
     .filter((step) => Object.hasOwn(assertions, step.revision))
     .sort((a, b) => snapshot(a) - snapshot(b))

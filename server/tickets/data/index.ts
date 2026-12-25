@@ -19,6 +19,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { ReadSql, TransactionSql, SqlValue } from '../../core/database/contracts.ts';
 import { PlannerError, CHIEF, OWNER } from '../../core/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
+import { record_commands, ticket_owners, workflow_commands } from '../../command_approvals/data.ts';
 import { newId } from '../../core/ids.ts';
 import { require_conversation_backend_key } from '../../conversation/contracts.ts';
 import {
@@ -40,6 +41,8 @@ import type {
   WorkflowDefinition,
 } from '../../worker_types/contracts.ts';
 import { worker_stage } from '../../worker_types/guidance.ts';
+import { text_of } from '../../worker_types/versions.ts';
+import type { StageGuidanceText } from '../../shared/workflow.ts';
 import { keep_stage_designs } from '../../worker_types/stage_designs.ts';
 import { forget_notification_subject } from '../../notifications/attention.ts';
 import { capture_gate, record_approval } from '../../attention/history.ts';
@@ -163,6 +166,8 @@ export const TICKET_STORED_COLUMNS = [
   'stage',
   'deadline',
   'starting_branch',
+  'without_memory',
+  'slowed_down',
   'project_id',
   'manager_id',
   'recap',
@@ -246,6 +251,8 @@ export function read_ticket(sql: ReadSql, id: string): Ticket {
     stage: r.stage,
     deadline: r.deadline as string | null,
     starting_branch: r.starting_branch as string | null,
+    without_memory: r.without_memory === 1,
+    slowed_down: r.slowed_down ? (JSON.parse(r.slowed_down as string) as string[]) : [],
     project_id: r.project_id as string | null,
     project_name: r.project_name as string | null,
     manager_id: String(r.manager_id),
@@ -561,6 +568,15 @@ export function resolve_ticket_creation_context(tx: ReadSql, o: CreationOptions)
   if (o.starting_branch != null) normalizeDefaultBranch(o.starting_branch);
   return { id, m, workflow, preset, context, initial, plan, ceiling, ceiling_holder };
 }
+function record_ticket_commands(
+  tx: TransactionSql,
+  ticket: Pick<Ticket, 'id' | 'worker_type' | 'workflow'>,
+  { principal, now }: { principal: Principal; now: number },
+): void {
+  const [own, ...also] = ticket_owners(ticket);
+  const commands = workflow_commands(ticket.workflow.stages);
+  record_commands(tx, own, commands, { author: principal, now, also });
+}
 export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
   const { id, m, workflow, context, initial, plan, ceiling, ceiling_holder } =
     resolve_ticket_creation_context(tx, o);
@@ -635,6 +651,7 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
         id,
       ]);
   }
+  record_ticket_commands(tx, { id, worker_type: o.worker_type, workflow }, o);
   step_attempts.open_next_attempt(tx, id, o.now);
   for (const b of o.blocked_by_ticket_ids ?? []) blocks.add_ticket_block(tx, b, id, o.now);
   return load_ticket_for_write(tx, id);
@@ -947,6 +964,65 @@ function remember_known_stages(tx: TransactionSql, before: Ticket): void {
     [stages_for_worker(before.workflow), before.conversation_id],
   );
 }
+interface TakenBackGuidance {
+  /** The stage as its Worker type has it now. */
+  readonly stage: StageDefinition;
+  readonly taken_back: readonly StageGuidanceText[];
+}
+/** The open Tickets that did not start this stage, and have exactly one of these texts for it. */
+export function tickets_with_guidance(
+  sql: ReadSql,
+  worker_type: string,
+  { stage, taken_back }: TakenBackGuidance,
+): string[] {
+  const text = ({ learned, instructions, review_questions }: StageGuidanceText) =>
+    JSON.stringify([learned, instructions, review_questions]);
+  const old = new Set(taken_back.map(text));
+  old.delete(text(text_of(stage)));
+  return sql
+    .all<{ id: string; stage: string }>(
+      `SELECT tickets.id,copy.value AS stage FROM tickets,
+         json_each(tickets.workflow_json,'$.stages') copy,
+         json_each(tickets.workflow_json,'$.stages') present
+       WHERE tickets.worker_type=? AND tickets.integrity_error_reason IS NULL
+         AND json_extract(copy.value,'$.id')=? AND json_extract(present.value,'$.id')=tickets.stage
+         AND (copy.key>present.key OR (copy.key=present.key AND tickets.pending_proposal IS NULL
+           AND NOT EXISTS(SELECT 1 FROM ticket_step_attempts a WHERE a.ticket_id=tickets.id
+             AND a.stage=tickets.stage AND a.opener_message_id IS NOT NULL
+             AND NOT (a.state='closed' AND a.opener_dispatch='prepared'))))
+       ORDER BY tickets.id`,
+      [worker_type, stage.id],
+    )
+    .filter((row) => old.has(text(text_of(JSON.parse(row.stage) as StageDefinition))))
+    .map(({ id }) => id);
+}
+export function take_back_guidance(
+  tx: TransactionSql,
+  worker_type: string,
+  o: TakenBackGuidance & { now: number },
+): void {
+  const { learned, instructions, review_questions, version } = o.stage;
+  for (const id of tickets_with_guidance(tx, worker_type, o)) {
+    const t = load_ticket_for_write(tx, id);
+    const stages = t.workflow.stages.map((stage) => {
+      if (stage.id !== o.stage.id) return stage;
+      const { learned: _learned, ...rest } = stage;
+      return {
+        ...rest,
+        ...(learned ? { learned } : {}),
+        instructions,
+        review_questions,
+        version,
+      };
+    });
+    tx.run('UPDATE tickets SET workflow_json=?,updated_at=? WHERE id=?', [
+      workflow_to_json({ ...t.workflow, stages }),
+      o.now,
+      id,
+    ]);
+    remember_known_stages(tx, t);
+  }
+}
 /** False when the Ticket has nothing to do after a fail, or did it often enough. */
 export function continue_after_fail(
   tx: TransactionSql,
@@ -1202,6 +1278,7 @@ export function edit_ticket(
       'starting_branch' in e ? normalizeDefaultBranch(e.starting_branch!) : t.starting_branch,
     ],
     ['project_id', t.project_id, project_id],
+    ['without_memory', Number(t.without_memory), Number(e.without_memory ?? t.without_memory)],
   ] as const)
     if (before !== after) changes[key] = after;
   if ('recap' in e) {
@@ -1239,7 +1316,7 @@ export function edit_ticket(
       field_ids(t),
     );
   }
-  return write_ticket_edit(
+  const edited_ticket = write_ticket_edit(
     tx,
     t,
     o.now,
@@ -1248,6 +1325,8 @@ export function edit_ticket(
     e,
     o.principal.kind === 'reviewer' ? reviewerLabel(o.principal) : undefined,
   );
+  if (e.add_stages) record_ticket_commands(tx, edited_ticket, o);
+  return edited_ticket;
 }
 /** Whether this review still waits for this agent. */
 export function holds_review(t: Ticket, reviewer: Principal): boolean {
@@ -1753,6 +1832,16 @@ export function awaited_ticket_files(
 }
 export function record_files_arrived(tx: TransactionSql, id: string, _: { now: number }): void {
   tx.run('UPDATE tickets SET files_await_machine=0 WHERE id=?', [id]);
+}
+export function record_what_slowed(
+  tx: TransactionSql,
+  id: string,
+  { list }: { now: number; list: readonly string[] },
+): void {
+  tx.run('UPDATE tickets SET slowed_down=? WHERE id=?', [
+    list.length ? JSON.stringify(list) : null,
+    id,
+  ]);
 }
 /** The Ticket whose Worker talks in this conversation, while the note of its move is unread. */
 export function unread_move_note_ticket(sql: ReadSql, conversation_id: string): string | null {

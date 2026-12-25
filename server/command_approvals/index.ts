@@ -1,0 +1,232 @@
+/** Asks the User for each command that waits: one card, where the person looks for it. */
+import type { ConnectionOperations } from '../connections/service.ts';
+import type { ChangeSignal } from '../core/changes/index.ts';
+import type { Principal, RequestContext } from '../core/contracts.ts';
+import type { Database, ReadSql } from '../core/database/contracts.ts';
+import { CHIEF } from '../core/contracts.ts';
+import { current_conversation } from '../request_cards/origin.ts';
+import type { ConnectionCard, ConnectionCardRowBody } from '../shared/conversationView.ts';
+import { read_ticket } from '../tickets/data/index.ts';
+import { find_definition } from '../worker_types/store.ts';
+import type { CommandText, WaitingCommand } from './contracts.ts';
+import * as data from './data.ts';
+
+/** The home changes often, and most changes add no command. */
+const LOOK_AGAIN_MS = 500;
+
+type CommandCard = Extract<ConnectionCard, { type: 'command' }>;
+interface Question {
+  /** The agent whose chat shows the card. */
+  readonly ctx: RequestContext & { readonly conversationId: string };
+  readonly card: CommandCard;
+}
+interface Ended {
+  readonly command: WaitingCommand;
+  readonly state: 'allowed' | 'gone';
+}
+export interface CommandApprovalsRuntime {
+  readonly database: Database;
+  readonly changes: ChangeSignal;
+  readonly cards: Pick<ConnectionOperations['cards'], 'record' | 'create' | 'waiting' | 'correct'>;
+  now(): number;
+}
+
+export class CommandApprovals {
+  private readonly runtime: CommandApprovalsRuntime;
+  private next_look: NodeJS.Timeout | null = null;
+  private stop_looking: (() => void) | undefined;
+  constructor(runtime: CommandApprovalsRuntime) {
+    this.runtime = runtime;
+  }
+  start(): void {
+    const look = (): void => {
+      this.next_look ??= setTimeout(() => {
+        this.next_look = null;
+        void this.settle().catch((error: unknown) =>
+          console.error('The question for a command was not brought up to date', error),
+        );
+      }, LOOK_AGAIN_MS).unref();
+    };
+    this.stop_looking = this.runtime.changes.subscribe(look);
+    look();
+  }
+  stop(): void {
+    this.stop_looking?.();
+    if (this.next_look) clearTimeout(this.next_look);
+  }
+  /** The card that waits for this Ticket, so that its page can answer it too. */
+  waiting_card(sql: ReadSql, ticket_id: string): ConnectionCardRowBody | null {
+    const ticket = read_ticket(sql, ticket_id);
+    const owners = data.ticket_owners(ticket);
+    const commands = data.workflow_commands(ticket.workflow.stages);
+    const approvals = data
+      .waiting_commands(sql)
+      .filter(
+        ({ kind, owner_id, sha256 }) =>
+          owners.some((owner) => owner.kind === kind && owner.owner_id === owner_id) &&
+          commands.some((command) => command.sha256 === sha256),
+      )
+      .map(({ approval_id }) => approval_id);
+    const waiting = this.runtime.cards.waiting(sql, 'command');
+    return waiting.find(({ body }) => approvals.includes(body.card.approval_id))?.body ?? null;
+  }
+  /** Each waiting command has one card in the right chat, and no other card waits. */
+  async settle(): Promise<void> {
+    const { database, cards } = this.runtime;
+    this.settle_commands();
+    const { shown, waiting } = database.read((sql) => ({
+      shown: cards.waiting(sql, 'command'),
+      waiting: data.waiting_commands(sql),
+    }));
+    for (const { conversation_id, body } of shown) {
+      const correction = (sql: ReadSql) => this.correction(sql, conversation_id, body.card);
+      if (database.read(correction) !== null) await cards.correct(body.card_id, correction);
+    }
+    for (const { approval_id } of waiting) {
+      const question = database.read((sql) => this.missing_question(sql, approval_id));
+      if (question === null) continue;
+      const conversation = question.ctx.conversationId;
+      await cards.record(conversation, (tx) => {
+        const now_missing = this.missing_question(tx, approval_id);
+        if (now_missing === null || now_missing.ctx.conversationId !== conversation)
+          return { value: null, payloads: [] };
+        const { ctx, card } = now_missing;
+        return cards.create(tx, { ctx, conversation, account_id: null, card }, 'pending');
+      });
+    }
+  }
+  /** Ends the wait for a program that has full access now, and for a command that is gone. */
+  private settle_commands(): void {
+    const { database, now } = this.runtime;
+    const ends = (sql: ReadSql) =>
+      data.waiting_commands(sql).flatMap((command): Ended[] => {
+        if (data.has_full_access(sql, command.program)) return [{ command, state: 'allowed' }];
+        return this.find(sql, command) === null ? [{ command, state: 'gone' }] : [];
+      });
+    if (!database.read(ends).length) return;
+    database.write((tx) => {
+      for (const { command, state } of ends(tx))
+        if (state === 'allowed') data.settle_command(tx, command.approval_id, state, now());
+        else data.forget_waiting(tx, command.approval_id);
+    });
+  }
+  /** Null: the card is still right. */
+  private correction(sql: ReadSql, conversation_id: string, card: CommandCard) {
+    const state = data.approval_state(sql, card.approval_id);
+    if (state === 'allowed') return { state: 'allowed_by_full_access' as const };
+    const question = state === 'waiting' ? this.question(sql, card.approval_id) : null;
+    return question?.ctx.conversationId === conversation_id ? null : { state: 'canceled' as const };
+  }
+  private missing_question(sql: ReadSql, approval_id: string): Question | null {
+    const shown = this.runtime.cards.waiting(sql, 'command');
+    return shown.some(({ body }) => body.card.approval_id === approval_id)
+      ? null
+      : this.question(sql, approval_id);
+  }
+  private question(sql: ReadSql, approval_id: string): Question | null {
+    const waiting = data.waiting_commands(sql).find((row) => row.approval_id === approval_id);
+    const found = waiting ? this.find(sql, waiting) : null;
+    if (!waiting || !found) return null;
+    const { command, agents, place } = found;
+    for (const principal of agents) {
+      const conversationId = principal && chat_of(sql, principal);
+      if (!conversationId) continue;
+      const in_its_ticket =
+        waiting.kind === 'ticket_command' &&
+        principal.kind === 'ticket' &&
+        principal.id === waiting.owner_id;
+      return {
+        ctx: { principal, conversationId },
+        card: {
+          type: 'command',
+          approval_id,
+          runs:
+            waiting.kind === 'watch_script' || waiting.kind === 'chart_script'
+              ? waiting.kind
+              : 'command',
+          name: command.name,
+          text: command.text,
+          secret_names: [...command.secret_names],
+          place: in_its_ticket ? null : place,
+        },
+      };
+    }
+    return null;
+  }
+  /** The command as it is saved now, and the agents whose chats can show it. The first chat counts. */
+  private find(
+    sql: ReadSql,
+    { kind, owner_id, sha256, author }: WaitingCommand,
+  ): { command: CommandText; agents: (Principal | null)[]; place: string | null } | null {
+    const one_of = (commands: CommandText[]) => commands.find((c) => c.sha256 === sha256) ?? null;
+    if (kind === 'ticket_command') {
+      if (!sql.get('SELECT 1 FROM tickets WHERE id=?', [owner_id])) return null;
+      const ticket = read_ticket(sql, owner_id);
+      const command = one_of(data.workflow_commands(ticket.workflow.stages));
+      const supervisor: Principal =
+        ticket.manager_id === CHIEF.id ? CHIEF : { kind: 'manager', id: ticket.manager_id };
+      return command === null || ticket.stage === 'done'
+        ? null
+        : {
+            command,
+            agents: [{ kind: 'ticket', id: owner_id }, author, supervisor, CHIEF],
+            place: `For the Ticket “${ticket.title}”.`,
+          };
+    }
+    if (kind === 'worker_type_command') {
+      const type = find_definition(sql, owner_id);
+      const command = type && one_of(data.workflow_commands(type.stages));
+      return (
+        command && {
+          command,
+          agents: [author, CHIEF],
+          place: `For each new Ticket of the type “${type.label}”.`,
+        }
+      );
+    }
+    if (kind === 'watch_script') {
+      const row = sql.get<{
+        name: string;
+        text: string;
+        tested_text: string | null;
+        actor_kind: Principal['kind'];
+        actor_id: string;
+      }>('SELECT name,text,tested_text,actor_kind,actor_id FROM watch_scripts WHERE id=?', [
+        owner_id,
+      ]);
+      const command =
+        row &&
+        one_of(
+          [row.text, row.tested_text].flatMap((text) =>
+            text === null ? [] : [data.script_command(row.name, text)],
+          ),
+        );
+      return command
+        ? { command, agents: [{ kind: row.actor_kind, id: row.actor_id }], place: null }
+        : null;
+    }
+    const source = sql.get<{
+      name: string;
+      active_script: string | null;
+      kind: Principal['kind'];
+      id: string;
+    }>(
+      `SELECT name,active_script,responsible_kind AS kind,
+        COALESCE(responsible_manager_id,responsible_ticket_id,'${CHIEF.id}') AS id FROM measure_sources WHERE id=?`,
+      [owner_id],
+    );
+    const command = source?.active_script
+      ? one_of([data.script_command(source.name, source.active_script)])
+      : null;
+    return (
+      command && { command, agents: [author, { kind: source!.kind, id: source!.id }], place: null }
+    );
+  }
+}
+/** Nobody looks for a question in the chat of a Ticket that is done. */
+function chat_of(sql: ReadSql, agent: Principal): string | null {
+  const exists = { ticket: "tickets WHERE stage!='done' AND id=?", manager: 'managers WHERE id=?' };
+  if (agent.kind === 'ticket' || agent.kind === 'manager')
+    if (!sql.get(`SELECT 1 FROM ${exists[agent.kind]}`, [agent.id])) return null;
+  return current_conversation(sql, agent);
+}

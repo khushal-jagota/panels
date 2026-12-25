@@ -15,9 +15,11 @@ import {
   read_claude_auth_freshness,
 } from './runtime/status.ts';
 import { missing_sandbox_tools } from './runtime/access.ts';
+import { answer_claude_question } from './runtime/question.ts';
 import { read_claude_usage } from './runtime/usage.ts';
 
 export const claude_executor: ExecutorDriver = {
+  answer_question: answer_claude_question,
   child_factory(host) {
     return create_claude_backend_child_factory(
       {

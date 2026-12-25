@@ -30,7 +30,7 @@
   const openLabel = $derived(ticket ? "Open task" : "Open conversation");
   let cleanupNote = $state<string | null>(null);
   let error = $state<unknown>(null);
-  const archiveError = $derived(card && card.item.review_item_type !== "ticket" && card.item.owner_kind === "manager"
+  const archiveError = $derived(card && card.item.review_item_type !== "ticket" && card.item.review_item_type !== "claims" && card.item.owner_kind === "manager"
     ? archiveFailures.get(card.item.owner_id) : undefined);
 
   // PageLine lifts them in the wide layout.
@@ -53,8 +53,8 @@
   const lead = $derived.by(() => {
     const rows: PageMenuEntry[] = [];
     if (action && foldPass) rows.push({ id: "pass", ...action });
-    if (card && foldOpen) {
-      const href = card.href;
+    if (card?.href && foldOpen) {
+      const { href } = card;
       rows.push({ id: "open", label: openLabel, disabled: card.openDisabled, run: () => { location.hash = href; } });
     }
     return rows;
@@ -75,14 +75,14 @@
           <Button variant="ghost" data-review-pass {...shortcutAttributes(action.shortcut, action.label)} aria-label={action.label} disabled={action.disabled} onclick={action.run}>{wideLayout.current ? action.label : action.phoneLabel ?? action.label}</Button>
         </span>
       {/if}
-      <span class="optional" class:folded={foldOpen} bind:offsetWidth={openWidth}>
+      {#if card.href}<span class="optional" class:folded={foldOpen} bind:offsetWidth={openWidth}>
         <Button variant="ghost" data-open-ticket={ticket || undefined} data-open-conversation={!ticket || undefined}
           {...shortcutAttributes("openTicket")} href={card.href} aria-disabled={card.openDisabled} aria-label={openLabel}
           onclick={(event: MouseEvent) => { if (card?.openDisabled) event.preventDefault(); }}>{wideLayout.current ? openLabel : "Open"}</Button>
-      </span>
+      </span>{/if}
       <span class="fixed" bind:offsetWidth={fixedWidth}>
         <Button variant="ghost" data-skip {...shortcutAttributes("skip")} disabled={card.skipDisabled} onclick={card.onSkip}>Skip</Button>
-        <ReviewCardMenu item={card.item} {lead} bind:error bind:cleanupNote />
+        {#if card.item.review_item_type !== "claims"}<ReviewCardMenu item={card.item} {lead} bind:error bind:cleanupNote />{/if}
       </span>
     </div>
   {:else}

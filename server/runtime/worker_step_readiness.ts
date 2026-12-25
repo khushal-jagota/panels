@@ -13,6 +13,7 @@ import * as locale_configuration from '../tickets/locale_configuration.ts';
 import { copies_due } from '../tickets/data/sent_back_files.ts';
 import { github_blocker } from '../github/data.ts';
 import { command_run_is_live } from '../command_runs/home.ts';
+import { stage_commands, state_of, ticket_owners } from '../command_approvals/data.ts';
 interface ReadinessOptions {
   worker_type_definition: WorkflowDefinition;
 }
@@ -45,6 +46,13 @@ export function worker_step_is_due(
 ): boolean {
   return !ticket.is_backlogged && due_step_blocker(sql, ticket, options) === null;
 }
+/** Null: nobody wrote this command down, so its start asks. */
+const command_state = (sql: ReadSql, ticket: Ticket) =>
+  state_of(
+    sql,
+    ticket_owners(ticket),
+    stage_commands(stage_definition(ticket.workflow, ticket.stage))[0]!.sha256,
+  );
 function due_step_blocker(sql: ReadSql, ticket: Ticket, options: ReadinessOptions): string | null {
   if (stage_definition(options.worker_type_definition, ticket.stage).is_terminal) {
     return `the Stage ${ticket.stage} is terminal`;
@@ -66,7 +74,11 @@ function due_step_blocker(sql: ReadSql, ticket: Ticket, options: ReadinessOption
   const github = github_blocker(sql, ticket.id, ticket.machine_id);
   if (github !== null) return github;
   // A command stage needs no model or backend: machine code runs it.
-  if (stage_ownership_mode(ticket.stage, options) === 'command') return null;
+  const { command } = stage_definition(options.worker_type_definition, ticket.stage);
+  if (command)
+    return command_state(sql, ticket) === 'waiting'
+      ? 'the User must allow the command first'
+      : null;
   const model = ticket.employee_launch_model;
   const backend = ticket.employee_backend;
   if (model === null) return 'the Ticket has no saved model';

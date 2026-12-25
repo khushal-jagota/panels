@@ -444,6 +444,7 @@ describe('projectWebReviewQueue', () => {
       scope: null,
       entries: [],
       counts: null,
+      claims: null,
     };
     expect(projectWebReviewQueue(unavailable, emptyOutbox())).toMatchObject({
       available: false,
@@ -461,6 +462,7 @@ describe('projectWebReviewQueue', () => {
       available: true,
       installation_id: 'started-1',
       scope: 'server-1',
+      claims: null,
       entries: [
         {
           kind: 'ticket',
@@ -543,6 +545,11 @@ describe('projectWebReviewQueue', () => {
     ]);
     const placed = { ...response, entries: [response.entries[0], { ...response.entries[1], place: 0 }] };
     expect(projectWebReviewQueue(placed, emptyOutbox()).cards.map((card) => card.key)).toEqual(['message:c2', 'ticket:t1']);
+    // Risk: the claims of the night stand before a proposal, or the count leaves them out.
+    const claims = { claims: 7, newest: 9, waiting_since: 1, skipped: false };
+    const withClaims = projectWebReviewQueue({ ...placed, claims }, emptyOutbox());
+    expect(withClaims.cards.map((card) => card.key)).toEqual(['message:c2', 'ticket:t1', 'claims']);
+    expect(withClaims.summary).toEqual({ new: 2, skipped: 1 });
 
     const wholeSkip = skipEntry('t1', 1, ticketMark);
     const pendingWhole = emptyOutbox({ skips: { [skipKey(wholeSkip)]: wholeSkip } });

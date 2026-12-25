@@ -3,6 +3,7 @@
  * takes no second answer, and it stays open for every screen and alert until its answer is accepted.
  */
 import { randomUUID } from 'node:crypto';
+import type { Principal } from '../../core/contracts.ts';
 import { PermissionAnswerWriteFailed, UserInputAnswerWriteFailed } from '../backends/contracts.ts';
 import type { BackendChild, TurnToken } from '../backends/contracts.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
@@ -384,15 +385,21 @@ export function answer_user_input(
   request_id: string,
   answers: readonly UserInputAnswer[],
   operation_id: string | null = null,
+  answered_by: Principal | null = null,
 ): Promise<AnswerFate> {
   return answer_once(host, state, operation_id, user_input_content(request_id, answers), () =>
-    answer_request(host, state, user_input_selector(request_id, answers, operation_id)),
+    answer_request(
+      host,
+      state,
+      user_input_selector(request_id, answers, operation_id, answered_by),
+    ),
   );
 }
 function user_input_selector(
   request_id: string,
   answers: readonly UserInputAnswer[],
   operation_id: string | null,
+  answered_by: Principal | null,
 ) {
   return (running: RunningTurn, child: BackendChild): PendingAnswer | null => {
     const questions = running.pending_user_input_questions.get(request_id);
@@ -424,6 +431,7 @@ function user_input_selector(
           fate,
           answer_id,
           operation_id,
+          answered_by,
         }),
     };
   };

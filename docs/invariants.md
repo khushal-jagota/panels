@@ -11,7 +11,8 @@ The lines dated 22 December are rules that agents wrote. He read them on that da
 - **A home runs on any supported machine.** There is no intended home, and no special path for one kind of machine. A release that fails on any kind of home is broken. (25 and 30 November)
 - **Panels is for many users.** Do not argue from "one user". (4 December)
 - **No pins.** Panels holds no lists of models, model IDs, aliases or CLI versions. A new model or CLI version works without a Panels release. (11 November, 21 December)
-- **An actor can do to a thing anything that the owner can do, if the thing is under that actor.** (15 December) One exception: only the User can change Dangerous mode. (22 December)
+- **An actor can do to a thing anything that the owner can do, if the thing is under that actor.** (15 December) Only the User can change the access of an agent program, and only the User can allow a new command that an agent added. (25 December)
+- **Only the User can turn a script back on after the User turned it off.** (25 December)
 - **Skills change only when he approves the exact text.** (2 December)
 - **He presses Update himself.** One press covers the server, the machines and the Mac app. Agents never restart the server, and a release is his decision. (12 December)
 - **Ticket titles have six words at most.** (3 December)
@@ -40,7 +41,7 @@ The lines dated 22 December are rules that agents wrote. He read them on that da
 - **On iPhone, built-in iOS controls come first.** Make our own control only where it is needed, and then make it very good. (22 November)
 - **On iPhone, there are no long-press menus and no previews.** They can come back as later work. (22 November)
 - **A refetch never steals focus, never wipes words that he is typing, and never moves the scroll position.** (July)
-- **A permission ask always shows and waits.** No agent work refuses it because nobody watches. (25 July) The code has one exception: when Dangerous mode is on, it answers the ask.
+- **A permission ask always shows and waits.** No agent work refuses it because nobody watches. (25 July) Every permission question waits for the User, except when that program has full access, or when Claude Code runs a command that stays in its own folder with no internet. Hermes Agent drops its own question after one minute, and the card says so. (25 December)
 - **When the app is not sure, it shows that something needs him.** Too many such marks are better than too few. (25 July)
 
 ## Work in this repository

@@ -26,6 +26,8 @@ import {
   require_backend_bindings,
   prepare_machine_backends,
 } from './production_bindings.ts';
+import { bring_memories } from '../memory/bring.ts';
+import { self_improving_staff_is_shown } from '../memory/shown.ts';
 import type { ProductionBackendBindings } from './production_bindings.ts';
 import type { ShutdownCompletion } from './contracts.ts';
 import { create_small_agent } from '../small_agent/index.ts';
@@ -57,6 +59,7 @@ export async function start_production_server(
       throw new Error('Production composition belongs to another server invocation');
     return backends;
   };
+  const memory = self_improving_staff_is_shown() ? await import('../memory/composition.ts') : null;
   return startServer({
     onShutdownComplete,
     async prepareConversationComposition(context, signal) {
@@ -92,6 +95,10 @@ export async function start_production_server(
     createConversationCore: (context) =>
       create_production_conversation_core(context, composed(context)),
     createBackendServices: (context) => composed(context).http,
+    ...(memory && {
+      createMemory: (context) =>
+        memory.create_memory({ ...context, announce: () => context.changes.emit() }),
+    }),
     createSmallAgent: (context) =>
       create_small_agent(bindings.drivers, context.one_shot_children, process.env),
     async createEnvironments(context) {
@@ -148,6 +155,7 @@ export function create_production_conversation_core(
     publish_status_changed: (id) => context.record.live_tail.publish_status_changed(id),
     program_access: (program) =>
       context.database.read((sql) => read_program_access(sql, program)).access,
+    bring_memories: bring_memories(context),
     emit_change: () => context.changes.emit(),
   });
   return system;

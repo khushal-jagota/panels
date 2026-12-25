@@ -27,6 +27,7 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 - [The setup of a new home](home-setup.md): how a home knows that it is new, and the step "Choose your agents".
 - [Design](design.md): visual principles and the shared page kit.
 - [Live screens](live-updates.md): why an open screen moves after a write.
+- [Self-improving staff](memory.md): the memory that learns how the owner judges work.
 - [Usage](usage.md): allowance, spend and backend setup.
 - [Notifications](notifications.md): which events can reach a phone.
 - [The desktop app](desktop.md): the Mac app.
@@ -52,4 +53,5 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 - [Backups](backups.md): snapshots and restore.
 - [Previews](previews.md): a tailnet link to a Ticket's running app.
 - [Diagnostics](vps.md): health of the home machine.
+- [Take in a new GBrain](../ops/runbooks/gbrain-update.md): how the memory gets a newer version.
 - [Measuring speed](../ops/runbooks/measuring-speed.md): scripts that time reads, stalls and clicks.

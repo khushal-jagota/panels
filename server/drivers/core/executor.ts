@@ -7,6 +7,7 @@ import type {
 } from '../../lifecycle/contracts.ts';
 import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';
 import type { BackendUsageAdapter } from '../../conversation/backend_usage/contracts.ts';
+import type { AgentAnswer, AgentQuestion } from './question.ts';
 import type { DriverSignInController } from './sign_in.ts';
 import type { DriverStatus } from './status.ts';
 
@@ -51,5 +52,7 @@ export interface ExecutorDriver {
     environment: ExecutorDriverHost['environment'],
   ) => readonly (readonly [string, string])[];
   child_factory(host: ExecutorDriverHost): BackendChildFactory;
+  /** Answers with none of the agent's own tools. Absent: the memory asks in a conversation. */
+  answer_question?(host: ExecutorDriverHost, question: AgentQuestion): Promise<AgentAnswer>;
   catalog(host: ExecutorDriverHost, custody: ExecutorCatalogCustody): ExecutorCatalogSource;
 }

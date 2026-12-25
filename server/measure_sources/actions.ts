@@ -3,6 +3,7 @@ import { PlannerError } from '../core/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { newId } from '../core/ids.ts';
+import { record_commands, script_command } from '../command_approvals/data.ts';
 import * as data from './data.ts';
 import type {
   MeasureSource,
@@ -114,7 +115,14 @@ export function submit_script(
     ],
   );
   data.bump_source_revision(sql, id, { now });
-  return data.read_source(sql, id);
+  const source = data.read_source(sql, id);
+  record_commands(
+    sql,
+    { kind: 'chart_script', owner_id: id },
+    [script_command(source.name, body.text)],
+    { author: principal, now },
+  );
+  return source;
 }
 export function delete_source(
   sql: TransactionSql,

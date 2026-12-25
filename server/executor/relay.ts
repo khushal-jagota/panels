@@ -1,25 +1,26 @@
+import { randomBytes } from 'node:crypto';
+import type { IncomingMessage } from 'node:http';
 import { Duplex } from 'node:stream';
 import { once } from 'node:events';
-import WebSocket, { type RawData } from 'ws';
-import {
-  CHUNK_BYTES,
-  HEADER_BYTES,
-  HTTP_PER_PREVIEW,
-  WEBSOCKET_PER_PREVIEW,
-  CONNECT_SECONDS,
-  WEBSOCKET_PING_SECONDS,
-  CLOSE_SECONDS,
-} from './config.ts';
-import { PreviewError } from './contracts.ts';
+import WebSocket, { WebSocketServer, type RawData } from 'ws';
+import type { Database } from '../core/database/contracts.ts';
+import { SERVER_LOCATION_HEADER } from '../server_link/contracts.ts';
+import { read_server_location } from '../server_link/data.ts';
 
-const PREVIEW_ENDED = 4000;
+const CHUNK_BYTES = 64 * 1024;
+const CONTROL_BYTES = 32 * 1024;
+const CONNECTIONS = 18;
+const CONNECT_SECONDS = 1;
+const PING_SECONDS = 20;
+const CLOSE_SECONDS = 1;
+const RELAY_ENDED = 4000;
 const CLOSE_REASON_BYTES = 123;
 
-export function preview_end_reason(code: number, reason: Buffer): string | undefined {
-  return code === PREVIEW_ENDED && reason.length ? reason.toString() : undefined;
+export function relay_end_reason(code: number, reason: Buffer): string | undefined {
+  return code === RELAY_ENDED && reason.length ? reason.toString() : undefined;
 }
 
-export function close_preview_channel(socket: WebSocket, reason: string): void {
+export function close_relay(socket: WebSocket, reason: string): void {
   if (socket.readyState === WebSocket.CLOSED) return;
   if (socket.readyState === WebSocket.CONNECTING) {
     socket.terminate();
@@ -35,9 +36,65 @@ export function close_preview_channel(socket: WebSocket, reason: string): void {
     bytes.length <= CLOSE_REASON_BYTES
       ? reason
       : new TextDecoder().decode(bytes.subarray(0, CLOSE_REASON_BYTES - 3));
-  socket.close(PREVIEW_ENDED, bounded);
+  socket.close(RELAY_ENDED, bounded);
 }
 
+/** The home end of each channel that a machine opens. */
+export function relay_server(database: Database): WebSocketServer {
+  const server = new WebSocketServer({
+    noServer: true,
+    maxPayload: CHUNK_BYTES + 4,
+    perMessageDeflate: false,
+  });
+  server.on('headers', (headers) => {
+    const location = database.read((sql) => read_server_location(sql)!);
+    headers.push(
+      `${SERVER_LOCATION_HEADER}: ${Buffer.from(JSON.stringify(location)).toString('base64url')}`,
+    );
+  });
+  return server;
+}
+
+/** The channels that the home asked a machine to open. No other one gets in. */
+export class RelayChannels {
+  readonly #server: WebSocketServer;
+  readonly #expected = new Map<
+    string,
+    { readonly machine_id: string; open(relay: MachineRelay): void }
+  >();
+  constructor(database: Database) {
+    this.#server = relay_server(database);
+  }
+  expect(machine_id: string) {
+    const id = randomBytes(16).toString('hex');
+    let opened: MachineRelay | null = null;
+    this.#expected.set(id, { machine_id, open: (relay) => (opened = relay) });
+    return {
+      id,
+      /** The machine opens the channel before it answers. */
+      take: (): MachineRelay | null => {
+        this.#expected.delete(id);
+        return opened;
+      },
+    };
+  }
+  upgrade(
+    machine_id: string,
+    id: string,
+    request: IncomingMessage,
+    socket: Duplex,
+    head: Buffer,
+  ): void {
+    const expected = this.#expected.get(id);
+    if (expected?.machine_id !== machine_id)
+      throw new Error('The home does not expect this channel');
+    this.#expected.delete(id);
+    this.#server.handleUpgrade(request, socket, head, (ws) => expected.open(new MachineRelay(ws)));
+  }
+}
+
+/** The channel is closed or full. */
+export class RelayUnavailable extends Error {}
 function bytes(data: RawData): Buffer {
   return Array.isArray(data)
     ? Buffer.concat(data)
@@ -47,9 +104,9 @@ function bytes(data: RawData): Buffer {
 }
 class RelayStream extends Duplex {
   ready = Promise.withResolvers<void>();
-  readonly peer: PreviewRelay;
+  readonly peer: MachineRelay;
   readonly id: number;
-  constructor(peer: PreviewRelay, id: number) {
+  constructor(peer: MachineRelay, id: number) {
     super({ highWaterMark: CHUNK_BYTES });
     this.peer = peer;
     this.id = id;
@@ -78,13 +135,14 @@ class RelayStream extends Duplex {
     void this.peer.control('end', this.id).then(() => callback(), callback);
   }
   override _destroy(error: Error | null, callback: (error: Error | null) => void): void {
-    this.ready.reject(error ?? new Error('Preview connection closed'));
+    this.ready.reject(error ?? new Error('Relay connection closed'));
     if (this.peer.streams.delete(this.id)) void this.peer.control('close', this.id).catch(() => {});
     this.peer.resume();
     callback(error);
   }
 }
-export class PreviewRelay {
+/** Carries many byte streams over one WebSocket, which the machine opens to the home. */
+export class MachineRelay {
   readonly streams = new Map<number, RelayStream>();
   private next = 0;
   private closed = false;
@@ -96,22 +154,22 @@ export class PreviewRelay {
   constructor(socket: WebSocket, accept?: (stream: Duplex) => Promise<void>) {
     this.socket = socket;
     this.accept = accept;
-    socket.on('error', (error) => this.fail(`The preview channel failed: ${error.message}`));
+    socket.on('error', (error) => this.fail(`The channel failed: ${error.message}`));
     socket.once('close', () => this.close());
     socket.on('message', (data, binary) => {
       void this.receive(data, binary).catch((error: Error) =>
-        this.fail(`The preview channel received an invalid message: ${error.message}`),
+        this.fail(`The channel received an invalid message: ${error.message}`),
       );
     });
     socket.on('pong', () => {
       this.alive = true;
     });
     this.heartbeat = setInterval(() => {
-      if (!this.alive) return this.fail('The preview channel missed its heartbeat.');
+      if (!this.alive) return this.fail('The channel missed its heartbeat.');
       if (socket.readyState !== WebSocket.OPEN) return this.close();
       this.alive = false;
       socket.ping();
-    }, WEBSOCKET_PING_SECONDS * 1000);
+    }, PING_SECONDS * 1000);
     this.heartbeat.unref();
   }
   resume(): void {
@@ -121,7 +179,7 @@ export class PreviewRelay {
   send(data: Buffer | string): Promise<void> {
     return new Promise((resolve, reject) => {
       if (this.closed || this.socket.readyState !== WebSocket.OPEN)
-        return reject(new Error('Preview relay ended'));
+        return reject(new Error('Relay ended'));
       this.socket.send(data, { binary: Buffer.isBuffer(data) }, (error) =>
         error ? reject(error) : resolve(),
       );
@@ -131,8 +189,8 @@ export class PreviewRelay {
     return this.send(JSON.stringify({ type, id }));
   }
   async connect(): Promise<Duplex> {
-    if (this.accept || this.closed || this.streams.size >= HTTP_PER_PREVIEW + WEBSOCKET_PER_PREVIEW)
-      throw new PreviewError('Preview connection is unavailable.', 503);
+    if (this.accept || this.closed || this.streams.size >= CONNECTIONS)
+      throw new RelayUnavailable('The connection to the machine is unavailable.');
     const stream = new RelayStream(this, ++this.next);
     this.streams.set(stream.id, stream);
     try {
@@ -140,7 +198,7 @@ export class PreviewRelay {
       await Promise.race([
         stream.ready.promise,
         once(AbortSignal.timeout(CONNECT_SECONDS * 1000), 'abort').then(() => {
-          throw new Error('Preview connection timed out');
+          throw new Error('Relay connection timed out');
         }),
       ]);
       return stream;
@@ -152,24 +210,19 @@ export class PreviewRelay {
   private async receive(raw: RawData, binary: boolean): Promise<void> {
     const data = bytes(raw);
     if (binary) {
-      if (data.length < 4 || data.length > CHUNK_BYTES + 4)
-        throw new Error('Invalid preview frame');
+      if (data.length < 4 || data.length > CHUNK_BYTES + 4) throw new Error('Invalid relay frame');
       const stream = this.streams.get(data.readUInt32BE());
       if (!stream) return;
       if (!stream.push(data.subarray(4))) this.socket.pause();
       return;
     }
-    if (data.length > HEADER_BYTES) throw new Error('Invalid preview control');
+    if (data.length > CONTROL_BYTES) throw new Error('Invalid relay control');
     const value = JSON.parse(data.toString()) as { type: string; id: number };
     if (!Number.isSafeInteger(value.id) || value.id <= 0 || value.id > 0xffffffff)
-      throw new Error('Invalid preview connection');
+      throw new Error('Invalid relay connection');
     if (value.type === 'open') {
-      if (
-        !this.accept ||
-        this.streams.has(value.id) ||
-        this.streams.size >= HTTP_PER_PREVIEW + WEBSOCKET_PER_PREVIEW
-      )
-        throw new Error('Preview connection refused');
+      if (!this.accept || this.streams.has(value.id) || this.streams.size >= CONNECTIONS)
+        throw new Error('Relay connection refused');
       const stream = new RelayStream(this, value.id);
       this.streams.set(value.id, stream);
       try {
@@ -185,7 +238,7 @@ export class PreviewRelay {
     if (value.type === 'ready' && !this.accept) stream.ready.resolve();
     else if (value.type === 'end') stream.push(null);
     else if (value.type === 'close') stream.destroy();
-    else throw new Error('Invalid preview control');
+    else throw new Error('Invalid relay control');
   }
   close(reason?: string): void {
     if (this.closed) return;
@@ -193,8 +246,7 @@ export class PreviewRelay {
     this.local_reason ??= reason;
     clearInterval(this.heartbeat);
     for (const stream of this.streams.values()) stream.destroy();
-    if (reason && this.socket.readyState === WebSocket.OPEN)
-      close_preview_channel(this.socket, reason);
+    if (reason && this.socket.readyState === WebSocket.OPEN) close_relay(this.socket, reason);
     else this.socket.terminate();
   }
   private fail(cause: string): void {

@@ -178,6 +178,12 @@ export function compose_worker_step_prompt(
     ],
   });
 }
+/** What a step is about. The guide around it says nothing about the work. */
+export function subject_of_worker_step(text: string): string {
+  const title = / ticket \S+ — (.+?)(?:\. It is at|, at) Stage '/u.exec(text)?.[1];
+  const brief = /\[Ticket Brief\]\n(.*?)\n\[\/Ticket Brief\]/su.exec(text)?.[1];
+  return [title, brief].filter(Boolean).join('\n');
+}
 function _render_worker_step_input(item: WorkerStepInput): string {
   return item.quoted ? `[${item.name}]\n${item.text}\n[/${item.name}]` : item.text;
 }

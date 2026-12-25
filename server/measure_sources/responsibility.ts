@@ -11,7 +11,7 @@ const failure_messages: Record<string, string> = {
   credential_unavailable: 'A required credential is unavailable.',
   service_failed: 'A connected service did not do the request.',
   signed_out: 'A connected service is signed out.',
-  needs_user: 'The permissions of a connected service stopped it.',
+  needs_user: 'It waits for the User.',
   transport_failure: 'The provider request failed.',
   http_error: 'The provider returned an HTTP error.',
   invalid_json: 'The provider returned invalid JSON.',

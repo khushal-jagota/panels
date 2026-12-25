@@ -197,6 +197,8 @@ export type TicketDetail = Partial<ReviewChoices> & EmployeeConfigurationSnapsho
   ceiling_holder: Principal;
   deadline?: string | null;
   starting_branch?: string | null;
+  without_memory?: boolean;
+  slowed_down?: readonly string[];
   project_id?: string | null;
   project?: string | null;
   manager_id?: string | null;
@@ -293,7 +295,7 @@ export type ManagerArtifact = {
 
 export type {
   ReviewProposalItem, NavigationReviewProposalItem, ReviewMessageItem, ReviewAskItem,
-  ReviewTicketItem, NavigationReviewTicketItem, NavigationReviewItem, ReviewItem,
+  ReviewTicketItem, NavigationReviewTicketItem, NavigationReviewClaimsItem, NavigationReviewItem, ReviewItem,
 } from "./navigation/contracts";
 
 // A Manager's own identity and its manager's conversation. No card answers for

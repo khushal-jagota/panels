@@ -229,6 +229,8 @@ export class PromptEventPayload {
   readonly reconciles_sequence: number | null;
   readonly system_generated: boolean;
   readonly step_decisions: readonly StepDecision[];
+  /** How many pages the memory brought. Only the prompt that holds them has a number. */
+  readonly memory_pages: number | null;
   constructor(values: {
     content: MessageContent;
     sender_label: string;
@@ -241,6 +243,7 @@ export class PromptEventPayload {
     reconciles_sequence?: number | null;
     system_generated?: boolean;
     step_decisions?: readonly StepDecision[];
+    memory_pages?: number | null;
   }) {
     this.content = values.content;
     this.sender_label = values.sender_label;
@@ -257,6 +260,7 @@ export class PromptEventPayload {
       values.reconciles_sequence === undefined ? null : values.reconciles_sequence;
     this.system_generated = values.system_generated === undefined ? false : values.system_generated;
     this.step_decisions = values.step_decisions ?? [];
+    this.memory_pages = values.memory_pages ?? null;
   }
 }
 
@@ -620,6 +624,8 @@ export class UserInputAnsweredEventPayload {
    * which carries no selections. A row without the tag is an answer, so older rows read
    * correctly. Decline is never inferred from an empty `answers`. */
   readonly user_input_action: UserInputAction;
+  /** Null for a decline, and in rows from before the sender was saved. */
+  readonly answered_by: Principal | null;
   constructor(values: {
     request_id: string;
     answers: readonly UserInputAnswer[];
@@ -627,6 +633,7 @@ export class UserInputAnsweredEventPayload {
     answer_id?: string | null;
     operation_id?: string | null;
     user_input_action?: UserInputAction;
+    answered_by?: Principal | null;
   }) {
     this.request_id = values.request_id;
     this.answers = values.answers;
@@ -634,6 +641,7 @@ export class UserInputAnsweredEventPayload {
     this.answer_id = values.answer_id === undefined ? null : values.answer_id;
     this.operation_id = values.operation_id ?? null;
     this.user_input_action = values.user_input_action ?? UserInputAction.answer;
+    this.answered_by = values.answered_by ?? null;
   }
 }
 
