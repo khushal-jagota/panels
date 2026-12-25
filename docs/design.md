@@ -108,7 +108,7 @@ The installed app opens at Review. Its icon shows the number that waits there an
 
 ### Start with no connection
 
-Only the app on a phone's Home Screen starts without the server. It keeps the files of one release in the browser cache `panels-saved-start`, and the last session in local storage. If the server does not answer in four seconds, or answers with an error of 500 or more, the app starts from these. One line at the top then says that work waits, and the sidebar shows the Can't reach card. Work that is sent waits in the outbox, as it does after any lost connection.
+Only the app on a phone's Home Screen starts without the server. It keeps the files of one release in the browser cache `panels-saved-start`, and the last session in IndexedDB (`savedSession.ts`). If the server does not answer in four seconds, or answers with an error of 500 or more, the app starts from these. One line at the top then says that work waits, and the sidebar shows the Can't reach card. Work that is sent waits in the outbox, as it does after any lost connection.
 
 The copy must never keep an old release on the phone:
 

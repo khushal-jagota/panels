@@ -58,7 +58,7 @@ export function createReleaseMonitor(options: ReleaseMonitorOptions) {
       snapshot.pageBehindServer
     ) {
       reloadStarted = true;
-      void prepareUpdateScreenReplacement().then(forgetStart).then(reload).catch(() => {
+      void prepareUpdateScreenReplacement().then(() => forgetStart().catch(() => undefined)).then(reload).catch(() => {
         // Keep the existing screens and their inputs if the handoff cannot be saved.
         reloadStarted = false;
       });
