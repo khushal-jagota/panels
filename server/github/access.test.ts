@@ -8,7 +8,7 @@ import { expect, test } from 'vitest';
 import { create as create_ticket, fixture } from '../tests/ticket_fixture.ts';
 import type { RequestContext } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
-import type { PermissionAnswer, Permit, Question } from '../connections/permissions/index.ts';
+import type { Acted, Caller, ProgramAction, ProgramAnswer } from '../connections/contracts.ts';
 import type { UpdateProjectBody } from '../projects/contracts.ts';
 import { updateProject } from '../projects/data/index.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
@@ -18,7 +18,7 @@ import * as data from './data.ts';
 import { create_project_together } from './projects.ts';
 import { judge } from './logic/request.ts';
 import type { RelayRequest } from './relay/contracts.ts';
-import type { RelayCheck, RelayDecision } from './relay/home.ts';
+import type { Refusal, RelayHandler } from './relay/home.ts';
 
 const AGENT: RequestContext = { principal: { kind: 'chief', id: 'chief' }, conversationId: 'talk' };
 const agent: GitHubCaller = { ctx: AGENT, ticket_id: null };
@@ -53,15 +53,21 @@ const clone = (repository: string) => ({
   body: null,
 });
 
-function start(answer: (request: Question) => PermissionAnswer | null = () => null) {
+/** What the program hears, and with which login the request went to GitHub. */
+interface Heard {
+  readonly refusal: Refusal | null;
+  readonly authorization: string | null | undefined;
+}
+type Asked = ProgramAction & { ctx: Caller };
+function start(answer: (request: Asked) => ProgramAnswer<never> | null = () => null) {
   const db = fixture();
-  const asked: Question[] = [];
+  const asked: Asked[] = [];
   const sign_ins: unknown[] = [];
   /** `account repository` pairs that GitHub opens, and those that it lets push. */
   const opens = new Map<string, { push: boolean }>();
-  const permit = (account_id: string) => ({ account_id }) as unknown as Permit;
-  const login_for = (value: Permit) => (value as unknown as { account_id: string }).account_id;
-  let decision: RelayDecision | undefined;
+  let heard: Heard | undefined;
+  /** What GitHub answers to the next request. */
+  let status = 200;
   const runtime = {
     database: db,
     client: {
@@ -70,32 +76,46 @@ function start(answer: (request: Question) => PermissionAnswer | null = () => nu
       repository_of_id: async (_login: string, id: string) =>
         id === '12' ? 'acorn-books/shop' : null,
       repository_of_nodes: async () => 'acorn-books/shop',
-      login_works: async () => false,
+      branch_heads: async (login: string) => new Map([['ticket/one', login]]),
     },
     relay: {
       serve: async (
         request: RelayRequest,
         _source: Readable,
         _response: ServerResponse,
-        check: RelayCheck,
+        handle: RelayHandler,
       ) => {
-        decision = await check(judge(request, current_body), current_body);
+        let authorization: string | null | undefined;
+        const refusal = await handle(judge(request, current_body), current_body, async (login) => {
+          authorization = login;
+          return { status, pass_on: async () => {} };
+        });
+        heard = { refusal, authorization };
       },
     },
-    permissions: {
-      ask: async (request: Question) => {
-        asked.push(request);
-        return answer(request) ?? { state: 'run', permit: permit(request.account_id) };
-      },
-      for_regular_staff: async (id: string) => permit(id),
-    },
-    accounts: {
-      program_login_for: login_for,
-      mark_signed_out: (id: string) =>
+    connections: {
+      // Each login that GitHub refuses is dead here. The test of Connections has the other case.
+      use: async <T>(
+        ctx: Caller | null,
+        action: ProgramAction,
+        act: (login: string) => Promise<Acted<T>>,
+      ): Promise<ProgramAnswer<T>> => {
+        if (ctx) asked.push({ ctx, ...action });
+        const other = ctx && answer({ ctx, ...action });
+        if (other) return other;
+        const acted = await act(action.account_id);
+        if (acted.signed_in) return { state: 'done', value: acted.value };
         db.write((tx) =>
-          tx.run("UPDATE connection_accounts SET state='signed_out' WHERE account_id=?", [id]),
-        ),
-      request_sign_in: async (...request: unknown[]) => void sign_ins.push(request.slice(1)),
+          tx.run("UPDATE connection_accounts SET state='signed_out' WHERE account_id=?", [
+            action.account_id,
+          ]),
+        );
+        return { state: 'signed_out', message: 'GitHub is signed out.' };
+      },
+      ask_for_sign_in: async (_ctx: unknown, ...request: unknown[]) => {
+        sign_ins.push(request);
+        return 'GitHub is signed out, and the User has the request in the chat.';
+      },
     },
   } as unknown as GitHubAccessRuntime;
   const access = new HomeGitHubAccess(runtime);
@@ -103,21 +123,23 @@ function start(answer: (request: Question) => PermissionAnswer | null = () => nu
   const decide = async (
     caller: GitHubCaller,
     { request, body }: { request: RelayRequest; body: Buffer | null },
-  ): Promise<RelayDecision> => {
+    github = 200,
+  ): Promise<Heard> => {
     current_body = body;
+    status = github;
     await access.serve(caller, request, Readable.from([]), {} as ServerResponse, {});
-    return decision!;
+    return heard!;
   };
   const login = async (...args: Parameters<typeof decide>) => {
     const made = await decide(...args);
-    if (made.state !== 'run') return made.message;
+    if (made.refusal) return made.refusal.message;
     return made.authorization?.replace(/^\w+ /, '') ?? null;
   };
-  return { db, asked, sign_ins, opens, decide, login };
+  return { db, access, asked, sign_ins, opens, decide, login };
 }
 
 test('the account follows the repository, then access, then the Project, and a named account wins', async () => {
-  const { db, asked, login, opens } = start();
+  const { db, access, asked, login, opens } = start();
   account(db, 'one', 'mira', 'active', 1);
   account(db, 'two', 'sam', 'active', 2);
   expect(await login(agent, api('GET', '/user'))).toBe('one');
@@ -136,7 +158,7 @@ test('the account follows the repository, then access, then the Project, and a n
   );
   expect(await login(agent, api('PUT', '/repositories/12/pulls/7/merge'))).toBe('two');
   expect(asked.at(-1)).toMatchObject({
-    actions: ['merge_pull_request'],
+    tools: ['merge_pull_request'],
     input: { repository: 'acorn-books/shop' },
   });
   const comment = {
@@ -165,6 +187,9 @@ test('the account follows the repository, then access, then the Project, and a n
   expect(
     db.read((sql) => data.account_of_repository(sql, 'acorn-books/site', 'project_vylo')),
   ).toBeNull();
+  // The home reads the branches of a lost machine in the same way, and never with another login.
+  const heads = () => access.branch_heads('acorn-books/shop', ['ticket/']);
+  expect(await heads()).toEqual(new Map([['ticket/one', 'two']]));
   // The account of a repository counts also when it is signed out. No other person acts there.
   db.write((tx) =>
     tx.run("UPDATE connection_accounts SET state='signed_out' WHERE account_id='two'"),
@@ -172,10 +197,11 @@ test('the account follows the repository, then access, then the Project, and a n
   expect(
     await login(agent, api('POST', '/repos/acorn-books/shop/issues', { title: 'x' })),
   ).toContain('signed out');
+  expect(await heads()).toBeNull();
 });
 
 test('the permission module gets the action, and its answer reaches the program', async () => {
-  let next: PermissionAnswer | null = null;
+  let next: ProgramAnswer<never> | null = null;
   const { db, asked, decide, login } = start(() => next);
   account(db, 'one', 'mira');
   await decide(
@@ -185,7 +211,7 @@ test('the permission module gets the action, and its answer reaches the program'
   expect(asked.at(-1)).toMatchObject({
     ctx: AGENT,
     account_id: 'one',
-    actions: ['merge_pull_request'],
+    tools: ['merge_pull_request'],
     input: { method: 'PUT', body: { merge_method: 'squash' } },
     after_allow: 'home_does_it',
   });
@@ -202,7 +228,7 @@ test('the permission module gets the action, and its answer reaches the program'
   next = { state: 'waiting', card_id: 'card-1' };
   expect(await login(agent, push)).toContain('card-1');
   expect(asked.at(-1)).toMatchObject({
-    actions: ['push_with_git'],
+    tools: ['push_with_git'],
     input: {
       repository: 'acorn-books/shop',
       changes: [{ ref: 'refs/heads/fix', before: null, after: commit }],
@@ -210,10 +236,9 @@ test('the permission module gets the action, and its answer reaches the program'
     after_allow: 'agent_repeats_it',
   });
   next = { state: 'blocked', reason: 'Merge is off.' };
-  expect(await decide(agent, push)).toMatchObject({
-    state: 'refused',
-    status: 403,
-    message: 'Regular Staff: Merge is off.',
+  expect(await decide(agent, push)).toEqual({
+    refusal: { status: 403, message: 'Regular Staff: Merge is off.' },
+    authorization: undefined,
   });
   // Its own checkout reads without an ask, and it can change nothing.
   const count = asked.length;
@@ -244,11 +269,14 @@ test('a Ticket waits for the GitHub sign-in or a machine update, and goes on aft
   relay(true);
   expect(blocker()).toBeNull();
   account(db, 'one', 'mira', 'signed_out');
-  const read = await decide(itself, clone('acorn-books/shop'));
   // Public code opens. GitHub hides private code, and only then does the Ticket wait.
-  expect(read).toMatchObject({ state: 'run', authorization: null });
+  expect(await decide(itself, clone('acorn-books/shop'))).toEqual({
+    refusal: null,
+    authorization: null,
+  });
   expect(blocker()).toBeNull();
-  expect(read.state === 'run' && (await read.explain!(401))).toContain('GitHub is not connected.');
+  const hidden = await decide(itself, clone('acorn-books/shop'), 401);
+  expect(hidden.refusal?.message).toContain('GitHub is not connected.');
   expect(blocker()).toContain('Waiting for a sign-in to GitHub');
   expect(await login(agent, api('POST', '/repos/acorn-books/shop/issues', {}))).toContain(
     'request in the chat',
@@ -257,10 +285,8 @@ test('a Ticket waits for the GitHub sign-in or a machine update, and goes on aft
   db.write((tx) => tx.run("UPDATE connection_accounts SET state='active'"));
   expect(blocker()).toBeNull();
   // GitHub ended the login later: the same Ticket waits again.
-  const ended = await decide(itself, clone('acorn-books/shop'));
-  expect(ended.state === 'run' && (await ended.explain!(401))).toContain(
-    'GitHub is not connected.',
-  );
+  const ended = await decide(itself, clone('acorn-books/shop'), 401);
+  expect(ended.refusal?.message).toContain('GitHub is not connected.');
   expect(blocker()).toContain('Waiting for a sign-in to GitHub');
 
   await two_accounts_in_one_ticket();
@@ -280,10 +306,10 @@ async function two_accounts_in_one_ticket(): Promise<void> {
   const blocker = () => db.read((sql) => data.github_blocker(sql, ticket.id, HOME_MACHINE_ID));
   const basic = (name: string) => Buffer.from(`x-access-token:${name}`).toString('base64');
   expect(await login(itself, clone('acorn-books/shop'))).toBe(basic('one'));
-  const second = await decide(itself, clone('sam-lab/engine'));
-  expect(second).toMatchObject({ authorization: `Basic ${basic('two')}` });
+  expect(await login(itself, clone('sam-lab/engine'))).toBe(basic('two'));
   // The login of Sam ends at GitHub. The account of Mira must not take its place.
-  expect(second.state === 'run' && (await second.explain!(401))).toContain('sam-lab/engine');
+  const ended = await decide(itself, clone('sam-lab/engine'), 401);
+  expect(ended.refusal?.message).toContain('sam-lab/engine');
   expect(await login(itself, clone('sam-lab/engine'))).toBeNull();
   expect(blocker()).toBe('Waiting for a sign-in to GitHub, to get sam-lab/engine');
   expect(await login(itself, clone('acorn-books/shop'))).toBe(basic('one'));

@@ -22,7 +22,7 @@ import { reads_that_nobody_looked_at } from '../connections/tools/doubtful_reads
 import { tool_effect } from '../connections/connector/tool_effect.ts';
 import { MATCHED_TOOLS } from '../github/logic/tools.ts';
 import { createConnectionRoutes } from '../connections/routes.ts';
-import type { ServiceProgram } from '../connections/service.ts';
+import type { Acted, Caller, ServiceProgram } from '../connections/contracts.ts';
 import {
   ConversationRoleMaterials,
   ConversationStartRequest,
@@ -329,36 +329,6 @@ test('an action reaches the service only as the permissions of its account say',
   expect(connector.calls).toHaveLength(before);
   await call('PUT', '/dangerous-mode', { enabled: false });
 
-  // `git` asks about all its tools at once, and a tool that nobody lists can do anything. A push runs again after "Allow once", one time.
-  const { permissions } = operations;
-  const ctx = {
-    principal: { kind: 'ticket', id: ticket_id },
-    conversationId: 'connections-conversation',
-  } as const;
-  const push = (input: object, conversationId: string | null = ctx.conversationId) =>
-    permissions.ask({
-      ctx: { ...ctx, conversationId },
-      account_id: account,
-      actions: ['list_notes', 'push'],
-      input: { ...input },
-      after_allow: 'agent_repeats_it',
-    });
-  expect(await push({ commit: 1 }, null)).toMatchObject({ state: 'blocked' });
-  const first = await push({ commit: 1 });
-  if (first.state !== 'waiting') throw new Error('the push did not wait');
-  expect((await card(first.card_id)).card.tool).toBe('push');
-  await answer(first.card_id, 'once');
-  expect((await push({ commit: 2 })).state).toBe('waiting');
-  const pushed = { commit: 1 };
-  const allowed = await push(pushed);
-  if (allowed.state !== 'run') throw new Error('the allowed push did not run');
-  pushed.commit = 3;
-  expect(allowed.permit).toMatchObject({ actions: ['list_notes', 'push'], input: { commit: 1 } });
-  expect(operations.accounts.login_for(allowed.permit).account_id).toBe(account);
-  expect(() => operations.accounts.login_for(allowed.permit)).toThrow('used before');
-  expect((await push({ commit: 1 })).state).toBe('waiting');
-  expect(connector.calls).toHaveLength(before);
-
   // One approval holds for one script, until the script changes.
   const script = { script_id: '/invented/check.py', name: 'check.py', sha256: 'a'.repeat(64) };
   const asked = await run(null, { script });
@@ -381,7 +351,7 @@ test('an action reaches the service only as the permissions of its account say',
     operations.run(memory, { account, tool, input: { method: 'GET', endpoint: '/notes' } });
   await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
   await expect(home_run('list_notes')).rejects.toThrow('not approved');
-  f.database.write((tx) => permissions.approve_built_in(tx, account, memory, 'reading'));
+  f.database.write((tx) => operations.permissions.approve_built_in(tx, account, memory, 'reading'));
   expect((await home_run('list_notes')).state).toBe('done');
   for (const blocked of ['add_note', 'unlabelled', null])
     await expect(home_run(blocked)).rejects.toThrow('can only read');
@@ -398,25 +368,40 @@ test('an action reaches the service only as the permissions of its account say',
   expect(raw('/notes/1', 'GET', { 'X-HTTP-Method-Override': 'DELETE' })).toBe(false);
 });
 
-// Gap: only GitHub signs in without the connector, and the home keeps that login itself.
-test('a short code signs in, adds a second account, and a disconnect says what GitHub confirmed', async () => {
+// Gap: only here does a program of ours, such as `git`, get a login. It signs in with a short code,
+// `use` gives the login for one allowed action, and one place decides that a refused login is dead.
+test('a program signs in with a short code, and acts only through one allowed use', async () => {
   let approved = false;
+  const dead = new Set<string>();
   const ended: string[] = [];
-  const { f, operations, connector, call, agent, card } = await home({
+  const sent_late: unknown[] = [];
+  const tool = (name: string, effect: 'read' | 'change') => ({
+    ...{ tool: name, effect },
+    ...{ description: '', input_schema: {} },
+  });
+  const { ticket_id, f, operations, connector, sent, call, agent, card } = await home({
     github: {
-      tools: [{ tool: 'read', description: '', effect: 'read', input_schema: {} }],
+      tools: [tool('read', 'read'), tool('push', 'change')],
       use_instead: '',
-      perform: async () => ({ ok: true, data: null }),
-      start_sign_in: async () => ({
-        user_code: 'ABCD-1234',
-        sign_in_url: 'https://invented.example/device',
-        expires_at: 1000,
-        poll: async () =>
-          approved
-            ? { state: 'approved', login: `${KEY}-of-${connector.person}` }
-            : { state: 'waiting' },
-      }),
-      end_login: async (login) => ended.push(login) < 2,
+      send: async (login, input) => {
+        const value = { ok: true, data: null } as const;
+        if (dead.has(login)) return { signed_in: false, pass_on: () => value };
+        sent_late.push(input);
+        return { signed_in: true, value };
+      },
+      login_works: async (login) => !dead.has(login),
+      sign_in: {
+        start: async () => ({
+          user_code: 'ABCD-1234',
+          sign_in_url: 'https://invented.example/device',
+          expires_at: 1000,
+          poll: async () =>
+            approved
+              ? { state: 'approved', login: `${KEY}-of-${connector.person}` }
+              : { state: 'waiting' },
+        }),
+        end: async (login) => ended.push(login) < 2,
+      },
     },
   });
   // The update leaves this for a home with Projects on GitHub.
@@ -439,17 +424,130 @@ test('a short code signs in, adds a second account, and a disconnect says what G
   expect((await card(asked.card_id)).state).toBe('connected');
   const second = await sign_in('sam');
   expect(second).not.toBe('left');
-  expect(operations.accounts.list().map(({ name, state }) => [name, state])).toEqual([
+  const states = () => operations.accounts.list().map(({ name, state }) => [name, state]);
+  expect(states()).toEqual([
     ['mira', 'active'],
     ['sam', 'active'],
   ]);
-  const { accounts, permissions } = operations;
-  expect(
-    accounts.program_login_for(await permissions.for_regular_staff(second, ['read'], {})),
-  ).toBe(`${KEY}-of-sam`);
   const saved = f.database.read((sql) => sql.all('SELECT * FROM connection_accounts'));
   expect(JSON.stringify(saved)).not.toContain(KEY);
 
+  const worker = {
+    principal: { kind: 'ticket', id: ticket_id },
+    conversationId: 'connections-conversation',
+  } as const;
+  const logins: string[] = [];
+  const works = async (login: string): Promise<Acted<string>> => {
+    logins.push(login);
+    return { signed_in: true, value: 'sent' };
+  };
+  const refuses = async (): Promise<Acted<string>> => ({
+    signed_in: false,
+    pass_on: () => 'You cannot push here.',
+  });
+  const push = (
+    input: object,
+    act = works,
+    {
+      caller = worker as Caller | null,
+      tools = ['read', 'push'],
+      after_allow = 'agent_repeats_it' as 'agent_repeats_it' | 'home_does_it',
+    } = {},
+  ) =>
+    operations.use(
+      caller,
+      { account_id: second, tools, input: { ...input }, after_allow, sign_in_reason: 'To push' },
+      act,
+    );
+  const answer = (used: Awaited<ReturnType<typeof push>>, value: string) => {
+    if (used.state !== 'waiting') throw new Error(`the push did not wait: ${used.state}`);
+    return call('POST', `/cards/${used.card_id}/answer`, { answer: value });
+  };
+  expect(await push({ commit: 1 })).toEqual({ state: 'done', value: 'sent' });
+  expect(logins.splice(0)).toEqual([`${KEY}-of-sam`]);
+  // Regular Staff itself only reads. Its named scripts need an approval.
+  await expect(push({}, works, { caller: null })).rejects.toThrow('only reads');
+  expect(await push({}, works, { caller: null, tools: ['read'] })).toMatchObject({ value: 'sent' });
+  const script = { built_in: 'boxes', name: 'Boxes' };
+  expect(await push({}, works, { caller: script })).toMatchObject({ state: 'blocked' });
+  f.database.write((tx) =>
+    operations.permissions.approve_built_in(tx, second, script, 'everything'),
+  );
+  expect(await push({}, works, { caller: script })).toMatchObject({ value: 'sent' });
+  logins.length = 0;
+
+  // All tools of one push count. After "Allow once" the same push runs again, one time.
+  await call('PATCH', `/accounts/${second}/permissions`, { permission: 'changes' });
+  const alone = { caller: { ...worker, conversationId: null } };
+  expect(await push({ commit: 1 }, works, alone)).toMatchObject({ state: 'blocked' });
+  const first = await push({ commit: 1 });
+  await answer(first, 'once');
+  expect((await push({ commit: 2 })).state).toBe('waiting');
+  expect(logins).toEqual([]);
+  expect(await push({ commit: 1 })).toMatchObject({ value: 'sent' });
+  expect((await push({ commit: 1 })).state).toBe('waiting');
+  expect(logins).toHaveLength(1);
+
+  // A pause of the home refuses the question before anything goes out. A push that already runs
+  // does not hold the pause back.
+  const { write_admission } = f.core;
+  let finish!: () => void;
+  const finished = new Promise<void>((resolve) => (finish = resolve));
+  const long = push({}, async () => (await finished, { signed_in: true, value: 'late' }), {
+    tools: ['read'],
+  });
+  await vi.waitFor(() => expect(write_admission.active).toBe(false));
+  write_admission.close('update', 'writes_closed');
+  await expect(push({}, works, { tools: ['read'] })).rejects.toThrow('Writes are paused');
+  expect(logins).toHaveLength(1);
+  write_admission.reopen('update');
+  finish();
+  expect(await long).toEqual({ state: 'done', value: 'late' });
+
+  // A refusal goes back whole while the login works.
+  await call('PATCH', `/accounts/${second}/permissions`, { permission: 'none' });
+  expect(await push({}, refuses)).toEqual({ state: 'done', value: 'You cannot push here.' });
+  expect(states()[1]).toEqual(['sam', 'active']);
+  // The User allows two changes late. The first is sent. Then the login ends before the answer.
+  await call('PATCH', `/accounts/${second}/permissions`, { permission: 'changes' });
+  const late = { after_allow: 'home_does_it' as const };
+  await answer(await push({ issue: 1 }, works, late), 'once');
+  await operations.cards.settled();
+  expect(sent_late).toEqual([{ issue: 1 }]);
+  const [held, after] = [
+    await push({ issue: 2 }, works, late),
+    await push({ issue: 3 }, works, late),
+  ];
+  dead.add(`${KEY}-of-sam`);
+  for (const waiting of [held, after]) {
+    await answer(waiting, 'once');
+    await operations.cards.settled();
+    expect((await card((waiting as { card_id: string }).card_id)).card).toMatchObject({
+      outcome: 'failed',
+      failure: expect.stringContaining('the User has the request in the chat'),
+    });
+    expect(JSON.stringify(sent.mock.calls.at(-1))).toContain('GitHub is signed out');
+  }
+  expect(sent_late).toHaveLength(1);
+  expect(states()[1]).toEqual(['sam', 'signed_out']);
+  const requests = f.database.read((sql) =>
+    sql.all<{ body: string }>('SELECT body FROM connection_cards').filter(({ body }) => {
+      const { state, card } = JSON.parse(body);
+      return state === 'pending' && card.type === 'sign_in' && card.account_id === second;
+    }),
+  );
+  expect(requests).toHaveLength(1);
+  // A direct push hears the same, and the sign-in opens the account again.
+  dead.clear();
+  expect(await sign_in('sam')).toBe(second);
+  dead.add(`${KEY}-of-sam`);
+  await call('PATCH', `/accounts/${second}/permissions`, { permission: 'none' });
+  expect(await push({}, refuses)).toMatchObject({
+    state: 'signed_out',
+    message: expect.stringContaining('the User has the request in the chat'),
+  });
+
+  const { accounts } = operations;
   expect(await accounts.disconnect(second)).toEqual({ ended: true });
   expect(await accounts.disconnect('left')).toEqual({ ended: false });
   expect(ended).toEqual([`${KEY}-of-sam`, `${KEY}-of-mira`]);
@@ -588,23 +686,10 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   await connect({ account_id: account });
   await call('PATCH', `/accounts/${account}/permissions`, { permission: 'changes' });
   const waits = (await agent('/run', { account, tool: 'add_note', input: {} })).json();
-  const push = async () =>
-    await operations.permissions.ask({
-      ctx: {
-        principal: { kind: 'ticket', id: ticket_id },
-        conversationId: 'connections-conversation',
-      },
-      account_id: account,
-      actions: ['push'],
-      input: {},
-      after_allow: 'agent_repeats_it',
-    });
-  const allowed = (await push()) as { card_id: string };
-  await call('POST', `/cards/${allowed.card_id}/answer`, { answer: 'once' });
+  const allowed = (await agent('/run', { account, tool: null, input: {} })).json();
   await connect({ account_id: account });
   for (const { card_id } of [waits, allowed]) expect((await card(card_id)).state).toBe('canceled');
   expect(JSON.stringify(sent.mock.calls.at(-1))).toContain('it can be another account');
-  expect((await push()).state).toBe('waiting');
 
   // After a restore, an old ask ends and each account waits for its own check.
   const old = (await agent('/run', { account, tool: 'add_note', input: {} })).json();

@@ -1,0 +1,57 @@
+/** What Accounts knows of a way to sign in. How a service does it stays behind this. */
+import type { ConnectStarted } from '../../../shared/connections.ts';
+import type { ConnectorAuth } from '../../connector/client.ts';
+import type { AccountRow } from '../data.ts';
+
+export interface NewLogin {
+  readonly connector_service: string;
+  readonly mcp_address: string | null;
+  /** The ID and secret that the person made at the service. */
+  readonly setup: Record<string, string> | null;
+  /** The login in the connector. */
+  readonly login_id: string;
+  /** Null: the connector knows it. */
+  readonly auth_type: string | null;
+  /** The login itself, only for a service whose own program adds it to its requests. */
+  readonly own_login: string | null;
+}
+export type SignInState =
+  | { readonly state: 'waiting' }
+  | { readonly state: 'approved'; readonly login: NewLogin }
+  | {
+      readonly state: 'timed_out' | 'failed' | 'not_approved';
+      /** For the person, when there is more to say than that it failed. */
+      readonly message?: string;
+    };
+export interface StartedSignIn {
+  readonly started: ConnectStarted;
+  /** The mark that the service sends back with the person. */
+  readonly oauth_state: string | null;
+  /** Nobody comes back to the home from this sign-in, so the home must look itself. */
+  readonly home_follows: boolean;
+  poll(): Promise<SignInState>;
+}
+export interface SignInWanted {
+  readonly service: string;
+  readonly mcp_address: string | null;
+  readonly setup: Record<string, string> | null;
+}
+export interface FieldsEntered {
+  readonly service: string;
+  readonly mcp_address: string | null;
+  readonly auth_type: 'api_key' | 'custom_credential';
+  readonly fields: Record<string, string>;
+}
+export interface WaysToSignIn {
+  /** Those of the connector's ways that fit this service. */
+  offered(ways: ConnectorAuth[]): ConnectorAuth[];
+  start(wanted: SignInWanted, public_origin: string): Promise<StartedSignIn>;
+  connect(entered: FieldsEntered): Promise<NewLogin>;
+  /** Asks the service with a small read. Null if it has none that is safe to call alone. */
+  works(row: AccountRow): Promise<boolean | null>;
+  /**
+   * Ends a login that no account uses now. False: the service did not confirm it. Null: there is
+   * nothing to end, because a key belongs to the person.
+   */
+  end(row: AccountRow): Promise<boolean | null>;
+}
