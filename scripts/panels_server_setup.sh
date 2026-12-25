@@ -590,8 +590,8 @@ sys.exit(subprocess.call(sys.argv[2:], timeout=int(sys.argv[1])))
   if ! command -v crontab >/dev/null; then
     echo "Install cron."
     install_packages cron-not-installed "The install of cron" \
-      sh -c 'apt-get update --quiet; apt-get install --yes --quiet cron || exit 1'
-    command -v crontab >/dev/null || echo "cron is missing. The setup goes on without it."
+      sh -c 'apt-get update --quiet; apt-get install --yes --quiet --no-install-recommends cron || exit 1'
+    systemctl enable --now cron || echo "cron does not run. The setup goes on without it."
   fi
 
   report step tailscale

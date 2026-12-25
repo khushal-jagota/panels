@@ -28,7 +28,8 @@ sudo -n sh -s -- "$(id -un)" "$(id -u)" >&2 <<'ROOT'
 set -eu
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq -o Acquire::Retries=5
-apt-get install -y -qq -o Acquire::Retries=5 libpam-systemd dbus-user-session polkitd cron
+apt-get install -y -qq -o Acquire::Retries=5 libpam-systemd dbus-user-session polkitd
+apt-get install -y -qq --no-install-recommends -o Acquire::Retries=5 cron
 mkdir -p /var/lib/systemd/linger
 : > "/var/lib/systemd/linger/$1"
 systemctl start "user@$2"

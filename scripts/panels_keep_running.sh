@@ -91,7 +91,8 @@ CRON
   if [ -n "$packages" ] && ! command -v crontab >/dev/null; then
     command -v apt-get >/dev/null || fail "Install cron yourself. The protection is on."
     export DEBIAN_FRONTEND=noninteractive
-    apt-get update -qq && apt-get install -y -qq cron \
+    # Debian also recommends a mail server for cron. Nobody asked for one.
+    apt-get update -qq && apt-get install -y -qq --no-install-recommends cron \
       || fail "cron did not install. The protection is on."
     # A container image can forbid that a new package starts its service.
     systemctl enable --now cron
