@@ -15,6 +15,7 @@ import { connection_paths } from '../connections/vault.ts';
 import { ConnectorProcess } from '../connections/connector/process.ts';
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
 import { check_early_renewal } from '../connections/testing/early_renewal.ts';
+import { check_machine_without_home, check_what_travels } from '../connections/testing/replica.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
 import { is_raw_read } from '../connections/permissions/logic/raw_reads.ts';
 import { mark_restored, unsettled_restore } from '../connections/restored.ts';
@@ -403,6 +404,7 @@ test('a program signs in with a short code, and acts only through one allowed us
         return { signed_in: true, value };
       },
       login_works: async (login) => !dead.has(login),
+      facts_for_machine: () => null,
       sign_in: {
         start: async () => ({
           user_code: 'ABCD-1234',
@@ -784,6 +786,8 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   expect(tools.find(({ tool }) => tool === 'send_email')!.effect).toBe('change');
   await check_connector_borders(process, real.files, { github: MATCHED_TOOLS });
   await check_early_renewal();
+  check_what_travels();
+  await check_machine_without_home();
   // Risk: the connector changes a login after a move of the home copied it, or never works again.
   await process.rest();
   expect(

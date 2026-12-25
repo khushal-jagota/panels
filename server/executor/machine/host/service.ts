@@ -65,6 +65,8 @@ import { production_server_move } from '../server_move/production.ts';
 import type { MachineServerMove } from '../server_move/runner.ts';
 import { GitHubMachine } from '../../../github/machine.ts';
 import { MachineGitHubAccess } from '../../../github/relay/machine_access.ts';
+import { MachineDoor } from '../../../connections/replica/door.ts';
+import { home_fault } from '../transport/errors.ts';
 import type { MachineCatalog } from '../catalog/index.ts';
 import { failure_detail } from '../failure_detail.ts';
 import type {
@@ -109,6 +111,7 @@ export class MachineHostService {
   readonly gateway_outbox: GatewayOutbox;
   readonly github: GitHubMachine;
   readonly github_access: MachineGitHubAccess;
+  readonly connections: MachineDoor;
   readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
   readonly lease: MachineLeaseLoop;
@@ -333,12 +336,23 @@ export class MachineHostService {
       on_failure,
     });
     this.gateway_outbox = new GatewayOutbox(outbox);
+    this.connections = new MachineDoor({
+      folder: join(configuration.paths.root, 'connections-copy'),
+      child_processes: this.child_processes,
+      programs: {},
+      home: {
+        near: () => this.lease.near(),
+        fault: home_fault,
+        fetch_copy: () => this.client.connections_copy(this.controller.signal),
+        log_done: (done) => this.client.connections_done(done, this.controller.signal),
+      },
+    });
     this.gateway = new AgentGateway({
       simulators,
       runner: this.runner,
       outbox: this.gateway_outbox,
       presence: this.presence,
-      home: { near: () => this.lease.near() },
+      connections: this.connections,
       client: this.client,
       request_exit: () => this.request_exit(0),
       settle_catalogs: () => this.catalog.settle(),
@@ -411,7 +425,10 @@ export class MachineHostService {
       }),
       updates: this.updates,
       server_move: this.server_move,
-      after_lease: () => this.follow_file_sync(),
+      after_lease: (connections_copy) => {
+        this.follow_file_sync();
+        this.connections.leased(connections_copy);
+      },
       driver_kinds: adapters.drivers.map((driver) => driver.driver_kind),
       replaced: () => this.request_exit(1),
       holds_old_server:
@@ -656,6 +673,7 @@ export class MachineHostService {
       this.controller.abort();
       for (const owner of [
         this.gateway,
+        this.connections,
         this.github_access,
         this.previews,
         this.mailbox,

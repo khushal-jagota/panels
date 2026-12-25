@@ -6,6 +6,7 @@ import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import type { WorkMoveOperation, WorkMoveOwner } from '../work_moves/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
+import { forget_copies } from '../connections/copies.ts';
 import { settle_commands_of_removed_machine } from '../executor/data/mailbox.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import { machine_can_run, machine_driver_kinds } from '../executor/machine_drivers.ts';
@@ -219,6 +220,8 @@ export class MachineRemovals {
   private async finish(machine_id: string): Promise<void> {
     const { database } = this.services;
     const settled = database.write((tx) => {
+      // It answers, so it hears of the removal and deletes its files.
+      forget_copies(tx, machine_id);
       // Work can come to the machine while it checks.
       this.require_no_work(tx, machine_id, this.removable(tx, machine_id).name);
       return this.end_runs(tx, machine_id);
@@ -306,6 +309,7 @@ export class MachineRemovals {
  */
 export function record_kept_work(tx: TransactionSql, machine_id: string, kept: KeptWork): void {
   if (!machine_is_removed(tx, machine_id) && kept.erase_error === undefined) return;
+  if (kept.erase_error === undefined) forget_copies(tx, machine_id);
   tx.run('UPDATE machines SET kept_work_json=? WHERE machine_id=?', [
     kept.count || kept.erase_error !== undefined ? JSON.stringify(kept) : null,
     machine_id,

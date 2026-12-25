@@ -34,6 +34,10 @@ const connection_doors: Readonly<Record<string, RegExp | null>> = {
   'keys/routes.ts': /^server\/areas\.ts$/,
   'keys/requests/data.ts': /^server\/areas\.ts$/,
   'cards/data.ts': /^server\/areas\.ts$/,
+  'copies.ts': /^server\/(?:app\.ts$|executor\/app_transport\.ts$|machines\/)/,
+  'request.ts': /^server\/executor\/machine\/ipc\//,
+  'replica/door.ts': /^server\/(?:executor\/machine|github\/relay)\//,
+  'replica/contracts.ts': /^server\/executor\/(?:app_transport\.ts$|machine\/transport\/)/,
   'cli/index.ts': /^server\/cli\/main\.ts$/,
   'keys/cli/index.ts': /^server\/cli\/main\.ts$/,
 };
@@ -46,7 +50,7 @@ const connection_table_owners =
   /^server\/(?:areas\.ts$|connections\/|core\/database\/schema_steps\/|environments\/updates\/installer\/testing\/|tools\/)|\.test\.ts$/;
 const connector_import = /['"][^'"]*\bconnector\/(?:client|process|child)\.ts['"]/;
 const connector_owners =
-  /^server\/connections\/(?:connector\/|accounts\/|act\.ts$|service\.ts$|compose\.ts$|testing\/connector_borders\.ts$)/;
+  /^server\/connections\/(?:connector\/|accounts\/|act\.ts$|replica\/machine\.ts$|service\.ts$|compose\.ts$|testing\/connector_borders\.ts$)/;
 const permission_tables =
   /\bconnection_(?:tool_choices|script_approvals|permission_changes|dangerous_mode)\b/;
 const permission_table_owners =
