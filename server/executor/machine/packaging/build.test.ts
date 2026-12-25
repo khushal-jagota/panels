@@ -53,6 +53,11 @@ test('Mac package carries the shared launcher, no account path, and refuses a no
     await put(join(modules, '.package-lock.json'), '{"packages":{}}');
     await put(join(modules, 'better-sqlite3/build/Makefile'), '/scratch/first/native');
     await put(join(modules, 'better-sqlite3/build/config.gypi'), '{"prefix":"/scratch/first"}');
+    const compiled = [
+      'ssh2/lib/protocol/crypto/build/Release/sshcrypto.node',
+      'cpu-features/build/Release/cpufeatures.node',
+    ];
+    for (const name of compiled) await put(join(modules, name), native);
     for (const [name, version] of Object.entries(dependencies))
       await put(join(modules, name, 'package.json'), JSON.stringify({ name, version }));
     await put(join(modules, 'better-sqlite3/prebuilds/darwin-arm64.node'), native);
@@ -112,6 +117,7 @@ test('Mac package carries the shared launcher, no account path, and refuses a no
     );
     expect(members).not.toContain('server/node_modules/better-sqlite3/build/Makefile');
     expect(members).not.toContain('server/node_modules/better-sqlite3/build/config.gypi');
+    for (const name of compiled) expect(members).not.toContain('server/node_modules/' + name);
     // The executor always names the Claude it runs, so the SDK's bundled copy stays out.
     expect(
       members.filter((path) => path.includes('@anthropic-ai/claude-agent-sdk-darwin-arm64')),
