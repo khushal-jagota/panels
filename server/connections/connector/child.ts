@@ -10,6 +10,7 @@ import type { Socket } from 'node:net';
 import { createConnectorRuntime, type ConnectorRuntime } from '@oomol-lab/open-connector';
 import { LoginTurns } from '../login_turns.ts';
 import { EarlyClock } from './early_clock.ts';
+import { circleback } from './circleback.ts';
 import { google_contacts } from './google_contacts.ts';
 import { LOGIN_HEADER } from './messages.ts';
 import type {
@@ -120,7 +121,7 @@ process.on('message', (message: ConnectorMessage) => {
       beforeAttempt: ({ context }) =>
         clock.may_send(context.operation) ? { allow: true } : { allow: false },
     },
-    customProviders: [google_contacts],
+    customProviders: [google_contacts, circleback],
     customMcpOAuthClient: { clientName: 'Regular Staff' },
   }).then(
     (created) => {

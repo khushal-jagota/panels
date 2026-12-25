@@ -1,6 +1,7 @@
 /** The posts of the person and the posts that name them. GBrain has only a recipe for X. */
-import type { AskService, Reader, SourcePage } from './contracts.ts';
-import { list_of, record_of, text_of } from './records.ts';
+import type { OutsidePage } from '../../memory/contracts.ts';
+import type { AskService, Reader } from './contracts.ts';
+import { list_of, page_part, record_of, text_of } from './records.ts';
 
 /** X charges for each post, so the first read stops after this many pages of 100. */
 const MAXIMUM_PAGES = 5;
@@ -60,13 +61,14 @@ async function new_posts(
   }
   return { posts, newest };
 }
-function page({ post, author }: { post: unknown; author: string }, title: string): SourcePage {
+function page({ post, author }: { post: unknown; author: string }, title: string): OutsidePage {
   const id = text_of(post, 'id');
   const written = text_of(post, 'created_at');
   // A long post has its whole text only here.
   const text = text_of(record_of(post, 'note_tweet'), 'text') || text_of(post, 'text');
   return {
-    slug: `x/${id}`,
+    slug: `x/${page_part(id)}`,
+    type: 'tweet',
     title: `${title}, ${written.slice(0, 10)}`,
     date: written.slice(0, 10),
     text: `${author}, ${written}\n\n${text}\n\nhttps://x.com/i/status/${id}`,

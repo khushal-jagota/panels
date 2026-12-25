@@ -91,6 +91,36 @@ export interface MemoryCommandDescription {
   readonly input_schema: unknown;
 }
 
+// For the sources outside, such as mail.
+
+/** The same slug again replaces the page. GBrain takes facts only from these types. */
+export interface OutsidePage {
+  readonly slug: string;
+  readonly type: 'note' | 'tweet' | 'meeting';
+  readonly title: string;
+  readonly date: string;
+  readonly text: string;
+}
+/** One place that the memory learns from. GBrain keeps where it stopped, under this ID. */
+export interface OutsideSource {
+  /** At most 32 small letters, digits and hyphens. */
+  readonly id: string;
+  /** GBrain reads it itself, or it gets the new pages. */
+  readonly from:
+    | {
+        /** The options of `gbrain sources add`. */
+        readonly options: readonly string[];
+        /** Only the process of this reading gets it. */
+        readonly environment: Readonly<Record<string, string>>;
+      }
+    | { readonly pages: readonly OutsidePage[] };
+}
+export interface MemoryReading {
+  readonly time_zone: string;
+  /** Ends when GBrain has all that is new. */
+  read(source: OutsideSource): Promise<void>;
+}
+
 // Between the front, the brain and the agents.
 
 export type SearchService = 'voyage';

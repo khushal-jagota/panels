@@ -175,6 +175,11 @@ export class ServerServices {
     (value, stop) => value.close(stop),
     (value) => value.cards.settled(),
   );
+  readonly memory_sources = this.resources.service<MemorySources>(
+    'memory sources',
+    (value) => value.close(),
+    (value) => value.settled(),
+  );
   readonly github = this.resources.service<HomeGitHub>(
     'GitHub access',
     (value, stop) => value.close(stop),
@@ -355,6 +360,10 @@ export class ServerServices {
           )
         : undefined;
     this.connections.own(connections);
+    if (connections)
+      this.memory_sources.own(
+        new MemorySources({ database, connections, now: () => clock.nowUnix() }),
+      );
     const github_access = github && connections ? github.connect(database, connections) : undefined;
     const uploads = new AttachmentUploadService(database, config.db_path, {
       signal: media_lifetime.signal,
@@ -551,15 +560,8 @@ export class ServerServices {
         ...(this.memory.value
           ? [{ prefix: '/api', routes: create_memory_routes(this.memory.value) }]
           : []),
-        ...(connections
-          ? [
-              {
-                prefix: '/api',
-                routes: create_memory_source_routes(
-                  new MemorySources({ database, connections, now: () => clock.nowUnix() }),
-                ),
-              },
-            ]
+        ...(this.memory_sources.value
+          ? [{ prefix: '/api', routes: create_memory_source_routes(this.memory_sources.value) }]
           : []),
         ...(environments?.areas ?? []),
         { prefix: '/api', routes: createDriverRoutes(backendServices) },
@@ -760,6 +762,7 @@ export class ServerServices {
         this.connections.value?.start_checks();
         this.assert_startup_open();
         this.memory.value?.start();
+        this.memory_sources.value?.start(() => this.memory.value?.reading() ?? null);
         normal_started = true;
       });
       return normal_starting;

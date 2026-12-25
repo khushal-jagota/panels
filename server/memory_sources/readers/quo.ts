@@ -1,6 +1,7 @@
 /** Text messages and calls of Quo, with one page for each conversation and day. */
-import type { AskService, Reader, SourcePage } from './contracts.ts';
-import { list_of, record_of, text_of } from './records.ts';
+import type { OutsidePage } from '../../memory/contracts.ts';
+import type { AskService, Reader } from './contracts.ts';
+import { list_of, page_part, record_of, text_of } from './records.ts';
 
 const DAY = 24 * 60 * 60;
 /** The first read goes back this far. */
@@ -16,7 +17,7 @@ export const read_quo: Reader = async (ask, saved, now) => {
   );
   const talks = await all(ask, 'list_conversations', { updatedAfter: day, maxResults: 100 });
   const names = talks.length ? await contact_names(ask) : new Map<string, string>();
-  const pages: SourcePage[] = [];
+  const pages: OutsidePage[] = [];
   for (const talk of talks) {
     const phoneNumberId = text_of(talk, 'phoneNumberId');
     const participants = list_of(talk, 'participants').filter(
@@ -34,7 +35,8 @@ export const read_quo: Reader = async (ask, saved, now) => {
     const by_day = Map.groupBy(items, (item) => text_of(item, 'createdAt').slice(0, 10));
     for (const [date, found] of by_day)
       pages.push({
-        slug: `quo/${text_of(talk, 'id')}/${date}`,
+        slug: `quo/${page_part(text_of(talk, 'id'))}/${date}`,
+        type: 'note',
         title: `Quo with ${people}, ${date}`,
         date,
         text: found.map((item) => said(item, line, names)).join('\n'),

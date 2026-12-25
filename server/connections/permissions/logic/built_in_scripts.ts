@@ -79,6 +79,7 @@ const MEMORY: Readonly<Record<string, ServiceReads>> = {
       'list_calls',
     ],
   },
+  circleback: { tools: ['list_meetings', 'get_transcript'] },
 };
 const BUILT_IN_SCRIPTS: Readonly<
   Record<string, { own_switch: boolean; reads: Readonly<Record<string, ServiceReads>> }>

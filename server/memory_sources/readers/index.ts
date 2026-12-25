@@ -1,12 +1,16 @@
 /** The services that GBrain cannot read itself. */
+import { read_circleback } from './circleback.ts';
 import { read_quo } from './quo.ts';
 import { read_x } from './x.ts';
 import type { AskService, Reader, ReadResult } from './contracts.ts';
 
-export { ReadRefused } from './contracts.ts';
-export type { AskService, ReadResult, SourcePage } from './contracts.ts';
+export type { AskService } from './contracts.ts';
 
-const READERS: Readonly<Record<string, Reader>> = { twitter: read_x, quo: read_quo };
+const READERS: Readonly<Record<string, Reader>> = {
+  twitter: read_x,
+  quo: read_quo,
+  circleback: read_circleback,
+};
 
 export async function read_service(
   service: string,

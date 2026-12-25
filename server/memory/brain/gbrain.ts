@@ -47,6 +47,7 @@ export function model_name(model: AgentModel): string {
   const own = started_by_gbrain(model);
   return own ? `${own.provider}:${model.program!.model}` : `litellm:${model.name}`;
 }
+type RunOptions = Parameters<typeof run_command>[3] & { readonly extra?: Environment };
 interface Transfer {
   readonly owner_epoch: string;
   readonly manifest: { readonly digest: string };
@@ -91,13 +92,15 @@ export class GBrain {
   }
   run(
     args: readonly string[],
-    options?: Parameters<typeof run_command>[3],
+    options?: RunOptions,
   ): Promise<CommandResult> {
     const { children, program, signal } = this.#access;
-    return run_command(children, [program, ...args], this.#environment, { signal, ...options });
+    const { extra, ...limits } = options ?? {};
+    const environment = { ...this.#environment, ...extra };
+    return run_command(children, [program, ...args], environment, { signal, ...limits });
   }
-  async must(args: readonly string[]): Promise<string> {
-    const result = await this.run(args);
+  async must(args: readonly string[], options?: RunOptions): Promise<string> {
+    const result = await this.run(args, options);
     if (result.code !== 0) throw new MemoryCommandFailed(`gbrain ${args[0]}`, result);
     return result.out;
   }

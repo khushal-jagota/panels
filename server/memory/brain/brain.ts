@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, writeFileSync } from 'node:fs';
-import { cp, readdir, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { cp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { PlannerError } from '../../core/contracts.ts';
 import type { OwnedChildProcesses, StopOptions } from '../../lifecycle/contracts.ts';
@@ -14,6 +14,7 @@ import type {
   MemoryCommandAnswer,
   MemoryCommandDescription,
   MemoryTokens,
+  OutsideSource,
 } from '../contracts.ts';
 import type { MemoryFolder } from '../folder.ts';
 import { GBrainClient } from './client.ts';
@@ -55,7 +56,10 @@ interface RunningBrain {
   models: ChosenModels | null;
   gbrain: GBrain;
   client: GBrainClient;
-  night: Promise<unknown>;
+  /** What a stop ends and waits for: the night and the readings. */
+  readonly work: Set<Promise<unknown>>;
+  /** The sources outside that GBrain knows, asked one time. */
+  sources: Promise<Set<string>> | null;
 }
 const token_in = /gbrain_[A-Za-z0-9_-]+/;
 /** The answers of `gbrain doctor --alert`. */
@@ -112,7 +116,7 @@ export class Brain {
     running.stopping.abort(new Error('The memory was turned off'));
     await Promise.all([
       this.#stop_children(running, ['job_worker', 'server'], PROGRAMS_STOP_SECONDS),
-      running.night,
+      ...running.work,
     ]);
     try {
       await write_memory_copy(this.#options.folder, running.postgres);
@@ -133,12 +137,18 @@ export class Brain {
   /** Null when a stop ended it. */
   async night(): Promise<{ readonly completed: boolean; readonly healthy: boolean } | null> {
     const running = this.#ready();
-    const night = this.#run_night(running).catch((error: unknown) => {
-      if (running.stopping.signal.aborted) return null;
-      throw error;
-    });
-    running.night = night.catch(() => {});
-    return night;
+    return this.#until_stop(
+      running,
+      this.#run_night(running).catch((error: unknown) => {
+        if (running.stopping.signal.aborted) return null;
+        throw error;
+      }),
+    );
+  }
+  /** Brings what is new in one source outside into the memory. */
+  async read(source: OutsideSource): Promise<void> {
+    const running = this.#ready();
+    return this.#until_stop(running, this.#read(running, source));
   }
   /** The steps that GBrain stopped after some failures can run again. */
   async try_again(): Promise<void> {
@@ -202,7 +212,8 @@ export class Brain {
       models: null,
       gbrain: undefined as unknown as GBrain,
       client: undefined as unknown as GBrainClient,
-      night: Promise.resolve(),
+      work: new Set(),
+      sources: null,
     };
     // A stop during the start must find the programs.
     this.#running = running;
@@ -290,6 +301,8 @@ export class Brain {
       'agent.use_gateway_loop': 'true',
       'dream.patterns.source_slug_prefix': NOTES_FOLDER,
       'cycle.timezone': settings.time_zone,
+      // Such as a private Slack channel that the person chose. All agents here work for this person.
+      'search.remote_private_pages': 'visible',
       ...(models && {
         'models.tier.utility': model_name(models.small),
         'models.tier.reasoning': model_name(models.middle),
@@ -388,6 +401,40 @@ export class Brain {
     void watch(running.programs.get(name)!);
   }
 
+  async #until_stop<T>(running: RunningBrain, work: Promise<T>): Promise<T> {
+    const ended = work.catch(() => {});
+    running.work.add(ended);
+    void ended.then(() => running.work.delete(ended));
+    return work;
+  }
+  async #read(running: RunningBrain, { id, from }: OutsideSource): Promise<void> {
+    const { gbrain, stopping } = running;
+    const { signal } = stopping;
+    const own = 'pages' in from;
+    const extra = own ? {} : from.environment;
+    const folder = join(this.#options.folder.outside_pages, id);
+    if (own) {
+      // Without the folder, as after a restore, GBrain refuses the source.
+      await mkdir(folder, { recursive: true, mode: 0o700 });
+      for (const { slug, text, ...fields } of from.pages) {
+        const path = join(folder, `${slug}.md`);
+        const head = Object.entries(fields).map(([name, value]) => `${name}: ${JSON.stringify(value)}`);
+        await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+        await writeFile(path, ['---', ...head, '---', '', text, ''].join('\n'), { mode: 0o600 });
+      }
+    }
+    const sources = await (running.sources ??= known_sources(gbrain).catch((error: unknown) => {
+      running.sources = null;
+      throw error;
+    }));
+    if (!sources.has(id)) {
+      const options = own ? ['--path', folder, '--force'] : from.options;
+      // Agents search only the shared sources.
+      await gbrain.must(['sources', 'add', id, ...options, '--federated'], { extra, signal });
+      sources.add(id);
+    }
+    await gbrain.must(['sync', '--source', id], { extra, signal, limit_seconds: null });
+  }
   async #run_night({ gbrain, stopping: { signal } }: RunningBrain) {
     const { logs } = this.#options.folder;
     const night = await gbrain.run(['dream', '--source', 'default', '--json'], {
@@ -416,7 +463,7 @@ export class Brain {
     running.stopping.abort(new Error('The memory stops'));
     await Promise.all([
       this.#stop_children(running, ['job_worker', 'server'], seconds),
-      running.night,
+      ...running.work,
     ]);
     await this.#stop_children(running, ['postgres'], DATABASE_FILES_STOP_SECONDS, 'SIGINT');
   }
@@ -438,4 +485,10 @@ export class Brain {
       }),
     );
   }
+}
+async function known_sources(gbrain: GBrain): Promise<Set<string>> {
+  const { sources } = JSON.parse(await gbrain.must(['sources', 'list', '--json'])) as {
+    sources: { id: string }[];
+  };
+  return new Set(sources.map(({ id }) => id));
 }

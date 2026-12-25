@@ -33,6 +33,10 @@ export class MemoryFolder {
   get pages() {
     return join(this.root, 'pages');
   }
+  /** Pages of the outside sources that GBrain cannot read itself. GBrain keeps a page without its file. */
+  get outside_pages() {
+    return join(this.root, 'outside-pages');
+  }
   get audit() {
     return join(this.root, 'audit');
   }

@@ -76,6 +76,11 @@ export class Accounts {
         ),
     );
   }
+  /** The ID that the service gives this person, for Google the address. It outlives the account. */
+  person(account_id: string): string | null {
+    return this.runtime.database.read((sql) => data.read_account(sql, account_id))
+      .provider_account_id;
+  }
   show(account_id: string): ConnectionAccount {
     const { database, permissions } = this.runtime;
     return database.read((sql) =>

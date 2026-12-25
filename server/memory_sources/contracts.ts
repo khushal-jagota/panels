@@ -12,6 +12,7 @@ export const MEMORY_SERVICES = [
   'github',
   'twitter',
   'quo',
+  'circleback',
 ] as const;
 export type MemoryService = (typeof MEMORY_SERVICES)[number];
 export const has_channels = (service: string): boolean =>
@@ -34,6 +35,8 @@ export interface MemoryLink {
   readonly link_id: string;
   readonly url: string;
   readonly kind: 'youtube_channel' | 'youtube_playlist' | 'feed';
+  /** The last reading found no videos, episodes or posts there. */
+  readonly unreadable: boolean;
 }
 export interface MemorySourcesView {
   readonly accounts: readonly MemoryAccount[];
