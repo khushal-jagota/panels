@@ -40,7 +40,7 @@ The Manager is yours, like any other. To change how it works, tell it what you w
 
 ## Read before you add
 
-A package is only text, but agents that [[Permissions|can do a lot on your computer]] follow that text. Other people can publish packages too, so read all of such a package on its page before you add it.
+A package is text that your agents follow. Other people can publish packages too, so read the whole text on its page before you add one.
 
 ## Make your own
 
