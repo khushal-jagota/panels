@@ -8,7 +8,7 @@
   import { cardAnswers } from "../../lib/conversation/connectionCard";
   import { CREDENTIAL_REQUEST_READ_ONLY } from "../../lib/conversation/credentialRequest.svelte";
   import { queries } from "../../lib/queryCatalogue";
-  import { errorMessage } from "../../lib/ui";
+  import { connectionProblem } from "../../lib/connections/problem";
   import Button from "../Button.svelte";
   import AskOptionContent from "../conversation/AskOptionContent.svelte";
   import AskShell from "../conversation/AskShell.svelte";
@@ -19,7 +19,12 @@
   import ServiceIcon from "./ServiceIcon.svelte";
 
   /* One card of a connected service, in the chat, or in Review with `requester`. */
-  let { card: saved, requester = null }: { card: ConnectionCardRowBody; requester?: string | null } = $props();
+  let { card: saved, requester = null, onanswer }: {
+    card: ConnectionCardRowBody;
+    requester?: string | null;
+    /** The owner answers or connects. The queue can drop the card before the answer comes back. */
+    onanswer?: () => void;
+  } = $props();
   const inReview = $derived(requester !== null);
   const paneReadOnly = getContext<(() => boolean) | undefined>(CREDENTIAL_REQUEST_READ_ONLY);
   const readOnly = $derived(paneReadOnly?.() ?? false);
@@ -48,15 +53,16 @@
       const next = await send(card_id);
       if (body.card_id === card_id) pressed = next;
     } catch (problem) {
-      error = errorMessage(problem);
+      error = connectionProblem(problem);
     } finally {
       busy = false;
     }
   }
-  const answer = (value: CardAnswer) => void act(cardId => answerCard(cardId, value));
+  const answer = (value: CardAnswer) => void act(cardId => { onanswer?.(); return answerCard(cardId, value); });
   const retry = () => void act(retryCardDelivery);
   function connect(): void {
     if (card.type !== "sign_in") return;
+    onanswer?.();
     const account = accounts.data?.accounts.find(item => item.account_id === card.account_id);
     if (account) signInAgain(account);
     else connectService({ service: card.service, name: card.service_name });

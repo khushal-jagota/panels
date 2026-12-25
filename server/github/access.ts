@@ -36,7 +36,7 @@ import { ticket_pull_requests, ticket_pull_requests_question } from './pull_requ
 import type { RelayRequest } from './relay/contracts.ts';
 import type { HeldAnswer, HomeGitHubRelay, Refusal, SendWithLogin } from './relay/home.ts';
 
-const NO_REFUSAL = { status: null, retry_after: null, link: null };
+const NO_REFUSAL = { status: null, retry_after: null, link: null, unclear: false };
 const NO_ACCESS = [401, 403, 404];
 const refused = (message: string, status = 403): Refusal => ({
   status,
@@ -417,7 +417,13 @@ export async function send_allowed(
   if (answer === null)
     return {
       signed_in: true,
-      value: { ok: false, ...NO_REFUSAL, code: NO_ANSWER, message: NO_ANSWER_MESSAGE },
+      value: {
+        ok: false,
+        ...NO_REFUSAL,
+        code: NO_ANSWER,
+        message: NO_ANSWER_MESSAGE,
+        unclear: true,
+      },
     };
   const value = outcome_of(String(input.path), answer);
   return answer.status === 401
@@ -440,6 +446,7 @@ function outcome_of(path: string, { status, text }: GitHubAnswer): ConnectorOutc
     ok: false,
     ...NO_REFUSAL,
     status,
+    unclear: status >= 500,
     code: 'github_refused',
     message: String(
       (is_record(result) ? result.message : null) ?? first?.message ?? `GitHub answered ${status}.`,

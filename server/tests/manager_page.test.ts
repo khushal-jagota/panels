@@ -12,8 +12,14 @@ import { CHIEF } from '../core/contracts.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { routes as file_routes } from '../files/routes.ts';
 import { FILE_PART_QUERY } from '../files/contracts.ts';
+import { create_measure } from '../measures/actions.ts';
+import { write_value } from '../measures/manual.ts';
+import { configure_page_documents } from '../pages/manager_documents.ts';
 import { routes as manager_routes } from '../managers/routes.ts';
-import { ManagerDocumentResources } from '../managers/resource_versions.ts';
+import {
+  configure_manager_resources,
+  ManagerDocumentResources,
+} from '../managers/resource_versions.ts';
 import { createRoutes as resource_routes } from '../resource_versions/routes.ts';
 import { JsonNumber } from '../core/http/numeric_json.ts';
 import { document_edit } from '../pages/logic/revisions.ts';
@@ -34,14 +40,20 @@ function page_revisions_are_exact_integers() {
 
 // Risk: one tick in an older iPhone app replaces the HTML on a page for everybody, because the app
 // sends the whole page back, and it does not know buttons. The page can also lose its copy, or keep
-// one that nothing shows.
+// one that nothing shows. The Boss has two pages with HTML, so a save of one can delete the copy of
+// the other.
 // Risk: a press on a button does its work twice, does more than its Manager can do, or reads as the
 // words of the User. No other route starts work from words that an agent saved on a page.
+// Risk: the final page of Review shows old numbers, or a chart there writes a number for the User.
 test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone app, and a press works once, as its Manager, and only for the User', async () => {
   page_revisions_are_exact_integers();
   const database = fixture();
   let now = Date.parse('2026-12-25T10:00:00Z') / 1000;
-  const clock = { nowUnix: () => now, now: () => new Date(now * 1000) } as never;
+  const clock = {
+    nowUnix: () => now,
+    now: () => new Date(now * 1000),
+    isoformat: () => new Date(now * 1000).toISOString().replace('Z', '+00:00'),
+  } as never;
   const manager = database.write((tx) => {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'buttons-view',0)");
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'buttons')");
@@ -185,7 +197,107 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
     await save({ page: page(local), files: { [local]: await upload('<p>New</p>') } });
     expect(kept()).toEqual([{ html: '<p>New</p>' }]);
     expect((await app.inject({ url: address })).statusCode).toBe(404);
+
+    // The final page of Review keeps its HTML in the same place, for the same agent.
+    const final = '<button data-panels="review-new">Review new</button>';
+    const file = 'artifacts/final.html';
+    const save_final = async (page: object | null) =>
+      app.inject({
+        method: 'PATCH',
+        url: '/api/managers/chief/review-page',
+        payload: { page, ...(page && { files: { [file]: await upload(final) } }) },
+      });
+    // The charts of this page have a second address, so it can show the numbers of another page.
+    configure_page_documents();
+    configure_manager_resources(clock);
+    const visits = database.write((tx) => {
+      const { id } = create_measure(
+        tx,
+        {
+          project_id: 'project_other',
+          name: 'Visits',
+          unit: '',
+          origin: 'manual',
+          kind: 'period_count',
+          timezone: 'UTC',
+          period: 'day',
+          formula: null,
+          source_id: null,
+        } as never,
+        now,
+      );
+      return id;
+    });
+    const write = (delta: number) =>
+      database.write((tx) =>
+        write_value(
+          tx,
+          visits,
+          {
+            request_id: `visits-${delta}`,
+            date: '2026-12-25',
+            expected_definition_revision: 1,
+            basis: 'date',
+            operation: 'increment',
+            delta,
+          } as never,
+          CHIEF,
+          now,
+        ),
+      );
+    write(12);
+    const chart = { type: 'chart', id: 'visits', kind: 'number', measure_id: visits };
+    const readings = '/api/managers/chief/review-page/readings';
+    const read_charts = async () =>
+      (await app.inject({ url: `/api/resource-body?key=${readings}` })).json();
+    for (const wrong of [
+      { charts: [{ ...chart, manual: { model: 'cumulative_target' } }] },
+      { charts: [{ ...chart, id: undefined }] },
+      { charts: [{ ...chart, measure_id: 'measure_none' }] },
+      { message_to: ['si_nobody'] },
+      { actions: [{ ...tell, name: 'review-new' }] },
+      { actions: [{ ...tell, to: 'si_nobody' }] },
+    ])
+      expect((await save_final({ file, ...wrong })).statusCode).toBeGreaterThanOrEqual(400);
+    const actions = [{ ...tell, to: manager.id }];
+    const saved = (await save_final({ file, actions })).json().page;
+    expect(saved).toEqual({
+      file: expect.stringMatching(/^\/files\/chief\/filed\/[0-9a-f]{64}\/final\.html$/),
+      message_to: ['chief'],
+      actions,
+      charts: [],
+    });
+    const none = await read_charts();
+    expect(none.body.values).toEqual([]);
+    // The preview shows what a save keeps, and saves nothing.
+    const unsaved = (
+      await app.inject({ method: 'POST', url: readings, payload: { charts: [chart] } })
+    ).json();
+    expect((await read_charts()).revision).toBe(none.revision);
+    const with_chart = (await save_final({ file, actions, charts: [chart] })).json().page;
+    expect(unsaved.charts).toEqual(with_chart.charts);
+    const shown = await read_charts();
+    expect(shown.body.values).toMatchObject([{ measure_id: visits, value: 12 }]);
+    expect(unsaved.readings.values).toEqual(shown.body.values);
+    write(3);
+    const second = await read_charts();
+    expect(second.revision).not.toBe(shown.revision);
+    expect(second.body.values).toMatchObject([{ value: 15 }]);
+    expect((await app.inject({ url: saved.file })).statusCode).toBe(200);
+    const press_final = {
+      method: 'POST',
+      url: '/api/managers/chief/review-page/buttons/tell/press',
+      payload: { press_id: 'final' },
+    } as const;
+    expect((await app.inject(press_final)).json()).toMatchObject({ done: 'Sent' });
+    expect(
+      database.read((sql) =>
+        sql.all('SELECT agent_key FROM agents WHERE conversation_id IS NOT NULL'),
+      ),
+    ).toEqual([{ agent_key: `manager_${manager.id}` }]);
     await save({ page: null });
+    expect(kept()).toEqual([{ html: final }]);
+    await save_final(null);
     expect(kept()).toEqual([]);
 
     // The buttons on a page.

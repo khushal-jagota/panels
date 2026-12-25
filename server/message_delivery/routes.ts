@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
-import { PlannerError } from '../core/contracts.ts';
+import { PlannerError, type Principal } from '../core/contracts.ts';
 import { dictionaryBody } from '../list_reads/http.ts';
 import { delivery_fate_json } from '../conversation/http.ts';
 import { DEFAULT_DELIVERY_MODE, type PromptDeliveryMode } from '../conversation/contracts.ts';
@@ -41,6 +41,14 @@ export function message_delivery_mode(body: Record<string, unknown>): PromptDeli
     throw new PlannerError('validation', 'mode must be queue, steer, or send_now', { mode });
   return mode as PromptDeliveryMode;
 }
+export function message_urgent(body: Record<string, unknown>, recipient: Principal): boolean {
+  const urgent = body.urgent ?? false;
+  if (typeof urgent !== 'boolean')
+    throw new PlannerError('validation', 'urgent must be true or false');
+  if (urgent && recipient.kind !== 'owner')
+    throw new PlannerError('validation', 'Only a message to the User can be urgent');
+  return urgent;
+}
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   if (services.uploads !== undefined) {
     const uploads = services.uploads;
@@ -63,6 +71,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const recipient = principal(request.body.target);
     const message = message_text(request.body.message);
     const mode = message_delivery_mode(request.body);
+    const urgent = message_urgent(request.body, recipient);
     if (!services.conversationSystem) throw new Error('conversation system is unavailable');
     if ('files' in request.body)
       throw new PlannerError('validation', 'Send files through attachment uploads.');
@@ -87,7 +96,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         recipient,
         admission?.content.bind(admission) ?? message,
         mode as PromptDeliveryMode,
-        { ...options, admission },
+        { ...options, admission, urgent },
       );
     if (!('message_id' in request.body)) return result_json(await send());
     const message_id = request.body.message_id;

@@ -1,15 +1,13 @@
 /** The ways of the connector: a page of the service, a key, other fields, or an MCP address. */
 import { PlannerError } from '../../../core/contracts.ts';
 import { CONNECT_ATTEMPT_SECONDS } from '../../configuration.ts';
-import { login_state } from '../../connector/client.ts';
+import { FIELDS_REFUSED, login_state } from '../../connector/client.ts';
 import type { ConnectorClient } from '../../connector/client.ts';
 import type { Permissions } from '../../permissions/index.ts';
 import type { AccountRow } from '../data.ts';
 import type { Logins } from '../logins.ts';
 import { check_tool } from '../logic/check_tool.ts';
 import type { StartedSignIn, WaysToSignIn } from './contracts.ts';
-
-export const KEY_REFUSED = 'The service did not accept this key.';
 
 export interface ConnectorWaysRuntime {
   readonly client: ConnectorClient;
@@ -63,7 +61,7 @@ export function connector_ways(runtime: ConnectorWaysRuntime): WaysToSignIn {
       // The connector saves a key for an address without a try.
       if (mcp_address && !(await client.read_mcp_tools(connector_service, login.id))) {
         await client.disconnect(login, false);
-        throw new PlannerError('validation', KEY_REFUSED);
+        throw new PlannerError('validation', FIELDS_REFUSED);
       }
       return {
         ...{ connector_service, mcp_address, setup: null },

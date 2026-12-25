@@ -950,6 +950,13 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { html: 0 },
     };
   },
+  ts_20270215_review_final_page() {
+    // Review shows its own final page until The Boss makes one.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS pages FROM review_final_page'),
+      expected: { pages: 0 },
+    };
+  },
   ts_20270213_project_repositories(tx) {
     // The code of each project from before the update becomes its main repository.
     const has_columns = tx.get(
