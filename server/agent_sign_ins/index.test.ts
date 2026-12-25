@@ -13,6 +13,7 @@ import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { create, fixture, fixture_path, manager } from '../tests/ticket_fixture.ts';
 import { AgentSignIns, uses_home_sign_ins } from './index.ts';
+import { MachineSignIns } from './machine/index.ts';
 import { TOKEN_SECONDS, open_test_openai } from './testing/openai.ts';
 import { open_test_program } from './testing/program.ts';
 
@@ -297,8 +298,33 @@ async function only_agents_that_work_there(database: Database, sign_ins: AgentSi
   await gets('claude', 'codex');
 }
 
+/** OpenAI answers 400 to an ended token, and no agent asks for a new one after that. */
+async function a_sleep_gives_no_ended_token(sign_ins: AgentSignIns, machine_id: string) {
+  const asleep = vi.spyOn(performance, 'now');
+  const machine = new MachineSignIns({
+    folder: join(program.host.folder, '..'),
+    ask: (agent) => sign_ins.material(agent, machine_id),
+  });
+  machine.use(true);
+  const agent = machine.for_agent('codex')!;
+  const answer = async (secret: string | null) =>
+    (
+      await fetch(`${openai.addresses.api}/models`, {
+        headers: { authorization: `Bearer ${secret}` },
+      })
+    ).status;
+  const before = await agent.secret();
+  expect(await answer(before)).toBe(200);
+  // Only the clock of the home goes on in the sleep. The box was awake for 30 seconds before it.
+  now += TOKEN_SECONDS * 1000;
+  asleep.mockReturnValue(performance.now() + 30_000);
+  expect(await answer(before)).toBe(400);
+  expect(await answer(await agent.secret())).toBe(200);
+  asleep.mockRestore();
+}
+
 // Risk: a short fault of a company signs the home out, or a sign-in or a key that it refused is
-// tried again and again.
+// tried again and again. Also proved here: a machine gives no token that ended while it slept.
 test('a fault of a company keeps the sign-in, and a refused one asks for a person', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const { database, sign_ins, machine_id, sign_in, program_signs_in } = home([
@@ -308,6 +334,7 @@ test('a fault of a company keeps the sign-in, and a refused one asks for a perso
   ]);
   database.write((tx) => sign_ins.use_on(tx, machine_id));
   await sign_in();
+  await a_sleep_gives_no_ended_token(sign_ins, machine_id);
   const { secret, renew_in_ms, ends_in_ms } = await sign_ins.material('codex', machine_id);
   now += renew_in_ms!;
   openai.state.refusal = { status: 500, error: 'server_error' };

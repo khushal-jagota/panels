@@ -10,6 +10,8 @@ import type { OpenAiAddresses } from '../chatgpt/configuration.ts';
 export const TOKEN_SECONDS = 3600;
 export async function open_test_openai(now_ms: () => number) {
   const { privateKey, publicKey } = await generateKeyPair('RS256');
+  /** When each access token ends. */
+  const ends = new Map<string, number>();
   const state = {
     nonce: '',
     /** Each value that must stay secret. */
@@ -23,11 +25,19 @@ export async function open_test_openai(now_ms: () => number) {
     const answer = (status: number, value: unknown) =>
       response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
     if (request.url === '/keys') return answer(200, { keys: [await exportJWK(publicKey)] });
+    if (request.url === '/v1/models') {
+      const ends_at = ends.get(request.headers.authorization?.replace('Bearer ', '') ?? '');
+      if (ends_at === undefined) return answer(401, { error: { code: 'invalid_api_key' } });
+      if (now_ms() < ends_at) return answer(200, {});
+      // The real answer to an ended token, seen on 25 December 2026. It is not a 401.
+      return response.writeHead(400, { 'content-type': 'text/plain' }).end('Bad Request');
+    }
     if (request.url !== '/token') return answer(200, {});
     if (form.get('grant_type') === 'refresh_token') state.renewals++;
     if (state.refusal) return answer(state.refusal.status, { error: state.refusal.error });
     const [access_token, refresh_token] = [`access-${randomUUID()}`, `refresh-${randomUUID()}`];
     state.secrets.push(access_token, refresh_token);
+    ends.set(access_token, now_ms() + TOKEN_SECONDS * 1000);
     const seconds = Math.floor(now_ms() / 1000);
     const id_token = await new SignJWT({ nonce: state.nonce, email: 'person@example.invalid' })
       .setProtectedHeader({ alg: 'RS256' })

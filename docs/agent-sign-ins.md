@@ -82,7 +82,7 @@ OpenAI lets a person use the ChatGPT plan only in the application that the perso
 
 `MachineSignIns` in `server/agent_sign_ins/machine/index.ts` asks the home for a token when an agent needs one. It keeps the token in memory only. No file, database, log or argument of a process holds it. Only an agent that reads its key from the environment has it there.
 
-Codex gets a model provider whose sign-in is a command (`server/drivers/codex/runtime/home_sign_in.ts`). The command is `print_sign_in.ts`. It asks the machine code through a private socket and prints the token. Codex runs it again after one minute, and also when OpenAI refuses a token. So a new token reaches a turn that already runs.
+Codex gets a model provider whose sign-in is a command (`server/drivers/codex/runtime/home_sign_in.ts`). The command is `print_sign_in.ts`. It asks the machine code through a private socket and prints the token. Codex runs it again at the first request after 5 seconds, and also when OpenAI answers 401. So a new token reaches a turn that already runs.
 
 Claude gets the same command as its `apiKeyHelper` setting (`server/drivers/claude/runtime/home_sign_in.ts`), as an argument at its start and in no settings file. So its tools do not inherit the key. Claude runs the command again after five minutes, and also when Claude's service refuses the key. The card shows no plan usage for a key. The Claude Console shows its use.
 
@@ -94,7 +94,9 @@ An agent that takes a key only from its environment gets it from `secret()` on `
 
 Antigravity gets its key as a message on its own pipe (ACP `authenticate`), so the key is in no file, argument or environment variable. A version of `agy` that does not list this method does not start there. The program lists its models before Google sees the key, so the card asks the home if the key is good.
 
-- **The home is away.** A token stays good until its end. After that the command waits, and so does the turn. It goes on when the home is back. The card still shows the agent as signed in.
+- **A token that ended.** OpenAI answers it with 400 "Bad Request" and not with 401, so no agent asks for a new one, and the turn fails. So the machine gives out only a token that lives for two more minutes. Otherwise it asks the home and waits.
+- **After a sleep** the time of day of a cloud computer can be late for some seconds ([Fly](https://fly.io/docs/reference/suspend-resume/)), so an ended token can look good. The machine uses a token without a question only if the home gave it in the last 20 seconds, by a clock that stands still in a sleep. A computer sleeps 30 seconds after its last work, so no sleep hides in that time. Codex measures its 5 seconds with such a clock too. Keep both times shorter than 30 seconds.
+- **The home is away.** If it does not answer in 10 seconds, the machine gives the token that it has, until two minutes before the end. After that the command waits, and so does the turn. It goes on when the home is back. The card still shows the agent as signed in.
 - **The sign-in ended.** The command fails, and the turn says that the agent needs a new sign-in or a new key. The end of the turn then has the mark `sign_in_needed`. The driver sets it when the service refuses the sign-in, and `adapters.ts` sets it when the home said that it has none. On a machine with its own sign-ins it is never set. After the new sign-in, the agent [goes on by itself](cloud-computers.md#when-something-is-wrong).
 - **After a restart** the machine still knows that it has the mark, from the empty file `run/uses-home-sign-ins`.
 
