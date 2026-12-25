@@ -45,9 +45,19 @@ struct ConversationConnectionRow: View {
                         }
                     }
                 } else {
-                    let details = details(card, words)
-                    if details.isEmpty { ConversationItemRow(line: line) }
-                    else { ConversationItemRow(line: line, open: $open) { ConversationItemWords(details) } }
+                    let details = [words.detail, words.line].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+                    let fields = ConnectionRequestData(card).fields
+                    if details.isEmpty, fields.isEmpty { ConversationItemRow(line: line) }
+                    else {
+                        ConversationItemRow(line: line, open: $open) {
+                            ConversationItemWords {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    if !details.isEmpty { PanelsSelectableTextWrapper(text: details) }
+                                    ConnectionRequestFields(fields) { PanelsSelectableTextWrapper(text: $0) }
+                                }
+                            }
+                        }
+                    }
                 }
                 if body_.delivery?.status == "refused", !readOnly {
                     note("The result did not reach the agent.", color: PanelsTheme.PageKit.attention)
@@ -79,9 +89,6 @@ struct ConversationConnectionRow: View {
         default: words.title
         }
     }
-    private func details(_ card: ConnectionCard, _ words: ConnectionCardWords) -> String {
-        [words.detail, words.line, ConnectionRequestData(card).text].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
-    }
     private func note(_ text: String, color: Color) -> some View {
         Text(text).panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote).foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true).padding(.leading, 24)
@@ -99,5 +106,29 @@ struct ConversationConnectionRow: View {
         guard let id = model.conversationID, let card = row.cardId else { return }
         tooLate = (try? LocalStore.shared.outgoing.summaries(server: LocalStore.server(store.baseURL), conversationID: id))?
             .last { $0.askID == card && $0.refused }?.note
+    }
+}
+
+/// The fields of a request, each on its own: a small name, and its value below.
+struct ConnectionRequestFields<Value: View>: View {
+    let fields: [ConnectionRequestData.Field]
+    let value: (String) -> Value
+
+    init(_ fields: [ConnectionRequestData.Field], @ViewBuilder value: @escaping (String) -> Value) {
+        self.fields = fields
+        self.value = value
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // Two fields can have the same look, so the place tells them apart.
+            ForEach(Array(fields.enumerated()), id: \.offset) { _, field in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(field.name).panelsScaledFont(size: PanelsTheme.Item.captionSize, relativeTo: .footnote, weight: .medium)
+                        .foregroundStyle(PanelsTheme.Item.system).fixedSize(horizontal: false, vertical: true)
+                    value(field.value)
+                }
+            }
+        }
     }
 }

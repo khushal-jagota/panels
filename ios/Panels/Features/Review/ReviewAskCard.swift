@@ -356,9 +356,9 @@ struct AgentAskForm: View {
     /// The mail or the data, in a row that opens. A request outside the tool list has no other
     /// words, so it shows whole.
     @ViewBuilder private func connectionData(_ card: ConnectionCard, _ words: ConnectionCardWords?) -> some View {
-        let text = ConnectionRequestData(card).text
+        let fields = ConnectionRequestData(card).fields
         let isWhole = card.tool == nil
-        let opens = !isWhole && !text.isEmpty
+        let opens = !isWhole && !fields.isEmpty
         let row = HStack(spacing: 8) {
             ConnectionIcon(service: card.service, name: card.serviceName, size: 16)
             VStack(alignment: .leading, spacing: 1) {
@@ -379,12 +379,14 @@ struct AgentAskForm: View {
             Button { withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { showsData.toggle() } } label: { row }
                 .buttonStyle(.plain).accessibilityValue(showsData ? "Expanded" : "Collapsed").accessibilityIdentifier("review.ask.data")
         } else { row }
-        if isWhole || (opens && showsData) {
-            Text(text).font(.system(size: codeSize, design: .monospaced)).textSelection(.enabled)
-                .foregroundStyle(PanelsTheme.Item.quiet).fixedSize(horizontal: false, vertical: true)
+        if !fields.isEmpty, isWhole || showsData {
+            ConnectionRequestFields(fields) {
+                Text($0).font(.system(size: codeSize, design: .monospaced)).textSelection(.enabled)
+                    .foregroundStyle(PanelsTheme.Item.quiet).fixedSize(horizontal: false, vertical: true)
+            }
                 .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                 .background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityIdentifier("review.ask.detail")
+                .accessibilityElement(children: .contain).accessibilityIdentifier("review.ask.detail")
         }
     }
 

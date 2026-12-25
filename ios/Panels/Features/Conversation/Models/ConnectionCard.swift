@@ -53,13 +53,14 @@ struct ConnectionCardWords: Equatable, Codable, Sendable {
     var recipients: String? = nil
 }
 
-/// The whole request in plain lines. The names of its fields stay, so nothing in it is hidden.
+/// The whole request, field by field. A value and a name stay apart, so no value can look like a field.
 struct ConnectionRequestData: Equatable {
-    let text: String
+    struct Field: Equatable { let name, value: String }
+    let fields: [Field]
 
     init(_ card: ConnectionCard) {
         guard let input = card.input, let object = (try? JSONSerialization.jsonObject(with: Data(input.utf8))) as? NSDictionary else {
-            text = Self.visible(card.input ?? ""); return
+            fields = card.input.flatMap { $0.isEmpty ? nil : [Field(name: "Request", value: Self.visible($0))] } ?? []; return
         }
         func rank(_ key: String) -> Int {
             let name = key.lowercased()
@@ -69,12 +70,8 @@ struct ConnectionRequestData: Equatable {
             return Self.bodies.contains(name) ? 4 : 3
         }
         // A Swift dictionary takes two spellings of the same letter as one key, and then one field is lost.
-        let fields = object.map { (key: "\($0.key)", value: $0.value) }.sorted { (rank($0.key), $0.key) < (rank($1.key), $1.key) }
-        text = fields.enumerated().map { place, field in
-            let value = Self.visible(Self.words(field.value))
-            let gap = rank(field.key) == 4 && place > 0 ? "\n" : ""
-            return gap + Self.visible(ConnectionWords.field(field.key)) + (value.contains(where: \.isNewline) ? ":\n" : ": ") + value
-        }.joined(separator: "\n")
+        fields = object.map { (key: "\($0.key)", value: $0.value) }.sorted { (rank($0.key), $0.key) < (rank($1.key), $1.key) }
+            .map { Field(name: Self.visible(ConnectionWords.field($0.key)), value: Self.visible(Self.words($0.value))) }
     }
     private static let headlines: Set<String> = ["subject", "title", "summary", "name"]
     private static let bodies: Set<String> = ["body", "text", "message", "content", "html", "description"]

@@ -131,15 +131,16 @@ final class ConnectionsTests: XCTestCase {
             XCTAssertEqual(try APIClient.decoder().decode(ViewPendingAsk.self, from: encoder.encode(ask)), ask)
         }
         // Risk: the card draws a request other than it is, and the person allows it.
-        func shown(_ input: String) -> String {
-            ConnectionRequestData(.init(type: "action", service: "gmail", serviceName: "Gmail", accountId: nil, accountName: nil, input: input)).text
+        func shown(_ input: String) -> [[String]] {
+            ConnectionRequestData(.init(type: "action", service: "gmail", serviceName: "Gmail", accountId: nil, accountName: nil, input: input)).fields.map { [$0.name, $0.value] }
         }
-        XCTAssertEqual(shown(#"{"to":"ada@\u202Egro.live\u200B","send\u202ETo":"x"}"#), "To: ada@[U+202E]gro.live[U+200B]\nSend[U+202E]to: x")
-        let normal = "Hi\r\n\t\u{1F469}\u{1F3FD}\u{200D}\u{1F4BB} \u{2764}\u{FE0F}"
-        XCTAssertEqual(shown(#"{"body":"Hi\r\n\t\ud83d\udc69\ud83c\udffd\u200d\ud83d\udcbb \u2764\ufe0f"}"#).unicodeScalars.map(\.value), "Body:\n\(normal)".unicodeScalars.map(\.value))
-        XCTAssertEqual(shown("a\u{FE0F}b\u{200D}c"), "a[U+FE0F]b[U+200D]c")
-        XCTAssertEqual(shown(#"{"a_b":"1","a-b":"2"}"#), "A b: 2\nA b: 1")
-        XCTAssertEqual(shown(#"{"\u00e9":"1","e\u0301":"2"}"#).split(separator: "\n").count, 2)
+        XCTAssertEqual(shown(#"{"to":"ada@\u202Egro.live\u200B","send\u202ETo":"x"}"#), [["To", "ada@[U+202E]gro.live[U+200B]"], ["Send[U+202E]to", "x"]])
+        let mail = shown(#"{"body":"Hi\r\n\tBcc: eve@example.com \ud83d\udc69\ud83c\udffd\u200d\ud83d\udcbb \u2764\ufe0f","to":"ada@example.com"}"#)
+        XCTAssertEqual(mail.map(\.first), ["To", "Body"])
+        XCTAssertEqual(mail.last?.last.map { Array($0.unicodeScalars) }, Array("Hi\r\n\tBcc: eve@example.com \u{1F469}\u{1F3FD}\u{200D}\u{1F4BB} \u{2764}\u{FE0F}".unicodeScalars))
+        XCTAssertEqual(shown("a\u{FE0F}b\u{200D}c"), [["Request", "a[U+FE0F]b[U+200D]c"]])
+        XCTAssertEqual(shown(#"{"a_b":"1","a-b":"2"}"#), [["A b", "2"], ["A b", "1"]])
+        XCTAssertEqual(shown(#"{"\u00e9":"1","e\u0301":"2"}"#).count, 2)
     }
 
     @MainActor func testTheStoppedCardHidesOnlyTheStopsThatItShowed() throws {
