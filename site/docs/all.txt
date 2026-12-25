@@ -1513,7 +1513,7 @@ The account settings still apply. What must ask you first waits for the home, an
 
 This works because each machine that you add keeps a copy of your connection logins. The copy works for seven days at most after the machine last reached the home. Some logins end sooner, and then that account waits for the home. In Regular Staff on your computer, Settings, Machines says since when a machine is away and until when its copy can work.
 
-**So your logins are on that machine too. If you lose a machine, remove it.** A removed machine deletes its copy when it next reaches the home. A lost one may never do that. Settings, Machines then lists the logins that it has. End each one on the website of its service, then press **Done**. **Done** only takes the list away. It does not end a login.
+Your logins are on that machine too, so if you lose a machine, remove it. A removed machine deletes its copy when it next reaches the home. A lost one may never do that. Settings, Machines then lists the logins that it has. End each one on the website of its service, then press **Done**. **Done** only takes the list away. It does not end a login.
 
 ## When the machine is away
 
