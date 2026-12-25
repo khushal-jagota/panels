@@ -20,6 +20,18 @@ import { MemoryFolder } from '../folder.ts';
 import { MacSources } from './home.ts';
 import { MacHelper } from './machine.ts';
 
+// Only a Mac has codesign. The app of a second channel is the one that the first channel installed.
+vi.mock(import('../command.ts'), async (original) => {
+  const { run_command, ...rest } = await original();
+  return {
+    ...rest,
+    run_command: async (children, argv, ...options) =>
+      argv[0] === '/usr/bin/codesign'
+        ? { code: 0, out: '', err: 'TeamIdentifier=T\nCDHash=C' }
+        : run_command(children, argv, ...options),
+  };
+});
+
 const MAC = 'mac';
 /** Stands in for the app of GBrain. It answers each request, also one that changes something. */
 const HELPER = `
@@ -70,6 +82,7 @@ async function connect_mac(state: string) {
     },
   });
   let is_away = false;
+  let cut_before_answer = false;
   const folder = new MemoryFolder(join(root, 'planner.db'));
   folder.write_mac_sources({ imessage: { machine_id: MAC, on: true } });
   const home = new MacSources({
@@ -80,6 +93,11 @@ async function connect_mac(state: string) {
       const opened = once(server, 'connection') as Promise<[WebSocket]>;
       const { error } = await helper.answer({ ...request, channel: opens_channel ? 'a' : null });
       const relay = error || !opens_channel ? null : new MachineRelay((await opened)[0]);
+      if (relay && cut_before_answer) {
+        cut_before_answer = false;
+        relay.socket.terminate();
+        await once(relay.socket, 'close');
+      }
       return { error: error ?? null, relay };
     },
   });
@@ -94,6 +112,10 @@ async function connect_mac(state: string) {
     home,
     folder,
     asked: () => readFileSync(join(helper_folder, 'asked'), 'utf8').trim().split('\n'),
+    cut_next_channel_before_answer() {
+      cut_before_answer = true;
+      for (const socket of server.clients) socket.terminate();
+    },
     go_away() {
       is_away = true;
       for (const socket of server.clients) socket.terminate();
@@ -149,8 +171,9 @@ test('only reads reach the helper, and a change for one source does not end a re
 
 // Risk: GBrain often gives up early, and the connections that stay open make the Mac look away.
 // Risk: the page asks the person to change macOS while the Mac only sleeps, or the reverse.
+// Risk: a channel that is cut before the Mac answers makes the Mac look away until a restart.
 test('a Mac without access looks away only when it is away, also after connections that GBrain gave up', async () => {
-  const { home, go_away } = await connect_mac('no_access');
+  const { home, cut_next_channel_before_answer, go_away } = await connect_mac('no_access');
   const { port } = await home.address('imessage');
   // The helper still starts, so GBrain gives up before the Mac answers. One channel takes 18.
   for (let count = 0; count < 17; count++) {
@@ -161,6 +184,8 @@ test('a Mac without access looks away only when it is away, also after connectio
   expect(await home.state('imessage')).toEqual({ kind: 'no_access' });
   const states = [home.state('imessage'), home.state('imessage')];
   expect(await Promise.all(states)).toEqual([{ kind: 'no_access' }, { kind: 'no_access' }]);
+  cut_next_channel_before_answer();
+  await vi.waitFor(async () => expect(await home.state('imessage')).toEqual({ kind: 'no_access' }));
   go_away();
   expect(await home.state('imessage')).toEqual({ kind: 'away' });
 });

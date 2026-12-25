@@ -2059,9 +2059,11 @@ export function require_upgrade_assertions(main: string) {
 }
 
 export function prepare_assertions(tx: TransactionSql, revision: string) {
-  // The command run check takes a snapshot of all attempts after the other fixtures insert theirs.
+  // These checks take a snapshot of all attempts or Tickets after the other fixtures insert theirs.
   const snapshot = (step: { revision: string }) =>
-    Number(step.revision === 'ts_20270112_command_runs');
+    Number(
+      ['ts_20270112_command_runs', 'ts_20270217_ticket_machine_index'].includes(step.revision),
+    );
   const checks = pending(revision)
     .filter((step) => Object.hasOwn(assertions, step.revision))
     .sort((a, b) => snapshot(a) - snapshot(b))

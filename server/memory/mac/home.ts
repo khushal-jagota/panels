@@ -121,6 +121,8 @@ export class MacSources {
     };
     const relay = this.#request(machine_id, show, true).then((opened) => {
       if (opened === null) throw new MacAway('The Mac opened no channel.');
+      // A cut before the answer of the Mac gives no close event any more.
+      if (opened.socket.readyState !== opened.socket.OPEN) throw new MacAway('The channel closed.');
       opened.socket.once('close', forget);
       return opened;
     });
