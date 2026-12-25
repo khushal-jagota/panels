@@ -1,9 +1,8 @@
 import { constants } from 'node:os';
 import { getSystemErrorName } from 'node:util';
-import koffi from 'koffi';
+import { libc, native_errno } from './locks/flock.ts';
 
 const darwin = process.platform === 'darwin';
-const libc = koffi.load(darwin ? '/usr/lib/libSystem.B.dylib' : 'libc.so.6');
 const F_FULLFSYNC = 51;
 const [fsync, fcntl, syncfs] = darwin
   ? [libc.func('int fsync(int)'), libc.func('int fcntl(int, int, ...)'), null]
@@ -11,7 +10,7 @@ const [fsync, fcntl, syncfs] = darwin
 
 function checked(syscall: string, call: () => number): void {
   while (call() === -1) {
-    const errno = koffi.errno();
+    const errno = native_errno();
     if (errno === constants.errno.EINTR) continue;
     const code = getSystemErrorName(-errno);
     throw Object.assign(new Error(`${syscall} failed: ${code}`), { code, errno: -errno, syscall });

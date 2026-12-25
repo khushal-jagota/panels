@@ -13,7 +13,8 @@ import tarfile
 # The release names the systems that it accepts, but an old Python cannot come that far.
 # A test holds these names equal to SUPPORTED_PLATFORMS in
 # server/environments/updates/logic/runtime_contract.ts.
-LINUX_SYSTEMS = ("Debian 13", "Ubuntu 24.04")
+LINUX_SYSTEMS = ("Debian 13", "Ubuntu 24.04", "Ubuntu 26.04")
+LINUX_SYSTEMS_IN_WORDS = ", ".join(LINUX_SYSTEMS[:-1]) + " and " + LINUX_SYSTEMS[-1]
 
 # The Python that comes with macOS is 3.9. Refuse before an import that needs 3.11.
 if sys.version_info < (3, 11) or not hasattr(tarfile, "data_filter"):
@@ -26,7 +27,7 @@ if sys.version_info < (3, 11) or not hasattr(tarfile, "data_filter"):
             else "This Linux system is too old for Regular Staff. Its Python is "
             + platform.python_version()
             + ", and Regular Staff needs 3.11.8 or newer. It runs on "
-            + " and ".join(LINUX_SYSTEMS)
+            + LINUX_SYSTEMS_IN_WORDS
             + "."
         )
     )
@@ -77,7 +78,7 @@ def host_target() -> str:
         return "linux"
     raise ValueError(
         "Regular Staff does not run on this computer. It runs on a Mac with Apple Silicon, and on "
-        + " and ".join(LINUX_SYSTEMS)
+        + LINUX_SYSTEMS_IN_WORDS
         + " with an Intel or AMD processor."
     )
 
@@ -283,7 +284,7 @@ def preflight(args: argparse.Namespace, target: str) -> None:
         if shutil.which("systemctl") is None:
             raise ValueError(
                 "Regular Staff needs systemd, and this Linux system does not have it. It runs on "
-                + " and ".join(LINUX_SYSTEMS)
+                + LINUX_SYSTEMS_IN_WORDS
                 + "."
             )
         if _run("systemctl", "--user", "show-environment", check=False).returncode:
