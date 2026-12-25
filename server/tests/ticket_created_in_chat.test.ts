@@ -241,7 +241,7 @@ test('an agent creation records the real Ticket in the chat that asked, and only
         .read_events_after(author, 0)
         .map(({ payload }) => payload as unknown as Record<string, any>)
         .filter(({ kind }) => kind === 'connection_card')
-        .map(({ card, state }) => [card.ticket_title, state]);
+        .map(({ card }) => [card.card.ticket_title, card.state]);
     await add('First');
     await add('Second');
     await setup_of_cloud.settle();

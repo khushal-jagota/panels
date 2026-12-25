@@ -9,7 +9,7 @@
   import SignInAgainKey from "../connections/SignInAgainKey.svelte";
 
   /* An account that cloud computers use, in the list of connections. It stays while a task needs it. */
-  let { rowId, name, icon, account, ended, tasks, about, isKey = false, warning, start, onagain, disconnect }: {
+  let { rowId, name, icon, account, ended, tasks, held = tasks > 0, about, isKey = false, warning, start, onagain, disconnect }: {
     rowId: string;
     name: string;
     /** Its service in the list of services. */
@@ -18,6 +18,8 @@
     ended: boolean;
     /** How many tasks run with it now. */
     tasks: number;
+    /** The home does not let it go now. */
+    held?: boolean;
     about?: string;
     /** The account is a key that a person made. */
     isKey?: boolean;
@@ -30,6 +32,9 @@
   } = $props();
   let refused = $state(false);
   let asks = $state(false);
+  /** Stays after the first press, because a person needs longer to read it than the button asks. */
+  let warned = $state(false);
+  $effect(() => { if (asks) warned = true; });
   let leaving = $state(false);
   let error = $state<string | null>(null);
   async function leave(): Promise<void> {
@@ -45,10 +50,10 @@
 {#snippet key()}{#if ended}<SignInAgainKey {name} newKey={isKey} onclick={onagain} />{/if}{/snippet}
 <ExpandingRow {rowId} {name} meta={ended ? "" : account ?? ""} icon={mark} end={key}>
   {#if about}<p>{about}</p>{/if}
-  {#if refused && tasks > 0}<p role="alert">{tasksRunThere(tasks)}</p>{:else if asks && warning}<p role="alert">{warning}</p>{:else if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if refused && held}<p role="alert">{tasksRunThere(tasks)}</p>{:else if warned && warning}<p role="alert">{warning}</p>{:else if error}<p class="error" role="alert">{error}</p>{/if}
   <div class="foot">
     <span class="start">{@render start()}</span>
-    {#if tasks > 0}<Button variant="ghost" onclick={() => { refused = true; }}>Disconnect</Button>
+    {#if held}<Button variant="ghost" onclick={() => { refused = true; }}>Disconnect</Button>
     {:else}<DangerButton label="Disconnect" question="Disconnect for every agent?" bind:armed={asks} busy={leaving ? "Disconnecting…" : null} onconfirm={() => void leave()} />{/if}
   </div>
 </ExpandingRow>

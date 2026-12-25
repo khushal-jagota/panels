@@ -81,6 +81,11 @@ export function cloudComputersLine(computers: readonly Pick<CloudComputerRow, "s
   const asleep = computers.length - working;
   return [working && `${working} working`, asleep && `${asleep} asleep`].filter(Boolean).join(", ") || "Starts one for each task";
 }
+/** What a person must know before a signed-out account of the seller goes. */
+export function lostComputersWarning(count: number): string {
+  const one = count === 1;
+  return `Regular Staff can no longer reach or delete the ${one ? "cloud computer" : `${count} cloud computers`} of this account. ${one ? "It stays" : "They stay"} at ${CLOUD_SELLER.name} and can cost money. Work that is not pushed stays on ${one ? "it" : "them"}. If you can, sign in again first.`;
+}
 /** What the work of an agent costs, before a person gives its key. Null: no page of the company says it. */
 export function whoPays({ company, pays }: Pick<AgentSignIn, "company" | "pays">): string | null {
   switch (pays) {
