@@ -1,22 +1,13 @@
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import type { AccountState } from '../shared/connections.ts';
+import { connected_accounts } from '../connections/connected.ts';
+import type { ConnectedAccount } from '../connections/connected.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import { read_machine } from '../machines/data.ts';
 import { github_repository, same_repository } from './logic/repository.ts';
 
-export interface GitHubAccount {
-  readonly account_id: string;
-  /** The name of the person or the company at GitHub. Null before the first sign-in. */
-  readonly name: string | null;
-  readonly state: AccountState;
-}
-/** The first account that the person connected stands first. */
-export function github_accounts(sql: ReadSql): GitHubAccount[] {
-  return sql.all<GitHubAccount>(
-    "SELECT account_id,name,state FROM connection_accounts WHERE service='github' ORDER BY created_at,account_id",
-  );
-}
+export type GitHubAccount = ConnectedAccount;
+export const github_accounts = (sql: ReadSql): GitHubAccount[] => connected_accounts(sql, 'github');
 export function require_github_account(sql: ReadSql, account_id: string | undefined): void {
   if (account_id === undefined) return;
   if (!github_accounts(sql).some((account) => account.account_id === account_id))
