@@ -6,11 +6,14 @@ import { source_slot } from '../measure_sources/logic/local_time.ts';
 import { Runtime } from '../measure_sources/runtime/supervisor.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { TestClock } from '../core/clock.ts';
-import { rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { issue_launch_token } from '../agent_identity/data.ts';
 import { createApp } from '../app.ts';
 import { create_connections } from '../connections/compose.ts';
+import { drop_draft, end_interrupted_drafts, read_draft } from '../connections/drafts/data.ts';
+import { waiting_card } from '../connections/waiting.ts';
 import { connection_paths } from '../connections/vault.ts';
 import { ConnectorProcess } from '../connections/connector/process.ts';
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
@@ -797,3 +800,175 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   expect(tool_effect('okta', 'lifecycle_user', 'read', false)).toBe('change');
   expect(statSync(connection_paths(config.db_path).key).mode & 0o777).toBe(0o600);
 }, 30_000);
+
+/** The home with one connected account, files, and a list of what went out. */
+async function home_for_drafts() {
+  const made = await home();
+  const { operations, connector, runtime, config, ticket_id, connect, agent } = made;
+  const account: string = (await connect()).json().account_id;
+  const { directory } = connection_paths(config.db_path);
+  const went_out: any[] = [];
+  let file_number = 0;
+  const call = connector.call.bind(connector);
+  connector.call = async (origin, request) => {
+    if (request.path === '/api/files') {
+      const fileId = String(++file_number).padStart(32, '0');
+      mkdirSync(join(directory, 'files'), { recursive: true });
+      copyFileSync(request.file!.path, join(directory, 'files', fileId));
+      return {
+        ...{ status: 200, refusal: null, unanswered: false },
+        body: JSON.stringify({ fileId }),
+      };
+    }
+    const answer = await call(origin, request);
+    if (request.path === '/v1/actions/invented.add_note')
+      went_out.push(JSON.parse(request.body!).input);
+    return answer;
+  };
+  const user = { principal: { kind: 'owner', id: 'owner' }, conversationId: null } as const;
+  const worker = {
+    principal: { kind: 'ticket', id: ticket_id },
+    conversationId: 'connections-conversation',
+  } as const;
+  const draft = async (input: object = { text: 'x' }): Promise<string> => {
+    const answer = await agent('/drafts', { account, tool: 'add_note', input });
+    expect(answer.statusCode, answer.body).toBe(200);
+    return answer.json().card_id;
+  };
+  const state = (id: string) => runtime.database.read((sql) => read_draft(sql, id));
+  const send = async (id: string) => await (await operations.drafts.send_draft(user, id)).ended;
+  return { ...made, account, directory, went_out, user, worker, draft, state, send };
+}
+
+// Gap: a draft is the one request that a permission, Dangerous mode or an agent must never release.
+test('a draft waits for the User alone, and goes out one time', async () => {
+  const { f, operations, call, account, went_out, worker, user, draft, state, send, sent } =
+    await home_for_drafts();
+  const first = await draft();
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
+  await call('PUT', '/dangerous-mode', { enabled: true });
+  const second = await draft({ text: 'second' });
+  await operations.cards.settled();
+  expect(went_out).toEqual([]);
+  expect(f.database.read((sql) => waiting_card(sql, 'connections-conversation'))).toBeNull();
+  for (const answer of ['once', 'always'])
+    expect((await call('POST', `/cards/${first}/answer`, { answer })).statusCode).not.toBe(200);
+  await expect(operations.drafts.send_draft(worker, first)).rejects.toThrow('Only the User');
+  expect(went_out).toEqual([]);
+
+  // What the caller adds to the press can stop it, and then nothing goes out.
+  await expect(
+    operations.drafts.send_draft(user, first, () => {
+      throw new Error('another text');
+    }),
+  ).rejects.toThrow('another text');
+  expect(state(first).state).toBe('waits');
+
+  // An Off tool holds the draft back, and says why.
+  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'custom' });
+  await call('PATCH', `/accounts/${account}/permissions`, { choices: { add_note: 'off' } });
+  expect(operations.drafts.block(first)?.reason).toContain('Off');
+  await expect(send(first)).rejects.toThrow('Off');
+  expect(state(first).state).toBe('waits');
+  await call('PATCH', `/accounts/${account}/permissions`, { choices: { add_note: 'allow' } });
+
+  const presses = await Promise.allSettled([send(first), send(first)]);
+  expect(presses.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+  expect(went_out).toEqual([{ text: 'x' }]);
+  expect(state(first)).toMatchObject({ state: 'sent', sent_at: 100 });
+  // The part that shows the draft tells the agent, not the door.
+  expect(sent).not.toHaveBeenCalled();
+
+  f.database.write((tx) => drop_draft(tx, second));
+  await expect(send(second)).rejects.toThrow('changed');
+
+  const last = await draft({ text: 'last' });
+  await call('DELETE', `/accounts/${account}`);
+  expect(state(last)).toMatchObject({ state: 'ended', reason: expect.stringContaining('disconn') });
+  expect(went_out).toHaveLength(1);
+});
+
+// Gap: a wrong "failed" lets the User send the same email a second time.
+test('a draft without a clear result is unknown, and only a new press sends it again', async () => {
+  const { f, operations, connector, went_out, draft, state, send, config } =
+    await home_for_drafts();
+  const refused = await draft();
+  connector.refuses = 'add_note';
+  expect(await send(refused)).toMatchObject({
+    state: 'failed',
+    reason: expect.stringContaining('You cannot read this one.'),
+  });
+  connector.refuses = '';
+  const again = f.database.write((tx) => operations.drafts.repeat_draft(tx, refused));
+  expect(() => f.database.write((tx) => operations.drafts.repeat_draft(tx, refused))).toThrow();
+  expect(went_out).toEqual([]);
+  expect((await send(again.card_id)).state).toBe('sent');
+  expect(went_out).toHaveLength(1);
+
+  const broken = await draft();
+  connector.breaks = 'add_note';
+  expect((await send(broken)).state).toBe('unknown');
+  connector.breaks = '';
+
+  // The home stops during the sending.
+  const stopped = await draft();
+  f.database.write((tx) => {
+    tx.run("UPDATE connection_cards SET body=json_set(body,'$.state','sending') WHERE card_id=?", [
+      stopped,
+    ]);
+    expect(() => drop_draft(tx, stopped)).toThrow('going out');
+    end_interrupted_drafts(tx);
+  });
+  expect(state(stopped).state).toBe('unknown');
+  await expect(send(stopped)).rejects.toThrow('changed');
+
+  // A backup can be older than a press.
+  const waits = await draft();
+  const { directory } = connection_paths(config.db_path);
+  await mark_restored(directory);
+  await expect(send(waits)).rejects.toThrow('backup');
+  operations.drafts.after_restore(200);
+  expect(state(waits).state).toBe('unknown');
+  expect(went_out).toHaveLength(1);
+});
+
+// Gap: the service answers with a fault of its own after it can have done the work.
+test('a fault of the service during a draft is unknown', async () => {
+  const { connector, draft, send } = await home_for_drafts();
+  const id = await draft();
+  const call = connector.call.bind(connector);
+  connector.call = async (origin, request) =>
+    request.path.startsWith('/v1/actions/invented.')
+      ? {
+          status: 502,
+          unanswered: false,
+          refusal: { status: 503, retry_after: null },
+          body: JSON.stringify({ success: false, errorCode: 'provider_error', message: 'Fault' }),
+        }
+      : await call(origin, request);
+  expect((await send(id)).state).toBe('unknown');
+});
+
+// Gap: the connector keeps a file for one day, and a draft can wait longer.
+test('a draft keeps its files until it is sent', async () => {
+  const { operations, agent, directory, went_out, user, worker, draft, state, send } =
+    await home_for_drafts();
+  const { file } = (
+    await agent('/files', { name: 'a.txt', base64: btoa('invented'), last: true })
+  ).json();
+  const id = await draft({ text: 'x', attachments: [{ file }] });
+  rmSync(join(directory, 'files'), { recursive: true });
+  await operations.drafts.tidy();
+  expect(state(id).files).toMatchObject([{ name: 'a.txt', byte_count: 8 }]);
+  expect(readFileSync(operations.drafts.file(worker, id, 0).path, 'utf8')).toBe('invented');
+  const other = { principal: { kind: 'ticket', id: 't_other' }, conversationId: null } as const;
+  expect(() => operations.drafts.file(other, id, 0)).toThrow('Only the agent');
+  expect((await send(id)).state).toBe('sent');
+  const [{ attachments, ...rest }] = went_out;
+  expect(rest).toEqual({ text: 'x' });
+  expect(attachments[0].file).toMatchObject({ name: 'a.txt' });
+  expect(attachments[0].file.fileId).not.toBe(file.fileId);
+  const { path } = operations.drafts.file(user, id, 0);
+  await operations.drafts.tidy();
+  expect(existsSync(path)).toBe(false);
+});

@@ -126,7 +126,7 @@ export class ServiceFiles {
     await mkdir(folder, { recursive: true, mode: 0o700 });
     return join(folder, randomUUID());
   }
-  private async give_to_connector(owner: Owner, path: string, name: string) {
+  async give_to_connector(owner: Owner, path: string, name: string) {
     const { fileId } = await this.runtime.client.save_file(path, name);
     this.own(owner, fileId, name);
     return { fileId, name };
@@ -211,6 +211,11 @@ export class ServiceFiles {
     return typeof fileId === 'string' && FILE_ID.test(fileId) && this.is_stored(fileId)
       ? sent
       : input;
+  }
+  /** The ID of each stored file that this input names, one time. */
+  stored_in(input: Readonly<Record<string, unknown>>): string[] {
+    const named = [...JSON.stringify(input).matchAll(FILE_IDS)].map(([file_id]) => file_id);
+    return [...new Set(named)].filter((file_id) => this.is_stored(file_id));
   }
   /** Other services also have IDs of 32 such characters, and those stay as they are. */
   private is_stored(file_id: string): boolean {

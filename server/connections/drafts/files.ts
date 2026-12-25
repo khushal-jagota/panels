@@ -1,0 +1,55 @@
+/** The home keeps the files of a draft as long as the draft can still go out. */
+import { randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
+import { copyFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { PlannerError } from '../../core/contracts.ts';
+import type { RequestContext } from '../../core/contracts.ts';
+import type { ServiceFiles } from '../files/index.ts';
+import type { Draft, DraftFile } from './data.ts';
+
+type Input = Draft['input'];
+type Owner = RequestContext['principal'];
+
+export class DraftFiles {
+  private readonly folder: string;
+  private readonly files: ServiceFiles;
+  constructor(directory: string, files: ServiceFiles) {
+    this.folder = join(directory, 'drafts');
+    this.files = files;
+  }
+  path(file: DraftFile): string {
+    return join(this.folder, file.copy);
+  }
+  async keep(owner: Owner, input: Input): Promise<DraftFile[]> {
+    const ids = this.files.stored_in(input);
+    if (ids.length) await mkdir(this.folder, { recursive: true, mode: 0o700 });
+    return await Promise.all(
+      ids.map(async (file_id) => {
+        const { path, name } = this.files.open(owner, file_id);
+        const file = { file_id, copy: randomUUID(), name };
+        const target = join(this.folder, file.copy);
+        await copyFile(path, target, constants.COPYFILE_FICLONE);
+        return { ...file, byte_count: (await stat(target)).size };
+      }),
+    );
+  }
+  /** Gives each copy to the connector again. Only the IDs of the files change in the input. */
+  async hand_out(owner: Owner, { input, files }: Draft): Promise<Input> {
+    let text = JSON.stringify(input);
+    for (const file of files) {
+      await stat(this.path(file)).catch(() => {
+        throw new PlannerError('validation', `The file ${file.name} is gone.`);
+      });
+      const given = await this.files.give_to_connector(owner, this.path(file), file.name);
+      text = text.replaceAll(file.file_id, given.fileId);
+    }
+    return JSON.parse(text) as Input;
+  }
+  /** Removes each copy that no draft needs now. */
+  async keep_only(needed: ReadonlySet<string>): Promise<void> {
+    const copies = await readdir(this.folder).catch(() => []);
+    for (const copy of copies)
+      if (!needed.has(copy)) await rm(join(this.folder, copy), { force: true });
+  }
+}

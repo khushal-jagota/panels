@@ -11,6 +11,8 @@ import { connector_ways } from './accounts/ways/connector.ts';
 import { program_ways } from './accounts/ways/program.ts';
 import type { WaysToSignIn } from './accounts/ways/contracts.ts';
 import { ConnectionCards } from './cards/index.ts';
+import { Drafts } from './drafts/index.ts';
+import type { DraftRequest } from './drafts/index.ts';
 import { tool_label } from './cards/logic/card_words.ts';
 import { DIRECT_NEEDS_OTHER_WAY } from './connector/client.ts';
 import type { ConnectorOutcome, ConnectorTool } from './connector/client.ts';
@@ -53,10 +55,12 @@ export interface ConnectionRuntime
  */
 export class ConnectionOperations {
   /** The choices and answers of a person. Only `run` and `use` ask the question. */
-  readonly permissions: Omit<Permissions, 'ask' | 'for_regular_staff' | 'redeem'>;
+  readonly permissions: Omit<Permissions, 'ask' | 'for_regular_staff' | 'permit_for_draft' | 'redeem'>;
   readonly accounts: Accounts;
   readonly cards: ConnectionCards;
   readonly files: ServiceFiles;
+  /** Requests that wait for the User and go out one time. */
+  readonly drafts: Drafts;
   private readonly rule: Permissions;
   private readonly logins: Logins;
   private readonly runtime: ConnectionRuntime;
@@ -79,8 +83,27 @@ export class ConnectionOperations {
       ask_for_sign_in: async (asker, account_id) => await this.ask_again(asker, account_id),
       tools: async (account_id, names) => await this.tools_named(account_id, names),
     });
+    this.drafts = new Drafts({
+      ...runtime,
+      cards: this.cards,
+      files: this.files,
+      permissions: this.rule,
+      perform: async (permit) => await this.perform(permit),
+      tool: async (account_id, name) => {
+        const { tool, description, effect } = await this.find_tool(
+          this.accounts.find(account_id),
+          name,
+        );
+        return { tool, description, effect };
+      },
+    });
     const { client, now, programs } = runtime;
-    const shared = { ...runtime, cards: this.cards, permissions: this.rule };
+    const shared = {
+      ...runtime,
+      cards: this.cards,
+      permissions: this.rule,
+      drafts: this.drafts,
+    };
     const ways = (service: string): WaysToSignIn => by_service.get(service) ?? of_connector;
     const logins = (this.logins = new Logins({ ...shared, ways }));
     const for_ways = { client, now, permissions: this.rule, logins };
@@ -205,6 +228,17 @@ export class ConnectionOperations {
     const message = await this.ask_for_sign_in(caller, row.service, reason, row.account_id);
     return { state: 'signed_out', message };
   }
+  /**
+   * What the home itself reads to show a draft, such as the earlier message of a thread. Null when
+   * the service does not give it.
+   */
+  async read_for_draft({ account_id, tool, input }: DraftRequest): Promise<unknown> {
+    return await this.cards.shield_operation(async () => {
+      const permit = await this.rule.for_regular_staff(account_id, [tool], input);
+      const result = await this.perform(permit);
+      return result.state === 'done' ? result.result : null;
+    });
+  }
   /** Gives the words for the agent. */
   async ask_for_sign_in(
     ctx: RequestContext | null,
@@ -286,11 +320,13 @@ export class ConnectionOperations {
           const restored_at = this.runtime.unsettled_restore();
           if (restored_at !== null) {
             this.accounts.after_restore(restored_at);
+            this.drafts.after_restore(restored_at);
             await this.cards.close_after_restore(restored_at);
           }
           await this.accounts.check(restored_at !== null);
           // Last, so a stop before this does the work again.
           if (restored_at !== null) this.runtime.restore_is_settled();
+          await this.drafts.tidy();
         })
         .catch((error: unknown) => console.warn('connection check failed', String(error)))
         .finally(() => (this.checking = null));
