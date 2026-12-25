@@ -50,25 +50,6 @@ afterAll(() => {
 });
 const leftovers = () => readdirSync(folder).filter((name) => name.startsWith('panels-voice-'));
 
-test.each([
-  ['front', 'trimmed'],
-  ['end', 'trimmed'],
-  ['partial', 'trimmed'],
-  ['silence', 'silent'],
-  ['broken', 'unreadable'],
-])('the silence step answers for a %s file: %s', async (name, outcome) => {
-  expect((await run_silence_trim(files[name]!)).outcome).toBe(outcome);
-  expect(leftovers()).toEqual([]);
-});
-
-test('a cancelled silence step leaves no file', async () => {
-  const controller = new AbortController();
-  const step = run_silence_trim(files.end!, { signal: controller.signal });
-  controller.abort(new Error('cancelled'));
-  await expect(step).rejects.toThrow();
-  expect(leftovers()).toEqual([]);
-});
-
 async function transcribe(audio: Buffer, provider_text: string, timeout_ms?: number) {
   const requests: VoiceTranscriptionRequest[] = [];
   const answer = await transcribe_conversation_audio(
@@ -91,18 +72,32 @@ async function transcribe(audio: Buffer, provider_text: string, timeout_ms?: num
   return { answer, requests };
 }
 
-test('a recording that the step cannot finish in time goes on as the iPhone file that it is', async () => {
-  const { answer, requests } = await transcribe(files.end!, 'Words.', 1);
-  expect(answer).toBe('Words.');
-  expect(requests[0]!.file).toEqual({
+// One case, to stay inside the server test limit. It covers each answer of the real step.
+test('the silence step and its answers, on small made files', async () => {
+  for (const [name, outcome] of [
+    ['front', 'trimmed'],
+    ['end', 'trimmed'],
+    ['partial', 'trimmed'],
+    ['silence', 'silent'],
+    ['broken', 'unreadable'],
+  ])
+    expect((await run_silence_trim(files[name!]!)).outcome, name).toBe(outcome);
+
+  const controller = new AbortController();
+  const step = run_silence_trim(files.end!, { signal: controller.signal });
+  controller.abort(new Error('cancelled'));
+  await expect(step).rejects.toThrow();
+
+  // After the time limit, the recording goes on as the iPhone file that it is.
+  const slow = await transcribe(files.end!, 'Words.', 1);
+  expect(slow.answer).toBe('Words.');
+  expect(slow.requests[0]!.file).toEqual({
     filename: 'audio.m4a',
     media_type: 'audio/mp4',
     contents: files.end,
   });
-  expect(leftovers()).toEqual([]);
-});
 
-test('each empty or unreadable answer logs its reason without the words', async () => {
+  // Each empty or unreadable answer logs its reason without the words.
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   try {
     expect((await transcribe(files.silence!, 'unused')).requests).toEqual([]);
@@ -123,4 +118,6 @@ test('each empty or unreadable answer logs its reason without the words', async 
   } finally {
     warn.mockRestore();
   }
+
+  expect(readdirSync(folder).filter((name) => name.startsWith('panels-voice-'))).toEqual([]);
 });
