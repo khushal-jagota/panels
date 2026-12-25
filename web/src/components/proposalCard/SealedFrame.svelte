@@ -14,7 +14,7 @@
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
 
-  let { id, title: name, read, files = new Set(), part = false, inText = false, scrolls = false, firstHeight, instead, onact }: {
+  let { id, title: name, read, files = new Set(), part = false, inText = false, scrolls = false, firstHeight, instead, onact, inside, scale = 1, onsay, onstop }: {
     /** Names this HTML. The same HTML always has the same name. For HTML in a part or a text, it is its address. */
     id: string;
     title: string;
@@ -34,6 +34,14 @@
     instead?: Snippet;
     /** A person pressed a button that names an action. `trigger` is its place on the page. */
     onact?: (press: FrameAct, trigger: VirtualElement) => void;
+    /** HTML of ours that goes before the HTML of the writer. The page then fills its place and never scrolls. */
+    inside?: string;
+    /** A page that fills its place gets a larger window at this scale. */
+    scale?: number;
+    /** What a page that fills its place says, in our own words or in those of its writer. */
+    onsay?: (event: MessageEvent, answer: (message: object) => void) => void;
+    /** Why the HTML does not run. */
+    onstop?: (why: string) => void;
   } = $props();
   const title = $derived(name || "HTML");
 
@@ -146,7 +154,7 @@
     if (html === null) source = new URL(id, panelsOrigin()).href;
     else {
       wholePage = inText && isWholePage(html);
-      page = frameDocument(html, frameThemeCss(appearance.theme, wholePage), wholePage ? "page" : part ? "part" : "design");
+      page = frameDocument((inside ?? "") + html, frameThemeCss(appearance.theme, wholePage), wholePage ? "page" : part || inside !== undefined ? "part" : "design");
     }
     // Without this, HTML that does not answer would run on.
     const wait = setTimeout(() => { if (!answered) { stop(); stopped = "did not answer"; } },
@@ -185,6 +193,7 @@
   }));
   onDestroy(() => { gone = true; clearTimeout(freeing); clearTimeout(settling); turn?.leave(); endRun(); settle(); });
 
+  $effect(() => { if (stopped || failure) onstop?.(stopped || "did not load"); });
   const say = (message: object) => frame?.contentWindow?.postMessage(message, "*");
   $effect(() => {
     const css = frameThemeCss(appearance.theme, wholePage);
@@ -197,7 +206,7 @@
     const scope = place?.closest<HTMLElement>("[data-answers-scope]")?.dataset.answersScope;
     if (scope && hearAnswers(scope, id, name, event.data, say)) return;
     const message = readFrameMessage(event.data);
-    if (!message) return;
+    if (!message) return onsay?.(event, say);
     if (message.kind === "start") {
       if (presses || !event.ports[0]) return;
       presses = event.ports[0];
@@ -219,7 +228,7 @@
       answered = true;
       settleHeight();
       void frameFont().then((bytes) => { if (bytes) say({ panels: "font", bytes }); });
-    } else {
+    } else if (inside === undefined) {
       const over = message.height - (frame.clientHeight || expected);
       // A page as high as its own window and a little more would grow with every answer.
       if (part && !full && over > 0 && Math.abs(over - lastOver) <= 1 && within(500, grownAt)) return;
@@ -240,7 +249,7 @@
       contextElement: pressed,
       getBoundingClientRect: () => {
         const box = pressed.getBoundingClientRect();
-        return new DOMRect(box.left + left, box.top + top, width, height);
+        return new DOMRect(box.left + left * scale, box.top + top * scale, width * scale, height * scale);
       },
     });
   }
@@ -317,7 +326,7 @@
 <svelte:window onmessage={hear} onblur={onBlur} onfocusin={onFocusin} onfocusout={(event) => { left = { from: event.target as HTMLElement, at: performance.now() }; }}
   onkeydown={(event) => { if (event.key === "Tab" && !event.defaultPrevented) tabbedAt = performance.now(); }} />
 
-<div bind:this={place} style:min-height={kept ? `${kept}px` : undefined}>
+<div bind:this={place} class:fills={inside !== undefined} style:min-height={kept ? `${kept}px` : undefined}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_static_element_interactions -->
   <div class="sp-html" bind:this={box} data-part={part || undefined} data-scrolls={scrolls || undefined} data-more={cut && !full ? "" : undefined} onkeydown={onKeydown}
     role={full ? "dialog" : undefined} aria-modal={full || undefined} aria-label={full ? title : undefined}>
@@ -341,7 +350,8 @@
       {#if placed}
         <iframe bind:this={frame} class="sp-frame" class:waits={!shown} {title} sandbox={FRAME_SEAL} srcdoc={page ?? undefined} src={source ?? undefined}
           onload={() => { if (source) { answered = true; settleHeight(); } }} style:color-scheme={appearance.theme}
-          style:height={frameHeight === null ? undefined : `${frameHeight}px`}></iframe>
+          style:height={inside !== undefined ? `${100 / scale}%` : frameHeight === null ? undefined : `${frameHeight}px`}
+          style:width={inside !== undefined ? `${100 / scale}%` : undefined} style:transform={scale === 1 ? undefined : `scale(${scale})`}></iframe>
       {:else if !part}<div class="sp-frame"></div>{/if}
       {#if !shown}
         <div class="waiting" class:over={placed} data-html-loading role="img" aria-label={`Loading ${title}`} style:height={`${expected}px`}>
@@ -357,6 +367,8 @@
 </div>
 
 <style>
+  .fills, .fills > .sp-html { height:100%; }
+  .fills .sp-frame { display:block; max-width:none; transform-origin:0 0; }
   .waits { opacity:0; }
   /* Some of the page stays beside the window, so that a person can always scroll past it. */
   .sp-html[data-scrolls]:not(:popover-open) :is(.sp-frame, .waiting, .held) { max-height:70svh; }
