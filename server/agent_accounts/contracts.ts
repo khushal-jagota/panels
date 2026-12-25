@@ -5,6 +5,8 @@ export interface AccountOnMachine {
   /** The words of the cards: `unknown` means that the machine never said. */
   readonly sign_in: 'signed_in' | 'signed_out' | 'unknown' | 'unconfirmed';
   readonly login: string | null;
+  /** Why no work can start on this account here, in the words of the screens. */
+  readonly refusal: string | null;
   /** Null: this program reports no figures here. */
   readonly usage: {
     readonly observed_at: string | null;

@@ -56,6 +56,7 @@ function read_list(
           machine_id,
           machine_name,
           sign_in: account.readiness.login.state as AccountOnMachine['sign_in'],
+          refusal: account.readiness.selectable ? null : account.readiness.reason,
           login: account.identity?.account_label ?? null,
           usage: figures && {
             observed_at: observed,

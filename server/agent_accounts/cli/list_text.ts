@@ -27,11 +27,13 @@ function machine_lines({
   machine_name,
   sign_in,
   login,
+  refusal,
   usage,
   answered,
 }: AccountOnMachine): string[] {
   const who = sign_in !== 'signed_out' && login ? ` as ${login}` : '';
   const lines = [`    ${machine_name}: ${SIGN_IN[sign_in]}${who}`];
+  if (refusal && sign_in !== 'signed_out') lines.push(`      ${refusal}`);
   if (!answered) lines.push('      This machine did not answer.');
   if (sign_in === 'signed_out' && !usage?.windows.length) return lines;
   const age = usage?.age_seconds == null ? '' : ` (${age_text(number(usage.age_seconds))})`;

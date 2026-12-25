@@ -76,8 +76,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
 /** The one refresh that an agent can start. It answers with the accounts and their figures. */
 export const refresh_route =
   (runtime: UsageHttpRuntime): FastifyPluginAsync<AreaServices> =>
-  async (app, { database }) => {
+  async (app, { database, clock }) => {
     app.post('/agent-accounts/refresh', (request) =>
-      fresh_account_list(runtime, database, request, Date.now),
+      fresh_account_list(runtime, database, request, () => clock.now().getTime()),
     );
   };

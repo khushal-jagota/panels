@@ -783,7 +783,7 @@ test('machine move-work sends an explicit owner and reports partial failures', a
 });
 
 // Risk: a reset command posts to the wrong conversation, or to a live one other than its target.
-test('manager reset and chief reset post to the app reset routes', async () => {
+test('manager reset, chief reset and manager order post to their own routes', async () => {
   const request = vi.spyOn(http, 'send').mockResolvedValue({ conversation_id: null });
   try {
     const manager = await run(['manager', 'reset', 'si_x'], SERVER);
@@ -798,19 +798,12 @@ test('manager reset and chief reset post to the app reset routes', async () => {
       'POST',
       '/api/managers/chief/conversation/reset',
     ]);
-  } finally {
-    request.mockRestore();
-  }
-});
-
-test('manager order validates direction and sends the relative move', async () => {
-  const request = vi.spyOn(http, 'send').mockResolvedValue({
-    managers: [
-      { id: 'si_b', title: 'Second', settled: false },
-      { id: 'si_a', title: 'First', settled: true },
-    ],
-  });
-  try {
+    request.mockResolvedValue({
+      managers: [
+        { id: 'si_b', title: 'Second', settled: false },
+        { id: 'si_a', title: 'First', settled: true },
+      ],
+    });
     for (const direction of ['before', 'after']) {
       const output = await run(['manager', 'order', 'si_b', `--${direction}`, 'si_a'], SERVER);
       expect(output).toMatchObject({ exit_code: 0, stdout: 'si_b Second\nsi_a First (settled)\n' });
