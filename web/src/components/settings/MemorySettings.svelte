@@ -1,6 +1,6 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
-  import { NIGHT_INTERVALS, type NightInterval } from "../../../../server/memory/contracts";
+  import { NIGHT_INTERVALS, type MemoryProblem, type NightInterval } from "../../../../server/memory/contracts";
   import { queries } from "../../lib/queryCatalogue";
   import { settingsHref } from "../../lib/settings/address";
   import { saveFailureText } from "../../lib/settings/saveFailure";
@@ -75,9 +75,17 @@
   const PROBLEMS = {
     not_in_package: ["this installation does not have its programs.", ""],
     no_model: ["its agent has no model for this.", "Choose two models here. Regular Staff still searches and saves what it knows."],
-    did_not_start: ["it could not start.", "Regular Staff tries again each minute."],
     night_failed: ["the last night did not finish.", "It runs again next night. Your agent can be at its usage limit."],
   } as const;
+  const day = (time: string) => new Date(time).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+  function problemText(problem: Exclude<MemoryProblem, { kind: "did_not_answer" }>): readonly [string, string] {
+    switch (problem.kind) {
+      case "signed_out": return [`Learning has stopped: ${problem.agent_label} is signed out.`, ""];
+      case "did_not_start": return [problem.copied_at === null ? "Learning has stopped: it could not start." : `Learning has stopped: the copy of the memory from ${day(problem.copied_at)} did not load.`, "Regular Staff tries again each minute."];
+      case "old_copy": return [problem.copied_at === null ? "The backup has no copy of the memory yet." : `The backup has an older copy of the memory, from ${day(problem.copied_at)}.`, choices?.enabled ? "The memory itself works. The next backup tries again." : "A new copy needs the memory on."];
+      default: return [`Learning has stopped: ${PROBLEMS[problem.kind][0]}`, PROBLEMS[problem.kind][1]];
+    }
+  }
 </script>
 
 <SettingsPage title={MEMORY_NAME}>
@@ -101,9 +109,9 @@
         {@const problem = view.problem}
         <SettingsSection first>
           <SettingsRow danger role="alert" {error}
-            label={`Learning has stopped: ${problem.kind === "signed_out" ? `${problem.agent_label} is signed out.` : PROBLEMS[problem.kind][0]}`}>
-            {#snippet description()}{#if problem.kind === "signed_out"}Sign in under <a href={settingsHref("backends")}>Backends</a>, then try again.{:else}{PROBLEMS[problem.kind][1]}{/if}{/snippet}
-            {#snippet control()}{#if problem.kind !== "not_in_package"}<Button disabled={trying} onclick={() => void tryAgain()}>Try again</Button>{/if}{/snippet}
+            label={problemText(problem)[0]}>
+            {#snippet description()}{#if problem.kind === "signed_out"}Sign in under <a href={settingsHref("backends")}>Backends</a>, then try again.{:else}{problemText(problem)[1]}{/if}{/snippet}
+            {#snippet control()}{#if problem.kind !== "not_in_package" && problem.kind !== "old_copy"}<Button disabled={trying} onclick={() => void tryAgain()}>Try again</Button>{/if}{/snippet}
           </SettingsRow>
         </SettingsSection>
       {/if}

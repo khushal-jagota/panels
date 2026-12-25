@@ -46,10 +46,13 @@ async function make_owner_writable_tree(root: string): Promise<void> {
 }
 async function restore_managed_files(
   source: string,
-  names: readonly string[],
+  recorded: readonly string[],
   destination: string,
+  failed_update: boolean,
 ): Promise<void> {
   const roots = await managed_file_roots(destination);
+  // The live memory is newer than the snapshot, and it returns to an older version by itself.
+  const names = recorded.filter((name) => !(failed_update && name === 'memory'));
   const replaced: { target: string; old?: string }[] = [];
   try {
     for (const name of names) {
@@ -144,6 +147,7 @@ export async function restore_database_snapshot(
         (name) => !(keep_logins && name === 'connections'),
       ),
       destination,
+      options.failed_update ?? false,
     );
   if (keep_logins) await mark_restored((await managed_file_roots(destination)).connections);
 }

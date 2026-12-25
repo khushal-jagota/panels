@@ -111,7 +111,10 @@ async function capture_managed_files(
       // The connector can write during the copy. The key is left out, so these logins stay sealed.
       await fs.mkdir(target);
       await onlineBackup(logins, join(target, basename(logins)));
-    } else await copy_managed_tree(roots[name], target);
+    } else {
+      const copy = () => copy_managed_tree(roots[name], target);
+      await (name === 'memory' ? memory_backup(source).read(copy) : copy());
+    }
     manifest[name] = await relative_manifest(target);
   }
   const bytes = Buffer.from(JSON.stringify(manifest, null, 2) + '\n');

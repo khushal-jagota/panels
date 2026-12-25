@@ -12,6 +12,7 @@ const new_state = (): MemoryState => ({
   search_key: null,
   applied_search_service: null,
   applied_search_key: null,
+  database_is_changing: false,
   next_night: null,
   last_night: null,
   health_unknown: false,
@@ -55,8 +56,26 @@ export class MemoryFolder {
     return join(this.root, 'copy-before-update');
   }
   /** A restore leaves this file, so the next start loads the copy. */
+  /** GBrain's files of a mailbox or a repository. It refuses files that are newer than its database. */
+  get clones() {
+    return join(this.brain, '.gbrain/clones');
+  }
   get load_copy_mark() {
     return join(this.root, 'load-copy');
+  }
+  /** The next start loads the copy. A moved home has no state yet. */
+  get loads_copy(): boolean {
+    return (
+      existsSync(this.load_copy_mark) ||
+      (!this.read_state()?.gbrain_version && existsSync(join(this.copy, 'database.dump')))
+    );
+  }
+  /** The last try for a new copy failed, so the copy is older. */
+  get copy_failed_mark() {
+    return join(this.root, 'copy-failed');
+  }
+  get copy_lock() {
+    return join(this.root, 'copy.lock');
   }
   get choices_file() {
     return join(this.root, 'choices.json');
@@ -78,6 +97,9 @@ export class MemoryFolder {
   read_state(): MemoryState | null {
     return read_json<MemoryState>(this.state_file);
   }
+  read_copy_facts(copy: string): CopyFacts | null {
+    return read_json<CopyFacts>(join(copy, 'version.json'));
+  }
   write_choices(choices: MemoryChoices): void {
     this.make();
     atomic_write_json(this.choices_file, { ...choices });
@@ -89,6 +111,11 @@ export class MemoryFolder {
     atomic_write_json(this.state_file, { ...state });
     return state;
   }
+}
+/** What a copy says about itself. */
+export interface CopyFacts {
+  readonly gbrain_version: string | null;
+  readonly copied_at: string;
 }
 function read_json<T>(path: string): T | null {
   return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as T) : null;

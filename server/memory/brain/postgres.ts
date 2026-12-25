@@ -13,6 +13,7 @@ import {
 } from './processes.ts';
 import type { MemoryPrograms } from './programs.ts';
 
+type CommandOptions = NonNullable<Parameters<typeof run_command>[3]>;
 type PostgresProgram = Parameters<MemoryPrograms['postgres']>[0];
 
 /** The Postgres of the memory: one private folder, this machine only, a new port at each start. */
@@ -55,16 +56,20 @@ export class MemoryPostgres {
   get url(): string {
     return `postgresql://${DATABASE_USER}:${this.#password}@127.0.0.1:${this.#port}/${DATABASE_NAME}`;
   }
-  async #run(name: PostgresProgram, args: readonly string[], allowed = [0]): Promise<number> {
+  async #run(
+    name: PostgresProgram,
+    args: readonly string[],
+    { allowed = [0], ...options }: { allowed?: readonly number[] } & CommandOptions = {},
+  ) {
     const result = await run_command(
       this.#children,
       [this.#programs.postgres(name), ...args],
       { PATH: '/usr/bin:/bin', LANG: 'C', TMPDIR: this.#temporary, PGPASSWORD: this.#password },
-      { signal: this.#signal },
+      { signal: this.#signal, ...options },
     );
     if (result.code === null || !allowed.includes(result.code))
       throw new MemoryCommandFailed(name, result);
-    return result.code;
+    return result;
   }
   get #server() {
     return ['-h', '127.0.0.1', '-p', String(this.#port), '-U', DATABASE_USER];
@@ -118,7 +123,8 @@ export class MemoryPostgres {
     );
     recorded.add(child, program);
     const limit = performance.now() + START_LIMIT_SECONDS * 1000;
-    while ((await this.#run('pg_isready', [...this.#server.slice(0, 4), '-q'], [0, 1, 2])) !== 0) {
+    const ready = [...this.#server.slice(0, 4), '-q'];
+    while ((await this.#run('pg_isready', ready, { allowed: [0, 1, 2] })).code !== 0) {
       if (child.exitCode !== null || child.signalCode !== null || performance.now() > limit)
         throw new Error('Postgres did not start. Its log is in the folder of the memory.');
       await new Promise((resolve) => setTimeout(resolve, 200));
@@ -140,15 +146,51 @@ export class MemoryPostgres {
       dump,
     ]);
   }
-  async dump(file: string): Promise<void> {
-    await this.#run('pg_dump', [
+  /** Each row of one table, as the text of COPY. The rows of GBrain's work hold whole pages. */
+  async read_rows(
+    dump: string,
+    table: string,
+    read: (row: Readonly<Record<string, string | undefined>>) => void,
+  ): Promise<void> {
+    let columns: readonly string[] | undefined;
+    let at_end = false;
+    const on_output_line = (line: string) => {
+      if (columns === undefined)
+        columns = /^COPY .*\((.*)\) FROM stdin;$/.exec(line)?.[1]?.split(', ');
+      else if (line === '\\.') at_end = true;
+      else if (!at_end) {
+        const values = line.split('\t');
+        read(Object.fromEntries(columns.map((column, index) => [column, values[index]])));
+      }
+    };
+    const table_only = ['--data-only', `--table=${table}`, '-f', '-', dump];
+    await this.#run('pg_restore', table_only, { on_output_line });
+    if (!at_end) throw new Error(`The copy has no table ${table}`);
+  }
+  /** The dump holds the moment of `on_moment`, or one shortly before. A stop then ends it early. */
+  async dump(file: string, on_moment?: (stop: () => void) => void): Promise<void> {
+    const stopped = new AbortController();
+    const signals = this.#signal ? [this.#signal, stopped.signal] : [stopped.signal];
+    let seen = false;
+    const on_message_line = (line: string) => {
+      // pg_dump has read other tables by now, so its view of the database is fixed.
+      if (seen || !line.endsWith('reading user-defined tables')) return;
+      seen = true;
+      on_moment?.(() => stopped.abort());
+    };
+    const args = [
       ...this.#server,
+      '--verbose',
       '--format=custom',
+      // Nine times as fast as the default for 5,000 pages, and the file is as small.
+      '--compress=zstd:1',
       // The leases of the programs that run now. In a restored database they block GBrain.
       '--exclude-table-data=gbrain_cycle_locks',
       '--file',
       file,
       DATABASE_NAME,
-    ]);
+    ];
+    await this.#run('pg_dump', args, { signal: AbortSignal.any(signals), on_message_line });
+    if (!seen) throw new Error('pg_dump did not say when it started to read');
   }
 }

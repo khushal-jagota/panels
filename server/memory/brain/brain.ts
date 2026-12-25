@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, writeFileSync } from 'node:fs';
-import { cp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { PlannerError } from '../../core/contracts.ts';
@@ -29,7 +29,7 @@ import {
   RESTART_WAITS_SECONDS,
   START_LIMIT_SECONDS,
 } from './configuration.ts';
-import { copy_version, write_memory_copy } from './copy.ts';
+import { OWNER_MARKS, renew_copy, write_copy_before_update } from './copy.ts';
 import { GBrain, SEARCH_MODELS, model_name } from './gbrain.ts';
 import { MemoryPostgres } from './postgres.ts';
 import { RecordedProcesses, free_port } from './processes.ts';
@@ -121,13 +121,10 @@ export class Brain {
     if (running === null) return;
     this.#set_activity('stopping');
     running.stopping.abort(new Error('The memory was turned off'));
-    await Promise.all([
-      this.#stop_children(running, ['job_worker', 'server'], PROGRAMS_STOP_SECONDS),
-      ...running.work,
-      running.sending_pages?.ended,
-    ]);
+    await Promise.all([...running.work, running.sending_pages?.ended]);
     try {
-      await write_memory_copy(this.#options.folder, running.postgres);
+      // GBrain still runs, so that it can finish its work. A copy needs that.
+      await renew_copy(this.#options.folder, running.postgres);
     } catch (error) {
       console.error('The memory has no new copy for the backup', error);
     }
@@ -258,23 +255,28 @@ export class Brain {
   async #open_database(running: RunningBrain, settings: BrainSettings): Promise<void> {
     const { folder, gbrain_version: shipped } = this.#options;
     const { postgres } = running;
-    const version = this.#state!.gbrain_version;
-    // The way back of a Panels update: this older GBrain gets the data that it had.
-    const went_back =
-      version !== null &&
-      version !== shipped &&
-      copy_version(folder.copy_before_update) === shipped;
-    const restored =
-      existsSync(folder.load_copy_mark) ||
-      (version === null && existsSync(join(folder.copy, 'database.dump')));
-    const copy = restored ? folder.copy : went_back ? folder.copy_before_update : null;
+    const { gbrain_version: version, database_is_changing } = this.#state!;
+    const restored = folder.loads_copy;
+    const version_before_update = folder.read_copy_facts(folder.copy_before_update)?.gbrain_version;
+    // The way back of a Panels update: this older GBrain gets the data that it had. Or a stop cut
+    // off a change of the database, and then only this copy is whole.
+    const goes_back =
+      !restored &&
+      (database_is_changing ||
+        (version !== null && version !== shipped && version_before_update === shipped));
     if (version === null && !restored) await rm(folder.database, { recursive: true, force: true });
     if (!existsSync(folder.database)) await postgres.make_folder();
     running.programs.set('postgres', await postgres.start(this.#recorded));
     this.#keep_on(running, 'postgres', () => postgres.start(this.#recorded));
-    if (copy !== null) {
+    if (restored || goes_back) {
+      if (goes_back) this.#update_state({ database_is_changing: true });
+      const copy = restored ? folder.copy : folder.copy_before_update;
       await postgres.replace_database(join(copy, 'database.dump'));
-      await this.#load_pages(join(copy, 'pages'));
+      if (restored) await this.#load_pages(join(copy, 'pages'));
+      else {
+        await this.#put_back(join(copy, 'pages'), folder.pages);
+        await this.#put_back(join(copy, 'clones'), folder.clones);
+      }
       this.#update_state({
         applied_settings: {},
         gbrain_token: null,
@@ -284,23 +286,45 @@ export class Brain {
     } else if (version === null) await postgres.create_database();
     const gbrain = (running.gbrain = this.#gbrain(postgres, settings, null));
     const init = ['init', '--url', postgres.url, '--no-embedding', '--non-interactive', '--json'];
-    if (copy !== null) {
-      await gbrain.must(init);
+    if (restored) {
+      // The setup refuses a database whose record still names the old page folder.
       await gbrain.take_over_pages();
+      await gbrain.must(init);
     } else if (!existsSync(join(folder.brain, '.gbrain/config.json')))
       await gbrain.must([...init, '--content-root', folder.pages]);
-    const present = copy === null ? version : copy_version(copy);
+    const present = restored
+      ? (folder.read_copy_facts(folder.copy)?.gbrain_version ?? null)
+      : goes_back
+        ? version_before_update
+        : version;
     if (present !== null && present !== shipped) {
-      if (copy === null) await write_memory_copy(folder, postgres, folder.copy_before_update);
+      if (!restored && !goes_back) {
+        await write_copy_before_update(folder, postgres);
+        this.#update_state({ database_is_changing: true });
+      }
       await gbrain.must(['apply-migrations', '--yes']);
     }
     this.#update_state({
       gbrain_version: shipped,
+      database_is_changing: false,
       ...(version === null ? { applied_settings: {} } : {}),
     });
     await rm(folder.load_copy_mark, { force: true });
   }
 
+  /** Into the same home. GBrain knows each folder itself and its marks, so both stay. */
+  async #put_back(copied: string, live: string): Promise<void> {
+    const wanted = new Set(existsSync(copied) ? await readdir(copied) : []);
+    for (const name of existsSync(live) ? await readdir(live) : [])
+      if (!wanted.has(name) && !OWNER_MARKS.has(name))
+        await rm(join(live, name), { recursive: true });
+    if (wanted.size) await mkdir(live, { recursive: true });
+    for (const name of wanted) {
+      const [from, to] = [join(copied, name), join(live, name)];
+      if ((await stat(from)).isDirectory()) await this.#put_back(from, to);
+      else await cp(from, to, { preserveTimestamps: true });
+    }
+  }
   /** GBrain starts as a new installation, because its record of the old page folder is false now. */
   async #load_pages(copied: string): Promise<void> {
     const { folder } = this.#options;
@@ -483,9 +507,12 @@ export class Brain {
         await writeFile(path, ['---', ...head, '---', '', text, ''].join('\n'), { mode: 0o600 });
       }
     }
-    const sources = (running.sources ??= new Set(
-      (await gbrain.sources()).map((known) => known.id),
-    ));
+    if (running.sources === null) {
+      const known = await gbrain.sources();
+      // Another reading that began at the same time can be first, and all must use one set.
+      running.sources ??= new Set(known.map((source) => source.id));
+    }
+    const { sources } = running;
     if (!sources.has(id)) {
       const options = own ? ['--path', folder, '--force'] : from.options;
       // Agents search only the shared sources.

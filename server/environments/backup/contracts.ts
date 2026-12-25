@@ -23,4 +23,6 @@ export interface RestoreOptions {
    * connector cannot always read what the newer one wrote.
    */
   readonly keep_live_logins?: boolean;
+  /** A return after a failed update, and not a restore that a person asked for. */
+  readonly failed_update?: boolean;
 }
