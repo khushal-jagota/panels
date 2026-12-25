@@ -9,6 +9,7 @@ import { get } from "svelte/store";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ReviewDecision } from "../src/lib/review/decision";
 import { PlannerFetchError, type FetchOptions } from "../src/lib/api";
+import { REVIEWER_KINDS } from "../../server/shared/identity";
 import { updateCard } from "../src/lib/updates/logic/presentation";
 import { afterFailure, retryDelay } from "../src/lib/review/sendFailure";
 
@@ -347,6 +348,24 @@ it("does not take an answer for a receipt unless every part names this decision"
     expect(() => app.validateDecisionResponse({ receipt_contract: 1, receipt: { ...receipt, ...change } }, saved, false)).toThrow("unconfirmed");
   for (const answer of [{}, { receipt_contract: 2, receipt: null }]) expect(() => app.validateDecisionResponse(answer, saved, true)).toThrow("unconfirmed");
   expect(() => app.validateDecisionResponse({ receipt_contract: 1, receipt: null }, saved, false)).toThrow("unconfirmed");
+  // Each kind of Reviewer that the server takes, as the next one and as a later one.
+  const owner = { kind: "owner" as const, id: "owner" };
+  for (const kind of REVIEWER_KINDS) {
+    const holder = { kind, id: kind === "agent" ? "claude/opus/high" : kind };
+    for (const [next, later] of [[holder, owner], [owner, holder]]) {
+      stored.clear();
+      counted = [];
+      const sent = await open(true);
+      const outcome = sent.submitReviewDecision("ticket", "plan", { action: "approve", body: { ...approve().body, next_holder: next,
+        expected_stage_reviewers: { needs_implementation: next, needs_consequences: later } } });
+      await settle(sent.DECISION_ANSWER_MS);
+      expect(await outcome, kind).toBe("went_through");
+      expect(counted, kind).toEqual([expect.objectContaining({ next_holder: next })]);
+      sent.close();
+    }
+    const reviewed = { receipt_contract: 1, receipt: { ...receipt, transition: { ...receipt.transition, ceiling_holder: holder } } };
+    expect(app.validateDecisionResponse(reviewed, saved, false), kind).toEqual(reviewed.receipt);
+  }
 });
 
 // Gap: only skips had this proof (#1563). Without it, a handled card counts as new until the next queue read.
