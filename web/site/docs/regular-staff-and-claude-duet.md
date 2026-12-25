@@ -1,0 +1,45 @@
+---
+description: Duet helps with your day. Regular Staff does jobs that you hand out, and you judge them at the steps that you choose.
+---
+Claude Duet, from Anthropic, and Regular Staff both work while you are away and come back to you. The difference is the part that you play. With Duet, you get help with your day. With Regular Staff, you hand out jobs and judge what comes back, at the steps that you choose.
+
+## For your day, Duet is the better choice
+
+Duet watches your mail and calendar and can [start work before you ask](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet). It works in the apps that you connect, and it can pay for things when you say yes. It has phone apps, and it runs on a computer in the cloud, so your own can be off.
+
+Choose it if what you need is to stay on top of messages, meetings and admin.
+
+## One change to your website, in both
+
+Duet does code too. It can [build web apps](https://claude.com/blog/claude-duet) and [start Claude Code sessions](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet). It is [designed to ask before important actions](https://claude.com/product/claude-duet), such as making a payment, and you can ask it for a plan in the chat.
+
+In Regular Staff, a job has steps from the start, and you choose who says yes at each one. Say that you run a small studio, and you want a waiting list on your website for classes that are full. With the Coding [[Packages|package]], you keep two steps for yourself: the plan and the result.
+
+1. You tell the Manager of your website: "When a class is full, people can join a waiting list."
+2. A [[Workers|Worker]] reads the code of your website and hands in a plan. When a place opens, the first person in line is booked and charged.
+3. You do not want that. You write: "Offer them the place. Book it only when they accept." Nothing is built yet.
+4. The Worker writes a new plan. You say yes, and it builds the waiting list.
+5. You look at the result. The message to the person does not say until when the offer holds. You send it back with that one note.
+6. The Worker repairs it. You say yes, and the change goes into your code.
+
+You did not have to think of asking for a plan, or remember to look at the result. Both came to you.
+
+## With ten jobs
+
+One job is easy to follow in a chat. With ten, you do not want every plan and every result. So each step has a [[Reviewers|Reviewer]]: you, a [[Managers|Manager]] or nobody. A Manager is an agent that reads what a Worker hands in, and approves it or sends it back.
+
+The Manager answers the steps that you leave to it, and you see the ones that you kept. More agents, less to watch. [[Choose what to review]] helps you to decide which to keep.
+
+## What you need
+
+Regular Staff is free. It runs agents such as Claude Code and Codex, with [[Can I use my Claude or ChatGPT plan?|your own account]]. Duet comes with the [Pro, Max, Ultra and Team plans](https://claude.com/pricing) of Claude. As of today, Anthropic [does not offer it](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet) on plans billed in the European Economic Area, the UK or Switzerland.
+
+Regular Staff needs [[Install it|a Mac with Apple silicon or a Linux server]], and it must stay on while the agents work. Its [[iPhone|iPhone app]] is still a beta, and there is no Android app. Its steps set the order of work, but they are not a lock: see [[Permissions]].
+
+## You can use both
+
+Keep Duet for your day, and give Regular Staff the changes that you want to judge. If both run on your Claude plan, they share its limits.
+
+To try it, [[Ship a change to your code|take one small change from a sentence to your code]].
+
+Checked on 25 December 2026.
