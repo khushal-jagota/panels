@@ -10,6 +10,18 @@ import type { BackendUsageAdapter } from '../../conversation/backend_usage/contr
 import type { DriverSignInController } from './sign_in.ts';
 import type { DriverStatus } from './status.ts';
 
+/** The sign-in of the home, on a machine that has none of its own. */
+export interface HomeSignInOnMachine {
+  /** This command prints the secret. It waits while the home is away. */
+  readonly command: string;
+  readonly args: readonly string[];
+  /** The last answer of the home. `unknown`: it did not answer yet. */
+  readonly state: 'signed_in' | 'signed_out' | 'unknown';
+  /** The secret itself, only for the environment of the agent at its launch. It waits while the home is away. Null: only a person at the home can help. */
+  secret(): Promise<string | null>;
+  /** Asks the home first if this machine holds no secret now. */
+  check(): Promise<HomeSignInOnMachine['state']>;
+}
 export interface ExecutorDriverHost {
   readonly environment: Readonly<Record<string, string | undefined>>;
   readonly panels_server_url: string;
@@ -18,6 +30,8 @@ export interface ExecutorDriverHost {
   readonly worker_supervision: WorkerSupervisionRuntime;
   readonly executable: string;
   readonly home: string | null;
+  /** Read it at each use, because the home can change it. Absent: the agent uses its own sign-in. */
+  readonly home_sign_in?: HomeSignInOnMachine;
 }
 export interface ExecutorCatalogCustody {
   probe<T>(read: (signal: AbortSignal) => Promise<T>): Promise<T>;

@@ -91,6 +91,11 @@ describe("a Worker step opener", () => {
     expect(cause("backend_did_not_start): spawn claude EACCES")).toMatchObject({
       line: "This task couldn’t start.", body: ["Mac 1 did not start the task."],
     });
+    const limit = "Codex is at its usage limit. It resets on 26 December at 14:00 UTC.";
+    expect(workerErrorWords(`the turn failed: ${limit}`, [], "Mac 1").body).toEqual([
+      limit, "Press Restart and retry after the limit resets. Another Codex model does not help, but another backend can, in a new conversation."]);
+    expect(workerErrorWords("the turn failed: Claude is at its usage limit for this model.", [], "Mac 1").body).toEqual([
+      "Claude is at its usage limit for this model.", "Choose another model in the conversation, or press Restart and retry after the limit resets."]);
     const uncertain = workerErrorWords("delivery uncertain", [bossApproval("uncertain")], "Mac 1");
     expect(uncertain.line).toBe("The Boss’s approval of Brief may not have reached the task.");
     expect(uncertain.warn).toBe(MAY_RECEIVE_TWICE);

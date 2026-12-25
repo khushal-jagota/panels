@@ -33,6 +33,37 @@
     ? Object.getOwnPropertyDescriptor(UserActivation.prototype, "isActive").get.bind(activation)
     : () => false;
 
+  // A press on a button that names an action: <button data-panels="name">. This only says what was
+  // pressed. The page finds the name in its saved actions and decides.
+  const targetOf = Event.prototype.composedPath;
+  const { closest, getAttribute, getBoundingClientRect } = Element.prototype;
+  const preventDefault = Event.prototype.preventDefault;
+  const detailOf = getter(UIEvent, "detail");
+  const wordsOf = getter(HTMLElement, "innerText");
+  const typeOf = getter(Node, "nodeType");
+  const buttonOf = (event) => {
+    const [target] = apply(targetOf, event, []);
+    return target && target !== window && typeOf(target) === 1 ? apply(closest, target, ["[data-panels]"]) : null;
+  };
+  const wordsOn = (button) => { try { return wordsOf(button); } catch { return ""; } };
+  let downOn = null;
+  addEventListener("pointerdown", (event) => { if (event.isTrusted) downOn = buttonOf(event); }, true);
+  addEventListener("click", (event) => {
+    if (!event.isTrusted) return;
+    const button = buttonOf(event);
+    if (!button) return;
+    // Enter, Space, a label and a screen reader press without a pointer on this button. The HTML can
+    // move the focus here by itself, so the page must know.
+    const direct = detailOf(event) > 0 && button === downOn;
+    const { left, top, width, height } = apply(getBoundingClientRect, button, []);
+    sayPressed({
+      age: now() - timeOf(event), act: apply(getAttribute, button, ["data-panels"]), value: apply(getAttribute, button, ["value"]) ?? "",
+      words: wordsOn(button), direct, at: { left, top, width, height },
+    });
+    // A link or a form in the button does nothing more.
+    apply(preventDefault, event, []);
+  }, true);
+
   // The height, so that the card has no second scroll. HTML that measures its own window can grow
   // for ever, so the frame stops after 60 changes. A person who uses it starts the count again.
   let last = 0;

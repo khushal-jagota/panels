@@ -538,13 +538,14 @@ test('a signed-out agent fails its start and its prompt with the flavor sign-in 
 // The outcome watch must be taken before the prompt reaches the agent, or a fast failure is
 // already in its baseline.
 test('an end_turn the outcome watch reads as failed ends the turn failed and reusable', async () => {
+  const LIMIT = { resets_at: null, this_model_only: false };
   const order: string[] = [];
   let peer!: ReturnType<typeof scripted>;
   peer = scripted(
     {
       watch_prompt_outcome(session_id) {
         order.push(`watch ${session_id} after ${peer.requests('session/prompt').length} prompts`);
-        return { failure: async () => 'quota reached' };
+        return { failure: async () => ({ text: 'quota reached', account_limit: LIMIT }) };
       },
     },
     ordinary,
@@ -558,6 +559,7 @@ test('an end_turn the outcome watch reads as failed ends the turn failed and reu
     'quota reached',
     'reusable',
   ]);
+  expect(ended.account_limit).toEqual(LIMIT);
   expect(order).toEqual([`watch ${SESSION} after 0 prompts`]);
   await peer.child.stop();
 });

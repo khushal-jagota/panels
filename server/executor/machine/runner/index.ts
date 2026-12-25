@@ -130,7 +130,7 @@ export class MachineRunner implements MachineRunnerContract {
       state,
       sources,
       publication,
-      machine_credential: options.machine_credential,
+      secrets: options.secrets,
       supports_agent_turns: options.supports_agent_turns,
       supports_native_timers: options.supports_native_timers,
       confirm_agent_turn: options.confirm_agent_turn,

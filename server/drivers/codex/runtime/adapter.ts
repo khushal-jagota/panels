@@ -1,6 +1,7 @@
 import { BackgroundCommands } from '../../core/background_commands.ts';
 import { conversation_settings } from '../../core/environment.ts';
 import { codex_manifest } from '../manifest.ts';
+import { codex_account_limit } from './account_limit.ts';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { StopOptions, OwnedChildProcesses } from '../../../lifecycle/contracts.ts';
@@ -53,6 +54,8 @@ import {
   read_safe_backend_failure,
 } from '../../../conversation/backends/safe_failures.ts';
 import { child_environment } from './environment.ts';
+import type { HomeSignInOnMachine } from '../../core/executor.ts';
+import { HOME_SIGN_IN_NEEDED, app_server_arguments } from './home_sign_in.ts';
 import { BackendCliIncompatible } from '../../../conversation/backends/cli_compatibility.ts';
 import { codex_home, read_stored_codex_login, RememberedCodexLoginRejection } from './login.ts';
 import { CatalogCoordinator, catalog_snapshot, EMPTY_CATALOG_SNAPSHOT } from './catalog.ts';
@@ -92,14 +95,17 @@ import {
 export interface CodexChildLaunch {
   argv: readonly string[];
   environment_overrides?: readonly (readonly [string, string])[];
+  home_sign_in?: HomeSignInOnMachine;
 }
 export function codex_app_server_child_launch(options: {
   environment?: Readonly<NodeJS.ProcessEnv>;
   codex_executable: string;
   panels_server_url: string;
+  home_sign_in?: HomeSignInOnMachine;
 }): CodexChildLaunch {
   return {
-    argv: [options.codex_executable, 'app-server'],
+    argv: [options.codex_executable, ...app_server_arguments(options.home_sign_in)],
+    home_sign_in: options.home_sign_in,
     environment_overrides: [
       ...conversation_settings(options.environment ?? process.env, codex_manifest),
       ['PLAN_SERVER_URL', options.panels_server_url],
@@ -991,7 +997,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     turn: TurnInFlight,
     ending: E,
     summary: string | null,
-    model_not_found = false,
+    error: P.TurnError | null = null,
   ): Promise<void> {
     if (this.turn !== turn) return;
     if (ending === E.failed) await this.client.settle_standard_error();
@@ -1015,7 +1021,8 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         error_summary: summary,
         standard_error_tail: ending === E.failed ? this.client.standard_error_tail() : null,
         child_disposition: this.client.is_alive ? 'reusable' : 'broken',
-        model_not_found,
+        model_not_found: error?.codexErrorInfo === 'modelNotFound',
+        account_limit: codex_account_limit(error, new Date()),
       }),
     );
     turn.ended.resolve();
@@ -1024,6 +1031,9 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     return read_stored_codex_login(this.home).generation;
   }
   private read_login_failure(turn: TurnInFlight, summary: string | null): string | null {
+    const { home_sign_in } = this.launch;
+    if (home_sign_in !== undefined)
+      return home_sign_in.state === 'signed_out' ? HOME_SIGN_IN_NEEDED : summary;
     const reading = read_a_failed_turn({
       error_summary: summary,
       standard_error_this_turn: this.client.standard_error_since(turn.standard_error_from_byte),
@@ -1239,12 +1249,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
               ? normalized_failure_summary(turn.last_error_summary)
               : error_summary(value.turn.error)
             : null;
-        await this.end_turn(
-          turn,
-          ending,
-          summary,
-          ending === E.failed && value.turn.error?.codexErrorInfo === 'modelNotFound',
-        );
+        await this.end_turn(turn, ending, summary, ending === E.failed ? value.turn.error : null);
         return;
       }
       case 'item/agentMessage/delta': {

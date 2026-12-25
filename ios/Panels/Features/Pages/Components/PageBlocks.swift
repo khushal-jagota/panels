@@ -7,10 +7,11 @@ struct PageBlocks: View {
     var body: some View {
         let shown = blocks.filter { $0.type != "tickets" }
         // Blocks stand 32 apart. A text block that follows a text block stands 8 below it, so a list reads as a list.
+        let isProse = shown.map { $0.type == "text" && ShownMedia.holderPage($0["text"].text, baseURL: session.baseURL) == nil }
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(shown.enumerated()), id: \.element.id) { index, block in
                 PageBlock(block: block, session: session)
-                    .padding(.top, index == 0 ? 0 : block.type == "text" && shown[index - 1].type == "text" ? 8 : 32)
+                    .padding(.top, index == 0 ? 0 : isProse[index] && isProse[index - 1] ? 8 : 32)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -18,10 +19,15 @@ struct PageBlocks: View {
 private struct PageBlock: View {
     let block: PageJSON
     let session: PageSession
+    @Environment(AppStore.self) private var store
     @State private var selectedView: String?
     @ViewBuilder var body: some View {
         switch block.type {
-        case "text": text(block["text"].text, markdown: true)
+        case "text":
+            if let (address, name) = ShownMedia.holderPage(block["text"].text, baseURL: session.baseURL) {
+                LiveHTMLPart(address: address, label: name.isEmpty ? nil : name, title: name.isEmpty ? "HTML" : name, inText: true, onPage: true,
+                             home: session.baseURL, files: store.client.cardFiles).id(address)
+            } else { text(block["text"].text, markdown: true) }
         case "chart": PageChart(block: block, session: session)
         case "checklist":
             // Block IDs are local to the page. Back retains the same holder and item.

@@ -1,6 +1,6 @@
 # Connections
 
-Connections holds every login and key that Regular Staff keeps for outside services. There are two kinds:
+Connections holds the logins and keys that people and agents use for outside services. What stays outside is [at the end](#what-does-not-go-through-connections). There are two kinds:
 
 - **An account** of a service, such as a mail account. The User connects it once, and every agent on every machine can use it. Agents never see the login. The home keeps it, renews it and sends each action itself.
 - **A saved key** with a name, for a service that is not in the list. A script or a command asks for it by name.
@@ -9,12 +9,13 @@ Connections holds every login and key that Regular Staff keeps for outside servi
 
 - **The connector.** The package `@oomol-lab/open-connector` in its own process. It opens no port. The home sends it each call as a message, and it starts at the first call. A screen never shows its name. The code is in `server/connections/connector/`.
 - **The permissions.** `server/connections/permissions/` is the one rule. A caller asks `ask` one question: can this agent or script do this on this account? The caller gives the account, the names of the tools or "request", and the input. The module looks up what each tool does. The answer is run, blocked with a reason, or wait for this card. The choices, the switch, script approvals and Undo stay inside. "Run" comes with a permit for one action, one time. The permit carries the account, the tools and the input, and whoever acts takes them from there.
-- **The accounts.** `server/connections/accounts/` connects, signs in, checks and disconnects. It gives a login only for a permit, so no action or read of an account can reach a service without the question. The daily check asks too, with `for_regular_staff`, which allows only reads. Only the steps of a sign-in come before a permit: the service confirms the new login, says whose it is and lists its tools. `native_style.ts` refuses code that goes around this.
-- **The way in.** Agents and scripts call `run` in `server/connections/service.ts`. It asks, acts and gives the result, the refusal or the card. A program of a service, such as `git`, asks `permissions.ask` itself. Its tools and its way to act come in as a `ServiceProgram`.
+- **The accounts.** `server/connections/accounts/` connects, signs in, checks and disconnects. Each way to sign in has the same shape (`ways/contracts.ts`): start, connect with a key, check, end. `ways/connector.ts` holds the ways of the connector. `ways/program.ts` holds the ways of a service with its own program, such as the short code of GitHub. The rest of Accounts does not know which one it uses.
+- **The logins.** `accounts/logins.ts` gives a login only for a permit, so no action or read of an account can reach a service without the question. It is also the one place that decides if a refused login is dead. The daily check asks too, with `for_regular_staff`, which allows only reads. Only the steps of a sign-in come before a permit: the service confirms the new login, says whose it is and lists its tools.
+- **The two ways in.** Both are in `server/connections/service.ts`. Agents and scripts call `run`, and the connector acts. A program of ours, such as `git`, calls `use` and acts itself: `use` asks, gives the login to one function and judges the answer. No permit is visible outside. `native_style.ts` refuses code that goes around this. Other areas read the accounts of a service with `connected_accounts` in `connected.ts`.
 - **The saved keys.** Names, fields and sealed values in the database of the home. They do not go through the connector. The home makes one `SavedKeys` (`server/connections/keys/index.ts`) at its start, and each part that needs a key gets it: `get`, `resolve`, `list`, `save`, `replace_value`, `rename`, `remove`. `move_in` takes over an old setting one time. The requests for a key are in `keys/requests/`.
-- **Private texts.** `server/connections/private_texts.ts` seals a secret that the home itself needs, such as its sign-in for an agent: `save`, `open`, `remove`. The names are a fixed list in the code. No list shows one, and no route, command or agent reads one. `open` says that nothing is there if the key was lost.
-- **The vault.** `server/connections/vault.ts` holds the one key that seals the logins and the saved keys. It opens itself at each use, and only it decides that the logins are lost. Nothing outside gets the key or its place. A backup and a move of the server use `home_files.ts`.
-- **Who waits.** Other areas ask `server/connections/waiting.ts` if a card waits for a person. They do not read the tables. `native_style.ts` refuses such SQL, and an import of an inside part.
+- **Private texts.** `server/connections/private_texts.ts` seals a secret that the home itself needs, such as its sign-in or key for an agent: `save`, `open`, `remove`. The names have two fixed forms in the code. No list shows one. Only `server/agent_sign_ins/` reads them, and it gives a sign-in only to a machine that the home marked. `open` says that nothing is there if the key was lost.
+- **The vault.** `server/connections/vault.ts` holds the one key that seals the logins and the saved keys. It opens itself at each use, and only it decides that the logins are lost. Only a backup, a restore and a move of the server get the key or its place, through `home_files.ts`.
+- **Who waits.** Other areas ask `server/connections/waiting.ts` if a card waits for a person. They do not read the tables. `server/tools/native_style.ts` has a list of the files that other code can use, and refuses each other import and each use of these tables. It reads the text of the code, so it stops a mistake and not a trick.
 - **The cards.** An action that must ask, a sign-in that an agent needs and a permission change by The Boss each make a card in the chat of that agent. The code that delivers the answer is shared with key requests, in `server/request_cards/`.
 - **The list of services.** `server/connections/catalog/services.json` ships with Regular Staff. `server/connections/tools/build_catalog.ts` writes it. `suggested.ts` beside it holds the order that a person sees first. The icons are two pictures in `assets/connections/`, one for each theme, and the list says where each icon is in them.
 - **The screens.** Settings, Connections is `ConnectionSettings.svelte`. `connections/SavedKeys.svelte` is its "Keys" part. It shows names, and never a saved value. `connections/ConnectSheet.svelte` is the one sheet that connects a service or signs an account in again, from any screen.
@@ -29,11 +30,11 @@ Connections holds every login and key that Regular Staff keeps for outside servi
 
 ## Permissions
 
-| Choice | Reading | Changing and deleting | Tools that do not say |
-| --- | --- | --- | --- |
-| No permissions | run | run | run |
-| Ask before changes | run | ask | ask |
-| Custom | per tool | per tool | per tool |
+| Choice             | Reading  | Changing and deleting | Tools that do not say |
+| ------------------ | -------- | --------------------- | --------------------- |
+| No permissions     | run      | run                   | run                   |
+| Ask before changes | run      | ask                   | ask                   |
+| Custom             | per tool | per tool              | per tool              |
 
 A new account starts on "Ask before changes". GitHub starts on "No permissions". The first Custom starts from what the account does at that moment, and a later Custom brings back its earlier choices. Under Custom, each tool is Allow, Ask or Off.
 
@@ -61,17 +62,28 @@ Each card brings its own words from `server/connections/cards/logic/card_words.t
 
 A card stays open after the turn of the agent ends. After "Allow once", the home checks again that the account is there and the tool is not Off. Then it does exactly that action one time and tells the agent the result. A `git push` is different, because the home does not have the files. The agent hears that it can do the same again, and that fits only the same request, one time. If the connector stops in the middle, or the home has a fault after the action began, the card says that the outcome is not known, and the home does not try again. If the fault came before, the card says that nothing was done.
 
+## A program of ours
+
+`use(caller, action, act)` takes the account, the names of the tools, the input for the card, and what happens after a late "Allow". `act` gets the login and sends the request. It gives back its result, or "not signed in" together with a way to pass that answer on.
+
+- If the login still works, the refusal was about something else, and the caller gets the answer of the service.
+- If the login is dead, the account shows "Signed out", the request for a sign-in appears in the chat of the agent, and the agent hears it. The same happens after a late "Allow", and the card says it.
+
+`use` holds back an update of the home only during the question and the mark on the account, and not while `act` runs. So a large `git push` does not hold an update back, and an update or a stop can cut it. The agent then hears that it can have happened. During an update or a move, `use` refuses the question before anything goes out.
+
+A service brings its program as a `ServiceProgram` (`contracts.ts`): its tools, `send` for a late "Allow", `login_works`, and the start and the end of its sign-in. A script of Regular Staff can call `use` with its name and needs an approval, as in `run`. The caller null is the home in its own work, such as a checkout. It only reads, and nobody can turn it off.
+
 ## Sign-in and renewal
 
 The connector renews a login when it uses it. The home checks each account after a start and then once each day with a small read that needs no input. If the service refuses the login, the account shows "Signed out". Some services have no such read. Their next real use shows the fault.
 
-The home can also renew a login early, when less than half of its time is left (`renew_early` in `accounts/index.ts`). This keeps the copy of a login on another machine useful for long after the home goes away. Some services, such as Airtable, end the old login at once. So a renewal waits for the running calls of that login, and new calls wait for the renewal. This lock is in the connector process (`connector/login_turns.ts`), because a call can go on there after the home stopped waiting for it. If the calls do not end in 30 seconds, nothing is renewed that time.
+The home can also renew a login early, when less than half of its time is left (`renew_early` in `accounts/index.ts`). This keeps the copy of a login on another machine useful for long after the home goes away. Some services, such as Airtable, end the old login at once. So a renewal waits for the running calls of that login, and new calls wait for the renewal. This lock (`login_turns.ts`) runs in the connector process, because a call can go on there after the home stopped waiting for it. If the calls do not end in 30 seconds, nothing is renewed that time.
 
 One refusal does not stop an account. A service also refuses one calendar or one page that the person cannot open. So if the code can mean both, the home first does the small read, and stops the account only if the service refuses that too. A service without such a read stops its account only with a 401.
 
 The caller gets the refusal back: the status of the service, its message, `Retry-After`, and for a direct request also `Link`. A direct request of a service can need another way to connect than the account has. For example, Slack takes one only from a sign-in, not from a key. The answer then says so.
 
-Some services want an ID and a secret that the person makes there. Google calls this its setup for personal use. The connector keeps one such setup for each service, so the home keeps its own encrypted copy on each account. A new account can use the setup of another account. A Google setup works only for the Google account that made it, so another Google account needs its own, and Calendar and Drive of the same account do not.
+Some services want an ID and a secret that the person makes there. Google calls this its setup for personal use. The connector keeps one such setup for each service, so the home keeps its own encrypted copy on each account. A new account can use the setup of another account, or bring its own with "Use another ID and secret". A Google setup works only for the Google account that made it, so another Google account needs its own, and Calendar and Drive of the same account do not.
 
 The connector takes the address of the home only when it starts. If a sign-in brings another address, the home waits for the calls that run and then starts the connector again.
 
@@ -92,6 +104,10 @@ To give a file to a tool, an agent runs `panels service file <path>` and puts th
 ## An update of the connector
 
 `server/connections/testing/connector_borders.ts` holds what the home takes for granted about the connector: its addresses, its error codes, one English sentence, where it keeps a file, and the list of services. A test runs it against the installed version. If the list of services changed, write it again with `tools/build_catalog.ts`.
+
+## From the command of a stage
+
+The command of a [command stage](worker-steps.md#command-stages) can use `panels service` too, on each machine. It acts as its Ticket while it runs, with the permissions of the account. It has no chat, so an action that needs an approval is refused with the reason. To use such an action, put it in a script and let the Worker run the script one time with `--script`. After the User approves the script, the command can run it. A command cannot ask for a sign-in.
 
 ## Saved keys
 
@@ -120,7 +136,7 @@ Otherwise the command gets the reason, for example "This command stage does not 
 
 ## Keys that an agent prints
 
-Machine code replaces a key with `[redacted]` in every event of every agent, before the event leaves the machine. So the notebook, the live view and the search get the clean text. It knows these forms: GitHub, Anthropic, OpenAI, Slack (`xox…`) and AWS (`AKIA…`) keys, and private key blocks. A form needs its prefix and enough of the key, so a short example such as `gho_…` stays. It also replaces two exact values. `[redacted:PLAN_EXECUTOR_CAPABILITY]` stands for the private token that Regular Staff gives each agent process, and `[redacted:MACHINE_CREDENTIAL]` for the access key of the machine that runs the agent. The text of a failed delivery gets the check for the forms too.
+Machine code replaces a key with `[redacted]` in every event of every agent, before the event leaves the machine. So the notebook, the live view and the search get the clean text. It knows these forms: GitHub, Anthropic, OpenAI, Slack (`xox…`) and AWS (`AKIA…`) keys, private key blocks, and signed tokens (`eyJ…`) with a long signature. A form needs its prefix and enough of the key, so a short example such as `gho_…` stays. It also replaces exact values. `[redacted:PLAN_EXECUTOR_CAPABILITY]` stands for the private token that Regular Staff gives each agent process, and `[redacted:MACHINE_CREDENTIAL]` for the access key of the machine that runs the agent. `[redacted:AGENT_SIGN_IN]` stands for a token of a [sign-in of the home](agent-sign-ins.md). The text of a failed delivery gets the check for the forms too.
 
 These stay as they are:
 
@@ -141,7 +157,7 @@ A [backup](backups.md) holds the encrypted logins and not the key. A restore by 
 
 A new sign-in and this check remove an old login only from the home. They do not tell the service, because a service such as Google then ends each login of that person. "Disconnect" tells the service, except when another account is the same person.
 
-A move of the server to another machine takes the logins and the key with it.
+A move of the server to another machine takes the logins and the key with it. The pause first closes new work and lets running work save its end, also the card of a sign-in. It waits until the connector has ended every call, also one that the home gave up, because a call can renew a login. Then it closes every save and copies. A sign-in that comes back after that saves nothing: its page tries again by itself. When the new server has taken over, the old one deletes its logins and their key.
 
 ### The old key file
 
@@ -150,6 +166,18 @@ Before this release, saved keys had their own table and their own key file, `cre
 The old file stays after the move, because a backup from before the update can only be read with it. Each hour the home looks at its backups. When no backup from before the update is left, and no value still waits to move, it deletes the old file. If it cannot read a backup, it keeps the file. Nothing saves or reads a key through the old file after the move. `PLAN_CREDENTIAL_KEY_PATH` only says where that file is.
 
 `server/connections/keys/fixtures/python-cipher.json` checks that the move can open old values. An earlier server made it, and nothing makes it again. Its key and values are public invented test data.
+
+## What does not go through Connections
+
+- **Tools that an agent program brings.** If a person connected a service in their Claude or ChatGPT account, or set up an MCP server on a machine, the agents of that program have those tools too. Such a call does not come to the home, so no permission here covers it, and "Off" does not stop it. See [plugins and MCP connections](conversations.md).
+- **The sign-ins of agent programs**, with their own files, and the model keys `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`. The agent program itself uses them.
+- **The product's own services.** The updates, with an optional token for the release repository. Apple push and web push. The package list, with a key that the home makes. The downloads of agent programs, of `gh` and of prices, without a login. The desktop setup, with the SSH login of a server.
+- **HTML that an agent writes** for a page or a card. It can load from any address, but it has no login and cannot reach Regular Staff.
+- **What the network of a machine needs**, such as a login for a proxy in `HTTPS_PROXY`.
+- **What the machines of Regular Staff use between themselves**, and the login of Tailscale.
+- **Git at a host that is not GitHub,** also a GitHub Enterprise server. It uses the Git login of each machine. `npm` uses the settings of each machine in the same way.
+- **A command stage, or a script that a person or an agent writes.** It runs as an ordinary program. Nothing stops it if it brings its own login. The rule is to use a connection or a saved key.
+- **A voice service on the home itself.** It is no outside service.
 
 ## Code outside `server/connections/`
 

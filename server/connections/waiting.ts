@@ -1,5 +1,7 @@
 /** The cards of Connections that wait for a person. Other areas ask here and never read the tables. */
 import type { ReadSql } from '../core/database/contracts.ts';
+import type { ConnectionCardRowBody } from '../shared/conversationView.ts';
+import { connection_cards, pending_cards } from './cards/data.ts';
 import type { CredentialRequestRowBody } from './keys/requests/contracts.ts';
 import { connection_key_requests } from './keys/requests/data.ts';
 
@@ -42,6 +44,26 @@ export function waiting_key_request(
         created_at: row.created_at,
       }
     : null;
+}
+export function waiting_card(
+  sql: ReadSql,
+  conversation_id: string,
+): { card: ConnectionCardRowBody; created_at: number } | null {
+  const row = pending_cards(sql, conversation_id)[0];
+  return row
+    ? { card: connection_cards.tables.decode(JSON.parse(row.body)), created_at: row.created_at }
+    : null;
+}
+/** An action that waits for a person. It alerts like the permission ask of an agent program. */
+export function has_connection_permission_ask(sql: ReadSql, conversation_id: string): boolean {
+  return (
+    sql.get(
+      `SELECT 1 FROM connection_cards WHERE conversation_id=?
+        AND json_extract(body,'$.state')='pending'
+        AND json_extract(body,'$.card.type') IN ('action','script')`,
+      [conversation_id],
+    ) !== undefined
+  );
 }
 export function key_request_asker(
   sql: ReadSql,

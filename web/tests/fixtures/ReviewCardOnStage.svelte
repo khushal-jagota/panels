@@ -3,7 +3,7 @@
   import { untrack } from "svelte";
   import { QueryClient, QueryClientProvider } from "@tanstack/svelte-query";
   import ReviewAskCard from "../../src/components/ReviewAskCard.svelte";
-  import ReviewMessageCard from "../../src/components/ReviewMessageCard.svelte";
+  import ReviewMessagesCard from "../../src/components/ReviewMessagesCard.svelte";
   import ReviewTicketCard from "../../src/components/ReviewTicketCard.svelte";
   import StageTopLine from "../../src/components/stage/StageTopLine.svelte";
   import type { NavigationReviewItem } from "../../src/lib/navigation/contracts";
@@ -26,7 +26,7 @@
     <ReviewTicketCard item={ticket} onSkip={noop}>Card</ReviewTicketCard>
   {:else if shown.review_item_type === "message"}
     {@const message = shown}
-    <ReviewMessageCard item={message} onSkip={noop} onResolved={noop} />
+    <ReviewMessagesCard item={message} onSkip={noop}>Card</ReviewMessagesCard>
   {:else}
     {@const ask = shown}
     <ReviewAskCard item={ask} onSkip={noop} onResolved={noop} />
