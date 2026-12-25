@@ -3,7 +3,7 @@
   let { locked, what, onchange }: { locked: boolean; /** Follows "Lock" in the name of the button. */ what: string; onchange: (locked: boolean) => void } = $props();
 </script>
 
-<button type="button" class="lock" class:lock--closed={locked} aria-pressed={locked} aria-label={`Lock ${what}`} title={locked ? "Locked. Your staff does not change it." : "Your staff can change it."}
+<button type="button" class="lock" class:lock--closed={locked} aria-pressed={locked} aria-label={`Lock ${what}`} title={locked ? "Locked. The memory does not change it." : "The memory can change it."}
   onclick={(event) => { event.stopPropagation(); onchange(!locked); }}>
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <path d="M6 11h12v9H6z" /><path d={locked ? "M8.5 11V8a3.5 3.5 0 0 1 7 0v3" : "M8.5 11V8a3.5 3.5 0 0 1 6.7-1.4"} />

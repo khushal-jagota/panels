@@ -57,7 +57,7 @@ A [package](managers.md#packages) carries types to another home and saves them t
 
 Each change to the text, the questions or the proposal of a stage is a version with its date, who made it, the reason and the problem that it must fix. Edits of the User within ten minutes are one version. The menu on each stage shows the older versions. A Ticket keeps the version that it started with, unless the User goes back.
 
-[The memory](memory.md) writes one paragraph and the review questions of a stage. Next to the paragraph stand only the hard facts. The lock beside the paragraph or a question keeps the agent away from it. Only the User opens a lock. When the agent has a better text for a locked one, the page shows it next to it.
+[The memory](memory.md) writes one paragraph and the review questions of a stage. Next to the paragraph stand only the hard facts. The lock beside the paragraph or a question keeps the memory from changing it. Only the User opens a lock. When the agent has a better text for a locked one, the page shows it next to it.
 
 ### Go back to a version
 

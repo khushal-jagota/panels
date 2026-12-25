@@ -81,14 +81,14 @@
   const PROBLEMS = {
     not_in_package: ["this installation does not have its programs.", ""],
     no_model: ["its agent has no model for this.", "Choose two models here. Regular Staff still searches and saves what it knows."],
-    night_failed: ["the last night did not finish.", "It runs again next night. Your agent can be at its usage limit."],
-  } as const;
+      } as const;
   const day = (time: string) => new Date(time).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
   function problemText(problem: Exclude<MemoryProblem, { kind: "did_not_answer" }>): readonly [string, string] {
     switch (problem.kind) {
       case "signed_out": return [`Learning has stopped: ${problem.agent_label} is signed out.`, ""];
       case "did_not_start": return [problem.copied_at === null ? "Learning has stopped: it could not start." : `Learning has stopped: the copy of the memory from ${day(problem.copied_at)} did not load.`, "Regular Staff tries again each minute."];
       case "old_copy": return [problem.copied_at === null ? "The backup has no copy of the memory yet." : `The backup has an older copy of the memory, from ${day(problem.copied_at)}.`, choices?.enabled ? "The memory itself works. The next backup tries again." : "A new copy needs the memory on."];
+      case "night_failed": return ["The last night did not finish.", "It runs again at its next time. Your agent can be at its usage limit."];
       default: return [`Learning has stopped: ${PROBLEMS[problem.kind][0]}`, PROBLEMS[problem.kind][1]];
     }
   }
@@ -124,12 +124,12 @@
       {#if view.learning.set_aside > 0 || view.learning.first_removal}
         <SettingsSection first={!view.problem}>
           {#if view.learning.set_aside > 0}
-            <SettingsRow label={view.learning.set_aside === 1 ? "One note could not be read" : `${view.learning.set_aside} notes could not be read`} description="Regular Staff tried five times. Nothing is lost." rowId="memory:set-aside" error={errorOf("notes")}>
+            <SettingsRow label={view.learning.set_aside === 1 ? "One piece of learning failed" : `${view.learning.set_aside} pieces of learning failed`} description="Regular Staff tried five times. Nothing is lost." rowId="memory:set-aside" error={errorOf("notes")}>
               {#snippet control()}<Button disabled={trying} onclick={() => void send("notes")}>Try again</Button>{/snippet}
             </SettingsRow>
           {/if}
           {#if view.learning.first_removal}
-            <SettingsRow label="Remove weak ideas" description="Once a month, your staff removes ideas that say nothing. This is a test on a few of them. It can bring each one back." rowId="memory:removal" error={errorOf("removal")}>
+            <SettingsRow label="Remove weak ideas" description="Once a month, your staff removes ideas that say nothing. This list is a test on a few of them. Your yes counts for all weak ideas, also in later months." rowId="memory:removal" error={errorOf("removal")}>
               {#snippet control()}<Button disabled={trying} onclick={() => void send("removal")}>Yes, remove</Button>{/snippet}
               {#snippet after()}<pre class="memory-removal">{view.learning.first_removal}</pre>{/snippet}
             </SettingsRow>
@@ -138,8 +138,8 @@
       {/if}
       <SettingsSection first={!view.problem && !view.learning.set_aside && !view.learning.first_removal}>
         {#if setup === "starting"}<SettingsRow label="Turning on">{#snippet control()}<StageMark state="current-running" aria-hidden="true" />{/snippet}</SettingsRow>{/if}
-        <SettingsSwitchRow label="Learn from my work" rowId="memory:on" checked={choices.enabled} save={enabled => save({ enabled })} />
-        <SettingsSwitchRow label="Only my taste" description="Learns about you, and not about how jobs are done." rowId="memory:taste" checked={choices.only_my_taste} save={only_my_taste => save({ only_my_taste })} />
+        <SettingsSwitchRow label="Learn from my work" description="Off stops the whole memory. Your staff then cannot search it. What it has stays." rowId="memory:on" checked={choices.enabled} save={enabled => save({ enabled })} />
+        <SettingsSwitchRow label="Only my taste" description="Makes no lessons about jobs and does not change the guidance. It still keeps notes of finished work." rowId="memory:taste" checked={choices.only_my_taste} save={only_my_taste => save({ only_my_taste })} />
       </SettingsSection>
       <MemorySources />
       <SettingsSection title="What your staff gets without a search">
@@ -150,14 +150,14 @@
         {#each ["notes", "memory"] as const as use (use)}
           <MemoryModelRow {use} {view} error={modelError?.use === use ? modelError.text : null} onchoose={chosen => void chooseModel(use, chosen)} />
         {/each}
-        <SettingsRow label="Key for better search" rowId="memory:key" error={view.search_key_refused && savedService ? `${savedService.name} does not accept this key now. Your staff searches by exact words until you change it.` : null}>
+        <SettingsRow label="Key for better search" rowId="memory:key" error={view.search_key_refused && savedService ? `${savedService.name} refused the last search. The key can be wrong, or the account has no credit. Until it works again, your staff searches by exact words.` : null}>
           {#snippet control()}<Button variant="ghost" onclick={openKey}>{savedService ? "Change key" : "Add key"}</Button>{/snippet}
         </SettingsRow>
-        <SettingsRow label="How often it runs" description="Regular Staff picks a quiet time." rowId="memory:interval" error={intervalError}>
-          {#snippet control()}<ChoiceMenu label="How often it runs" variant="ghost" options={NIGHT_INTERVALS.map(days => ({ value: String(days), label: INTERVALS[days] }))}
+        <SettingsRow label="How often the night runs" description="Regular Staff picks a quiet time. Your staff still learns from finished work each day." rowId="memory:interval" error={intervalError}>
+          {#snippet control()}<ChoiceMenu label="How often the night runs" variant="ghost" options={NIGHT_INTERVALS.map(days => ({ value: String(days), label: INTERVALS[days] }))}
             value={String(choices.days_between_nights)} onchange={value => void chooseInterval(value)} />{/snippet}
         </SettingsRow>
-        <SettingsSwitchRow label="Suggest claims" description="Each night it lists who believes what, and how sure they are. A claim counts only after you accept it in Review. Uses more tokens." rowId="memory:claims" checked={choices.suggests_claims} save={suggests_claims => save({ suggests_claims })} />
+        <SettingsSwitchRow label="Suggest claims" description="After each night it lists who believes what, and how sure they are. A claim counts only after you accept it in Review. Uses more tokens." rowId="memory:claims" checked={choices.suggests_claims} save={suggests_claims => save({ suggests_claims })} />
       </SettingsSection>
       <SettingsSection title="Tokens">
         {#snippet action()}<SegmentedControl name="Token period" options={[...PERIODS]} bind:value={period} />{/snippet}
