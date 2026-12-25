@@ -100,6 +100,8 @@ async function install_app_dependencies(
     PATH: BUILD_PATH,
     NPM_CONFIG_USERCONFIG: join(home, '.npmrc'),
     NPM_CONFIG_CACHE: join(home, 'cache/npm'),
+    // An addon holds the path of the Node headers, and each build has a home of its own.
+    CXXFLAGS: `-ffile-prefix-map=${home}=/build`,
   };
   const run = async (package_name: string, argv: readonly string[]) => {
     assert_release_execution(execution);
