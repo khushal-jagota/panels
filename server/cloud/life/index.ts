@@ -1,0 +1,374 @@
+/** Decides and does the next step of each cloud computer, one step at a time for each. */
+import { setTimeout as delay } from 'node:timers/promises';
+import type { ReadSql } from '../../core/database/contracts.ts';
+import { PlannerError } from '../../core/contracts.ts';
+import { now_ms } from '../../executor/clock.ts';
+import { read_presence } from '../../executor/home_presence_store.ts';
+import { judge_presence } from '../../executor/logic/presence.ts';
+import { waiting_work } from '../../executor/waiting_work.ts';
+import type { AcceptedMachineLink } from '../../machine_link/home.ts';
+import { machine_is_removed } from '../../machines/data.ts';
+import { machine_joined } from '../../machines/removal.ts';
+import { read_server_location } from '../../server_link/data.ts';
+import type { CloudProblem } from '../../shared/cloud.ts';
+import { work_on_machine } from '../../work_moves/removed_machine.ts';
+import type { CloudParts } from '../contracts.ts';
+import {
+  delete_cloud_computer,
+  list_cloud_computers,
+  read_cloud_computer,
+  write_account,
+  write_failed_tries,
+  write_problem,
+  write_waking,
+} from '../data.ts';
+import type { CloudComputer } from '../data.ts';
+import { BoxRefusal } from '../host/contracts.ts';
+import type { BoxSeller } from '../host/contracts.ts';
+import { next_step } from './step.ts';
+import type { CloudFacts, CloudStep } from './step.ts';
+
+const SETUP_TRIES = 3;
+const LOOK_MS = 5_000;
+/** A burst of saves asks once. */
+const QUIET_MS = 200;
+const FIRST_RETRY_MS = 5_000;
+const LONGEST_RETRY_MS = 10 * 60_000;
+/** The caller of `awake` has this long to send its request. */
+const HELD_AWAKE_MS = 60_000;
+/** The lease must be newer than the end of the last command, or it can miss the turn that it began. */
+const LEASE_MARGIN_MS = 2_000;
+
+interface OpenLink {
+  readonly link: AcceptedMachineLink;
+  readonly renew_at_ms: number;
+}
+export function box_name(sql: ReadSql, machine_id: string): string {
+  return `rs-${read_server_location(sql)!.server_id.slice(0, 8)}-${machine_id}`;
+}
+export class CloudLife {
+  private readonly parts: CloudParts;
+  /** The newest link is the last one. An older one ends by itself, after its last request. */
+  private readonly links = new Map<string, OpenLink[]>();
+  private readonly steps = new Map<string, Promise<void>>();
+  private readonly retries = new Map<string, { at_ms: number; wait_ms: number }>();
+  private readonly held_awake = new Map<string, number>();
+  private readonly stopping = new AbortController();
+  private interval: ReturnType<typeof setInterval> | undefined;
+  private soon: ReturnType<typeof setTimeout> | undefined;
+  private unsubscribe: (() => void) | undefined;
+  constructor(parts: CloudParts) {
+    this.parts = parts;
+  }
+  start(): void {
+    if (this.stopping.signal.aborted) return;
+    this.unsubscribe = this.parts.changes.subscribe(() => this.look_soon());
+    this.interval = setInterval(() => this.look(), LOOK_MS);
+    this.look();
+  }
+  /** The boxes go on with their work. */
+  stop(): void {
+    this.unsubscribe?.();
+    clearInterval(this.interval);
+    clearTimeout(this.soon);
+    this.stopping.abort(new Error('The home stops.'));
+    for (const links of this.links.values()) for (const { link } of links) link.close();
+  }
+  async settled(): Promise<void> {
+    await Promise.all(this.steps.values());
+  }
+  /** Ends when the machine answers. It stays awake long enough for the caller's request. */
+  async awake(machine_id: string): Promise<void> {
+    for (;;) {
+      const answer = this.parts.database.read((sql) => {
+        const computer = read_cloud_computer(sql, machine_id);
+        if (computer === null || this.is_present(sql, machine_id)) return 'ready';
+        if (computer.problem !== null && computer.problem.kind !== 'work_not_pushed')
+          return 'stopped';
+        return computer.account_id === null && this.parts.account(sql) === null
+          ? 'stopped'
+          : 'waits';
+      });
+      this.held_awake.set(machine_id, now_ms() + HELD_AWAKE_MS);
+      if (answer === 'ready') return;
+      if (answer === 'stopped')
+        throw new PlannerError(
+          'validation',
+          'The cloud computer cannot start now. Its Ticket or Manager says why.',
+          { machine_id },
+        );
+      this.look();
+      await delay(QUIET_MS, undefined, { signal: this.stopping.signal });
+    }
+  }
+  /** A person asked, so earlier failures do not count. */
+  try_again(machine_id: string): void {
+    this.retries.delete(machine_id);
+    this.parts.database.write((tx) => {
+      write_problem(tx, machine_id, null, now_ms());
+      write_failed_tries(tx, machine_id, 0);
+    });
+    this.look();
+  }
+  private look_soon(): void {
+    this.soon ??= setTimeout(() => {
+      this.soon = undefined;
+      this.look();
+    }, QUIET_MS);
+  }
+  private look(): void {
+    if (this.stopping.signal.aborted || !this.parts.writes_open()) return;
+    let due: { computer: CloudComputer; step: CloudStep }[];
+    try {
+      due = this.parts.database.read((sql) =>
+        list_cloud_computers(sql).flatMap((computer) => {
+          const { machine_id } = computer;
+          if (this.steps.has(machine_id)) return [];
+          if ((this.retries.get(machine_id)?.at_ms ?? 0) > now_ms()) return [];
+          const step = next_step(this.facts(sql, computer));
+          return step === null ? [] : [{ computer, step }];
+        }),
+      );
+    } catch (error) {
+      console.error('Cannot read the cloud computers', error);
+      return;
+    }
+    for (const { computer, step } of due) this.begin(computer, step);
+  }
+  private is_present(sql: ReadSql, machine_id: string): boolean {
+    return judge_presence(read_presence(sql, machine_id), now_ms()).presence === 'present';
+  }
+  private facts(sql: ReadSql, { machine_id, problem }: CloudComputer): CloudFacts {
+    const now = now_ms();
+    const presence = read_presence(sql, machine_id);
+    const last_command =
+      sql.get<{ at: number | null }>(
+        'SELECT MAX(finished_at_ms) AS at FROM executor_commands WHERE machine_id=?',
+        [machine_id],
+      )?.at ?? 0;
+    const link = this.links.get(machine_id)?.at(-1);
+    return {
+      removed: machine_is_removed(sql, machine_id),
+      has_owner: work_on_machine(sql, machine_id).length > 0,
+      joined: machine_joined(sql, machine_id),
+      ready: this.parts.account(sql) !== null,
+      waits: (this.held_awake.get(machine_id) ?? 0) > now || waiting_work(sql, machine_id),
+      problem: problem?.kind ?? null,
+      link: link === undefined ? 'closed' : link.renew_at_ms <= now ? 'ends_soon' : 'open',
+      present: judge_presence(presence, now).presence === 'present',
+      asleep: presence?.asleep_since_ms != null,
+      can_sleep:
+        presence?.lease?.can_sleep === true &&
+        presence.last_lease_at_ms! > last_command + LEASE_MARGIN_MS,
+    };
+  }
+  private begin(computer: CloudComputer, step: CloudStep): void {
+    const { machine_id } = computer;
+    const work = this.do(computer, step)
+      .then(() => {
+        this.retries.delete(machine_id);
+      })
+      .catch((error: unknown) => {
+        if (this.stopping.signal.aborted) return;
+        try {
+          this.failed(machine_id, step, error);
+        } catch (failure) {
+          console.error(`Cannot save the failure of cloud computer ${machine_id}`, failure);
+        }
+      })
+      .finally(() => {
+        this.steps.delete(machine_id);
+        if (!this.stopping.signal.aborted) this.look_soon();
+      });
+    this.steps.set(machine_id, work);
+  }
+  private do(computer: CloudComputer, step: CloudStep): Promise<void> {
+    switch (step) {
+      case 'delete_box':
+        return this.delete_box(computer);
+      case 'forget_lost':
+        return this.parts.removals.gone(computer.machine_id, null).then(() => {});
+      case 'remove':
+        return this.remove(computer.machine_id);
+      case 'set_up':
+        return this.set_up(computer);
+      case 'open_link':
+        return this.open_link(computer.machine_id, computer.account_id!);
+      case 'let_sleep':
+        return this.let_sleep(computer.machine_id);
+    }
+  }
+  /** Ends at once when the home stops. What the seller still answers then has no effect. */
+  private async within_life<T>(work: Promise<T>): Promise<T> {
+    const { signal } = this.stopping;
+    signal.throwIfAborted();
+    const stopped = Promise.withResolvers<never>();
+    const abort = () => stopped.reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    try {
+      return await Promise.race([work, stopped.promise]);
+    } finally {
+      signal.removeEventListener('abort', abort);
+    }
+  }
+  private name(machine_id: string): string {
+    return this.parts.database.read((sql) => box_name(sql, machine_id));
+  }
+  private async delete_box({ machine_id, account_id }: CloudComputer): Promise<void> {
+    this.close_links(machine_id);
+    if (account_id !== null)
+      await this.within_life(this.parts.seller(account_id).remove(this.name(machine_id)));
+    this.parts.database.write((tx) => delete_cloud_computer(tx, machine_id));
+    this.held_awake.delete(machine_id);
+  }
+  private async remove(machine_id: string): Promise<void> {
+    const { removals, database } = this.parts;
+    await this.within_life(removals.remove(machine_id).then(({ finished }) => finished));
+    const check = removals.view(machine_id)?.check;
+    if (check?.state === 'kept')
+      database.write((tx) =>
+        write_problem(
+          tx,
+          machine_id,
+          { kind: 'work_not_pushed', kept: check.kept, count: check.count },
+          now_ms(),
+        ),
+      );
+    if (check?.state === 'stopped') throw new Error(check.error);
+  }
+  private async set_up(computer: CloudComputer): Promise<void> {
+    const { database } = this.parts;
+    const { machine_id } = computer;
+    const account_id = database.write((tx) => {
+      const account = this.parts.account(tx)!;
+      write_account(tx, machine_id, account);
+      return account;
+    });
+    const seller = this.parts.seller(account_id);
+    const name = this.name(machine_id);
+    this.close_links(machine_id);
+    // An earlier try can still run in its box, and only an empty one has a known state.
+    await this.within_life(this.empty_box(seller, name));
+    try {
+      await this.within_life(
+        this.parts.set_up({
+          seller,
+          name,
+          machine_id,
+          open_link: () => this.open_link(machine_id, account_id),
+          signal: this.stopping.signal,
+        }),
+      );
+    } catch (error) {
+      this.close_links(machine_id);
+      throw error;
+    }
+    database.write((tx) => {
+      write_failed_tries(tx, machine_id, 0);
+      write_problem(tx, machine_id, null, now_ms());
+    });
+  }
+  private async empty_box(seller: BoxSeller, name: string): Promise<void> {
+    await seller.remove(name);
+    await seller.make(name);
+  }
+  private async open_link(machine_id: string, account_id: string): Promise<void> {
+    const { database, seller, accept_link } = this.parts;
+    const now = now_ms();
+    if (!this.links.has(machine_id) && database.read((sql) => machine_joined(sql, machine_id)))
+      database.write((tx) => write_waking(tx, machine_id, now));
+    const opening = seller(account_id).connect(this.name(machine_id));
+    // A link that opens after the stop would stay open.
+    void opening.then(
+      ({ stream }) => this.stopping.signal.aborted && stream.destroy(),
+      () => {},
+    );
+    const { stream, ends_at } = await this.within_life(opening);
+    const link = accept_link(stream, machine_id);
+    const open: OpenLink = { link, renew_at_ms: now + (ends_at * 1000 - now) * 0.8 };
+    this.links.set(machine_id, [...(this.links.get(machine_id) ?? []), open]);
+    void link.closed.then(() => {
+      const left = (this.links.get(machine_id) ?? []).filter((other) => other !== open);
+      if (left.length) this.links.set(machine_id, left);
+      else this.links.delete(machine_id);
+      if (!this.stopping.signal.aborted) this.look_soon();
+    });
+    if (database.read((sql) => read_cloud_computer(sql, machine_id))?.problem != null)
+      database.write((tx) => this.reached(tx, machine_id));
+  }
+  /** The seller answered, so its refusal is over. Work that only this box has is still there. */
+  private reached(tx: Parameters<typeof write_problem>[0], machine_id: string): void {
+    const kind = read_cloud_computer(tx, machine_id)?.problem?.kind;
+    if (kind !== 'work_not_pushed') write_problem(tx, machine_id, null, now_ms());
+  }
+  private close_links(machine_id: string): Promise<unknown> {
+    const links = this.links.get(machine_id) ?? [];
+    this.links.delete(machine_id);
+    for (const { link } of links) link.close();
+    return Promise.all(links.map(({ link }) => link.closed));
+  }
+  private async let_sleep(machine_id: string): Promise<void> {
+    await this.close_links(machine_id);
+    (await this.parts.presence(machine_id)).fell_asleep();
+    this.parts.database.write((tx) => write_waking(tx, machine_id, null));
+  }
+  private failed(machine_id: string, step: CloudStep, error: unknown): void {
+    const refusal = error instanceof BoxRefusal ? error : null;
+    const reason = error instanceof Error ? error.message : String(error);
+    console.warn(`Cloud computer ${machine_id}: ${step} failed: ${reason}`);
+    const problem = this.parts.database.write((tx) => {
+      const computer = read_cloud_computer(tx, machine_id);
+      if (computer === null) return null;
+      const problem = this.problem_after(computer, step, refusal, reason);
+      if (step === 'set_up' && refusal_is_final(refusal))
+        write_failed_tries(tx, machine_id, computer.failed_tries + 1);
+      if (problem !== null) write_problem(tx, machine_id, problem, now_ms());
+      return problem;
+    });
+    const wait_ms = Math.min(
+      LONGEST_RETRY_MS,
+      (this.retries.get(machine_id)?.wait_ms ?? FIRST_RETRY_MS / 2) * 2,
+    );
+    const asked = refusal?.retry_after_seconds;
+    this.retries.set(machine_id, {
+      wait_ms,
+      at_ms: now_ms() + (asked == null ? wait_ms : asked * 1000),
+    });
+    if (problem?.kind === 'setup_failed') this.drop_failed_box(machine_id);
+  }
+  private problem_after(
+    computer: CloudComputer,
+    step: CloudStep,
+    refusal: BoxRefusal | null,
+    reason: string,
+  ): CloudProblem | null {
+    switch (refusal?.kind) {
+      case 'payment':
+      case 'plan_full':
+        return { kind: refusal.kind };
+      case 'login_ended':
+        return { kind: 'sign_in', account: 'fly' };
+      case 'gone':
+        // The seller also says so for a moment after we removed a box ourselves.
+        if (step === 'open_link') return { kind: 'lost' };
+    }
+    return step === 'set_up' &&
+      refusal_is_final(refusal) &&
+      computer.failed_tries + 1 >= SETUP_TRIES
+      ? { kind: 'setup_failed', reason }
+      : null;
+  }
+  private drop_failed_box(machine_id: string): void {
+    const account_id = this.parts.database.read((sql) => read_cloud_computer(sql, machine_id))
+      ?.account_id;
+    if (account_id == null) return;
+    void this.parts
+      .seller(account_id)
+      .remove(this.name(machine_id))
+      .catch((error: unknown) => console.warn('Cannot delete the box of a failed setup', error));
+  }
+}
+/** The other refusals end by themselves or after an act of the person, so they are no failed try. */
+function refusal_is_final(refusal: BoxRefusal | null): boolean {
+  return refusal === null || refusal.kind === 'other' || refusal.kind === 'gone';
+}
