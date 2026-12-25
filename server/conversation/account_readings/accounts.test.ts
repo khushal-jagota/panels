@@ -1,3 +1,4 @@
+import { read_account, keep_card, keep_allowance } from './index.ts';
 import { expect, test } from 'vitest';
 import { fixture } from '../../tests/ticket_fixture.ts';
 import { seed_machine_lease } from '../../machines/fixture.ts';
@@ -5,8 +6,8 @@ import { BackendStateStore, save_machine_model_list } from '../backend_state.ts'
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import { Deferred } from '../../core/deferred.ts';
-import { usage_window } from './logic/windows.ts';
-import { read_usage_accounts, usage_accounts_json } from './accounts.ts';
+import { usage_window } from '../backend_usage/logic/windows.ts';
+import { read_usage_accounts, usage_accounts_json } from '../backend_usage/accounts.ts';
 import type { BackendSnapshot } from '../snapshot/contracts.ts';
 
 const claude = parse_backend_instance_id('claude');
@@ -62,6 +63,14 @@ test('machines share usage by account and keep failures with the account they ch
   state.keep_usage_result(first_figures, HOME_MACHINE_ID, account);
   state.keep_usage_result(failed, HOME_MACHINE_ID, account);
 
+  const second = { machine_id: HOME_MACHINE_ID, backend_key: claude, account_id: 'second' };
+  expect(() =>
+    database.write((tx) => keep_card(tx, second, { snapshot: card('second@example.com') })),
+  ).toThrow('Only the first account');
+  expect(() => database.write((tx) => keep_allowance(tx, second, { ...failed, account }))).toThrow(
+    'Only the first account',
+  );
+  expect(() => database.read((sql) => read_account(sql, second))).toThrow('Only the first account');
   const other = { ...account, account_label: 'other@example.com' };
   state.keep_vps_model_list(card(other.account_label));
   const by_label = (label: string) =>
@@ -116,7 +125,11 @@ test('machines share usage by account and keep failures with the account they ch
     [HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID].map((id) => [id, new Deferred<void>()]),
   );
   const asked: string[] = [];
-  const pairs = [...answers.keys()].map((machine_id) => ({ machine_id, backend_key: claude }));
+  const pairs = [...answers.keys()].map((machine_id) => ({
+    machine_id,
+    backend_key: claude,
+    account_id: claude,
+  }));
   let announced = 0;
   const refresh = (pair: { machine_id: string }) => {
     asked.push(pair.machine_id);

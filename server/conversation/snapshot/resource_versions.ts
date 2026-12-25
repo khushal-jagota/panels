@@ -1,3 +1,4 @@
+import { read_account } from '../account_readings/index.ts';
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import type { ReadSql } from '../../core/database/contracts.ts';
@@ -8,12 +9,8 @@ import { read_machine } from '../../machines/data.ts';
 import { machine_can_run } from '../../executor/machine_drivers.ts';
 import { read_presence } from '../../executor/home_presence_store.ts';
 import { judge_presence } from '../../executor/logic/presence.ts';
-import {
-  MACHINE_AWAY_DIAGNOSIS,
-  empty_machine_snapshot,
-  decode_machine_snapshot,
-} from '../../executor/catalog_relay.ts';
-import { backend_card_state, capability_source } from '../backend_state.ts';
+import { MACHINE_AWAY_DIAGNOSIS, empty_machine_snapshot } from '../../executor/catalog_relay.ts';
+import { backend_card_state } from '../backend_state.ts';
 import { snapshot_json } from './presentation.ts';
 import type { BackendHttpRuntime, BackendSnapshot } from './contracts.ts';
 
@@ -72,16 +69,13 @@ export class BackendPickerResources implements ResourceProvider {
     const state = backend_card_state(sql, this.runtime.backend_state?.usage_refresh.view() ?? null);
     const sources: string[] = [];
     const backends = this.runtime.backend_ids.map((backend_key) => {
-      const row = sql.get<{ snapshot_json: string }>(
-        'SELECT snapshot_json FROM machine_backend_snapshots WHERE machine_id=? AND backend_key=?',
-        [machine_id, backend_key],
-      );
-      const snapshot: BackendSnapshot | null = row
-        ? decode_machine_snapshot(row.snapshot_json)
+      const reading = read_account(sql, { machine_id, backend_key, account_id: backend_key });
+      const snapshot: BackendSnapshot | null = reading.snapshot
+        ? reading.snapshot
         : this.runtime.machine_backends === undefined
           ? this.runtime.backend_snapshots.retained(backend_key)
           : null;
-      sources.push(capability_source(sql, machine_id, backend_key));
+      sources.push(reading.source);
       const driver = this.runtime.driver_of(backend_key);
       const saved =
         driver?.client.machine_named && !machine_can_run(advertised, backend_key)
@@ -90,18 +84,14 @@ export class BackendPickerResources implements ResourceProvider {
               diagnoses: [driver.manifest.status_recipe.missing_binary_diagnosis],
             }
           : (snapshot ?? empty_machine_snapshot(backend_key));
-      const capabilities = sql.get<{ capabilities_json: string | null }>(
-        'SELECT capabilities_json FROM machine_backend_state WHERE machine_id=? AND backend_key=?',
-        [machine_id, backend_key],
-      );
       const facts =
         this.runtime.machine_backends === undefined
           ? {
               can_sign_in: this.runtime.sign_in(backend_key) !== null,
               reports_allowance_usage: this.runtime.reports_allowance_usage(backend_key),
             }
-          : capabilities?.capabilities_json
-            ? JSON.parse(capabilities.capabilities_json)
+          : reading.abilities
+            ? reading.abilities
             : { can_sign_in: false, reports_allowance_usage: false };
       const answer =
         this.runtime.machine_backends !== undefined && !present

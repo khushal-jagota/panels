@@ -1,3 +1,4 @@
+import { read_account } from '../conversation/account_readings/index.ts';
 /** The real machine catalog, home relay and saved card, with one scripted agent process. */
 import {
   chmodSync,
@@ -251,12 +252,11 @@ async function home_with(
     },
   );
   const saved = () =>
-    database.read(
-      (sql) =>
-        sql.get<{ snapshot_json: string }>(
-          'SELECT snapshot_json FROM machine_backend_snapshots WHERE backend_key=?',
-          [key],
-        )!.snapshot_json,
+    database.read((sql) =>
+      JSON.stringify(
+        read_account(sql, { machine_id: HOME_MACHINE_ID, backend_key: key, account_id: key })
+          .snapshot,
+      ),
     );
   const levels = () =>
     Object.fromEntries(

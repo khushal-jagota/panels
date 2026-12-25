@@ -1,47 +1,44 @@
-import type { Database } from '../core/database/contracts.ts';
-import { seed_machine_lease } from '../machines/fixture.ts';
-import { MachinePresenceService } from '../executor/home_presence.ts';
-import { ChangeSignal } from '../core/changes/index.ts';
-import { BackendSnapshotService } from '../conversation/snapshot/service.ts';
-import { RecordingBackendProbeEnvironment } from '../conversation/snapshot/recording_environment.ts';
-import { decode_value } from '../executor/protocol.ts';
-import type { BackendRequest } from '../executor/wire.generated.ts';
-import { decode_machine_update } from '../conversation/snapshot/machine.ts';
+import type { Database } from '../../core/database/contracts.ts';
+import { seed_machine_lease } from '../../machines/fixture.ts';
+import { MachinePresenceService } from '../../executor/home_presence.ts';
+import { ChangeSignal } from '../../core/changes/index.ts';
+import { BackendSnapshotService } from '../snapshot/service.ts';
+import { RecordingBackendProbeEnvironment } from '../snapshot/recording_environment.ts';
+import { decode_value } from '../../executor/protocol.ts';
+import type { BackendRequest } from '../../executor/wire.generated.ts';
+import { decode_machine_update } from '../snapshot/machine.ts';
 /** Distinct gap: Home-only card tests cannot prove provider state stays with its machine. */
 import { expect, test, vi } from 'vitest';
-import { create, fixture, fixture_path } from './ticket_fixture.ts';
-import { createApp } from '../app.ts';
-import { loadConfig } from '../core/config.ts';
-import {
-  BackendPickerResources,
-  backend_resource_key,
-} from '../conversation/snapshot/resource_versions.ts';
-import { createRoutes as createResourceRoutes } from '../resource_versions/routes.ts';
-import { CARD_REREAD_AFTER_MS, HomeCatalogRelay } from '../executor/catalog_relay.ts';
+import { create, fixture, fixture_path } from '../../tests/ticket_fixture.ts';
+import { createApp } from '../../app.ts';
+import { loadConfig } from '../../core/config.ts';
+import { BackendPickerResources, backend_resource_key } from '../snapshot/resource_versions.ts';
+import { createRoutes as createResourceRoutes } from '../../resource_versions/routes.ts';
+import { CARD_REREAD_AFTER_MS, HomeCatalogRelay } from '../../executor/catalog_relay.ts';
 import {
   BackendStateStore,
   keep_backend_card_failure,
   save_machine_model_list,
-} from '../conversation/backend_state.ts';
-import { createBackendRoutes, refresh_backend_usage } from '../conversation/snapshot/routes.ts';
-import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
-import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
-import type { BackendHttpRuntime, BackendSnapshot } from '../conversation/snapshot/contracts.ts';
-import { parse_backend_instance_id } from '../drivers/core/identity.ts';
-import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
-import { run_backend_request } from '../executor/backend_controls.ts';
-import { decode_machine_usage } from '../conversation/backend_usage/machine.ts';
-import type { BackendUsageAdapter } from '../conversation/backend_usage/contracts.ts';
-import { usage_window } from '../conversation/backend_usage/logic/windows.ts';
-import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
-import { launch_headers } from '../testing/launch_identity.ts';
-import { HomeBackendControlRelay } from '../executor/backend_control_relay.ts';
-import { Deferred } from '../core/deferred.ts';
-import { createUsageRoutes } from '../conversation/usage/routes.ts';
-import { RecordedUsageWindows } from '../conversation/usage/recorded_windows.ts';
-import { RecordedUsageResources } from '../conversation/usage/resource_versions.ts';
-import { AntigravityUsageAdapter } from '../drivers/antigravity/runtime/allowance_usage.ts';
-import { ClaudeUsageAdapter } from '../drivers/claude/runtime/allowance_usage.ts';
+} from '../backend_state.ts';
+import { createBackendRoutes, refresh_backend_usage } from '../snapshot/routes.ts';
+import { create_backend_runtime } from '../snapshot/composition.ts';
+import { ConversationHttpWriteScope } from '../http/writes.ts';
+import type { BackendHttpRuntime, BackendSnapshot } from '../snapshot/contracts.ts';
+import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
+import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
+import { run_backend_request } from '../../executor/backend_controls.ts';
+import { decode_machine_usage } from '../backend_usage/machine.ts';
+import type { BackendUsageAdapter } from '../backend_usage/contracts.ts';
+import { usage_window } from '../backend_usage/logic/windows.ts';
+import { built_in_driver_of } from '../../drivers/built_in_manifests.ts';
+import { launch_headers } from '../../testing/launch_identity.ts';
+import { HomeBackendControlRelay } from '../../executor/backend_control_relay.ts';
+import { Deferred } from '../../core/deferred.ts';
+import { createUsageRoutes } from '../usage/routes.ts';
+import { RecordedUsageWindows } from '../usage/recorded_windows.ts';
+import { RecordedUsageResources } from '../usage/resource_versions.ts';
+import { AntigravityUsageAdapter } from '../../drivers/antigravity/runtime/allowance_usage.ts';
+import { ClaudeUsageAdapter } from '../../drivers/claude/runtime/allowance_usage.ts';
 const key = parse_backend_instance_id('codex');
 const snapshot: BackendSnapshot = {
   backend_key: key,

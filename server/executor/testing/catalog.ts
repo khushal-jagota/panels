@@ -1,3 +1,4 @@
+import { list_readings } from '../../conversation/account_readings/index.ts';
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import { readFileSync } from 'node:fs';
 import { createDatabase } from '../../core/database/index.ts';
@@ -9,6 +10,19 @@ import { MachinePresenceService } from '../home_presence.ts';
 import { as_object, decode_value, parse_identity } from '../protocol.ts';
 import type { WireTypes } from '../wire.generated.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
+function saved_cards(database: ReturnType<typeof createDatabase>) {
+  return database.read((sql) =>
+    list_readings(sql)
+      .filter((row) => row.snapshot)
+      .map((row) => ({
+        machine_id: row.machine_id,
+        backend_key: row.backend_key,
+        snapshot_json: row.snapshot,
+        read_at: row.card.read_at,
+        refresh_failure_json: row.card.refresh_failure,
+      })),
+  );
+}
 const spec = JSON.parse(readFileSync(0, 'utf8')) as unknown as {
   scope_only?: boolean;
   other_machine: string;
@@ -46,13 +60,7 @@ if (spec.scope_only) {
       await mailbox.stop({ deadline: performance.now() / 1000 + 2 });
     }
   }
-  const rows = database
-    .read((sql) =>
-      sql.all<{ snapshot_json: string }>(
-        'SELECT * FROM machine_backend_snapshots ORDER BY machine_id,backend_key',
-      ),
-    )
-    .map((row) => ({ ...row, snapshot_json: JSON.parse(row.snapshot_json) }));
+  const rows = saved_cards(database);
   database.close();
   process.stdout.write(JSON.stringify({ values, rows }));
 } else {
@@ -118,13 +126,7 @@ if (spec.scope_only) {
     );
     relay = new HomeCatalogRelay(database, runs, presence, mailbox);
     const offline = await relay.snapshot(parse_backend_instance_id('codex'));
-    const rows = database
-      .read((sql) =>
-        sql.all<{ snapshot_json: string }>(
-          'SELECT * FROM machine_backend_snapshots ORDER BY machine_id,backend_key',
-        ),
-      )
-      .map((row) => ({ ...row, snapshot_json: JSON.parse(row.snapshot_json) }));
+    const rows = saved_cards(database);
     output = {
       values: [first, cached, fallback, offline].map((value) =>
         as_object(snapshot_for_wire(value), 'BackendSnapshot'),

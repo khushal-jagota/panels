@@ -1,3 +1,4 @@
+import { seed_card } from '../conversation/account_readings/fixture.ts';
 import { write_create_ticket } from '../tickets/routes.ts';
 import { claim_notice_submission } from '../needs/data.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
@@ -811,14 +812,10 @@ test('only a switch-off refuses a model, and only a default asks the destination
       [ORIGINAL_MAC_MACHINE_ID, 'original-model'],
       [grant.machine_id, 'remote-model'],
     ])
-      tx.run(
-        'INSERT INTO machine_backend_snapshots (machine_id,backend_key,snapshot_json) VALUES (?,?,?)',
-        [
-          machine_id,
-          'codex',
-          JSON.stringify({ models_complete: true, available_models: [{ model_id }] }),
-        ],
-      );
+      seed_card(tx, machine_id, 'codex', {
+        models_complete: true,
+        available_models: [{ model_id }],
+      });
   });
   const options = { workspace_folder: '/synthetic' };
   expect(
