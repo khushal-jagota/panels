@@ -4,6 +4,7 @@
    * Layout preserves the newest line or a held target without travel. Only actual
    * arriving stream text funds line travel, so a relayout cannot replay a backlog.
    */
+  import type { CloudStatusLine } from "../../../lib/cloud/words";
   import { flushSync, onMount, tick, untrack, setContext, type Snippet } from "svelte";
   import type { ConversationJump } from "./viewportConfiguration";
   import ProjectedTranscript from '../view/ProjectedTranscript.svelte';
@@ -44,6 +45,7 @@
     models,
     ownSenderLabel,
     activityUncertain = false,
+    cloudLine = null,
     destinationName,
     conversationState,
     emptyState,
@@ -68,6 +70,7 @@
     models: readonly BackendModel[];
     ownSenderLabel: string | null;
     activityUncertain?: boolean;
+    cloudLine?: CloudStatusLine | null;
     destinationName?: string;
     conversationState: ConversationState | null;
     emptyState?: Snippet;
@@ -1285,7 +1288,7 @@
       {@render emptyState()}
     {/if}
     {#key reader === null}
-      <ProjectedTranscript {initialRows} {controller} {activityUncertain} {destinationName} reader={reader ?? unopenedReader} {models} {ownSenderLabel} {outgoingMessages} {withdrawnDisplayIds} {onStopDrawingMessage} {onSendAgain}/>
+      <ProjectedTranscript {initialRows} {controller} {activityUncertain} {cloudLine} {destinationName} reader={reader ?? unopenedReader} {models} {ownSenderLabel} {outgoingMessages} {withdrawnDisplayIds} {onStopDrawingMessage} {onSendAgain}/>
     {/key}
     </div>
     {#if reservedSpacePixels > 0}
