@@ -6,6 +6,8 @@ export type Moved = {
   reach: number;
   /** Where it stands now, from 0 to 1. A finger that goes right makes it more. */
   at: number;
+  /** A slow finger that lifts beyond this part goes to the end. */
+  middle?: number;
   draw: (part: number) => void;
   end: (part: number, toEnd: boolean) => void;
 };
@@ -16,8 +18,8 @@ const FLICK_PX_PER_MS = 0.3;
 const SPEED_WINDOW_MS = 80;
 
 /** To which end it goes at the lift. */
-export function dragGoesToEnd(part: number, speed: number): boolean {
-  return Math.abs(speed) > FLICK_PX_PER_MS ? speed > 0 : part > 0.5;
+export function dragGoesToEnd(part: number, speed: number, middle = 0.5): boolean {
+  return Math.abs(speed) > FLICK_PX_PER_MS ? speed > 0 : part > middle;
 }
 
 /** Whether a first movement belongs to us: more sideways than up or down. Null: too short to tell. */
@@ -65,7 +67,7 @@ export function followDrag(element: HTMLElement, choose: (drag: { direction: 1 |
     if (time === null) { ended.moved.end(ended.part, ended.start > 0.5); return; }
     const first = ended.samples[0], last = ended.samples.at(-1)!;
     const speed = last[0] > first[0] && time - last[0] <= SPEED_WINDOW_MS ? (last[1] - first[1]) / (last[0] - first[0]) : 0;
-    ended.moved.end(ended.part, dragGoesToEnd(ended.part, speed));
+    ended.moved.end(ended.part, dragGoesToEnd(ended.part, speed, ended.moved.middle));
   }
 
   const lift = (event: TouchEvent) => finish(event.timeStamp);
