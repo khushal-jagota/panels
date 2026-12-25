@@ -24,8 +24,8 @@ export interface OwnProgramSignIn {
 export interface HomeProgram {
   /** Runs the program to its end and gives its output, which can hold the lasting sign-in. */
   run(...args: string[]): Promise<string>;
-  /** Holds all files of the program. It is its HOME. */
-  readonly folder: string;
+  /** The text of a file in the settings folder of the program, which `manifest.home` names. */
+  read(name: string): Promise<string>;
 }
 export interface HomeProgramToken {
   readonly secret: string;
