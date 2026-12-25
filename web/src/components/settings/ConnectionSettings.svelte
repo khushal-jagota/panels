@@ -123,7 +123,6 @@
   .name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .act, .meta { font-size:var(--type-small); color:var(--tone-tertiary); }
   .empty, .note { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); min-height:42px; margin:0; padding:0 var(--space-4); font-size:var(--type-row); color:var(--tone-tertiary); }
-  @media (hover:hover) and (pointer:fine) { .act { opacity:0; transition:opacity var(--motion-base) var(--motion-ease); } .service:is(:hover, :focus-visible) .act { opacity:1; } }
   @media (max-width:720px) { .chips button { min-height:34px; } }
-  @media (prefers-reduced-motion:reduce) { .results { animation:none; } .act, .chips button { transition:none; } }
+  @media (prefers-reduced-motion:reduce) { .results { animation:none; } .chips button { transition:none; } }
 </style>
