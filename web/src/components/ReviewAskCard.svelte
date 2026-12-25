@@ -351,6 +351,7 @@
   .ask--alone { margin-top:var(--space-5); }
   .ask:not(.ask--alone), .ask-credential:not(.ask--alone) { margin-bottom:var(--space-3); }
   .ask-credential:not(.ask--alone) { margin-top:var(--space-4); }
+  :global([data-deck-part]:not([data-deck-leaving]) + [data-deck-part]) .ask { margin-top:var(--space-3); }
   .ask-line { display:flex; align-items:center; flex-wrap:wrap; min-height:20px; color:var(--tone-secondary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; }
   h2 { margin:0; font:inherit; letter-spacing:0; color:inherit; }
   /* The question fills the card, as the proposal text does (owner's choice). */

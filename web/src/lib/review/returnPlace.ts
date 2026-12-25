@@ -1,6 +1,7 @@
 import { get, writable, type Readable } from "svelte/store";
 import type { ReviewMessageItem } from "../navigation/contracts";
 import { listenForUserScroll } from "../workspaceRailInteraction";
+import type { Arrivals } from "./arrivals";
 import { decisionIdentity, decisions, identityOf } from "./decision";
 import type { WebReviewCard } from "./queue";
 import type { ReviewShown } from "./shown";
@@ -16,8 +17,7 @@ export type ReviewPlace = {
   pass: "new" | "skipped";
   passKeys: ReadonlySet<string>;
   skippedInVisit: Record<string, boolean>;
-  /** A proposal goes under the messages of the card. */
-  messagesFirst: boolean;
+  arrivals: Arrivals | null;
 };
 
 /** The messages of a card that were only read on their own page, from the first one that it showed.
