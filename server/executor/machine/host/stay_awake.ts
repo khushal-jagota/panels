@@ -2,7 +2,8 @@
  * Holds a cloud computer awake while this machine has something to do. The setup of the computer
  * leaves the command for it in the data folder. No other machine has that file.
  */
-import type { ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { OwnedChildProcesses, StopOptions } from '../../../lifecycle/contracts.ts';
@@ -10,9 +11,43 @@ import type { OwnedChildProcesses, StopOptions } from '../../../lifecycle/contra
 const CHECK_MS = 1_000;
 /** A command that fails at once must not start again each second. */
 const RETRY_MS = 5_000;
+/** A command that cannot hold the computer ends at once. */
+const TRY_MS = 5_000;
+const LONGEST_REASON = 300;
+const OPTIONS: SpawnOptions = { stdio: ['ignore', 'ignore', 'pipe'], detached: true };
 
 export function stay_awake_command_path(root: string): string {
   return join(root, 'stay-awake.json');
+}
+/** Resolves with the reason when the command ends. It runs until somebody stops it, so each end is a fault. */
+async function end_of(child: ChildProcess): Promise<string> {
+  const ended = Promise.withResolvers<string>();
+  let words = '';
+  child.stderr?.on('data', (data) => (words = `${words}${data}`.slice(-LONGEST_REASON)));
+  child.once('error', (error) => ended.resolve(error.message));
+  child.once('close', (code) => ended.resolve(words.trim() || `Its exit code was ${code}.`));
+  return await ended.promise;
+}
+function stop_group(child: ChildProcess): void {
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+  try {
+    process.kill(-child.pid, 'SIGTERM');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+  }
+}
+/** For the setup of the computer: runs the command once, with the environment of the machine code. */
+export async function try_stay_awake_command(
+  [program, ...args]: readonly string[],
+  env: Readonly<NodeJS.ProcessEnv>,
+): Promise<void> {
+  const child = spawn(program!, args, { ...OPTIONS, env });
+  const timer = Promise.withResolvers<null>();
+  const limit = setTimeout(timer.resolve, TRY_MS, null);
+  const reason = await Promise.race([end_of(child), timer.promise]);
+  clearTimeout(limit);
+  stop_group(child);
+  if (reason !== null) throw new Error(`Cannot hold this computer awake: ${reason}`);
 }
 export interface StayAwakeOptions {
   readonly root: string;
@@ -31,6 +66,7 @@ export class StayAwake {
   private child: ChildProcess | null = null;
   private next_start = 0;
   private was_busy = false;
+  private reported = '';
   private timer: ReturnType<typeof setInterval> | undefined;
   private closed = false;
   constructor(options: StayAwakeOptions) {
@@ -65,25 +101,20 @@ export class StayAwake {
     if (this.child !== null || performance.now() < this.next_start) return;
     this.next_start = performance.now() + RETRY_MS;
     const [program, ...args] = this.command;
-    const child = this.options.child_processes.spawn(program!, args, {
-      stdio: 'ignore',
-      detached: true,
-    });
+    const child = this.options.child_processes.spawn(program!, args, OPTIONS);
     this.child = child;
-    child.on('error', (error) => console.warn('Cannot hold this computer awake:', error.message));
-    child.once('close', () => {
-      if (this.child === child) this.child = null;
+    void end_of(child).then((reason) => {
+      if (this.child !== child) return;
+      this.child = null;
+      if (this.reported !== reason) console.error('Cannot hold this computer awake:', reason);
+      this.reported = reason;
     });
   }
   private release(): void {
     const child = this.child;
     this.child = null;
-    if (child?.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
-    try {
-      process.kill(-child.pid, 'SIGTERM');
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-    }
+    this.reported = '';
+    if (child !== null) stop_group(child);
   }
   stop(_options: StopOptions): Promise<void> {
     this.closed = true;
