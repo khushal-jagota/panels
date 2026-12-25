@@ -54,6 +54,7 @@ import {
 import { app_tree_paths, validate_app_manifest } from './identity.ts';
 import { read_archive_messages, write_archive_message } from './archive_unpack.ts';
 import { resolved_path } from '../paths.ts';
+import { timed_step } from './step_times.ts';
 export { APP_ARCHIVE_NAME, PUBLICATION_RECEIPT_NAME } from './configuration.ts';
 
 export async function hash_archive(path: string): Promise<string> {
@@ -76,6 +77,9 @@ export async function create_app_archive(
     require_runtime: true,
     expected_target,
   });
+  return await timed_step('pack', () => pack_app(app, archive));
+}
+async function pack_app(app: string, archive: string): Promise<string> {
   const root = await resolved_path(app),
     target = await resolved_path(archive);
   if (path_is_within(root, target))

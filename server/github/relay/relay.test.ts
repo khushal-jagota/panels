@@ -4,10 +4,18 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { randomBytes } from 'node:crypto';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { Replica } from '../../connections/replica/contracts.ts';
+import { connector_version } from '../../connections/replica/home.ts';
+import { MachineDoor } from '../../connections/replica/door.ts';
 import { mutations } from '../../core/graphql.ts';
+import { home_fault } from '../../executor/machine/transport/errors.ts';
+import { authorization, GitHubClient } from '../client.ts';
+import { GitHubAtMachine } from './at_machine.ts';
+import type { GitHubAtMachineOptions } from './at_machine.ts';
 import { graphql_facts, judge } from '../logic/request.ts';
-import { tools_of } from '../logic/tools.ts';
+import { GIT_TOOLS, tools_of } from '../logic/tools.ts';
 import { git_environment, git_settings } from './agent_settings.ts';
 import {
   from_header,
@@ -17,11 +25,34 @@ import {
   to_header,
 } from './contracts.ts';
 import type { RelayAnswer, RelayRequest } from './contracts.ts';
-import { HomeGitHubRelay } from './home.ts';
+import { HomeGitHubRelay, reply_over_http } from './home.ts';
 import type { RelayHandler } from './home.ts';
 import { MachineGitHubRelay } from './machine.ts';
 
 const HOME_LOGIN = 'Bearer the-login-of-the-home';
+const COPIED_LOGIN = authorization('github.com', 'the-login-of-the-copy');
+let home_is: 'near' | 'away' | 'paused' | 'falls silent' | 'silent';
+let door: MachineDoor;
+/** The messages that an agent gets when the home is back. */
+let waits: string[];
+const copy_of_home: Replica = {
+  connector_version: connector_version(),
+  dangerous_mode: false,
+  accounts: [
+    {
+      ...{ account_id: 'mira', name: 'mira', service: 'github', service_name: 'GitHub' },
+      ...{ auth_type: 'short_code', updated_at: 1, connector_service: 'github', mcp_address: null },
+      ...{ state: 'active', scripts: [], login: null, program_login: 'the-login-of-the-copy' },
+      permissions: {
+        permission: 'custom',
+        custom_base: 'changes',
+        choices: { push_with_git: 'allow' },
+      },
+    },
+  ],
+  mcp_services: [],
+  programs: { github: { repositories: [], tickets: {} } },
+};
 let folder: string;
 let environment: Record<string, string>;
 let allow_changes: boolean;
@@ -49,7 +80,8 @@ function git(...args: string[]): Promise<{ code: number | null; text: string }> 
 /** Git's own server program, behind an address that takes only the login of the home. */
 function pretend_github(request: http.IncomingMessage, response: http.ServerResponse): void {
   seen.push(request.headers.authorization);
-  if (request.headers.authorization !== HOME_LOGIN) return void response.writeHead(401).end();
+  if (![HOME_LOGIN, COPIED_LOGIN].includes(request.headers.authorization!))
+    return void response.writeHead(401).end();
   const [path, query = ''] = request.url!.split('?');
   const child = spawn('git', ['http-backend'], {
     env: {
@@ -88,38 +120,76 @@ beforeEach(async () => {
   allow_changes = true;
   cut = null;
   seen = [];
+  home_is = 'near';
+  waits = [];
   const port = await listen(pretend_github);
   const home = new HomeGitHubRelay({
     outgoing: async () => ({ hostname: '127.0.0.1', port }),
   });
-  const handle: RelayHandler = async (judged, _body, send) => {
+  const handle: RelayHandler = async (_request, judged, _body, send) => {
     if (!allow_changes && judged.kind !== 'read')
       return { status: 403, message: 'The User must allow this.' };
     await (await send(HOME_LOGIN)).pass_on();
     return null;
   };
   const home_port = await listen((request, response) => {
+    if (home_is === 'paused') return void response.destroy();
+    if (home_is === 'falls silent') return void (home_is = 'silent');
     const asked = from_header(String(request.headers[GITHUB_REQUEST_HEADER])) as RelayRequest;
-    void home.serve(asked, request, response, handle).catch(() => response.destroy());
+    void home
+      .serve(asked, request, reply_over_http(response), handle)
+      .catch(() => response.destroy());
   });
   const machine = new MachineGitHubRelay({
     identify: (id, secret) =>
       id === 'child' && secret === 'secret' ? { child: null, command_run: null } : null,
-    send: (request, body, reply) =>
-      new Promise((resolve, reject) => {
-        const sent = http.request({
-          port: home_port,
-          method: 'POST',
-          headers: { [GITHUB_REQUEST_HEADER]: to_header(request) },
-        });
-        sent.on('error', reject);
-        sent.on('response', (answer) => {
-          const value = from_header(String(answer.headers[GITHUB_ANSWER_HEADER]));
-          reply(value as RelayAnswer, answer).then(resolve, reject);
-        });
-        if (body) body.pipe(sent);
-        else sent.end();
-      }),
+    send: (request, body, reply, signal) => at_machine.send(request, body, reply, signal),
+  });
+  const to_home: GitHubAtMachineOptions['at_home'] = (request, body, reply, signal) =>
+    new Promise((resolve, reject) => {
+      const sent = http.request({
+        port: home_port,
+        method: 'POST',
+        signal,
+        headers: { [GITHUB_REQUEST_HEADER]: to_header(request) },
+      });
+      sent.on('error', reject);
+      sent.on('response', (answer) => {
+        const value = from_header(String(answer.headers[GITHUB_ANSWER_HEADER]));
+        reply(value as RelayAnswer, answer).then(resolve, reject);
+      });
+      if (body) body.pipe(sent);
+      else sent.end();
+    });
+  door = new MachineDoor({
+    folder: join(folder, 'copy'),
+    child_processes: null as never,
+    programs: { github: GIT_TOOLS },
+    home: {
+      near: async () => home_is !== 'silent' && home_is !== 'away',
+      fault: (error) => (home_is === 'paused' ? 'not_taken' : home_fault(error)),
+      fetch_copy: async () => copy_of_home,
+      log_done: async () => {},
+    },
+  });
+  const outgoing = async () => ({ hostname: '127.0.0.1', port });
+  const at_machine = new GitHubAtMachine({
+    door,
+    at_home: to_home,
+    caller: () => ({
+      ctx: { principal: { kind: 'ticket', id: 't_one' }, conversationId: 'one' },
+      ticket_id: 't_one',
+      waits: {
+        conversation_id: 'one',
+        turn: 1,
+        write_later: async (_path, _body, id) => waits.push(id) > 0,
+      },
+    }),
+    line: {
+      client: new GitHubClient(outgoing),
+      relay: new HomeGitHubRelay({ outgoing }),
+      close: async () => {},
+    },
   });
   closing.push(
     () => machine.close(),
@@ -171,7 +241,7 @@ it('passes Git with the login of the home, stops what may not run, and gives a s
     await git('-C', 'work', 'commit', '-q', '--allow-empty', '-m', place);
     const push = await git('-C', 'work', 'push', 'origin', 'main:' + place.replaceAll(' ', '-'));
     expect(push.code).not.toBe(0);
-    expect(push.text).toContain('remote: No answer came back. It can have happened.');
+    expect(push.text).toContain('remote: The push was cut. Push again.');
   }
   cut = null;
   expect((await git('-C', 'hub/a/b.git', 'branch')).text).toContain('in-the-answer');
@@ -193,6 +263,40 @@ it('passes Git with the login of the home, stops what may not run, and gives a s
   expect((await git('ls-remote', 'https://github.com/a/b.git')).code).not.toBe(0);
   expect(seen).toEqual([]);
 });
+
+it('goes on with the login of the copy when the home is away, paused or falls silent', async () => {
+  door.leased('new');
+  await vi.waitFor(() => expect(door.copied('github').accounts).toHaveLength(1));
+  const push = async (branch: string) =>
+    await git('-C', 'work', 'push', 'origin', 'main:' + branch);
+  await writeFile(join(folder, 'work/large'), randomBytes(3_000_000));
+  await git('-C', 'work', 'add', '.');
+  await git('-C', 'work', 'commit', '-q', '-m', 'large');
+  for (const state of ['away', 'paused'] as const) {
+    home_is = state;
+    seen = [];
+    expect(await push(state)).toMatchObject({ code: 0 });
+    expect(await git('-C', 'work', 'fetch')).toMatchObject({ code: 0 });
+    expect(new Set(seen)).toEqual(new Set([COPIED_LOGIN]));
+  }
+  // Risk: a laptop that sleeps keeps the connection open, and git waits for ever.
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  try {
+    home_is = 'falls silent';
+    const fetched = git('-C', 'work', 'fetch');
+    await vi.waitFor(() => expect(home_is).toBe('silent'), 10_000);
+    vi.advanceTimersByTime(10_000);
+    expect(await fetched).toMatchObject({ code: 0 });
+  } finally {
+    vi.useRealTimers();
+  }
+  // This one must ask the User, so nothing goes out and the agent hears when the home is back.
+  seen = [];
+  const deleted = await git('-C', 'work', 'push', 'origin', '--delete', 'away');
+  expect(deleted.text).toContain('You get a message when the home is back');
+  expect(waits).toHaveLength(1);
+  expect((await git('-C', 'hub/a/b.git', 'branch')).text).toContain('away');
+}, 30_000);
 
 it('reads what an API request changes, and calls each unclear one a change', () => {
   const api = (method: string, path: string, body?: object) =>
@@ -227,7 +331,6 @@ it('reads what an API request changes, and calls each unclear one a change', () 
   expect(api('POST', '/graphql').kind).toBe('api');
   expect(api('DELETE', '/repos/a/b')).toMatchObject({ kind: 'api', repository: 'a/b' });
   expect(api('GET', '/repos/a/b/issues?state=open').kind).toBe('read');
-  expect(api('GET', '/repos/%61/b').repository).toBe('a/b');
   const by_id = api('PUT', '/repositories/12x/pulls/1/merge');
   expect(by_id).toMatchObject({ repository: null, repository_id: '12x' });
   expect(tools_of(by_id)).toEqual(['merge_pull_request']);

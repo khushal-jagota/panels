@@ -5,7 +5,7 @@
   import { driverFor } from "../../lib/drivers/presentation";
   import { usageSourceColor, usageSourceLabel } from "../../lib/usage/usageProviders";
   import { usageIsNearlySpent } from "../../lib/conversation/usagePresentation";
-  import { failureNote, limitHasReset, RESET_LIMIT, resetsIn, type UsageAccount } from "../../lib/usage/usageAccounts";
+  import { failureNote, limitHasReset, RESET_LIMIT, resetsIn, usageAccountName, type UsageAccount } from "../../lib/usage/usageAccounts";
   let { accounts, drivers, now }: {
     accounts: readonly UsageAccount[]; drivers: readonly DriverPresentation[] | undefined; now: number;
   } = $props();
@@ -40,6 +40,7 @@
 <div class="ledger" data-usage-limits>
   {#each accounts as account (account.account_key)}
     {@const icon = driverFor(account.backend_key, drivers)?.icon}
+    {@const name = usageAccountName(account)}
     {@const failure = failureNote(account, now)}
     {@const fresh = answered.has(account.account_key) && !account.checking}
     <section class="account" class:is-reading={account.checking} style:--account-color={meterColor(account.backend_key)}
@@ -47,7 +48,7 @@
       <div class="head">
         {#if icon}<img class="mark" src={icon.url} alt="" data-mono-mark={icon.monochrome || undefined} />{/if}
         <span class="provider">{usageSourceLabel(account.backend_key, drivers)}</span>
-        {#if account.account_label}<span class="label">{account.account_label}</span>{/if}
+        {#if name}<span class="label">{name}</span>{/if}
         {#if account.plan}<span class="plan">{account.plan}</span>{/if}
         {#if account.checking}
           <span class="state" aria-label="Checking" data-usage-account-state="checking"><span class="spinner"></span></span>

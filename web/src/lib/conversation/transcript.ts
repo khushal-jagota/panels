@@ -301,13 +301,14 @@ const TURN_FAILURE_CAUSES: readonly [RegExp, string, (said: string) => string, (
 ];
 const TURN_FAILURE_UNNAMED = "The turn stopped because of an error.";
 
-/** The server's own sentence for a used-up allowance (`account_limit_message`). It names the tool
- *  and the reset time, so it is shown as it is. */
-const USAGE_LIMIT = /^(?:the turn failed: )?(([\w .-]+?) is at its usage limit( for this model)?\.(?: It resets on \d{1,2} [A-Z][a-z]+ at \d{2}:\d{2} UTC\.)?)$/;
-export type UsageLimit = { sentence: string; tool: string; thisModelOnly: boolean };
+/** The server's own sentence for a used-up allowance (`account_limit_message`). It names the tool,
+ *  the account when the tool has several, and the reset time, so it is shown as it is. */
+const USAGE_LIMIT = /^(?:the turn failed: )?(([\w .-]+?)( account "[^"\n]+")? is at its usage limit( for this model)?\.(?: It resets on \d{1,2} [A-Z][a-z]+ at \d{2}:\d{2} UTC\.)?)$/;
+/** The sentence names the account only while the tool has several. */
+export type UsageLimit = { sentence: string; tool: string; severalAccounts: boolean; thisModelOnly: boolean };
 export function usageLimit(said: string | null): UsageLimit | null {
   const match = USAGE_LIMIT.exec(said?.trim() ?? "");
-  return match ? { sentence: match[1]!, tool: match[2]!, thisModelOnly: match[3] !== undefined } : null;
+  return match ? { sentence: match[1]!, tool: match[2]!, severalAccounts: match[3] !== undefined, thisModelOnly: match[4] !== undefined } : null;
 }
 
 /**
@@ -352,8 +353,10 @@ export function turnEndingStatus(
     const limit = usageLimit(said);
     if (limit) return {
       tone: "error", title: limit.sentence, detail: null,
-      next: limit.thisModelOnly ? "Choose another model, or send a message after the limit resets."
-        : `Send a message after the limit resets. Another ${limit.tool} model does not help, but another backend can, in a new conversation.`,
+      next: limit.thisModelOnly
+        ? limit.severalAccounts ? "Choose another model, use another account in a new conversation, or send a message after the limit resets."
+          : "Choose another model, or send a message after the limit resets."
+        : `Send a message after the limit resets. Another ${limit.tool} model does not help, but another ${limit.severalAccounts ? "account or another " : ""}backend can, in a new conversation.`,
       action: limit.thisModelOnly ? "choose-model" : "wait"
     };
     const cause = TURN_FAILURE_CAUSES.find(([pattern]) => pattern.test(said ?? ""));

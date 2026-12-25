@@ -16,13 +16,17 @@ const WORKER_CARD: Card = [
   ],
   ['Create a Ticket', ['ticket schema', 'ticket create']],
   ['Talk', ['send-message', 'message status', 'file get', 'wait-for-checks', 'iphone-code']],
-  ['Look around', ['agent list', 'ticket list', 'ticket history', 'manager list', 'manager show']],
+  [
+    'Look around',
+    ['agent list', 'account list', 'ticket list', 'ticket history', 'manager list', 'manager show'],
+  ],
 ];
 const READS: Card[number] = [
   'What needs whom',
   [
     'review',
     'agent list',
+    'account list',
     'ticket list',
     'ticket show',
     'ticket preview',

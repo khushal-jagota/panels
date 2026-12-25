@@ -1,3 +1,4 @@
+import { usedOnAnotherDay } from "../src/lib/phone/installedApp.svelte";
 import { showStoppedCard } from "../src/lib/connections/stopped";
 import { sidebarQueue, sidebarRequests, type SidebarCard } from "../src/lib/sidebarCards";
 import { offerTimeLeft } from "../src/lib/stickers/offer";
@@ -126,6 +127,11 @@ describe("the update cover and sidebar", () => {
       offerTimeLeft({ now: start + days * day, oldestManager: start, managers, shownAt: shown === null ? null : start + shown * day }) / day;
     expect([left(13), left(14), left(14, null, 1)]).toEqual([0, 1, 0]);
     expect([left(14.25, 14), left(15, 14), left(73, 14), left(74, 14)]).toEqual([.75, 0, 0, 1]);
+
+    // The invitation to install waits for the second day on which this browser opens the app.
+    const days = new Map<string, string>();
+    const browser = { getItem: (key: string) => days.get(key) ?? null, setItem: (key: string, value: string) => void days.set(key, value) };
+    expect(["Mon", "Mon", "Thu", "Fri"].map((today) => usedOnAnotherDay(browser, today))).toEqual([false, false, true, true]);
   });
 
   it("keeps a known restart covered after connection loss, an expired deadline, and screen replacement", () => {

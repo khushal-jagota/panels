@@ -1,3 +1,4 @@
+import type { AskSmallAgent } from '../small_agent/index.ts';
 import { clear_abandoned_server_state } from './abandoned_state_cleanup.ts';
 import { writeSync } from 'node:fs';
 import type { Memory } from '../memory/memory.ts';
@@ -16,7 +17,7 @@ import type { ConversationViewRuntime } from '../conversation/views/routes.ts';
 import type { OpenRunTurn } from '../conversation/record/contracts.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import type { BackendHttpRuntime } from '../conversation/snapshot/contracts.ts';
-import type { RecordedUsageService } from '../conversation/usage/contracts.ts';
+import type { UsageHttpRuntime } from '../conversation/usage/contracts.ts';
 import type { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import type { EnvironmentRuntime } from '../environments/contracts.ts';
 import { HttpRequestScope } from './http/lifetime.ts';
@@ -88,9 +89,13 @@ export interface ServerOptions {
   /** Actual process entries supply this. Embedded servers never terminate their host. */
   onShutdownComplete?: ShutdownCompletion;
   createExecutor?: (context: ExecutorCompositionContext) => HomeExecutorRegistry | null;
-  createUsageService?: (context: ConversationCompositionContext) => RecordedUsageService;
   createMemory?: (context: MemoryCompositionContext) => Memory;
   createBackendServices?: (context: ConversationCompositionContext) => BackendHttpRuntime;
+  createSmallAgent?: (context: ConversationCompositionContext) => AskSmallAgent;
+  /** The test server runs no machine code, so it answers for the usage of its home itself. */
+  createUsageControls?: (
+    context: ConversationCompositionContext,
+  ) => UsageHttpRuntime['machine_backends'];
   enableWorkerReadiness?: boolean;
   beforeWorkerReadinessPoll?: () => boolean;
   /** Construction is side-effect free or cleans up before throwing. */
@@ -230,7 +235,6 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       stages.own('record admission and subscriptions', () => areas.sealRecord());
       // Stop order is explicit; every independent stop starts before a drain waits.
       for (const resource of [
-        services.recorded_usage,
         services.background,
         services.memory,
         services.memory_sources,

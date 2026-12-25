@@ -13,7 +13,7 @@ export const isAgentValue = (value: string): boolean => value.includes("/");
 /** The model that the Ticket or the Worker type itself starts with, as a first choice of Reviewer. */
 export function ownAgentValue(run: EmployeeConfigurationSnapshot): string {
   return agentReviewer({
-    backend_key: run.employee_backend, model: run.employee_launch_model ?? "", reasoning_effort: run.employee_launch_reasoning_effort
+    backend_key: run.employee_backend, account_id: run.employee_account_id ?? undefined, model: run.employee_launch_model ?? "", reasoning_effort: run.employee_launch_reasoning_effort
   }).id;
 }
 export { agentReviewer, agentReviewerChoice, agentReviewerName };

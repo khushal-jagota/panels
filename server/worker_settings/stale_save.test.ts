@@ -90,11 +90,14 @@ test('preset saves keep independent model and workflow edits and reject competin
     // Skills, machines and the models of the Chief and new Managers follow the same rule. An agent or a
     // command sends no `edited_from`, and its save must still work.
     database.write((tx) =>
-      tx.run('INSERT INTO manager_launch_defaults VALUES (1,?,?,?)', [
-        defaults.employee_backend,
-        defaults.employee_launch_model,
-        defaults.employee_launch_reasoning_effort,
-      ]),
+      tx.run(
+        'INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES (1,?,?,?)',
+        [
+          defaults.employee_backend,
+          defaults.employee_launch_model,
+          defaults.employee_launch_reasoning_effort,
+        ],
+      ),
     );
     const machine_id = database.read(home_machine_id);
     const machine = `/api/machines/${machine_id}`;

@@ -4,6 +4,7 @@
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "../../../lib/compactLayout";
   import { closeWorkflowSaves, leaveWorkflowSaves, mustAskBeforeClose, openWorkflowSaves, reopenWorkflowSaves } from "../../../lib/settings/workerTypePages";
   import { scrollerOf } from "../../../lib/scroller";
+  import { selfImprovingStaffIsShown } from "../../../lib/memory/shown";
   import { queries } from "../../../lib/queryCatalogue";
   import { ProposalEditor } from "../../../lib/settings/proposalEditor.svelte";
   import { htmlOf } from "../../../lib/settings/proposalEdits";
@@ -46,8 +47,8 @@
   $effect(() => { place = indexOf(selected); });
   let typedName = $state<string | null>(null);
 
-  const memory = createQuery(() => queries.memory());
-  const learning = createQuery(() => queries.workerTypeLearning(type));
+  const memory = createQuery(() => ({ ...queries.memory(), enabled: $selfImprovingStaffIsShown === true }));
+  const learning = createQuery(() => ({ ...queries.workerTypeLearning(type), enabled: $selfImprovingStaffIsShown === true }));
 
   /* ---------- The proposal of the open stage ---------- */
   const editor = new ProposalEditor(saves);
