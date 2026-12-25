@@ -12,12 +12,17 @@ import {
   fetch_release,
   release_api,
   release_request_headers,
+  says_later,
   UntrustedRelease,
 } from '../release/source.ts';
 
 function cancel_failed(error: unknown): void {
   if (error instanceof Error && error.name === 'AbortError') return;
   console.warn('repository update response cancel failed', error);
+}
+/** Only an answer that can pass by itself counts as unavailable. */
+function refused(response: Response, message: string): Error {
+  return says_later(response) ? new UpdateProviderUnavailable(message) : new Error(message);
 }
 export interface GitHubUpdateProviderOptions {
   fetch?: typeof fetch;
@@ -72,7 +77,7 @@ export class GitHubUpdateProvider implements UpdateProvider {
     if (!response.ok) {
       controller.abort();
       await response.body?.cancel().catch(cancel_failed);
-      throw new UpdateProviderUnavailable('The repository update service refused the operation.');
+      throw refused(response, 'The repository update service refused the operation.');
     }
     if (response.body === null) {
       controller.abort();
@@ -173,7 +178,7 @@ export class GitHubUpdateProvider implements UpdateProvider {
     if (!response.ok) {
       controller.abort();
       await response.body?.cancel().catch(cancel_failed);
-      throw new UpdateProviderUnavailable('The repository update service refused the download.');
+      throw refused(response, 'The repository update service refused the download.');
     }
     if (response.body === null) {
       controller.abort();
