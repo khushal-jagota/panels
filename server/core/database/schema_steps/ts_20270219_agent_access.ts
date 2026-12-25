@@ -1,7 +1,10 @@
 import type { SchemaStepBody } from './contracts.ts';
 
-/** The programs that the one switch reached. The others had full access without it. */
-const REACHED = [
+/** The programs with a choice. The switch let Regular Staff answer the questions of each of them. */
+const WITH_A_CHOICE = [
+  'claude',
+  'codex',
+  'antigravity',
   'opencode',
   'kilo',
   'qoder',
@@ -19,14 +22,14 @@ const REACHED = [
   'maki',
   'installed_acp',
 ];
-/** One value for each agent program in place of one switch. No row means how the program starts. */
+/** One value for each agent program in place of one switch. No row means that nobody chose. */
 export const agent_access_step: SchemaStepBody = {
   revision: 'ts_20270219_agent_access',
   apply(tx) {
     tx.run(
       "CREATE TABLE agent_access (program TEXT PRIMARY KEY, access TEXT NOT NULL CHECK (access IN ('full','ask_first')), changed_at INTEGER NOT NULL)",
     );
-    for (const program of REACHED)
+    for (const program of WITH_A_CHOICE)
       tx.run(
         `INSERT INTO agent_access(program,access,changed_at) SELECT '${program}','full',changed_at FROM dangerous_mode WHERE enabled=1`,
       );

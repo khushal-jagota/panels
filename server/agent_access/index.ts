@@ -9,18 +9,26 @@ const WITH_A_CHOICE: DriverAccess = { choice: 'ask', starts_with: 'ask_first' };
 const declared = (program: string): DriverAccess =>
   built_in_driver_of(program)?.manifest.access ?? WITH_A_CHOICE;
 
-export function read_program_access(sql: ReadSql, program: string): AgentProgramAccess {
-  const { choice, starts_with } = declared(program);
-  const chosen = has_a_choice({ choice })
+const read_choice = (sql: ReadSql, program: string): ProgramAccess | undefined =>
+  has_a_choice(declared(program))
     ? sql.get<{ access: ProgramAccess }>('SELECT access FROM agent_access WHERE program=?', [
         program,
-      ])
+      ])?.access
     : undefined;
-  return { program, choice, access: chosen?.access ?? starts_with };
+
+export function read_program_access(sql: ReadSql, program: string): AgentProgramAccess {
+  const { choice, starts_with } = declared(program);
+  return { program, choice, access: read_choice(sql, program) ?? starts_with };
 }
 /** An agent without a program has none. */
 export const has_full_access = (sql: ReadSql, program: string | null): boolean =>
   program !== null && read_program_access(sql, program).access === 'full';
+/**
+ * A program can start with full access before anybody chose. A question that it still asks then
+ * waits for a person.
+ */
+export const chose_full_access = (sql: ReadSql, program: string): boolean =>
+  read_choice(sql, program) === 'full';
 export const read_agent_access = (sql: ReadSql): AgentProgramAccess[] =>
   BUILT_IN_MANIFESTS.map(({ driver_kind }) => read_program_access(sql, driver_kind));
 

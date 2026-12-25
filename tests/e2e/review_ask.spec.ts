@@ -33,8 +33,6 @@ async function ticketWithConversation(server: ServerHandle, projectId: string, t
 
 test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServer, newContext }) => {
   const server = signalServer;
-  // With full access, Regular Staff answers the permission question itself.
-  await api.put(server, '/api/agent-access', { programs: { codex: 'ask_first' } });
   const project = await api.post(server, '/api/projects', { name: 'Review ask proof' });
   const questionTicket = await ticketWithConversation(server, String(project.id), 'Answer a question', 'review-ask-question');
   await proposeAsWorker(server, questionTicket, 'The plan waits beside the question.');

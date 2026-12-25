@@ -158,6 +158,9 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
     until: 'Permanent',
   },
   ...[
+    'claude',
+    'codex',
+    'antigravity',
     'opencode',
     'kilo',
     'qoder',

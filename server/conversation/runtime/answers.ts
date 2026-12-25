@@ -27,7 +27,7 @@ import {
 import type { LifecycleFact } from '../record/lifecycle.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 import type { ConversationCoreOptions, RuntimeMutation } from './contracts.ts';
-import { agent_has_full_access, change_access_of_running_agents } from './access.ts';
+import { answers_by_full_access, change_access_of_running_agents } from './access.ts';
 import { field_mutation } from './save_attempt.ts';
 import type { ConversationState } from './state.ts';
 import { same_turn } from './state.ts';
@@ -230,7 +230,7 @@ export function answer_permission_ask(
     answer_request(host, state, (running, child) =>
       // Read here, under the conversation lock, just before the child is told. An automatic answer
       // never starts after the choice changed.
-      answered_by === 'full_access' && !agent_has_full_access(host, state)
+      answered_by === 'full_access' && !answers_by_full_access(host, state)
         ? null
         : select(running, child),
     ),
@@ -365,7 +365,7 @@ function settle_waiting_asks(host: SqliteProcessConversationSystem): Promise<voi
   const work: Promise<void>[] = [];
   for (const conversation_id of host.options.store.conversations_with_waiting_permission_asks()) {
     const state = host.conversation_state(conversation_id);
-    const on = state !== null && agent_has_full_access(host, state);
+    const on = state !== null && answers_by_full_access(host, state);
     for (const ask_id of [...(state?.running_turn?.pending_permission_ask_ids ?? [])]) {
       if (!on) {
         work.push(host.release_full_access_ask(conversation_id, ask_id));

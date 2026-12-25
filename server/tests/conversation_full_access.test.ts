@@ -42,6 +42,7 @@ async function conversation(full_access: { on: boolean; next?: boolean[] }) {
     binds_session_cursor: true,
     core: {
       has_full_access: () => full_access.next?.shift() ?? full_access.on,
+      chose_full_access: () => full_access.next?.shift() ?? full_access.on,
       save_attempt: (id, work, mutations) => producer!.save_attempt(id, work, mutations),
     },
   });
@@ -270,7 +271,7 @@ test.each([
   { name: 'full access now', before: false, now: true, limit: null, answered: ['allow'] },
   { name: 'ask first now', before: true, now: false, limit: null, answered: [], released: 1 },
   { name: 'the time limit passed', before: false, now: false, limit: 60, answered: ['deny'] },
-  { name: 'nothing changed', before: false, now: false, limit: null, answered: [] },
+  { name: 'nobody chose full access', before: false, now: false, limit: null, answered: [] },
 ])('a restarted home settles a waiting ask: $name', async (c) => {
   const first = await conversation({ on: c.before });
   // The first home stops before its automatic answer.
@@ -307,7 +308,9 @@ test.each([
     restart_of: first.f.database,
     core: {
       backend_registry: registry_of_factories(for_every_built_in_backend(() => remote)),
-      has_full_access: () => c.now,
+      // A program can have full access that nobody chose, and its question waits.
+      has_full_access: () => true,
+      chose_full_access: () => c.now,
       unix_time_now: () => 160,
     },
   });
