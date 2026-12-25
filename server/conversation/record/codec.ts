@@ -154,7 +154,6 @@ function stored_permission_option(option: E.PermissionAskOption) {
   return { option_id: option.option_id, label: option.label, option_kind: option.option_kind };
 }
 
-/** Decodes the public metadata snapshot only. Secret storage and request rules belong to credentials. */
 /** Only the home writes a card, so this checks its shape and not each word in it. */
 export function connection_card_snapshot(value: unknown): ConnectionCardRowBody {
   const row = record(value);
@@ -164,6 +163,7 @@ export function connection_card_snapshot(value: unknown): ConnectionCardRowBody 
   text(record(required(row, 'card')), 'type');
   return value as ConnectionCardRowBody;
 }
+/** Decodes the public metadata snapshot only. Secret storage and request rules belong to credentials. */
 export function credentialSnapshot(value: unknown): CredentialRequestRowBody {
   try {
     const row = record(value);

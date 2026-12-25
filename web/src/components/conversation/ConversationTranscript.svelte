@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { connectionCardLine } from "../../lib/conversation/connectionCard";
+  import ConnectionCard from "../connections/ConnectionCard.svelte";
   import type { Snippet } from "svelte";
   import ConversationCredentialRequestCard from './ConversationCredentialRequestCard.svelte';
   import UserMessage from "./UserMessage.svelte";
@@ -117,7 +117,7 @@
     {:else if item.row.kind === 'credential_request'}
       <ConversationCredentialRequestCard request={item.row.request} />
     {:else if item.row.kind === "connection_card"}
-      <SystemLine mark="info" data-conversation-row="connection_card">{connectionCardLine(item.row.card)}</SystemLine>
+      <ConnectionCard card={item.row.card} />
     {:else if item.row.kind === "permission_ask" || item.row.kind === "user_input"}
       <AskItem row={item.row} {activityUncertain} {destinationName} {conversationId}/>
     {:else if item.row.kind === "model_changed"}

@@ -45,7 +45,9 @@ A chart script calls `service(account, tool, input)` ([Project measures](measure
 
 **Dangerous mode for connections** is one switch for all accounts. While it is on, nothing asks, and it answers the cards that wait. A tool that is Off stays blocked. Only the User can change it. The usual Dangerous mode does not cover connections.
 
-## Late answers
+## Cards and late answers
+
+Each card brings its own words from `server/connections/logic/card_words.ts`, so the web and the iPhone app say the same. "Needs a sign-in" and "Needs a key" share one shape, `connections/NeedCard.svelte`. A connection ask counts in Review, alerts and shows on the Lock Screen like a permission ask, and a sign-in request does so like a key request.
 
 A card stays open after the turn of the agent ends. After "Allow once", the home checks again that the account is there and the tool is not Off. Then it does exactly that action one time and tells the agent the result. If the connector stops in the middle, the card says that the outcome is not known, and the home does not try again.
 
