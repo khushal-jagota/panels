@@ -9,8 +9,9 @@ Connections holds every login and key that Regular Staff keeps for outside servi
 
 - **The connector.** The package `@oomol-lab/open-connector` in its own process. It opens no port. The home sends it each call as a message, and it starts at the first call. A screen never shows its name. The code is in `server/connections/connector/`.
 - **The permissions.** `server/connections/permissions/` is the one rule. A caller asks `ask` one question: can this agent or script do this on this account? The caller gives the account, the names of the tools or "request", and the input. The module looks up what each tool does. The answer is run, blocked with a reason, or wait for this card. The choices, the switch, script approvals and Undo stay inside. "Run" comes with a permit for one action, one time. The permit carries the account, the tools and the input, and whoever acts takes them from there.
-- **The accounts.** `server/connections/accounts/` connects, signs in, checks and disconnects. It gives a login only for a permit, so no action or read of an account can reach a service without the question. The daily check asks too, with `for_regular_staff`, which allows only reads. Only the steps of a sign-in come before a permit: the service confirms the new login, says whose it is and lists its tools. `native_style.ts` refuses code that goes around this.
-- **The way in.** Agents and scripts call `run` in `server/connections/service.ts`. It asks, acts and gives the result, the refusal or the card. A program of a service, such as `git`, asks `permissions.ask` itself. Its tools and its way to act come in as a `ServiceProgram`.
+- **The accounts.** `server/connections/accounts/` connects, signs in, checks and disconnects. Each way to sign in has the same shape (`ways/contracts.ts`): start, connect with a key, check, end. `ways/connector.ts` holds the ways of the connector. `ways/program.ts` holds the ways of a service with its own program, such as the short code of GitHub. The rest of Accounts does not know which one it uses.
+- **The logins.** `accounts/logins.ts` gives a login only for a permit, so no action or read of an account can reach a service without the question. It is also the one place that decides if a refused login is dead. The daily check asks too, with `for_regular_staff`, which allows only reads. Only the steps of a sign-in come before a permit: the service confirms the new login, says whose it is and lists its tools.
+- **The two ways in.** Both are in `server/connections/service.ts`. Agents and scripts call `run`, and the connector acts. A program of ours, such as `git`, calls `use` and acts itself: `use` asks, gives the login to one function and judges the answer. No permit is visible outside. `native_style.ts` refuses code that goes around this. Other areas read the accounts of a service with `connected_accounts` in `connected.ts`.
 - **The saved keys.** Names, fields and sealed values in the database of the home. They do not go through the connector. The home makes one `SavedKeys` (`server/connections/keys/index.ts`) at its start, and each part that needs a key gets it: `get`, `resolve`, `list`, `save`, `replace_value`, `rename`, `remove`. `move_in` takes over an old setting one time. The requests for a key are in `keys/requests/`.
 - **The vault.** `server/connections/vault.ts` holds the one key that seals the logins and the saved keys. It opens itself at each use, and only it decides that the logins are lost. Nothing outside gets the key or its place. A backup and a move of the server use `home_files.ts`.
 - **Who waits.** Other areas ask `server/connections/waiting.ts` if a card waits for a person. They do not read the tables. `native_style.ts` refuses such SQL, and an import of an inside part.
@@ -28,11 +29,11 @@ Connections holds every login and key that Regular Staff keeps for outside servi
 
 ## Permissions
 
-| Choice | Reading | Changing and deleting | Tools that do not say |
-| --- | --- | --- | --- |
-| No permissions | run | run | run |
-| Ask before changes | run | ask | ask |
-| Custom | per tool | per tool | per tool |
+| Choice             | Reading  | Changing and deleting | Tools that do not say |
+| ------------------ | -------- | --------------------- | --------------------- |
+| No permissions     | run      | run                   | run                   |
+| Ask before changes | run      | ask                   | ask                   |
+| Custom             | per tool | per tool              | per tool              |
 
 A new account starts on "Ask before changes". GitHub starts on "No permissions". The first Custom starts from what the account does at that moment, and a later Custom brings back its earlier choices. Under Custom, each tool is Allow, Ask or Off.
 
@@ -59,6 +60,27 @@ A chart script calls `service(account, tool, input)` ([Project measures](measure
 Each card brings its own words from `server/connections/cards/logic/card_words.ts`, so the web and the iPhone app say the same. "Needs a sign-in" and "Needs a key" share one shape, `connections/NeedCard.svelte`. A connection ask counts in Review, alerts and shows on the Lock Screen like a permission ask, and a sign-in request does so like a key request.
 
 A card stays open after the turn of the agent ends. After "Allow once", the home checks again that the account is there and the tool is not Off. Then it does exactly that action one time and tells the agent the result. A `git push` is different, because the home does not have the files. The agent hears that it can do the same again, and that fits only the same request, one time. If the connector stops in the middle, or the home has a fault after the action began, the card says that the outcome is not known, and the home does not try again. If the fault came before, the card says that nothing was done.
+
+## A program of ours
+
+`use(caller, action, act)` takes the account, the names of the tools, the input for the card, and what happens after a late "Allow". `act` gets the login and sends the request. It gives back its result, or "not signed in" together with a way to pass that answer on.
+
+- If the login still works, the refusal was about something else, and the caller gets the answer of the service.
+- If the login is dead, the account shows "Signed out", the request for a sign-in appears in the chat of the agent, and the agent hears it. The same happens after a late "Allow", and the card says it.
+
+`use` holds back an update of the home only during the question and the mark on the account, and not while `act` runs. So a large `git push` does not hold an update back, and an update or a stop can cut it. The agent then hears that it can have happened. During an update or a move, `use` refuses the question before anything goes out.
+
+A service brings its program as a `ServiceProgram` (`contracts.ts`): its tools, `send` for a late "Allow", `login_works`, and the start and the end of its sign-in. A script of Regular Staff can call `use` with its name and needs an approval, as in `run`. The caller null is the home in its own work, such as a checkout. It only reads, and nobody can turn it off.
+
+### A login for the home only
+
+A program with `for_the_home_only` keeps its login at the home. Fly is the first one (`server/fly/compose.ts`). The rest of Connections asks for this one property, and never for the name of the service.
+
+- The connector gets no copy. The sign-in says whose login it is.
+- `panels service` does not show the account, and a tool there has no choice of a person. The screens read it in `cloud_accounts` of `GET /api/connections`, which is empty for an agent. Only the User can connect or disconnect it.
+- The sign-in saves the approval for the one script of Regular Staff that can use it. That script calls `use` with its name.
+- The home renews the login itself: after `renew_after_seconds`, and when the service refuses the login during `use`. The same request then goes one more time, because the service did nothing with the first one. The earlier login must go on working after a renewal, so running calls need no lock.
+- `task_count` holds a disconnect back while Tickets need the account. The home asks for it before anything changes.
 
 ## Sign-in and renewal
 
