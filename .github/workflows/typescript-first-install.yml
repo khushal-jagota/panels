@@ -116,7 +116,7 @@ jobs:
           wait "$second" || failed=1
           tail -n 20 "$CLOUD_COMPUTER_ROOT"/evidence/build-*.log
           exit "$failed"
-      - run: node server/installation/testing/cloud_computer_proof.ts
+      - run: TMPDIR="$RUNNER_TEMP" node server/installation/testing/cloud_computer_proof.ts
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
