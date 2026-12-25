@@ -8,6 +8,8 @@ The stop command proves its right with a private capability. The capability and 
 
 `server/installation/service_definition.ts` describes every service that the operating system starts. It gives the home, its machine code and a joined machine 90 seconds to stop. systemd applies that value to each stop phase, and launchd to the whole stop. The update installer waits 120 seconds, so the operating system ends the rest before that.
 
+On Linux these services end with the service manager of their user. [Keep Linux services running](../../ops/mac-home/installation.md#keep-linux-services-running) says what protects that manager and what starts it again.
+
 The home has `KillMode=mixed`. systemd signals only the supervisor, and the home ends its own processes in order. When the supervisor ends, systemd kills what is left. Agents run in the service of the machine code, so a stop of the home does not reach them.
 
 Keep the stop times in this order:

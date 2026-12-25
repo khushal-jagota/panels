@@ -11,12 +11,14 @@ import {
   fstatSync,
 } from 'node:fs';
 import { lstat, readdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { flock } from '../../core/locks/flock.ts';
 import { git as shared_git } from '../../environments/ticket_scratch/collect.ts';
 import { OWNERSHIP_FILE, TICKET_ID_PATTERN } from '../contracts.ts';
 import { GIT_MISSING } from '../start_failures.ts';
-import { workspace_machine_marker } from '../../files/logic/ticket_folder.ts';
+import { LOGS_DIRECTORY } from '../../agent_homes/agent_home.ts';
+import { ARRIVING } from '../../executor/logic/arrival_names.ts';
+import { ARTIFACTS_DIRECTORY, workspace_machine_marker } from '../../files/logic/ticket_folder.ts';
 import type { WorkspaceOptions, WorkspaceIdentity, WorkspaceMarker } from '../contracts.ts';
 export const ticket_match = new RegExp(`^(${TICKET_ID_PATTERN})(?:-|$)`);
 export const ticket_mentions = new RegExp(`${TICKET_ID_PATTERN}(?![a-z0-9])`, 'g');
@@ -62,6 +64,44 @@ export async function write_json(path: string, value: unknown): Promise<void> {
   await writeFile(temporary, JSON.stringify(value, null, 2) + '\n');
   await rename(temporary, path);
 }
+const asked_first = (path: string): boolean => {
+  try {
+    return (
+      (JSON.parse(readFileSync(path, 'utf8')) as Partial<WorkspaceMarker>).asked_first === true
+    );
+  } catch (error) {
+    if (missing(error)) return false;
+    throw error;
+  }
+};
+/** An agent can ask first from the middle of a preparation that read its marker before. */
+export function write_marker(path: string, marker: Partial<WorkspaceMarker>): void {
+  write_json_sync(path, asked_first(path) ? { ...marker, asked_first: true } : marker);
+}
+export function note_asks_first(ticket_folder: string): void {
+  const path = join(ticket_folder, OWNERSHIP_FILE);
+  if (stat_sync(path)?.isFile() && !asked_first(path))
+    write_json_sync(path, { ...JSON.parse(readFileSync(path, 'utf8')), asked_first: true });
+}
+/** These come from another computer with the Ticket, and the marker does not. */
+const TRAVELS = new Set([ARTIFACTS_DIRECTORY, LOGS_DIRECTORY, ARRIVING]);
+/** Without a marker nobody knows whether an agent that asks first worked here. */
+async function takes_copied_settings(path: string): Promise<boolean> {
+  let known = false;
+  for (let folder = resolve(path); ; folder = dirname(folder)) {
+    const marker = join(folder, OWNERSHIP_FILE);
+    if (await entry_stat(marker)) {
+      known = true;
+      if (TRAVELS.has(relative(folder, resolve(path)).split(sep)[0]!)) return true;
+      try {
+        if ((await json<WorkspaceMarker>(marker)).asked_first) return true;
+      } catch {
+        return true;
+      }
+    }
+    if (dirname(folder) === folder) return !known;
+  }
+}
 export async function json<T>(path: string): Promise<T> {
   return JSON.parse(await readFile(path, 'utf8')) as T;
 }
@@ -93,6 +133,8 @@ export async function git(
     ['-c', 'core.askPass=', ...args],
     {
       ...options,
+      checkout_asks_first:
+        options.checkout_asks_first ?? (await takes_copied_settings(options.ticket_folder ?? path)),
       signal,
       git_execution: options.git_execution ? { ...options.git_execution, environment } : undefined,
     },
@@ -177,7 +219,7 @@ export function workspace_identity(
       throw new Error('Ticket workspace belongs to another machine');
     const workspace_id = marker.workspace_id ? uuid(marker.workspace_id) : token();
     if (!marker.ticket_id || !marker.machine_id || !marker.workspace_id)
-      write_json_sync(marker_path, { ...marker, ticket_id, machine_id, workspace_id });
+      write_marker(marker_path, { ...marker, ticket_id, machine_id, workspace_id });
     return { machine_id, workspace_id };
   } finally {
     closeSync(descriptor);

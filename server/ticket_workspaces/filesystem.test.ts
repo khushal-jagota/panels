@@ -44,7 +44,7 @@ import {
 } from './filesystem.ts';
 import { flock } from '../core/locks/flock.ts';
 import { clean_mirrors, fill_missing_mirror, warm_mirror } from './filesystem/mirror.ts';
-import { git, ticket_match } from './filesystem/shared.ts';
+import { git, note_asks_first, ticket_match } from './filesystem/shared.ts';
 import { github_not_connected } from './start_failures.ts';
 import { RETENTION_SECONDS } from './contracts.ts';
 import type { WorkspaceOptions, WorkspaceCleanupOptions } from './contracts.ts';
@@ -217,6 +217,52 @@ test('a Ticket keeps its checkout or restores its branch and warns only on a fre
       options,
     ),
   ).rejects.toThrow(/Cannot clone/);
+});
+
+// Risk: A checkout with its own filter must work as before, and the choice can change at any time.
+test('git uses the own settings of a checkout until an agent that asks first starts in its Ticket folder', async () => {
+  const { remote } = await published_project({ 'tracked.txt': 'main' });
+  const repository = { repository_url: remote, default_branch: 'main' };
+  const path = folder();
+  const copied = async (checkout: string) =>
+    (await git(checkout, ['config', 'trial.own'], options)).returncode !== 0;
+  let finish: ((signal: AbortSignal) => Promise<void>) | undefined;
+  await prepare_workspace(path, ticket, repository, {
+    ...options,
+    defer_clone: (clone) => {
+      finish = clone;
+    },
+  });
+  await finish!(new AbortController().signal);
+  const checkout = join(path, 'worktree');
+  const arrived = join(path, 'artifacts', 'copy');
+  await command(root, ['clone', remote, arrived]);
+  for (const each of [checkout, arrived]) await command(each, ['config', 'trial.own', 'yes']);
+  await prepare_workspace(path, ticket, repository, options);
+  expect([await copied(checkout), await copied(arrived)]).toEqual([false, true]);
+
+  rmSync(checkout, { recursive: true });
+  await prepare_workspace(path, ticket, repository, {
+    ...options,
+    // The access changes while a preparation still holds the marker of before.
+    admit_path: (each) => {
+      if (basename(each).startsWith('.clone-')) note_asks_first(path);
+      return admit(each);
+    },
+  });
+  await command(checkout, ['config', 'trial.own', 'yes']);
+  await prepare_workspace(path, ticket, repository, options);
+  expect(await copied(checkout)).toBe(true);
+
+  const other = folder('t_other');
+  await prepare_workspace(other, 't_other', repository, options);
+  const second = join(other, 'worktree');
+  await command(second, ['config', 'trial.own', 'yes']);
+  expect(await copied(second)).toBe(false);
+  await prepare_workspace(other, 't_other', repository, { ...options, checkout_asks_first: true });
+  expect(await copied(second)).toBe(true);
+  rmSync(join(other, '.panels-workspace.json'));
+  expect(await copied(second)).toBe(true);
 });
 
 test('the synthetic guard rejects outside paths and symlink escapes before product dispatch', () => {

@@ -1,5 +1,5 @@
 import { CHIEF_LABEL } from '../../../shared/identity.ts';
-import { BUILT_IN_MANIFESTS } from '../../../drivers/built_in_manifests.ts';
+import { BUILT_IN_MANIFESTS, built_in_driver_of } from '../../../drivers/built_in_manifests.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import { stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
@@ -13,6 +13,7 @@ import { BackendSpawnFailed } from '../../../conversation/backends/contracts.ts'
 import { RECORD_ROOT_ENV } from '../../../worker_supervision/config.ts';
 import type { WorkspaceOptions } from '../../../ticket_workspaces/contracts.ts';
 import { prepare_workspace } from '../../../ticket_workspaces/filesystem.ts';
+import { note_asks_first } from '../../../ticket_workspaces/filesystem/shared.ts';
 import {
   ARTIFACTS_DIRECTORY,
   served_ticket_link,
@@ -130,6 +131,10 @@ interface LocalizedFolder {
   readonly ticket_artifacts: string | null;
   readonly managed_ticket_folder: string | null;
 }
+/** An older home sends `dangerous_mode: false` for a program that always starts with full access. */
+const asks_first = ({ asks_first, dangerous_mode, backend_key }: StartRun['resolved_start']) =>
+  asks_first === true ||
+  (!dangerous_mode && built_in_driver_of(backend_key)?.manifest.access?.starts_with !== 'full');
 async function localize_ticket_folder(
   input: StartRun,
   ticket_id: string,
@@ -157,11 +162,11 @@ async function localize_ticket_folder(
         on_fresh_copy: options.on_fresh_copy,
         tell_worker: options.tell_worker,
         after_move: input.bring_ticket_files === true,
-        checkout_asks_first: input.resolved_start.asks_first === true,
+        checkout_asks_first: asks_first(input.resolved_start),
         git_execution: options.workspace_git,
         mirror_root: join(options.paths.root, 'cache', 'git-mirrors'),
       });
-    }
+    } else if (asks_first(input.resolved_start)) note_asks_first(folder);
   } catch (error) {
     if (error instanceof ServerLifecycleError) throw error;
     throw new BackendSpawnFailed(`Ticket worktree unavailable: ${workspace_failure(error)}`);
