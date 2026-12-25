@@ -113,6 +113,8 @@ A person can use several of their own accounts of one agent. `server/agent_accou
 - **A conversation** always has an account and keeps it. A new default changes only later conversations. "Restart and retry" can name another account, because it starts a new conversation.
 - **An app that does not know accounts** sends none, and then the saved account stays while the agent stays the same. An explicit `null` goes back to the default.
 - **Names** show only while an agent has two or more accounts. Only the User can add or change an account.
+- **On the web**, `web/src/lib/conversation/accountCards.ts` makes one row for each account, and the model menu, the agent that reviews and the stuck task use it. An account that is not signed in on the machine is dim and says why. Another account of the same agent keeps the model and the reasoning. A Manager and The Boss save it for the next conversation, and a line above the message box says so.
+- **In Settings → Backends**, each account has its own row and menu: Rename, Make default, and Remove account for an added one. "Add account" is hidden for now. `web/src/lib/settings/addAccountIsShown.ts` is the one switch.
 
 A start is refused if the account was removed, if it is not signed in on the machine, or if the machine code is too old to keep accounts apart. The Ticket page shows the reason, and the Ticket's supervisor gets the usual alert. A move of work checks the same before it stops the agent. It reads the login from the last card of that account from that machine. No card, or a card that says "signed out", refuses the move. Some agents never say who is signed in, so a card without a word about the login lets the work move.
 

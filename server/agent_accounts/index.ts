@@ -48,6 +48,11 @@ export function list_accounts(sql: ReadSql, program: string): AgentAccount[] {
   return read_rows(sql, 'removed_at IS NULL AND backend_key=?', program);
 }
 
+/** What a conversation or a choice of today can still name. */
+export function list_removed_accounts(sql: ReadSql, program: string): AgentAccount[] {
+  return read_rows(sql, 'removed_at IS NOT NULL AND backend_key=?', program);
+}
+
 /** A person sees the name of an account only while its program has several. */
 export function account_name_to_show(
   sql: ReadSql,

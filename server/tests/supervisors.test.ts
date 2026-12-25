@@ -108,6 +108,11 @@ test('The Boss and a Manager are found from their own chats, and each sender has
           'does not stand above',
         );
       expect(() => ask(caller, 'GET', '/managers/chief/page')).not.toThrow();
+      // The one refresh of figures that an agent can start.
+      expect(() => ask(caller, 'POST', '/agent-accounts/refresh')).not.toThrow();
+      expect(() => ask(caller, 'POST', '/conversation/usage/refresh')).toThrow(
+        'does not stand above',
+      );
       expect(() => ask(caller, 'PATCH', '/managers/chief/page')).toThrow('does not stand above');
       expect(() => ask(caller, 'GET', '/managers/:item_id/page', { item_id: 'other' })).toThrow(
         'does not stand above',

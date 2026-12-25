@@ -1,5 +1,3 @@
-import { list_accounts } from '../../agent_accounts/index.ts';
-import type { ReadSql } from '../../core/database/contracts.ts';
 import { selected_machine } from '../snapshot/routes.ts';
 import { home_machine_id } from '../../machines/home.ts';
 import type { FastifyPluginAsync } from 'fastify';
@@ -20,10 +18,8 @@ import { datetime_json } from '../snapshot/presentation.ts';
 import { list_machines } from '../../machines/data.ts';
 import { is_record as object } from '../../core/records.ts';
 import { read_backend_card, read_card_account, usage_covers_backend } from '../backend_state.ts';
+import { covered_accounts, start_allowance_refresh } from './allowance_refresh.ts';
 import { read_usage_accounts, usage_accounts_json } from '../backend_usage/accounts.ts';
-import type { UsageRefreshPair } from '../backend_usage/refresh_run.ts';
-import { refresh_backend_usage } from '../snapshot/routes.ts';
-import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 
 interface QueryIssue {
   type: string;
@@ -107,17 +103,6 @@ function summary_input(raw: Record<string, unknown>): UsageSummaryInput {
   } as UsageSummaryInput;
 }
 
-/** The first account and each added one that has usage to read on this machine. */
-function covered_accounts(sql: ReadSql, machine_id: string, backend_key: BackendInstanceId) {
-  const accounts = new Set<string>([
-    backend_key,
-    ...list_accounts(sql, backend_key).map((account) => account.account_id),
-  ]);
-  return [...accounts]
-    .filter((account_id) => usage_covers_backend(sql, machine_id, backend_key, account_id))
-    .map((account_id) => ({ machine_id, backend_key, account_id }));
-}
-
 export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
     /** Each machine scans its own transcripts and returns only its aggregated buckets. */
@@ -187,63 +172,9 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
         throw new HttpError(503, 'the conversation system is unavailable');
       return accounts();
     });
-    /**
-     * The one refresh: every machine, every backend that Usage covers. A second call joins
-     * the run under way. It answers at once, with each account it asks marked as checking.
-     * Screens follow the run through the change signal and the accounts read.
-     */
+    /** It answers at once. Screens follow the run through the change signal and the accounts read. */
     app.post('/refresh', async () => {
-      const refresh = runtime.allowance_refresh;
-      const state = runtime.backend_state;
-      if (!runtime.conversation_runtime_available || refresh === undefined || state === null)
-        throw new HttpError(503, 'the conversation system is unavailable');
-      const backends = refresh.backends;
-      const pairs: UsageRefreshPair[] = [];
-      services.database.read((sql) => {
-        for (const { machine_id, is_home } of list_machines(sql))
-          for (const backend_key of runtime.backend_ids) {
-            if (backends.machine_backends === undefined) {
-              if (is_home && backends.reports_allowance_usage(backend_key))
-                pairs.push({ machine_id, backend_key, account_id: backend_key });
-            } else pairs.push(...covered_accounts(sql, machine_id, backend_key));
-          }
-      });
-      // Shutdown waits for the run. The request does not.
-      void runtime
-        .run(() =>
-          state.usage_refresh.start(
-            pairs,
-            async (pair) => {
-              const backend_key = pair.backend_key as BackendInstanceId;
-              try {
-                await refresh_backend_usage(
-                  backends,
-                  pair.machine_id,
-                  backend_key,
-                  pair.account_id,
-                );
-              } catch (error) {
-                // A refresh that throws read nothing. Keep it as a failure, so no screen calls it new.
-                state.keep_failed_usage(
-                  {
-                    backend_key,
-                    outcome: 'failed',
-                    detail: error instanceof Error ? error.message : String(error),
-                    observed_at: null,
-                    windows: [],
-                  },
-                  pair.machine_id,
-                  undefined,
-                  undefined,
-                  pair.account_id,
-                );
-                throw error;
-              }
-            },
-            () => runtime.announce(),
-          ),
-        )
-        .catch((error: unknown) => console.error('usage refresh run failed', error));
+      void start_allowance_refresh(runtime, services.database);
       return accounts();
     });
     app.get('/limits', async (request) => {
