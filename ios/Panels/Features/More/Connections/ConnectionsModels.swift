@@ -11,7 +11,7 @@ struct ConnectionAccount: Codable, Sendable, Identifiable, Equatable {
     let state: String
     let stoppedAt: Double?
     /// The scripts that a person approved. Each asks again without its approval.
-    var scripts: [Script]?
+    let scripts: [Script]
     struct Script: Codable, Sendable, Identifiable, Equatable {
         let approvalId: String
         let name: String

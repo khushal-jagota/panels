@@ -114,7 +114,7 @@ final class ConnectionsTests: XCTestCase {
     @MainActor func testTheStoppedCardHidesOnlyTheStopsThatItShowed() throws {
         func account(_ id: String, _ service: String, stopped: Double?) -> ConnectionAccount {
             .init(accountId: id, service: service.lowercased(), serviceName: service, name: nil, authType: "oauth2", permission: "none",
-                  state: stopped == nil ? "connected" : "signed_out", stoppedAt: stopped)
+                  state: stopped == nil ? "connected" : "signed_out", stoppedAt: stopped, scripts: [])
         }
         let mail = account("a", "Gmail", stopped: 10), notes = account("b", "Notion", stopped: 20), chat = account("c", "Slack", stopped: nil)
         let cards = SidebarCards(defaults: defaults)

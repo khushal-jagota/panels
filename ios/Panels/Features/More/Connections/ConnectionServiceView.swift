@@ -141,7 +141,9 @@ private struct ConnectionAccountSections: View {
                     .listRowBackground(PanelsTheme.raised)
             }
         }
-        if let scripts = account.scripts, !scripts.isEmpty {
+        // Under "No permissions" nothing asks, so only a script of Regular Staff can still be turned off.
+        let scripts = account.scripts.filter { $0.builtIn || permission != ConnectionPermission.none }
+        if !scripts.isEmpty {
             Section {
                 ForEach(scripts) { ApprovedScriptRow(script: $0, account: account.accountId) }
             } header: { SettingsHeading("Scripts") }.listRowBackground(PanelsTheme.raised)
