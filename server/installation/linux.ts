@@ -3,7 +3,10 @@ import { lstat, readdir, readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { resolved_path } from '../environments/paths.ts';
 import type { ReleaseExecution } from '../environments/release/contracts.ts';
-import { assert_release_execution } from '../environments/release/process.ts';
+import {
+  assert_release_execution,
+  ReleaseCommandTimedOut,
+} from '../environments/release/process.ts';
 import { first_machine_arguments } from './machine.ts';
 import { every_form, INSTALLED_NAMES } from './names.ts';
 import { home_service_environment, machine_service_environment } from './environment.ts';
@@ -231,10 +234,15 @@ function linux_units(host: HomeInstallHost, execution: ReleaseExecution) {
         throw new Error(`The service belongs to another installation: ${name}`);
       return true;
     },
-    async stop(name: string): Promise<void> {
+    /** False when the unit still runs after the stop limit. */
+    async stop(name: string): Promise<boolean> {
       assert_release_execution(execution);
-      await command(['stop', name]);
-      if (await runs(name)) throw new Error(`Cannot confirm that the service stopped: ${name}`);
+      try {
+        await command(['stop', name]);
+      } catch (error) {
+        if (!(error instanceof ReleaseCommandTimedOut)) throw error;
+      }
+      return !(await runs(name));
     },
     async disable(name: string): Promise<void> {
       assert_release_execution(execution);
@@ -277,7 +285,8 @@ export const remove_linux_home_service: HomeServiceRemoval = async (
     if (await units.loaded(name)) loaded.push(name);
   }
   for (const name of loaded) {
-    await units.stop(name);
+    if (!(await units.stop(name)))
+      throw new Error(`Cannot confirm that the moved home service stopped: ${name}`);
     if (contents.get(name) != null) await units.disable(name);
   }
   // A timer can start its service again until the timer itself stopped.

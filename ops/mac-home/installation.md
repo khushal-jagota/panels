@@ -56,7 +56,7 @@ It uses the official public releases. Anyone can download them without a GitHub 
 It selects the newest [trusted release](../../docs/deployment.md#which-release-is-trusted) that has a package for this machine.
 It checks the publication identity, target, and archive checksum before it executes the sealed installer.
 It refuses an existing installation root, service name, or occupied port. It also refuses a Mac account that already does work for another home.
-If the home in that root is off, the command turns it on again and changes nothing else.
+If the home in that root is off, or a part of it is, the command turns it on again and changes nothing else.
 It also refuses if a numbered folder next to the root, such as `PanelsHome-2`, holds a server that moved back to this machine.
 Before download, it checks that the full path to `data/executor-link/server.sock` fits in 103 UTF-8 bytes.
 If the path exceeds that limit, choose a shorter `--root`.
@@ -256,11 +256,11 @@ echo "{\"command\":\"turn_on\",\"root\":\"$PWD\"}" | app/node/bin/node app/serve
 
 | Answer | Meaning |
 |---|---|
-| `homes` | Each home of this account: folder, service, address and state. The state is `on`, `off`, `partly` or `moved`. |
+| `homes` | Each home of this account: folder, service, address and state. The state is `on`, `off`, `partly` or `moved`. A damaged home is left out, with its reason on stderr. |
 | `off` | The home is off. |
 | `on` | The home answers at `address`. |
 | `refused` | Nothing changed. `reason` says why and what to do. |
-| `not_finished` | `reason` says what is left. The same request goes on from there. |
+| `not_finished` | A part or an agent still runs after its stop limit, or the home does not answer. `reason` says what is left. The same request goes on from there. |
 
 - Each request can run again, also after a crash. The home leaves the login before anything stops, so a restart in the middle starts nothing.
 - Both refuse while an update that a person started, an update of the machine code, or a move of the server runs. An update or move that is stuck does not stop them. After turn on, the home repairs it as after a crash. A background download of a release does not stop them.

@@ -130,7 +130,7 @@ export interface HomeServiceControl {
   /** Only parts that exist. It refuses a name that another installation uses. */
   parts(home: HomePlace): Promise<HomePart[]>;
   leave_login(part: HomePart): Promise<void>;
-  /** Resolves when the system confirms the end. */
+  /** Waits up to the stop limit of a service. After that, `parts` says whether it still runs. */
   stop(part: HomePart): Promise<void>;
   enter_login(part: HomePart): Promise<void>;
   start(part: HomePart): Promise<void>;

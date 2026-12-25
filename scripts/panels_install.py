@@ -154,6 +154,10 @@ def release_environment() -> dict[str, str]:
     }
 
 
+class HomeDidNotAnswer(ValueError):
+    pass
+
+
 def ask_home(root: Path, request: dict[str, str]) -> dict[str, Any] | None:
     """One answer of the home's own server/installation/home_control_main.ts. An older home has none."""
     node = root / "app/node/bin/node"
@@ -168,8 +172,8 @@ def ask_home(root: Path, request: dict[str, str]) -> dict[str, Any] | None:
         env=release_environment(),
         check=False,
     )
-    if result.returncode:
-        raise ValueError("The home did not answer. Read the reason above, then try again.")
+    if result.returncode or not result.stdout.strip():
+        raise HomeDidNotAnswer("The home did not answer. Read the reason above, then try again.")
     return dict(json.loads(result.stdout.splitlines()[-1]))
 
 
@@ -182,7 +186,7 @@ def turn_on_if_off(root: Path) -> None:
         for home in homes
     ):
         return
-    say("Regular Staff is already on this computer, but it is off. Turning it on.")
+    say("Regular Staff is already on this computer, but not all of it runs. Turning it on.")
     answer = ask_home(root, {"command": "turn_on", "root": str(root)})
     if answer is None or answer["answer"] != "on":
         raise ValueError(answer["reason"] if answer else "The home did not answer.")
@@ -211,7 +215,12 @@ def refuse_existing(root: Path, service: str, port: int, target: str) -> NoRetur
             f"with this command, then install again: {remove}"
         )
     if (root / "data/planner.db").is_file():
-        turn_on_if_off(root)
+        try:
+            turn_on_if_off(root)
+        except HomeDidNotAnswer:
+            # Without its start file, the words below would tell the person to move the folder away.
+            if not definition.is_file():
+                raise
     if not (root / "data/planner.db").is_file() or not definition.is_file():
         raise ValueError(
             f"This folder already exists: {root}. Move it away, or choose another folder with --root."

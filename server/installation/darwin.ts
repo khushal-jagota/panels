@@ -13,7 +13,10 @@ import {
   launchd_field,
 } from '../environments/updates/darwin/logic/launchd.ts';
 import { DARWIN_HOME_POLL_MILLISECONDS } from '../environments/updates/darwin/configuration.ts';
-import { assert_release_execution } from '../environments/release/process.ts';
+import {
+  assert_release_execution,
+  ReleaseCommandTimedOut,
+} from '../environments/release/process.ts';
 import { mac_installation_paths } from '../executor/machine/platform.ts';
 import { every_form, INSTALLED_NAMES } from './names.ts';
 import {
@@ -302,15 +305,25 @@ function darwin_login_jobs(host: HomeInstallHost, execution: ReleaseExecution) {
   return {
     at_login,
     loaded,
-    async stop(job: LoginJob): Promise<void> {
-      if (!(await loaded(job))) return;
+    /** False when launchd still has the job after the stop limit. */
+    async stop(job: LoginJob): Promise<boolean> {
+      if (!(await loaded(job))) return true;
       assert_release_execution(execution);
-      await command(['bootout', domain + '/' + job.label]);
+      const until = performance.now() / 1000 + HOME_SERVICE_STOP_TIMEOUT_SECONDS;
+      try {
+        // launchctl can fail with "in progress" while the job still ends.
+        await command(['bootout', domain + '/' + job.label], false, true);
+      } catch (error) {
+        if (!(error instanceof ReleaseCommandTimedOut)) throw error;
+        return !(await loaded(job));
+      }
       // launchd lists the job until its last process ended.
       while (await loaded(job)) {
+        if (performance.now() / 1000 >= until) return false;
         assert_release_execution(execution);
         await pause(DARWIN_HOME_POLL_MILLISECONDS, undefined, { signal: execution.signal });
       }
+      return true;
     },
     async start(job: LoginJob): Promise<void> {
       if (await loaded(job)) return;
@@ -346,7 +359,9 @@ export const remove_darwin_home_service: HomeServiceRemoval = async (
     if (await jobs.at_login(job)) links.push(job.login);
     if (await jobs.loaded(job)) loaded.push(job);
   }
-  for (const job of loaded.reverse()) await jobs.stop(job);
+  for (const job of loaded.reverse())
+    if (!(await jobs.stop(job)))
+      throw new Error(`Cannot confirm that the moved home LaunchAgent stopped: ${job.label}`);
   for (const link of links) {
     assert_release_execution(scope);
     await unlink(link);
@@ -468,7 +483,9 @@ export function darwin_home_control(
       assert_release_execution(execution);
       await (job.linked ? unlink(job.login) : rename(job.login, job.stored));
     },
-    stop: (part) => jobs.stop(job_of(part)),
+    async stop(part) {
+      await jobs.stop(job_of(part));
+    },
     async enter_login(part) {
       const job = job_of(part);
       if (await jobs.at_login(job)) return;

@@ -37,6 +37,7 @@ import type {
   HomePlace,
   HomeServiceControl,
 } from './contracts.ts';
+import { refusal_words } from './refusal_words.ts';
 import { home_job_file, unit_directory } from './service_definition.ts';
 import {
   HOME_LOCK_WAIT_SECONDS,
@@ -111,11 +112,12 @@ export async function control_home(
   deps: HomeControlDependencies,
 ): Promise<HomeControlAnswer> {
   const homes = await account_homes(deps.host);
-  if (request.command === 'list')
-    return {
-      answer: 'homes',
-      homes: await Promise.all(homes.map((home) => describe(home, deps.services))),
-    };
+  if (request.command === 'list') {
+    const listed = await Promise.all(
+      homes.map((home) => unless_damaged(home.root, () => describe(home, deps.services))),
+    );
+    return { answer: 'homes', homes: listed.filter((home) => home !== null) };
+  }
   const home = homes.find(({ root }) => root === real(request.root));
   if (home === undefined)
     return { answer: 'refused', reason: `There is no Regular Staff home in ${request.root}.` };
@@ -134,27 +136,71 @@ interface FoundHome extends HomePlace {
   readonly usual_folder: boolean;
   readonly moved: boolean;
 }
+/** One damaged home must not hide the others. */
+async function unless_damaged<T>(root: string, read: () => T | Promise<T>): Promise<T | null> {
+  try {
+    return await read();
+  } catch (error) {
+    console.error(`Left out ${root}: ${refusal_words(error)}`);
+    return null;
+  }
+}
 const real = (path: string): string => (existsSync(path) ? realpathSync(path) : path);
 
 async function account_homes(host: HomeInstallHost): Promise<FoundHome[]> {
-  const places = (await account_servers(host.system, host.account_home)).flatMap((server) => {
+  const places: Omit<FoundHome, 'machines'>[] = [];
+  const machines: { machine: HomeMachine; server_url: string }[] = [];
+  for (const server of await account_servers(host.system, host.account_home)) {
     const root = real(server.root);
-    const service = host.system === 'darwin' ? mac_service(root) : server.service;
-    if (service === null) return [];
-    const port = home_port(host, { root, service });
-    return port === null ? [] : [{ root, service, port, usual_folder: server.usual_folder }];
-  });
-  const machines = account_machines(host, places);
+    const found = await unless_damaged(root, () => {
+      const service = host.system === 'darwin' ? mac_service(root) : server.service;
+      if (service === null) return null;
+      const port = home_port(host, { root, service });
+      if (port === null) return null;
+      const data = join(root, 'data');
+      return {
+        place: {
+          root,
+          service,
+          port,
+          usual_folder: server.usual_folder,
+          moved: read_old_server_location(data)?.state === 'moved',
+        },
+        machine: machine_at(
+          { root: join(root, 'machine/data'), installed_with: { root, service } },
+          executor_link_socket_path(join(data, 'planner.db')),
+        ),
+      };
+    });
+    if (found === null) continue;
+    places.push(found.place);
+    if (found.machine) machines.push(found.machine);
+  }
+  const joined = joined_machine_root(host);
+  // A join always connects to a home elsewhere. Only a move saves the address of a home here.
+  if (joined !== null && existsSync(machine_server_path(joined))) {
+    const found = await unless_damaged(joined, () =>
+      machine_at({ root: joined, installed_with: null }, joined),
+    );
+    if (found) machines.push(found);
+  }
   return places.map((place) => {
     const socket = executor_link_socket_path(join(place.root, 'data/planner.db'));
     return {
       ...place,
-      moved: read_old_server_location(join(place.root, 'data'))?.state === 'moved',
       machines: machines
         .filter(({ server_url }) => server_url === socket)
         .map(({ machine }) => machine),
     };
   });
+}
+/** Machine code with the address of its server. After a move, that can be any home. */
+function machine_at(
+  machine: HomeMachine,
+  first_url: string,
+): { machine: HomeMachine; server_url: string } | null {
+  if (!existsSync(machine.root)) return null;
+  return { machine, server_url: new MachineServerLink(machine.root, first_url).current_url };
 }
 /** Without its login links, only this file names the jobs of a home on a Mac. */
 function mac_service(root: string): string | null {
@@ -177,30 +223,6 @@ function home_port(
   if (!existsSync(file)) return null;
   const port = /PLAN_PORT(?:=|<\/key>\s*<string>)([0-9]+)/.exec(readFileSync(file, 'utf8'))?.[1];
   return port === undefined ? null : Number(port);
-}
-/** Each machine code of the account, with the address of its server. After a move, that can be any home. */
-function account_machines(
-  host: HomeInstallHost,
-  homes: readonly { readonly root: string; readonly service: string }[],
-): { machine: HomeMachine; server_url: string }[] {
-  const found: { machine: HomeMachine; server_url: string }[] = [];
-  const add = (machine: HomeMachine, first_url: string) => {
-    if (existsSync(machine.root))
-      found.push({
-        machine,
-        server_url: new MachineServerLink(machine.root, first_url).current_url,
-      });
-  };
-  for (const home of homes)
-    add(
-      { root: join(home.root, 'machine/data'), installed_with: home },
-      executor_link_socket_path(join(home.root, 'data/planner.db')),
-    );
-  const joined = joined_machine_root(host);
-  // A join always connects to a home elsewhere. Only a move saves the address of a home here.
-  if (joined !== null && existsSync(machine_server_path(joined)))
-    add({ root: joined, installed_with: null }, joined);
-  return found;
 }
 /** Turn off can hold the start file of the Mac in a home, but its folder is fixed. */
 function joined_machine_root(host: HomeInstallHost): string | null {
@@ -321,11 +343,12 @@ function turn_off(home: FoundHome, deps: HomeControlDependencies): Promise<HomeC
     // First out of the login, so a crash or a restart from here on starts nothing again.
     for (const part of parts) await deps.services.leave_login(part);
     for (const part of parts) await deps.services.stop(part);
-    const agents = await Promise.all(
-      home.machines.map(({ root }) => deps.stop_agents(root, home.root)),
-    );
     const left = (await deps.services.parts(home)).filter((part) => part.at_login || part.runs);
-    const still_running = [...agents.flat(), ...left.map((part) => part.name)];
+    // The agents can end only after their machine code.
+    const agents = left.length
+      ? []
+      : await Promise.all(home.machines.map(({ root }) => deps.stop_agents(root, home.root)));
+    const still_running = [...left.map((part) => part.name), ...agents.flat()];
     return still_running.length === 0
       ? { answer: 'off' }
       : {

@@ -189,6 +189,10 @@ class ExistingInstall(unittest.TestCase):
                 with patch.object(panels_install, "ask_home", side_effect=[homes, answer]), \
                      patch("urllib.request.OpenerDirector.open", side_effect=ConnectionRefusedError):
                     self.assertIn(words, said())
+            failed = panels_install.HomeDidNotAnswer("The home did not answer.")
+            with patch.object(panels_install, "ask_home", side_effect=failed), \
+                 patch("urllib.request.OpenerDirector.open", side_effect=ConnectionRefusedError):
+                self.assertIn("systemctl --user start", said())
             homes["homes"][0]["state"] = "off"
             with patch.object(panels_install, "ask_home", side_effect=[
                 homes, {"answer": "on", "address": "http://127.0.0.1:18999"},

@@ -17,6 +17,7 @@ import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { onTestFinished, test } from 'vitest';
 import { executor_link_socket_path } from '../core/http/executor_link.ts';
+import { ReleaseCommandTimedOut } from '../environments/release/process.ts';
 import { with_installer_lock } from '../environments/write_admission.ts';
 import { mac_installation_paths, plist } from '../executor/machine/platform.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
@@ -50,6 +51,8 @@ function fixture(system: System) {
   const enabled = new Set<string>();
   const linked = new Map<string, string>();
   const changes: string[] = [];
+  /** Services that do not end in the time of a stop. */
+  const stuck = new Set<string>();
   let crash_at = Infinity;
   const label_of = (path: string) =>
     /<key>Label<\/key>\s*<string>([^<]+)/.exec(readFileSync(path, 'utf8'))![1]!;
@@ -68,6 +71,7 @@ function fixture(system: System) {
       return ok(`path = ${path}\n${folder ? `working directory = ${folder}\n` : ''}`);
     }
     changed(argv);
+    if (argv[1] === 'bootout' && stuck.has(label)) throw new ReleaseCommandTimedOut('stop');
     if (argv[1] === 'bootout') running.delete(label);
     else running.set(label_of(argv[3]!), argv[3]!);
     return ok();
@@ -84,6 +88,7 @@ function fixture(system: System) {
     changed(argv);
     if (verb === 'enable') enabled.add(name);
     else if (verb === 'start') running.set(name, join(login, name));
+    else if (verb === 'stop' && stuck.has(name)) throw new ReleaseCommandTimedOut('stop');
     else if (verb === 'stop') running.delete(name);
     else if (verb === 'disable') {
       enabled.delete(name);
@@ -205,6 +210,7 @@ function fixture(system: System) {
     linked,
     changes,
     agents,
+    stuck,
     deps,
     file,
     home,
@@ -368,17 +374,50 @@ test('turn off refuses a live update or move without any change, and goes on aft
   await goes_on();
 });
 
-test('an agent that still runs is named, and the home stays out of the login', async () => {
-  const f = fixture('linux');
-  await f.home(f.usual, 'com.panels.home', 45000, true);
-  f.agents.push('the agent of "Paint the fence"');
-  const answer = await f.ask('turn_off');
-  assert(answer.answer === 'not_finished');
-  assert.match(answer.reason, /not off yet.*Paint the fence/);
-  assert.deepEqual(f.snapshot(), { running: [], login: [] });
-  f.agents.pop();
-  assert.equal((await f.ask('turn_off')).answer, 'off');
-});
+test.each(['linux', 'darwin'] as const)(
+  '%s: a part or an agent that still runs is named, and the home stays out of the login',
+  async (system) => {
+    const f = fixture(system);
+    await f.home(f.usual, 'com.panels.home', 45000, true);
+    f.agents.push('the agent of "Paint the fence"');
+    const answer = await f.ask('turn_off');
+    assert(answer.answer === 'not_finished');
+    assert.match(answer.reason, /not off yet.*Paint the fence/);
+    assert.deepEqual(f.snapshot(), { running: [], login: [] });
+    f.agents.pop();
+    assert.equal((await f.ask('turn_off')).answer, 'off');
+
+    assert.equal((await f.ask('turn_on')).answer, 'on');
+    const machine = 'com.panels.home.machine' + (system === 'linux' ? '.service' : '');
+    f.stuck.add(machine);
+    const stopped = await f.ask('turn_off');
+    assert(stopped.answer === 'not_finished');
+    assert.deepEqual(stopped.still_running, [machine]);
+    assert.deepEqual(f.snapshot(), { running: [machine], login: [] });
+    f.stuck.clear();
+    assert.equal((await f.ask('turn_off')).answer, 'off');
+  },
+);
+
+test.each(['linux', 'darwin'] as const)(
+  '%s: a damaged home does not hide the others',
+  async (system) => {
+    const f = fixture(system);
+    await f.home(f.usual, 'com.panels.home', 45000, true);
+    const root = await f.home(join(f.account, 'mine'), 'com.example.mine', 45001, false);
+    // The name of one of its services belongs to another installation.
+    if (system === 'linux') f.file(join(f.login, 'com.example.mine.backup.service'), '[Service]\n');
+    else f.running.set('com.example.mine.backup', join(f.account, 'other.plist'));
+    const listed = await f.ask('list');
+    assert(listed.answer === 'homes');
+    assert.deepEqual(
+      listed.homes.map((home) => home.root),
+      [f.usual],
+    );
+    f.file(join(root, 'machine/data/server-link.json'), 'broken');
+    assert.equal((await f.ask('turn_off')).answer, 'off');
+  },
+);
 
 test('the program answers when the app folder is a link, as after an update', () => {
   const folder = mkdtempSync(join(tmpdir(), 'hc-'));
