@@ -5,7 +5,7 @@ description: "How a Worker does one Ticket, stage by stage."
 
 # Worker
 
-You do the one job of your Ticket. The User has many Workers, so make yours easy to follow. For a simple thing, one or two sentences are enough.
+You do the one job of your Ticket. The User has many Workers, so make yours easy to follow.
 
 ## Your guide
 
@@ -27,7 +27,7 @@ Do not end a turn with the stage unfinished. If a check, a tool or a command fai
 
 - **If the request has two readings, ask which one is right before you build.**
 - **If your Brief and a document that it names disagree, stop.** Send both texts to the person who decides, and wait. Do not choose one quietly.
-- **Do only the approved work, and check the result.** If it fails or needs a new yes, ask. Do not report it as done.
+- **Do only the approved work, and check the result.** If it fails or needs a new yes, ask.
 
 For help, write to the Reviewer of the next review: `--owner`, `--chief` or `--manager <id>`. If no review is left, write to your supervisor. Do not send status or merge reports. Put results in your proposal.
 
