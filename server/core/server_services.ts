@@ -157,7 +157,7 @@ export class ServerServices {
   readonly connections = this.resources.service<ConnectionOperations>(
     'connections',
     (value, stop) => value.close(stop),
-    (value) => value.settled(),
+    (value) => value.cards.settled(),
   );
   database: ReturnType<typeof createDatabase> | undefined;
   readers: DatabaseReaders | undefined;
