@@ -11,7 +11,8 @@ const FLY = 'https://fly.io';
 const ANSWER_MILLISECONDS = 30_000;
 /** Fly keeps five logins of one sign-in at most. */
 const LOGINS_AT_FLY = 5;
-const NO_BOXES = 'Fly.io made the sign-in, but it gave no access to cloud computers. Try again later.';
+const NO_BOXES =
+  'Fly.io made the sign-in, but it gave no access to cloud computers. Try again later.';
 
 /** What Regular Staff saves, as one sealed text. */
 interface SavedLogin {
