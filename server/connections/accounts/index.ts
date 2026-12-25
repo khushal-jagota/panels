@@ -528,13 +528,9 @@ export class Accounts {
           console.warn('a login without an account could not be removed', String(error)),
         );
   }
-  /** A service without a small read waits for its next use. */
   private async check_account(row: AccountRow, login: ConnectorLogin): Promise<void> {
     if (row.mcp_address) await this.runtime.client.read_mcp_tools(row.connector_service, login.id);
-    if ((await this.runtime.ways(row.service).works(row)) === false)
-      this.runtime.database.write((tx) =>
-        data.stop_account(tx, row.account_id, this.runtime.now()),
-      );
+    await this.runtime.logins.check(row);
     this.runtime.database.write((tx) => data.mark_checked(tx, row.account_id, this.runtime.now()));
   }
 }

@@ -62,6 +62,10 @@ export class Logins {
     await this.stop(row);
     return true;
   }
+  /** The daily check. A service without a small read waits for its next use. */
+  async check(row: AccountRow): Promise<void> {
+    if ((await this.runtime.ways(row.service).works(row)) === false) await this.stop(row);
+  }
   /** One refusal can be about one calendar. Without a small read, only a 401 is about the login. */
   private async is_dead(row: AccountRow, status: number | null): Promise<boolean> {
     if (this.was_replaced(row)) return true;
