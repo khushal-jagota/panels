@@ -60,7 +60,7 @@
   .value { display:flex; align-items:center; gap:var(--space-2); }
   .value > :global(.settings-input) { flex:1; min-width:0; }
   .value > :global(.secret) { flex:2; }
-  form :global(.settings-input) { background:var(--surface-recessed); }
+  form :global(.settings-input) { min-height:36px; background:var(--surface-recessed); }
   .drop { position:relative; display:grid; place-items:center; flex:none; width:28px; height:28px; padding:0; border:0; border-radius:var(--radius-md); background:none; cursor:pointer; }
   .acts { display:flex; gap:var(--space-2); margin-top:var(--space-1); }
   p { margin:0; font-size:var(--type-small); color:var(--accent-error); }
