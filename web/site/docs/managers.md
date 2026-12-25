@@ -33,5 +33,3 @@ Ask The Boss: "Make a Manager for the launch in May." Or add a [[Packages|packag
 ## When the work ends
 
 Archive the Manager. It stops, and its chat, page, files and finished work stay readable. Work that is still open moves to [[The Boss]] or to another Manager, and goes on there. You can bring the Manager back later.
-
-If you only want to stop giving it new work for a while, **settle** it instead. It leaves the sidebar, and its Workers go on.

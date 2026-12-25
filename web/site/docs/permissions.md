@@ -28,8 +28,6 @@ When an agent does ask, the question comes to [[Review]] and waits for your answ
 
 Dangerous mode says yes to those questions for you. Then no agent stops to ask permission, and nothing stops a harmful command. It is off by default. Only you can turn it on, in Settings.
 
-Leaving it off does not make Claude Code or Codex ask.
-
 ## How to give an agent less
 
 - **Use a separate account.** Run your agents in their own user account on the computer, or on a [[More machines|machine]] of their own, such as a small server. Sign in there only to what the work needs.

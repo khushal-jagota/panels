@@ -10,7 +10,7 @@ On a Mac, you download an app and press a few buttons. Regular Staff is free. Yo
 | Home | Pick it if | What you give up |
 | --- | --- | --- |
 | **Your Mac** | You want the simplest start. Agents work with the files and apps on your Mac. | When the Mac sleeps, work stops. |
-| **A Linux server** | Work must go on at night, or while your laptop is closed. | You rent a server, and your agents work there, not on your Mac. |
+| **A Linux server** | Work must go on at night, or while your laptop is closed. | You rent a server. Your agents work there, and can also work on your Mac while it is awake. |
 
 You can start on your Mac and move the home later, in Settings, Machines. [[Does my computer have to stay on?]] says more.
 
@@ -22,7 +22,7 @@ You need a Mac with Apple silicon and macOS 15 or newer.
 
 1. [Download the Mac app](https://github.com/khushal-jagota/panels/releases/latest). The file to take ends in **.dmg**. It still has the older name, Panels.
 2. Open the app. It asks where Regular Staff should live. Choose **This Mac**.
-3. Press **Set up**. The app downloads the home, about 800 MB, and installs it. This can take a few minutes.
+3. Wait. The app downloads the home, about 800 MB, and installs it. This can take a few minutes.
 
 You need no terminal.
 
