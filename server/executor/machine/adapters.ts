@@ -21,6 +21,7 @@ import { resolve_native_skill_path } from '../../skills/native_publication.ts';
 import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import type { AccountSkillHome } from './skills/legacy_server_links.ts';
 import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';
+import type { MachineSignIns } from '../../agent_sign_ins/machine/index.ts';
 import type { BackendLaunchGuard, LaunchLease } from './runner/backend_launch_guard.ts';
 import { expand_executor_path } from './platform.ts';
 
@@ -50,6 +51,7 @@ export interface MachineAdapterOptions {
   readonly child_processes: OwnedChildProcesses;
   readonly one_shot_children: OwnedOneShotChildren;
   readonly worker_supervision: WorkerSupervisionRuntime;
+  readonly agent_sign_ins?: Pick<MachineSignIns, 'for_agent'>;
   readonly environment?: Readonly<NodeJS.ProcessEnv>;
   readonly platform?: NodeJS.Platform;
 }
@@ -121,6 +123,11 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
         one_shot_children: options.one_shot_children,
         worker_supervision: options.worker_supervision,
         home: home_path,
+        get home_sign_in() {
+          return driver.manifest.home_sign_in === undefined
+            ? undefined
+            : options.agent_sign_ins?.for_agent(default_instance_id_for_driver(driver.driver_kind));
+        },
         get executable() {
           return override !== undefined
             ? selected_executable(executable.name, override, environment)

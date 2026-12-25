@@ -1797,6 +1797,19 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270215_private_texts() {
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS texts FROM connection_private_texts'),
+      expected: { texts: 0 },
+    };
+  },
+  ts_20270216_agent_sign_in_machines() {
+    // Each machine from before the update keeps its own sign-ins.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS machines FROM agent_sign_in_machines'),
+      expected: { machines: 0 },
+    };
+  },
 };
 
 function pending(revision: string) {

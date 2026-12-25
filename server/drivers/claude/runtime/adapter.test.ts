@@ -1339,7 +1339,7 @@ it.each(['owned-first', 'background-first'] as const)(
       native_children:
         children as unknown as import('../../../executor/machine/runner/contracts.ts').MachineNativeChildrenContract,
       publication: { add: async () => {} },
-      machine_credential: () => null,
+      secrets: () => [],
       supports_agent_turns: () => true,
       confirm_agent_turn: confirm,
     }).event_sink(reference);

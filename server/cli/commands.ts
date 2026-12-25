@@ -254,6 +254,33 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     ],
   );
 
+  group(
+    'agent-sign-in',
+    'Sign in one time at the home for the agents of machines without their own sign-in.',
+    'data',
+  );
+  const SIGN_IN_AGENT = () => argument('backend', '<AGENT>', text, {});
+  command('agent-sign-in list', 'Show the agents that the home can keep a sign-in for.', [
+    json_output(),
+  ]);
+  command('agent-sign-in start', 'Print the link that the User opens to sign in.', [
+    SIGN_IN_AGENT(),
+    option('another_account', '--another-account', boolean, {
+      default: false,
+      description: 'Use another account than the last one.',
+    }),
+    json_output(),
+  ]);
+  command(
+    'agent-sign-in finish',
+    'Finish the sign-in with the address where the browser ended. Give it on stdin.',
+    [SIGN_IN_AGENT(), ...text_input('value'), json_output()],
+  );
+  command('agent-sign-in sign-out', 'End the sign-in of the home for one agent.', [
+    SIGN_IN_AGENT(),
+    json_output(),
+  ]);
+
   group('service', 'Use the services that the User connected, such as mail or a calendar.', 'data');
   const SERVICE_ACCOUNT = () =>
     argument('account', '<SERVICE_OR_ACCOUNT>', text, {

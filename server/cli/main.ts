@@ -58,6 +58,10 @@ export async function run(
         if (parsed.command.path[1] === 'as')
           return await (await import('../github/cli.ts')).run_as_account(invocation);
         return await (await import('../connections/cli/index.ts')).run_service_command(invocation);
+      case 'agent-sign-in':
+        return await (
+          await import('../agent_sign_ins/cli/index.ts')
+        ).run_agent_sign_in_command(invocation);
       case 'connection':
         return await (
           await import('../environments/vps_metrics/cli.ts')
