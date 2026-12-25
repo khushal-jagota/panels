@@ -389,6 +389,22 @@ note(
     (await Promise.all([4, 5, 6, 7].map((n) => save(m, n)))).every(Boolean),
 );
 note('Search', (await use(m, 'search', { query: 'result first' })).text.includes('note-'));
+// GBrain marks a message or a mail as private, because any stranger can write one.
+const person = (slug: string, title: string, mark = '') =>
+  use(m, 'put_page', {
+    slug: `people/${slug}`,
+    content: `---\ntype: person\ntitle: ${title}\n${mark}---\n\nInvented.\n`,
+  });
+await person('lorna-pell', 'Lorna Pell');
+await person('ivo-tarn', 'Ivo Tarn', 'visibility: private\n');
+const { text: brought } = await use(m, 'volunteer_context', {
+  window: 'user: Please ask Lorna Pell and Ivo Tarn.',
+});
+note(
+  'A private page comes to nobody without a search',
+  brought.includes('lorna-pell') && !brought.includes('ivo-tarn'),
+  brought,
+);
 const { commands } = await send(m, 'GET', '/memory/commands', undefined, m.worker_pass);
 note(
   'The commands and skills of GBrain',

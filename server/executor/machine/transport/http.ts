@@ -248,6 +248,10 @@ export class MachineHttpClient {
       this.headers,
     );
   }
+  /** The home names the channel in its request. */
+  channel(id: string) {
+    return this.sessions.websocket(`/api/executor/channels/${id}/connect`, this.headers);
+  }
   /** The one report that the server takes from a removed machine. */
   async report_kept_work(kept: KeptWork, signal?: AbortSignal): Promise<void> {
     const reply = await this.json({

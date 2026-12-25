@@ -1,4 +1,4 @@
-/** Puts GBrain, Postgres and pgvector in a home package. Only the release build calls it. */
+/** Puts GBrain and its parts in the packages. Only the release builds call it. */
 import { chmod, cp, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -6,6 +6,7 @@ import type { ReleaseExecution, RuntimeTarget } from '../environments/release/co
 import { MAC_HOME_MINIMUM_OS } from '../environments/release/mac_home_configuration.ts';
 import { run_release_command } from '../environments/release/process.ts';
 import { MEMORY_PROGRAMS_DIRECTORY } from './brain/programs.ts';
+import { PACKAGED_HELPER_APP } from './mac/helper_app.ts';
 import {
   PINNED,
   folder_sha256,
@@ -128,6 +129,22 @@ export async function add_memory_programs(
   } finally {
     await rm(work, { recursive: true, force: true });
   }
+}
+/** The home offers a Mac for iMessage and Apple Contacts only if its package has this app. */
+export async function add_mac_helper(app_root: string, execution: ReleaseExecution): Promise<void> {
+  const file = PINNED.gbrain.files.helper;
+  if (!file) return;
+  const folder = dirname(join(app_root, PACKAGED_HELPER_APP));
+  const archive = join(folder, file.name);
+  await mkdir(folder);
+  await writeFile(archive, await read_pinned_file(file, execution.signal));
+  // Only `ditto` keeps the signature of an app as it is.
+  await run_release_command(
+    ['/usr/bin/ditto', '-x', '-k', archive, folder],
+    { timeout_seconds: null },
+    execution,
+  );
+  await rm(archive);
 }
 /** A library name is often a link to the full version. The package holds one plain file. */
 async function keep(from: string, to: string, name: string): Promise<void> {

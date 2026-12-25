@@ -15,11 +15,10 @@ import { AGENT_FOLDERS } from './page_types.ts';
 import {
   MemoryCommandFailed,
   run_command,
-  start_program,
   type CommandResult,
   type Environment,
-  type RecordedProcesses,
-} from './processes.ts';
+} from '../command.ts';
+import { start_program, type RecordedProcesses } from './processes.ts';
 
 export interface GBrainAccess {
   readonly program: string;
@@ -163,11 +162,11 @@ export class GBrain {
     await this.must([...command, ...limit, ...(form === 'prepare' ? ['--no-embed'] : [])], options);
   }
   /** "Register OAuth clients" in docs/mcp/DEPLOY.md: it reads all, and saves only below these folders. */
-  async new_agents_login(): Promise<AgentsLogin> {
+  async new_agents_login(owner: string): Promise<AgentsLogin> {
     const registered = await this.must([
       ...['auth', 'register-client', 'panels-agents', '--grant-types', 'client_credentials'],
       ...['--scopes', 'read,write', '--source', 'default', '--read-shared', 'on'],
-      ...['--bound-slug-prefixes', AGENT_FOLDERS.join(',')],
+      ...['--bound-slug-prefixes', AGENT_FOLDERS.join(','), '--member', owner],
     ]);
     const [client_id, client_secret] = ['Client ID', 'Client Secret'].map(
       (name) => new RegExp(`${name}: *(gbrain_\\S+)`).exec(registered)?.[1],

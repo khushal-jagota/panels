@@ -1,7 +1,9 @@
+import { MAC_SOURCES, type MemoryView } from "../../../../server/memory/contracts";
 import type { MemoryAccount, MemoryChannel, MemoryLink, MemorySourcesChange, MemorySourcesView } from "../../../../server/memory_sources/contracts";
 import { fetchJson } from "../api";
 import { connectService, type ConnectRequest } from "../connections/connect";
 import { mutateJson } from "../mutate";
+import { MAC_SOURCE_NAMES } from "./macSources";
 
 const ROOT = "/api/memory/sources";
 /** Slack gives a long list of channels in many parts. */
@@ -15,9 +17,10 @@ export const WHAT_IT_LEARNS = "Your staff learns your people, promises and plans
 export const costOf = (service: string): string | null => service === "twitter" ? "X charges you for each post that is read." : null;
 export const COULD_NOT_READ = "Your staff could not read it the last time.";
 /** What it learns from now, in a few words. Null for nothing. */
-export function learnsFrom(view: MemorySourcesView | undefined): string | null {
+export function learnsFrom(view: MemorySourcesView | undefined, mac: MemoryView["mac_sources"] | undefined): string | null {
   const services = (view?.accounts ?? []).filter(({ learns }) => learns).map(({ service_name }) => service_name);
-  return [...new Set(services), ...(view?.links.length ? ["public links"] : [])].join(", ") || null;
+  const onMac = MAC_SOURCES.filter(source => mac?.[source]?.on).map(source => MAC_SOURCE_NAMES[source]);
+  return [...new Set(services), ...onMac, ...(view?.links.length ? ["public links"] : [])].join(", ") || null;
 }
 /** With a pasted key, these do not say what the person reads, or refuse it. */
 const WITHOUT_KEY = new Set<string>(["slack", "twitter"]);

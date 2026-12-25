@@ -5,7 +5,7 @@ import { WAIT_MS, api, expect, test } from './support/fixtures.ts';
 const backend_key = parse_backend_instance_id('claude');
 const EMPTY: MemoryView = {
   available: true, choices: null, search_service: null, search_key_refused: false, activity: 'off',
-  night_runs: false, next_night: null, last_night: null, problem: null,
+  night_runs: false, next_night: null, last_night: null, problem: null, macs: [], mac_sources: null,
   agents: [{
     backend_key, label: 'Claude', signed_out: false, newest_small_model: 'small', newest_middle_model: 'middle',
     models: [{ model_id: 'small', display_name: 'Small' }, { model_id: 'middle', display_name: 'Middle' }],

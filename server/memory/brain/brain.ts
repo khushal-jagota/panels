@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { PlannerError } from '../../core/contracts.ts';
+import { atomic_write_json } from '../../environments/updates/attempts.ts';
 import type { OwnedChildProcesses, StopOptions } from '../../lifecycle/contracts.ts';
 import { child_lifetime, signal_child } from '../../lifecycle/owned_processes.ts';
 import { monotonic_seconds } from '../../lifecycle/configuration.ts';
@@ -11,6 +12,8 @@ import type {
   BrainState,
   BroughtPages,
   ChosenModels,
+  MacAddress,
+  MacSource,
   MemoryActivity,
   MemoryCommandAnswer,
   MemoryCommandDescription,
@@ -38,7 +41,8 @@ import {
 import { GBrain, SEARCH_MODELS, model_name } from './gbrain.ts';
 import { write_page_types_and_file_store } from './page_types.ts';
 import { MemoryPostgres } from './postgres.ts';
-import { RecordedProcesses, free_port } from './processes.ts';
+import { free_port } from '../command.ts';
+import { RecordedProcesses } from './processes.ts';
 import type { MemoryPrograms } from './programs.ts';
 
 export interface BrainSettings {
@@ -67,7 +71,7 @@ interface RunningBrain {
   gbrain: GBrain;
   client: GBrainClient;
   agents_client: GBrainClient;
-  /** What a stop ends and waits for: the night and the readings. */
+  /** What a stop waits for: the night and the readings. It ends all but the reading of a Mac. */
   readonly work: Set<Promise<unknown>>;
   /** The sources outside that GBrain knows, asked one time. */
   sources: Set<string> | null;
@@ -75,7 +79,13 @@ interface RunningBrain {
   search_key: string | null;
   sending_pages: { readonly stop: AbortController; readonly ended: Promise<void> } | null;
 }
+/** Their names in GBrain. */
+const SOURCE_IDS: Readonly<Record<MacSource, string>> = {
+  imessage: 'messages',
+  contacts: 'contacts-mac',
+};
 const token_in = /gbrain_[A-Za-z0-9_-]+/;
+const OWNER = 'home-owner';
 /** The answers of `gbrain doctor --alert`. */
 const HEALTH_ACT = 17;
 const HEALTH_UNKNOWN = 18;
@@ -181,6 +191,21 @@ export class Brain {
     const { client, stopping } = this.#ready();
     const signal = AbortSignal.any([stopping.signal, limit]);
     return bring_pages((name, input) => client.use(name, input, signal), talk, with_cards);
+  }
+  /** Takes what is new on the Mac behind the address. The first time it takes 30 days of messages. */
+  async read_mac(source: MacSource, address: MacAddress, time_zone: string): Promise<void> {
+    const running = this.#ready();
+    return this.#until_stop(running, this.#read_mac(running.gbrain, source, address, time_zone));
+  }
+  async #read_mac(gbrain: GBrain, source: MacSource, address: MacAddress, time_zone: string) {
+    if (this.#state!.source_ports?.[source] !== address.port)
+      await this.#add_source(gbrain, source, address, time_zone);
+    // A stop waits for this. After a read that is cut off, there is often no new copy for the backup.
+    const { code, err } = await gbrain.run(['sync', '--source', SOURCE_IDS[source]], {
+      limit_seconds: null,
+    });
+    // The text of GBrain can name a chat, so the log gets only its code.
+    if (code !== 0) throw new Error(/Error \[\w+\]/.exec(err)?.[0] ?? `sync ended with ${code}`);
   }
   /** Null when a stop ended it. */
   async night(): Promise<{ readonly completed: boolean; readonly healthy: boolean } | null> {
@@ -328,6 +353,7 @@ export class Brain {
         agents_login: null,
         applied_search_service: null,
         applied_search_key: null,
+        source_ports: {},
       });
     } else if (version === null) await postgres.create_database();
     const gbrain = (running.gbrain = this.#gbrain(postgres, settings, null));
@@ -431,10 +457,15 @@ export class Brain {
       await gbrain.run(['auth', 'revoke', 'panels']);
       const token = token_in.exec(await gbrain.must(['auth', 'create', 'panels']))?.[0];
       if (token === undefined) throw new Error('GBrain gave no token');
+      // GBrain shows messages and contacts only to the owner, so each login belongs to it.
+      // A restored database has this member, and then adding it fails.
+      await gbrain.run(['access', 'member', 'add', OWNER]);
+      await gbrain.must(['access', 'owner', 'set', OWNER]);
+      await gbrain.must(['auth', 'rescope', '--token', 'panels', '--member', OWNER]);
       state = this.#update_state({ gbrain_token: token });
     }
     if (!state.agents_login)
-      state = this.#update_state({ agents_login: await gbrain.new_agents_login() });
+      state = this.#update_state({ agents_login: await gbrain.new_agents_login(OWNER) });
     if (
       changed.length === 0 &&
       !new_service &&
@@ -500,6 +531,43 @@ export class Brain {
       running.sending_pages = null;
     };
     running.sending_pages = { stop, ended: send() };
+  }
+  /** A restored database has the sources of the old home, with addresses that are false now. */
+  async #add_source(
+    gbrain: GBrain,
+    source: MacSource,
+    { port, key }: MacAddress,
+    time_zone: string,
+  ): Promise<void> {
+    const { brain } = this.#options.folder;
+    const id = SOURCE_IDS[source];
+    const is_there = (await gbrain.sources()).some((present) => present.id === id);
+    const connectors = join(brain, '.gbrain/connectors');
+    mkdirSync(connectors, { recursive: true, mode: 0o700 });
+    if (source === 'imessage') {
+      atomic_write_json(join(connectors, 'imessage.json'), {
+        provider: 'imessage',
+        strategy: 'api-token',
+        accessToken: key,
+        savedAt: new Date().toISOString(),
+      });
+      await gbrain.must(['config', 'set', 'apple.helper.port', String(port)]);
+      if (!is_there)
+        await gbrain.must([
+          ...['sources', 'add', id, '--kind', 'imessage', '--federated'],
+          ...['--timezone', time_zone],
+        ]);
+    } else {
+      const token_file = join(connectors, 'contacts-mac.json');
+      atomic_write_json(token_file, { accessToken: key });
+      // GBrain can not change the address of contacts. The next read brings each one back.
+      if (is_there) await gbrain.must(['sources', 'remove', id, '--confirm-destructive']);
+      await gbrain.must([
+        ...['sources', 'add', id, '--kind', 'apple-contacts', '--token-file', token_file],
+        ...['--helper-host', '127.0.0.1', '--helper-port', String(port)],
+      ]);
+    }
+    this.#update_state({ source_ports: { ...this.#state!.source_ports, [source]: port } });
   }
   async #server_ready(running: RunningBrain): Promise<void> {
     const limit = monotonic_seconds() + START_LIMIT_SECONDS;
