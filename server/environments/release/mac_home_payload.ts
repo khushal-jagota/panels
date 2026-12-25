@@ -3,6 +3,7 @@ import { dirname, join, relative } from 'node:path';
 import { MAC_STATIC_FILES } from '../../executor/machine/packaging/configuration.ts';
 import { is_record } from '../../core/records.ts';
 import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
+import { PRODUCTION_PACKAGE_EXCLUDED_PATHS } from './configuration.ts';
 import type { ReleaseExecution } from './contracts.ts';
 import type { MacHomePayloadOptions } from './mac_home_contracts.ts';
 import { require_generated_schema_frontier } from './migrations.ts';
@@ -41,9 +42,12 @@ export async function compose_mac_home_payload(
   } = options;
   await production_packages(exported, modules);
   const unused = new Set(
-    BUILT_IN_MANIFESTS.flatMap(({ manifest }) => manifest.install?.pruned_paths ?? []).map((path) =>
-      join(modules, relative('server/node_modules', path)),
-    ),
+    [
+      ...PRODUCTION_PACKAGE_EXCLUDED_PATHS,
+      ...BUILT_IN_MANIFESTS.flatMap(({ manifest }) => manifest.install?.pruned_paths ?? []).map(
+        (path) => relative('server/node_modules', path),
+      ),
+    ].map((path) => join(modules, path)),
   );
   const copy = async (from: string, to: string) => {
     assert_release_execution(execution);
