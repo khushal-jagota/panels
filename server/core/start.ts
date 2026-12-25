@@ -10,6 +10,7 @@ import type { ChangeSignal } from './changes/index.ts';
 import type { Database } from './database/index.ts';
 import { acquireRuntimeOwnership } from './locks/index.ts';
 import type { Area } from './authority/register.ts';
+import type { ConnectionOperations } from '../connections/service.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import type { ConversationViewRuntime } from '../conversation/views/routes.ts';
 import type { OpenRunTurn } from '../conversation/record/contracts.ts';
@@ -73,6 +74,7 @@ export interface TestCompositionContext extends ConversationCompositionContext {
   backendServices?: BackendHttpRuntime;
   core?: SqliteProcessConversationSystem;
   conversationSystem?: ConversationSystem;
+  connections?: ConnectionOperations;
 }
 export interface MemoryCompositionContext extends ConversationCompositionContext {
   readonly core: SqliteProcessConversationSystem | undefined;
@@ -231,6 +233,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
         services.recorded_usage,
         services.background,
         services.memory,
+        services.memory_sources,
         services.environments,
       ])
         resource.begin(stages, stop);
@@ -255,6 +258,8 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       stages.own('media cleanup', () => services.attachment_cleanup_work);
       stages.own('HTTP writes', () => conversationWrites.drain());
       services.credentials.begin(stages, stop);
+      services.connections.begin(stages, stop);
+      services.github.begin(stages, stop);
       stages.own('startup recovery', () =>
         services.recovery?.catch((error: unknown) => {
           if (!is_shutdown_business_cancellation(error)) throw error;

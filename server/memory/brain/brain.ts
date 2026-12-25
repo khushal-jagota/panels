@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, writeFileSync } from 'node:fs';
-import { cp, readdir, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { PlannerError } from '../../core/contracts.ts';
 import type { OwnedChildProcesses, StopOptions } from '../../lifecycle/contracts.ts';
@@ -15,8 +15,9 @@ import type {
   MemoryCommandAnswer,
   MemoryCommandDescription,
   MemoryTokens,
-  Talk,
+  OutsideSource,
   SearchAccess,
+  Talk,
 } from '../contracts.ts';
 import type { MemoryFolder } from '../folder.ts';
 import { bring_pages } from './bring.ts';
@@ -59,7 +60,10 @@ interface RunningBrain {
   models: ChosenModels | null;
   gbrain: GBrain;
   client: GBrainClient;
-  night: Promise<unknown>;
+  /** What a stop ends and waits for: the night and the readings. */
+  readonly work: Set<Promise<unknown>>;
+  /** The sources outside that GBrain knows, asked one time. */
+  sources: Set<string> | null;
   /** The pass for search that the programs have. */
   search_key: string | null;
   sending_pages: { readonly stop: AbortController; readonly ended: Promise<void> } | null;
@@ -117,7 +121,7 @@ export class Brain {
     if (running === null) return;
     this.#set_activity('stopping');
     running.stopping.abort(new Error('The memory was turned off'));
-    await Promise.all([running.night, running.sending_pages?.ended]);
+    await Promise.all([...running.work, running.sending_pages?.ended]);
     try {
       // GBrain still runs, so that it can finish its work. A copy needs that.
       await renew_copy(this.#options.folder, running.postgres);
@@ -144,12 +148,18 @@ export class Brain {
   /** Null when a stop ended it. */
   async night(): Promise<{ readonly completed: boolean; readonly healthy: boolean } | null> {
     const running = this.#ready();
-    const night = this.#run_night(running).catch((error: unknown) => {
-      if (running.stopping.signal.aborted) return null;
-      throw error;
-    });
-    running.night = night.catch(() => {});
-    return night;
+    return this.#until_stop(
+      running,
+      this.#run_night(running).catch((error: unknown) => {
+        if (running.stopping.signal.aborted) return null;
+        throw error;
+      }),
+    );
+  }
+  /** Brings what is new in one source outside into the memory. */
+  async read(source: OutsideSource): Promise<void> {
+    const running = this.#ready();
+    return this.#until_stop(running, this.#read(running, source));
   }
   /** The steps that GBrain stopped after some failures can run again. */
   async try_again(): Promise<void> {
@@ -213,7 +223,8 @@ export class Brain {
       models: null,
       gbrain: undefined as unknown as GBrain,
       client: undefined as unknown as GBrainClient,
-      night: Promise.resolve(),
+      work: new Set(),
+      sources: null,
       search_key: null,
       sending_pages: null,
     };
@@ -262,7 +273,10 @@ export class Brain {
       const copy = restored ? folder.copy : folder.copy_before_update;
       await postgres.replace_database(join(copy, 'database.dump'));
       if (restored) await this.#load_pages(join(copy, 'pages'));
-      else await this.#put_back_pages(join(copy, 'pages'));
+      else {
+        await this.#put_back(join(copy, 'pages'), folder.pages);
+        await this.#put_back(join(copy, 'clones'), folder.clones);
+      }
       this.#update_state({
         applied_settings: {},
         gbrain_token: null,
@@ -298,12 +312,18 @@ export class Brain {
     await rm(folder.load_copy_mark, { force: true });
   }
 
-  /** Into the same home. GBrain knows the folder itself and its marks, so both stay. */
-  async #put_back_pages(copied: string): Promise<void> {
-    const { pages } = this.#options.folder;
-    for (const name of await readdir(pages))
-      if (!OWNER_MARKS.has(name)) await rm(join(pages, name), { recursive: true });
-    await cp(copied, pages, { recursive: true, preserveTimestamps: true });
+  /** Into the same home. GBrain knows each folder itself and its marks, so both stay. */
+  async #put_back(copied: string, live: string): Promise<void> {
+    const wanted = new Set(existsSync(copied) ? await readdir(copied) : []);
+    for (const name of existsSync(live) ? await readdir(live) : [])
+      if (!wanted.has(name) && !OWNER_MARKS.has(name))
+        await rm(join(live, name), { recursive: true });
+    if (wanted.size) await mkdir(live, { recursive: true });
+    for (const name of wanted) {
+      const [from, to] = [join(copied, name), join(live, name)];
+      if ((await stat(from)).isDirectory()) await this.#put_back(from, to);
+      else await cp(from, to, { preserveTimestamps: true });
+    }
   }
   /** GBrain starts as a new installation, because its record of the old page folder is false now. */
   async #load_pages(copied: string): Promise<void> {
@@ -326,6 +346,8 @@ export class Brain {
       'agent.use_gateway_loop': 'true',
       'dream.patterns.source_slug_prefix': NOTES_FOLDER,
       'cycle.timezone': settings.time_zone,
+      // Such as a private Slack channel that the person chose. All agents here work for this person.
+      'search.remote_private_pages': 'visible',
       'search.reranker.enabled': String(settings.search?.service === 'voyage'),
       ...(settings.search?.service === 'voyage' && {
         'provider_base_urls.voyage': settings.search.address,
@@ -461,6 +483,44 @@ export class Brain {
     void watch(running.programs.get(name)!);
   }
 
+  async #until_stop<T>(running: RunningBrain, work: Promise<T>): Promise<T> {
+    const ended = work.catch(() => {});
+    running.work.add(ended);
+    void ended.then(() => running.work.delete(ended));
+    return work;
+  }
+  async #read(running: RunningBrain, { id, from }: OutsideSource): Promise<void> {
+    const { gbrain, stopping } = running;
+    const { signal } = stopping;
+    const own = 'pages' in from;
+    const extra = own ? {} : from.environment;
+    const folder = join(this.#options.folder.outside_pages, id);
+    if (own) {
+      // Without the folder, as after a restore, GBrain refuses the source.
+      await mkdir(folder, { recursive: true, mode: 0o700 });
+      for (const { slug, text, ...fields } of from.pages) {
+        const path = join(folder, `${slug}.md`);
+        const head = Object.entries(fields).map(
+          ([name, value]) => `${name}: ${JSON.stringify(value)}`,
+        );
+        await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+        await writeFile(path, ['---', ...head, '---', '', text, ''].join('\n'), { mode: 0o600 });
+      }
+    }
+    if (running.sources === null) {
+      const known = await gbrain.sources();
+      // Another reading that began at the same time can be first, and all must use one set.
+      running.sources ??= new Set(known.map((source) => source.id));
+    }
+    const { sources } = running;
+    if (!sources.has(id)) {
+      const options = own ? ['--path', folder, '--force'] : from.options;
+      // Agents search only the shared sources.
+      await gbrain.must(['sources', 'add', id, ...options, '--federated'], { extra, signal });
+      sources.add(id);
+    }
+    await gbrain.must(['sync', '--source', id], { extra, signal, limit_seconds: null });
+  }
   async #run_night({ gbrain, stopping: { signal } }: RunningBrain) {
     const { logs } = this.#options.folder;
     const night = await gbrain.run(['dream', '--source', 'default', '--json'], {
@@ -489,7 +549,7 @@ export class Brain {
     running.stopping.abort(new Error('The memory stops'));
     await Promise.all([
       this.#stop_children(running, ['job_worker', 'server'], seconds),
-      running.night,
+      ...running.work,
       running.sending_pages?.ended,
     ]);
     await this.#stop_children(running, ['postgres'], DATABASE_FILES_STOP_SECONDS, 'SIGINT');

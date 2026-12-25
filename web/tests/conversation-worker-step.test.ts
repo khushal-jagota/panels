@@ -82,15 +82,10 @@ describe("a Worker step opener", () => {
       body: ["This task couldn’t start. Install Git there, then press Restart and retry."],
       warn: null,
     });
-    expect(cause("github_not_connected): GitHub is not connected on Mac no. 2. The Worker could not get acorn-books/shop.")).toMatchObject({
-      line: "GitHub is not connected on Mac no. 2.",
+    expect(cause("github_not_connected): GitHub is not connected. The Worker could not get acorn-books/shop.")).toMatchObject({
+      line: "GitHub is not connected.",
       body: ["This task could not get acorn-books/shop."],
-      action: { kind: "connect_github", words: "Connect GitHub" },
-    });
-    expect(cause("github_other_account): Git on Studio server cannot open acorn-books/shop. Git there uses the account sam, not mira.")).toMatchObject({
-      line: "Git on Studio server cannot open acorn-books/shop.",
-      body: ["Git there uses the account sam."],
-      action: { kind: "use_for_git", words: "Use mira instead" },
+      action: "Connect GitHub",
     });
     // Any other text of the machine stays in the record.
     expect(cause("backend_did_not_start): spawn claude EACCES")).toMatchObject({

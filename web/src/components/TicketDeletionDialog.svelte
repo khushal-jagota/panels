@@ -12,6 +12,7 @@
   import { fetchJson, PlannerFetchError } from "../lib/api";
   import { mutateJson } from "../lib/mutate";
   import { WORKER_CLEANUP_RECHECK_LIMIT_MS } from "../lib/requestLimit/config";
+  import { takeFromReview } from "../lib/review/ownActs";
   import { leaveDeletedTicket } from "../lib/settings/returnPlace";
   import { openDialog, closeDialog, POP_AWAY } from "../lib/motion/presence";
   import Button from "./Button.svelte";
@@ -92,9 +93,9 @@
     deleting = stop_required ? "Stopping and deleting task…" : "Deleting task…";
     const query = new URLSearchParams({ confirmation });
     try {
-      const result = await mutateJson<TicketDeletion & { ok: true }>(path() + "?" + query, {
+      const result = await takeFromReview(`ticket:${ticketId}`, () => mutateJson<TicketDeletion & { ok: true }>(path() + "?" + query, {
         method: "DELETE", transport: "http", limitMs: WORKER_CLEANUP_RECHECK_LIMIT_MS
-      });
+      }));
       if (result.ok && result.ticket_id === ticketId) return finish();
     } catch (error) {
       if (absent(error)) return finish();

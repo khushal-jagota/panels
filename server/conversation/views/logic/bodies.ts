@@ -146,6 +146,7 @@ export function in_focus(payload: ConversationEventPayload, subagent = false): b
     case 'ticket_created':
     case 'package_drafted':
     case 'credential_request':
+    case 'connection_card':
     case 'permission_asked':
     case 'permission_answered':
     case 'user_input_requested':
@@ -240,6 +241,8 @@ export function row_body(
   switch (source.kind) {
     case 'credential_request':
       return settlement?.kind === 'credential_request' ? settlement.request : source.request;
+    case 'connection_card':
+      return settlement?.kind === 'connection_card' ? settlement.card : source.card;
     case 'agent_turn_started':
       return { kind: source.kind, reason: source.reason };
     case 'background_task_started':

@@ -5,6 +5,7 @@
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type {
+  CommandRunIdentity,
   CommandRunCredentialRead,
   CommandRunCredentialValue,
   CommandRunEnded,
@@ -13,8 +14,8 @@ import type {
 } from './contracts.ts';
 import { command_run_record_path } from './contracts.ts';
 import { safe_component } from '../executor/files.ts';
-import type { CredentialResolver, CredentialSecret } from '../credentials/contracts.ts';
-import * as credential_data from '../credentials/data.ts';
+import { secret_values } from '../connections/keys/index.ts';
+import type { CredentialSecret, SavedKeys } from '../connections/keys/index.ts';
 import { read_machine } from '../machines/data.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { is_running_command_attempt, read_open_attempt } from '../tickets/data/step_attempts.ts';
@@ -146,63 +147,77 @@ export function latest_ended_stage_run(
   );
   return row === undefined ? null : (JSON.parse(row.result_json) as CommandRunEnded);
 }
+function require_own_command_run(
+  sql: ReadSql,
+  machine_id: string,
+  { attempt_id, ticket_id }: CommandRunIdentity,
+): CommandRunRow {
+  const run = read_command_run(sql, attempt_id);
+  if (run === null || run.machine_id !== machine_id || run.ticket_id !== ticket_id)
+    throw new PlannerError('agent_forbidden', 'This machine did not receive that command run.', {
+      attempt_id,
+    });
+  return run;
+}
+/** The attempt of a command that this machine received and still runs. */
+export function require_open_command_run(
+  sql: ReadSql,
+  machine_id: string,
+  identity: CommandRunIdentity,
+) {
+  const run = require_own_command_run(sql, machine_id, identity);
+  const attempt = read_open_attempt(sql, identity.ticket_id);
+  if (
+    run.ended_at_ms !== null ||
+    attempt == null ||
+    attempt.attempt_id !== Number(identity.attempt_id) ||
+    !is_running_command_attempt(sql, attempt.attempt_id)
+  )
+    throw new PlannerError(
+      'agent_forbidden',
+      `The command run for attempt ${identity.attempt_id} has ended.`,
+      { attempt_id: identity.attempt_id },
+    );
+  return { ticket_id: identity.ticket_id, stage: attempt.stage };
+}
 /**
- * One credential value for a running command. The home serves a name only to the machine it sent
+ * Refuses a credential that a running command must not read. The home serves a name only to the machine it sent
  * the run to, when that machine is the home's own, while the run's attempt is open, and when the
  * stage declares the name. A saved key never leaves the home: the machine check is where "send
  * declared keys to another machine for one run" would go.
  */
-export function read_command_run_credential(
+export function admit_command_run_credential(
   sql: ReadSql,
   machine_id: string,
   read: CommandRunCredentialRead,
-  resolver: (sql: ReadSql) => CredentialResolver,
-): CommandRunCredentialValue {
+): void {
   const forbidden = (message: string) =>
     new PlannerError('agent_forbidden', message, { attempt_id: read.attempt_id });
-  const run = read_command_run(sql, read.attempt_id);
-  if (run === null || run.machine_id !== machine_id || run.ticket_id !== read.ticket_id)
-    throw forbidden('This machine did not receive that command run.');
   const machine = read_machine(sql, machine_id);
-  if (!machine.is_home)
+  if (!machine.is_home) {
+    require_own_command_run(sql, machine_id, read);
     throw forbidden(
       `Credentials stay on the home. This Ticket runs on "${machine.name}", so its commands cannot read "${read.name}".`,
     );
-  const attempt_id = Number(read.attempt_id);
-  const attempt = read_open_attempt(sql, read.ticket_id);
-  if (
-    run.ended_at_ms !== null ||
-    attempt?.attempt_id !== attempt_id ||
-    !is_running_command_attempt(sql, attempt_id)
-  )
-    throw forbidden(
-      `Command run for attempt ${read.attempt_id} has ended, so it cannot read credentials.`,
-    );
+  }
+  const attempt = require_open_command_run(sql, machine_id, read);
   const stage = stage_definition(read_ticket(sql, read.ticket_id).workflow, attempt.stage);
   if (!stage.command?.secret_names.includes(read.name))
     throw forbidden(
       `This command stage does not declare the credential "${read.name}". Add it to the stage's secret names.`,
     );
-  const reference = { scheme: 'local', name: read.name } as const;
-  if (credential_data.find_metadata(sql, reference) === null)
-    throw new PlannerError(
-      'validation',
-      `No credential is named "${read.name}". Ask the owner to save it.`,
-    );
-  return {
-    value: credential_value(read.name, resolver(sql).resolve(reference).secret, read.field),
-  };
+}
+/** Only for a read that was admitted. */
+export function command_run_credential_value(
+  { name, field }: Pick<CommandRunCredentialRead, 'name' | 'field'>,
+  saved_keys: Pick<SavedKeys, 'resolve'>,
+): CommandRunCredentialValue {
+  const { secret } = saved_keys.resolve({ scheme: 'local', name });
+  return { value: credential_value(name, secret, field) };
 }
 /** Each read returns one value. A key with several values needs the field that names one. */
 function credential_value(name: string, secret: CredentialSecret, field: string | null): string {
-  const values: Record<string, string> =
-    secret.kind === 'bearer'
-      ? { token: secret.token }
-      : secret.kind === 'header'
-        ? { value: secret.value }
-        : secret.kind === 'basic'
-          ? { username: secret.username, password: secret.password }
-          : secret.fields;
+  const values = secret_values(secret);
   const names = Object.keys(values);
   if (field === null) {
     if (names.length === 1) return values[names[0]!]!;

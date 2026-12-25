@@ -69,6 +69,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       use: async (name) => ({ is_error: false, text: name }),
       bring: async () => null,
       night: async () => null,
+      read: async () => {},
       try_again: async () => {},
       tokens: async () => null,
     },

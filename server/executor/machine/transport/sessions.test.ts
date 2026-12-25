@@ -9,6 +9,8 @@ import { gzipSync } from 'node:zlib';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer } from 'ws';
 import { HttpSessions, read_bounded, read_bounded_json } from './sessions.ts';
+import { NOT_TAKEN } from '../../../core/http/not_taken.ts';
+import { was_not_taken } from './errors.ts';
 import { CONNECTORS } from './http.ts';
 
 afterEach(() => {
@@ -17,6 +19,7 @@ afterEach(() => {
 
 test('the pools keep a preview channel past its idle timeout, and outlive a home that leaves a request waiting', async () => {
   await lose_the_home_while_a_request_waits();
+  await tell_what_was_not_taken();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const server = createServer((_request, response) => response.end('ok'));
   const channels = new WebSocketServer({ server });
@@ -129,3 +132,37 @@ test('a gzip JSON read decodes, bounds the decoded bytes, and refuses other enco
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+// Risk: an action that ran is sent again, or one that did not run is told as unclear.
+/** A failure counts as not taken only without a connection or with the mark of the home. */
+async function tell_what_was_not_taken(): Promise<void> {
+  const server = createServer((request, response) => {
+    if (request.url === '/lost') return void request.socket.destroy();
+    if (request.url === '/refused') response.writeHead(503, NOT_TAKEN);
+    else response.writeHead(502);
+    response.end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const sessions = new HttpSessions(origin, CONNECTORS);
+  const not_taken = (path: string) =>
+    sessions
+      .request({ loop: 'services', method: 'POST', path }, {}, async (reply) => {
+        reply.resume();
+        throw new Error(`HTTP ${reply.statusCode}`);
+      })
+      .then(
+        () => null,
+        (error: unknown) => was_not_taken(error),
+      );
+  try {
+    expect(await not_taken('/refused')).toBe(true);
+    expect(await not_taken('/proxy')).toBe(false);
+    expect(await not_taken('/lost')).toBe(false);
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    expect(await not_taken('/refused')).toBe(true);
+  } finally {
+    await sessions.close();
+  }
+}

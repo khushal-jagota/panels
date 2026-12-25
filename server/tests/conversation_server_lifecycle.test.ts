@@ -618,11 +618,11 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
         ),
       ),
     ).toEqual({ exact_match: 1, recovery_state: 'resumed' });
-    const cleanup_timer = intervals.mock.calls
+    // The memory and its accounts also look once a minute. The count below shows that one cleans.
+    const minute_timers = intervals.mock.calls
       .map((args, index) => ({ args, timer: intervals.mock.results[index].value }))
       .filter(({ args }) => args[1] === CLEANUP_INTERVAL_SECONDS * 1000);
-    expect(cleanup_timer).toHaveLength(1);
-    const tick_cleanup = cleanup_timer[0].args[0] as () => void;
+    const tick_cleanup = () => minute_timers.forEach(({ args }) => (args[0] as () => void)());
     const cleanup_calls = attachment_cleanup.mock.calls.length;
     const cleanup_error = new Error('Synthetic transient cleanup failure');
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -632,7 +632,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     tick_cleanup();
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(errors).toHaveBeenCalledWith('Attachment upload cleanup failed', cleanup_error);
-    expect(clear_interval).not.toHaveBeenCalledWith(cleanup_timer[0].timer);
+    for (const { timer } of minute_timers) expect(clear_interval).not.toHaveBeenCalledWith(timer);
     tick_cleanup();
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(attachment_cleanup).toHaveBeenCalledTimes(cleanup_calls + 2);
@@ -712,7 +712,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     ).toBe(true);
     expect(
       f.database.read((sql) =>
-        sql.get('SELECT status FROM credential_request_delivery_attempts WHERE request_id=?', [
+        sql.get('SELECT status FROM connection_key_request_delivery_attempts WHERE request_id=?', [
           request_id,
         ]),
       ),

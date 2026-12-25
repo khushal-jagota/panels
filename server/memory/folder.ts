@@ -35,6 +35,10 @@ export class MemoryFolder {
   get pages() {
     return join(this.root, 'pages');
   }
+  /** Pages of the outside sources that GBrain cannot read itself. GBrain keeps a page without its file. */
+  get outside_pages() {
+    return join(this.root, 'outside-pages');
+  }
   get audit() {
     return join(this.root, 'audit');
   }
@@ -50,6 +54,10 @@ export class MemoryFolder {
   }
   get copy_before_update() {
     return join(this.root, 'copy-before-update');
+  }
+  /** GBrain's files of a mailbox or a repository. It refuses files that are newer than its database. */
+  get clones() {
+    return join(this.brain, '.gbrain/clones');
   }
   /** A restore leaves this file, so the next start loads the copy. */
   get load_copy_mark() {

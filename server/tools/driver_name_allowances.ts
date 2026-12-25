@@ -9,6 +9,18 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
     until: 'Permanent',
   },
   {
+    path: 'server/drivers/cline/provider_choice.ts',
+    driver_kind: 'codex',
+    reason: "Cline's own ID for its ChatGPT provider is openai-codex. It is not the codex driver.",
+    until: 'Permanent',
+  },
+  {
+    path: 'server/drivers/cline/runtime.ts',
+    driver_kind: 'codex',
+    reason: "Cline's own ID for its ChatGPT provider is openai-codex. It is not the codex driver.",
+    until: 'Permanent',
+  },
+  {
     path: 'server/packages/coding/',
     driver_kind: 'claude',
     reason:

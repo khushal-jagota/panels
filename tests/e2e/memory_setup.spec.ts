@@ -33,8 +33,13 @@ test('the setup goes on after a refused key, a reload and a failed start, up to 
     view = { ...view, ...change };
     await api.post(server, '/api/managers', { title: 'Invented' });
   };
-  const step = (name: string) => expect(page.locator(`[data-step="${name}"]:not([aria-hidden])`)).toBeVisible();
-  const press = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  let current = page.locator('body');
+  const step = async (name: string) => {
+    current = page.locator(`[data-step="${name}"]:not([aria-hidden])`);
+    await expect(current).toBeVisible();
+  };
+  // The step that leaves still has its own button for a moment.
+  const press = (name: string) => current.getByRole('button', { name, exact: true }).click();
 
   await page.goto(`${server.base}/#/settings/self-improving`);
   await page.getByRole('link', { name: 'Set up', exact: true }).click();
@@ -44,6 +49,8 @@ test('the setup goes on after a refused key, a reload and a failed start, up to 
   await press('Continue');
   await step('models');
   await press('Continue');
+  await step('accounts');
+  await press('Skip');
   await step('search');
   await page.getByText('OpenAI', { exact: true }).click();
   await page.getByLabel('Paste the key here').fill('wrong');
@@ -62,6 +69,7 @@ test('the setup goes on after a refused key, a reload and a failed start, up to 
   await expect(page.getByRole('button', { name: 'Turning on' })).toBeDisabled();
   await server_changes({ choices: { ...view.choices!, enabled: false }, problem: { kind: 'did_not_answer', agent_label: 'Claude' } });
   await expect(page.getByText('Claude did not answer on the home machine. Nothing was read.')).toBeVisible();
+  await step('failed');
   await press('Try again');
   await expect(page.getByRole('button', { name: 'Turning on' })).toBeDisabled();
   await server_changes({ activity: 'on', choices: { ...view.choices!, setup_step: null } });

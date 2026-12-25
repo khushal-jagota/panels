@@ -11,6 +11,7 @@ import type {
   MemoryCommandAnswer,
   MemoryCommandDescription,
   MemoryProblem,
+  MemoryReading,
   MemoryTokens,
   MemoryView,
   ModelChoice,
@@ -151,6 +152,13 @@ export class MemoryService {
   }
   tokens(): Promise<MemoryTokens | null> {
     return this.#options.brain.tokens();
+  }
+  /** The one way in for a source outside. Null while the memory is off, starts or stops. */
+  reading(): MemoryReading | null {
+    const { brain } = this.#options;
+    const choices = this.#choices;
+    if (this.#closed || !choices?.enabled || brain.activity !== 'on') return null;
+    return { time_zone: choices.time_zone, read: (source) => brain.read(source) };
   }
 
   start(): void {

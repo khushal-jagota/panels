@@ -37,7 +37,8 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 ## Talking to an agent
 
 - [Conversations](conversations.md): the path into an agent.
-- [Credentials](credentials.md): API keys that scripts use without showing them to an agent.
+- [Connections](connections.md): accounts of outside services that every agent can use, and what each one allows.
+- [GitHub](github.md): the one GitHub sign-in, and how `git` and `gh` of agents use it.
 - [Extra machines](executor.md): Workers on other Mac and Linux machines.
 - [The command line](cli.md): how people and agents use `panels`.
 

@@ -68,6 +68,21 @@ struct DecisionForegroundFade: ViewModifier {
     }
 }
 
+/// Reports once the end of the content is above the scroll fade, while `watched`.
+struct ReviewSeenToItsEnd: ViewModifier {
+    let watched: Bool
+    let seen: () -> Void
+    @Environment(\.decisionScrollBottom) private var bottom
+    @State private var end: CGFloat?
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { end = $0 }
+            .onChange(of: watched && end != nil && bottom != nil && end! <= bottom! - ReviewStyle.contentFadeHeight, initial: true) { _, now in
+                if now { seen() }
+            }
+    }
+}
+
 /// A continuous opaque surface below the scroll fade, above the keyboard and home indicator.
 struct ReviewDock<Content: View>: View {
     @ViewBuilder let content: Content

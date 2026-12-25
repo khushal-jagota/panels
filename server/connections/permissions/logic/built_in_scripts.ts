@@ -1,0 +1,149 @@
+/**
+ * What each script of Regular Staff itself can read. A person approves the script for an account,
+ * and this list says what that covers. All else is blocked and never makes a card.
+ *
+ * `tools` are names from the list of the service. A test fails when one of them is gone or is no
+ * longer a read. `direct` are GET requests outside that list, and nothing says that they only read,
+ * so a person who knows the service must add each one here. A `*` stands for one part of the path.
+ */
+import { mutations } from '../../../core/graphql.ts';
+import { is_record } from '../../../core/records.ts';
+
+interface ServiceReads {
+  readonly tools?: readonly string[];
+  readonly direct?: readonly string[];
+  /** Takes each read as a POST with a GraphQL text, which must hold no change. */
+  readonly graphql?: string;
+}
+/** GBrain 0.60.886.0 sends the direct requests. The readers in `server/memory_sources` use the tools. */
+const MEMORY: Readonly<Record<string, ServiceReads>> = {
+  gmail: {
+    direct: [
+      '/users/me/profile',
+      '/users/me/labels',
+      '/users/me/settings/sendAs',
+      '/users/me/messages',
+      '/users/me/history',
+      '/users/me/threads/*',
+    ],
+  },
+  googlecalendar: {
+    direct: [
+      '/users/me/calendarList',
+      '/calendars/primary',
+      '/calendars/*/events',
+      '/calendars/*/events/*',
+    ],
+  },
+  googlecontacts: { direct: ['/people/me/connections', '/people/*', '/contactGroups'] },
+  // Slack also changes things with GET, so each method has its name here.
+  ...Object.fromEntries(
+    ['slack', 'slackbot'].map((service) => [
+      service,
+      {
+        tools: ['list_conversations'],
+        direct: [
+          '/auth.test',
+          '/users.list',
+          '/conversations.info',
+          '/conversations.history',
+          '/conversations.replies',
+        ],
+      },
+    ]),
+  ),
+  fireflies: { graphql: '/graphql' },
+  github: {
+    direct: [
+      '/user',
+      '/user/repos',
+      '/repos/*/*',
+      '/repos/*/*/issues',
+      '/repos/*/*/issues/*',
+      '/repos/*/*/issues/*/comments',
+      '/repos/*/*/pulls',
+      '/repos/*/*/pulls/*',
+      '/repos/*/*/pulls/*/reviews',
+      '/repos/*/*/pulls/*/comments',
+      '/repos/*/*/commits/*/check-runs',
+      '/repos/*/*/commits/*/status',
+    ],
+  },
+  twitter: { tools: ['user_lookup_me'], direct: ['/users/*/tweets', '/users/*/mentions'] },
+  quo: {
+    tools: [
+      'list_phone_numbers',
+      'list_contacts',
+      'list_conversations',
+      'list_messages',
+      'list_calls',
+    ],
+  },
+  circleback: { tools: ['list_meetings', 'get_transcript'] },
+};
+const BUILT_IN_SCRIPTS: Readonly<
+  Record<string, { own_switch: boolean; reads: Readonly<Record<string, ServiceReads>> }>
+> = {
+  memory: { own_switch: true, reads: MEMORY },
+};
+
+/** Has a switch of its own on the page of the account, so the list of scripts leaves it out. */
+export function has_own_switch(built_in: string): boolean {
+  return Object.hasOwn(BUILT_IN_SCRIPTS, built_in) && BUILT_IN_SCRIPTS[built_in]!.own_switch;
+}
+/** Its list holds for each approval, also for one that says "everything". */
+export function has_list(built_in: string): boolean {
+  return Object.hasOwn(BUILT_IN_SCRIPTS, built_in);
+}
+/** The tools that a built-in script names, for the test that holds them against the connector. */
+export function named_tools(): Array<{ service: string; tool: string }> {
+  return Object.values(BUILT_IN_SCRIPTS).flatMap(({ reads }) =>
+    Object.entries(reads).flatMap(([service, { tools = [] }]) =>
+      tools.map((tool) => ({ service, tool })),
+    ),
+  );
+}
+export function is_listed_read(
+  built_in: string,
+  service: string,
+  actions: readonly string[] | 'request',
+  input: Readonly<Record<string, unknown>>,
+): boolean {
+  const reads = Object.hasOwn(BUILT_IN_SCRIPTS, built_in) && BUILT_IN_SCRIPTS[built_in]!.reads;
+  if (!reads || !Object.hasOwn(reads, service)) return false;
+  const { tools = [], direct = [], graphql } = reads[service]!;
+  if (actions !== 'request')
+    return actions.length > 0 && actions.every((tool) => tools.includes(tool));
+  const { method, endpoint, headers, body } = input;
+  if (typeof endpoint !== 'string') return false;
+  // Some services take another method from a header.
+  if (is_record(headers) && Object.keys(headers).some((name) => /override/i.test(name)))
+    return false;
+  if (method === 'GET') return body == null && direct.some((read) => fits(read, endpoint));
+  return (
+    method === 'POST' &&
+    endpoint === graphql &&
+    is_record(body) &&
+    mutations(body.query)?.length === 0
+  );
+}
+/** The query has its own field in a direct request, so an address with one does not fit. */
+function fits(read: string, endpoint: string): boolean {
+  const wanted = read.split('/');
+  const parts = endpoint.split('/');
+  return (
+    wanted.length === parts.length &&
+    wanted.every((part, index) =>
+      part === '*' ? is_one_part(parts[index]!) : part === parts[index],
+    )
+  );
+}
+/** A calendar has a name such as `nora%40example.com`. No encoded sign can make a second part. */
+function is_one_part(part: string): boolean {
+  if (!/^[\w.@=+:~%-]+$/.test(part)) return false;
+  try {
+    return !/[/\\%?#\s]|^\.+$/.test(decodeURIComponent(part));
+  } catch {
+    return false;
+  }
+}

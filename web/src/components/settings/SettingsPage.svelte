@@ -6,7 +6,7 @@
 
   /* The frame of every Settings page: the top line ("Settings", or "Settings, Staff" on a
      detail page), the title row with the page's own actions, the line under the title, then
-     the page. A phone shows a back button instead of the place. */
+     the page. */
   let { title, parent, head, actions, meta, sub, children }: {
     title: string;
     parent?: { label: string; href: string };
@@ -17,14 +17,10 @@
     sub?: Snippet;
     children: Snippet;
   } = $props();
-  let back = $derived(parent ?? { label: "Settings", href: "#/settings" });
 </script>
 
 <div class="settings-page" tabindex="-1" data-settings-page data-settings-focus>
-  <a class="button button--ghost settings-page-back" href={back.href}>
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" /></svg>{linkLabels(back.label)}
-  </a>
-  <div class="settings-page-line"><PageLine facts={parent ? ["Settings", head ? parent : parent.label] : ["Settings"]} /></div>
+  <PageLine facts={parent ? ["Settings", head ? parent : parent.label] : ["Settings"]} />
   {#if head}{@render head()}{:else}
   <div class="settings-page-head">
     <div class="settings-page-title-row">
@@ -48,11 +44,7 @@
   .settings-page-actions { display:flex; align-items:center; gap:var(--space-2); min-width:0; }
   .settings-page-meta { margin-top:var(--space-1); font-size:var(--type-small); line-height:1.55; color:var(--tone-tertiary); }
   .settings-page-sub { margin:var(--page-sub-gap) 0 0 calc(-1 * var(--button-pad-x)); }
-  .settings-page-back { display:none; }
-  .settings-page-back svg { width:var(--button-icon); height:var(--button-icon); }
   @media (max-width: 720px) {
-    .settings-page-line { display:none; }
-    .settings-page-back { display:inline-flex; margin-left:calc(-1 * var(--button-pad-x)); }
     .settings-page-title-row { margin-top:var(--space-3); flex-wrap:wrap; gap:var(--space-2) var(--space-4); }
     .settings-page-actions { flex-wrap:wrap; }
   }

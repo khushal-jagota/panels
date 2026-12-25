@@ -1,0 +1,183 @@
+import { randomUUID } from 'node:crypto';
+import type { EventMutation } from '../../conversation/record/contracts.ts';
+import { PlannerError } from '../../core/contracts.ts';
+import type { RequestContext } from '../../core/contracts.ts';
+import type { TransactionSql } from '../../core/database/contracts.ts';
+import { RequestCardOperations } from '../../request_cards/service.ts';
+import type { RequestCardRuntime } from '../../request_cards/service.ts';
+import type { ConnectionCard, ConnectionCardRowBody } from '../../shared/conversationView.ts';
+import { NO_ANSWER_MESSAGE } from '../contracts.ts';
+import {
+  connection_cards,
+  insert_card,
+  open_cards,
+  pending_cards,
+  untold_unknown_cards,
+} from './data.ts';
+import { card_words } from './logic/card_words.ts';
+
+/** The value is the prompt to send, or null if the agent hears nothing. */
+export type CardMutation = EventMutation<string | null>;
+interface NewCard {
+  ctx: RequestContext;
+  conversation: string;
+  account_id: string | null;
+  card: ConnectionCard;
+}
+
+/** The cards of connected services in a chat, and the message that tells the agent the result. */
+export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody> {
+  constructor(runtime: RequestCardRuntime) {
+    super(runtime, connection_cards, 'Regular Staff connection result');
+  }
+
+  async record<T>(
+    conversation: string,
+    work: (tx: TransactionSql) => EventMutation<T>,
+  ): Promise<T> {
+    return await this.shield_operation(() =>
+      this.runtime.core.record_events_transaction(conversation, work),
+    );
+  }
+  create(
+    tx: TransactionSql,
+    { ctx, conversation, account_id, card }: NewCard,
+    state: ConnectionCardRowBody['state'],
+  ): EventMutation<string> {
+    const body: ConnectionCardRowBody = {
+      kind: 'connection_card',
+      card_id: randomUUID(),
+      card,
+      words: card_words({ card, state }),
+      state,
+      delivery: null,
+    };
+    insert_card(tx, body, {
+      conversation_id: conversation,
+      requester_kind: ctx.principal.kind,
+      requester_id: ctx.principal.id,
+      account_id,
+      created_at: this.runtime.now(),
+    });
+    return { value: body.card_id, payloads: [connection_cards.tables.event(body)] };
+  }
+  /** Gives the card that already waits for the same thing in this conversation, or a new one. */
+  create_once(
+    tx: TransactionSql,
+    wanted: NewCard,
+    is_same: (card: ConnectionCard) => boolean,
+  ): EventMutation<string> {
+    const waiting = pending_cards(tx, wanted.conversation).find((other) =>
+      is_same(connection_cards.tables.decode(JSON.parse(other.body)).card),
+    );
+    if (waiting) return { value: waiting.card_id, payloads: [] };
+    return this.create(tx, wanted, 'pending');
+  }
+  async change(
+    card_id: string,
+    work: (tx: TransactionSql, body: ConnectionCardRowBody) => CardMutation,
+  ): Promise<ConnectionCardRowBody> {
+    const { database, core } = this.runtime;
+    const { conversation_id } = database.read((sql) => connection_cards.row(sql, card_id));
+    return await this.shield_operation(async () => {
+      const attempt = await core.record_events_transaction(conversation_id, (tx) =>
+        work(tx, connection_cards.read(tx, card_id)),
+      );
+      return await this.dispatch(card_id, attempt);
+    });
+  }
+  tell_agent(tx: TransactionSql, body: ConnectionCardRowBody, message: string): CardMutation {
+    return this.send(tx, body, `${card_title(body.card)} (card ${body.card_id}). ${message}`);
+  }
+  private send(tx: TransactionSql, body: ConnectionCardRowBody, prompt: string): CardMutation {
+    const attempt_id = randomUUID();
+    const now = this.runtime.now();
+    connection_cards.add_attempt(tx, body, {
+      attempt_id,
+      sender_message_id: 'connection-card:' + attempt_id,
+      prompt,
+      now,
+    });
+    return { value: attempt_id, payloads: [connection_cards.update(tx, body, now)] };
+  }
+  async retry_delivery(card_id: string): Promise<ConnectionCardRowBody> {
+    return await this.change(card_id, (tx, body) =>
+      body.delivery?.status === 'refused'
+        ? this.send(tx, body, connection_cards.attempt(tx, body.delivery.attempt_id)!.prompt)
+        : { value: null, payloads: [] },
+    );
+  }
+  /** The full result of an allowed action, for the agent that asked. */
+  result(ctx: RequestContext, card_id: string): unknown {
+    return this.runtime.database.read((sql) => {
+      const row = connection_cards.row(sql, card_id);
+      if (ctx.principal.kind !== 'owner' && row.conversation_id !== ctx.conversationId)
+        throw new PlannerError(
+          'agent_forbidden',
+          'Only the agent that asked can read this result.',
+        );
+      const body = connection_cards.read(sql, card_id);
+      return {
+        card_id,
+        state: body.state,
+        outcome: body.card.type === 'action' ? body.card.outcome : null,
+        result: row.result === null ? null : (JSON.parse(row.result) as unknown),
+      };
+    });
+  }
+  /**
+   * Ends cards that must not lead to an action now, and tells their agents. Such a card waits, or
+   * its agent did not use its "Allow once" yet.
+   */
+  async close(
+    applies: (card: ConnectionCard, created_at: number) => boolean,
+    message: string,
+    end: (body: ConnectionCardRowBody) => void,
+  ): Promise<void> {
+    for (const row of this.runtime.database.read((sql) => open_cards(sql))) {
+      if (!applies(connection_cards.tables.decode(JSON.parse(row.body)).card, row.created_at))
+        continue;
+      await this.change(row.card_id, (tx, body) => {
+        if (!open_cards(tx).some(({ card_id }) => card_id === row.card_id))
+          return { value: null, payloads: [] };
+        end(body);
+        return this.tell_agent(tx, body, message);
+      });
+    }
+  }
+  async close_for_account(account_id: string, message: string): Promise<void> {
+    await this.close(
+      (card) => card.type !== 'sign_in' && card.account_id === account_id,
+      message,
+      (body) => (body.state = 'canceled'),
+    );
+  }
+  /** The person can have answered after the backup, so an answer now can do the same thing twice. */
+  async close_after_restore(restored_at: number): Promise<void> {
+    await this.close(
+      (card, created_at) => card.type !== 'sign_in' && created_at <= restored_at,
+      'Regular Staff went back to a backup, so this request ended. It can have happened after the backup. Look at the service before you ask again.',
+      (body) => (body.state = 'canceled'),
+    );
+  }
+  /** After a stop in the middle of an action, its agent must hear that nobody knows the outcome. */
+  async tell_unknown_outcomes(): Promise<void> {
+    for (const { card_id } of this.runtime.database.read((sql) => untold_unknown_cards(sql)))
+      await this.change(card_id, (tx, body) =>
+        this.tell_agent(tx, body, `The User allowed this. ${NO_ANSWER_MESSAGE}`),
+      );
+  }
+}
+
+function card_title(card: ConnectionCard): string {
+  switch (card.type) {
+    case 'sign_in':
+      return `Sign-in for ${card.service_name}`;
+    case 'action':
+      return `${card.service_name}: ${card.tool ?? 'direct request'}`;
+    case 'script':
+      return `${card.service_name}: script ${card.script_name}`;
+    case 'permission_change':
+      return `Permissions of ${card.service_name}`;
+  }
+}
