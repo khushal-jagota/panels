@@ -14,7 +14,6 @@ import { DEFAULT_LIMITS, MAX_CONCURRENT_RUNS } from './configuration.ts';
 import { read_agent_activity } from './agent_activity.ts';
 import { prepare_admission } from './admission.ts';
 import { run_requester, claim_run, complete_run, interrupt_abandoned_runs } from './run_actions.ts';
-import { connection_paths } from '../connections/configuration.ts';
 import { observe_shutdown } from '../conversation/shutdown.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 export interface SourceDispatcherOptions {
@@ -149,17 +148,18 @@ export class SourceDispatcher {
     let result: RunResult;
     try {
       context.assert_database_owned();
-      const [admission, credentials] = prepare_admission(context.database, run, {
-        key_path: connection_paths(context.config.db_path).key,
-        limits: this.options.runtime_limits ?? {
+      const admission = prepare_admission(
+        context.database,
+        run,
+        this.options.runtime_limits ?? {
           ...DEFAULT_LIMITS,
           wall_seconds: context.config.measure_source_timeout_seconds,
         },
-      });
+      );
       if (this.stopped) runtime.cancel(run.id);
       result = await runtime.execute(
         admission,
-        credentials,
+        context.saved_keys,
         (query) => context.database.read((sql) => read_agent_activity(sql, query, run.frozen_at)),
         this.service_of(run),
       );

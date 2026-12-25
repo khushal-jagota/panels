@@ -11,7 +11,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { issue_launch_token } from '../agent_identity/data.ts';
 import { createApp } from '../app.ts';
 import { create_connections } from '../connections/compose.ts';
-import { connection_paths } from '../connections/configuration.ts';
+import { connection_paths } from '../connections/vault.ts';
 import { ConnectorProcess } from '../connections/connector/process.ts';
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
@@ -31,6 +31,7 @@ import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { monotonic_seconds } from '../lifecycle/configuration.ts';
 import { setup } from './conversation_core_fixture.ts';
 import { create, fixture_path } from './ticket_fixture.ts';
+import { saved_keys_at } from '../testing/saved_keys.ts';
 
 // Risk: an action that the User blocked or did not answer must never reach the service. The
 // connector here is invented, so the test sees each call that arrives.
@@ -188,6 +189,7 @@ async function home() {
     config,
     writes: new ConversationHttpWriteScope(),
     child_processes,
+    saved_keys: saved_keys_at(f.database, config.db_path, 100),
     now: () => 100,
   };
   const operations = create_connections(
@@ -391,7 +393,7 @@ test('an action reaches the service only as the permissions of its account say',
 // Risk: a chart script could pass the permissions, or a night run could wait for an answer that
 // nobody sees. The other tests call the service directly, not from the process of a script.
 test('a chart script uses a service through the same permissions as its agent', async () => {
-  const { f, operations, connector, config, call, connect } = await home();
+  const { f, operations, runtime, connector, config, call, connect } = await home();
   const account: string = (await connect()).json().account_id;
   const { id } = f.database.read((sql) => sql.get<{ id: string }>('SELECT id FROM tickets')!);
   const principal = { kind: 'ticket', id } as const;
@@ -430,6 +432,7 @@ test('a chart script uses a service through the same permissions as its agent', 
       clock,
       config,
       connections: operations,
+      saved_keys: runtime.saved_keys,
       assert_database_owned() {},
     },
     runtime: new Runtime(),

@@ -22,6 +22,7 @@ import type { Config } from '../core/config.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
+import { NOT_TAKEN, NotTaken } from '../core/http/not_taken.ts';
 import { sendFile } from '../core/http/static.ts';
 import { trusted_ingress_login } from '../core/http/middleware.ts';
 import { is_executor_link_connection } from '../core/http/executor_link.ts';
@@ -70,7 +71,7 @@ const SINGLETON = new Set([
   CREDENTIAL,
 ]);
 import { validate_identity } from '../execution_identity.ts';
-import { connection_paths } from '../connections/configuration.ts';
+import type { SavedKeys } from '../connections/keys/index.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { MACHINE_REMOVED_CODE } from '../machines/contracts.ts';
 import { record_kept_work } from '../machines/removal.ts';
@@ -80,6 +81,7 @@ export interface ExecutorHttpServices {
   readonly trial?: HomeUpdateTrial | null;
   readonly config: Config;
   readonly database: Database;
+  readonly saved_keys: SavedKeys;
   readonly registry: HomeExecutorRegistry | null;
   readonly previews?: PreparedPreviewRoutes;
   readonly uploads?: AttachmentUploadService;
@@ -159,6 +161,7 @@ class BodyTooLarge extends PlannerError {
   }
 }
 function error_reply(reply: FastifyReply, error: PlannerError): FastifyReply {
+  if (error instanceof NotTaken) reply.headers(NOT_TAKEN);
   const status =
     error instanceof BodyTooLarge
       ? 413
@@ -355,6 +358,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       ) {
         return reply
           .code(503)
+          .headers(NOT_TAKEN)
           .send({ detail: 'The home update has not admitted machine work yet.' });
       }
     });
@@ -368,8 +372,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       );
     const endpoint_for = async (request: FastifyRequest) => {
       const machine_id = authenticate(request);
-      if (services.registry === null)
-        throw new PlannerError('retry_later', 'executor endpoint unavailable');
+      if (services.registry === null) throw new NotTaken('executor endpoint unavailable');
       return services.registry.ensure(machine_id);
     };
     const current_for = async (request: FastifyRequest) => {
@@ -390,8 +393,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         if (!(error instanceof PlannerError) || error.code === MACHINE_REMOVED_CODE) throw error;
         throw new HttpError(403, error.message);
       }
-      if (services.registry === null)
-        throw new PlannerError('retry_later', 'executor endpoint unavailable');
+      if (services.registry === null) throw new NotTaken('executor endpoint unavailable');
       const endpoint = await services.registry.ensure(machine_id);
       endpoint.record_contact();
       const updates = services.registry.update_service_for(machine_id);
@@ -769,7 +771,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
             'CommandRunCredentialRead',
             MAX_ENVELOPE_BYTES,
           ),
-          connection_paths(services.config.db_path).key,
+          services.saved_keys,
         );
         return typed_reply(reply, value, 'CommandRunCredentialValue');
       }),

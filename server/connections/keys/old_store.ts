@@ -10,12 +10,10 @@ import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import type { Config } from '../../core/config.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
-import { connection_paths } from '../configuration.ts';
-import { open_connector_key } from '../connector/key.ts';
+import type { CredentialWriteOptions } from './actions.ts';
 import type { CredentialSecret } from './contracts.ts';
 import * as data from './data.ts';
 import { decode_secret, validate_secret } from './logic/validation.ts';
-import { read_secret } from './resolver.ts';
 
 interface OldValue {
   key_id: string;
@@ -35,13 +33,16 @@ export function decrypt_old_value(
     Buffer.concat([decipher.update(old.ciphertext.subarray(0, -TAG_BYTES)), decipher.final()]),
   );
 }
-type MoveConfig = Pick<Config, 'db_path' | 'old_credential_key_path' | 'backup_dir'>;
 const values_to_move = (sql: ReadSql): OldValue[] =>
   sql.all<OldValue>(
     'SELECT key_id,encryption_context,nonce,ciphertext FROM connection_keys_to_move ORDER BY key_id',
   );
 /** A value that cannot be read stays, so that it moves when its key file is back. */
-export function move_old_values(database: Database, config: MoveConfig, now: number): void {
+export function move_old_values(
+  database: Database,
+  old_key_file: string,
+  { vault }: Pick<CredentialWriteOptions, 'vault'>,
+): void {
   const waiting = database.read(values_to_move);
   if (!waiting.length) return;
   const readable: Array<{ key_id: string; secret: CredentialSecret }> = [];
@@ -52,7 +53,7 @@ export function move_old_values(database: Database, config: MoveConfig, now: num
         nonce: Buffer.from(row.nonce),
         ciphertext: Buffer.from(row.ciphertext),
       };
-      const secret = decrypt_old_value(readFileSync(config.old_credential_key_path), old);
+      const secret = decrypt_old_value(readFileSync(old_key_file), old);
       validate_secret(
         secret,
         database.read((sql) => data.read_metadata(sql, row.key_id)).auth_kind,
@@ -63,28 +64,36 @@ export function move_old_values(database: Database, config: MoveConfig, now: num
     }
   }
   if (!readable.length) return;
-  const paths = connection_paths(config.db_path);
-  open_connector_key(database, paths, now);
   database.write((tx) => {
     for (const { key_id, secret } of readable) {
-      data.write_values(tx, key_id, secret, paths.key);
-      if (!isDeepStrictEqual(read_secret(tx, data.read_metadata(tx, key_id), paths.key), secret))
+      data.write_values(tx, key_id, secret, vault);
+      if (!isDeepStrictEqual(data.read_secret(tx, data.read_metadata(tx, key_id), vault), secret))
         throw new Error(`The saved key ${key_id} changed during its move to Connections`);
     }
   });
 }
 /**
  * An update that fails, or a restore by hand, goes back to a backup whose keys need the old file.
- * So the file goes only when no backup holds the old store.
+ * So the file goes only when no backup holds the old store. The same holds for the file of an old
+ * setting that is a saved key now.
  */
-export function remove_old_key_file(database: Database, config: MoveConfig): void {
-  if (!existsSync(config.old_credential_key_path)) return;
-  if (database.read(values_to_move).length || a_backup_needs_the_old_key(config.backup_dir)) return;
-  rmSync(config.old_credential_key_path);
-  try {
-    rmdirSync(dirname(config.old_credential_key_path));
-  } catch {
-    // Another file is in the folder.
+export function remove_old_key_files(
+  database: Database,
+  config: Pick<Config, 'old_credential_key_path' | 'backup_dir'>,
+  moved_in: readonly string[],
+): void {
+  const waiting = database.read(values_to_move).length > 0;
+  const files = [...(waiting ? [] : [config.old_credential_key_path]), ...moved_in].filter((file) =>
+    existsSync(file),
+  );
+  if (!files.length || a_backup_needs_the_old_key(config.backup_dir)) return;
+  for (const file of files) {
+    rmSync(file);
+    try {
+      rmdirSync(dirname(file));
+    } catch {
+      // Another file is in the folder.
+    }
   }
 }
 function a_backup_needs_the_old_key(backup_dir: string): boolean {

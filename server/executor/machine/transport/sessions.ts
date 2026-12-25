@@ -13,6 +13,7 @@ import type { ClientRequest, IncomingMessage } from 'node:http';
 import type { Socket } from 'node:net';
 import { ExecutorValidationError } from '../../protocol.ts';
 import { ServerLifecycleError } from '../../../lifecycle/contracts.ts';
+import { says_not_taken } from '../../../core/http/not_taken.ts';
 import { HTTP_CONNECT_TIMEOUT_SECONDS } from '../configuration.ts';
 import type {
   ConnectorTable,
@@ -21,7 +22,7 @@ import type {
   MachineLoop,
   ReplyReader,
 } from './contracts.ts';
-import { HttpTimeout, http_error } from './errors.ts';
+import { HttpTimeout, http_error, mark_not_taken } from './errors.ts';
 import { ExecutorLinkAgent } from './executor_link.ts';
 import { close_preview_channel } from '../../../previews/relay.ts';
 function request_origin(address: string): string {
@@ -242,12 +243,13 @@ export class HttpSessions {
       request.signal?.throwIfAborted();
       session = this.session(request.loop);
     } catch (error) {
-      return Promise.reject(error);
+      return Promise.reject(mark_not_taken(error));
     }
+    const sent = { can_have_effect: false };
     let resolve!: (value: T) => void, reject!: (error: unknown) => void;
     const reply = new Promise<T>((yes, no) => {
       resolve = yes;
-      reject = no;
+      reject = (error) => no(sent.can_have_effect ? error : mark_not_taken(error));
     });
     let failure_marked = false;
     const note_failure = () => {
@@ -264,7 +266,7 @@ export class HttpSessions {
     };
     const operation = this.retain(
       session,
-      this.perform(session, request, headers, consume, resolve, reject, note_failure),
+      this.perform(session, request, headers, consume, resolve, reject, note_failure, sent),
     );
     void operation.then(resolve, (error: unknown) => {
       note_failure();
@@ -280,6 +282,7 @@ export class HttpSessions {
     resolve: (value: T) => void,
     reject: (error: unknown) => void,
     note_failure: () => void,
+    sent: { can_have_effect: boolean },
   ): Promise<T> {
     const probe = async (origin: string): Promise<unknown> => {
       // A separate retained session avoids a limit-one lease reply blocking its own probe.
@@ -392,10 +395,11 @@ export class HttpSessions {
       if (session.closing) socket.destroy();
       if (socket.connecting) {
         connect = setTimeout(() => fail(new HttpTimeout()), HTTP_CONNECT_TIMEOUT_SECONDS * 1000);
-        socket.once(target.protocol === 'https:' ? 'secureConnect' : 'connect', () =>
-          clearTimeout(connect),
-        );
-      }
+        socket.once(target.protocol === 'https:' ? 'secureConnect' : 'connect', () => {
+          clearTimeout(connect);
+          sent.can_have_effect = true;
+        });
+      } else sent.can_have_effect = true;
       if (input.read_timeout !== undefined) {
         read_socket = socket;
         socket.setTimeout(input.read_timeout * 1000);
@@ -412,6 +416,7 @@ export class HttpSessions {
       request.once('error', reject);
       request.once('response', (incoming) => {
         response = incoming;
+        if (says_not_taken(incoming.headers)) sent.can_have_effect = false;
         if ((incoming.statusCode ?? 0) >= 400) note_failure();
         consumer = (async () => {
           // A proxy can answer while the server is down. This is no authority to consume

@@ -487,6 +487,7 @@ test('HTTP reports require the new inventory contract and only the owner and Chi
     database: f.database,
     clock: new TestClock('2026-12-03T00:00:00Z'),
     config: {
+      db_path: '/unused/db.sqlite',
       trusted_ingress_provider: 'test',
       apns: { bundle_ids: [device.bundle_id] },
       trusted_ingress_canonical_origin: 'https://test.invalid',

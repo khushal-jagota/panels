@@ -3,7 +3,6 @@ export type ChecksumManifest = Record<string, string>;
 export interface ServerStatePaths {
   readonly server_root: string;
   readonly database_path: string;
-  readonly connections_key_path: string;
   readonly apns_key_path?: string | null;
   readonly update_token_path?: string | null;
 }
