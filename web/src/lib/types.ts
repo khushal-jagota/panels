@@ -177,7 +177,7 @@ export type TicketFieldApproval = {
   sent_back?: { copies_due?: true; files_without_copy?: string[] };
 };
 
-export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, string | null> & {
+export type TicketDetail = Partial<ReviewChoices> & EmployeeConfigurationSnapshot & {
   /** Missing in an older decoded body means unobserved, never compatible. */
   machine_id?: string;
   machine_name?: string | null;
@@ -219,6 +219,8 @@ export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, 
   unresolved_decision_feedback?: UnresolvedDecisionFeedback[];
   worker_error_reason?: string;
   worker_error_detail?: string;
+  /** Why the Worker waits for GitHub before it starts. */
+  github_wait?: string;
   awaiting_reply?: boolean;
   awaiting_answer?: boolean;
   awaiting_approval?: boolean;
@@ -228,7 +230,10 @@ export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, 
   worker_setup?: import("./navigation/contracts").WorkerSetup | null;
 };
 
-export type EmployeeConfigurationSnapshot = LaunchConfiguration<string, string | null>;
+export type EmployeeConfigurationSnapshot = LaunchConfiguration<string, string | null> & {
+  /** Null: nobody chose an account, so the default runs. Absent: the owner has none, as a Worker type. */
+  employee_account_id?: string | null;
+};
 
 export type TicketDeletionResponse = {
   ok: true;
@@ -389,4 +394,5 @@ export type ManagerWorkspaceContent = Pick<ManagerWorkspace, "goal" | "recap"> &
   recap_updated_at: number | null;
   recap_requested_at: number | null;
   machine_id: string;
+  cloud?: import("../../../server/shared/cloud").CloudView | null;
 };

@@ -46,7 +46,8 @@ import {
   type ConversationCompositionContext,
   type StartedServer,
 } from '../core/start.ts';
-import { open_executor_link, type ExecutorLinkListener } from '../core/http/executor_link.ts';
+import { open_executor_link } from '../core/http/executor_link.ts';
+import type { PrivateSocket } from '../core/http/private_socket.ts';
 import { OWNER } from '../core/contracts.ts';
 import { bootstrap_application } from '../environments/bootstrap.ts';
 import { seed_shipped_worker_types } from '../worker_types/shipped.ts';
@@ -264,7 +265,7 @@ let registry!: HomeExecutorRegistry;
 let core!: SqliteProcessConversationSystem;
 let bound!: ReturnType<typeof compose_production_backends>;
 let home: StartedServer | undefined;
-let localLink: ExecutorLinkListener | null = null;
+let localLink: PrivateSocket | null = null;
 let cliEnvironment: NodeJS.ProcessEnv;
 async function startHome() {
   let http!: HttpServer;
@@ -514,6 +515,7 @@ async function addWorker(peer: Companion, ordinal: number) {
   const conversation = 'preview_load_' + randomUUID().replaceAll('-', '');
   await core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id: conversation,
       backend_key: parse_backend_instance_id('codex'),
       model: 'sample-primary',

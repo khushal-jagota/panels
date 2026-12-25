@@ -1,5 +1,8 @@
 import type { Principal } from '../core/contracts.ts';
-import type { CredentialRequestRowBody } from '../shared/conversationView.ts';
+import type {
+  ConnectionCardRowBody,
+  CredentialRequestRowBody,
+} from '../shared/conversationView.ts';
 import type { MessageContent, MessageImage, MessageFile } from './message_content.ts';
 import {
   AnswerFate,
@@ -12,6 +15,7 @@ import type { RefusalCode } from './contracts.ts';
 
 export const ConversationEventKind = {
   credential_request: 'credential_request',
+  connection_card: 'connection_card',
   prompt: 'prompt',
   agent_turn_started: 'agent_turn_started',
   background_task_started: 'background_task_started',
@@ -721,17 +725,21 @@ export class TurnEndedEventPayload {
   readonly automatic_compaction_result: AutomaticCompactionResult | null;
   /** The saved session identifier is gone, so only a new conversation can continue. */
   readonly saved_session_missing: boolean;
+  /** Only a new sign-in at the home helps. */
+  readonly sign_in_needed: boolean;
   constructor(values: {
     ending: ConversationTurnEnding;
     error_summary?: string | null;
     automatic_compaction_result?: AutomaticCompactionResult | null;
     saved_session_missing?: boolean;
+    sign_in_needed?: boolean;
   }) {
     this.ending = values.ending;
     this.error_summary = values.error_summary === undefined ? null : values.error_summary;
     this.automatic_compaction_result =
       values.automatic_compaction_result === undefined ? null : values.automatic_compaction_result;
     this.saved_session_missing = values.saved_session_missing ?? false;
+    this.sign_in_needed = values.sign_in_needed ?? false;
   }
 }
 
@@ -795,6 +803,14 @@ export class CredentialRequestEventPayload {
   }
 }
 
+export class ConnectionCardEventPayload {
+  readonly kind = ConversationEventKind.connection_card;
+  readonly card: ConnectionCardRowBody;
+  constructor(values: { card: ConnectionCardRowBody }) {
+    this.card = values.card;
+  }
+}
+
 export class AgentMessageDeltaFrame {
   readonly text_delta: string;
   constructor(values: { text_delta: string }) {
@@ -820,6 +836,7 @@ export type ConversationEventPayload =
   | BackgroundTaskStartedEventPayload
   | BackgroundTaskEndedEventPayload
   | CredentialRequestEventPayload
+  | ConnectionCardEventPayload
   | PromptEventPayload
   | PromptDeliveryRefusedEventPayload
   | PromptDeliveryUncertainEventPayload

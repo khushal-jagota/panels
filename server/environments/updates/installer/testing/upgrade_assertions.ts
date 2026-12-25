@@ -1,4 +1,8 @@
+import { agent_accounts_upgrade } from '../../../../agent_accounts/testing/upgrade.ts';
+import { account_readings_upgrade } from '../../../../conversation/account_readings/upgrade.ts';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import type { CredentialMetadata, CredentialSecret } from '../../../../connections/keys/index.ts';
 import { application_schema_seed } from '../../../../core/database/admission.ts';
 import type { ReadSql, TransactionSql } from '../../../../core/database/contracts.ts';
 import {
@@ -10,6 +14,24 @@ import { HOME_MACHINE_ID } from '../../../../execution_identity.ts';
 import { read_work_activity } from '../../../../measure_sources/work_activity.ts';
 import { read_resume_attempt } from '../../../../tickets/data/step_attempts.ts';
 import { agent_request_digest } from '../../../../message_delivery/data/agent_receipts.ts';
+
+/** Values that an earlier server encrypted with an invented key. */
+export const old_saved_keys = JSON.parse(
+  readFileSync(
+    new URL('../../../../connections/keys/fixtures/python-cipher.json', import.meta.url),
+    'utf8',
+  ),
+) as {
+  key_hex: string;
+  credentials: Array<{
+    metadata: CredentialMetadata;
+    version: number;
+    associated_data_hex: string;
+    nonce_hex: string;
+    ciphertext_hex: string;
+    secret: CredentialSecret;
+  }>;
+};
 
 // Every new step supplies a starting state and a result to compare after the installer runs.
 // Keep the checks after publication so older homes still exercise them.
@@ -930,6 +952,8 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { html: 0 },
     };
   },
+  ts_20270216_agent_accounts: agent_accounts_upgrade,
+  ts_20270215_account_readings: account_readings_upgrade,
   ts_20270215_review_final_page() {
     // Review shows its own final page until The Boss makes one.
     return {
@@ -991,7 +1015,7 @@ const assertions: Record<string, UpgradeAssertion> = {
               {
                 project_id: 'fern_logs',
                 name: 'logs-2',
-                repository_url: 'git@github.com:fern/logs',
+                repository_url: 'https://github.com/fern/logs.git',
                 default_branch: null,
                 ticket_use: 'main',
                 created_at: 7,
@@ -1658,6 +1682,281 @@ const assertions: Record<string, UpgradeAssertion> = {
           { subject_key: 'tickets', notification_type: 'assigned', enabled: 1 },
         ],
         accepts_urgent: { yes: 1 },
+      },
+    };
+  },
+  ts_20270212_connections() {
+    // New tables only. A home has no connected account and no switch before this step.
+    const tables = [
+      'connection_accounts',
+      'connection_tool_choices',
+      'connection_script_approvals',
+      'connection_permission_changes',
+      'connection_cards',
+      'connection_card_delivery_attempts',
+      'connection_files',
+      'connection_dangerous_mode',
+      'connection_store',
+    ];
+    return {
+      // The GitHub step adds its own account.
+      read: (sql) =>
+        tables.map((table) =>
+          sql.get<{ rows: number }>(
+            `SELECT count(*) AS rows FROM ${table}` +
+              (table === 'connection_accounts' ? " WHERE service!='github'" : ''),
+          ),
+        ),
+      expected: tables.map(() => ({ rows: 0 })),
+    };
+  },
+  ts_20270213_connection_keys(tx) {
+    const [saved] = old_saved_keys.credentials;
+    const { metadata } = saved!;
+    tx.run(
+      `INSERT INTO credentials(id,scheme,name,auth_kind,encryption_version,encryption_context,nonce,
+        ciphertext,revision,created_at,updated_at) VALUES(?,'local',?,?,?,?,?,?,4,5,6)`,
+      [
+        metadata.id,
+        metadata.reference.name,
+        metadata.auth_kind,
+        saved!.version,
+        Buffer.from(saved!.associated_data_hex, 'hex'),
+        Buffer.from(saved!.nonce_hex, 'hex'),
+        Buffer.from(saved!.ciphertext_hex, 'hex'),
+      ],
+    );
+    tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,
+      identity_environment_variables,created_at) VALUES('keys','codex','garden','full',0,'[]',1)`);
+    tx.run(
+      `INSERT INTO credential_requests VALUES('asked','keys','chief','chief','{}','{"state":"pending"}',7,8)`,
+    );
+    tx.run(
+      `INSERT INTO credential_request_delivery_attempts VALUES('told','asked','sent','Saved.','queued',NULL,9)`,
+    );
+    return {
+      read: (sql) => ({
+        keys: sql.all('SELECT * FROM connection_keys'),
+        to_move: sql.all('SELECT key_id FROM connection_keys_to_move'),
+        requests: sql.all('SELECT * FROM connection_key_requests'),
+        attempts: sql.all(
+          'SELECT attempt_id,request_id,status FROM connection_key_request_delivery_attempts',
+        ),
+        old: sql.all("SELECT name FROM sqlite_schema WHERE name LIKE 'credentials%'"),
+      }),
+      expected: {
+        keys: [
+          {
+            key_id: metadata.id,
+            name: metadata.reference.name,
+            auth_kind: metadata.auth_kind,
+            header_name: null,
+            revision: 4,
+            created_at: 5,
+            updated_at: 6,
+          },
+        ],
+        to_move: [{ key_id: metadata.id }],
+        requests: [
+          {
+            request_id: 'asked',
+            conversation_id: 'keys',
+            requester_kind: 'chief',
+            requester_id: 'chief',
+            request_json: '{}',
+            body: '{"state":"pending"}',
+            created_at: 7,
+            updated_at: 8,
+          },
+        ],
+        attempts: [{ attempt_id: 'told', request_id: 'asked', status: 'queued' }],
+        old: [],
+      },
+    };
+  },
+  ts_20270214_github_connection(tx) {
+    // A home with code on GitHub asks once for the sign-in. An SSH address
+    // becomes the HTTPS address. An address with a login and one of another host stay.
+    const garden = 'https://github.com/invented/garden.git';
+    const addresses: [before: string, after: string][] = [
+      ['ssh://git@ssh.github.com:443/invented/garden', garden],
+      ['git@github.com:invented/garden.git', garden],
+      [garden, garden],
+      ...[
+        'https://invented@github.com/invented/garden',
+        'https://mira:invented@git.example/garden.git',
+        'git@github.example.com:invented/garden',
+      ].map((address): [string, string] => [address, address]),
+    ];
+    // They are the newest Projects, because the colour step numbers the Projects by age.
+    const has_address = tx.get(
+      "SELECT 1 FROM pragma_table_info('projects') WHERE name='repository_url'",
+    );
+    for (const [index, [address]] of has_address ? addresses.entries() : [])
+      tx.run(
+        "INSERT INTO projects(id,name,summary,folder_path,repository_url,default_branch,created_at,updated_at) VALUES(?,?,'',NULL,?,'main',4000000000,4000000000)",
+        [`github_garden_${index}`, `GitHub garden ${index}`, address],
+      );
+    return {
+      read: (sql) => ({
+        accounts: sql.all(
+          "SELECT service,service_name,permission,state,connector_id,sealed_login,checked_at FROM connection_accounts WHERE service='github'",
+        ),
+        repositories: sql.all(
+          "SELECT repository_url,ticket_use,github_account_id FROM project_repositories WHERE project_id LIKE 'github_garden_%' ORDER BY project_id",
+        ),
+        private_repositories: sql.all('SELECT * FROM private_github_repositories'),
+      }),
+      expected: {
+        accounts: has_address
+          ? [
+              {
+                service: 'github',
+                service_name: 'GitHub',
+                permission: 'none',
+                state: 'signed_out',
+                connector_id: null,
+                sealed_login: null,
+                checked_at: null,
+              },
+            ]
+          : [],
+        repositories: has_address
+          ? addresses.map(([, repository_url]) => ({
+              repository_url,
+              ticket_use: 'main',
+              github_account_id: null,
+            }))
+          : [],
+        private_repositories: [],
+      },
+    };
+  },
+  ts_20270215_cloud_computers(tx) {
+    // Older releases have this table under its earlier name, and their own checks cover the rename.
+    const has_presence = tx.get("SELECT 1 FROM sqlite_schema WHERE name='machine_presence'");
+    if (has_presence) {
+      tx.run(
+        "INSERT INTO machines(machine_id,name,icon,color,is_home) VALUES('awake','Awake','laptop','jade',0)",
+      );
+      tx.run("INSERT INTO machine_presence(machine_id,last_lease_at_ms) VALUES('awake',5)");
+    }
+    return {
+      read: (sql) => ({
+        presence: sql.all(
+          "SELECT last_lease_at_ms,asleep_since_ms FROM machine_presence WHERE machine_id='awake'",
+        ),
+        boxes: sql.all('SELECT * FROM cloud_computers'),
+        on: sql.all('SELECT * FROM cloud_switch'),
+      }),
+      expected: {
+        presence: has_presence ? [{ last_lease_at_ms: 5, asleep_since_ms: null }] : [],
+        boxes: [],
+        on: [],
+      },
+    };
+  },
+  ts_20270215_private_texts() {
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS texts FROM connection_private_texts'),
+      expected: { texts: 0 },
+    };
+  },
+  ts_20270216_agent_sign_in_machines() {
+    // Each machine from before the update keeps its own sign-ins.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS machines FROM agent_sign_in_machines'),
+      expected: { machines: 0 },
+    };
+  },
+  ts_20270216_check_waits(tx) {
+    // A schedule wake that waits is still there, in its place, and nobody waits for checks yet.
+    const has_shape = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='manager_schedules'");
+    const wake = {
+      need_key: 'schedule_wake:moss',
+      kind: 'schedule_wake',
+      recipient_kind: 'chief',
+      recipient_id: 'chief',
+      summary: 'Water the moss.',
+      state: 'open',
+      not_before: 30,
+      created_at: 10,
+      updated_at: 20,
+    };
+    const columns = Object.keys(wake).join(',');
+    if (has_shape)
+      tx.run(
+        `INSERT INTO needs(${columns}) VALUES(${columns.replace(/\w+/g, '?')})`,
+        Object.values(wake),
+      );
+    return {
+      read: (sql) => ({
+        wakes: sql.all(`SELECT ${columns} FROM needs WHERE need_key='schedule_wake:moss'`),
+        waits: sql.all('SELECT * FROM check_waits'),
+      }),
+      expected: { wakes: has_shape ? [wake] : [], waits: [] },
+    };
+  },
+  ts_20270216_watch_scripts(tx) {
+    // A notice that waits, and one that is on its way, go on after the update as they were.
+    const columns =
+      'need_key,kind,ticket_id,recipient_kind,recipient_id,summary,state,submission_id,not_before,created_at,updated_at,turn_stop_origin';
+    const has_shape = !!tx.get(
+      "SELECT 1 FROM pragma_table_info('needs') WHERE name='turn_stop_origin'",
+    );
+    const needs = [
+      ['error_alert:t_moss:1:worker', 'open', null, 40],
+      ['error_alert:t_moss:2:worker', 'in_flight', 'notice_moss', null],
+    ].map(([key, state, submission, wait]) => ({
+      need_key: key,
+      kind: 'error_alert',
+      ticket_id: 't_moss',
+      recipient_kind: 'ticket',
+      recipient_id: 't_moss',
+      summary: 'Moss waits.',
+      state,
+      submission_id: submission,
+      not_before: wait,
+      created_at: 10,
+      updated_at: 20,
+      turn_stop_origin: null,
+    }));
+    for (const need of has_shape ? needs : [])
+      tx.run(
+        `INSERT INTO needs(${columns}) VALUES(${columns.replace(/\w+/g, '?')})`,
+        Object.values(need) as (string | number | null)[],
+      );
+    return {
+      read: (sql) => ({
+        needs: sql.all(`SELECT ${columns} FROM needs WHERE ticket_id='t_moss' ORDER BY rowid`),
+        scripts: sql.get('SELECT count(*) AS count FROM watch_scripts'),
+      }),
+      expected: { needs: has_shape ? needs : [], scripts: { count: 0 } },
+    };
+  },
+  ts_20270217_connection_copies() {
+    // No machine has a copy before this release.
+    return {
+      read: (sql) => sql.all('SELECT * FROM connection_copies'),
+      expected: [],
+    };
+  },
+  ts_20270217_ticket_machine_index(tx) {
+    // The index is new and every Ticket survives. A search by machine does not read each Ticket.
+    const tickets = (sql: ReadSql) => sql.all('SELECT id,title,stage FROM tickets ORDER BY id');
+    const before = tickets(tx);
+    return {
+      read: (sql) => ({
+        tickets: tickets(sql),
+        plan: sql
+          .all<{ detail: string }>('EXPLAIN QUERY PLAN SELECT id FROM tickets WHERE machine_id=?', [
+            'awake',
+          ])
+          .map((row) => row.detail),
+      }),
+      expected: {
+        tickets: before,
+        plan: ['SEARCH tickets USING INDEX idx_tickets_machine_id (machine_id=?)'],
       },
     };
   },

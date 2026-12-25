@@ -1,0 +1,107 @@
+/** What the screens and the server say to each other about connections. */
+export type ConnectionPermission = 'none' | 'changes' | 'custom';
+export type ToolChoice = 'allow' | 'ask' | 'off';
+export type ToolEffect = 'read' | 'change' | 'delete' | 'unknown';
+export type AccountState = 'active' | 'signed_out';
+/** How a person connects a service. `service_setup` needs an ID and a secret that the person makes. */
+export type ConnectWay = 'sign_in' | 'key' | 'google' | 'github' | 'service_setup';
+
+export interface CatalogService {
+  service: string;
+  name: string;
+  aliases: string[];
+  categories: number[];
+  /** The place of the icon in the sprite, in pixels. Null shows the first letter. */
+  icon: [number, number] | null;
+  /** The recommended way first. */
+  ways: ConnectWay[];
+}
+export interface ServiceCatalog {
+  categories: string[];
+  services: CatalogService[];
+  /** The services that a person sees first. */
+  suggested: string[];
+  /** The categories that the page offers, each with the services that stand first in it. */
+  groups: Array<{ name: string; first: string[] }>;
+}
+/** What one approval lets a script do. */
+export type ScriptCovers = 'reading' | 'everything';
+export interface ApprovedScript {
+  approval_id: string;
+  name: string;
+  covers: ScriptCovers;
+  /** A script of Regular Staff itself. It never asks, so a person can only turn it off. */
+  built_in: boolean;
+}
+export interface ConnectionAccount {
+  account_id: string;
+  service: string;
+  service_name: string;
+  /** The address that the service gives. Null when the service gives none. */
+  name: string | null;
+  auth_type: string;
+  permission: ConnectionPermission;
+  /** The scripts that a person approved, and that ask again without the approval. */
+  scripts: readonly ApprovedScript[];
+  state: AccountState;
+  stopped_at: number | null;
+  updated_at: number;
+}
+/** An account that only the home uses, for the cloud computers of Tickets. */
+export interface CloudAccount {
+  account_id: string;
+  service: string;
+  service_name: string;
+  name: string | null;
+  state: AccountState;
+  /** An active account cannot be disconnected before this is zero. */
+  task_count: number;
+  billing_address: string;
+}
+export interface ConnectionTool {
+  tool: string;
+  /** What a person reads for the name of the tool. */
+  label: string;
+  description: string;
+  effect: ToolEffect;
+  choice: ToolChoice;
+  /** Only a read of one named tool brings this. */
+  input_schema?: Record<string, unknown>;
+}
+export interface SetupField {
+  key: string;
+  label: string;
+  input_type: string;
+  required: boolean;
+  secret: boolean;
+  placeholder: string | null;
+  description: string | null;
+}
+export interface ServiceSetup {
+  service: string;
+  key_ways: Array<{ auth_type: 'api_key' | 'custom_credential'; fields: SetupField[] }>;
+  client_fields: SetupField[];
+  return_address: string;
+  /** Accounts whose setup a new account of this service can use. */
+  saved_setups: Array<{ account_id: string; name: string | null }>;
+}
+export interface ConnectStarted {
+  attempt_id: string;
+  sign_in_url: string;
+  /** The person types this on the page at `sign_in_url`. Only GitHub uses it. */
+  user_code?: string;
+  expires_at: number;
+}
+export interface ConnectAttempt {
+  attempt_id: string;
+  state: 'waiting' | 'connected' | 'not_approved' | 'timed_out' | 'failed';
+  account_id: string | null;
+  /** Why it failed, when the service or its program says so. */
+  message?: string;
+}
+export interface PermissionSnapshot {
+  permission: ConnectionPermission;
+  /** What a tool without its own choice does under Custom. Null before the first Custom. */
+  custom_base: 'none' | 'changes' | null;
+  choices: Record<string, ToolChoice>;
+}

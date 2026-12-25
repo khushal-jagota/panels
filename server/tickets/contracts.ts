@@ -1,7 +1,9 @@
+import type { KeptCloudWork } from '../shared/cloud.ts';
 import { NEED_BY_GROUP } from './logic/status_presentation.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
+import type { ReviewerKind } from '../shared/identity.ts';
 import type { NumericJSON } from '../core/http/numeric_json.ts';
-import type { LaunchConfiguration } from '../drivers/core/launch_configuration.ts';
+import type { AccountLaunchConfiguration } from '../drivers/core/launch_configuration.ts';
 import type { TicketWorkflowDefinition, StageOwnershipMode } from '../worker_types/contracts.ts';
 export type { StageOwnershipMode };
 export const TITLE_MAX_CHARS = 200;
@@ -11,7 +13,7 @@ export class StoredTicketIntegrityError extends PlannerError {
   }
 }
 export type ProposalId = number | bigint;
-export type DecisionHolder = Principal & { kind: 'owner' | 'chief' | 'manager' | 'agent' };
+export type DecisionHolder = Principal & { kind: ReviewerKind };
 export type StageReviewers = Record<string, Principal | null>;
 export interface DecisionCommand {
   expected_stage_reviewers?: StageReviewers;
@@ -112,7 +114,7 @@ export interface ProposalCommandRun {
   run_record: string;
   checkout_changed: boolean;
 }
-export type EmployeeLaunchConfiguration = LaunchConfiguration<string, string | null>;
+export type EmployeeLaunchConfiguration = AccountLaunchConfiguration<string, string | null>;
 export interface ResolvedTicketCreationContext {
   machine_id: string;
   locale: TicketLocale;
@@ -201,6 +203,8 @@ export interface TicketDeletionPreview {
   manager_id: string | null;
   blocks: { id: string; title: string }[];
   stop_required: boolean;
+  /** The work that only its cloud computer has. Null for a Ticket without one. */
+  cloud: KeptCloudWork | null;
   confirmation: string;
 }
 export interface TicketDeletion {

@@ -1,5 +1,5 @@
 import type { ReadSql } from '../../../core/database/contracts.ts';
-import { list_machines } from '../../../machines/data.ts';
+import { list_all_machines } from '../../../machines/data.ts';
 import { read_presence } from '../../../executor/home_presence_store.ts';
 import { judge_presence } from '../../../executor/logic/presence.ts';
 import type { FailureSource } from '../../../failure_records/contracts.ts';
@@ -14,7 +14,7 @@ export function failure_sources(sql: ReadSql, now: number): FailureSource[] {
       identity: JSON.parse(row.identity_json) as ClientIdentity,
       at: row.last_seen_at * 1000,
     }));
-  const sources: FailureSource[] = list_machines(sql).map(({ machine_id, name }) => {
+  const sources: FailureSource[] = list_all_machines(sql).map(({ machine_id, name }) => {
     const presence = read_presence(sql, machine_id);
     const client = clients.find(
       (c) => c.identity.kind === 'machine' && c.identity.device_id === machine_id,

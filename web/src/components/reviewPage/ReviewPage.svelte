@@ -77,7 +77,7 @@
 <ActionButtons actions={page.actions}>
   {#snippet frame(runAction)}
     {#key page.file}
-      <ReviewPageFrame file={page.file} {facts} onact={(press, trigger) => pressed(press, trigger, runAction)} {onstop}>
+      <ReviewPageFrame file={page.file} charts={page.charts ?? []} {facts} onact={(press, trigger) => pressed(press, trigger, runAction)} {onstop}>
         {#snippet message()}
           {#if returnError}<ErrorLine error={returnError} />{/if}
           <div class="message" data-review-page-message>

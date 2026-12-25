@@ -426,7 +426,6 @@
   /* The shell's nav bar. A screen that has to be exactly as tall as the space it was
      given works it out from the viewport, so its height has to be a value and not a
      number written twice. */
-  --shell-nav-height: 50px;
 
   --border-hairline: 1px;
   --border-strong: 2px;
@@ -1286,4 +1285,9 @@
 
 @media (max-width: 720px) {
   :root { --msg-box-w: 264px; --msg-box-h: 300px; --msg-card-w: 264px; }
+}
+
+/* The largest text on the smallest phone: a long word must still fit in a title. */
+@media (max-width: 265px) {
+  :root { --type-page-title: 22px; }
 }

@@ -1,0 +1,17 @@
+/** The connected accounts of one service. Other areas ask here and never read the table. */
+import type { ReadSql } from '../core/database/contracts.ts';
+import type { AccountState } from '../shared/connections.ts';
+import { list_accounts } from './accounts/data.ts';
+
+export interface ConnectedAccount {
+  readonly account_id: string;
+  /** The name of the person or the company at the service. Null before the first sign-in. */
+  readonly name: string | null;
+  readonly state: AccountState;
+}
+/** The first account that the person connected stands first. */
+export function connected_accounts(sql: ReadSql, service: string): ConnectedAccount[] {
+  return list_accounts(sql)
+    .filter((row) => row.service === service)
+    .map(({ account_id, name, state }) => ({ account_id, name, state }));
+}

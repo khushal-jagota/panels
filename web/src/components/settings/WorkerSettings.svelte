@@ -19,6 +19,7 @@
   import { settingsHref } from "../../lib/settings/address";
   import { launchModelParts } from "../../lib/settings/launchModel";
   import { labelize, workerTypeName } from "../../lib/ui";
+  import { wideLayout } from "../../lib/stage/frame.svelte";
 
   /* Workers: one row per Worker type with its stage count and model. A Worker type's page
      holds its model beside the title, the path of its stages with one open stage, and the
@@ -81,7 +82,7 @@
     <SettingsRead error={workers.error} hasData={workers.data !== undefined} onRetry={() => workers.refetch()} loadingText="Loading task types…" rows={8}>
       <label class="settings-search">
         <PageIcon name="search" />
-        <input type="search" aria-label="Find a task type or model" placeholder="Find a task type or model" autocomplete="off" bind:value={search} />
+        <input type="search" aria-label="Find a task type or model" placeholder={wideLayout.current ? "Find a task type or model" : "Find a type"} autocomplete="off" bind:value={search} />
       </label>
       <SettingsSection first>
         {#if shownReadError(manifests.error, manifests.data !== undefined)}

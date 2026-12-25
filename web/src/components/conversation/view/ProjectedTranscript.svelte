@@ -14,6 +14,7 @@
   import { compareItems } from '../../../lib/conversation/view/reader.svelte';
   import type { ConversationViewItem, ConversationViewRow, ViewHistoryScope, ViewPageCursor } from '../../../lib/conversation/view/contracts';
   import type { BackendModel } from '../../../lib/conversation/wire';
+  import type { CloudStatusLine } from '../../../lib/cloud/words';
   import TurnAnchor from '../TurnAnchor.svelte';
   import ProjectedRow from './ProjectedRow.svelte';
   import HistoryGap from './HistoryGap.svelte';
@@ -22,7 +23,7 @@
   import TranscriptStatusRow from '../TranscriptStatusRow.svelte';
   import SystemLine from '../SystemLine.svelte';
   import { isOwnMessage, TURN_STOPPED_STATUS } from '../../../lib/conversation/transcript';
-  let { initialRows, activityUncertain = false,
+  let { initialRows, activityUncertain = false, cloudLine = null,
     destinationName, reader, controller, models, ownSenderLabel, outgoingMessages = [], withdrawnDisplayIds = new Set<string>(), onStopDrawingMessage, onSendAgain }: {
       initialRows: number;
       controller: ThreadController;
@@ -31,6 +32,8 @@
       onStopDrawingMessage?: (id:string)=>Promise<void>|void;
       onSendAgain?: (id:string)=>Promise<void>|void;
       activityUncertain?: boolean;
+      /** The start or the wake of a cloud computer, where no status line stands below. */
+      cloudLine?: CloudStatusLine | null;
     destinationName?: string;
       reader: ConversationViewReader;
       models: readonly BackendModel[];
@@ -100,7 +103,7 @@
       const running = !item.settled || (stillWorking(item) && item.key === newestTurnKey);
       return !running && !item.stopped && item.ending !== 'interrupted';
   }
-  const showWorking = $derived(focus && !activityUncertain &&
+  const showWorking = $derived(focus && !activityUncertain && cloudLine === null &&
       (reader.status?.activity === 'working' || background && workTurn?.key === newestTurnKey) &&
       !reader.pages.some(page => page.scope.kind === 'timeline' && page.newer));
   function stillWorking(item: ConversationViewItem & { kind: 'turn' }): boolean {
@@ -125,7 +128,7 @@
   }
   type Rhythm = 'first' | 'turn' | 'break' | 'same' | 'item' | 'meta' | 'block' | 'row' | 'none';
   type Beat = 'own' | 'end' | 'work' | 'prose' | 'other';
-  const ITEM_ROWS: ReadonlySet<string> = new Set(['tool_call', 'background_task_started', 'background_task_ended', 'message_to_agent', 'safety_check_refused', 'system_notice', 'command_reply', 'ticket_created', 'package_drafted', 'proposal_filed', 'proposal_decided', 'permission_ask', 'user_input', 'credential_request', 'agent_turn_started']);
+  const ITEM_ROWS: ReadonlySet<string> = new Set(['tool_call', 'background_task_started', 'background_task_ended', 'message_to_agent', 'safety_check_refused', 'system_notice', 'command_reply', 'ticket_created', 'package_drafted', 'proposal_filed', 'proposal_decided', 'permission_ask', 'user_input', 'credential_request', 'connection_card', 'agent_turn_started']);
   /** A refused, uncertain or discarded message can carry no sender; its label decides. */
   function ownMessage(item: ConversationViewItem & { kind: 'row' }): boolean {
       const body = item.body.kind === 'inline' ? item.body.value : null;
@@ -318,6 +321,11 @@
   {#if showWorking}
     <ViewItem itemKey="working" rhythm={clockGap}>
       <TurnAnchor focus active workingSinceUnixMilliseconds={reader.workStartedAt} />
+    </ViewItem>
+  {/if}
+  {#if cloudLine}
+    <ViewItem itemKey="cloud" rhythm={clockGap}>
+      <TurnAnchor active label={cloudLine.words} workingSinceUnixMilliseconds={cloudLine.since_ms} />
     </ViewItem>
   {/if}
   {#if liveOutput}

@@ -44,7 +44,7 @@ export async function run(
         ).run_review_page_command(invocation);
       case 'credential':
         return await (
-          await import('../credentials/cli/index.ts')
+          await import('../connections/keys/cli/index.ts')
         ).run_credential_command(invocation);
       case 'measure':
         return await (await import('../measures/cli/index.ts')).run_measure_command(invocation);
@@ -52,12 +52,26 @@ export async function run(
         return await (await import('../attention/cli/index.ts')).run_attention_command(invocation);
       case 'package':
         return await (await import('../packages/cli.ts')).run_package_command(invocation);
+      case 'account':
+        return await (
+          await import('../agent_accounts/cli/index.ts')
+        ).run_account_command(invocation);
       case 'schedule':
         return await (await import('../schedules/cli.ts')).run_schedule_command(invocation);
+      case 'watch':
+        return await (await import('../watches/cli.ts')).run_watch_command(invocation);
       case 'measure-source':
         return await (
           await import('../measure_sources/cli/index.ts')
         ).run_measure_source_command(invocation);
+      case 'service':
+        if (parsed.command.path[1] === 'as')
+          return await (await import('../github/cli.ts')).run_as_account(invocation);
+        return await (await import('../connections/cli/index.ts')).run_service_command(invocation);
+      case 'agent-sign-in':
+        return await (
+          await import('../agent_sign_ins/cli/index.ts')
+        ).run_agent_sign_in_command(invocation);
       case 'connection':
         return await (
           await import('../environments/vps_metrics/cli.ts')

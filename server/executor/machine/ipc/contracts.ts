@@ -4,6 +4,7 @@ import type { MachineSourceWorkContract } from '../runner/retirement_contracts.t
 import type { MachineMaintenanceContract } from '../runner/maintenance_contracts.ts';
 import type { ChildReference, ExecutorIdentity, MacLocalStatus } from '../../wire.generated.ts';
 import type { MachineHttpClient } from '../transport/http.ts';
+import type { MachineDoor } from '../../../connections/replica/door.ts';
 import type { GatewayOutbox } from './outbox.ts';
 import type { MachineCommandRuns } from '../../../command_runs/machine.ts';
 export interface GatewayRunner
@@ -25,9 +26,16 @@ export interface GatewayOptions {
     readonly identity: ExecutorIdentity;
     status(admission_stopped: boolean): MacLocalStatus;
   };
+  /** It knows if the home answers, and what a copy can do without it. */
+  readonly connections: Pick<MachineDoor, 'run' | 'look' | 'only_at_home'>;
   readonly client:
     | (Pick<MachineHttpClient, 'read'> &
-        Partial<Pick<MachineHttpClient, 'upload_message_attachment' | 'command_run_credential'>>)
+        Partial<
+          Pick<
+            MachineHttpClient,
+            'upload_message_attachment' | 'command_run_credential' | 'service_call'
+          >
+        >)
     | null;
   readonly request_exit: () => void;
   readonly settle_catalogs: (signal: AbortSignal) => Promise<void>;

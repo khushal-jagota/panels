@@ -35,6 +35,7 @@ import {
   refuse_message_the_ticket_would_drop,
   ticket_run_choice,
 } from '../tickets/data/index.ts';
+import { needs_new_cloud_computer, replace_cloud_computer } from '../work_moves/removed_machine.ts';
 import { read_manager, update_manager_launch_configuration } from '../managers/data.ts';
 import { manager_lifecycle_lock } from '../managers/service.ts';
 import { validate_launch_configuration } from '../managers/launch_settings.ts';
@@ -180,7 +181,7 @@ async function send_message_owned(
         )
       : null;
     if (target !== null && pick)
-      await discover_model(database, machine(), pick.backend_key, pick.model);
+      await discover_model(database, machine(), pick.backend_key, pick.model, pick.account_id);
     return pick;
   };
   const sender = system_message ? null : caller;
@@ -247,8 +248,8 @@ async function send_message_owned(
       delivered = await conversation_start
         .conversation_link_lock(`ticket:${recipient.id}`)
         .run(async () => {
-          const ticket = database.read((sql) => read_ticket(sql, recipient.id));
-          const target = options.conversation_id ?? ticket.conversation_id;
+          let ticket = database.read((sql) => read_ticket(sql, recipient.id));
+          let target = options.conversation_id ?? ticket.conversation_id;
           if (admission !== null) {
             const prior = await admission.preflight(
               database.read((sql) => read_ticket(sql, recipient.id).conversation_id),
@@ -257,6 +258,14 @@ async function send_message_owned(
           }
           if (sender !== null)
             database.read((sql) => refuse_message_the_ticket_would_drop(sql, recipient.id, sender));
+          if (
+            target === ticket.conversation_id &&
+            database.read((sql) => needs_new_cloud_computer(sql, recipient.id))
+          ) {
+            await replace_cloud_computer(database, conversations, recipient.id, clock.nowUnix());
+            ticket = database.read((sql) => read_ticket(sql, recipient.id));
+            target = null;
+          }
           return conversation_start.send_to_ticket_conversation(
             conversations,
             database,
@@ -341,6 +350,11 @@ async function send_message_owned(
               employee_backend: resolved.backend_key,
               employee_launch_model: resolved.model,
               employee_launch_reasoning_effort: resolved.reasoning_effort,
+              // The conversation keeps its account. The saved one is for the next conversation.
+              employee_account_id:
+                target === null
+                  ? resolved.account_id
+                  : item.manager_launch_configuration.employee_account_id,
             };
             if (target !== null && explicit_choice)
               database.read((sql) => validate_launch_configuration(sql, configuration, item.id));

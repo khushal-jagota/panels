@@ -1,6 +1,7 @@
 import { conversationMotion } from '../surfaceMotion';
 import { observeVisibleViewport, visibleViewport } from '../../keyboardViewport';
 import { visibleHostBounds } from './geometry';
+import { phonePlace } from '../../phone/travel.svelte';
 import { layoutChangesJump } from '../../artifactViewer.svelte';
 
 /** The dock fires this on its host when `data-conversation-dock-transition` is removed, so a
@@ -118,8 +119,9 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
           hovered = !!target && layer.contains(target) && outsideInput(target);
           host.toggleAttribute('data-conversation-dock-hover', hovered);
         }
+        // On a phone the whole page moves instead (lib/phone/pages).
         // Behind an artifact's fade the conversation returns to rest at once: the file covers it.
-        if (previousState !== undefined && from > 0 && !layoutChangesJump()) {
+        if (previousState !== undefined && from > 0 && !phonePlace.on && !layoutChangesJump()) {
           // Keep it bottom anchored throughout return. Rejoining the row is the final step.
           host.setAttribute('data-conversation-dock-transition', '');
           const movingLayer = layer;

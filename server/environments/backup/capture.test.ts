@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
+  existsSync,
+  mkdirSync,
   mkdtempSync,
   openSync,
   readdirSync,
@@ -13,7 +15,7 @@ import {
   closeSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
 import { afterEach, expect, test } from 'vitest';
 import {
@@ -22,6 +24,10 @@ import {
   UpdateSnapshotCheckFailure,
   verify_update_snapshot,
 } from './capture.ts';
+import { restore_database_snapshot } from './restore.ts';
+import { ConnectorClient } from '../../connections/connector/client.ts';
+import { ConnectorProcess } from '../../connections/connector/process.ts';
+import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { apply_retention, check_snapshot, verified_snapshots } from './evidence.ts';
 
 const roots: string[] = [];
@@ -46,7 +52,7 @@ function home() {
 }
 const bytes = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
 
-test('a staged copy larger than the stopped database shrinks to it', async () => {
+test('a staged copy shrinks to the stopped database, and logins come back without their key', async () => {
   // A VACUUM or a freed tail after the staged check leaves a shorter file to match.
   const { database, backups } = home();
   const staged = await stage_database_copy(database, backups);
@@ -59,6 +65,65 @@ test('a staged copy larger than the stopped database shrinks to it', async () =>
   });
   expect(bytes(join(snapshot, 'database.sqlite'))).toBe(bytes(database));
   expect(await check_snapshot(snapshot)).toBeDefined();
+
+  // Risk: the connector writes during a backup, and a snapshot with the key opens each login.
+  const root = dirname(database);
+  for (const name of ['connections', 'connection-secrets']) mkdirSync(join(root, name));
+  writeFileSync(join(root, 'connection-secrets/key'), 'invented key');
+  mkdirSync(join(root, 'agent-sign-ins/pi_coding_agent/agent'), { recursive: true });
+  writeFileSync(join(root, 'agent-sign-ins/pi_coding_agent/agent/auth.json'), 'invented sign-in');
+  const logins = new BetterSqlite3(join(root, 'connections/connect.sqlite'));
+  logins.pragma('journal_mode = WAL');
+  logins.exec("CREATE TABLE logins (sealed TEXT); INSERT INTO logins VALUES ('at the backup')");
+  const with_logins = await create_database_backup(database, backups, 'f'.repeat(40));
+  logins.exec("UPDATE logins SET sealed='later'");
+  logins.close();
+  expect(readdirSync(join(with_logins, 'files'))).toEqual(['connections', 'manifest.json']);
+  rmSync(join(root, 'connection-secrets'), { recursive: true });
+  await restore_database_snapshot(with_logins, database, { live_stopped: true });
+  const restored = new BetterSqlite3(join(root, 'connections/connect.sqlite'));
+  expect(restored.prepare('SELECT sealed FROM logins').pluck().get()).toBe('at the backup');
+  restored.close();
+  expect(existsSync(join(root, 'connection-secrets'))).toBe(false);
+
+  // Risk: a restore by hand brings back a login that its service replaced after the backup. An
+  // update that goes back must take the copy, because the older connector wrote it.
+  rmSync(join(root, 'connections'), { recursive: true });
+  const child_processes = new ChildProcesses();
+  const connect = async (clientId: string) => {
+    const connector = new ConnectorProcess(child_processes, () => ({
+      directory: join(root, 'connections'),
+      encryption_key: Buffer.alloc(32, 7).toString('base64'),
+    }));
+    await new ConnectorClient(connector).save_client('gmail', { clientId, clientSecret: 'x' });
+    await connector.stop();
+  };
+  const live = join(root, 'connections/connect.sqlite');
+  const count = () => {
+    const opened = new BetterSqlite3(live);
+    const found = opened.prepare('SELECT count(*) FROM oauth_client_configs').pluck().get();
+    opened.close();
+    return found;
+  };
+  mkdirSync(join(root, 'connections'));
+  await connect('at-the-backup');
+  const before = new BetterSqlite3(live);
+  before.exec('DELETE FROM oauth_client_configs');
+  before.close();
+  const real = await create_database_backup(database, backups, 'f'.repeat(40));
+  await connect('later');
+  mkdirSync(join(root, 'connection-secrets'));
+  writeFileSync(join(root, 'connection-secrets/key'), Buffer.alloc(32, 7));
+  const by_hand = { live_stopped: true, keep_live_logins: true };
+  await restore_database_snapshot(real, database, by_hand);
+  expect([count(), existsSync(join(root, 'connections/restored'))]).toEqual([1, true]);
+  writeFileSync(join(root, 'connection-secrets/key'), Buffer.alloc(32, 8));
+  await restore_database_snapshot(real, database, by_hand);
+  expect(count()).toBe(0);
+  await connect('later');
+  writeFileSync(join(root, 'connection-secrets/key'), Buffer.alloc(32, 7));
+  await restore_database_snapshot(real, database, { live_stopped: true });
+  expect(count()).toBe(0);
 });
 
 test('a damaged image fails the late check and leaves retention and restore', async () => {

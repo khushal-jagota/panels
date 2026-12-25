@@ -37,6 +37,8 @@ import { ExecutorPaths } from '../executor/machine/configuration.ts';
 import { KeptWorkSearch } from '../executor/machine/removal/kept_work.ts';
 import { server_install_root } from '../executor/machine/server_move/logic.ts';
 import { order_removal, removal_order } from '../executor/machine/removal/order.ts';
+import { copy_folder, store_folder } from '../connections/replica/saved.ts';
+import { COPY_MARKER } from '../skills/native_publication.ts';
 import { remove_once, server_confirms_removal } from '../executor/machine/removal/run.ts';
 import { MachineHttpClient } from '../executor/machine/transport/http.ts';
 import { MachineLeaseLoop, MachinePresence } from '../executor/machine/transport/presence.ts';
@@ -291,6 +293,14 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   s.lease(Number.MAX_SAFE_INTEGER);
   await expect(s.removals.gone(machine_id, HOME_MACHINE_ID)).rejects.toThrow('answers again');
   s.lease(0);
+  const logins = [{ service_name: 'Fictional Notes', account_name: 'Studio' }];
+  database.write((tx) =>
+    tx.run(
+      "INSERT INTO connection_copies(machine_id,account_id,service_name,account_name,sent_at) VALUES(?,'a_1','Fictional Notes','Studio',1)",
+      [machine_id],
+    ),
+  );
+  expect(s.removals.view(machine_id)).toMatchObject({ logins });
 
   // A failure after the write must not hold the work back.
   vi.spyOn(system, 'leave_removed_machine').mockRejectedValueOnce(new Error('no answer'));
@@ -298,6 +308,7 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   expect(operation!.items).toHaveLength(4);
   expect(operation!.items.filter(({ owner }) => owner.kind === 'chief')).toHaveLength(1);
   expect(s.listed()).not.toContain('Studio Mac');
+  expect(database.read(removed_machines_with_work)).toMatchObject([{ count: 0, logins }]);
   expect(read(database, ticket.id)).toMatchObject({
     machine_id: HOME_MACHINE_ID,
     conversation_id: null,
@@ -407,6 +418,7 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   const before = row();
   const seal = vi.fn();
   const loop = new MachineLeaseLoop({
+    can_sleep: () => false,
     client,
     workspace_root: paths.ticket_folders,
     presence: new MachinePresence(identity(LOST)),
@@ -473,6 +485,13 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   mkdirSync(skills, { recursive: true });
   symlinkSync(join(paths.skills, 'x'), join(skills, 'ours'));
   writeFileSync(join(skills, 'mine'), 'the person made it');
+  for (const [name, source] of [
+    ['x', join(paths.skills, 'x')],
+    ['y', '/another/machine/skills/y'],
+  ] as const) {
+    mkdirSync(join(skills, name));
+    writeFileSync(join(skills, name, COPY_MARKER), source);
+  }
   const programs = join(home, '.local/bin');
   mkdirSync(programs, { recursive: true });
   writeFileSync(join(programs, 'systemctl'), `#!/bin/sh\necho "$@" >> ${home}/systemctl.log\n`, {
@@ -496,7 +515,15 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
       },
       new AbortController().signal,
     );
+  // Risk: a machine that keeps work keeps the logins too, and the home says that it has none.
+  const copy = copy_folder(paths.root);
+  const copied = [join(copy, 'key'), join(store_folder(copy), 'connect.sqlite')];
+  for (const path of copied) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, 'an invented login');
+  }
   expect(await remove()).toBe('kept');
+  expect(copied.filter((path) => existsSync(path))).toEqual([]);
   expect(existsSync(checkout)).toBe(true);
   expect(database.read(removed_machines_with_work)).toMatchObject([
     {
@@ -512,6 +539,8 @@ test('Remove and "gone" lose no work that is not pushed, and a lost machine that
   expect(existsSync(paths.root)).toBe(false);
   expect(existsSync(join(skills, 'ours'))).toBe(false);
   expect(existsSync(join(skills, 'mine'))).toBe(true);
+  expect(existsSync(join(skills, 'x'))).toBe(false);
+  expect(existsSync(join(skills, 'y'))).toBe(true);
   expect(database.read(removed_machines_with_work)).toEqual([]);
 
   expect(existsSync(scratch(`${ticket.id}-0a1b2c`))).toBe(false);
@@ -682,6 +711,7 @@ async function check_old_server_folders() {
       tickets: none,
       managers: none,
       departures: { has_departed: async () => false },
+      deleted_managers: async () => [],
       git: undefined,
       server: () => own,
     }).find(new AbortController().signal);
@@ -706,6 +736,7 @@ async function check_work_only_here() {
       tickets: none,
       managers: none,
       departures: { has_departed: async () => false },
+      deleted_managers: async () => ['m_gone'],
       git: undefined,
       server: () => ({ server_id: 'own', highest_move_number: 2, server_url: '/s' }),
     });
@@ -787,6 +818,17 @@ async function check_work_only_here() {
     undo();
     expect(await reasons(), `${reason} is gone`).toEqual([]);
   }
+  // The notes of a deleted Manager hold nothing, but its code does.
+  const code = join(paths.managers, 'm_gone', 'code/site');
+  mkdirSync(join(code, '..'), { recursive: true });
+  writeFileSync(join(paths.managers, 'm_gone', 'NOTES.md'), 'x');
+  clone(code);
+  expect(await reasons()).toEqual([]);
+  writeFileSync(join(code, 'new.ts'), '');
+  expect(await reasons()).toEqual(['changes that are not committed']);
+  mkdirSync(join(paths.managers, 'm_lives'));
+  writeFileSync(join(paths.managers, 'm_lives', 'NOTES.md'), 'x');
+  expect(await reasons()).toHaveLength(2);
 }
 
 // Risk: Remove deletes the only copy of some work, or takes the home or a machine with open work.

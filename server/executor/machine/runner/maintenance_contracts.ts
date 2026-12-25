@@ -20,6 +20,8 @@ export interface MachineMaintenanceDependencies extends MachineRetirementDepende
 export interface MachineMaintenanceContract {
   readonly planned_update_replay: boolean;
   working_turns(): readonly WorkingTurn[];
+  /** An agent, its background task or a command runs here. */
+  works(): boolean;
   quiesce(signal: AbortSignal): Promise<Quiescence>;
   resume_after_cancelled_update(): void;
   begin_planned_replay(): void;

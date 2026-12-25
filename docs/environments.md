@@ -28,7 +28,7 @@ Each development checkout installs its own Node dependencies with `npm ci`, sepa
 
 ## The server state folder
 
-The server state is one folder, normally `data/`. It holds the database, its credential key, served files, skill files, and private push and update secrets. Database rows also hold managed skill text. Disk copies of that text can accompany their supporting files.
+The server state is one folder, normally `data/`. It holds the database, the connections key and logins, served files, skill files, and private push and update secrets. Database rows also hold managed skill text. Disk copies of that text can accompany their supporting files.
 
 Settings describe the machine and are written again after a move. The state inventory excludes settings, provider logins, locks, sockets, process records, updates, metrics, caches, transfer uploads, and old backups. Private Ticket worktrees stay outside the served-file inventory. The server deletes abandoned transfer uploads before its first transfer service starts, while it holds exclusive runtime ownership.
 
@@ -183,6 +183,7 @@ The home and the machine check ownership and active work before removal. Cleanup
 - Regular Staff records the branch and commit in `logs/` before checkout removal. A branch, tag or pull request on origin proves publication. If Git cannot confirm that, or a checkout holds a Git stash, only the code and its history wait until day seven.
 - At day seven, Regular Staff clears everything except `logs/`, even unpublished work. This includes the artifacts. Stage text and proposals survive, but links to removed files expire. `panels file get` says when that is the reason.
 - Deletion skips the wait and the Git check. A deletion marker tells cleanup that a folder belongs to a deleted Ticket. Unknown folders stay in place.
+- A [cloud computer](cloud-computers.md) clears no Ticket folder. It goes as a whole, after the home asked for work that only it has. For a deleted Manager, only its checkouts count as such work, and not its notes, rules and logs.
 
 Cleanup protects other Tickets’ checkouts and external worktrees. It checks the folder identity under the same lock that protects Worker starts. Retries remove only the detached copy. The server and CLI share exclusive access to each pass.
 

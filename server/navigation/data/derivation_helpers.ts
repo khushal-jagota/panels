@@ -12,7 +12,7 @@ import type {
 import { PENDING_ASK_MAXIMUM_BYTES, RECAP_PREVIEW_CHARACTERS } from './derivation_configuration.ts';
 import { digest } from '../logic/json.ts';
 import { PlannerError } from '../../core/contracts.ts';
-import { decode_snapshot } from '../../credentials/requests/logic/validation.ts';
+import { first_waiting } from '../../connections/waiting.ts';
 export type Row = Record<string, any>;
 import type { ManifestStage as WorkflowStage } from '../../shared/workflow.ts';
 export type { WorkflowStage };
@@ -152,29 +152,27 @@ interface WaitingAsk {
 }
 
 export function pendingAsk(sql: ReadSql, id: string): WaitingAsk | null {
-  const ask = openTurnAsk(sql, id) ?? pendingCredentialAsk(sql, id);
+  const ask = openTurnAsk(sql, id) ?? connectionAsk(sql, id);
   if (ask && Buffer.byteLength(JSON.stringify(ask.body)) > PENDING_ASK_MAXIMUM_BYTES)
     ask.body = null;
   return ask;
 }
 
-function pendingCredentialAsk(sql: ReadSql, id: string): WaitingAsk | null {
-  if (
-    sql.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='credential_requests'") ===
-    undefined
-  )
-    return null;
-  const row = sql.get<{ body: string; created_at: number }>(
-    "SELECT body,created_at FROM credential_requests WHERE conversation_id=? AND json_extract(body,'$.state')='pending' ORDER BY created_at,request_id LIMIT 1",
-    [id],
-  );
-  if (!row) return null;
-  const request = decode_snapshot(JSON.parse(row.body));
-  return {
-    identity: digest([id, 'credential_request', request.request_id]),
-    created_at: row.created_at,
-    body: { kind: 'credential_request', request },
-  };
+function connectionAsk(sql: ReadSql, id: string): WaitingAsk | null {
+  const waiting = first_waiting(sql, id);
+  if (waiting === null) return null;
+  const { created_at } = waiting;
+  return 'card' in waiting
+    ? {
+        identity: digest([id, 'connection_card', waiting.card.card_id]),
+        created_at,
+        body: { kind: 'connection_card', card: waiting.card },
+      }
+    : {
+        identity: digest([id, 'credential_request', waiting.request.request_id]),
+        created_at,
+        body: { kind: 'credential_request', request: waiting.request },
+      };
 }
 
 /** The question that the conversation shows. A key request outlives its turn, so it is not one. */

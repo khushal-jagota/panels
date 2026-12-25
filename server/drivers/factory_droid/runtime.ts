@@ -1,4 +1,5 @@
 import { create_acp_child_factory } from '../acp/child.ts';
+import { acp_home_key } from '../acp/home_key.ts';
 import { has_sign_in_code } from '../acp/sign_in_error.ts';
 import { acp_command, create_catalog, type AcpCatalog } from '../acp/catalog.ts';
 import type { BackendChildFactory } from '../../conversation/backends/contracts.ts';
@@ -47,6 +48,7 @@ function child_factory(host: Omit<ExecutorDriverHost, 'home'>, root?: string): B
     {
       label: factory_droid_driver.client.label,
       requires_sign_in: sign_in_error,
+      home_key: acp_home_key(factory_droid_driver, host.home_sign_in),
       launch() {
         const overrides = configuration(host.environment);
         overrides.push(['PLAN_SERVER_URL', host.panels_server_url]);

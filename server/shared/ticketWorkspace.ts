@@ -6,6 +6,7 @@ import type { WorkerSetup } from './navigation.ts';
 import type { ProposalCard } from '../tickets/logic/proposal_parts/contracts.ts';
 import type { ManifestStage as WorkflowControlStage } from './workflow.ts';
 import type { WorkflowControlsManifest } from './workflow.ts';
+import type { CloudView } from './cloud.ts';
 import type { Principal } from './identity.ts';
 
 export interface WorkspaceProposal {
@@ -80,6 +81,10 @@ export interface ValidWorkspaceTicket
   ticket_status: string;
   worker_error_reason?: string;
   worker_error_detail?: string;
+  /** The cloud computer of the Ticket. Null for any other machine. */
+  cloud?: CloudView | null;
+  /** Why the Worker waits for GitHub before it starts. */
+  github_wait?: string;
   is_backlogged: boolean;
   blocked: boolean;
   blocker_summary: WorkspaceBlockers;

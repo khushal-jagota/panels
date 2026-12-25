@@ -59,12 +59,14 @@ import { SourceScheduleLoop } from '../measure_sources/schedule_loop.ts';
 import { PreviewService } from '../previews/service.ts';
 import { ScopedDelivery } from '../navigation/delivery/runtime.ts';
 import * as recovery from '../conversation/deploy_interruptions/coordinator.ts';
+import { AgentSignIns } from '../agent_sign_ins/index.ts';
 import { MetricsRuntime } from '../environments/vps_metrics/runtime.ts';
 import { UpdateService } from '../environments/updates/service.ts';
 import { create_test_environment_runtime } from '../environments/testing/composition.ts';
 import { HttpRequestScope } from '../core/http/lifetime.ts';
 import { MAX_PENDING_HTTP_WORK_LOG_ENTRIES } from '../core/http/configuration.ts';
 import { observe_promise } from '../core/promise_observer.ts';
+import { saved_keys_at } from '../testing/saved_keys.ts';
 
 const next_turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -182,6 +184,7 @@ function setup() {
     clock: new TestClock('2026-07-04T10:00:00+00:00'),
     changes: new ChangeSignal(),
     conversationSystem: new InMemoryConversationSystem(),
+    saved_keys: saved_keys_at(database, path),
     assert_database_owned() {},
   };
   configure_conversation_start(database, { db_path: path, workspace_root: dirname(path) });
@@ -967,6 +970,7 @@ test('startServer closes both services after a background start failure while re
 });
 
 test('gzip cancels a paused source and shutdown waits for its cleanup', async () => {
+  const sign_ins_closed = vi.spyOn(AgentSignIns.prototype, 'close');
   const began = performance.now();
   const database = fixture();
   const path = fixture_path(database);
@@ -1088,6 +1092,7 @@ test('gzip cancels a paused source and shutdown waits for its cleanup', async ()
       expect((await observe_promise(closed.promise, 1000)).completed).toBe(true);
     }
     await closing;
+    expect(sign_ins_closed).toHaveBeenCalledOnce();
     expect(server.shutdown_state).toEqual({ kind: 'closed', pending: [], failures: [] });
   } finally {
     for (const stream of streams.values()) stream.release.resolve();
