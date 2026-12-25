@@ -44,7 +44,7 @@
 </SettingsRow>
 {#each links as item (item.link_id)}
   <SettingsRow label={short(item.url)} description={KIND_LABEL[item.kind]} lead={link} rowId={`memory:link:${item.link_id}`} error={error?.at === item.link_id ? error.text : null}>
-    {#snippet control()}<Button variant="ghost" ariaLabel={`Remove ${short(item.url)}`} disabled={busy !== null} onclick={() => void change(item.link_id, { remove_link: item.link_id })}>Remove</Button>{/snippet}
+    {#snippet control()}<Button variant="ghost" aria-label={`Remove ${short(item.url)}`} disabled={busy !== null} onclick={() => void change(item.link_id, { remove_link: item.link_id })}>Remove</Button>{/snippet}
   </SettingsRow>
 {/each}
 

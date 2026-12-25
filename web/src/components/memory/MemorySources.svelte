@@ -61,7 +61,7 @@
     {#each all ? missing : missing.slice(0, FIRST_OFFERED) as service (service)}
       <SettingsRow label={nameOf(service)} rowId={`memory:connect:${service}`}>
         {#snippet lead()}<ServiceIcon {service} name={nameOf(service)} size={20} />{/snippet}
-        {#snippet control()}<Button variant="ghost" ariaLabel={`Connect ${nameOf(service)}`} onclick={() => connectSource(service, nameOf(service), service === "slack" ? nowChoose : nowLearns)}>Connect</Button>{/snippet}
+        {#snippet control()}<Button variant="ghost" aria-label={`Connect ${nameOf(service)}`} onclick={() => connectSource(service, nameOf(service), service === "slack" ? nowChoose : nowLearns)}>Connect</Button>{/snippet}
       </SettingsRow>
     {/each}
     {#if all}<PublicLinks links={sources.data?.links ?? []} />
