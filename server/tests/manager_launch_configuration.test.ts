@@ -1,3 +1,4 @@
+import { seed_card } from '../conversation/account_readings/fixture.ts';
 import Fastify from 'fastify';
 import { expect, test } from 'vitest';
 import { OWNER } from '../core/contracts.ts';
@@ -24,17 +25,10 @@ function setup() {
     tx.run(
       "INSERT OR REPLACE INTO manager_launch_defaults VALUES(1,'codex','sample-primary','medium')",
     );
-    tx.run(
-      'INSERT INTO machine_backend_snapshots (machine_id,backend_key,snapshot_json) VALUES (?,?,?)',
-      [
-        HOME_MACHINE_ID,
-        'codex',
-        JSON.stringify({
-          models_complete: true,
-          available_models: [{ model_id: 'sample-primary' }, { model_id: 'sample-secondary' }],
-        }),
-      ],
-    );
+    seed_card(tx, HOME_MACHINE_ID, 'codex', {
+      models_complete: true,
+      available_models: [{ model_id: 'sample-primary' }, { model_id: 'sample-secondary' }],
+    });
   });
   const conversationSystem = new InMemoryConversationSystem();
   const app = Fastify();

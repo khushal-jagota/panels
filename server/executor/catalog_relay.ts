@@ -1,6 +1,8 @@
+import { read_account } from '../conversation/account_readings/index.ts';
 import { identity } from '../conversation/snapshot/identity.ts';
 import { merge_card } from '../conversation/snapshot/logic/catalog.ts';
-import { parse_backend_instance_id } from '../drivers/core/identity.ts';
+import { empty_machine_snapshot, decode_machine_snapshot } from './backend_snapshot.ts';
+export { empty_machine_snapshot } from './backend_snapshot.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
 import { machine_backend_ids, machine_can_run, machine_driver_kinds } from './machine_drivers.ts';
@@ -22,7 +24,7 @@ import type { SqliteCommandMailbox } from './home_mailbox.ts';
 import type { MachinePresenceService } from './home_presence.ts';
 import { MODEL_LIST_LIMIT_SECONDS, CATALOG_CLEANUP_SECONDS } from './configuration.ts';
 import { CommandSettlementReason } from './contracts.ts';
-import { decode_json, ExecutorValidationError } from './protocol.ts';
+import { ExecutorValidationError } from './protocol.ts';
 
 export const MACHINE_AWAY_DIAGNOSIS = 'The machine is away.';
 export const CARD_REREAD_AFTER_MS = 60_000;
@@ -94,13 +96,11 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
   }
   retained(backend_key: BackendInstanceId): BackendSnapshot | null {
     this.admit();
-    const row = this.database.read((sql) =>
-      sql.get<{ snapshot_json: string }>(
-        'SELECT snapshot_json FROM machine_backend_snapshots WHERE machine_id=? AND backend_key=?',
-        [this.machine_id, backend_key],
-      ),
+    return this.database.read(
+      (sql) =>
+        read_account(sql, { machine_id: this.machine_id, backend_key, account_id: backend_key })
+          .snapshot,
     );
-    return row ? this.decode(row.snapshot_json) : null;
   }
   private decode(body: string): BackendSnapshot {
     return decode_machine_snapshot(body);
@@ -424,51 +424,4 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
   settled(): Promise<void> {
     return this.completion;
   }
-}
-
-export function empty_machine_snapshot(
-  backend_key: BackendInstanceId,
-  diagnosis = 'No model list has been read from the machine yet.',
-): BackendSnapshot {
-  return {
-    backend_key,
-    installed: false,
-    executable_path: null,
-    version: null,
-    identity: null,
-    available_models: [],
-    reasoning_effort_options: [],
-    default_model_id: null,
-    default_reasoning_effort: null,
-    update_advisory: null,
-    diagnoses: [diagnosis],
-    models_complete: false,
-  };
-}
-
-export function decode_machine_snapshot(body: string): BackendSnapshot {
-  const value = decode_json(body, 'BackendSnapshot');
-  return {
-    ...value,
-    backend_key: parse_backend_instance_id(value.backend_key),
-    identity:
-      value.identity === null
-        ? null
-        : {
-            ...value.identity,
-            account_label: value.identity.account_label ?? null,
-            detail: value.identity.detail ?? null,
-            login_command: value.identity.login_command ?? null,
-          },
-    available_models: value.available_models.map((model) => ({
-      ...model,
-      display_name: model.display_name ?? null,
-      detail: model.detail ?? null,
-      reasoning_effort_options: model.reasoning_effort_options ?? null,
-      selected_variant: model.selected_variant ?? null,
-      version: model.version ?? [],
-      resolved_model_id: model.resolved_model_id ?? null,
-    })),
-    models_complete: value.models_complete ?? false,
-  };
 }
