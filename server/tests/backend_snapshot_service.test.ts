@@ -1,4 +1,6 @@
+import { bind_cloud_computers } from '../cloud/bound.ts';
 import type { BackendUpdateResult } from '../conversation/snapshot/contracts.ts';
+import { insert_cloud_computer } from '../cloud/data.ts';
 import { BackendLaunchGuard } from '../executor/machine/runner/backend_launch_guard.ts';
 import { BackendUpdates } from '../executor/machine/catalog/backend_updates.ts';
 import { run_backend_request } from '../executor/backend_controls.ts';
@@ -1344,6 +1346,28 @@ test('a Ticket whose machine is not connected gets a sentence, not a bare 400', 
     expect(response.statusCode).toBe(409);
     expect(response.json()).toEqual({
       detail: 'This machine is not connected to Regular Staff, so its models cannot be listed.',
+    });
+
+    // A cloud computer that is not made yet is no fault, so its models come from the sign-ins.
+    const offered = {
+      ...{ model_id: 'offered', display_name: 'Offered' },
+      ...{ reasoning_effort_options: [], default_reasoning_effort: null },
+    };
+    const offers = async () => [{ backend_key: 'codex', models: [offered] }];
+    bind_cloud_computers(database, { offers } as never);
+    database.write((tx) =>
+      tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [
+        insert_cloud_computer(tx, null, 0),
+        ticket.id,
+      ]),
+    );
+    const waits = await app.inject({
+      method: 'POST',
+      url: '/api/conversation/backends',
+      payload: { ticket_id: ticket.id },
+    });
+    expect(waits.json()).toMatchObject({
+      backends: [{ backend_key: 'codex', available_models: [{ model_id: 'offered' }] }],
     });
   } finally {
     await app.close();

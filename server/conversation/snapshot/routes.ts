@@ -2,6 +2,7 @@ import { resource_epoch } from '../../resource_versions/epoch.ts';
 import { BackendPickerResources, backend_resource_key, picker_cards } from './resource_versions.ts';
 import { decode_machine_update } from './machine.ts';
 import { decode_machine_usage } from '../backend_usage/machine.ts';
+import { offered_cards } from '../../cloud/offered_cards.ts';
 import { read_machine } from '../../machines/data.ts';
 import type { BackendRequest } from '../../executor/wire.generated.ts';
 import { empty_machine_snapshot } from '../../executor/catalog_relay.ts';
@@ -547,16 +548,18 @@ export function createBackendRoutes(
         runtime.machine_backends === undefined
           ? runtime.backend_snapshots
           : runtime.machine_catalog(ticket.machine_id);
+      const offered =
+        source === null ? await offered_cards(runtime.database, ticket.machine_id) : null;
       // A machine with no executor here (never paired, or its pairing withdrawn) is a state
       // of that machine, not a malformed request. It answers in the transport's `detail`
       // sentence, which the composer shows as written; the planner envelope it used to
       // answer with reached the person as a bare "The server answered 400."
-      if (source === null)
+      if (source === null && offered === null)
         throw new HttpError(
           409,
           'This machine is not connected to Regular Staff, so its models cannot be listed.',
         );
-      const snapshots = await cards_in_time(runtime, source, refresh_requested, time);
+      const snapshots = offered ?? (await cards_in_time(runtime, source!, refresh_requested, time));
       return answer(
         request,
         { ticket_id: ticket.id },
