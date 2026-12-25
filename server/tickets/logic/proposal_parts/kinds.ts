@@ -27,7 +27,7 @@ const ASK_IN_HTML = `To ask the User for choices or text, put the fields in <for
 Buttons with the same name are one choice: <button name="Layout" value="Tabs">Tabs</button>. For a control of your own, keep its value in a hidden field, and draw it again when that field gets a change event.
 The answers come back under the note of the decision. Add no send or copy button, and give a whole page a <title>.`;
 
-const PAGE_LINKS = `A link to a page of Regular Staff opens that page when the User presses it: <a href="#/workspace/TICKET_ID">, <a href="#/workspace/manager/MANAGER_ID">, #/review or #/settings. A script cannot open it. The iPhone app does not open it yet.`;
+const PAGE_LINKS = `A link to a page of Regular Staff opens that page when the User presses it: <a href="#/workspace/TICKET_ID">, <a href="#/workspace/manager/MANAGER_ID">, #/review or #/settings. A script cannot open it. The iPhone app opens it after its next update, but not Settings.`;
 
 const HTML_HELP = `HTML, shown straight on the card, in light and dark. Write it here, or give one file: @artifacts/name.html
 Scripts work, but it cannot reach Regular Staff. Put everything inside it, also pictures and scripts, because it cannot see your files.

@@ -13,6 +13,8 @@ import WebKit
     /// It stays true at the height of the cut, because a page can measure its own window.
     private var isTall = false
     var isWhole = false
+    /// A person pressed a link to a page that only the web has.
+    var missesPage = false
     private(set) var takesDrag: Bool?
     private(set) var attempt = 0
     /// Values and not closures, because a closure of a view holds this frame, and then its HTML never ends.
@@ -195,7 +197,10 @@ import WebKit
             settle()
         case .act(let act): presses?.press(act)
         case .link(let link):
-            if let url = SealedPage.target(of: link, home: home, files: files) {
+            let page = SealedPage.panelsPage(of: link, home: home)
+            if page == .onlyOnTheWeb { missesPage = true; return }
+            let own: URL? = if case .opens(let url) = page { url } else { nil }
+            if let url = own ?? SealedPage.target(of: link, home: home, files: files) {
                 isFull?.wrappedValue = false
                 openURL?(url)
             }

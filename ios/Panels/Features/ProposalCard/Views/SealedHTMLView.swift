@@ -54,6 +54,7 @@ struct SealedHTMLView<Instead: View>: View {
         .onChange(of: scheme) { _, scheme in frame.show(.init(scheme)) }
         .onChange(of: isFull) { _, full in if full { inFull = true } }
         .onChange(of: stopped) { _, stopped in if stopped != nil { isFull = false } }
+        .missingPage(missesPage(inFull: false))
         .fullScreenCover(isPresented: $isFull, onDismiss: { inFull = false }) {
             NavigationStack {
                 Group { if let web = frame.webView { SealedWebHost(web: web, holds: true, touched: frame.touchBegan) } }
@@ -61,8 +62,14 @@ struct SealedHTMLView<Instead: View>: View {
                     .background(PanelsTheme.surface)
                     .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { isFull = false } } }
+                    .missingPage(missesPage(inFull: true))
             }
         }
+    }
+
+    /// The full screen covers the page, so each of them says it itself.
+    private func missesPage(inFull: Bool) -> Binding<Bool> {
+        Binding { frame.missesPage && isFull == inFull } set: { if !$0 { frame.missesPage = false } }
     }
 
     /// In the place of the page, so nothing moves.
@@ -124,6 +131,12 @@ private struct LiveHTMLSkeleton: View {
             }.padding(20)
         }
         .clipped().background(PanelsTheme.Web.inputHover, in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+extension View {
+    func missingPage(_ shows: Binding<Bool>) -> some View {
+        alert("This link opens only on the web and on the Mac.", isPresented: shows) { Button("OK", role: .cancel) {} }
     }
 }
 
