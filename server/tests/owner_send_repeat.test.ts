@@ -1,3 +1,6 @@
+import { choose_program_modes } from '../agent_access/index.ts';
+import { FILE_PART_QUERY, type FilePart } from '../files/contracts.ts';
+import { keep_writers } from '../files/page_writers.ts';
 import { seed_card } from '../conversation/account_readings/fixture.ts';
 import { read_account } from '../conversation/account_readings/index.ts';
 import {
@@ -332,6 +335,15 @@ test('a repeated first message reaches each owner once and the repeat is answere
         media_type === 'application/octet-stream' ? null : 'sandbox',
       );
     }
+    // The home does not keep who sent a file, so one program that asks first is enough.
+    database.write((tx) => choose_program_modes(tx, { codex: 'ask_for_approval' }, 1));
+    const sent = await message_files.keep(chief_conversation, Buffer.from('<p>"Hi"</p>'), {
+      media_type: 'text/html',
+    });
+    const sent_address = `${server.address}/api/conversation/conversations/${chief_conversation}/files/${sent.stored_file_id}`;
+    for (const query of ['?sealed_page', ''])
+      expect((await fetch(sent_address + query)).headers.get('connection-allowlist')).toBe('()');
+    database.write((tx) => choose_program_modes(tx, { codex: 'full_access' }, 1));
     // Gap: two devices could each answer a live page, and a page could change after its message.
     const worker = owners.find(({ kind }) => kind === 'ticket')!;
     const conversation_id = worker.link()!;
@@ -390,6 +402,48 @@ test('a repeated first message reaches each owner once and the repeat is answere
         text: `Two pages:\n\n[Pick.html](${file}_0)\n\n[Plan.html](${file}_1)\n\nEnd.`,
       },
     ]);
+    // Each page in a message has the access of the agent that wrote it, also from an open old tab.
+    const browser = (closed_pages?: number) => ({
+      'x-panels-client': JSON.stringify({
+        kind: 'browser',
+        device_id: 'laptop',
+        version: '1',
+        closed_pages,
+      }),
+    });
+    const text_for = async (headers: Record<string, string>) => {
+      const view = await fetch(`${server!.address}/api${conversation}/view?lens=full`, { headers });
+      const { page } = (await view.json()) as { page: { items: Record<string, any>[] } };
+      return page.items.find(({ source_sequence }) => source_sequence === message.source_sequence)!
+        .body.value.content[0].text as string;
+    };
+    const part_of = async (place: number, client = browser(3)) => {
+      const id = `page_${message.source_sequence}_${place}`;
+      const address = `${server!.address}/api${conversation}/files/${id}?${FILE_PART_QUERY}=0`;
+      return (await (await fetch(address, { headers: client })).json()) as FilePart;
+    };
+    expect(await part_of(0)).not.toHaveProperty('closed');
+    database.write((tx) => choose_program_modes(tx, { codex: 'ask_for_approval' }, 2));
+    expect(await part_of(0)).toMatchObject({ closed: true, size: question.length });
+    const old = await part_of(0, browser());
+    expect(Buffer.from(old.base64, 'base64').toString()).toContain('update the app');
+    expect(await text_for(browser())).toContain(`[Pick.html](${file}_0)`);
+    expect(await text_for(browser(3))).toContain(question);
+    expect((await open_copy(0)).headers.get('connection-allowlist')).toBe('()');
+    // Another program that asks first closes only the page that its agent wrote.
+    database.write((tx) => {
+      choose_program_modes(tx, { codex: 'full_access', claude: 'default' }, 3);
+      tx.run(
+        `INSERT INTO conversations(conversation_id,backend_key,workspace_folder,identity_environment_variables,access,created_at)
+          VALUES('other-writer','claude','/other','[["PLAN_ACTOR","chief"]]','full',1)`,
+      );
+      const id = `${conversation_id}/page_${message.source_sequence}_1`;
+      const writers = [{ kind: 'chief', id: '' }] as const;
+      keep_writers(tx, { kind: 'ticket', id: worker.id }, id, 1, writers);
+    });
+    expect(await part_of(0)).not.toHaveProperty('closed');
+    expect(await part_of(1)).toMatchObject({ closed: true });
+    database.write((tx) => choose_program_modes(tx, { claude: 'bypassPermissions' }, 4));
     const answer = (device: string, size: string, place = 0, mode = 'steer') =>
       call(
         'POST',

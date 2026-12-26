@@ -6,7 +6,7 @@
   import type { VirtualElement } from "@floating-ui/dom";
   import type { ReviewPageFacts } from "../../lib/reviewPage/facts";
   import { frameFont, type FrameAct } from "../../lib/proposalCard/frame";
-  import { filedHtml } from "../../lib/proposalCard/filedHtml";
+  import { filedHtml, isClosedPage } from "../../lib/proposalCard/filedHtml";
   import { chartPlaces, placesKept, type ChartPlace, type ChartSize } from "../../lib/reviewPage/chartPlaces";
   import { runShortcut } from "../../lib/keyboard/layer.svelte";
   import inside from "../../lib/reviewPage/insidePage.js?raw";
@@ -104,7 +104,7 @@
 </script>
 
 <div class="review-page sp-card" data-review-page-state={checked ? "shown" : "loading"} bind:clientHeight={height} bind:clientWidth={width} class:waits={!still}>
-  <SealedFrame id={file} title="Final page of Review" read={() => filedHtml(file)} inside={INSIDE} {scale} {onact} {onsay} onstop={(why) => onstop(why, true)} />
+  <SealedFrame id={file} title="Final page of Review" read={() => filedHtml(file)} isClosed={() => isClosedPage(file)} inside={INSIDE} {scale} {onact} {onsay} onstop={(why) => onstop(why, true)} />
   {#if charts.length}<ReviewPageCharts {charts} {places} {scale} windowSize={`${width} ${height}`} {onsize} onnumbers={() => { numbers = true; }} />{/if}
   {#if box}
     <div class="message" style:left={`${box.left * scale}px`} style:bottom={`${height - (box.top + box.height) * scale}px`} style:width={`${box.width * scale}px`} style:min-height={`${box.height * scale}px`}

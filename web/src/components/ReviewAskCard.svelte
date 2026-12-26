@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { command_note } from "../../../server/shared/commandNote";
   import LinkedText from "./LinkedText.svelte";
   import { linkLabels } from "../lib/markdownLinks";
   import { NOT_DONE_UNREACHABLE, reachPanels } from "../lib/connectionSign";
@@ -118,6 +119,7 @@
   let answers = $derived(userInput ? completeUserInputAnswers(draft, userInput.questions, answerAttachments) : null);
   let filesNote = $derived(userInput ? filesRefusedNote(userInput.questions, answerAttachments) : null);
   let detail = $derived(readableConversationDetail(permission?.detail));
+  let commandNote = $derived(command_note(permission?.detail));
   $effect(() => {
     const active = busy || attachmentReadBusy;
     untrack(() => onBusy?.(active, conversationId));
@@ -279,6 +281,7 @@
         <div class="ask-line"><h2>{permission ? "Permission" : "Question"}</h2></div>
         {#if permission}
           <p class="ask-lead"><LinkedText text={permission.title} /></p>
+          {#if commandNote}<p class="ask-from-app" data-review-ask-from-app><strong>Regular Staff:</strong> {commandNote}</p>{/if}
           {#if detail}<pre class="ask-detail" data-review-ask-detail>{detail}</pre>{/if}
           <div class="ask-actions">
             {#each permission.options as option (option.option_id)}
@@ -372,6 +375,7 @@
   .ask-header { margin-top:var(--space-4); color:var(--tone-tertiary); font-size:var(--type-small); }
   .ask-question + .ask-question { margin-top:var(--space-4); }
   .ask-detail { margin:var(--space-3) 0 0; max-height:calc(var(--type-xs) * 12); overflow:auto; color:var(--tone-secondary); font-family:var(--font-mono); font-size:var(--type-xs); white-space:pre-wrap; overflow-wrap:anywhere; }
+  .ask-from-app { margin:var(--space-3) 0 0; color:var(--tone-primary); font-size:var(--type-small); }
   .ask-choices { display:grid; gap:var(--space-1); margin-top:var(--space-4); }
   .ask-choice { display:flex; align-items:center; gap:var(--space-3); width:100%; background:transparent; border:var(--border-hairline) solid var(--border-color); border-radius:var(--radius-sm); color:var(--accent-text); cursor:pointer; font:inherit; font-size:var(--type-sm); padding:var(--space-2) var(--space-3); text-align:start; }
   .ask-choice:hover:not(:disabled), .ask-choice:focus-visible { border-color:var(--accent-bright); }

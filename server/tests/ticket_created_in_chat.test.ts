@@ -151,7 +151,7 @@ test('an agent creation records the real Ticket in the chat that asked, and only
     expect(f.store.read_events_after(chat, 0).map((row) => row.payload)).toEqual([
       expect.objectContaining({ kind: 'ticket_created' }),
       expect.objectContaining({ kind: 'ticket_created' }),
-      { kind: 'proposal_filed', ...named },
+      { kind: 'proposal_filed', ...named, text: 'The plan' },
     ]);
     for (const decision of ['approve', 'send_back']) {
       const old = await app.inject({

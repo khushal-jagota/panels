@@ -300,7 +300,7 @@
     if(askStatus?.pending_permission===null)return null;
     const row=liveAskFrom(visibleRows);if(row!==null)return row;
     const pending=view?.pending_permission_ask;
-    return pending&&pending.ask_id===askStatus?.pending_permission?.request_id ? {askId:pending.ask_id,title:pending.title,detail:pending.detail,options:pending.options}:null;
+    return pending&&pending.ask_id===askStatus?.pending_permission?.request_id ? {askId:pending.ask_id,title:pending.title,detail:pending.detail,reason:pending.reason,options:pending.options}:null;
   });
   let userInput = $derived.by(()=>{
     if(askStatus?.pending_user_input===null)return null;
