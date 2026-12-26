@@ -139,6 +139,7 @@ struct AppShell: View {
         .environment(rowActions)
         .resourceDemand(store.healthResources)
         .resourceDemand(connections)
+        .modifier(FollowsPageAccess(store: store))
         .sheet(item: $connecting) { ConnectSheet($0, store: store) }
         .onChange(of: notifications.verifiedMove, initial: true) { _, _ in store.adoptSavedMove() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { store.adoptSavedMove() } }
@@ -475,5 +476,19 @@ private struct SidebarEdgePan: UIGestureRecognizerRepresentable {
             }
             return true
         }
+    }
+}
+
+/// A mode that changes on any device opens or closes the pages here.
+private struct FollowsPageAccess: ViewModifier {
+    let store: AppStore
+
+    func body(content: Content) -> some View {
+        let access = store.agentsAskFirst
+        content
+            .resourceDemand(access)
+            .onChange(of: access.isStale ? nil : access.value, initial: true) { _, now in
+                if let now { PageAccess.shared.hear(now, server: LocalStore.server(store.baseURL)) }
+            }
     }
 }

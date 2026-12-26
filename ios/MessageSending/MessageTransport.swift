@@ -499,6 +499,8 @@ enum NativeClientIdentity {
         let name: String
         let version: String
         let build: Int?
+        /// This app closes the page of an agent that asks first (`SealedPage`).
+        let closed_pages = 1
     }
 
     static func header() throws -> String { try header(id: deviceID()) }
