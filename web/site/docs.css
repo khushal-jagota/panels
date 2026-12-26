@@ -83,6 +83,7 @@ h2 .n{display:inline-block;width:28px;color:var(--mark)}
 :is(.in,.intro) p>.w[href$=".dmg"]:only-child{display:inline-flex;align-items:center;height:44px;padding:0 20px;border-radius:10px;background:var(--strong);color:var(--page);font-size:16px;letter-spacing:0;font-weight:500;text-decoration:none;box-shadow:none}
 /* A request looks like the words that you write in the app. */
 blockquote{margin:22px 0!important;padding:16px 20px;border-radius:18px 18px 5px 18px;background:var(--control);color:var(--strong)}
+blockquote>*+*{margin-top:14px}
 .table{margin:22px 0!important;padding:6px;border-radius:14px;background:var(--inner);box-shadow:var(--lift)}
 table{width:100%;border-collapse:collapse;text-align:left}
 th{padding:9px 14px 7px;font-size:14px;font-weight:450;line-height:20px;color:var(--soft)}

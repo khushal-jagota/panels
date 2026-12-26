@@ -1,5 +1,5 @@
 ---
-description: You were not there when the work was done, so an agent answers your question and leaves the rest out.
+description: An agent answers your question first, and leaves out what you did not ask.
 ---
 You ask an agent a question. The answer is correct, and you still have to search it for the part that you asked about.
 
@@ -9,7 +9,7 @@ Regular Staff tells its agents to write for that second person.
 
 ## One question, three answers
 
-We asked all three this, in these words. A [[Managers|Manager]] is an agent that looks after other agents, called [[Workers]], and the question is when it starts to work again:
+A [[Managers|Manager]] is an agent that looks after other agents, called [[Workers]]. Between two pieces of work, it rests. Somebody wanted to know if a Manager starts again by itself when its Worker is finished, or when a message waits for it. We asked all three, in these words:
 
 > Are agents managers woken when done or have a message queued
 
@@ -81,9 +81,9 @@ Claude Code 2.1.354 with Claude Opus 5.6, medium effort. 255 words. "Panels" is 
 
 ## What is different
 
-**Ours follows the question.** You asked about two things. The first line answers both, and then each one gets its own part.
+**Ours follows the question.** The question has two parts. The first line answers both, and then each one gets its own part.
 
-**Codex lists the events.** It is the shortest, so length is not the difference. You look for your two cases in its table.
+**Codex lists the events.** It is the shortest, so length is not the difference. You look for the two cases in its table.
 
 **Claude Code explains how it works.** It sorts by what the Manager is doing and by how the work ended, and it closes with the places in the code. If you want to change this behavior, you need that.
 
