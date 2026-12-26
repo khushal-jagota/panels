@@ -164,6 +164,7 @@ export function create_machine_catalog(options: {
             label: built_in_driver_of(instance_id)?.client.label ?? driver.driver_kind,
             manifest,
             sign_in_environment: driver.executor.sign_in_environment,
+            saved_logins: driver.executor.saved_logins,
             environment: host.environment,
             home: host.home,
             executable: () => host.executable,

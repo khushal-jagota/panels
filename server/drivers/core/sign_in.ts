@@ -78,5 +78,14 @@ export type SignOutRecipe =
       /** What the agent prints if the provider did not confirm the sign-out. It can end with code 0. */
       readonly unconfirmed?: RegExp;
     }
+  /** For an agent that signs out one login by its ID. It is over when `saved_logins` finds none. */
+  | {
+      readonly kind: 'each_saved_login';
+      readonly list_arguments: readonly string[];
+      /** `{login}` is the ID. */
+      readonly arguments: readonly string[];
+      /** The whole sign-out of older versions, which refuse `list_arguments`. */
+      readonly older_arguments: readonly string[];
+    }
   | { readonly kind: 'acp'; readonly arguments: readonly string[] }
   | { readonly kind: 'remove_files'; readonly paths: readonly string[] };

@@ -51,6 +51,8 @@ export interface ExecutorDriver {
   readonly sign_in_environment?: (
     environment: ExecutorDriverHost['environment'],
   ) => readonly (readonly [string, string])[];
+  /** The IDs for a sign-out of the kind `each_saved_login`, in the environment of that sign-out. */
+  readonly saved_logins?: (environment: ExecutorDriverHost['environment']) => readonly string[];
   /**
    * For a program whose sign-out ends the login at the provider, also for each copy of it. False
    * only if no login in one folder can also be in the other.
