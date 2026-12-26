@@ -9,11 +9,11 @@ Choose a change that you can describe in a few sentences and check yourself. As 
 
 ## Before you start
 
-You need three things. If you chose them in the setup, you have them already.
+You need three things. If you chose the first two in the setup, you have them already.
 
 1. **The Coding package.** Open Settings, Packages, and add Coding. You get a [[Managers|Manager]] that knows how to plan, build and check code. It first asks you what the product is, where the code is, and what must always wait for you.
-2. **GitHub.** Open Settings, GitHub, and press **Connect** next to your computer.
-3. **Your code.** Press **Choose code** and pick it from the list. Each one that you choose becomes a [[Projects and code|project]].
+2. **GitHub.** Open Settings, Connections, find GitHub and press **Connect**. With GitHub [[Connections|connected]], your agents can push the change and open the pull request.
+3. **Your code.** Open Settings, Projects, press **Add repositories** and pick it from the list. Each one that you choose becomes a [[Projects and code|project]].
 
 ## 1. Ask for the change
 
@@ -52,7 +52,7 @@ If something is not clear, open the Worker and ask it. If the result is wrong, s
 
 Nothing is in your main code yet. When you approve, the Worker starts the last stage, Consequences. It brings the change in the way that your project does it. Usually that is a pull request, which it merges when the required checks pass.
 
-The Worker does not release the change to the people who use your product. That is your decision. If a merge starts a release in your project, the Worker is told to ask you first. [[Does it release things without asking me?]] tells you how firm that is.
+The Worker does not release the change to the people who use your product. That is your decision. If a merge starts a release in your project, the Worker is told to ask you first. [[Does it release things without asking me?]] says more.
 
 ## The next change
 

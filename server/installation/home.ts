@@ -558,7 +558,7 @@ export async function install_home(
         },
         deps.execution,
       );
-    deps.report_step?.('Checking the release.');
+    deps.report_step?.('Unpacking.');
     const temporary = (attempt.temporary = await admission_directory(files, root_path));
     await admit_release(request, temporary, deps);
     const root = (attempt.root = await files.create_root(root_path));
@@ -580,7 +580,7 @@ export async function install_home(
     await write_service_files(service, files, deps);
     current_directory(root);
     const data = files.directory(join(root_path, 'data'));
-    deps.report_step?.('Preparing the database.');
+    deps.report_step?.('Making a place for your work.');
     await deps.initialize_database(
       join(root_path, 'app'),
       join(root_path, 'data', NEW_DATABASE),
@@ -589,7 +589,7 @@ export async function install_home(
       request.owner_time_zone,
     );
     admit_new_database(root, data, request.service);
-    deps.report_step?.('Preparing the machine code.');
+    deps.report_step?.('Getting ready for agents.');
     await deps.prepare_machine(
       join(root_path, 'app'),
       join(root_path, 'machine/runtime'),
@@ -598,7 +598,7 @@ export async function install_home(
     current_directory(root);
     current_directory(data);
     assert_release_execution(deps.execution);
-    deps.report_step?.('Starting the server.');
+    deps.report_step?.('Starting Regular Staff.');
     // The mark is the only sign that a power loss left a home that cannot start. So the whole home
     // is on the disk before the mark goes, and the links that start it follow at once.
     sync_volume(root.fd);
@@ -611,7 +611,7 @@ export async function install_home(
       throw new Error(`The home did not report ready release ${request.revision}`);
     assert_release_execution(deps.execution);
     const machine_started_ms = Date.now();
-    deps.report_step?.('Starting the machine code.');
+    deps.report_step?.('Connecting this computer.');
     await service.start_machine(deps.execution);
     await deps.machine_healthy(request, deps.execution, machine_started_ms);
     await service.start_auxiliaries(deps.execution);

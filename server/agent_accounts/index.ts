@@ -5,12 +5,15 @@ import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { BUILT_IN_MANIFESTS, built_in_driver_of } from '../drivers/built_in_manifests.ts';
 import {
   MACHINE_CODE_OLD,
+  account_not_in_cloud,
   account_not_signed_in,
   account_removed,
 } from '../ticket_workspaces/start_failures.ts';
+import { CLOUD_DESTINATION } from '../cloud/bound.ts';
 import { read_machine } from '../machines/data.ts';
 import { list_readings } from '../conversation/account_readings/index.ts';
 import { machine_takes_accounts } from '../executor/machine_drivers.ts';
+import { is_marked as uses_home_sign_ins } from '../agent_sign_ins/data.ts';
 
 export interface AgentAccount {
   readonly account_id: string;
@@ -56,25 +59,38 @@ export function list_removed_accounts(sql: ReadSql, program: string): AgentAccou
   return read_rows(sql, 'removed_at IS NOT NULL AND backend_key=?', program);
 }
 
-/** A person sees the name of an account only while its program has several. */
+/**
+ * A person sees the name of an account only while its program has several. The sign-in of the home,
+ * which a cloud computer uses, is none of them.
+ */
 export function account_name_to_show(
   sql: ReadSql,
   program: string,
   account_id: string,
+  machine_id: string,
 ): string | null {
+  if (uses_home_sign_ins(sql, machine_id)) return null;
   const several = list_accounts(sql, program).some((account) => account.account_id !== account_id);
   return several ? (find_account(sql, account_id)?.name ?? null) : null;
 }
 
+/** A cloud computer has only the sign-in of the home, which runs as the first account. */
+export function runs_on_first_account(sql: ReadSql, machine_id: string): boolean {
+  return machine_id === CLOUD_DESTINATION || uses_home_sign_ins(sql, machine_id);
+}
+
 /**
  * The account that a start uses. `null` means that nobody named one, so the default runs. With a
- * machine, the answer also says whether the code of that machine can run the account.
+ * machine, the answer also says whether the code of that machine can run the account. `runs_on`
+ * leaves that question to the start.
  */
 export function account_for_start(
   sql: ReadSql,
-  named: { program: string; account_id: string | null; machine_id?: string },
+  named: { program: string; account_id: string | null; machine_id?: string; runs_on?: string },
 ): AccountForStart {
-  const { program, machine_id } = named;
+  const { program, machine_id, runs_on = machine_id } = named;
+  const from_home = runs_on !== undefined && runs_on_first_account(sql, runs_on);
+  if (from_home && named.account_id === null) return { account_id: program };
   const account_id =
     named.account_id ??
     list_accounts(sql, program).find((account) => account.is_default)?.account_id ??
@@ -86,6 +102,10 @@ export function account_for_start(
   if (account !== undefined && account.program !== program)
     return { refusal: `The account "${account.name}" is for another agent.` };
   if (account?.removed_at != null) return { refusal: account_removed(account.name) };
+  if (from_home && account_id !== program) {
+    const first_name = find_account(sql, program)?.name ?? FIRST_NAME;
+    return { refusal: account_not_in_cloud(account!.name, first_name) };
+  }
   if (
     account_id !== program &&
     machine_id !== undefined &&

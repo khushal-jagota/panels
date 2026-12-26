@@ -44,6 +44,20 @@ function own_words({
   ConnectionCardWords,
   'about' | 'recipients'
 > {
+  if (card.type === 'cloud_setup')
+    return {
+      title: 'Needs a setup',
+      line: 'Cloud computers',
+      detail: null,
+      settled:
+        state === 'pending'
+          ? null
+          : state === 'connected'
+            ? 'Cloud computers are ready'
+            : state === 'declined'
+              ? 'You declined the setup'
+              : 'The setup did not happen.',
+    };
   const who = card.account_name ?? card.service_name;
   if (card.type === 'sign_in')
     return {
@@ -80,9 +94,11 @@ function own_words({
     };
   }
   const account = card.account_name && `With ${card.account_name}.`;
-  if (card.type === 'script')
+  if (card.type === 'script') {
+    // The name of a script reads like the other names on a card.
+    const { about } = request_words(JSON.stringify({ name: card.script_name }), false);
     return {
-      title: `Let the script ${card.script_name} use ${card.service_name}`,
+      title: `Let the script ${about ?? 'without a name'} use ${card.service_name}`,
       line: [account, 'If the script changes, it asks again.'].filter(Boolean).join(' '),
       detail: null,
       settled:
@@ -96,6 +112,7 @@ function own_words({
                 ? 'Canceled. The script did not run.'
                 : 'Script allowed.',
     };
+  }
   const sends =
     card.tool !== null && tool_words(card.tool).some((word) => /^(send|reply)$/.test(word));
   const note =

@@ -15,7 +15,7 @@ import type { WorkspaceOptions } from '../../../ticket_workspaces/contracts.ts';
 import { further_checkouts } from '../../../ticket_workspaces/filesystem/further_folders.ts';
 import { checkouts, entry_stat } from '../../../ticket_workspaces/filesystem/shared.ts';
 import type { KeptWork, KeptWorkItem } from '../../wire.generated.ts';
-import type { ExecutorPaths } from '../configuration.ts';
+import { MAX_WORKSPACE_STATE_IDS, type ExecutorPaths } from '../configuration.ts';
 import { old_servers } from '../server_move/old_servers.ts';
 import { CHIEF_OWNER } from '../transport/artifact_sync.ts';
 import {
@@ -52,6 +52,11 @@ export interface KeptWorkOptions {
   readonly tickets: Pick<MachineArtifactSync, 'only_here'>;
   readonly managers: Pick<MachineArtifactSync, 'only_here'>;
   readonly departures: Pick<HomeDepartures, 'has_departed'>;
+  /** The answer of the home. */
+  readonly deleted_managers: (
+    ids: readonly string[],
+    signal: AbortSignal,
+  ) => Promise<readonly string[] | null>;
   readonly git: WorkspaceOptions['git_execution'];
   readonly server: () => MachineServerRecord;
   /** Unsaved work that the removal of the added accounts found. */
@@ -97,9 +102,20 @@ export class KeptWorkSearch {
         const owner = paths.manager_workspaces.owner_for_folder(name);
         homes.set(owner, paths.manager_home(owner));
       }
+    const managers = [...homes.keys()];
+    const deleted = new Set<string>();
+    for (let start = 0; start < managers.length; start += MAX_WORKSPACE_STATE_IDS) {
+      const batch = managers.slice(start, start + MAX_WORKSPACE_STATE_IDS);
+      for (const id of (await this.options.deleted_managers(batch, signal)) ?? []) deleted.add(id);
+    }
     homes.set(CHIEF_OWNER, paths.chief_home);
     for (const [owner, folder] of homes)
-      searches.push(() => this.home(owner, folder, paths.server_folders === null, signal));
+      searches.push(() =>
+        // The person who deleted a Manager also deleted its notes, but not code that is not pushed.
+        deleted.has(owner)
+          ? this.checkouts_in(owner, folder, signal)
+          : this.home(owner, folder, paths.server_folders === null, signal),
+      );
     for (const { root } of servers) {
       this.old_server(root);
       const folders = executor_link_server_folders(

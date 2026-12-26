@@ -1,6 +1,7 @@
 import { CHIEF_ID, manager_agent_key } from './supervisors.ts';
 import { end_messages_without_conversation } from '../message_delivery/data/messages.ts';
 import { pause_schedules, resume_schedules, remove_schedules } from '../schedules/lifecycle.ts';
+import { remove_watches } from '../watches/lifecycle.ts';
 import { readProject } from '../projects/data/index.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
 import { apply } from '../tickets/core/apply.ts';
@@ -17,6 +18,7 @@ import type { Clock } from '../core/clock.ts';
 import { PlannerError } from '../core/contracts.ts';
 import {
   capture_ticket_attention,
+  HELD_BY_SETTLEMENT,
   forget_notification_subject,
 } from '../notifications/attention.ts';
 import { requireAbove } from '../core/authority/service.ts';
@@ -488,6 +490,7 @@ export function delete_manager_rows(
 ): { manager_id: string; title: string } {
   const item = require_manager_can_delete(tx, id);
   remove_schedules(tx, id);
+  remove_watches(tx, { kind: 'manager', id });
   end_manager_agent(tx, id, now);
   end_messages_without_conversation(tx, { kind: 'manager', id }, 'refused');
   tx.run('DELETE FROM managers WHERE id=?', [id]);
@@ -520,10 +523,10 @@ export function set_manager_settled(
     if (options.settled) pause_schedules(tx, id, 'settled');
     else resume_schedules(tx, id, now, 'settled');
     for (const ticket of tx.all<{ id: string }>(
-      "SELECT id FROM tickets WHERE manager_id=? AND conversation_id IS NOT NULL AND stage!='done' AND is_backlogged=0 AND integrity_error_reason IS NULL",
+      "SELECT id FROM tickets WHERE manager_id=? AND stage!='done' AND is_backlogged=0 AND integrity_error_reason IS NULL",
       [id],
     ))
-      capture_ticket_attention(tx, ticket.id, now);
+      capture_ticket_attention(tx, ticket.id, now, undefined, HELD_BY_SETTLEMENT);
   }
   return read_manager(tx, id).item;
 }

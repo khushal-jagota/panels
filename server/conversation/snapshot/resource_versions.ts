@@ -1,3 +1,4 @@
+import { is_marked as uses_home_sign_ins } from '../../agent_sign_ins/data.ts';
 import { list_accounts } from '../../agent_accounts/index.ts';
 import { list_readings, read_account } from '../account_readings/index.ts';
 import { createHash } from 'node:crypto';
@@ -57,10 +58,12 @@ export function picker_cards(
       )
       .map((row) => row.backend_key),
   );
+  // A cloud computer has the sign-in of the home, and none of the accounts of a person.
+  const from_home = uses_home_sign_ins(sql, machine_id);
   return cards.map((card) => ({
     ...card,
     used_in_conversation: used.has(card.backend_key),
-    ...(list_accounts(sql, card.backend_key).length > 1
+    ...(!from_home && list_accounts(sql, card.backend_key).length > 1
       ? { accounts: account_cards(runtime, sql, machine_id, card, state) }
       : {}),
   }));

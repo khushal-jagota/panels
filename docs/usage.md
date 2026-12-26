@@ -16,6 +16,8 @@ The two numbers come from different places and do not mix. Recorded usage comes 
  transcripts of each machine ─► machine summary ─► server merge ─► totals and charts
 ```
 
+The Tokens tab also shows what [Self-improving staff](memory.md) used, on a line of its own. It is not in the totals. The number comes from GBrain's own record and from our own count of the agents that learn.
+
 ## Allowance and spend
 
 [Account readings](../server/conversation/account_readings/index.ts) stores the last card, allowance and abilities for each login on each machine. The existing login uses the program key as its account ID. Each additional account has its own readings, even on the same machine. Accounts without an email stay separate.

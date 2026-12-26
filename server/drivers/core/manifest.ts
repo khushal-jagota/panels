@@ -1,8 +1,12 @@
 /** Server-side static data about a driver. Readable without loading the driver's runtime. */
 import type { AccountInstall, ProgramCheck } from './account_install.ts';
+import type { HomeKey } from './home_key.ts';
+import type { OwnProgramSignIn } from './own_program.ts';
 import type { SignInRecipe, SignOutRecipe } from './sign_in.ts';
 import type { ProbeRecipe } from './status.ts';
 
+/** What the home can keep for the agents of other machines. */
+export type HomeSignInKind = 'chatgpt' | HomeKey | OwnProgramSignIn;
 export type SkillForm = 'links' | 'copies';
 export interface DriverManifest {
   readonly executable: {
@@ -57,7 +61,27 @@ export interface DriverManifest {
     /** Release-root paths that no package holds, because the app never loads them. */
     readonly pruned_paths?: readonly string[];
   };
+  /** What the memory of Panels knows about this agent. Absent: the person chooses the models. */
+  readonly memory?: {
+    /** Words in the names of the models. The newest model with the word is the default. */
+    readonly small_model_family: string;
+    readonly middle_model_family: string;
+    /**
+     * Somebody tried this agent with a question and with the tools of the memory: it had no shell, no
+     * file and no other connection. Without this, no row of the memory offers it.
+     */
+    readonly works_without_other_tools?: true;
+    /** The small model may take facts from notes. GBrain tested this for few models. */
+    readonly small_model_takes_facts?: boolean;
+    /**
+     * Another program can start this agent for one question. These arguments keep the questions
+     * out of the sessions of the person.
+     */
+    readonly one_question_arguments?: readonly string[];
+  };
   readonly status_recipe: ProbeRecipe;
+  /** The kind that this agent takes on a machine without a sign-in of its own. Absent: none. */
+  readonly home_sign_in?: HomeSignInKind;
   readonly sign_in?: SignInRecipe;
   readonly sign_out?: SignOutRecipe;
   /**

@@ -6,6 +6,7 @@ import {
 import { PlanEntry, PlanEntryStatus, ToolCallStatus } from '../../../conversation/events.ts';
 import { without_known_keys } from '../../../conversation/backends/known_keys.ts';
 import type * as P from './protocol.ts';
+import { name_chatgpt_limit } from '../../core/chatgpt_limit.ts';
 import {
   TOOL_CALL_DETAIL_MAXIMUM_CHARACTERS,
   TOOL_CALL_TITLE_MAXIMUM_CHARACTERS,
@@ -124,6 +125,8 @@ export function error_summary(error: P.TurnError | null): string {
       break;
     }
   }
+  const limit = name_chatgpt_limit(error.message);
+  if (limit !== error.message) return limit;
   return normalized_failure_summary(
     error.additionalDetails ? `${error.message}: ${error.additionalDetails}` : error.message,
     http_status,

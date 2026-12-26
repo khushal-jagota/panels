@@ -88,6 +88,10 @@ export interface ThisMacSetupView {
   /** The sentence that the person's own panels command stays, or null when there is none. */
   kept_command_note: string | null;
   moved?: true;
+  /** No data arrives, and the download goes on when the line is back. */
+  no_connection?: true;
+  /** This macOS is too old for a home or for agents. The app can still use a home elsewhere. */
+  mac_too_old?: true;
 }
 
 /** What the person gives for a server setup. An empty password means the Mac's own SSH key. */

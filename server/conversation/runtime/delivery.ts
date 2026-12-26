@@ -58,7 +58,6 @@ import {
   joined_runs_of_text,
   MessageText,
   prefix_message_content_text,
-  text_message_content,
   message_content_starts_with_slash_token,
 } from '../message_content.ts';
 import { MessageFileMissing } from '../record/message_files.ts';
@@ -82,7 +81,8 @@ import {
 import type { RunningTurn } from '../record/contracts.ts';
 import type { PromptDeliveryFate } from '../contracts.ts';
 import { is_shutdown_business_cancellation } from '../shutdown.ts';
-import { uncertain_row, refused_row, prompt_row } from './messages.ts';
+import { bring_memories } from './memories.ts';
+import { dispatch_note, uncertain_row, refused_row, prompt_row } from './messages.ts';
 import { tell_missing_session_once } from './cancellations.ts';
 import { finish_sends, take_back, write_refusal } from './send.ts';
 import { field_mutation } from './save_attempt.ts';
@@ -172,12 +172,11 @@ async function ensure_child(
   }
   const { account_id, ...previous } = state.record.resolved_start();
   const program = previous.backend_key;
+  const machine_id = host.options.store.start_admission_database.read(
+    (sql) => conversation_machine_id(sql, previous.conversation_id) ?? home_machine_id(sql),
+  );
   const account = host.options.store.start_admission_database.read((sql) =>
-    account_for_start(sql, {
-      program,
-      account_id: account_id ?? program,
-      machine_id: conversation_machine_id(sql, previous.conversation_id) ?? home_machine_id(sql),
-    }),
+    account_for_start(sql, { program, account_id: account_id ?? program, machine_id }),
   );
   if ('refusal' in account) throw new BackendSpawnFailed(account.refusal);
   const resolved = new ResolvedConversationStart({
@@ -233,7 +232,7 @@ async function ensure_child(
     if (error instanceof BackendSpawnFailed && error.message === ACCOUNT_NOT_SIGNED_IN) {
       // The machine does not know the name of the account.
       const name = host.options.store.start_admission_database.read((sql) =>
-        account_name_to_show(sql, program, account.account_id),
+        account_name_to_show(sql, program, account.account_id, machine_id),
       );
       if (name !== null) throw new BackendSpawnFailed(account_not_signed_in(name));
     }
@@ -463,6 +462,8 @@ export async function deliver_prompt(
     state.child_selection?.child === target
       ? state.child_selection.selection
       : { model: state.record.model, reasoning_effort: state.record.reasoning_effort };
+  // A second try with a fresh child takes the same pages.
+  let brought: Promise<Message | null> | undefined;
   const write = async (target: BackendChild) => {
     const selection = first.selection_change ?? selection_of(target);
     if (!requested) {
@@ -517,27 +518,13 @@ export async function deliver_prompt(
         )
           return [message];
         note_added = true;
-        return [
-          message,
-          {
-            ...message,
-            content: text_message_content(note.text),
-            sender_label: 'Regular Staff',
-            sender_message_id: note.sender_message_id,
-            sent_at_unix_milliseconds: null,
-            sender: null,
-            recipient: null,
-            owner_read_through_sequence: null,
-            recording_receipt: null,
-            recovery_references: [],
-            selection_change: null,
-            system_generated: true,
-            dispatch_note: true,
-            told_stages: note.told_stages,
-            step_decisions: [],
-          },
-        ];
+        return [message, dispatch_note(message, note)];
       });
+    if (!stands_alone) {
+      brought ??= bring_memories(host, state, survivors);
+      const memories = await brought;
+      if (memories !== null) survivors = [...survivors, memories];
+    }
     const sender_content = one_prompt_from(survivors);
     let wire_content = await compose(host, state, sender_content);
     if (interruption_notice !== null)

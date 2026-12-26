@@ -1,5 +1,7 @@
 import { routes as action_buttons } from './action_buttons/routes.ts';
 import { routes as schedules } from './schedules/routes.ts';
+import { routes as watches } from './watches/routes.ts';
+import { WatchRunner } from './watches/runner.ts';
 import { routes as packages } from './packages/routes.ts';
 import { schedule_clock } from './schedules/clock.ts';
 import { observe_move_delivery } from './work_moves/delivery_events.ts';
@@ -35,6 +37,7 @@ import { report_review_turns } from './tickets/review_turns.ts';
 import { PromptDispatchDecision } from './conversation/contracts.ts';
 import type { OwnedAreaContext } from './core/authority/register.ts';
 import { routes as managers } from './managers/routes.ts';
+import { routes as cloudComputers } from './cloud/routes.ts';
 import { routes as machines } from './machines/routes.ts';
 import { routes as devices } from './devices/routes.ts';
 import { routes as workMoves } from './work_moves/routes.ts';
@@ -211,8 +214,10 @@ export function createAreasRuntime(
         { prefix: '/api', routes: managers },
         { prefix: '/api', routes: action_buttons },
         { prefix: '/api', routes: schedules },
+        { prefix: '/api', routes: watches },
         { prefix: '/api', routes: packages },
         { prefix: '/api', routes: machines },
+        { prefix: '/api', routes: cloudComputers },
         { prefix: '/api', routes: devices },
         { prefix: '/api', routes: agentAccounts },
         { prefix: '/api', routes: workMoves },
@@ -274,6 +279,7 @@ export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOpt
       participants: [
         ...source_participants(context, new SourceRuntime()),
         schedule_clock,
+        new WatchRunner(context),
         ...(context.check_waits ? [context.check_waits] : []),
       ],
       assert_database_owned: context.assert_database_owned,

@@ -54,6 +54,7 @@ import { current_manager_id } from '../managers/id_replacements.ts';
 import { deleted_manager_ids } from './data/deleted_managers.ts';
 import { removed_accounts } from '../agent_accounts/removal.ts';
 import { keep_removal_reports } from '../agent_accounts/removal_notices.ts';
+import { is_cloud_computer } from '../cloud/data.ts';
 import { remove_folders_of_deleted_managers } from '../files/lifecycle.ts';
 import { acting_child_owner, current_agent_owner } from './data/child_custody.ts';
 import { FileStaging, HomeFiles } from './home_files.ts';
@@ -339,6 +340,9 @@ export class HomeExecutor {
             [this.machine_id, request.simulator_issuer, request.ticket_ids[0]!],
           )?.simulator_public_key;
         const busy = busy_workspace_tickets(sql);
+        // A cloud computer goes as a whole, after the home asked for work that only it has.
+        // Without an answer about an ended or paused Ticket, it clears nothing before that.
+        const clears_folders = !is_cloud_computer(sql, this.machine_id);
         // Each Ticket is answered on its own. A deleted Ticket reads as deleted, so its
         // folder goes. An ended Ticket of another machine is answered too, so the home's
         // served copy of its files follows the seven-day clock. Another machine's live
@@ -347,9 +351,9 @@ export class HomeExecutor {
           ...(key ? { simulator_public_key: key } : {}),
           states: read_workspace_states_for_tickets(sql, request.ticket_ids).filter((state) =>
             state.deleted || state.done_at !== null
-              ? !busy.has(state.ticket_id)
+              ? clears_folders && !busy.has(state.ticket_id)
               : this.owns_ticket(sql, state.ticket_id) &&
-                (!state.is_backlogged || !busy.has(state.ticket_id)),
+                (!state.is_backlogged || (clears_folders && !busy.has(state.ticket_id))),
           ),
           at_vps_ms: this.clock.nowUnix() * 1000,
           ...(request.manager_ids
@@ -487,6 +491,7 @@ export class HomeExecutor {
             identity.executor_incarnation,
             this.machine_id,
           );
+          if (is_cloud_computer(tx, this.machine_id)) return { authorized: false };
           // A deleted Ticket has no owner left to check. Its folder on this machine's disk goes.
           if (!read_workspace_states_for_tickets(tx, [state.ticket_id])[0]?.deleted)
             this.require_ticket_owner(tx, state.ticket_id);

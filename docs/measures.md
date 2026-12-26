@@ -21,6 +21,8 @@ Agent activity and work counts use retained conversations across the home’s ma
 
 A missing value stays missing. It never becomes zero.
 
+If a chart script needs the User, because a service is signed out or the permissions stop it, the Manager or The Boss behind the source hears one time what the User must do, and that the script is fine. A run that meets the pause of an update starts again after it if it only read until then, so a daily run collects on the same day. If it did another thing in a service, or if the server stopped during the run, it ends as interrupted and does not start again by itself, because nothing may change two times. The home sees only the calls to connected services, not what a script sends with a saved key. Its agent hears that, and looks in the service first.
+
 ## Scripts are trusted
 
 Khushal chose trusted scripts and simple secrets over a sandbox. A source runs as a JavaScript module in its own Node child process. It is not a sandbox: the script has files and network access. Naming credentials by key keeps secrets out of the code, but it is not a security boundary.
@@ -32,5 +34,6 @@ Agents use `panels measure`, `panels dataset`, `panels measure-source` and `pane
 ## Code
 
 - `server/measures/`: definitions, formulas, coverage and manual writes.
-- `server/measure_sources/`: sources, the script runtime, scheduling and failure notices.
+- `server/measure_sources/`: sources, the helpers of a chart script, scheduling and failure notices.
+- `server/script_runner/`: runs one script in its own process, with limits. The caller brings the helpers.
 - `server/datasets/` and `server/connections/`.

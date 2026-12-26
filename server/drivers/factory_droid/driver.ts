@@ -48,6 +48,17 @@ export const factory_droid_driver: AgentDriver<null> = {
     },
     sign_out: { kind: 'acp', arguments: ['exec', '--output-format', 'acp-daemon'] },
     // No `removal_sign_out`: nobody proved that this logout keeps the shared key of the keychain.
+    home_sign_in: {
+      company: 'Factory',
+      page: 'https://app.factory.ai/settings/api-keys',
+      pays: null,
+      environment_name: 'FACTORY_API_KEY',
+      test: {
+        address: 'https://api.factory.ai/api/cli/whoami',
+        refused: [{ status: 400, says: 'Invalid api key' }, { status: 401 }],
+      },
+      models: { auto: 'Auto' },
+    },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

@@ -15,6 +15,8 @@ Write to your Coding [[Managers|Manager]]. Say what you did, what you saw and wh
 
 Say when it happens and when it does not, if you know. "On my laptop it works" tells a lot.
 
+If fault reports come to your mail, [[Connections|connect it]]. The agent can then read the report itself.
+
 ## 2. Let it look
 
 The Manager starts a Debugger. This is a [[Workers|Worker]] that finds causes and plans fixes. It is told not to change your code.
