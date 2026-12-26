@@ -43,6 +43,12 @@ enum PagePresentation {
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = TimeZone(secondsFromGMT: 0); f.dateFormat = "yyyy-MM-dd"
         return f.string(from: date)
     }
+    private static let drawnTypes: Set = ["text", "buttons", "chart", "checklist", "grid", "section", "segmented", "table", "callout", "metrics", "properties", "status", "rows"]
+    /// A block that this build cannot draw takes no space.
+    static func drawn(_ blocks: [PageJSON]) -> [PageJSON] {
+        blocks.filter { drawnTypes.contains($0.type) && ($0.type != "grid" || !drawn($0["blocks"].array).isEmpty) }
+    }
+    static func standsAboveTickets(_ block: PageJSON) -> Bool { block.type == "buttons" && block["above_tickets"].bool == true }
     static func checklists(_ blocks: [PageJSON]) -> [PageJSON] {
         blocks.flatMap { block in
             if block.type == "checklist" { return [block] }

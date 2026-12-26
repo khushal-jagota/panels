@@ -15,6 +15,8 @@ import WebKit
     /// It stays true at the height of the cut, because a page can measure its own window.
     private var isTall = false
     var isWhole = false
+    /// A person pressed a link to a page that only the web has.
+    var missesPage = false
     private(set) var takesDrag: Bool?
     private(set) var isClosed = false
     private(set) var leftOut: SealedPage.LeftOut?
@@ -29,6 +31,8 @@ import WebKit
     /// Only a proposal that waits for a decision has somewhere to send answers.
     @ObservationIgnored var answersScope: AnswersScope?
     @ObservationIgnored var answersName = ""
+    /// The buttons that this HTML draws.
+    @ObservationIgnored var presses: ActionPresses?
     @ObservationIgnored var loadsAtOnce = 1
 
     /// A live page in a chat: a press on its button can send, or it needs a button that sends.
@@ -284,8 +288,15 @@ import WebKit
             if let address { LiveHTMLHeights.keep(address, isTall ? Self.partHeight : height) }
             if isShown { fit(height) } else { self.height = height }
             settle()
+        case .act(var act):
+            // A press on a closed page asks before it does anything.
+            if isClosed { act.isDirect = false; act.isClosed = true }
+            presses?.press(act)
         case .link(let link):
-            if let url = SealedPage.target(of: link, home: home, files: files) {
+            let page = SealedPage.panelsPage(of: link, home: home)
+            if page == .onlyOnTheWeb { missesPage = true; return }
+            let own: URL? = if case .opens(let url) = page { url } else { nil }
+            if let url = own ?? SealedPage.target(of: link, home: home, files: files) {
                 if isClosed, SealedPage.host(url) != SealedPage.host(home) { asksToOpen = url; return }
                 isFull?.wrappedValue = false
                 openURL?(url)

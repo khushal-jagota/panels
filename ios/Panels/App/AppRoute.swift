@@ -79,6 +79,7 @@ enum AppRoute: Hashable {
         case .orchestrator(let id): return .orchestrator(id)
         case .ticket(let id), .review(ticketID: .some(let id)): return .ticket(id)
         case .chief: return .chief
+        case .settings: return .settings
         case .review(ticketID: nil): return .review
         case nil: return nil
         }

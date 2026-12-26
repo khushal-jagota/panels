@@ -61,6 +61,7 @@ final class ArtifactLogicTests: XCTestCase {
             ("/#/workspace/manager/m_9/t_linked?conversation=c_1&view=tickets", .ticket("t_linked")),
             ("/#/workspace/manager/m_9?conversation=c_1", .orchestrator("m_9")),
             ("/#/workspace/chief-of-staff?conversation=c_1", .chief),
+            ("/#/settings/usage", .settings),
         ]
         for (address, expected) in links {
             let url = try XCTUnwrap(URL(string: address))
@@ -77,7 +78,7 @@ final class ArtifactLogicTests: XCTestCase {
 
         for address in ["https://other.example/#/workspace/item/si_saved",
                         "https://other.example/files/tickets/t_other/artifacts/proof.html",
-                        "https://panels.example:8443/#/review", "mailto:a@example.com", "/#/settings",
+                        "https://panels.example:8443/#/review", "mailto:a@example.com",
                         "/#/workspace/manager/a%2Fb", "/#/workspace/manager/m_9/t_a/extra"] {
             let external = try XCTUnwrap(URL(string: address))
             XCTAssertNil(AppRoute.proseLink(external, baseURL: base, dock: .conversation(owner)), address)
@@ -171,6 +172,8 @@ final class ArtifactLogicTests: XCTestCase {
         XCTAssertEqual(ArtifactLink.pageFile(linkedFile, baseURL: base)?.id, "ticket:t_42:a.md")
         XCTAssertEqual(ArtifactLink.screen(URL(string: "/#/workspace/item/m_9", relativeTo: document)!.absoluteURL, baseURL: base), .orchestrator("m_9"))
         XCTAssertEqual(ArtifactLink.screen(URL(string: "https://panels.example/#/review")!, baseURL: base), .review(ticketID: nil))
+        XCTAssertEqual(ArtifactLink.screen(URL(string: "https://panels.example/#/settings/usage")!, baseURL: base), .settings)
+        XCTAssertNil(NotificationRouting.destination("#/settings"), "A notification does not lead to Settings")
         XCTAssertNil(ArtifactLink.screen(URL(string: "https://elsewhere.example/#/workspace/t_42")!, baseURL: base))
         XCTAssertNil(ArtifactLink.screen(URL(string: "#section", relativeTo: document)!.absoluteURL, baseURL: base))
         XCTAssertNil(ArtifactLink.screen(URL(string: "https://panels.example/#/preview?source=ticket&ticket=t_a&path=a.md")!, baseURL: base),
