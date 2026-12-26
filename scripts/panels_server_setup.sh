@@ -117,7 +117,7 @@ main() {
     command -v git >/dev/null || missing=git
     command -v crontab >/dev/null || missing="${missing:+$missing and no }cron"
     if [ -n "$missing" ] && command -v dnf >/dev/null; then
-      fail unsupported "This server has no $missing. Run this command first: sudo dnf install git cronie && sudo systemctl enable --now crond"
+      fail unsupported "This server has no $missing. Install git and cron there first: sudo dnf install git cronie && sudo systemctl enable --now crond"
     fi
     [ -z "$missing" ] || fail unsupported "This server has no $missing. Install git and cron first."
   fi
