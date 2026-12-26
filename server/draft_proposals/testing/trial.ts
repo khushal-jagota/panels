@@ -4,13 +4,16 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { OWNER } from '../../core/contracts.ts';
 import type { Area, AreaServices } from '../../core/authority/register.ts';
-import type { ConnectorSettings } from '../../connections/connector/process.ts';
+import type { ConnectorSettings } from '../../connections/service.ts';
 import type { ScriptedBackendRegistry } from '../../conversation/testing/scripted_registry.ts';
 import type { TransactionSql } from '../../core/database/contracts.ts';
-import { insert_draft, write_draft } from '../../connections/drafts/data.ts';
-import type { Draft } from '../../connections/drafts/data.ts';
 import { read_draft } from '../../connections/drafts/index.ts';
-import { connection_paths } from '../../connections/vault.ts';
+import type { Draft } from '../../connections/drafts/index.ts';
+import {
+  connection_paths,
+  insert_draft,
+  write_draft,
+} from '../../connections/testing/stand_in_door.ts';
 import { apply } from '../../tickets/core/apply.ts';
 import { link_ticket_conversation } from '../../tickets/testing/conversation_link.ts';
 import { workflow_from_preset } from '../../worker_types/store.ts';

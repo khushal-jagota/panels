@@ -1,8 +1,7 @@
 /** The draft that a proposal names. All of it runs in the transaction of the Ticket change. */
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import { draft_row, drafts_in } from '../connections/drafts/data.ts';
-import { drop_draft, read_draft } from '../connections/drafts/index.ts';
+import { draft_row, drafts_in, drop_draft, read_draft } from '../connections/drafts/index.ts';
 import type { Draft } from '../connections/drafts/index.ts';
 import { view_of } from './views/index.ts';
 

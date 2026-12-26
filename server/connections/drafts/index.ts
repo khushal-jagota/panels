@@ -28,7 +28,7 @@ import type { Draft } from './data.ts';
 import { DraftFiles } from './files.ts';
 import { input_refusal } from './input_rules.ts';
 
-export { drop_draft, read_draft, say_sent } from './data.ts';
+export { draft_row, drafts_in, drop_draft, read_draft, say_sent } from './data.ts';
 export type { Draft, DraftState } from './data.ts';
 
 export interface DraftRequest {

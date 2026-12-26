@@ -1,4 +1,4 @@
-import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
+import type { Connector, ConnectorSettings } from '../connections/service.ts';
 import type { CloudHome } from '../cloud/compose.ts';
 import type { CloudComputers } from '../cloud/index.ts';
 import type { AskSmallAgent } from '../small_agent/index.ts';

@@ -1,13 +1,14 @@
 /** Stands in for Gmail behind the invented connector. It opens no connection, so no email can leave. */
 import { readFileSync } from 'node:fs';
-import type { ConnectorSettings } from '../../connections/connector/process.ts';
-import { insert_account } from '../../connections/accounts/data.ts';
-import { input_refusal } from '../../connections/drafts/input_rules.ts';
-import { answer_of, InventedConnector } from '../../connections/testing/invented_connector.ts';
-import type {
-  ConnectorAnswer,
-  InventedAction,
-} from '../../connections/testing/invented_connector.ts';
+import type { ConnectorSettings } from '../../connections/service.ts';
+import {
+  answer_of,
+  input_refusal,
+  insert_account,
+  InventedConnector,
+  write_permissions,
+} from '../../connections/testing/stand_in_door.ts';
+import type { ConnectorAnswer, InventedAction } from '../../connections/testing/stand_in_door.ts';
 import type { TransactionSql } from '../../core/database/contracts.ts';
 
 export interface OutboxMail {
@@ -92,14 +93,13 @@ export function add_stand_in_account(
     ...{ connector_service: 'gmail', mcp_address: null, connector_id: o.login },
     ...{ provider_account_id: o.name, name: o.name, auth_type: 'oauth2' },
     ...{ sealed_setup: null, sealed_login: null },
-    ...(o.off ? { permission: 'custom', custom_base: 'changes' } : { permission: 'changes' }),
+    permission: 'changes',
     state: o.login ? 'active' : 'signed_out',
     ...{ stopped_at: o.login ? null : o.now, checked_at: o.now },
     ...{ created_at: o.now, updated_at: o.now },
   });
-  for (const tool of o.off ?? [])
-    tx.run("INSERT INTO connection_tool_choices(account_id,tool,choice) VALUES(?,?,'off')", [
-      o.account_id,
-      tool,
-    ]);
+  if (!o.off) return;
+  const choices = Object.fromEntries(o.off.map((tool) => [tool, 'off' as const]));
+  const permissions = { permission: 'custom', custom_base: 'changes', choices } as const;
+  write_permissions(tx, o.account_id, permissions, o.now);
 }

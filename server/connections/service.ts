@@ -36,6 +36,8 @@ import { ServiceFiles } from './files/index.ts';
 import { Permissions } from './permissions/index.ts';
 import type { Permit } from './permissions/index.ts';
 
+export type { Connector, ConnectorSettings } from './connector/process.ts';
+
 export interface ConnectionRuntime
   extends
     RequestCardRuntime,
