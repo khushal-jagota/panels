@@ -109,7 +109,7 @@ struct TicketView: View {
     }
 
     private var ticketMenu: some View {
-        Button { actionsOpen = true } label: { Image(systemName: "ellipsis") }
+        Button { actionsOpen = true } label: { Label("Task actions", systemImage: "ellipsis") }
             .accessibilityLabel("Task actions").accessibilityIdentifier("ticket-actions")
     }
 

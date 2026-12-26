@@ -242,16 +242,16 @@ struct AppShell: View {
     }
 
     private var sidebarButton: some View {
-        Button { openSidebar(width: sidebarWidth) } label: { Image(systemName: "sidebar.left") }
+        Button { openSidebar(width: sidebarWidth) } label: { Label("Open sidebar", systemImage: "sidebar.left") }
             .accessibilityLabel("Open sidebar")
             .accessibilityIdentifier("sidebar-button")
     }
 
     @ViewBuilder private var reviewSidebarButton: some View {
         if #available(iOS 26.0, *) {
-            sidebarButton.buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
+            sidebarButton.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
         } else {
-            sidebarButton.buttonStyle(.bordered).buttonBorderShape(.circle).controlSize(.large)
+            sidebarButton.labelStyle(.iconOnly).buttonStyle(.bordered).buttonBorderShape(.circle).controlSize(.large)
         }
     }
 

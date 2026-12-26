@@ -166,7 +166,7 @@ struct ConversationScreen: View {
                                 Button("New conversation") { resetID = id }.disabled(resetting)
                             }
                         } label: {
-                            Image(systemName: "ellipsis")
+                            Label("Conversation actions", systemImage: "ellipsis")
                         }
                         .accessibilityLabel("Conversation actions")
                         .accessibilityIdentifier("conversation-actions")

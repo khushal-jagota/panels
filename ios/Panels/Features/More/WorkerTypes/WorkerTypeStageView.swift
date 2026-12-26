@@ -66,7 +66,7 @@ struct WorkerTypeStageForm: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("Remove", systemImage: "trash", role: .destructive) { editor.remove(stage.id) }
-                    } label: { Image(systemName: "ellipsis") }.accessibilityLabel("More")
+                    } label: { Label("More", systemImage: "ellipsis") }.accessibilityLabel("More")
                 }
             }
         }
