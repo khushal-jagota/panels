@@ -7,6 +7,8 @@ struct ConnectionsView: View {
     @State private var search = ""
     @State private var lit = false
     @State private var chip: String?
+    @State private var openKey: String?
+    @Environment(PageFrame.self) private var frame: PageFrame?
     @State private var shown = Self.firstRows
     private static let firstRows = 5
     private var accounts: ResourceHandle<ConnectionAccounts> { store.resources.handle(ConnectionResources.accounts) }
@@ -20,7 +22,7 @@ struct ConnectionsView: View {
             if dangerousMode.value != nil {
                 Section { ConnectionsDangerousModeRow(editor: editor) }.listRowBackground(PanelsTheme.raised)
             }
-            ConnectionKeysSection()
+            ConnectionKeysSection(open: $openKey)
             addService
         }
         .scrollDismissesKeyboard(.immediately)
@@ -34,7 +36,11 @@ struct ConnectionsView: View {
             _ = await (list, mode, services)
         }
         .task(id: catalog.showsStopped && accounts.value != nil) { await lightStopped() }
-        .onDisappear { catalog.loginNotEnded = false }
+        .onDisappear {
+            catalog.loginNotEnded = false
+            // A secret does not stay in a page out of sight.
+            if let frame, frame.place != .settings { openKey = nil }
+        }
         .onChange(of: store.baseURL) { _, _ in editor.resetError(); connecting = nil }
         .sheet(item: $connecting) { ConnectSheet($0, store: store) }
     }

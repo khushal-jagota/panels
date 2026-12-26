@@ -362,6 +362,7 @@
 		D5CEEC54454EDDBE5F1483E3 /* LaunchModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E3206C127E2012E6FFD4327 /* LaunchModelTests.swift */; };
 		D5D213F334741149DF01AE59 /* CardPartView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E36B97F4D9C88CFE94D771E7 /* CardPartView.swift */; };
 		D612CB37A088B555DAF8DF43 /* PanelsLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 276A5381CFDC65F8F225EAF9 /* PanelsLiveActivity.swift */; };
+		D6BA3046440C94258B242848 /* OpenPlaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0E3FEEFC6D4011CC28E76E0 /* OpenPlaces.swift */; };
 		D7A0E00FFBF4883BBB6C28D8 /* TicketPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4C3CD047D6C91BA010C488 /* TicketPresentation.swift */; };
 		D80E628D49D5442C20DA95E5 /* CardFileReads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1736E449DBFA8E283175D65A /* CardFileReads.swift */; };
 		D8247F61E1286863878403B6 /* ComposerAttachmentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FA2D3FB3905486EFBE4698F /* ComposerAttachmentTests.swift */; };
@@ -778,6 +779,7 @@
 		B0819DD70E11D882888A2AED /* TestHome.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = TestHome.m; sourceTree = "<group>"; };
 		B08BB9C5A9CECB89710DF9BA /* SealedHTMLView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SealedHTMLView.swift; sourceTree = "<group>"; };
 		B0DEB09D5ECFFFB5ADB9EE55 /* TextLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextLink.swift; sourceTree = "<group>"; };
+		B0E3FEEFC6D4011CC28E76E0 /* OpenPlaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenPlaces.swift; sourceTree = "<group>"; };
 		B217EDE25DB3E417E0A3AEF3 /* ReviewChiefMessageModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewChiefMessageModel.swift; sourceTree = "<group>"; };
 		B239EDEDB96D2E0F9AB235A4 /* ConversationThreadListTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationThreadListTests.swift; sourceTree = "<group>"; };
 		B28027137F862D5F32A98AF1 /* ConversationCredentialCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationCredentialCard.swift; sourceTree = "<group>"; };
@@ -1481,6 +1483,7 @@
 				915822ADC1565248F5088336 /* AppShell.swift */,
 				7F30CEC1BD31A02D461CDBBA /* DeviceErase.swift */,
 				1C45F3D7A86215A521781B78 /* Navigation.swift */,
+				B0E3FEEFC6D4011CC28E76E0 /* OpenPlaces.swift */,
 				7271BD299936EF9495D463D5 /* PageFrame.swift */,
 				6C53D8C52A18D5B5D1295C5F /* PanelsApp.swift */,
 				35A4FC509CFDBDDD615C9887 /* ServerConnectionCover.swift */,
@@ -2426,6 +2429,7 @@
 				C75DBA6930E0508326F22698 /* NotificationReplies.swift in Sources */,
 				393BC7B57A96BF21E9AC1124 /* NotificationRouting.swift in Sources */,
 				704B70BA5B13ADCBBEC84AEE /* NotificationSettingsView.swift in Sources */,
+				D6BA3046440C94258B242848 /* OpenPlaces.swift in Sources */,
 				55CFE170F6C4444CAD32EA9B /* OrchestratorView.swift in Sources */,
 				FFF6824EC8FD7E13323EFFAB /* Outbox.swift in Sources */,
 				7D2E075972A40B4494C44939 /* OutgoingStorage.swift in Sources */,
