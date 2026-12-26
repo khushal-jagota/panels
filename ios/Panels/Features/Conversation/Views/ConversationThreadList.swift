@@ -30,19 +30,21 @@ import UIKit
 @MainActor @Observable final class ConversationRowViewport {
     static let space = "conversation-row"
     var visible: CGRect?
-    /// Where the pictures of the row start.
-    @ObservationIgnored var picturesTop: CGFloat = 0
-    @ObservationIgnored private var picturesHeight: (placed: CGFloat, next: CGFloat)?
+    @ObservationIgnored private var strips: [ObjectIdentifier: (top: CGFloat, placed: CGFloat, next: CGFloat)] = [:]
 
     /// A picture that gets its size changes the height of its strip. The strip says so before the
     /// list measures the row.
-    func picturesTake(_ height: CGFloat) { picturesHeight = (picturesHeight?.placed ?? height, height) }
+    func strip(_ set: PictureSet, takes height: CGFloat) { strips[ObjectIdentifier(set), default: (.infinity, height, height)].next = height }
+    func strip(_ set: PictureSet, startsAt top: CGFloat) { strips[ObjectIdentifier(set)]?.top = top }
 
-    /// How much the pictures grew since the list last measured the row.
-    func takePictureGrowth() -> CGFloat {
-        guard let height = picturesHeight else { return 0 }
-        picturesHeight = (height.next, height.next)
-        return height.next - height.placed
+    /// How much the strips that start above this place grew since the list last measured the row.
+    func takePictureGrowth(above place: CGFloat) -> CGFloat {
+        var growth: CGFloat = 0
+        for (id, strip) in strips where strip.next != strip.placed {
+            if strip.top < place { growth += strip.next - strip.placed }
+            strips[id]?.placed = strip.next
+        }
+        return growth
     }
 }
 
@@ -162,10 +164,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             // A layout pass that waits runs before the data source takes the new rows, and must
             // not place rows that the list does not have yet.
             layout.ids = { [weak self] in self?.dataSource.snapshot().itemIdentifiers ?? [] }
-            layout.pictureGrowth = { [weak self] id in
-                guard let viewport = self?.viewports[id] else { return (0, 0) }
-                return (viewport.picturesTop, viewport.takePictureGrowth())
-            }
+            layout.pictureGrowth = { [weak self] id, place in self?.viewports[id]?.takePictureGrowth(above: place) ?? 0 }
             layout.followsBottom = { [weak self] in
                 guard let self, placeBeforeField == nil else { return false }
                 return scroll?.policy.shouldFollowContent ?? true
@@ -671,8 +670,8 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
     var appearsAtOnce: (String) -> Bool = { _ in false }
     var holdsPlace: (String) -> Bool = { _ in true }
     var gap: (String) -> CGFloat = { _ in 0 }
-    /// Where the pictures of a row start, and how much they grew since the last measure.
-    var pictureGrowth: (String) -> (top: CGFloat, height: CGFloat) = { _ in (0, 0) }
+    /// How much the pictures of a row that start above a place in it grew since the last measure.
+    var pictureGrowth: (String, CGFloat) -> CGFloat = { _, _ in 0 }
     var held: (() -> Bool)?
     private var isHeld: Bool { held?() ?? collectionView?.isTracking ?? false }
     private(set) var heights: [String: CGFloat] = [:]
@@ -764,8 +763,8 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
         var anchor = pending ?? currentAnchor(resizing: [id])
         let before = view.contentOffset.y
         // Pictures that start above the visible top grow upward, so the words under them stay.
-        let pictures = pictureGrowth(id)
-        if pending == nil, case .row(id, let top) = anchor, top + pictures.top < 0 { anchor = .row(id, top - pictures.height) }
+        let growth = pictureGrowth(id, visibleTop - (frame(of: id)?.minY ?? 0))
+        if pending == nil, case .row(id, let top) = anchor { anchor = .row(id, top - growth) }
         heights[id] = preferred.frame.height
         build()
         context.contentOffsetAdjustment = CGPoint(x: 0, y: offset(for: anchor) - before)
