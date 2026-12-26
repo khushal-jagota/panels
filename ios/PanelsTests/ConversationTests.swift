@@ -1025,6 +1025,18 @@ struct StubUploads {
         XCTAssertEqual(sent.last as NSDictionary?, ["piece": "attachment_upload", "upload_id": "upload-1", "width": 40, "height": 20])
     }
 
+    /// The server counts bytes and refuses an offset inside a character.
+    func testLiveTextContinuesFromTheByteWhereThePhoneStopped() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [CurrentHomeStub.self, ConversationRequestStub.self]
+        let api = APIClient(baseURL: URL(string: "https://conversation.invalid")!, session: URLSession(configuration: configuration))
+        let reference = ConversationBodyReference(bodyId: "live", version: "v1", byteCount: 14, mediaType: "text/markdown")
+        let text = try await api.conversationLiveText("conv_1", reference: reference, after: "é—😀")
+        XCTAssertEqual(text, "é—😀 more")
+        let url = try XCTUnwrap(ConversationRequestStub.request?.url)
+        XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "offset" }?.value, "9")
+    }
+
     // A phone photo is often stored sideways with an orientation mark, so its sent size must be
     // the size it shows at.
     func testPhotoSizeIsTheSizeItShowsAt() async throws {
@@ -2383,7 +2395,8 @@ private final class ConversationRequestStub: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         Self.request = request
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
-        let body = request.url?.path.hasSuffix("/owner-read") == true ? #"{"owner_read_through_sequence":8}"# : #"{"conversation_id":"conv_1","fate":"queued","queue_position":1}"#
+        let body = request.url?.path.hasSuffix("/view/body") == true ? #"{"text":" more","next_offset":null}"#
+            : request.url?.path.hasSuffix("/owner-read") == true ? #"{"owner_read_through_sequence":8}"# : #"{"conversation_id":"conv_1","fate":"queued","queue_position":1}"#
         client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
