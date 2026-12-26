@@ -359,6 +359,11 @@ struct ConversationTranscriptRow: View {
                 ConversationConnectionRow(row: body, model: model, readOnly: readOnly, open: $open)
             case "turn_ended" where body.ending == "failed":
                 turnFailed(body)
+            case "proposal_filed" where row.filedProposal != nil:
+                ConversationItemRow(line: ConversationItemPresentation.proposal(body), open: $open) {
+                    if let filed = row.filedProposal { ConversationFiledProposal(filed: filed) }
+                }
+                .accessibilityIdentifier("conversation-proposal")
             case "proposal_filed", "proposal_decided":
                 ConversationItemRow(line: ConversationItemPresentation.proposal(body), link: body.ticketId.map { AppRoute.ticket($0) })
                     .accessibilityIdentifier("conversation-proposal")

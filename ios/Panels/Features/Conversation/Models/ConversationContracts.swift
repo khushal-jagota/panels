@@ -60,6 +60,8 @@ struct ConversationItem: Equatable, Codable, Identifiable, Sendable {
     }
     var order: ConversationCursor.Order? = nil
     var rowKind: String? = nil
+    /// In seconds.
+    var createdAt: Double? = nil
     var workGroupKey: String? = nil
     var parentTaskKey: String? = nil
     var foldRule: String? = nil
@@ -165,6 +167,8 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var ticketId: String? = nil
     var ticketTitle: String? = nil
     var fieldLabel: String? = nil
+    /// The whole text of a filed proposal. Older lines do not have it.
+    var text: String? = nil
     var decision: String? = nil
     var status: String? = nil
     var toolCallId: String? = nil
@@ -242,7 +246,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
         var isVideo: Bool { mediaType?.hasPrefix("video/") == true }
     }
     struct Question: Equatable, Codable, Sendable { let question: String }
-    var text: String {
+    var shownText: String {
         if let content { return content.compactMap(\.text).joined(separator: "\n") }
         switch kind {
         case "agent_turn_started": return reason ?? ""
