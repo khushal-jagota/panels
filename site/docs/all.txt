@@ -19,18 +19,18 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - The Boss (https://regularstaff.com/docs/the-boss): Your first Manager and your main one, the Manager of the Managers.
 - Managers (https://regularstaff.com/docs/managers): An agent that looks after one line of work, so that you can work at a higher level.
 - Workers (https://regularstaff.com/docs/workers): One agent with one job, which stops where someone must say yes.
-- How work moves (https://regularstaff.com/docs/how-work-moves): The path of one job, from your message to Done, and where it stops for you.
+- How work moves (https://regularstaff.com/docs/how-work-moves): The path of one job, from your message to Done, and the moments when it comes to you.
 - Tickets (https://regularstaff.com/docs/tickets): One job, written down, with what you asked and what was decided.
-- Stages (https://regularstaff.com/docs/stages): The steps of a piece of work, and why it stops at the end of some of them.
-- Reviewers (https://regularstaff.com/docs/reviewers): Who says yes at the end of each stage, and how you change it.
-- Review (https://regularstaff.com/docs/review): The one place for every decision that waits for you.
+- Stages (https://regularstaff.com/docs/stages): The steps of a piece of work. The ones that matter to you come to you, and the rest go on.
+- Reviewers (https://regularstaff.com/docs/reviewers): Choose which results come to you, and who takes care of the rest.
+- Review (https://regularstaff.com/docs/review): What matters comes to you here, when you are needed. All else goes on without you.
 - Talk to an agent (https://regularstaff.com/docs/talk-to-an-agent): Write to any agent at any time, also while it works.
 - Projects and code (https://regularstaff.com/docs/projects-and-code): Each Worker changes its own copy of your code from GitHub. Push what it must see, and pull what it made.
 - Ship a change to your code (https://regularstaff.com/docs/ship-a-change-to-your-code): Take one change from a sentence to merged code, with two decisions from you.
 - Find and fix a bug (https://regularstaff.com/docs/find-and-fix-a-bug): Let your staff find the bugs, and check the cause before anyone changes your code.
 - Start a large piece of work (https://regularstaff.com/docs/start-a-large-piece-of-work): Turn one big idea into finished parts, without splitting it yourself.
 - Write a good Brief (https://regularstaff.com/docs/write-a-good-brief): Say what must be true and why, then check that the Brief says it.
-- Choose what to review (https://regularstaff.com/docs/choose-what-to-review): Look only where your answer can still change what happens, and hand over the rest.
+- Choose what to review (https://regularstaff.com/docs/choose-what-to-review): Put your attention where it counts, and let the rest go on without you.
 - Run many Workers at once (https://regularstaff.com/docs/run-many-workers-at-once): Give out ten jobs as easily as one. A Manager runs them, and only what needs you comes to you.
 - Packages (https://regularstaff.com/docs/packages): How a Manager works, ready from the start. You do not need one.
 - iPhone (https://regularstaff.com/docs/iphone): Answer what waits for you and give new work, away from your desk.
@@ -1107,7 +1107,7 @@ You can also look at any time, just because you want to. Open the Worker to read
 
 Address: https://regularstaff.com/docs/how-work-moves
 
-A wrong turn is cheap when somebody sees it early. So each job goes in steps, and it stops where somebody must say yes. You choose where that somebody is you.
+Each job moves in steps, and comes to you at the ones that matter to you. The rest goes on without you, so your attention goes where you are needed.
 
 ## The path of a job
 
@@ -1118,7 +1118,7 @@ A wrong turn is cheap when somebody sees it early. So each job goes in steps, an
 
 ## Where you come in
 
-What waits for your decision comes to Review. You approve it, or you send it back and say what is wrong. Between two decisions, you can do something else.
+What needs your decision comes to Review, in the moment that it needs you. You approve it, or you send it back and say what is wrong. Between two decisions, you can do something else.
 
 You can also step in yourself. Talk to an agent says how to write to a Worker while it works.
 
@@ -1183,20 +1183,20 @@ Address: https://regularstaff.com/docs/stages
 
 A Worker does its job in stages, and each stage ends with a result that you can judge. One example is "What Changes". Its result is a plan: what the Worker wants to change, before it changes it.
 
-A Worker stops at the end of a stage when someone must review the result. If that is you, you find it in Review.
+You choose which of these results come to you. They arrive in Review when it is your turn, and all the other stages go on without you.
 
 ## Why a job has stages
 
-Without stages, your first chance to judge is at the end. If the Worker understood you wrongly at the start, the mistake is by then in all the work. With stages, you can see it in the plan, where one sentence corrects it.
+Your attention goes to the moments where it counts. A plan takes a minute to read, and one sentence from you there shapes all the work that follows. In between, the Worker builds, tests and corrects, and you do something else.
 
 ## What happens at the end of a stage
 
 The Worker hands in the result. What comes next depends on the Reviewer of that stage: you, a Manager, The Boss, another agent or None.
 
 - **With None,** the work goes on at once.
-- **With a Reviewer,** the work waits. **Approve** starts the next stage. **Send back**, with a note that says what is wrong, makes the Worker do the same stage again.
+- **With a Reviewer,** that one looks at the result first. **Approve** starts the next stage. **Send back**, with a note that says what is wrong, makes the Worker do the same stage again.
 
-Choose what to review helps you to decide which stages need your yes.
+Choose what to review helps you to pick the stages that are worth your time.
 
 ## One job, stage by stage
 
@@ -1235,6 +1235,8 @@ To add or remove a stage that the Worker has not reached, ask the Manager or The
 
 Address: https://regularstaff.com/docs/reviewers
 
+Reviewers decide what reaches you. The results that matter to you come to you, and somebody else takes care of the rest.
+
 At the end of each stage, a Worker hands in a result. The Reviewer of that stage says yes to it, or sends it back. The Reviewer is you, the Manager of the Worker, another agent, or nobody, which the app calls **None**. For a Worker without a Manager, The Boss takes that place. You can change the Reviewer of each stage that is not finished.
 
 ## Who chose them
@@ -1245,14 +1247,14 @@ You do not have to. When a Manager or The Boss starts a Worker for you, it sets 
 
 | Reviewer | What happens at the end of the stage |
 | --- | --- |
-| **You** | The result waits for you in Review. |
+| **You** | The result comes to you in Review. |
 | **Manager** or **The Boss** | It reads the result, and approves it or sends it back. You do not have to do anything. |
 | **Agent** | An agent that did not do the work reads the result, and approves it or sends it back. You choose which one, such as Codex for the work of Claude. If it cannot decide, the Manager gets the result. |
 | **None** | The work goes on at once. |
 
 You can still open the Worker and decide a result that waits for the Manager.
 
-A wrong turn costs least when you see it early, so a good start is to review the plan and the finished change yourself. Choose what to review says more.
+A good start is to take the plan and the finished change yourself. These are the two moments where a word from you does the most. Choose what to review says more.
 
 ## How to change it
 
@@ -1281,13 +1283,13 @@ A Reviewer only decides who checks a finished stage.
 
 Address: https://regularstaff.com/docs/review
 
-Review is the one place for every decision that waits for you. You open it, decide, and your agents go on.
+Review puts what matters in front of you, when you are needed. You decide, and your agents go on.
 
 ## Why it exists
 
-Each agent reaches a point where it needs you. It has a plan and wants your yes. It has a question. It is finished.
+With many agents, the question is where your attention goes. Review answers it. Out of all the work that is going on, it brings you the few things that only you can decide: a plan, a question, a finished result. They come one at a time, in one place, so you open no chats to look for them.
 
-With many agents, those points come all day, in many different chats. Without Review, you must open each chat to find them, and an agent that you forget waits until you do. Review brings them to you, one at a time.
+When Review is empty, nothing needs you, and the work goes on.
 
 ## How it works
 
@@ -1675,33 +1677,33 @@ If the Brief did not come to you, open the Worker and read it there. If it is wr
 
 Address: https://regularstaff.com/docs/choose-what-to-review
 
-You do not have to see everything. Choose the few places where your answer can still change what happens, and let your staff check the rest. Then you have time to read what reaches you, and more work goes on beside it.
+Your attention is worth the most where only you can decide: what you want, how it should look, what matters first. Choose those places, and they come to you when you are needed. All else goes on without you.
 
 Each stage of a piece of work has a Reviewer. That is you, a Manager, The Boss, another agent or nobody.
 
 As an example, you ask for a new sign-up screen.
 
-## Say yes before a mistake gets expensive
+## Two moments that are worth your time
 
 The sign-up screen is built in steps. First the Worker says what it will change. This is the plan. Then it builds the screen and shows it to you. In the last step it merges the change into your code.
 
-Two of these moments are worth your time:
+At two of these moments, a word from you does the most:
 
-- **The plan.** It says that new users must confirm their email address before they see anything. You did not want that. One sentence corrects it, and nothing is built yet.
-- **The finished change, before the merge.** You look at the screen and see that the button is hidden on a phone. The Worker repairs it, and your main code never had the fault.
+- **The plan.** It says that new users must confirm their email address before they see anything. You did not want that. You say so in one sentence, and the Worker builds what you want.
+- **The finished change, before the merge.** You look at the screen and see that the button is hidden on a phone. The Worker moves it, and the screen goes in the way you like it.
 
 With the Coding package, the last stage does the merge, and you see its result after the merge. So give your yes on the finished change, the stage called **Implementation**. That is the last point before the change goes in.
 
 ## Keep what only you can judge
 
-For each stage, ask two questions. Am I the only one who can judge this? Is it hard to undo?
+For each stage, ask: does this need me? It does when it is about your taste or your aim, or when the step is hard to undo.
 
 | The stage | Who says yes |
 | --- | --- |
 | It is a matter of your taste or your aim, such as how the sign-up screen looks. | You. |
-| A mistake is hard to undo, such as a change to the data of your users. | You. |
+| It is a big step that is hard to undo, such as a change to the data of your users. | You. |
 | Someone can check it against what you asked for, such as whether the form refuses a wrong email address. | The Manager. It can send work back, as you can. |
-| A wrong result costs little, and you can correct it later. | Nobody. The work goes on at once. |
+| It is small, and you can change it later. | Nobody. The work goes on at once. |
 
 ## Give new work more of your time
 
@@ -1711,13 +1713,13 @@ How much you keep depends on how well you know the work.
 | --- | --- |
 | **New.** The first screen that an agent builds for you. | The plan and the finished change. |
 | **Known.** This kind of work went well before. | The finished change only. |
-| **Hard to undo.** You change how people sign in, and a fault locks them out. | Every stage. |
+| **Big.** You change how all your users sign in. | Every stage. |
 
 Move work between these as you learn. If the plans are good each time, stop reading them. If a result surprises you, read the plans again.
 
 ## Read the card against what you asked
 
-When a card reaches you, open your request next to it. A result that you read alone can sound right and still answer a different question. Look for three things:
+When a card reaches you, open your request next to it. Then you see in a moment if it is what you meant. Look for three things:
 
 - **What is missing.** You asked for a screen that works on a phone. Is there a picture of it on a phone?
 - **What was added.** You did not ask for a box that signs people up for news.
