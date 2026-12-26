@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// Recursive native renderer for the twelve Page block kinds.
+/// Recursive native renderer for the Page block kinds.
 struct PageBlocks: View {
     let blocks: [PageJSON]
     let session: PageSession
     var body: some View {
-        let shown = blocks.filter { $0.type != "tickets" }
+        let shown = PagePresentation.drawn(blocks)
         // Blocks stand 32 apart. A text block that follows a text block stands 8 below it, so a list reads as a list.
         let isProse = shown.map { $0.type == "text" && ShownMedia.holderPage($0["text"].text, baseURL: session.baseURL) == nil }
         VStack(alignment: .leading, spacing: 0) {
@@ -28,6 +28,7 @@ private struct PageBlock: View {
                 LiveHTMLPart(address: address, label: name.isEmpty ? nil : name, title: name.isEmpty ? "HTML" : name, inText: true, onPage: true,
                              home: session.baseURL, files: store.client.cardFiles).id(address)
             } else { text(block["text"].text, markdown: true) }
+        case "buttons": ActionButtons(actions: block["actions"].array.map(SavedButton.init), file: block["file"].string, holder: session.holder)
         case "chart": PageChart(block: block, session: session)
         case "checklist":
             // Block IDs are local to the page. Back retains the same holder and item.
@@ -35,7 +36,7 @@ private struct PageBlock: View {
         case "grid": PageBlocks(blocks: block["blocks"].array, session: session)
         case "section":
             VStack(alignment: .leading, spacing: 20) {
-                text(block["title"].text).panelsScaledFont(size: 16, weight: .semibold).foregroundStyle(PanelsTheme.muted)
+                heading
                 if let summary = block["summary"].string { text(summary).font(.footnote).foregroundStyle(PanelsTheme.PageKit.faint) }
                 if block["views"].array.isEmpty { PageBlocks(blocks: block["blocks"].array, session: session) } else { views }
             }
@@ -94,6 +95,15 @@ private struct PageBlock: View {
     }
     @ViewBuilder private func text(_ value: String, markdown: Bool = false) -> some View {
         if markdown { PanelsMarkdown(source: value, baseURL: session.baseURL, textSize: .page) } else { PageReadText(value: value) }
+    }
+    @ViewBuilder private var heading: some View {
+        let title = text(block["title"].text).panelsScaledFont(size: 16, weight: .semibold).foregroundStyle(PanelsTheme.muted)
+        if block["actions"].array.isEmpty { title } else {
+            ButtonHeading {
+                title
+                ActionButtons(actions: block["actions"].array.map(SavedButton.init), holder: session.holder)
+            }
+        }
     }
     private var views: some View {
         let views = block["views"].array

@@ -71,6 +71,7 @@ struct SealedPage: Sendable {
         case ready
         case height(Double)
         case link(Pressed)
+        case act(Act)
         case close
         case answers(PageAnswers.Message)
         /// The age is in milliseconds.
@@ -97,10 +98,28 @@ struct SealedPage: Sendable {
                 self = .height(min(height.rounded(.up), SealedPage.heightLimit))
             case "link":
                 guard let written = body["written"] as? String, let whole = (body["whole"] as? String).flatMap(URL.init(string:)) else { return nil }
-                self = .link(Pressed(written: written, whole: whole, inPart: body["inPart"] as? Bool ?? false))
+                self = .link(Pressed(written: written, whole: whole, inPart: body["inPart"] as? Bool ?? false,
+                                     isDirect: body["direct"] as? Bool ?? false))
+            case "act":
+                guard let name = body["act"] as? String, let words = body["words"] as? String, let isDirect = body["direct"] as? Bool,
+                      let left = body["left"] as? Double, let top = body["top"] as? Double,
+                      let width = body["width"] as? Double, let height = body["height"] as? Double else { return nil }
+                self = .act(Act(name: name, words: words, isDirect: isDirect, place: CGRect(x: left, y: top, width: width, height: height)))
             default: return nil
             }
         }
+    }
+
+    /// A press on `<button data-panels="name">`. The HTML wrote all but `isDirect`.
+    struct Act: Equatable {
+        let name: String
+        let words: String
+        /// True only if a touch went down and up on this button. Any other press can come from a
+        /// focus that the HTML moved.
+        var isDirect: Bool
+        let place: CGRect
+        /// The button is in the page of an agent that asks first. The app says it.
+        var isClosed = false
     }
 
     /// `whole` is how the web engine reads the link from the home, so no odd spelling gets past
@@ -109,6 +128,8 @@ struct SealedPage: Sendable {
         let written: String
         let whole: URL
         var inPart = false
+        /// True only if a touch went down and up on this link.
+        var isDirect = false
     }
 
     /// HTML of an agent leads only to other sites. An author's design stands in place of the
@@ -124,6 +145,43 @@ struct SealedPage: Sendable {
             return own.url
         }
         return isWeb(link.whole) ? link.whole : nil
+    }
+
+    enum PanelsPage: Equatable {
+        case opens(URL)
+        /// The web has this page, and the app opens nothing for it.
+        case onlyOnTheWeb
+    }
+
+    /// A page of Panels that only shows itself, by the same list as `frameLink` of the web card. The
+    /// setup changes the home, and a file has its own rule.
+    static func panelsPage(of link: Pressed, home: URL) -> PanelsPage? {
+        guard link.isDirect, !link.inPart, ArtifactLink.sameServer(link.whole, home),
+              let whole = URLComponents(url: link.whole, resolvingAgainstBaseURL: true), ["", "/"].contains(whole.percentEncodedPath),
+              let fragment = whole.percentEncodedFragment, fragment.hasPrefix("/") else { return nil }
+        let halves = fragment.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+        let path = halves[0].split(separator: "/").map(String.init), query = halves.count > 1 ? "?" + halves[1] : ""
+        func opens(_ page: String) -> PanelsPage? {
+            var address = URLComponents(url: home, resolvingAgainstBaseURL: true)
+            address?.percentEncodedPath = "/"
+            address?.percentEncodedFragment = page
+            guard let url = address?.url, ArtifactLink.screen(url, baseURL: home) != nil else { return nil }
+            return .opens(url)
+        }
+        // The web still reads the addresses of older releases.
+        switch path.first {
+        case nil: return opens("/review")
+        case "review" where path.count == 1: return opens("/review" + query)
+        case "settings": return opens("/settings")
+        case "board", "backlog": return .onlyOnTheWeb
+        case "workspace" where path.count == 1, "agents" where path.count == 1: return .onlyOnTheWeb
+        case "workspace":
+            let opensFile = URLComponents(string: query)?.queryItems?.contains { $0.name == "source" } ?? !query.isEmpty
+            return opensFile ? nil : opens("/" + path.joined(separator: "/"))
+        case "chief", "day" where path.count == 1, "agents" where path == ["agents", "chief-of-staff"]: return opens("/workspace/chief-of-staff")
+        case "ticket" where path.count > 1: return opens("/workspace/" + path[1])
+        default: return nil
+        }
     }
 
     // MARK: What the web view may load
@@ -182,12 +240,16 @@ struct SealedPage: Sendable {
             presses.onmessage = ({ data: press }) => {
               if (press.close) return say({ kind: "close" });
               if (navigator.userActivation?.isActive === false) return;
+              if (typeof press.act === "string") {
+                const { act, words, direct, at: { left, top, width, height } } = press;
+                return say({ kind: "act", act, words, direct, left, top, width, height });
+              }
               if (press.answer) {
                 const { name, value, words } = press.answer;
                 return say({ kind: "press", name, value, words, age: press.age });
               }
               if (typeof press.href !== "string") return;
-              try { say({ kind: "link", written: press.href, whole: new URL(press.href, \(base)).href, inPart: press.inPart === true }); } catch {}
+              try { say({ kind: "link", written: press.href, whole: new URL(press.href, \(base)).href, inPart: press.inPart === true, direct: press.direct === true }); } catch {}
             };
           });
           globalThis.panelsTheme = (css, scheme) => {
@@ -204,6 +266,40 @@ struct SealedPage: Sendable {
             return controls.every((one) => one.tagName === "BUTTON") && new Set(controls.map((one) => one.getAttribute("name"))).size === 1 ? "press" : "form";
           };
           globalThis.panelsHold = (isHeld) => frame()?.contentWindow.postMessage({ panelsHold: isHeld }, "*");
+        })();
+        """
+    }
+
+    static let linkDoor = "panelsLink"
+    /// Hears a press on a link to Panels in an HTML file of a message, which the home seals in a frame
+    /// of its own page. It runs in the app's own script world, so the HTML cannot see it or speak for it.
+    static func fileLinks(home: URL) -> String {
+        let base = String(decoding: try! JSONEncoder().encode(home.absoluteString), as: UTF8.self)
+        return """
+        (() => {
+          // The frame gets no touch until the page around it listens for one.
+          if (parent === window) return addEventListener("touchstart", () => {}, { capture: true, passive: true });
+          if (parent !== top) return;
+          const home = new URL(\(base));
+          const linkOf = ({ target }) => (target instanceof Element ? target.closest("a[href]") : null);
+          let downOn = null;
+          addEventListener("pointerdown", (event) => { if (event.isTrusted) downOn = linkOf(event); }, true);
+          const pressed = (event) => {
+            const link = event.defaultPrevented ? null : linkOf(event);
+            if (!link) return;
+            const written = link.getAttribute("href");
+            let whole;
+            // The address of the file is not the address of the app.
+            try { whole = new URL(written.startsWith("#") ? written : link.href, home); } catch { return; }
+            if (whole.origin !== home.origin || whole.pathname !== "/" || !whole.hash.startsWith("#/")) return;
+            event.preventDefault();
+            if (event.isTrusted) webkit.messageHandlers.\(linkDoor).postMessage({ kind: "link", written, whole: whole.href, direct: event.detail > 0 && link === downOn });
+            return true;
+          };
+          // The home's own script in a closed page takes each press, so this one goes before it.
+          const isClosed = () => document.documentElement.hasAttribute("data-panels-closed");
+          addEventListener("click", (event) => { if (isClosed() && pressed(event)) event.stopImmediatePropagation(); }, true);
+          addEventListener("click", (event) => { if (!isClosed()) pressed(event); });
         })();
         """
     }

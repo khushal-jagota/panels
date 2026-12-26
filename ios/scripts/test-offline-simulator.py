@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """One local HTTP stub and the existing UI test host; never operates simulator lifecycle."""
 
+import base64
 import copy
 import http.server
 import json
@@ -554,6 +555,9 @@ def main() -> int:
             wren=holder_page([
                 copy.deepcopy(checklist),
                 dict(type="text", id="evidence", text="[Release evidence](/files/tickets/offline-1/kit-proof.md)"),
+                dict(type="buttons", id="drawn", file="/files/tickets/offline-1/buttons.html", actions=[
+                    dict(name="notes", label="Start the notes", do=dict(kind="create_ticket")),
+                ]),
             ], checklist["id"], "bad"),
             science=holder_page([copy.deepcopy(words_chart)], "words", "good"),
         )
@@ -1705,6 +1709,10 @@ def main() -> int:
                 response["date"] = query.get("date", [manual["date"]])[0]
                 self.respond(response)
                 return
+            if state.get("workspace_fixture") and path == "/files/tickets/offline-1/buttons.html":
+                content = b'<button data-panels="notes">Start the notes</button>'
+                self.respond(dict(base64=base64.b64encode(content).decode(), size=len(content)))
+                return
             if state.get("workspace_fixture") and path == "/files/tickets/offline-1/kit-proof.md":
                 content = b"# Release evidence\nNative page artifact."
                 self.send_response(200)
@@ -2085,6 +2093,9 @@ def main() -> int:
                              200 if allowed else 403)
                 return
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or "{}")
+            if state.get("workspace_fixture") and path == "/api/managers/wren/buttons/notes/press":
+                self.respond(dict(done="Created", what="Write the notes"))
+                return
             if path == "/api/review-skips":
                 for row in body.get("entries", []):
                     key = (row["kind"], row["id"])

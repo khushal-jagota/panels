@@ -102,6 +102,7 @@ enum NotificationRouting {
            let id = identifier(components[3]) { return .orchestrator(id) }
         if components.count == 3, components[1] == "workspace",
            let id = identifier(components[2]) { return .ticket(id) }
+        if link, components[1] == "settings" { return .settings }
         // An encoded slash inside a Manager's ID must not read as a Ticket.
         let encoded = parts.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false)
         if link, encoded.count == 5, encoded[1] == "workspace", ["manager", "item"].contains(encoded[2]),
