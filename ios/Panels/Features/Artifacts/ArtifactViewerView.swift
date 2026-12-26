@@ -337,7 +337,7 @@ private struct ArtifactBar: View, Equatable {
                     Button("Open in Safari", systemImage: "safari", action: openInSafari)
                     Button("Copy link", systemImage: "link", action: copyLink)
                     Button("Share", systemImage: "square.and.arrow.up", action: share).disabled(!canShare)
-                } label: { BarIcon("File actions", systemImage: "ellipsis") }.accessibilityLabel("File actions")
+                } label: { BarIcon("File actions", systemImage: "ellipsis") }.tint(PanelsTheme.text).accessibilityLabel("File actions")
             }
         }
     }

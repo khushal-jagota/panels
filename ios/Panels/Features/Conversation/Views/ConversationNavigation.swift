@@ -254,6 +254,7 @@ private struct ConversationActions: View {
         } label: {
             BarIcon("Conversation actions", systemImage: "ellipsis")
         }
+        .tint(PanelsTheme.text)
         .accessibilityLabel("Conversation actions")
         .accessibilityIdentifier("conversation-actions")
         .accessibilityValue(model.lens.rawValue.capitalized)
