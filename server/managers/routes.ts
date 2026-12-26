@@ -36,6 +36,7 @@ import {
 import { read_answer } from '../database_readers/index.ts';
 import {
   archive_manager,
+  deliver_after_restore,
   manager_lifecycle_lock,
   delete_manager,
   run_manager_retirement,
@@ -514,15 +515,17 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   );
   app.post<{ Params: { item_id: string } }>('/managers/:item_id/restore', async (request) =>
     run_manager_retirement(request.params.item_id, () =>
-      manager_lifecycle_lock(request.params.item_id).run(async () =>
-        database.write((tx) => {
+      manager_lifecycle_lock(request.params.item_id).run(async () => {
+        const detail = database.write((tx) => {
           const { id } = data.restore_manager(tx, request.params.item_id, {
             principal: services.identity(request).principal,
             now: clock.nowUnix(),
           });
           return views.manager_detail(tx, id);
-        }),
-      ),
+        });
+        deliver_after_restore(conversations(services), database, request.params.item_id);
+        return detail;
+      }),
     ),
   );
   app.get<{ Params: { item_id: string } }>(
