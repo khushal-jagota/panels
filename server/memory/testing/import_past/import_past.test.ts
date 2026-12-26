@@ -3,6 +3,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { acts_without_a_yes } from '../../../agent_access/index.ts';
+import { modes_of } from '../../../agent_access/modes.ts';
+import { BUILT_IN_DRIVERS } from '../../../drivers/built_in.ts';
 import { createDatabase, type Database } from '../../../core/database/index.ts';
 import { INVENTED_MANAGER } from '../../learning/testing/invented_work.ts';
 import { read_day_work, read_ticket_work } from '../../learning/records.ts';
@@ -151,6 +154,14 @@ test('each filed proposal is one event at its place, with its text only if a ste
     ['Implementation 2', 'The alert says: Frost tonight. Cover the beans.'],
   ]);
 });
+test('no agent program of the copy can act without a yes', () => {
+  const free = copy.read((sql) =>
+    BUILT_IN_DRIVERS.filter(
+      ({ driver_kind }) => modes_of(driver_kind).length && acts_without_a_yes(sql, driver_kind),
+    ),
+  );
+  expect(free).toEqual([]);
+});
 test('a list shows the real question before a short answer, and why words became no lesson', () => {
   const work = copy
     .read((sql) => past_work(sql, 'UTC'))
@@ -209,12 +220,17 @@ test('a list shows the real question before a short answer, and why words became
   expect(first.counts).toMatchObject({ lessons_from_a_short_answer: 1, not_read_yet: 4 });
   const ids = [...first.to_mark.matchAll(/^(?:LESSON|WORDS) (\S+)/gm)].map((one) => one[1]!);
   const MARKS = ['right', 'missed', 'missed_proposal', 'reason_lost'] as const;
-  const marks = ids.map((id, index) => ({ id, mark: MARKS[index]! }));
+  const marks = ids.map((id, index) => ({
+    id,
+    mark: MARKS[index]!,
+    ...(index ? {} : { only_quoted: 'always' }),
+  }));
   const { html, counts } = three_lists(copy, join(folder, 'copy'), [checked], marks);
   expect(counts).toMatchObject({
     right: 1,
     wrong: 0,
     lost: 3,
+    only_a_part: 1,
     missed: 1,
     missed_proposal: 1,
     reason_lost: 1,

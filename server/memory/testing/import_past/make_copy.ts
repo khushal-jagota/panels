@@ -1,6 +1,9 @@
 // Makes the private copy that the import of past work reads. It only reads the backup.
 // Use: node make_copy.ts <database of a backup> <files folder of the home> <new private folder> [left out]
 // The last file names the messages that must teach nothing: a conversation and a sequence on each line.
+import { choose_program_modes } from '../../../agent_access/index.ts';
+import { modes_of } from '../../../agent_access/modes.ts';
+import { BUILT_IN_DRIVERS } from '../../../drivers/built_in.ts';
 import { cpSync, mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -522,6 +525,11 @@ const database = createDatabaseFromSeed(join(folder, 'planner.db'), seed, (tx) =
     "SELECT name,sql FROM sqlite_schema WHERE type='trigger'",
   );
   for (const { name } of triggers) tx.run(`DROP TRIGGER "${name}"`);
+  // Without a choice, some programs start in a mode that asks nothing. The copy takes no choice along.
+  for (const { driver_kind } of BUILT_IN_DRIVERS) {
+    const asks = modes_of(driver_kind).find(({ acts }) => acts === 'asks');
+    if (asks) choose_program_modes(tx, { [driver_kind]: asks.id }, Math.floor(began / 1000));
+  }
   for (const row of all('SELECT * FROM machines'))
     insert(tx, 'machines', ['machine_id', 'name', 'icon', 'color', 'is_home'], row);
   for (const row of all('SELECT * FROM projects'))

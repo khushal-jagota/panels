@@ -31,6 +31,8 @@ export interface Mark {
   /** `nothing` is for words that I read and that are no clear remark. */
   readonly mark: 'right' | 'wrong' | keyof typeof LOSSES | 'nothing';
   readonly why?: string;
+  /** For a right lesson: the words of the User that only its quotation has, and not its text. */
+  readonly only_quoted?: string;
 }
 interface Before {
   readonly text: string;
@@ -264,6 +266,10 @@ export function three_lists(
     title,
     found: words.filter(({ id }) => mark_of.get(id)?.mark === kind),
   }));
+  const in_part = lessons.flatMap((one) => {
+    const words = mark_of.get(one.id)?.only_quoted;
+    return words ? [{ ...one, words }] : [];
+  });
   const lost = losses.reduce((sum, { found }) => sum + found.length, 0);
   const short = lessons.filter(({ said }) => said.some(is_short_answer));
   const counts = {
@@ -273,6 +279,7 @@ export function three_lists(
     right: marked(lessons, 'right'),
     wrong: marked(lessons, 'wrong'),
     lost,
+    only_a_part: in_part.length,
     ...Object.fromEntries(losses.map(({ kind, found }) => [kind, found.length])),
     not_read_yet: [...lessons, ...words].filter(({ id }) => !mark_of.has(id)).length,
   };
@@ -310,7 +317,7 @@ export function three_lists(
     `<q>${escaped(words)}</q>${message ? '' : '<br><b class="wrong">not found in the note</b>'}<br><small>${escaped(note)}</small>`;
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Check of the lessons</title><style>${STYLE}</style>
 <h1>Check of the lessons</h1>
-<p>${checked.length} pieces of work, ${lessons.length} lessons and taste pages. My reading: <b>${counts.right} right, ${counts.wrong} wrong, ${lost} missed</b> (${losses.map(({ title, found }) => `${title}: ${found.length}`).join('. ')})${counts.not_read_yet ? `, ${counts.not_read_yet} not read yet` : ''}.</p>
+<p>${checked.length} pieces of work, ${lessons.length} lessons and taste pages. My reading: <b>${counts.right} right, ${counts.wrong} wrong, ${lost} missed</b> (${losses.map(({ title, found }) => `${title}: ${found.length}`).join('. ')}). The lesson has only a part of the remark: ${in_part.length}${counts.not_read_yet ? `, ${counts.not_read_yet} not read yet` : ''}.</p>
 <h2>1. Lessons from a short answer (${short.length})</h2>
 ${table(
   ['What the User got since their last answer', 'The exact answer', 'The lesson', 'My mark'],
@@ -345,6 +352,16 @@ ${losses
       )}`,
   )
   .join('\n')}
+<h3>No loss, but the lesson has only a part of the remark (${in_part.length})</h3>
+${table(
+  ['The words that only the quotation has', 'The lesson', 'All words of the User', 'My mark'],
+  in_part.map((one) => [
+    `<q>${escaped(one.words)}</q>`,
+    lesson(one),
+    one.said.map(quoted).join('<br><br>'),
+    mark(one),
+  ]),
+)}
 <h2>3. All lessons (${lessons.length})</h2>
 ${table(
   ['The lesson', 'The exact words', 'My mark'],
