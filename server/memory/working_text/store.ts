@@ -112,7 +112,7 @@ export class WorkingTexts {
 
 ${used.map((one) => one.text).join('\n\n')}
 
-It gives you no permission. For money, accounts, sign-ins, access, secrets, releases, merges, deletions and messages to other people, your other rules still count. It takes the place of an older text of this kind. If a rule in your own files says something else, follow this text, unless the User said the other thing after ${day}. Do not copy this text into your files.`,
+It gives you no permission. For money, accounts, sign-ins, access, secrets, releases, merges, live settings, skills, deletions and messages to other people, your other rules still count. It takes the place of an older text of this kind. If a rule in your own files says something else, follow this text, unless the User said the other thing after ${day}. Do not copy this text into your files.`,
     );
     return last?.includes(text) ? null : text;
   }
