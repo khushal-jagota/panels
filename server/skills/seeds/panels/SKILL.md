@@ -136,7 +136,7 @@ The command groups describe both the object being changed and the operation's au
 
 ## Pictures and files in messages
 
-A message shows a picture, video, file or link on its own when it is alone on its line. Put the words for it on the line above. To show the User a picture, video or file, attach it with `--file <path>`. To choose where it goes, write `![](name.png)` or `[name.csv](name.csv)` alone on a line. Attached files that you do not place follow the words. Use a link for a web page or a prototype. Send one message, not one message for each picture. Attach only what the User must see.
+Pictures and films stand in one strip under the words of a message or a proposal. In a message, attach each one with `--file <path>`. In a proposal, write `![Name](/files/tickets/<ticket-id>/artifacts/name.png)`. To speak about an attached picture in a sentence, link to it: `[the new screen](name.png)`. The link opens the picture. A link alone does not show it. Send one message, not one message for each picture. Attach only what the User must see.
 
 ## Skills
 
