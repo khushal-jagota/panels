@@ -16,11 +16,38 @@ struct OpensPictures: ViewModifier {
     }
 }
 
+/// The originals of the open picture and of the next one, which has no page yet.
+@MainActor private final class OriginalPictures {
+    private var reads: [String: Task<ConversationMediaFile, Error>] = [:]
+    private var reports: [String: DownloadArrival.Report] = [:]
+
+    func read(_ picture: StripPicture, _ client: APIClient, again: Bool = false, arriving: DownloadArrival.Report? = nil) async throws -> ConversationMediaFile {
+        let key = picture.key
+        if let arriving { reports[key] = arriving }
+        if again { reads.removeValue(forKey: key)?.cancel() }
+        let read = reads[key] ?? Task { try await client.pictureFile(picture) { [weak self] in self?.reports[key]?() } }
+        reads[key] = read
+        do { return try await read.value } catch {
+            if reads[key] == read { reads[key] = nil }
+            throw error
+        }
+    }
+
+    func keep(_ pictures: [StripPicture]) {
+        for (key, read) in reads where !pictures.contains(where: { $0.key == key }) {
+            read.cancel()
+            reads[key] = nil; reports[key] = nil
+        }
+    }
+}
+
 /// One picture on the whole screen. A swipe goes to the next one of the same message or proposal.
 struct PictureViewer: View {
     let pictures: [StripPicture]
     @State private var at: Int?
     @State private var files: [Int: ConversationMediaFile] = [:]
+    @State private var originals = OriginalPictures()
+    @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
 
     init(pictures: [StripPicture], first: Int) {
@@ -32,10 +59,10 @@ struct PictureViewer: View {
         let current = min(at ?? 0, max(pictures.count - 1, 0))
         NavigationStack {
             ScrollView(.horizontal, showsIndicators: false) {
-                // Not lazy, because the next page loads before it shows. A page that loads nothing is empty.
-                HStack(spacing: 0) {
+                // Only a lazy row opens at the pressed picture.
+                LazyHStack(spacing: 0) {
                     ForEach(pictures.indices, id: \.self) { index in
-                        PicturePage(picture: pictures[index], isOpen: index == current, loads: index == current || index == current + 1) { files[index] = $0 }
+                        PicturePage(picture: pictures[index], originals: originals, isOpen: index == current, loads: index == current || index == current + 1) { files[index] = $0 }
                             .containerRelativeFrame([.horizontal, .vertical])
                             .accessibilityHidden(index != current)
                     }
@@ -51,7 +78,7 @@ struct PictureViewer: View {
             .toolbar {
                 if pictures.count > 1 {
                     ToolbarItem(placement: .topBarLeading) {
-                        Text("\(current + 1) of \(pictures.count)").monospacedDigit().foregroundStyle(PanelsTheme.muted)
+                        Text("\(current + 1) of \(pictures.count)").monospacedDigit().foregroundStyle(PanelsTheme.muted).fixedSize().padding(.horizontal, 6)
                             .accessibilityIdentifier("picture-viewer-place")
                     }
                 }
@@ -62,12 +89,20 @@ struct PictureViewer: View {
             }
         }
         .accessibilityIdentifier("picture-viewer")
+        .preferredColorScheme(.dark)
+        .task(id: current) {
+            let near = pictures.indices.filter { $0 == current || $0 == current + 1 }.map { pictures[$0] }
+            originals.keep(near)
+            if near.count == 2, case let next = near[1], !next.isFilm { _ = try? await originals.read(next, store.client) }
+        }
+        .onDisappear { originals.keep([]) }
     }
 }
 
 /// It holds the original only while it is open or the next one.
 private struct PicturePage: View {
     let picture: StripPicture
+    let originals: OriginalPictures
     let isOpen: Bool
     let loads: Bool
     let arrived: (ConversationMediaFile?) -> Void
@@ -99,7 +134,7 @@ private struct PicturePage: View {
         }
         wait.start()
         do {
-            let found = try await store.client.pictureFile(picture, arriving: { [number = wait.load] in wait.answer(load: number) })
+            let found = try await originals.read(picture, store.client, again: wait.read > 0) { [number = wait.load] in wait.answer(load: number) }
             try Task.checkCancellation()
             if picture.isFilm {
                 let asset = AVURLAsset(url: found.url)
