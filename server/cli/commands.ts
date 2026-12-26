@@ -1656,7 +1656,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'structure preview',
     'Check a structure file, draw its card on web and phone, and show the text for the agent.',
     [
-      json_input(),
+      option('input_json', '--input-json <FILE>', readable_file, {
+        description:
+          'Read the structure and the design from this file, or - for stdin. Without it, --content shows in the standard look.',
+      }),
       option('content', '--content <FILE>', readable_file, {
         description:
           'Fill the card with this proposal text. Its files count from its folder, and artifacts/ is the one of your Ticket. Default: sample content.',
