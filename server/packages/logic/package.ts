@@ -23,7 +23,6 @@ const TEXT_KEYS = [
   'line',
   'how_it_works',
   'responsible_for',
-  'goal',
   'instructions',
   'questions',
   'ticket_types',
@@ -237,7 +236,6 @@ function text_parts(value: Record<string, unknown>, official: boolean): PackageT
     line: text(value.line, 'line', TEXT_LIMITS.line),
     how_it_works: text(value.how_it_works, 'how_it_works', TEXT_LIMITS.how_it_works),
     responsible_for: text(value.responsible_for, 'responsible_for', TEXT_LIMITS.responsible_for),
-    goal: text(value.goal, 'goal'),
     instructions,
     questions: list(value.questions, 'questions').map((question, index) =>
       text(question, `Question ${index + 1}`),

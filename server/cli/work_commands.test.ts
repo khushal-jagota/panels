@@ -660,7 +660,6 @@ test('manager show defaults to the caller and names its page commands', async ()
     id: 'si_me',
     title: 'Mine',
     settled: false,
-    goal: 'Purpose',
     recap: 'Recap',
     ticket_needs: { owner_approval: 1, working: 2, done: 4 },
   });
@@ -694,7 +693,7 @@ test('each new read refuses an old-server response instead of printing it', asyn
     ],
     [['ticket', 'show', 't_old'], { id: 't_old', workflow: { fields: [] }, field_values: {} }],
     [['manager', 'list'], { managers: [{ id: 'si_old', title: 'Old' }], page: old_page }],
-    [['manager', 'show', 'si_old'], { id: 'si_old', title: 'Old', goal: '', recap: '' }],
+    [['manager', 'show', 'si_old'], { id: 'si_old', title: 'Old', recap: '' }],
     [['review'], { available: true, total: 0, cards: [] }],
   ];
   const request = vi.spyOn(http, 'send');
@@ -871,7 +870,7 @@ test('manager create and configure send complete launch choices and reject parti
         json_body: {
           title: 'Selected model',
           project_id: 'project_vylo',
-          goal: '',
+          frame: '',
           employee_backend: 'codex',
           employee_launch_model: 'sample-secondary',
           employee_launch_reasoning_effort: 'high',
