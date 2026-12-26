@@ -47,7 +47,7 @@ That is what we mean by **More agents. Less to watch.** A sixth job does not giv
 
 T3 Code has [Workflows](https://t3.codes/docs/workflows). A workflow is a script of steps, and it can stop to ask for your approval. You write the script, or an agent writes it for you. Workflows are experimental and off at the start.
 
-Choose this if you want to design your own process as code. Choose Regular Staff if you want to add a package and give out the first job, with steps that are ready.
+Choose this if you want to design your own process as code. Choose Regular Staff if you want steps for code that are ready, and Managers that find the way for all other work.
 
 ## Which one to choose
 

@@ -11,7 +11,7 @@ Say that you have a small shop. Every morning you answer the same kind of mail, 
 
 > Make a Manager for the mail from my customers. Every weekday at 8, write an answer to each new email. Show me the answers before they go out.
 
-The Manager now has its own clock. On each weekday at 8 the work starts, also when you have said nothing. [[Schedules]] has more, also about a script that looks for new mail all day and calls the Manager only when there is some.
+You say what you want, and not how to do it. You set up nothing else. The Manager now has its own clock. On each weekday at 8 the work starts, also when you have said nothing. [[Schedules]] has more, also about a script that looks for new mail all day and calls the Manager only when there is some.
 
 ## 2. Correct it in your own words
 
@@ -21,9 +21,11 @@ The first answers come to you. One offers the money back for a cup that arrived 
 
 Say the reason too. The Manager writes down what you tell it in its own files, and gives it to the next Worker. With the reason, it can also judge a broken plate.
 
+When it needs something that only you know, it asks: "Two customers want to change an order that is already packed. Is that all right?" One line from you is enough, and it keeps the answer. That can be all that you do. The Manager works out the rest, and you never have to think about how.
+
 ## 3. Say what still comes to you
 
-After a week, you change nothing in the answers any more. So tell the Manager:
+Soon you change nothing in the answers any more. So tell the Manager:
 
 > Check the answers yourself from now on. Show me complaints, refunds above 50 euros, and questions that are new.
 

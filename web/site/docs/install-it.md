@@ -46,7 +46,7 @@ It prints a sign-in address. Open it and sign in to Tailscale, or make a free ac
 
 ## Your first task
 
-Next, Regular Staff takes you through its own setup. You choose your agents and sign in to your AI company. You choose a model and a look for [[The Boss]], and the [[Packages|packages]] that you want. Then you give your first task. [[Your first piece of work]] takes you through it.
+Next, Regular Staff takes you through its own setup. You choose your agents and sign in to your AI company. You choose a model and a look for [[The Boss]]. If you work on code, you can add the Coding [[Packages|package]]. Then you give your first task. [[Your first piece of work]] takes you through it.
 
 ## Updates
 

@@ -37,7 +37,7 @@ In Regular Staff, a Manager that reviews a step can send the work back, and the 
 
 ## Before you choose Regular Staff
 
-- **You teach a Manager as you go.** It works for any kind of work from the first day, and [[Managers|learns how you like things]]. Only coding has a [[Packages|package]] that gives it a head start.
+- **You teach a Manager as you go.** You tell it what you want, for any kind of work, and it [[Managers|learns how you like things]]. OpenClaw has more that is ready for daily tasks on the first day.
 - **It is not for every device.** You [[Install it|install it]] on a Mac with Apple silicon or on Linux. From Windows, you use it in a browser. There is no Android app, and the [[iPhone|iPhone app]] is a beta version without notifications.
 
 _Checked on 25 December 2026. What we say about OpenClaw comes from its [website](https://openclaw.ai/) and its [docs](https://docs.openclaw.ai/). It changes often, so check there for what is new._

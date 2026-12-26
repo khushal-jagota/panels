@@ -43,7 +43,7 @@ That is what we mean by **More agents. Less to watch.**
 
 **Regular Staff** is free, but the AI is not. You pay your AI company, such as Anthropic for Claude or OpenAI for ChatGPT, and the work counts against [[Can I use my Claude or ChatGPT plan?|your plan there]].
 
-For Regular Staff, you also need a Mac with Apple silicon or a Linux server, and it must stay on while the agents work. Windows works through a browser. Coding is the one package that you can add today. The [[iPhone|iPhone app]] is a beta that needs Tailscale, a private network for your own devices, and it sends no notifications. The browser version on your Home Screen [[Notifications|can notify you]].
+For Regular Staff, you also need a Mac with Apple silicon or a Linux server, and it must stay on while the agents work. Windows works through a browser. The [[iPhone|iPhone app]] is a beta that needs Tailscale, a private network for your own devices, and it sends no notifications. The browser version on your Home Screen [[Notifications|can notify you]].
 
 You can also keep both: Lindy for your inbox and your calendar, and Regular Staff for your website.
 

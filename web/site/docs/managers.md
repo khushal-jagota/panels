@@ -9,7 +9,9 @@ A Manager takes that job from you. It is an agent that looks after one line of w
 
 You talk to a Manager in its own chat. Tell it what the work is for, what matters and how you like things done. When something is not right, say so in your own words: "Too long. Say the price first."
 
-The Manager writes down what you tell it in its own files, and reads it again each time it starts. It passes it on to the next [[Workers|Worker]], and it checks the work against it. So you say a thing once, and the Manager gets better at judging for you. This works for any kind of work, from the first day.
+The Manager writes down what you tell it in its own files, and reads it again each time it starts. It passes it on to the next [[Workers|Worker]], and it checks the work against it. So you say a thing once, and over time it works more and more the way you like.
+
+You do not have to tell it how to do the work. Give it the idea, and it finds the way. It asks you when it needs something that only you know. This works for any kind of work, from the first day.
 
 What you tell one Manager stays with that Manager. If all of them must know it, tell [[The Boss]] to pass it on.
 
@@ -45,7 +47,7 @@ What you must decide comes to [[Review]]. For the rest, open the Manager. Its pa
 
 One task needs no Manager. When a second and a third task share one aim, make one.
 
-Ask [[The Boss]]: "Make a Manager for the launch in May." It needs nothing else to begin. For some work there is also a [[Packages|package]]: a Manager with a head start, because it brings instructions for that kind of work.
+Ask [[The Boss]]: "Make a Manager for the launch in May." It needs nothing else to begin, and you have nothing to set up. For code, there is a [[Packages|package]] with the steps ready from the start.
 
 ## When the work ends
 

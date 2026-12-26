@@ -3,7 +3,7 @@ description: AI agents that work for you like regular staff, and where to go fir
 ---
 AI agents can work for you much like regular staff, and Regular Staff is the app for that. You say what you want: code, mail or any other work. A Manager, which is an agent too, hands it out, checks it, and learns how you like things, so little of it comes back to you.
 
-You choose how much you see: how it is done, only the result, or only what needs you. We believe that you can run about five times as many agents this way, and read less.
+It can also start the work without you, such as the answers to your mail each morning. You choose how much you see: how it is done, only the result, or only what needs you. We believe that you can run about five times as many agents this way, and read less.
 
 ## Begin in three steps
 

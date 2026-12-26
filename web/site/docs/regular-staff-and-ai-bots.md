@@ -62,7 +62,7 @@ If you want this inside one of those products, compare it with Regular Staff bef
 - Windows works through a browser, but you cannot install Regular Staff on it.
 - On a phone you get less than many bots give you. The iPhone app is a beta and sends no notifications. A web version on your Home Screen sends them. There is no Android app.
 
-You can start with any kind of work on the first day: write to [[The Boss]], and ask for a Manager. You tell it how you like things as you go. For coding, a [[Packages|package]] gives it a head start. Many bots come with more that is ready for daily tasks.
+You can start with any kind of work on the first day: tell [[The Boss]] what you want, and you get a Manager. There is nothing to set up for it, and it learns how you like things as you go. Many bots know more daily tasks from the start.
 
 ## Which one to pick
 

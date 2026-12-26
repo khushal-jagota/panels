@@ -5,7 +5,7 @@ Claude Code and Codex are agents. Regular Staff is not one more agent. It runs t
 
 ## Why
 
-One agent is easy to run. You ask, you wait, you read the answer. With five, you must remember what each one does, find the one that waits for you, check what it made and say what comes next.
+An agent works when you ask. You start each job, check what it made and say what comes next, also when the same job comes back tomorrow. With five agents, you must also remember what each one does, and find the one that waits for you.
 
 Regular Staff takes much of that off you:
 
@@ -15,8 +15,18 @@ Regular Staff takes much of that off you:
 - The work can [[Let a Manager run on its own|start and go on without you]], and it does not have to be code.
 - What needs you from Claude Code and from Codex is in one place, [[Review]].
 
+## But Claude Code can start subagents too
+
+Yes, and Codex can as well. Subagents help an agent with the task that you gave it, and then they are gone. You still give the task, and you still check the result.
+
+A Manager stays. It looks after a line of work for months, such as your app or your mail. It knows what you corrected last week, starts the next job, checks it, and sends it back if it is wrong.
+
+## When you do not need it
+
+If you like to work side by side with one agent, and no job comes back often enough to bother you, stay with it. Regular Staff is worth a try when you say the same things again, when you start the same job again and again, or when agents wait for you.
+
 ## What to do
 
-Keep your agents and [[Can I use my Claude or ChatGPT plan?|your plan]]. Give Regular Staff two or three tasks that can run at the same time, and [[Ship a change to your code|see one through]]. Your plan's limits still count, and with several agents at work you [[Costs and limits|reach them sooner]].
+Keep your agents and [[Can I use my Claude or ChatGPT plan?|your plan]]. Give Regular Staff one job that comes back, such as the bug reports for your app, or two or three tasks that can run at the same time. [[Ship a change to your code|See one through]]. Your plan's limits still count, and with several agents at work you [[Costs and limits|reach them sooner]].
 
 You also choose what the agents ask you and what they can reach: see [[Permissions]]. We also compare Regular Staff with [[Regular Staff and AI bots|AI bots]] and [[Regular Staff and coding apps|coding apps]].

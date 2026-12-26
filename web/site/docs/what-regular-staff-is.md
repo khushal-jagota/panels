@@ -1,17 +1,17 @@
 ---
 description: AI agents that work for you like regular staff, for code, mail and any other work.
 ---
-AI agents can work for you much like regular staff. You say what you want. Agents do the work and check it, and they learn how you like things. Regular Staff is the app for that, for code, mail and any other work.
+AI agents can work for you much like regular staff. You say what you want. Agents do the work, check it, learn how you like things, and can start by themselves the next time. Regular Staff is the app for that, for code, mail and any other work.
 
 It is not a new AI. It runs agents that you may know already, such as Claude Code and Codex, on your own computer and with your own account.
 
 ## Why it exists
 
-One agent is easy to follow. You ask, you wait, you read the answer.
+One agent waits for you. It works when you ask, you check what it made, and tomorrow you ask again. If the same work comes back each morning, so do you.
 
-Ten agents are not. One is finished and waits for you. One has a question. One went the wrong way an hour ago. To find out which, you open each chat and read. The agents do the work, and you spend your day watching them.
+Ten agents are more work still. One is finished and waits for you. One has a question. One went the wrong way an hour ago. To find out which, you open each chat and read. The agents do the work, and you spend your day watching them.
 
-Good staff does not work like that. Somebody who knows what you want looks after the work, and brings you the few things that you must decide. Regular Staff is built in the same way, because we know no better way to work with many agents. You keep less in your head, and you jump less from chat to chat.
+Good staff does not need that from you. Somebody who knows what you want looks after the work, and brings you the few things that you must decide. Regular Staff is built in the same way, because we know no better way to work with many agents. You keep less in your head, and you jump less from chat to chat.
 
 ## Who does what
 
@@ -27,10 +27,11 @@ You have a small shop, and customers write to you every day. You [[Connections|c
 
 1. **You read each answer.** A cup arrived broken, and the answer offers the money back. You send it back: "Offer a new cup first, and then the money."
 2. **The Manager keeps that.** It writes down what you said, and tells the next Worker before it starts.
-3. **You check less.** After some days, the answers are right. You tell the Manager: "Check them yourself. Show me only complaints, and questions that are new."
-4. **It runs on its own.** Each morning the work starts, the Manager checks the answers, and they go out. A morning without a complaint asks nothing of you.
+3. **It asks when it needs you.** "Two customers want to change an order that is already packed. Is that all right?" You answer in one line, and it keeps that too.
+4. **You check less.** Soon the answers are right. You tell the Manager: "Check them yourself. Show me only complaints, and questions that are new."
+5. **It runs on its own.** Each morning the work starts, the Manager checks the answers, and they go out. A morning without a complaint asks nothing of you.
 
-You did not become the person who reads ten chats. You said how you like it, and then you let go as far as you wanted.
+You did not say how to do the work. The Manager worked that out, and fitted it to what you like. If you want to steer it more closely, you can do that at any time.
 
 ## You choose how much you see
 
@@ -52,9 +53,9 @@ That is how the number of agents can grow without your day getting longer. We be
 
 ## Start with any work
 
-You need no special setup for a kind of work. Write to The Boss on the first day, about your mail, your code or your holiday, and ask for a Manager when the work goes on.
+Write to The Boss on the first day, about your mail, your code or your holiday. You get a Manager, and you have nothing to set up for it: it learns the work with you.
 
-A [[Packages|package]] gives a Manager a head start in one kind of work. The first one is for coding, and [[Ship a change to your code]] shows it at work.
+Code is the one exception. Good work on code follows much the same steps for everybody, so a [[Packages|package]] has them ready from the start. [[Ship a change to your code]] shows it at work.
 
 ## What you need
 

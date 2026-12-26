@@ -37,7 +37,7 @@ In Regular Staff, a job comes with its [[Stages|steps]], and each has a [[Review
 
 ## A bit of everything
 
-You do not need to write code. On the first day, you can [[Connections|connect your mail]] and tell [[The Boss]]: "Make a Manager for my mail. Every morning, write the answers and show them to me." You correct the first ones, and the Manager writes down what you say. Later you let it check them itself. [[Let a Manager run on its own]] shows each step.
+You do not need to write code. On the first day, you can [[Connections|connect your mail]] and tell [[The Boss]]: "Make a Manager for my mail. Every morning, write the answers and show them to me." There is nothing to set up for it. You correct the first ones, and the Manager writes down what you say. Later you let it check them itself. [[Let a Manager run on its own]] shows each step.
 
 Claude desktop can work with your mail and files too, and it is quicker to start: you ask in the chat. The difference is who looks after the work the next morning.
 
