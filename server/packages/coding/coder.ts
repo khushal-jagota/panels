@@ -1,11 +1,11 @@
 import { ticket_type } from './ticket_type.ts';
 
 const IMPLEMENTATION_CARD = `<style>
-.tops{display:flex;flex-wrap:wrap;gap:10px 28px}
-.top{display:flex;align-items:center;gap:10px}
-.top h1{margin:0}
-.mark{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--bad)}
-.mark svg{width:15px;height:15px;fill:none;stroke:#fff;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.tops{display:flex;flex-wrap:wrap;gap:6px 20px}
+.top{display:flex;align-items:center;gap:7px}
+.top b{color:var(--strong);font-size:14px;font-weight:600;line-height:20px}
+.mark{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--bad)}
+.mark svg{width:10px;height:10px;fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 .yes,.top[data-value="Yes"] .no{display:none}
 .top[data-value="Yes"] .yes{display:block}
 .top[data-value="Yes"] .mark{background:var(--good)}
@@ -13,22 +13,26 @@ section{margin-top:18px}
 details{margin-top:18px}
 summary{cursor:pointer;color:var(--quiet);font-size:13px}
 details[open] summary{margin-bottom:6px}
+.screens .sp-images[data-as="strip"] :is(figure, img){width:auto}
+.screens .sp-images[data-as="strip"] figure{width:min-content}
+.screens .sp-images[data-as="strip"] img{height:160px;max-height:none;object-fit:contain}
+.screens .sp-images[data-as="single"] img{max-height:200px}
 </style>
 <div class="tops">
 <div class="top" data-value="{{done}}">
 <span class="mark"><svg class="yes" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg><svg class="no" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></span>
-<h1><span class="yes">Done</span><span class="no">Not done</span></h1>
+<b><span class="yes">Done</span><span class="no">Not done</span></b>
 </div>
 {{#tests}}<div class="top" data-value="{{tests}}">
 <span class="mark"><svg class="yes" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg><svg class="no" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></span>
-<h1><span class="yes">Tests green</span><span class="no">Tests not green</span></h1>
+<b><span class="yes">Tests green</span><span class="no">Tests not green</span></b>
 </div>{{/tests}}
 </div>
 {{#missing}}<section><small>What is missing</small><part name="missing"></part></section>{{/missing}}
 <section><small>Intent</small><part name="intent"></part></section>
 <section><small>How it was done</small><part name="how"></part></section>
 {{#unchecked}}<section><small>Not checked</small><part name="unchecked"></part></section>{{/unchecked}}
-<section><part name="screens"></part></section>
+<section class="screens"><part name="screens"></part></section>
 <section><small>If you approve</small><part name="yes"></part></section>
 {{#more}}<details><summary>See more</summary><part name="more"></part></details>{{/more}}
 `;
