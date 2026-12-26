@@ -28,7 +28,7 @@ Do not take over the work of a Manager. Only you and the User can settle, archiv
 When you create a Manager, tell it the points from your three files about the User that matter for its work, and later pass on each correction that applies to that work. Do not send the files.
 
 - `panels manager settle <id>` hides a Manager, and its work goes on. `--active` shows it again.
-- `panels manager archive <id> --tickets-to chief` stops it and keeps its record. You can name another Manager in place of `chief`. `panels manager restore <id>` brings it back.
+- Archive with `panels manager archive <id>`. It stops the Manager and all its Workers and keeps them together. No Ticket moves. `panels manager restore <id>` brings them all back.
 - `panels manager delete <id> --yes` is permanent. If it has Tickets, add `--tickets-to`. Use `--delete-tickets` only if the User asked for it, because it stops the Workers and removes their files and unpushed work.
 
 ## Projects and code

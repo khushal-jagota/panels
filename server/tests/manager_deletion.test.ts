@@ -441,14 +441,12 @@ test('a Manager delete that stops in the middle removes nothing, and the work go
   const chat = (await say(holder, 'Hello again.')).conversation_id!;
   vi.mocked(f.core.force_stop).mockImplementationOnce(() => new Promise(() => {}));
   limits.wait = 0.3;
-  const { moved_ticket_ids } = await archive_manager(f.core, db, garden, {
-    tickets_to: { kind: 'chief', id: 'chief' },
+  await archive_manager(f.core, db, garden, {
     principal: OWNER,
     now: time,
   });
   limits.wait = 10;
-  expect(moved_ticket_ids).toContain(reviewed.id);
-  expect(read(db, reviewed.id).ceiling_holder).toEqual(CHIEF);
+  expect(read(db, reviewed.id)).toMatchObject({ manager_id: garden, ceiling_holder: holder });
   await expect(say(holder, 'Are you there?')).rejects.toThrow('archived');
   db.write((tx) => {
     restore_manager(tx, garden, { principal: OWNER, now: time() });
@@ -484,7 +482,11 @@ test('a Manager delete that stops in the middle removes nothing, and the work go
   start();
   expect([note(folder), note(kept)]).toEqual(['second', 'first']);
 
-  expect((await remove()).deleted_ticket_ids).toEqual([done]);
+  const kept_tickets = db.read((sql) =>
+    sql.all<{ id: string }>('SELECT id FROM tickets WHERE manager_id=? ORDER BY id', [garden]),
+  );
+  expect(kept_tickets.map(({ id }) => id)).toEqual(expect.arrayContaining([done, reviewed.id]));
+  expect((await remove()).deleted_ticket_ids.sort()).toEqual(kept_tickets.map(({ id }) => id));
   expect(() => db.read((sql) => read_manager(sql, garden))).toThrow('manager not found');
   start();
   expect(readdirSync(quarantine)).toEqual(['saved']);

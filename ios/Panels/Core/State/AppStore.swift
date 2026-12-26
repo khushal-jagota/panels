@@ -557,6 +557,17 @@ import SwiftUI
         return resources.handle(ManagerResources.archived).value?.managers.first { $0.id == managerID }?.archivedAt
     }
 
+    func archivedManager(of owner: ConversationOwner) -> (managerID: String, at: Double)? {
+        switch owner {
+        case .chief: return nil
+        case .manager(let id): return archivedAt(id).map { (id, $0) }
+        case .ticket(let id):
+            guard let ticket = resources.handle(TicketResources.detail(id)).value?.detail,
+                  let managerID = ticket.managerId, let at = ticket.managerArchivedAt else { return nil }
+            return (managerID, at)
+        }
+    }
+
     func managerDeleted(_ id: String, ticketIDs: [String]) {
         deletedManager = DeletedManager(id: id, ticketIDs: ticketIDs)
         resources.invalidate([ManagerResources.archived.key])
