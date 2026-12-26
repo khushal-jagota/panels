@@ -49,7 +49,7 @@ export function acp_runtime(
           overrides.push(['PLAN_SERVER_URL', host.panels_server_url]);
           if (root) overrides.push(worker_process_root_environment(root));
           return {
-            argv: acp_command(source, host.executable),
+            argv: acp_command(source, host),
             environment_overrides: overrides,
             inherited_environment: host.environment,
           };

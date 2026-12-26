@@ -91,7 +91,7 @@ function child_factory(host: Host, root?: string) {
         overrides.push(['PLAN_SERVER_URL', host.panels_server_url]);
         if (root) overrides.push(worker_process_root_environment(root));
         return {
-          argv: acp_command(command, host.executable),
+          argv: acp_command(command, host),
           environment_overrides: overrides,
           inherited_environment: host.environment,
         };
