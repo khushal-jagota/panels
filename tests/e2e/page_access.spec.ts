@@ -194,6 +194,7 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     await expect(question.locator('#ran')).toHaveText(runs ? 'Run' : 'Not run');
     if (runs) {
       await question.getByRole('button', { name: 'Large' }).click();
+      await expect(question.getByRole('button', { name: 'Large' })).toHaveAttribute('aria-pressed', 'true');
       await expect(chat.locator('[data-answers-bar]')).toContainText('Fern: Large');
       await expect(chat.getByRole('button', { name: 'Send answers' })).toBeEnabled();
     }
