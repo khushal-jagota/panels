@@ -11,7 +11,7 @@ It is not a new AI. It runs agents that you may know already, such as Claude Cod
 
 **You want to build a factory.** Take one kind of work and tune it: its steps, who checks them, when it starts and what it can use, until almost all of it runs by itself.
 
-**The first person gets there too.** You set up nothing. Your Manager writes down what you correct, works that way the next time, and asks when it needs something that only you know. It takes a little longer, because the Manager works it out for you. [[Let a Manager run on its own]] shows both ways.
+**The first person gets there too.** You do not have to plan any of that. Your Manager writes down what you correct, works that way the next time, and asks when it needs something that only you know. It takes a little longer, because the Manager works it out for you. [[Let a Manager run on its own]] shows both ways.
 
 ## Why it exists
 
@@ -53,7 +53,7 @@ That is how the number of agents can grow without your day getting longer. We be
 
 ## Start with any work
 
-Write to The Boss on the first day, about your mail, your code or your holiday. For work that goes on, you get a Manager, and you have nothing to set up for it. For code, a [[Packages|package]] has the steps ready from the start, and [[Ship a change to your code]] shows it at work.
+Write to The Boss on the first day, about your mail, your code or your holiday. For work that goes on, you get a Manager, and you do not have to teach it first. For code, a [[Packages|package]] has the steps ready from the start, and [[Ship a change to your code]] shows it at work.
 
 ## What you need
 

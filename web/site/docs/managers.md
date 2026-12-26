@@ -9,7 +9,7 @@ A Manager takes that job from you. It is an agent that looks after one line of w
 
 You talk to a Manager in its own chat. Tell it what the work is for and what matters. When something is not right, say so in your own words: "Too long. Say the price first."
 
-The Manager writes that down, reads it again each time it starts, and checks the next work against it. So over time it works more and more the way you like, and you set up nothing. [[It learns how you work]] says more.
+The Manager writes that down, reads it again each time it starts, and checks the next work against it. So over time it works more and more the way you like, and you do not have to teach it first. [[It learns how you work]] says more.
 
 A Manager has a page of its own, which shows where the work stands. The page can also show charts, such as the orders of your shop by week. A chart can read a [[Connections|connected account]], and then it updates by itself once a day.
 
@@ -43,7 +43,7 @@ What you must decide comes to [[Review]]. For the rest, open the Manager. Its pa
 
 One task needs no Manager. When a second and a third task share one aim, make one.
 
-Ask [[The Boss]]: "Make a Manager for the launch in May." It needs nothing else to begin, and you have nothing to set up. For code, there is a [[Packages|package]] with the steps ready from the start.
+Ask [[The Boss]]: "Make a Manager for the launch in May." It needs nothing else to begin. For code, there is a [[Packages|package]] with the steps ready from the start.
 
 ## When the work ends
 

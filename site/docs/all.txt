@@ -5,7 +5,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Start here (https://regularstaff.com/docs/): AI agents that work for you like regular staff, and where to go first.
 - What Regular Staff is (https://regularstaff.com/docs/what-regular-staff-is): AI agents that work for you like regular staff, for code, mail and any other work.
 - Less to keep in your head (https://regularstaff.com/docs/less-to-keep-in-your-head): How Regular Staff is designed, shown on one day with many agents.
-- It learns how you work (https://regularstaff.com/docs/it-learns-how-you-work): You set up nothing. Your Manager works out how you like things, and keeps it.
+- It learns how you work (https://regularstaff.com/docs/it-learns-how-you-work): You do not have to teach it first. Your Manager works out how you like things, and keeps it.
 - You choose how much you see (https://regularstaff.com/docs/you-choose-how-much-you-see): See how each thing is done, see only the result, or let others check it and hear only what needs you.
 - Let a Manager run on its own (https://regularstaff.com/docs/let-a-manager-run-on-its-own): From a little help to a factory. Set it up today, or let your Manager get there with time.
 - Install it (https://regularstaff.com/docs/install-it): On a Mac, download the app and press Set up. You need no terminal.
@@ -85,13 +85,13 @@ It can also start the work without you, such as the answers to your mail each mo
 
 - **Agents can work for you like staff.** One gives out the work, others do it, and you say what you want. What Regular Staff is
 - **You hold less in your head.** The app keeps the list of who does what and what waits for you. Less to keep in your head
-- **It learns how you work.** You set up nothing, and you say a thing once. It learns how you work
+- **It learns how you work.** You do not have to teach it first, and you say a thing once. It learns how you work
 - **You choose how much you see.** Each plan, only the result, or only what needs you. You choose how much you see
 - **It can run without you.** Set up one kind of work like a factory, or let your Manager get there with time. Let a Manager run on its own
 
 ## Begin
 
-1. **Put it on your computer.** On a Mac, it is one download. Install it takes you through it.
+1. **Put it on your computer.** On a Mac, it is one download, and it runs on a Linux server too. Install it takes you through it.
 2. **Give it one small real task.** Your first piece of work helps you to choose one, and to answer what comes back.
 3. **Connect your mail, your calendar or GitHub.** Your agents can then do the job there, and not only write about it. Connections shows how.
 
@@ -128,7 +128,7 @@ It is not a new AI. It runs agents that you may know already, such as Claude Cod
 
 **You want to build a factory.** Take one kind of work and tune it: its steps, who checks them, when it starts and what it can use, until almost all of it runs by itself.
 
-**The first person gets there too.** You set up nothing. Your Manager writes down what you correct, works that way the next time, and asks when it needs something that only you know. It takes a little longer, because the Manager works it out for you. Let a Manager run on its own shows both ways.
+**The first person gets there too.** You do not have to plan any of that. Your Manager writes down what you correct, works that way the next time, and asks when it needs something that only you know. It takes a little longer, because the Manager works it out for you. Let a Manager run on its own shows both ways.
 
 ## Why it exists
 
@@ -170,7 +170,7 @@ That is how the number of agents can grow without your day getting longer. We be
 
 ## Start with any work
 
-Write to The Boss on the first day, about your mail, your code or your holiday. For work that goes on, you get a Manager, and you have nothing to set up for it. For code, a package has the steps ready from the start, and Ship a change to your code shows it at work.
+Write to The Boss on the first day, about your mail, your code or your holiday. For work that goes on, you get a Manager, and you do not have to teach it first. For code, a package has the steps ready from the start, and Ship a change to your code shows it at work.
 
 ## What you need
 
@@ -252,7 +252,7 @@ Picture: Three shop windows in a proposal. A person tries "At sea" and "Night tr
 
 Address: https://regularstaff.com/docs/it-learns-how-you-work
 
-You set up nothing. You say what you want, and over time your Manager works out how you like it done.
+You do not have to teach it first. You say what you want, and over time your Manager works out how you like it done.
 
 ## Why it matters
 
@@ -653,7 +653,7 @@ A Manager takes that job from you. It is an agent that looks after one line of w
 
 You talk to a Manager in its own chat. Tell it what the work is for and what matters. When something is not right, say so in your own words: "Too long. Say the price first."
 
-The Manager writes that down, reads it again each time it starts, and checks the next work against it. So over time it works more and more the way you like, and you set up nothing. It learns how you work says more.
+The Manager writes that down, reads it again each time it starts, and checks the next work against it. So over time it works more and more the way you like, and you do not have to teach it first. It learns how you work says more.
 
 A Manager has a page of its own, which shows where the work stands. The page can also show charts, such as the orders of your shop by week. A chart can read a connected account, and then it updates by itself once a day.
 
@@ -687,7 +687,7 @@ What you must decide comes to Review. For the rest, open the Manager. Its page s
 
 One task needs no Manager. When a second and a third task share one aim, make one.
 
-Ask The Boss: "Make a Manager for the launch in May." It needs nothing else to begin, and you have nothing to set up. For code, there is a package with the steps ready from the start.
+Ask The Boss: "Make a Manager for the launch in May." It needs nothing else to begin. For code, there is a package with the steps ready from the start.
 
 ## When the work ends
 
@@ -2481,7 +2481,7 @@ If you want this inside one of those products, compare it with Regular Staff bef
 - Windows works through a browser, but you cannot install Regular Staff on it.
 - On a phone you get less than many bots give you. The iPhone app is a beta and sends no notifications. A web version on your Home Screen sends them. There is no Android app.
 
-You can start with any kind of work on the first day: tell The Boss what you want. For work that goes on, you get a Manager. There is nothing to set up for it, and it learns how you like things as you go. Many bots know more daily tasks from the start.
+You can start with any kind of work on the first day: tell The Boss what you want. For work that goes on, you get a Manager. You do not have to teach it first, because it learns how you like things as you go. Many bots know more daily tasks from the start.
 
 ## Which one to pick
 
@@ -2545,7 +2545,7 @@ Each job has a set of steps, called stages, and each step has a Reviewer: you, a
 
 With one job that you do once, this changes little. When a job comes back every day, a Manager can start it, check it and use what you corrected before. With ten jobs, it answers the small steps, and you see the ones that you kept. A Worker can still ask you a question. More agents. Less to watch.
 
-The work also does not have to be code. A Manager can look after your mail, your research or your next event in the same way, from the first day. It can use the accounts that you connect, and it can start the work by itself. You do not set up anything for that: the Manager learns the work with you.
+The work also does not have to be code. A Manager can look after your mail, your research or your next event in the same way, from the first day. It can use the accounts that you connect, and it can start the work by itself. You do not have to teach it first: the Manager learns the work with you.
 
 ## When a coding app is better
 
@@ -3119,7 +3119,7 @@ In Regular Staff, a job comes with its steps, and each has a Reviewer: you, a Ma
 
 ## A bit of everything
 
-You do not need to write code. On the first day, you can connect your mail and tell The Boss: "Make a Manager for my mail. Every morning, write the answers and show them to me." There is nothing to set up for it. You correct the first ones, and the Manager writes down what you say. Later you let it check them itself. Let a Manager run on its own shows each step.
+You do not need to write code. On the first day, you can connect your mail and tell The Boss: "Make a Manager for my mail. Every morning, write the answers and show them to me." You correct the first ones, and the Manager writes down what you say. Later you let it check them itself. Let a Manager run on its own shows each step.
 
 Claude desktop can work with your mail and files too, and it is quicker to start: you ask in the chat. The difference is who looks after the work the next morning.
 

@@ -1,7 +1,7 @@
 ---
-description: You set up nothing. Your Manager works out how you like things, and keeps it.
+description: You do not have to teach it first. Your Manager works out how you like things, and keeps it.
 ---
-You set up nothing. You say what you want, and over time your [[Managers|Manager]] works out how you like it done.
+You do not have to teach it first. You say what you want, and over time your [[Managers|Manager]] works out how you like it done.
 
 ## Why it matters
 

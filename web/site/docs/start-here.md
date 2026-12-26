@@ -9,13 +9,13 @@ It can also start the work without you, such as the answers to your mail each mo
 
 - **Agents can work for you like staff.** One gives out the work, others do it, and you say what you want. [[What Regular Staff is]]
 - **You hold less in your head.** The app keeps the list of who does what and what waits for you. [[Less to keep in your head]]
-- **It learns how you work.** You set up nothing, and you say a thing once. [[It learns how you work]]
+- **It learns how you work.** You do not have to teach it first, and you say a thing once. [[It learns how you work]]
 - **You choose how much you see.** Each plan, only the result, or only what needs you. [[You choose how much you see]]
 - **It can run without you.** Set up one kind of work like a factory, or let your Manager get there with time. [[Let a Manager run on its own]]
 
 ## Begin
 
-1. **Put it on your computer.** On a Mac, it is one download. [[Install it]] takes you through it.
+1. **Put it on your computer.** On a Mac, it is one download, and it runs on a Linux server too. [[Install it]] takes you through it.
 2. **Give it one small real task.** [[Your first piece of work]] helps you to choose one, and to answer what comes back.
 3. **Connect your mail, your calendar or GitHub.** Your agents can then do the job there, and not only write about it. [[Connections]] shows how.
 
