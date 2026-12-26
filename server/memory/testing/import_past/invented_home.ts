@@ -134,7 +134,10 @@ export function make_invented_home(folder: string): InventedHome {
       `cat > $TMPDIR/p.md <<'EOF'\nThe alert says: A potential frost event may occur.\nEOF\npanels ticket propose --body-file $TMPDIR/p.md`,
     ),
     revision('needs_implementation', 'Too vague. Say what I must do, in five words.'),
-    ...step(`panels ticket propose <<'EOF'\nThe alert says: Frost tonight. Cover the beans.\nEOF`),
+    ...step(
+      `panels ticket propose <<'EOF'\nThe alert says: Frost tonight. Cover the beans.\nEOF`,
+      'proposed on t_invented at needs_implementation',
+    ),
     prompt(
       'owner',
       'The user rejected your proposal and provided the following guidance: Nobody knows who said this.',

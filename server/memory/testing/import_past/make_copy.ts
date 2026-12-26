@@ -221,8 +221,8 @@ const [first_filed] = all<{ at: number | null }>(
   "SELECT min(created_at) AS at FROM conversation_events WHERE kind='proposal_filed'",
 );
 /**
- * Writes an event for each filed proposal, with its text. The learning reads only this event, and
- * null says that no step shows the exact text. Old work has no event of its own.
+ * Writes an event for each filed proposal. It has no text if no step shows the exact one. Old work
+ * has no event of its own. `label_of` gives the label of the round in which a field was filed.
  */
 function add_proposals(
   tx: TransactionSql,
@@ -231,6 +231,7 @@ function add_proposals(
   steps: readonly Step[],
   filings: readonly Filing[],
   decisions: readonly Decision[],
+  label_of: (field: string, at: number) => string | undefined,
 ): void {
   const [row] = all('SELECT * FROM tickets WHERE id=?', id);
   const workflow = workflow_from_row({ workflow_json: String(row!.workflow_json) });
@@ -243,12 +244,13 @@ function add_proposals(
     const field =
       workflow.stages.find((one) => one.id === stage)?.gating_field ??
       decisions.toSorted((a, b) => a.at - b.at).find((one) => one.at >= at)?.field;
-    return workflow.fields.find((one) => one.id === field)?.label ?? 'Proposal';
+    return (field && label_of(field, at)) || 'Proposal';
   };
   const add = (
     conversation_id: string,
     at: { readonly sequence: number; readonly created_at: number },
     payload: Row,
+    text: string | null,
   ) => {
     // A long or a failed step keeps its number, and the next numbers belonged to its other events.
     let { sequence } = at;
@@ -265,10 +267,10 @@ function add_proposals(
       conversation_id,
       sequence,
       'proposal_filed',
-      JSON.stringify(payload),
+      JSON.stringify({ ...payload, ...(text === null ? {} : { text: clean(text) }) }),
       at.created_at,
     ]);
-    count(payload.text === null ? 'proposals without their text' : 'proposals with their text');
+    count(text === null ? 'proposals without their text' : 'proposals with their text');
   };
   const near = (event: EventRow, conversation_id: string) =>
     filings.filter(({ step }) => {
@@ -287,7 +289,9 @@ function add_proposals(
       // Two filings at the same time: nobody knows which text is of this one.
       const text = found.length === 1 ? found[0]!.text : null;
       const payload = JSON.parse(clean_json(event.payload)) as Row;
-      add(conversation_id, event, { ...payload, text: text && clean(text) });
+      const field = workflow.fields.find(({ label }) => label === payload.field_label)?.id;
+      const field_label = (field && label_of(field, event.created_at)) || payload.field_label!;
+      add(conversation_id, event, { ...payload, field_label }, text);
     }
   for (const filing of filings) {
     const { step, stage, text } = filing;
@@ -307,8 +311,8 @@ function add_proposals(
         ticket_id: id,
         ticket_title: clean(String(row!.title)),
         field_label: label_at(created_at, proposed ?? stage ?? undefined),
-        text: text && clean(text),
       },
+      text,
     );
   }
 }
@@ -362,13 +366,19 @@ function copy_ticket(tx: TransactionSql, id: string, columns: readonly string[])
   const approvals = JSON.parse(String(row!.field_approvals)) as TicketFieldApprovals;
   const round_of = new Map<string, string>();
   const renamed = new Map<string, string>();
+  const rounds_with_end = new Map<string, { field: string; until: number }[]>();
   for (const [field, group] of Map.groupBy(decisions, (one) => one.field)) {
     const stage = workflow.stages.find((one) => one.gating_field === field);
-    if (!stage) continue;
+    // Work since 24 December already keeps a proposal that was sent back in a round of its own.
+    if (!stage || approvals[field]?.sent_back) continue;
     const sent_back = group.filter(({ decision }) => decision === 'send_back');
     let last = stage.id;
     for (const _ of sent_back) ({ workflow, stage: last } = add_round(workflow, last));
     const rounds = rounds_of(workflow, stage).map(({ gating_field }) => gating_field!);
+    rounds_with_end.set(
+      field,
+      rounds.map((round, index) => ({ field: round, until: sent_back[index]?.at ?? Infinity })),
+    );
     const [final, approval] = [values[field], approvals[field]];
     delete values[field];
     delete approvals[field];
@@ -470,7 +480,10 @@ function copy_ticket(tx: TransactionSql, id: string, columns: readonly string[])
         [conversation_id, at, name, JSON.stringify(value), time],
       );
   }
-  add_proposals(tx, id, conversations, steps, filings, decisions);
+  add_proposals(tx, id, conversations, steps, filings, decisions, (field, at) => {
+    const round = rounds_with_end.get(field)?.find(({ until }) => at < until)?.field ?? field;
+    return workflow.fields.find((one) => one.id === round)?.label;
+  });
   for (const attempt of all(
     'SELECT ticket_id,stage,state,opened_at,updated_at FROM ticket_step_attempts WHERE ticket_id=?',
     id,

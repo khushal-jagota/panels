@@ -141,7 +141,12 @@ test('each filed proposal is one event at its place, with its text only if a ste
   ]);
   // Panels wrote the first event itself, so a later step without one filed nothing.
   expect(filed('Sun page')).toEqual([['Implementation', 'The sun is yellow.'], 'prompt']);
-  expect(filed('Hail page')).toEqual([['Implementation', null], 'prompt']);
+  expect(filed('Hail page')).toEqual([['Implementation', undefined], 'prompt']);
+  // The refused text and the next one are in two rounds, and each label names its own.
+  expect(filed('Frost alert').filter((one) => typeof one !== 'string')).toEqual([
+    ['Implementation', 'The alert says: A potential frost event may occur.'],
+    ['Implementation 2', 'The alert says: Frost tonight. Cover the beans.'],
+  ]);
 });
 test('a list shows the real question before a short answer, and why words became no lesson', () => {
   const work = copy
