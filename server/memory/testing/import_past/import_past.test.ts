@@ -74,6 +74,8 @@ test('the list has the oldest words first, and nothing of a deleted Manager', ()
     ['ticket', 'Shed door', '2026-11-22', 1],
     ['ticket', 'Bed names', '2026-11-23', 1],
     ['ticket', 'Rain icon', '2026-11-24', 1],
+    ['ticket', 'Snow color', '2026-11-25', 1],
+    ['ticket', 'Wind text', '2026-11-26', 1],
   ]);
 });
 
@@ -160,7 +162,9 @@ test('a list shows the real question before a short answer, and why words became
   };
   const first = three_lists(copy, pages, [checked], []);
   expect(first.html).toContain('1. A gray cloud. 2. A blue drop.');
-  expect(first.html).toContain('While I wait, I write the tests.');
+  expect(first.html).toMatch(
+    /The learning took this<\/b><br><small>Not a message to the User:<\/small><br>While I wait/,
+  );
   expect(first.counts).toMatchObject({ lessons_from_a_short_answer: 1, not_read_yet: 4 });
   const ids = [...first.to_mark.matchAll(/^(?:LESSON|WORDS) (\S+)/gm)].map((one) => one[1]!);
   const marks = ids.map((id, index) => ({ id, mark: index ? 'missed' : 'right' }) as const);

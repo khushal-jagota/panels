@@ -180,11 +180,48 @@ export function make_invented_home(folder: string): InventedHome {
     ),
     from_owner('The second one.'),
   ]);
-  // The answer is for the question, and not for the last message.
+  const to_owner = (words: string): Event => [
+    'message_to_owner',
+    {
+      ...text(words),
+      sender_label: 'Worker',
+      sender: { kind: 'ticket', id: 't_invented' },
+      recipient: { kind: 'owner', id: 'owner' },
+    },
+  ];
+  // Each answer is for the question to the User, and not for the last line before it.
   add('Rain icon', 'The icon is a blue drop.', NOVEMBER + 4 * 86_400, [
-    answer('Which icon must rain have on every page? 1. A gray cloud. 2. A blue drop.'),
+    to_owner('Which icon must rain have on every page? 1. A gray cloud. 2. A blue drop.'),
     answer('While I wait, I write the tests.'),
     from_owner('The blue one, always.'),
+  ]);
+  add('Snow color', 'The snow days are white.', NOVEMBER + 5 * 86_400, [
+    to_owner('Which color must a snow day have in each calendar? 1. White. 2. Light gray.'),
+    [
+      'message_to_agent',
+      {
+        ...text('I asked the User about the color.'),
+        sender_label: 'Worker',
+        sender: { kind: 'ticket', id: 't_invented' },
+        recipient: { kind: 'manager', id: INVENTED_MANAGER.id },
+      },
+    ],
+    [
+      'prompt',
+      {
+        ...text('Good. Tell me when the tests are green.'),
+        sender_label: 'Manager',
+        mode: 'queue',
+        sender: { kind: 'manager', id: INVENTED_MANAGER.id },
+        recipient: { kind: 'ticket', id: 't_invented' },
+      },
+    ],
+    from_owner('The first one, in each calendar.'),
+  ]);
+  add('Wind text', 'The text names the wind in words.', NOVEMBER + 6 * 86_400, [
+    to_owner('How must each page show the wind? 1. In numbers. 2. In words.'),
+    to_owner('The test of the wind page is green.'),
+    from_owner('In words, never in numbers.'),
   ]);
   database.write((tx) => {
     tx.run("UPDATE tickets SET field_values=replace(field_values,'/ID/',?) WHERE id=?", [

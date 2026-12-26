@@ -16,8 +16,8 @@ import { above_timeline, IS_JOINED } from '../../learning/pages.ts';
 import type { CheckedWords } from './check_words.ts';
 
 const SHORT_ANSWER_WORDS = 12;
-/** The User perhaps did not see a message that came so soon before the answer. */
-const PERHAPS_NOT_SEEN_SECONDS = 60;
+/** The learning can cut a long text, so only the start must be the same. */
+const SAME_START = 100;
 
 export interface Mark {
   readonly id: string;
@@ -28,13 +28,15 @@ export interface Mark {
 interface Before {
   readonly text: string;
   readonly seconds: number;
+  /** False is a text in the chat. It stands here only when no message went to the User. */
+  readonly to_user: boolean;
 }
 interface LessonWords {
   readonly words: string;
   readonly note: string;
   /** What the learning took as the text that the words answer. */
   readonly message: OwnWords | null;
-  /** From the conversation itself, the newest first. */
+  /** From the conversation itself: what went to the User since their last answer, the newest first. */
   readonly before: readonly Before[];
 }
 interface Lesson {
@@ -77,23 +79,26 @@ function messages_before(sql: ReadSql, note: string, at: number): Before[] {
   if (!said) return [];
   const rows = sql.all<{ kind: ConversationEventKind; payload: string; created_at: number }>(
     `SELECT kind,payload,created_at FROM conversation_events
-     WHERE conversation_id=? AND sequence<?
-       AND kind IN ('agent_message','message_to_owner','user_input_requested')
-     ORDER BY sequence DESC LIMIT 20`,
+     WHERE conversation_id=? AND sequence<? AND kind IN
+       ('prompt','user_input_answered','agent_message','message_to_owner','user_input_requested')
+     ORDER BY sequence DESC`,
     [said.conversation_id, said.sequence],
   );
-  const all = rows.flatMap(({ kind, payload, created_at }) => {
+  const to_user: Before[] = [];
+  let chat: Before | null = null;
+  for (const { kind, payload, created_at } of rows) {
     const event = conversation_event_payload_from_canonical_json(kind, payload);
-    const text =
-      event.kind === 'user_input_requested'
-        ? event.questions.map(({ question }) => question).join('\n')
-        : event.kind === 'agent_message' || event.kind === 'message_to_owner'
-          ? message_content_text(event.content)
-          : '';
-    return text.trim() ? [{ text, seconds: at - created_at }] : [];
-  });
-  const seen = all.findIndex(({ seconds }) => seconds > PERHAPS_NOT_SEEN_SECONDS);
-  return all.slice(0, seen < 0 ? all.length : seen + 1);
+    const one = (text: string, to_user: boolean) => ({ text, seconds: at - created_at, to_user });
+    if (event.kind === 'user_input_answered') break;
+    if (event.kind === 'prompt' && !event.system_generated && event.sender?.kind === 'owner') break;
+    if (event.kind === 'message_to_owner')
+      to_user.push(one(message_content_text(event.content), true));
+    if (event.kind === 'user_input_requested')
+      to_user.push(one(event.questions.map(({ question }) => question).join('\n'), true));
+    if (event.kind === 'agent_message' && !chat)
+      chat = one(message_content_text(event.content), false);
+  }
+  return to_user.length ? to_user : chat ? [chat] : [];
 }
 
 function read_lessons(database: Database, folder: string): Lesson[] {
@@ -179,7 +184,7 @@ const table = (heads: readonly string[], rows: readonly (readonly string[])[]) =
     : '<p>None.</p>';
 const STYLE = `body{font:16px/1.5 system-ui;margin:2rem auto;max-width:76rem;padding:0 1rem;color:#1d1d1f;background:#fff}
 table{border-collapse:collapse;width:100%;table-layout:fixed}th,td{border:1px solid #ccc;padding:.6rem;text-align:left;vertical-align:top;overflow-wrap:anywhere}
-th{background:#f3f3f5}small{color:#666}q{font-weight:600}.wrong,.missed{color:#b00020}`;
+th{background:#f3f3f5}small{color:#666}q{font-weight:600}.wrong,.missed{color:#b00020}.taken{background:#fff3b0}`;
 
 export function three_lists(
   database: Database,
@@ -215,16 +220,23 @@ export function three_lists(
   };
   const lesson = ({ id, title, text }: Lesson) =>
     `<b>${escaped(title)}</b><br>${escaped(text)}<br><small>${escaped(id)}</small>`;
-  const before = ({ message, before }: LessonWords) =>
-    [
+  const before = ({ message, before }: LessonWords) => {
+    const taken = message?.answered?.trim();
+    const is_taken = ({ text }: Before) =>
+      !!taken && text.trim().slice(0, SAME_START) === taken.slice(0, SAME_START);
+    const taken_mark = '<b class="taken">The learning took this</b><br>';
+    return [
       ...before.map(
-        ({ text, seconds }) => `<small>${seconds} s before:</small><br>${escaped(text)}`,
+        (one) =>
+          `${is_taken(one) ? taken_mark : ''}<small>${one.to_user ? 'To the User' : 'No message to the User. The last text in the chat'}, ${one.seconds} s before:</small><br>${escaped(one.text)}`,
       ),
-      // An answer in a review has the proposal before it, and that is no message.
-      ...(message?.answered && !before.some(({ text }) => text.trim() === message.answered!.trim())
-        ? [`<small>The learning took this text:</small><br>${escaped(message.answered)}`]
+      ...(taken && !before.some(is_taken)
+        ? [
+            `${taken_mark}<small>${before.length ? 'Not a message to the User' : 'Not in the chat, for example the proposal of a review'}:</small><br>${escaped(taken)}`,
+          ]
         : []),
     ].join('<hr>');
+  };
   const quoted = ({ words, note, message }: LessonWords) =>
     `<q>${escaped(words)}</q>${message ? '' : '<br><b class="wrong">not found in the note</b>'}<br><small>${escaped(note)}</small>`;
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Check of the lessons</title><style>${STYLE}</style>
@@ -232,7 +244,7 @@ export function three_lists(
 <p>${checked.length} pieces of work, ${lessons.length} lessons and taste pages. My reading: <b>${counts.right} right, ${counts.wrong} wrong, ${counts.missed} missed</b>${counts.not_read_yet ? `, ${counts.not_read_yet} not read yet` : ''}.</p>
 <h2>1. Lessons from a short answer (${short.length})</h2>
 ${table(
-  ['The message before it', 'The exact answer', 'The lesson', 'My mark'],
+  ['The messages to the User since the last answer', 'The exact answer', 'The lesson', 'My mark'],
   short.flatMap((one) =>
     one.said
       .filter(is_short_answer)
