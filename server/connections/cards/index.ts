@@ -171,6 +171,10 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
     }
   }
   async close_for_account(account_id: string, message: string): Promise<void> {
+    // The script still waits, so it gets a new card that shows the accounts of that moment.
+    for (const { body } of this.runtime.database.read((sql) => this.waiting(sql, 'command')))
+      if (body.card.accounts.some((account) => account.account_id === account_id))
+        await this.correct(body.card_id, () => ({ state: 'canceled' }));
     await this.close(
       (card) => 'account_id' in card && card.type !== 'sign_in' && card.account_id === account_id,
       message,
@@ -181,7 +185,7 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
   async close_after_restore(restored_at: number): Promise<void> {
     await this.close(
       (card, created_at) =>
-        card.type !== 'sign_in' && card.type !== 'cloud_setup' && created_at <= restored_at,
+        !['sign_in', 'cloud_setup', 'command'].includes(card.type) && created_at <= restored_at,
       'Regular Staff went back to a backup, so this request ended. It can have happened after the backup. Look at the service before you ask again.',
       (body) => (body.state = 'canceled'),
     );
@@ -207,5 +211,7 @@ function card_title(card: ConnectionCard): string {
       return `Permissions of ${card.service_name}`;
     case 'cloud_setup':
       return `Cloud computers for “${card.ticket_title}”`;
+    case 'command':
+      return `Approval of “${card.name}”`;
   }
 }

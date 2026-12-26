@@ -11,7 +11,7 @@ const INSIDE_FRAME = readFileSync(
  * HTML of an agent often has no look of its own, because a card gives it one. Alone it gets a
  * simple one, with the colour names that a card has. Every rule of the writer wins.
  */
-const PLAIN_LOOK =
+export const PLAIN_LOOK =
   '<meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>@layer panels{:root{color-scheme:light dark;--text:CanvasText;--strong:CanvasText;--quiet:GrayText;--line:color-mix(in srgb,CanvasText 14%,transparent);--fill:color-mix(in srgb,CanvasText 7%,transparent);--page:Canvas;--accent:CanvasText;--good:#2e9e5b;--bad:#d9493a;--series-1:#3b8fd4;--series-2:#d9822b;--series-3:#1f9e8f;--series-4:#8a63d2}body{margin:20px;max-width:720px;font:15px/1.5 system-ui,sans-serif}table{border-collapse:collapse}th,td{padding:6px 12px 6px 0;text-align:left}}</style>';
 /**
  * HTML from an agent opens as a small page with a sealed frame in it. The page inside has no login

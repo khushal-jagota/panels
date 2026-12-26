@@ -10,7 +10,7 @@ import type { ConversationEventKind, MessageToOwnerEventPayload } from './events
 import { public_event } from './http/record.ts';
 import { is_task_notice } from './logic/held_line.ts';
 import type { ClientIdentity } from '../client_versions/contracts.ts';
-import { pages_as_file_links } from '../ios_compatibility/message_pages.ts';
+import { gets_page_links, pages_as_file_links } from '../ios_compatibility/message_pages.ts';
 import { message_content_json_entries, MessageText } from './message_content.ts';
 import { message_page_places, read_page_answers } from './message_pages/data.ts';
 import { current_attention } from './publication/attention.ts';
@@ -94,6 +94,7 @@ export function read_conversation_state(
             ask_id: permission.ask_id,
             title: permission.title,
             detail: permission.detail,
+            ...(permission.reason && { reason: permission.reason }),
             options: permission.options,
           }
         : null,
@@ -125,7 +126,7 @@ function owner_message(
   ) as MessageToOwnerEventPayload;
   const pages = message_page_places(sql, conversation_id, sequence);
   if (!pages.length) return { sequence, ...message_content_json_entries(content) };
-  if (client?.kind === 'ios')
+  if (gets_page_links(sql, client))
     return {
       sequence,
       ...message_content_json_entries(

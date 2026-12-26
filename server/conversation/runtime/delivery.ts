@@ -35,6 +35,7 @@ import {
   SessionLoadFailed,
   BackendAdapterError,
 } from '../backends/contracts.ts';
+import { access_now, child_access, start_access, take_current_access } from './access.ts';
 import type { BackendChild, TurnToken } from '../backends/contracts.ts';
 import {
   PromptDeliveryRefusalReason as R,
@@ -90,7 +91,6 @@ import { ConversationRecord } from '../record/contracts.ts';
 import { wait_for_item } from '../../executor/item_budget.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 
-export const child_dangerous_mode = new WeakMap<BackendChild, boolean>();
 function result(values: Partial<DeliveryAttempt> = {}): DeliveryAttempt {
   return {
     refusal_reason: null,
@@ -179,14 +179,15 @@ async function ensure_child(
     account_for_start(sql, { program, account_id: account_id ?? program, machine_id }),
   );
   if ('refusal' in account) throw new BackendSpawnFailed(account.refusal);
+  const instance = host.options.backend_registry.require_live(program);
+  const access = access_now(host, state);
   const resolved = new ResolvedConversationStart({
     ...previous,
     // An older machine does not know an account, so the first one is not named.
     ...(account.account_id === program ? {} : { account_id: account.account_id }),
     ...message.selection_change,
-    dangerous_mode: host.options.dangerous_mode?.() ?? false,
+    ...start_access(access, instance.capabilities.sessions),
   });
-  const instance = host.options.backend_registry.require_live(resolved.backend_key);
   const sink = host.make_sink(state);
   state.child_event_sink = sink;
   const child = instance.child_factory({
@@ -194,7 +195,7 @@ async function ensure_child(
     event_sink: sink,
     message_files: host.options.message_files,
   });
-  child_dangerous_mode.set(child, resolved.dangerous_mode);
+  child_access.set(child, access);
   const retained = host.retained_run(state);
   if (retained === null) throw new BackendSpawnFailed('Backend did not retain its run identity');
   state.retained_child_reference = retained.reference;
@@ -529,6 +530,10 @@ export async function deliver_prompt(
     let wire_content = await compose(host, state, sender_content);
     if (interruption_notice !== null)
       wire_content = with_notice_in_front(host, state, interruption_notice, wire_content);
+    // Each message goes to an agent with the access of now. It starts a new turn, so a new child for
+    // it cuts no turn short.
+    if (planner !== null && !(await take_current_access(host, state, target)))
+      throw new NeedsRebind(`${planner.driver_kind} restarts so its access applies`);
     owned(host, state, reservation);
     host.start_admission.bind_source(reservation.token, target);
     reservation.messages = survivors;
@@ -564,13 +569,6 @@ export async function deliver_prompt(
   };
   let rebound = false;
   try {
-    // These backends take no steer, so restarting the child for this message cuts no turn short.
-    if (
-      had_child &&
-      planner?.capabilities.sessions.fixesDangerousModeAtStart &&
-      child_dangerous_mode.get(child) !== (host.options.dangerous_mode?.() ?? false)
-    )
-      throw new NeedsRebind(`${planner.driver_kind} restarts so the Dangerous mode switch applies`);
     if (had_child && planner !== null) {
       const current = selection_of(child);
       const plan = planner.plan_selection_transition({

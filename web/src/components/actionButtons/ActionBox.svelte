@@ -8,6 +8,8 @@
     press_id: string;
     /** A person surely pressed this button. */
     sure: boolean;
+    /** The button is in the page of an agent that asks first, so the box shows all that it sends. */
+    closed?: boolean;
   } & ({ state: "asks" | "runs" } | { state: "done"; answer: PressAnswer } | { state: "failed"; error: unknown; said: string });
 </script>
 
@@ -16,6 +18,8 @@
   import { floatingPanel } from "../../lib/floatingPanel";
   import { registerEscapeCloser } from "../../lib/keyboard/layer.svelte";
   import { popoverIn, popoverOut } from "../../lib/motion/popover";
+  import { visible } from "../../lib/conversation/connectionCard";
+  import { sentLines } from "../../lib/actionButtons/sentLines";
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
 
@@ -25,6 +29,8 @@
   let answer = $state("");
   const action = $derived(open.action);
   const go = $derived(action.box_button ?? (action.do.kind === "create_ticket" ? "Create" : "Send"));
+  const shown = $derived(open.closed ? visible : (text: string) => text);
+  const sends = $derived(open.closed ? sentLines(action, answer.trim()) : []);
   const question = $derived(action.confirm ?? (action.ask === undefined ? `${action.label.replace(/(?:…|\.{3})\s*$/, "").replace(/\?$/, "")}?` : null));
 
   function close(): void {
@@ -63,7 +69,8 @@
         <div class="problem" role="alert"><ErrorLine error={open.error} /></div>
         <Button type="submit">Try again</Button>
       {:else}
-        {#if question}<p>{question}</p>{/if}
+        {#if question}<p>{shown(question)}</p>{/if}
+        {#if sends.length}<dl>{#each sends as { name, value } (name)}<dt>{name}</dt><dd>{value}</dd>{/each}</dl>{/if}
         {#if action.ask !== undefined}<input bind:this={input} bind:value={answer} placeholder={action.ask} aria-label={action.ask} autocomplete="off" readonly={open.state === "runs"} />{/if}
         <Button type="submit" variant="primary" aria-disabled={open.state === "runs"}><span class:runs={open.state === "runs"}>{go}</span></Button>
       {/if}
@@ -75,6 +82,9 @@
   .box { box-sizing:border-box; width:max-content; max-width:min(400px, calc(100vw - 2 * var(--space-2))); padding:var(--space-2); overflow:auto; outline:0; background:var(--surface-raised); border-radius:calc(var(--radius-lg) + var(--space-1)); box-shadow:0 0 0 1px var(--border-raised),var(--shadow-float); color:var(--tone-primary); font-family:var(--font-ui); font-size:var(--type-row); line-height:20px; }
   form { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:var(--space-2); margin:0; }
   p { flex:1 1 auto; margin:0; padding:var(--space-1) var(--space-2); overflow-wrap:anywhere; }
+  dl { flex:1 0 100%; box-sizing:border-box; max-height:40vh; margin:0; padding:var(--space-1) var(--space-2); overflow:auto; font-size:var(--type-ui); }
+  dt { color:var(--tone-tertiary); }
+  dd { margin:0 0 var(--space-1); white-space:pre-wrap; overflow-wrap:anywhere; }
   input { flex:1 1 220px; box-sizing:border-box; min-width:0; height:32px; padding:0 10px; border:0; border-radius:var(--radius-md); outline:0; background:var(--popover-well); color:var(--tone-strong); font:inherit; }
   input::placeholder { color:var(--tone-tertiary); }
   .done { display:flex; gap:6px; color:var(--accent-done); }
