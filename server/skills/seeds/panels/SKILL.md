@@ -59,7 +59,7 @@ Your recap is how the User keeps up with you without asking. Write it with `pane
 ## What needs the yes of the User
 
 - **A release** to the people who use the product. The supervisor asks for it in the message about the finished jobs.
-- **A change to a skill or a Worker type.** Send the User the exact text and wait for an explicit yes. If any part changes, ask again. The server does not check this. Only the User and The Boss can edit a skill, so other agents send the text to one of them.
+- **A change to a skill or a Worker type.** Send the User the exact text and wait for an explicit yes. If any part changes, ask again. The User can give The Boss a lasting permission to change skills without this yes. The server does not check this. Only the User and The Boss can edit a skill, so other agents send the text to one of them.
 
 ## The server is not yours
 
