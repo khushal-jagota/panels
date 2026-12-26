@@ -1,5 +1,5 @@
 ---
-description: Yes. Your agents run on your own plan, and its limits apply.
+description: Yes. Your agents run on the plan that you already have.
 ---
 Yes, if your plan includes Claude Code, which is Anthropic's agent, or Codex, which is OpenAI's. You sign in with the account that you already have. Regular Staff is free, so you pay only your AI company.
 
@@ -7,7 +7,7 @@ Yes, if your plan includes Claude Code, which is Anthropic's agent, or Codex, wh
 
 Regular Staff has no AI of its own. It runs Claude Code and Codex on your computer, signed in as you, and their work counts against your plan, as when you use them yourself.
 
-So the limits of your plan still apply. All your agents on one account share them, and so does your own use of Claude Code or Codex. The more agents work at once, the sooner you reach a limit.
+Your plan stays as it is. All your agents on one account share its limits with your own use of Claude Code or Codex.
 
 The terms of your plan still apply: [Anthropic's](https://www.anthropic.com/legal/consumer-terms) and [OpenAI's](https://openai.com/policies/terms-of-use/).
 

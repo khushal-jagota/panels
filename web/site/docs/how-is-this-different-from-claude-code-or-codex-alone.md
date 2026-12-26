@@ -27,6 +27,6 @@ If you like to work side by side with one agent, and no job comes back often eno
 
 ## What to do
 
-Keep your agents and [[Can I use my Claude or ChatGPT plan?|your plan]]. Give Regular Staff one job that comes back, such as the bug reports for your app, or two or three tasks that can run at the same time. [[Ship a change to your code|See one through]]. Your plan's limits still count, and with several agents at work you [[Costs and limits|reach them sooner]].
+Keep your agents and [[Can I use my Claude or ChatGPT plan?|your plan]]. Give Regular Staff one job that comes back, such as the bug reports for your app, or the five things that you did not get to this week. They run at the same time, and [[Ship a change to your code]] shows how one of them goes. All of it runs on the plan that you have. [[Costs and limits]] shows how much is left.
 
 You also choose what the agents ask you and what they can reach: see [[Permissions]]. We also compare Regular Staff with [[Regular Staff and AI bots|AI bots]] and [[Regular Staff and coding apps|coding apps]].

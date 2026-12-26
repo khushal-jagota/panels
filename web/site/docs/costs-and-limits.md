@@ -3,7 +3,7 @@ description: Regular Staff is free. You pay your AI company, and you can see and
 ---
 Regular Staff is free. For the agents, you pay only your AI company, on the account that you already have. Regular Staff sends you no bill.
 
-Many agents can use that account much faster than one. You can see how much they use, and you decide how much work they get.
+You can see how much your agents use and how much is left, and you decide how much work they get.
 
 One thing that you can choose to add costs money elsewhere: a server that you rent to run the agents.
 
@@ -40,8 +40,9 @@ Look there before you give out a lot of work. For another agent, look at the web
 
 **Cost** is what that use costs at the public price for each use. On a fixed plan, it is not your bill. A model without a known price is left out of the sum.
 
-## Use less
+## Get more out of your plan
 
 - **Give simple work a smaller model.** In Settings, you choose the model for The Boss, for Managers and for each type of Worker. A lower reasoning effort, how long the model thinks, uses less too. For Managers and Workers, the choice applies to new ones.
-- **Give out less work at once.** It does not always lower the total, but it keeps you under a limit that resets after some hours. For work that can wait, open its Ticket and choose **Move to backlog**.
+- **Let some work wait.** If a limit is near, open the Ticket of work that can wait and choose **Move to backlog**. Bring it back after the reset.
+- **Use a second AI company.** Claude and Codex each have their own limits, so your staff can use both. [[AI accounts]] shows how.
 - **Stop a wrong idea early.** Read the plan before the Worker builds it. A wrong plan costs little to correct, and a wrong build uses the work twice. [[Choose what to review]] and [[Write a good Brief]] help.
