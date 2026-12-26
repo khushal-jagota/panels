@@ -7,7 +7,7 @@ Your Android phone tells you when your staff need you, and you answer from there
 
 Say you asked for a new sign-up page before you left. You are on the train when the [[Workers|Worker]] finishes it, and your phone tells you.
 
-Tap the notification, and the result opens. Read it, look at the pictures, and choose:
+Tap the notification, and the Worker's page opens with the result. Read it, look at the pictures, and choose:
 
 - **Approve**, and the work goes on.
 - **Send back**, with a note such as "Make the button larger", and the Worker does it again.
