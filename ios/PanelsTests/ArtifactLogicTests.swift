@@ -61,6 +61,7 @@ final class ArtifactLogicTests: XCTestCase {
             ("/#/workspace/manager/m_9/t_linked?conversation=c_1&view=tickets", .ticket("t_linked")),
             ("/#/workspace/manager/m_9?conversation=c_1", .orchestrator("m_9")),
             ("/#/workspace/chief-of-staff?conversation=c_1", .chief),
+            ("/#/settings/usage", .settings),
         ]
         for (address, expected) in links {
             let url = try XCTUnwrap(URL(string: address))
@@ -77,7 +78,7 @@ final class ArtifactLogicTests: XCTestCase {
 
         for address in ["https://other.example/#/workspace/item/si_saved",
                         "https://other.example/files/tickets/t_other/artifacts/proof.html",
-                        "https://panels.example:8443/#/review", "mailto:a@example.com", "/#/settings",
+                        "https://panels.example:8443/#/review", "mailto:a@example.com",
                         "/#/workspace/manager/a%2Fb", "/#/workspace/manager/m_9/t_a/extra"] {
             let external = try XCTUnwrap(URL(string: address))
             XCTAssertNil(AppRoute.proseLink(external, baseURL: base, dock: .conversation(owner)), address)
