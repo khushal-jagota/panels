@@ -30,6 +30,8 @@ export const INSTALLED_NAMES = {
   /** In `Applications`. */
   mac_joined_machine_app: { newest: 'Panels TypeScript.app', earlier: [] },
   mac_joined_machine_job: { newest: 'com.panels.executor.typescript', earlier: [] },
+  /** The bundle identifier of the desktop app. Login Items shows the name of this app. */
+  mac_app_identifier: { newest: 'com.khushaljagota.panels.desktop', earlier: [] },
   /** Below `XDG_DATA_HOME`, or `.local/share`. */
   linux_joined_machine_folder: { newest: 'panels/executor-typescript', earlier: [] },
   linux_joined_machine_service: { newest: 'panels-executor-typescript.service', earlier: [] },

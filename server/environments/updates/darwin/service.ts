@@ -20,7 +20,9 @@ import {
 import { authenticate_loaded_job } from './logic/launchd.ts';
 import {
   home_job_file,
+  home_job_program,
   home_jobs,
+  names_mac_app,
   SCHEDULED_SUFFIXES,
 } from '../../../installation/service_definition.ts';
 import {
@@ -141,7 +143,7 @@ export class DarwinHomeService {
     // Only what ties the file to this home. Another release can describe the job differently.
     if (
       value.Label !== label ||
-      value.ProgramArguments[0] !== join(root, 'app/bin/panels') ||
+      home_job_program(root, value) !== join(root, 'app/bin/panels') ||
       value.WorkingDirectory !== root ||
       environment.PLAN_DB_PATH !== join(root, 'data/planner.db') ||
       environment.PLAN_CONFIG_PATH !== join(root, 'data/config.yaml')
@@ -153,7 +155,7 @@ export class DarwinHomeService {
     label: string,
     required: boolean,
     scope = this.scope(),
-  ): Promise<{ pid: number | null; text: string | null }> {
+  ): Promise<{ pid: number | null; text: string | null; names_app: boolean }> {
     const path = this.plist_path(label);
     if (label !== this.identity.label) {
       try {
@@ -162,14 +164,15 @@ export class DarwinHomeService {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
         if ((await this.job(label, scope)) !== null)
           throw new Error('Loaded Mac auxiliary job has no installation plist');
-        return { pid: null, text: null };
+        return { pid: null, text: null, names_app: false };
       }
     }
     const plist = await this.plist(label, scope),
-      text = await this.job(label, scope);
+      text = await this.job(label, scope),
+      names_app = names_mac_app(plist);
     if (text === null) {
       if (required) throw new Error('The installed Mac home is not loaded');
-      return { pid: null, text: null };
+      return { pid: null, text: null, names_app };
     }
     const pid = authenticate_loaded_job(
       text,
@@ -178,13 +181,15 @@ export class DarwinHomeService {
       ['PLAN_DB_PATH', 'PLAN_CONFIG_PATH'],
       realpathSync,
     );
-    return { pid, text };
+    return { pid, text, names_app };
   }
   async validate_running_home(parent?: number): Promise<void> {
-    const { pid } = await this.authenticate(this.identity.label, true);
+    const { pid, names_app } = await this.authenticate(this.identity.label, true);
     if (pid === null) throw new Error('The installed Mac home has no running supervisor');
     const process = this.io.process(pid);
-    if (!process || process.uid !== this.io.uid || (parent !== undefined && pid !== parent))
+    // The signed program stays between launchd and the supervisor.
+    const started = names_app && parent !== undefined ? this.io.process(parent)?.parent : parent;
+    if (!process || process.uid !== this.io.uid || (parent !== undefined && pid !== started))
       throw new Error('Mac home supervisor identity differs from this process');
   }
   async stop(): Promise<void> {
@@ -304,6 +309,7 @@ export class DarwinHomeService {
         this.identity.root,
         this.identity.label,
         home.EnvironmentVariables,
+        names_mac_app(home),
       );
     const persistent = await persistent_home_link(
       this.io.account_home,

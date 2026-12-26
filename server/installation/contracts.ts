@@ -93,9 +93,11 @@ export interface HomeInstallDependencies extends HomeInstallHost {
     started_ms: number,
   ) => Promise<void>;
   readonly healthy: (port: number, revision: string, signal: AbortSignal) => Promise<boolean>;
+  /** Mac only: see `names_mac_app`. A new install has it. */
   readonly service: (
     request: HomeInstallRequest,
     host: HomeInstallHost,
+    form: { readonly names_app: boolean },
   ) => Promise<HomeServicePlan>;
 }
 /** Stop and remove the home services of `root`, refusing any service that names another root. */

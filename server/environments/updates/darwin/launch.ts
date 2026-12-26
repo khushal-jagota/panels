@@ -1,4 +1,5 @@
 import { supervised_installer } from '../installation_command.ts';
+import { mac_job_start, names_mac_app } from '../../../installation/service_definition.ts';
 import { InstallationRecord } from '../installer/record.ts';
 import { fstatSync, lstatSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -134,7 +135,11 @@ export async function launch_darwin_installer(
     path,
     {
       Label: identity.label + '.update-' + attempt_id,
-      ProgramArguments: supervised_installer(command),
+      ...mac_job_start(
+        runtime,
+        supervised_installer(command),
+        names_mac_app(await service.plist(identity.label)),
+      ),
       WorkingDirectory: join(identity.root, 'data'),
       RunAtLoad: true,
       KeepAlive: { Crashed: true },

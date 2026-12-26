@@ -53,6 +53,8 @@ function fixture(system: System) {
   const changes: string[] = [];
   /** Services that do not end in the time of a stop. */
   const stuck = new Set<string>();
+  /** The jobs that the switch in Login Items started again. */
+  const by_switch = new Set<string>();
   let crash_at = Infinity;
   /** The number of commands that launchd or systemd still answers. */
   let answers_left = Infinity;
@@ -70,7 +72,9 @@ function fixture(system: System) {
       const folder = /WorkingDirectory<\/key>\s*<string>([^<]+)/.exec(
         existsSync(path) ? readFileSync(path, 'utf8') : '',
       )?.[1];
-      return ok(`path = ${path}\n${folder ? `working directory = ${folder}\n` : ''}`);
+      return ok(
+        `path = ${by_switch.has(label) ? '(submitted by smd.87)' : path}\n${folder ? `working directory = ${folder}\n` : ''}`,
+      );
     }
     changed(argv);
     if (argv[1] === 'bootout' && stuck.has(label)) throw new ReleaseCommandTimedOut('stop');
@@ -153,7 +157,8 @@ function fixture(system: System) {
       revision: 'a'.repeat(40),
     };
     const create = system === 'darwin' ? create_darwin_home_service : create_linux_home_service;
-    const plan = await create(request, host, machine);
+    // The usual home is a new one. The other homes have the start files of an earlier install.
+    const plan = await create(request, host, machine, root === usual);
     for (const { path, content, format } of plan.files) {
       file(path, format ? plist(JSON.parse(content)) : content);
       if (system === 'linux' && !/\.(backup|maintenance|stall-watchdog)\.service$/.test(path)) {
@@ -220,6 +225,7 @@ function fixture(system: System) {
     changes,
     agents,
     stuck,
+    by_switch,
     deps,
     file,
     home,
@@ -454,6 +460,7 @@ test('turn off takes away the crontab line of each machine code that it stopped,
 test('darwin: a part or an agent that still runs is named, and the home stays out of the login', async () => {
   const f = fixture('darwin');
   await f.home(f.usual, 'com.panels.home', 45000, true);
+  for (const label of f.running.keys()) f.by_switch.add(label);
   f.agents.push('the agent of "Paint the fence"');
   const answer = await f.ask('turn_off');
   assert(answer.answer === 'not_finished');

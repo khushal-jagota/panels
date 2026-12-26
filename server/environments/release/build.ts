@@ -37,6 +37,7 @@ import {
 } from './identity.ts';
 import { complete_node_runtime } from './native_inventory.ts';
 import { complete_mac_home_runtime } from './mac_home_native.ts';
+import { add_mac_start_program } from './mac_start_program.ts';
 import { validate_public_cli_entrypoint, write_app_entrypoints } from './entrypoints.ts';
 import {
   assert_release_execution,
@@ -358,6 +359,7 @@ export async function build_exported_app(
                 recursive: true,
               }),
         );
+      if (options.target.system === 'darwin') await add_mac_start_program(payload, execution);
       runtime_contract = await timed_step('native files', () =>
         options.target.system === 'darwin'
           ? complete_mac_home_runtime(payload, execution)
