@@ -140,9 +140,12 @@ export function wrong_changes(
 /** What a second model reads: each page that speaks for the User and that says something new. */
 function pages_to_read(old_pages: Pages, pages: Pages): string[] {
   const [before, after] = [text_of(old_pages), text_of(pages)];
+  const old_points = new Set([...before.values()].map(point_of));
   return [...after].flatMap(([slug, page]) => {
     const old = before.get(slug);
-    if (!guides(slug) || slug.includes(IS_JOINED) || old === page) return [];
+    // The weekly join keeps a copy of each page that it joined. A search still finds it.
+    const is_copy = slug.includes(IS_JOINED) && old_points.has(point_of(page));
+    if (!guides(slug) || is_copy || old === page) return [];
     const old_remarks = remarks_of(old);
     const is_new =
       old === undefined ||
@@ -150,6 +153,26 @@ function pages_to_read(old_pages: Pages, pages: Pages): string[] {
       remarks_of(page).some((one) => !old_remarks.includes(one));
     return is_new ? [slug] : [];
   });
+}
+/** The weekly join moves remarks inside a folder, so the folder goes back, with the copies of its pages. */
+function all_of_a_join(
+  old_pages: Pages,
+  pages: Pages,
+  stopped: readonly string[],
+): readonly string[] {
+  const [before, after] = [text_of(old_pages), text_of(pages)];
+  const has_one = (page: string | undefined, remarks: ReadonlySet<string>) =>
+    remarks_of(page).some((one) => remarks.has(one));
+  const moved = new Set(stopped.flatMap((slug) => remarks_of(after.get(slug))));
+  const old = [...before].filter(([slug]) => !slug.includes(IS_JOINED));
+  const folders = new Set(
+    old.filter(([, page]) => has_one(page, moved)).map(([slug]) => folder_of(slug)),
+  );
+  const in_folders = old.filter(([slug]) => folders.has(folder_of(slug)));
+  const remarks = new Set(in_folders.flatMap(([, page]) => remarks_of(page)));
+  return [...new Set([...before.keys(), ...after.keys()])].filter((slug) =>
+    slug.includes(IS_JOINED) ? has_one(after.get(slug), remarks) : folders.has(folder_of(slug)),
+  );
 }
 /** GBrain wants this behind each statement. */
 const CITATION = / ?\[Source:[^\]]*\]/g;
@@ -242,7 +265,7 @@ export class PageCheck {
     }
     return stopped;
   }
-  /** The other pages stay. The weekly join moves remarks inside a folder, so there the folder goes back. */
+  /** The other pages stay. */
   async #take_back(
     before: Pages,
     after: Pages,
@@ -250,13 +273,7 @@ export class PageCheck {
     { kind }: AllowedChange,
   ): Promise<void> {
     const { pages } = this.#options;
-    const folders = stopped.map((slug) => `${folder_of(slug)}/`);
-    const slugs =
-      kind === 'join'
-        ? [...new Set([...before.keys(), ...after.keys()])].filter((slug) =>
-            folders.some((folder) => slug.startsWith(folder)),
-          )
-        : stopped;
+    const slugs = kind === 'join' ? all_of_a_join(before, after, stopped) : stopped;
     for (const slug of slugs) {
       const old = before.get(slug);
       if (old === undefined) await pages.remove(slug);

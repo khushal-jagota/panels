@@ -519,27 +519,37 @@ test('a lesson changes only with words of the User, and any other change goes ba
   }
   compare_with((question) => ({ same: question.includes('Shout always.') ? 'no' : 'yes' }));
 
-  // The weekly join moves remarks and writes a new text, so a wrong text takes its folder back.
+  // The weekly join moves remarks and writes a new text, so a wrong text takes its folder back, with
+  // the copy of the joined page. A search finds that copy, so its text is read too.
   const twin = lesson('Warm too.', remark('sources/notes/2026-01-02-t-old', 'I like it warm.'));
   pages.set('lessons/coding/what-changes/twin', twin);
   const before_join = new Map(pages);
+  let [stays, copy] = ['Shout always.', 'Warm too.'];
   change = (all) => {
     if (!made.asked.at(-1)!.text.includes('Join two lessons')) return;
     all.delete('lessons/coding/what-changes/twin');
-    all.set('lessons/coding/what-changes/_merged/twin', twin);
+    all.set('lessons/_merged/warm/twin', twin.replace('Warm too.', copy));
     all.set(
       OLD,
-      good
-        .replace('Warm words.', 'Shout always.')
-        .replace(link, `${twin.split('\n').at(-2)!}\n${link}`),
+      good.replace('Warm words.', stays).replace(link, `${twin.split('\n').at(-2)!}\n${link}`),
     );
   };
   const SUNDAY = 7 * DAY;
-  await work_after(SUNDAY);
-  expect(compared.at(-1)).toContain('The whole message is not kept.');
-  expect(pages).toEqual(before_join);
   const last_join = `SELECT state,attempts FROM learning_work WHERE kind='join' ORDER BY moment DESC`;
-  expect(database.read((sql) => sql.get(last_join))).toEqual({ state: 'done', attempts: 0 });
+  const join_again = async () => {
+    await work_after(SUNDAY);
+    expect(compared.at(-1)).toContain('The whole message is not kept.');
+    expect(database.read((sql) => sql.get(last_join))).toEqual({ state: 'done', attempts: 0 });
+  };
+  await join_again();
+  expect(pages).toEqual(before_join);
+  [stays, copy] = ['Warm words, always.', 'Shout always.'];
+  await join_again();
+  expect(pages).toEqual(before_join);
+  copy = 'Warm too.';
+  await join_again();
+  expect(pages.get('lessons/_merged/warm/twin')).toBe(twin);
+  expect(pages.get(OLD)).toContain('Warm words, always.');
 });
 
 // Risk: a text of a model or of an agent looks like a part of the note, so a lesson gets words that
