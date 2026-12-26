@@ -371,7 +371,10 @@ export class ConversationViewReader {
     }
     private trim(preferred: string, direction: 'older' | 'newer'): void {
         let pages = this.pages.map(p => ({ ...p, items: [...p.items] }));
-        let count = pages.reduce((sum, p) => sum + p.items.length, 0);
+        // A run of quiet turns draws one line, so it counts as one item. If each counted, the pages
+        // of a long run could not fill the screen, and both edges would load in turn without end.
+        const oneLine = (a?: ConversationViewItem, b?: ConversationViewItem) => this.lens !== 'full' && a?.kind === 'turn' && b?.kind === 'turn';
+        let count = pages.reduce((sum, p) => sum + p.items.filter((item, i) => !oneLine(item, p.items[i + 1])).length, 0);
         let bytes = pages.reduce((sum, p) => sum + p.items.reduce((n, item) => n + itemBytes(item), 0), 0);
         while (count > READER_ITEMS || bytes > READER_BODY_BYTES) {
             const protectedKey = this.restorationAnchor?.key;
@@ -386,9 +389,9 @@ export class ConversationViewReader {
             const removed = removeEnd ? page.items.pop() : page.items.shift();
             if (!removed)
                 break;
-            count--;
-            bytes -= itemBytes(removed);
             const edge = removeEnd ? page.items.at(-1) : page.items[0];
+            if (!oneLine(removed, edge)) count--;
+            bytes -= itemBytes(removed);
             if (edge) {
                 const cursor: ViewPageCursor = { projection_version: VIEW_PROJECTION_VERSION, lens: this.lens, scope: page.scope, order: edge.order };
                 if (removeEnd)

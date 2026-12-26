@@ -575,7 +575,7 @@ it('ignores a restoration read after cancellation and leaves ordinary history re
   expect(await ordinary).toBe(true);
 });
 
-it('retains the original saved target within the shared bound and releases it for a new destination', async () => {
+it('retains the original saved target within the shared bound, where a run of quiet turns counts once, and releases it for a new destination', async () => {
   const page = snapshot().page;
   const anchor = { key: page.items[0].key, order: page.items[0].order, offset: -17, following: false };
   vi.useFakeTimers();
@@ -598,6 +598,19 @@ it('retains the original saved target within the shared bound and releases it fo
   expect(reader.pages.flatMap(page => page.items).some(item => item.key === anchor.key)).toBe(true);
   reader.cancelRestoration();
   expect(reader.restorationAnchor).toBeNull();
+
+  // Risk: A long quiet run lets go of its newest page, and both edges load in turn without end.
+  const quietTurns = (first: number) => Array.from({ length: 100 }, (_, n) => ({ kind: 'turn' as const, key: `turn:e${first + n}`,
+    order: { sequence: first + n, slot: 1 }, changed_through_sequence: first + n, settled: true, stopped: false, started_at_unix_milliseconds: 1,
+    ending: 'completed' as const, duration_seconds: 60, tool_call_count: 0, folded_message_count: 0, latest_message_key: null, is_latest: false }));
+  const quietPage = (first: number) => ({ ...snapshot().page, items: quietTurns(first), older: cursor(first) });
+  const quiet = await start({ ...snapshot(), page: quietPage(901) });
+  for (let first = 801; first >= 401; first -= 100) {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ...quietPage(first), newer: cursor(first + 99) })));
+    await quiet.load({ kind: 'timeline', key: null }, cursor(first + 100), 'older');
+  }
+  expect(quiet.pages[0].items).toHaveLength(600);
+  expect(quiet.pages[0].newer).toBeNull();
 });
 
 it('reports a missing direct text piece after body admission, including after a settled address changes', async () => {
