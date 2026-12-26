@@ -260,7 +260,9 @@ import XCTest
         try await settle(thread.view)
         XCTAssertEqual(thread.top("r35"), -200, accuracy: 0.5, "New content in the row grows below its top")
 
+        try await read(thread, at: "r40", top: 0)
         thread.rows.rows[40].pictures = true
+        try await settle(thread.view)
         try await read(thread, at: "r40", top: -150)
         let words = thread.top("r41")
         func learn(_ size: CGSize) async throws {

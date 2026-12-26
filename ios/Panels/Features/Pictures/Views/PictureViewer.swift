@@ -16,7 +16,7 @@ struct OpensPictures: ViewModifier {
     }
 }
 
-/// The originals of the open picture and of the next one, which has no page yet.
+/// The originals of the open picture and of the next one, which can have no page yet.
 @MainActor private final class OriginalPictures {
     private var reads: [String: Task<ConversationMediaFile, Error>] = [:]
     private var reports: [String: DownloadArrival.Report] = [:]
@@ -44,7 +44,7 @@ struct OpensPictures: ViewModifier {
 /// One picture on the whole screen. A swipe goes to the next one of the same message or proposal.
 struct PictureViewer: View {
     let pictures: [StripPicture]
-    @State private var at: Int?
+    @State private var at: Int
     @State private var files: [Int: ConversationMediaFile] = [:]
     @State private var originals = OriginalPictures()
     @Environment(AppStore.self) private var store
@@ -56,22 +56,16 @@ struct PictureViewer: View {
     }
 
     var body: some View {
-        let current = min(at ?? 0, max(pictures.count - 1, 0))
+        let current = min(at, max(pictures.count - 1, 0))
         NavigationStack {
-            ScrollView(.horizontal, showsIndicators: false) {
-                // Only a lazy row opens at the pressed picture.
-                LazyHStack(spacing: 0) {
-                    ForEach(pictures.indices, id: \.self) { index in
-                        PicturePage(picture: pictures[index], originals: originals, isOpen: index == current, loads: index == current || index == current + 1) { files[index] = $0 }
-                            .containerRelativeFrame([.horizontal, .vertical])
-                            .accessibilityHidden(index != current)
-                    }
+            TabView(selection: $at) {
+                ForEach(pictures.indices, id: \.self) { index in
+                    PicturePage(picture: pictures[index], originals: originals, isOpen: index == current, loads: index == current || index == current + 1) { files[index] = $0 }
+                        .tag(index)
+                        .accessibilityHidden(index != current)
                 }
-                .scrollTargetLayout()
             }
-            .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $at)
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .tabViewStyle(.page(indexDisplayMode: .never))
             .modifier(ServerConnectionBannerInset())
             .background(Color(white: 0.043))
             .navigationTitle(pictures.indices.contains(current) ? InlineMarkdown.label(pictures[current].name) : "").navigationBarTitleDisplayMode(.inline)
