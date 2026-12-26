@@ -58,11 +58,12 @@ const programs_that_ask = (sql: ReadSql): string[] =>
 /** Whether a program on this home asks first. It counts for a page whose writer nobody knows. */
 export const a_program_asks_first = (sql: ReadSql): boolean => programs_that_ask(sql).length > 0;
 
-/** It changes with each choice, and when one more agent works with a program. */
+/** It changes with each choice, and while a program asks first, when one more agent works. */
 export const page_access_version = (sql: ReadSql): string =>
   JSON.stringify([
     sql.all('SELECT program,access,changed_at FROM agent_access ORDER BY program'),
-    sql.all('SELECT backend_key,count(*) AS agents FROM conversations GROUP BY backend_key'),
+    a_program_asks_first(sql) &&
+      sql.all('SELECT backend_key,count(*) AS agents FROM conversations GROUP BY backend_key'),
   ]);
 
 export const key_of = ({ kind, id }: PageWriter) => (kind === 'chief' ? kind : `${kind} ${id}`);

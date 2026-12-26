@@ -125,7 +125,12 @@ test('only the User changes the access of a program, and each change settles the
   const both = await pages();
   expect([one.asks_first, both.asks_first]).toEqual([true, true]);
   expect(both.version).not.toBe(one.version);
-  await choose(OWNER_LOGIN, { codex: 'full' });
+  await choose(OWNER_LOGIN, { codex: 'full', claude: 'full' });
+  const none = await pages();
+  expect(none.version).not.toBe(both.version);
+  // One more agent changes nothing while no program asks first.
+  database.write((tx) => tx.run("INSERT INTO conversations VALUES('c','codex')"));
+  expect(await pages()).toEqual(none);
   expect(settle).toHaveBeenCalledTimes(3);
 
   // An older iPhone app reads its one switch and cannot change it.

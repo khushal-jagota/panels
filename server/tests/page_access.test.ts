@@ -126,6 +126,16 @@ test('each address of a page follows the access of the agents that wrote it', as
     const safari = await get(pages.ticket, SAFARI);
     expect(safari.headers['content-security-policy']).toMatch(/script-src( 'sha256-[^']+')+$/);
     expect(safari.body).not.toMatch(/^<!doctype html><html data-runs/);
+    for (const [agent, runs] of [
+      ['Chrome/157.0.0.0 Safari/537.36', false],
+      ['Chrome/158.0.0.0 Safari/537.36', true],
+      ['Chrome/151.0.0.0 Electron/44.0.0 Safari/537.36', false],
+      ['Chrome/156.0.0.0 Electron/45.4.1 Safari/537.36', true],
+    ] as const) {
+      const { headers } = await get(pages.ticket, { 'user-agent': `Mozilla/5.0 ${agent}` });
+      const policy = String(headers['content-security-policy']);
+      expect(policy.includes("script-src 'unsafe-inline'"), agent).toBe(runs);
+    }
 
     // Each kind of file that can load or run something. A picture stays as it is.
     for (const [name, sandboxed, type] of [
