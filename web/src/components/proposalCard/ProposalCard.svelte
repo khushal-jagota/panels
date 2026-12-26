@@ -6,7 +6,7 @@
   import { markdownLinkHrefs } from "../../lib/markdownPipeline";
   import { designSource } from "../../lib/proposalCard/designSource";
   import { cardRows, cardValue, type CardValues, type FileValue, type CardRow, type ProposalCard, type ProposalPart } from "../../lib/proposalCard/layout";
-  import MarkdownBlock from "../MarkdownBlock.svelte";
+  import TextWithPictures from "../TextWithPictures.svelte";
   import "./card.css";
   import CardPart from "./CardPart.svelte";
   import { setCardContext } from "./context";
@@ -49,7 +49,7 @@
   </div>
 {/snippet}
 
-{#if text !== undefined}<MarkdownBlock {text} />{:else}
+{#if text !== undefined}<TextWithPictures text={String(text)} />{:else}
 <div class="sp-box">
   {#if design}
     {#key editing && JSON.stringify([design, shown.structure])}<SealedFrame id={design} title="Proposal" read={() => designSource(shown, design)} files={new Set(linksOf(shown.structure, shown.values))}>

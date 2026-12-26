@@ -1,7 +1,15 @@
 ---
-description: Connect an account once, and decide what your agents must ask you about.
+description: Your staff can do what you do on your computer and in your accounts, or only the part that you allow.
 ---
-Connections lets your agents use your mail, your calendar, your code on GitHub and other services. You connect an account once, every agent can use it, and you decide what must wait for you. Regular Staff uses the login for the agent and does not give it to the agent.
+Your staff can do what you do on your computer and in your accounts, or only the part that you allow. You connect an account once, such as your mail, your calendar or your code on GitHub, and every agent can use it. This is the door to almost all of [[What your staff can do|what your staff can do]]. Regular Staff uses the login for the agent and does not give it to the agent.
+
+How much you allow is your choice:
+
+- **All of it.** Your agents read, write, send and change things without a question. You have the least to do.
+- **Some of it.** They read freely, and ask you before they change something. A new account starts this way, except GitHub.
+- **A small part.** You allow single tools, and turn off the rest. For the computer itself, [[Permissions]] shows how to allow less.
+
+You can start small and allow more when you see how the work goes.
 
 ## Why it exists
 
@@ -9,7 +17,7 @@ Say you want to tell Sam that Friday's meeting moved to 3 pm. An agent without y
 
 ## Connect an account
 
-Open **Settings**, then **Connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You do this once, and every agent on every computer can use the account. A [[More machines|machine that you added]] keeps a copy of the login, so its agents can use it for a time while your home is off.
+Open **Settings**, then **Connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You can choose from [[What you can connect|more than 1,700 services]]. You do this once, and every agent on every computer can use the account. A [[More machines|machine that you added]] keeps a copy of the login, so its agents can use it for a time while your home is off.
 
 An agent can also ask you. If it needs your mail and no account is connected, a card appears in its chat, and you sign in from there.
 

@@ -146,6 +146,20 @@ final class NavigationViewTests: XCTestCase {
         }
     }
 
+    /// Only one of the two saved views is written at a time, so the other one can be old.
+    @MainActor func testAnOlderSavedViewDoesNotReplaceANewerOneAtLaunch() async throws {
+        for (workspaceAge, latestAge, expected) in [(10.0, 20.0, "workspace"), (20.0, 10.0, "latest")] {
+            let base = URL(string: "https://saved-views-\(UUID().uuidString).invalid")!
+            let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
+            for (name, age) in [("workspace", workspaceAge), ("latest", latestAge)] {
+                try await LocalStore.shared.cacheResponse(server: LocalStore.server(base),
+                    id: base.absoluteString + "/api/navigation/view/snapshot#" + name,
+                    data: encoder.encode(snapshot([chiefRecord(name)])), updated: .now.addingTimeInterval(-age))
+            }
+            XCTAssertEqual(AppStore(baseURL: base).currentConversationID(.chief), expected)
+        }
+    }
+
     func testActiveGroupsKeepServerTotalsAndIndependentReviewRows() throws {
         let read = ActiveTickets.read(.manager("parent"))
         XCTAssertEqual(read.signalRefreshInterval, 10)

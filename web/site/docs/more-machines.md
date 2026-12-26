@@ -1,21 +1,13 @@
 ---
 description: Give your agents a second computer to work on, for example a Mac for an iPhone app.
 ---
-A machine is a computer that your agents work on. You start with one, your home, which also keeps your work. You can add more.
+A machine is a computer that your agents work on. You start with one, your home, which also keeps your work. Each machine that you add gives your agents something more:
 
-Add a machine when your home is missing something:
+- **Room.** More work runs at the same time than one computer can carry.
+- **Another system.** Your home is a Linux server, and you want to build an iPhone app. A Mac can do that.
+- **Distance.** Agents work [[Permissions|away from your own files]].
 
-- **Another system.** Your home is a Linux server, and you want to build an iPhone app. That needs a Mac.
-- **Room.** You want to run more work than one computer can carry.
-- **Distance.** You want agents to work [[Permissions|away from your own files]].
-
-This page follows the first case: the home is a Linux server, and you add your Mac for the iPhone app.
-
-## The home must still be on
-
-A second machine does not replace the home. The home starts each step of the work, so when it sleeps, nothing new starts on the other machine either.
-
-An agent that already works on the other machine can [go on for a time](#when-the-home-is-away), but the next step does not start. So a second machine does not keep your work going after you close the laptop that is your home. For that, move the home to a server that is always on. [[Does my computer have to stay on?]] says more.
+This page follows one case: the home is a Linux server, and you add your Mac for the iPhone app.
 
 ## What stays the same
 
@@ -61,7 +53,9 @@ A moved Worker starts a new conversation. It reads its Brief, results and decisi
 
 ## When the home is away
 
-Say the home is off, or your Mac cannot reach it. An agent on the Mac that already works goes on, and it can still use your connected accounts. It can, for example, push code to GitHub. You cannot see or answer it from the app until the home is back.
+The home starts each step of the work, so keep it on, also when you have a second machine. If your home is a laptop that you close, move the home to a server that is always on. [[Does my computer have to stay on?]] says more.
+
+Say the home is off, or your Mac cannot reach it. An agent on the Mac that already works goes on, and it can still use your connected accounts. It can, for example, push code to GitHub. You see it and answer it in the app when the home is back, and then the next step starts.
 
 The account settings still apply. What must ask you first waits for the home, and so does a file that an agent gives to a service. Keys saved under **Keys** stay on the home.
 

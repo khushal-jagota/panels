@@ -1,29 +1,25 @@
 import { line_reference, split_message_lines } from "../../../../server/shared/message_lines";
+import { is_page, message_pages, split_message_pages } from "../../../../server/shared/message_pages";
+import { open_html_start } from "../../../../server/tickets/logic/proposal_parts/content";
 import { appPageHash, appPreview, panelsOrigin } from "../appPreview";
 import { base64DecodedByteCount } from "../encoding";
+import type { ChatPage } from "../chatPages/chatPage";
 import { byteSizeText } from "../byteSize";
 import { conversationFileTarget, isManagedFile, previewHashHref, resolvePreview, targetFromHref } from "../filePreview";
 import { friendlyFileType } from "../../../../server/shared/fileTypes.ts";
 import { fileAddressOnDisk } from "../markdown/agentText";
 import { linkLabels } from "../markdownLinks";
 import { mediaSizeOf, type MediaSize } from "../mediaFrame";
-import type { ViewedMedia } from "../mediaViewer.svelte";
+import type { StripItem } from "../mediaViewer.svelte";
+import { liftPictures, type LiftedText } from "../pictureText";
 import type { LocalMediaPiece } from "./localSentMedia";
 import type { LinkedMedia } from "./view/contracts";
 import { conversationFileHref, type MessagePiece, type SentMessagePiece } from "./wire";
 
 export type DrawnPiece = MessagePiece | SentMessagePiece | LocalMediaPiece;
 
-export type MediaItem = ViewedMedia & {
-  /** The place of the piece in the message, or null for a picture that the text links. */
-  at: number | null;
-  size: MediaSize | null;
-  /** The file name of an attached file. */
-  fileName: string | null;
-  outgoing: boolean;
-  /** The upload of this browser that this item draws. */
-  sending: { progress: number | null } | null;
-};
+/** A picture or film of a message. `at` is null for one that the text names by its address. */
+export type MediaItem = StripItem & Required<Pick<StripItem, "size" | "at" | "fileName" | "outgoing" | "sending">>;
 export type CardItem = {
   icon: "file" | "page" | "web";
   title: string;
@@ -36,8 +32,12 @@ export type CardItem = {
 export type WordsPart = { part: "words"; texts: { at: number; text: string }[] };
 export type MessagePart =
   | WordsPart
+  /** All the pictures and films. A message has one such part at most. */
   | { part: "media"; items: MediaItem[] }
   | { part: "card"; card: CardItem }
+  | { part: "page"; page: ChatPage }
+  /** HTML that the agent still writes. */
+  | { part: "coming" }
   | { part: "upload" }
   | { part: "unfinished" };
 
@@ -101,26 +101,36 @@ function linkedPart(address: string, written: string, image: boolean, links: Lin
 function linePart(line: string, links: Links): MessagePart | null {
   if (!CARD_START.test(line)) return null;
   if (line.startsWith("![")) {
-    const items: MediaItem[] = [];
-    // One line can hold several pictures, and they make one grid.
-    for (const written of line.split(/(?<=\))\s*(?=!\[)/)) {
-      const picture = line_reference(written);
-      const part = picture?.image ? linkedPart(picture.address, picture.label, true, links) : null;
-      if (part?.part !== "media") return null;
-      items.push(...part.items);
-    }
-    return { part: "media", items };
+    const only = line_reference(line);
+    const file = only?.image ? linkedPart(only.address, only.label, true, links) : null;
+    // The pictures leave the words later, with the ones inside a sentence.
+    if (file?.part === "card" && file.card.icon === "page") return file;
+    return null;
   }
   const link = line_reference(line);
   // A label with a picture in it is a linked picture, and it stays in the words.
-  if (link) return link.label.includes("](") ? null : linkedPart(link.address, link.label, false, links);
+  if (link) return link.label.includes("](") ? null : notMedia(linkedPart(link.address, link.label, false, links));
   const bare = /^<([^\s<>]+)>$/.exec(line)?.[1] ?? line.replace(SENTENCE_END, "");
-  return /^[^\s<>[\]]+$/.test(bare) ? linkedPart(bare, "", false, links) : null;
+  return /^[^\s<>[\]]+$/.test(bare) ? notMedia(linkedPart(bare, "", false, links)) : null;
 }
+/** A link to a picture or a film stays a link in the words. */
+const notMedia = (part: MessagePart | null) => part?.part === "media" ? null : part;
 
-function textParts(text: string, at: number, links: Links, growing: boolean): MessagePart[] {
-  const split = split_message_lines<MessagePart>(text, (line, last) =>
-    growing && last && UNFINISHED.test(line) ? { part: "unfinished" } : linePart(line, links));
+type TextOptions = { links: Links; growing: boolean; pages?: PageOptions; firstPlace: number };
+function textParts(source: string, at: number, { links, growing, pages, firstPlace }: TextOptions): MessagePart[] {
+  const text = growing && pages ? source.slice(0, open_html_start(source)) : source;
+  const coming = text.length < source.length;
+  const claim = (line: string, last: boolean): MessagePart | null =>
+    growing && !coming && last && UNFINISHED.test(line) ? { part: "unfinished" } : linePart(line, links);
+  const split = pages ? split_message_pages(text, claim, firstPlace).map((each) => {
+    if (typeof each === "string" || !is_page(each)) return each;
+    const { page, place } = each;
+    const name = plainLabel(page.label);
+    if ("html" in page) return { part: "page" as const, page: { name, place, html: page.html } };
+    if (growing || pages.kept.includes(place)) return { part: "page" as const, page: { name, place } };
+    return linkedPart(page.address, page.label, true, links) ?? `![${page.label}](${page.address})`;
+  }) : split_message_lines<MessagePart>(text, claim);
+  if (coming) split.push({ part: "coming" });
   if (split.length === 0) return [];
   // The words of a message that does not split keep their exact text, so a saved reading place stays valid.
   if (split.length === 1 && typeof split[0] === "string") return [{ part: "words", texts: [{ at, text }] }];
@@ -169,8 +179,14 @@ function piecePart(piece: Exclude<DrawnPiece, { piece: "text" }>, at: number, co
   return { part: "upload" };
 }
 
+export type PageOptions = {
+  /** The places of the pages that have a kept copy. Another link to an HTML file stays a link. */
+  kept: readonly number[];
+};
 export type PartsOptions = {
   conversationId: string;
+  /** The live pages of a message of an agent. In any other message, HTML stays text. */
+  pages?: PageOptions;
   links: Links;
   /** The User's own message: its attachments stand above its words. */
   attachmentsFirst?: boolean;
@@ -178,18 +194,64 @@ export type PartsOptions = {
   growing?: boolean;
 };
 
-export function messageParts(content: readonly DrawnPiece[], { conversationId, links, attachmentsFirst = false, growing = false }: PartsOptions): MessagePart[] {
+export function messageParts(content: readonly DrawnPiece[], { conversationId, links, pages, attachmentsFirst = false, growing = false }: PartsOptions): MessagePart[] {
   const attached: MessagePart[] = [];
   const written: MessagePart[] = [];
+  let firstPlace = 0;
   content.forEach((piece, at) => {
-    if (piece.piece === "text") written.push(...textParts(piece.text, at, links, growing && at === content.length - 1));
-    else (attachmentsFirst ? attached : written).push(piecePart(piece, at, conversationId));
+    if (piece.piece === "text") {
+      written.push(...textParts(piece.text, at, { links, pages, growing: growing && at === content.length - 1, firstPlace }));
+      if (pages && content.length > 1) firstPlace += message_pages([piece.text]).length;
+    } else (attachmentsFirst ? attached : written).push(piecePart(piece, at, conversationId));
   });
+  return joinWords(liftFrom([...attached, ...written], links));
+}
+
+const isStanding = (part: MessagePart) => part.part !== "media" && part.part !== "unfinished";
+const nameOf = (item: MediaItem, place: number) => `${item.kind === "video" ? "Film" : "Picture"} ${place}`;
+const captioned = (item: MediaItem, alt: string): MediaItem => alt.trim() ? { ...item, caption: plainLabel(alt) } : item;
+
+/** The pictures of a text that is no message. */
+export function textPictures(text: string): LiftedText<MediaItem> {
+  return liftPictures(text, { item: (address, alt) => pictureAt(address, alt, () => undefined), unnamed: nameOf });
+}
+function pictureAt(address: string, alt: string, links: Links): MediaItem | null {
+  const part = linkedPart(address, alt, true, links);
+  return part?.part === "media" ? captioned(part.items[0]!, alt) : null;
+}
+
+/** Every picture in the words, and every attached one, in the order written. */
+function liftFrom(written: readonly MessagePart[], links: Links): MessagePart[] {
+  const result: MessagePart[] = [];
+  const items: MediaItem[] = [];
+  written.forEach((part, index) => {
+    const wordsBefore = result.some(isStanding);
+    const wordsAfter = written.slice(index + 1).some(isStanding);
+    if (part.part === "media") {
+      items.push(...part.items);
+      const words = result.at(-1);
+      // The words before an attached picture keep its place.
+      if (wordsAfter && words?.part === "words") {
+        const last = words.texts.at(-1)!;
+        for (const item of part.items) last.text += `\n\n[${nameOf(item, items.indexOf(item) + 1)}](<${item.href}>)`;
+      }
+    } else if (part.part === "words") {
+      const texts = part.texts.flatMap(({ at, text }) => {
+        const lifted = liftPictures(text, { item: (address, alt) => pictureAt(address, alt, links), unnamed: nameOf, wordsBefore, wordsAfter, firstPlace: items.length });
+        items.push(...lifted.items);
+        return lifted.text ? [{ at, text: lifted.text }] : [];
+      });
+      if (texts.length) result.push({ part: "words", texts });
+    } else result.push(part);
+  });
+  return items.length ? [...result, { part: "media", items }] : result;
+}
+
+function joinWords(parts: readonly MessagePart[]): MessagePart[] {
   const joined: MessagePart[] = [];
-  for (const part of [...attached, ...written]) {
+  for (const part of parts) {
     const before = joined.at(-1);
-    if (part.part === "media" && before?.part === "media") before.items.push(...part.items);
-    else if (part.part === "words" && before?.part === "words") before.texts.push(...part.texts);
+    if (part.part === "words" && before?.part === "words") before.texts.push(...part.texts);
     else joined.push(part);
   }
   return joined;
