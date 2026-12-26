@@ -2088,7 +2088,7 @@ For example, you tell your Manager: "Let people reset their password. Run this t
 
 If you close your own computer, the cloud computer goes on with the step that is running, for a time. A Codex task can also pause in the middle of that step. New messages and the next step wait for your computer. The work waits, and goes on by itself when your computer is back.
 
-Say you close your laptop while the Worker writes the plan. The cloud computer goes on with the plan for a time, but you see it, and answer it, when your laptop is on again. If work must go on all night or while you travel, see Does my computer have to stay on?
+Say you close your laptop while the Worker writes the plan. The cloud computer goes on with the plan for a time, but you see it, and answer it, when your laptop is on again. For work all night and while you travel, put your whole staff in the cloud: Does my computer have to stay on?
 
 ## Start a task in the cloud
 
