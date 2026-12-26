@@ -474,7 +474,7 @@ export class Accounts {
     if (replaced) {
       if (replaced.connector_id) await this.forget_login(replaced.connector_id);
       if (this.runtime.logins.own_login(replaced) !== own_login)
-        await this.runtime.ways(service).end(replaced);
+        await this.runtime.ways(service).end_replaced(replaced);
     }
     await cards.close(
       (card) =>

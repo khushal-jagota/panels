@@ -60,11 +60,12 @@
 </script>
 
 <SettingsPage title="Connections">
+  {#snippet sub()}Sign in once, and agents on every machine can use it. Disconnect signs them all out.{/snippet}
   <div class="connections" bind:this={page}>
     <section>
       <h2>Connected</h2>
       {#if $loginNotEnded}
-        <p class="not-ended" role="alert">{$loginNotEnded.name} is disconnected here, but {$loginNotEnded.name} did not confirm that the login ended. Remove "{$loginNotEnded.login}" <a href={$loginNotEnded.page} target="_blank" rel="noreferrer">on {$loginNotEnded.name} ↗</a>.</p>
+        <p class="not-ended" role="alert">{$loginNotEnded.name} is disconnected here, but {$loginNotEnded.name} did not confirm that the login ended. Remove "{$loginNotEnded.login}" <a href={$loginNotEnded.page} target="_blank" rel="noreferrer">on {$loginNotEnded.name} ↗</a>.{#if $loginNotEnded.also}{" "}{$loginNotEnded.also}{/if}</p>
       {/if}
       {#if connections.isError && !connections.data}
         <div class="note" role="alert"><span>Could not load your connections.</span><Button disabled={connections.isFetching} onclick={() => void connections.refetch()}>Try again</Button></div>
