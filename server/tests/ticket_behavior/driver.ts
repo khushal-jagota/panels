@@ -41,6 +41,7 @@ import {
   REVIEWER_KEY_PREFIX,
   reviewer_agent_key,
 } from '../../agent_identity/data.ts';
+import { conversations_with_messages_to_deliver } from '../../message_delivery/data/messages.ts';
 import { message_content_text } from '../../conversation/message_content.ts';
 import {
   BackendPromptRejected,
@@ -295,6 +296,8 @@ export interface World {
   /** The Worker asks the User questions in its running turn. */
   ask_questions(ticket: string): Promise<void>;
   turn_running(ticket: string): Promise<boolean>;
+  /** Conversations whose waiting messages keep a machine awake. */
+  messages_to_deliver(): number;
   /** A conversation's turn runs, read by its id: it outlives a deleted Ticket. */
   conversation_running(conversation_id: string): Promise<boolean>;
   compact(ticket: string): Promise<void>;
@@ -1005,7 +1008,7 @@ export async function open_world(): Promise<World> {
         await call(
           'POST',
           '/managers',
-          { title, goal: 'Goal.', project_id: 'project_other' },
+          { title, frame: 'Goal.', project_id: 'project_other' },
           null,
         ),
       );
@@ -1133,6 +1136,8 @@ export async function open_world(): Promise<World> {
       current.registry.child(ticket_conversation(ticket)!).request_questions(),
     turn_running: (ticket) => running(ticket_conversation(ticket)),
     conversation_running: running,
+    messages_to_deliver: () =>
+      current.context.database.read(conversations_with_messages_to_deliver).length,
     async compact(ticket) {
       await current.registry.child(ticket_conversation(ticket)!).emit(new ContextCompacted());
     },

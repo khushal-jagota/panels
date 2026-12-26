@@ -63,7 +63,7 @@ const checkList = async () => {
   assert.deepEqual(packages.map(p => [p.id, p.official]), [['coding', true]])
 }
 await checkList()
-const item = { title: 'Paper shapes', line: 'Fold paper.', goal: 'Make a boat.',
+const item = { title: 'Paper shapes', line: 'Fold paper.',
   how_it_works: 'Fold a sheet.', responsible_for: 'Folds.', instructions: [],
   questions: [], ticket_types: [], avatar: { character: 'orbit', eyes: 'joy' }, colour: 'colour-14' }
 assert.equal((await put(JSON.stringify(item))).status, 200)

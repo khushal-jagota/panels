@@ -32,7 +32,7 @@ import {
 } from '../worker_types/store.ts';
 import { packages_here, prepare_publish, record_added_package, record_published } from './data.ts';
 import { publish_to_list, read_list, read_listed } from './list_client.ts';
-import { first_message, home_files } from './logic/home.ts';
+import { first_message, home_files, package_frame } from './logic/home.ts';
 import { fit_names, type HomeNames } from './logic/names.ts';
 import { parse_package } from './logic/package.ts';
 import { package_summary } from './logic/summary.ts';
@@ -193,7 +193,7 @@ async function add_one(
     const now = clock.nowUnix();
     const created = create_manager(tx, {
       title: fitted.title,
-      goal: fitted.goal,
+      frame: package_frame(fitted),
       project_id: null,
       clock,
     });

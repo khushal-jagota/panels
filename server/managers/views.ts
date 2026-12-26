@@ -17,13 +17,15 @@ import { recap_preview } from '../tickets/logic/recap.ts';
 import { stage_definition } from '../tickets/logic/rules/stages.ts';
 import { checkPage, pageFacts } from '../list_reads/logic/index.ts';
 import type { ListPageRequest } from '../list_reads/contracts.ts';
+/** An iPhone app from before the frame shows this text, and does not open a Manager without it. */
+const GOAL_FOR_OLDER_APPS = "Moved to this Manager's own file.";
 export function manager_json(item: Manager): Record<string, unknown> {
   return {
     id: item.id,
     title: item.title,
     settled: item.settled,
     archived_at: item.archived_at,
-    goal: item.goal,
+    goal: GOAL_FOR_OLDER_APPS,
     recap: item.recap,
     recap_updated_at: item.recap_updated_at,
     page_revision: item.page_revision,
@@ -202,18 +204,16 @@ function manager_tickets(sql: ReadSql, id: string): Record<string, unknown>[] {
 }
 export function manager_workspace_document(sql: ReadSql, id: string) {
   const row = sql.get<{
-    goal: string;
     recap: string;
     recap_updated_at: number | null;
     recap_requested_at: number | null;
-  }>(`SELECT goal,recap,recap_updated_at,recap_requested_at FROM ${ORDINARY_MANAGERS} WHERE id=?`, [
-    id,
-  ]);
+  }>(`SELECT recap,recap_updated_at,recap_requested_at FROM ${ORDINARY_MANAGERS} WHERE id=?`, [id]);
   if (!row) throw new PlannerError('not_found', 'manager not found', { id });
   const previous = previous_manager_id(sql, id);
   const machine_id = agent_machine_id(sql, { kind: 'manager', id });
   return {
     ...row,
+    goal: GOAL_FOR_OLDER_APPS,
     id,
     ...(previous === null ? {} : { previous_manager_id: previous }),
     machine_id,

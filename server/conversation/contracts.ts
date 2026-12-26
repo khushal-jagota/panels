@@ -486,9 +486,12 @@ export interface ConversationSystem {
   force_stop(conversation_id: string, origin: CancellationOrigin): Promise<boolean>;
   /**
    * The delete or the archive is saved. Discard the messages that wait, before any other work of
-   * this conversation. After a delete it also takes nothing more.
+   * this conversation. An archive keeps those of people and agents for a restore. After a delete
+   * the conversation takes nothing more.
    */
   close_after_stop(conversation_id: string, options: { for_good: boolean }): void;
+  /** The agent is no longer archived, so the messages that waited for that go out. */
+  deliver_waiting_messages(conversation_id: string): void;
   /**
    * The machine of this conversation was removed, so no process proves its end. Ends the turn and
    * discards what waits.

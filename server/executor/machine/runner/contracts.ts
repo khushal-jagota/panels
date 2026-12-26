@@ -34,6 +34,7 @@ export interface MachineRunningChild {
   readonly launch_input: StartRun;
   readonly localized_start: ResolvedConversationStart;
   readonly workspace: WorkspaceIdentity | null;
+  readonly manager_frame_written: boolean;
   readonly lock: FifoLock;
   notice?: SessionNotice;
   active_turn: TurnToken | null;
