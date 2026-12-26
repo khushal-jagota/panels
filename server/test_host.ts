@@ -33,7 +33,7 @@ if (!(await import('./core/config.ts')).testModeFromEnvironment())
 
 const registry = new ScriptedBackendRegistry();
 const ticket_choice_fault = new ScriptedTicketChoiceFault();
-const emails = process.env.PANELS_TEST_EMAILS ? new EmailTrial() : null;
+const emails = process.env.PANELS_TEST_EMAILS ? new EmailTrial(registry) : null;
 
 await startServer({
   createConnector: emails?.connector,

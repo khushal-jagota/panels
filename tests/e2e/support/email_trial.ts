@@ -30,7 +30,7 @@ if (!seeded.ok) {
 const address = host_name ? `https://${host_name}` : home.base;
 console.log(`
 Emails to review:  ${address}/#/review
-What went out:     ${address}/api/test/emails/
+Test controls:     ${address}/api/test/emails/   (let the days pass, and what went out)
 Stop with Ctrl+C. Everything is then removed.
 `);
 let count = 0;

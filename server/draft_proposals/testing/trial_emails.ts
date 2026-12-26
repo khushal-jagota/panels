@@ -5,7 +5,11 @@ export interface TrialEmail {
   readonly account?: 'main' | 'billing' | 'signed_out';
   readonly input: Record<string, unknown>;
   readonly files?: readonly (readonly [name: string, bytes: number])[];
-  readonly reply_to?: { readonly sender: string; readonly messageText: string };
+  readonly reply_to?: {
+    readonly sender: string;
+    readonly messageText: string;
+    readonly hours_ago?: number;
+  };
   /** What the stand-in does with the first press. */
   readonly on_send?: 'refuse' | 'go_silent';
   readonly ended?: true;
@@ -139,13 +143,13 @@ Alex`,
     },
   },
   {
-    title: 'Ask for a sign quote',
+    title: 'Ask when the sign is ready',
     recap: 'This account is signed out.',
     account: 'signed_out',
     input: {
       to: 'hello@signmakers.example',
-      subject: 'A sign for our door',
-      body: 'Hello,\n\nHow much is a brass sign of 20 by 30 centimetres, with one line of text?\n\nAlex',
+      subject: 'Our sign',
+      body: 'Hello,\n\nWhen can we collect our sign? We are here each day until 17:00.\n\nAlex',
     },
   },
   {
