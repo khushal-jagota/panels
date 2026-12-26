@@ -177,6 +177,10 @@ struct SealedPage: Sendable {
 
     // MARK: The app's own scripts
 
+    /// WebKit gives a frame the touches of a person only if the page around it listens for them too.
+    /// Without them, the script in the frame sees no touch go down on a button or a link.
+    private static let touchesReachFrames = #"addEventListener("touchstart", () => {}, { passive: true });"#
+
     /// Runs in our page, in the app's own script world, so no HTML on the card sees it or its
     /// door to the app.
     static func relay(home: URL) -> String {
@@ -185,6 +189,7 @@ struct SealedPage: Sendable {
         (() => {
           const say = (message) => webkit.messageHandlers.sealedPage.postMessage(message);
           const frame = () => document.querySelector("iframe");
+          \(touchesReachFrames)
           let presses = null, isReady = false, height = 0, said = 0, saidAt = -Infinity, wait = 0;
           // The app draws again for each height, so it gets only the last one, ten times a second at most.
           const sayHeight = () => { clearTimeout(wait); wait = 0; saidAt = performance.now(); if (height !== said) say({ kind: "height", height: said = height }); };
@@ -232,7 +237,8 @@ struct SealedPage: Sendable {
         let base = String(decoding: try! JSONEncoder().encode(home.absoluteString), as: UTF8.self)
         return """
         (() => {
-          if (parent === window || parent !== top) return;
+          if (parent === window) { \(touchesReachFrames) return; }
+          if (parent !== top) return;
           const home = new URL(\(base));
           const linkOf = ({ target }) => (target instanceof Element ? target.closest("a[href]") : null);
           let downOn = null;
