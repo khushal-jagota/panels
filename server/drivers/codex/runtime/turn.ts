@@ -10,6 +10,8 @@ export class TurnInFlight {
   turn_id: string | null = null;
   interrupt_turn_id: string | null = null;
   readonly agent_message_texts = new Map<string, string[]>();
+  /** What each step that changes files named when it started. */
+  readonly changed_files = new Map<string, string>();
   readonly parked_asks = new Map<string, { request_id: unknown; method: string }>();
   readonly parked_user_inputs = new Map<string, { request_id: unknown }>();
   last_error_summary: string | null = null;

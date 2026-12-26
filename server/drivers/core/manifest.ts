@@ -1,4 +1,5 @@
 /** Server-side static data about a driver. Readable without loading the driver's runtime. */
+import type { DriverAccess } from '../../agent_access/contracts.ts';
 import type { AccountInstall, ProgramCheck } from './account_install.ts';
 import type { HomeKey } from './home_key.ts';
 import type { OwnProgramSignIn } from './own_program.ts';
@@ -36,6 +37,8 @@ export interface DriverManifest {
    * folder, two logins mix. Then, or without proof, say `one`.
    */
   readonly accounts: 'one' | 'several';
+  /** Absent: the program has no modes here, and it can ask. */
+  readonly access?: DriverAccess;
   readonly launcher_environment_names: readonly string[];
   /** Variables with these prefixes are the driver's own and never stored per environment. */
   readonly reserved_environment_prefixes?: readonly string[];

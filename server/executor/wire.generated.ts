@@ -136,6 +136,7 @@ export type BackendSnapshot = {
   installed: boolean;
   login_failed?: boolean;
   login_good_at?: string;
+  missing_sandbox_tools?: { install_command: string | null; names: string[] };
   model_read?: 'pending' | 'levels_missing' | 'model_refused';
   models_complete?: boolean;
   models_failed?: boolean;
@@ -173,6 +174,7 @@ export type CanonicalSkillSnapshot = {
   sources: CanonicalSkillSource[];
 };
 export type CanonicalSkillSource = { skill_name: string; source_text: string };
+export type ChangeAccess = { asks_first: boolean; kind?: 'change_access'; mode?: string };
 export type ChildCommand = {
   arguments: ChildCommandArguments;
   child: ChildReference;
@@ -191,6 +193,7 @@ export type ChildCommandArguments = (
   | AnswerUserInput
   | StopRun
   | RecheckCleanup
+  | ChangeAccess
 ) & { kind: string };
 export type ChildOperation =
   | 'start'
@@ -201,7 +204,8 @@ export type ChildOperation =
   | 'answer_permission_ask'
   | 'answer_user_input'
   | 'stop'
-  | 'recheck_cleanup';
+  | 'recheck_cleanup'
+  | 'change_access';
 export type ChildReference = {
   child_id: string;
   conversation_id: string;
@@ -421,6 +425,7 @@ export type LeaseReply = {
 };
 export type LeaseRequest = {
   admission_stopped: boolean;
+  agent_access?: boolean;
   agent_accounts?: boolean;
   backend_controls?: boolean;
   backend_installs?: boolean;
@@ -611,9 +616,11 @@ export type RejectedCommandResult = { command_id: string; reason: string };
 export type ResolvedConversationStart = {
   access: ConversationAccess;
   account_id?: string;
+  asks_first?: boolean;
   backend_key: ConversationBackendKey;
   conversation_id: string;
   dangerous_mode?: boolean;
+  mode?: string;
   model: string;
   reasoning_effort: string | null;
   role_materials: ConversationRoleMaterials | null;

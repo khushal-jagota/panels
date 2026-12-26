@@ -19,6 +19,41 @@ export const claude_manifest: DriverManifest = {
   },
   // The login is in `.credentials.json`. On a Mac, a keychain entry that is named for the folder.
   accounts: 'several',
+  access: {
+    name: 'Claude Code',
+    // The IDs are the permission modes of Claude Code.
+    modes: [
+      {
+        id: 'default',
+        label: 'Manual',
+        detail:
+          'Asks before each file change, and before it leaves its own folder or uses the internet.',
+        acts: 'asks',
+        needs_sandbox: true,
+      },
+      {
+        id: 'acceptEdits',
+        label: 'Accept edits',
+        detail:
+          'Changes files in its own folder. Asks before it leaves the folder or uses the internet.',
+        acts: 'asks',
+        needs_sandbox: true,
+      },
+      {
+        id: 'auto',
+        label: 'Auto',
+        detail: 'Its own safety check decides. It asks you only after many blocked steps.',
+        acts: 'asks',
+      },
+      {
+        id: 'bypassPermissions',
+        label: 'Bypass permissions',
+        detail: 'No questions, except before a few very harmful deletions.',
+        acts: 'free',
+      },
+    ],
+    starts_with: 'bypassPermissions',
+  },
   launcher_environment_names: ['PLAN_CLAUDE_EXECUTABLE', 'ANTHROPIC_API_KEY'],
   install: {
     release_check: true,

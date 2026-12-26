@@ -9,6 +9,7 @@ import {
   MessageToAgentEventPayload,
   MessageToOwnerEventPayload,
   PromptEventPayload,
+  ProposalFiledEventPayload,
   ToolCallFinishedEventPayload,
   ToolCallStartedEventPayload,
   UserInputAnswer,
@@ -25,6 +26,8 @@ export type InventedLine =
   | { readonly by: 'user' | 'manager' | 'boss' | 'agent'; readonly text: string }
   /** The agent sends it with the command for messages. */
   | { readonly to: Principal; readonly text: string }
+  /** The label of the proposal. Without a text, only the Ticket can have it. */
+  | { readonly filed: string; readonly text?: string | null }
   /** An answer to a question of the Worker. Old records do not say who gave it. */
   | { readonly answer: string; readonly by: Principal | null; readonly question: string }
   /** A step of the Worker that failed after some seconds. */
@@ -128,6 +131,12 @@ function add_talk(
       add(new UserInputAnsweredEventPayload({ request_id, answers, answered_by: by }), at);
       continue;
     }
+    if ('filed' in line) {
+      const { filed: field_label, text } = line;
+      const names = { ticket_id: recipient.id, ticket_title: 'Invented', field_label };
+      add(new ProposalFiledEventPayload({ ...names, text }), at);
+      continue;
+    }
     const content = [new MessageText({ text: line.text })];
     if ('to' in line) {
       const sent = { content, sender_label: 'agent', sender: recipient, recipient: line.to };
@@ -158,6 +167,27 @@ function add_talk(
   ]);
   return conversation_id;
 }
+function add_worker_talk(
+  tx: TransactionSql,
+  id: string,
+  model: string,
+  lines: readonly InventedLine[],
+  from: number,
+): string {
+  const conversation = add_talk(tx, model, [], { kind: 'ticket', id }, lines, from);
+  tx.run('INSERT INTO ticket_conversations(conversation_id,ticket_id) VALUES(?,?)', [
+    conversation,
+    id,
+  ]);
+  return conversation;
+}
+/** One more conversation of the Worker of a Ticket that is there already. */
+export const add_invented_talk = (
+  database: Database,
+  id: string,
+  lines: readonly InventedLine[],
+  from: number,
+) => database.write((tx) => add_worker_talk(tx, id, 'model-a', lines, from));
 export function add_invented_ticket(database: Database, ticket: InventedTicket): string {
   const { done_at } = ticket;
   const from = done_at - 3600;
@@ -175,18 +205,7 @@ export function add_invented_ticket(database: Database, ticket: InventedTicket):
       now: from,
       title_max_chars: 200,
     });
-    const conversation = add_talk(
-      tx,
-      ticket.model,
-      [],
-      { kind: 'ticket', id },
-      ticket.talk ?? [],
-      from,
-    );
-    tx.run('INSERT INTO ticket_conversations(conversation_id,ticket_id) VALUES(?,?)', [
-      conversation,
-      id,
-    ]);
+    const conversation = add_worker_talk(tx, id, ticket.model, ticket.talk ?? [], from);
     const { own_workflow } = ticket;
     const saved = JSON.parse(
       tx.get<{ workflow_json: string }>('SELECT workflow_json FROM tickets WHERE id=?', [id])!
