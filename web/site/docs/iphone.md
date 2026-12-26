@@ -32,7 +32,7 @@ Your iPhone can tell you when something needs you. Add the browser version of Re
 
 Keep both: the app to work in, and the Home Screen version to tell you when to look.
 
-## When the signal is bad
+## Without a signal
 
 Your agents work on your Mac or [[Does my computer have to stay on?|in the cloud]], not on your phone. You can close the app or lose the signal, and they go on.
 

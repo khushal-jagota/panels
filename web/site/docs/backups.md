@@ -55,7 +55,7 @@ Keep the copy as safe as the computer itself, because it holds your keys and sig
 
 ## Move to a new server
 
-These steps bring back your Tickets and their files, your Managers and their notes, your saved keys and your joined machines. Sign in again if an account asks for it. Use your copy of the whole folder, because a nightly copy alone is not enough for a new computer. These steps are tested on Linux, not on a Mac.
+These steps bring back your Tickets and their files, your Managers and their notes, your saved keys and your joined machines. Sign in again if an account asks for it. Use your copy of the whole folder, because a nightly copy alone is not enough for a new computer. These steps are for Linux.
 
 1. Make sure that you have your copy, and that the old server is off.
 2. In Tailscale, remove the old server.

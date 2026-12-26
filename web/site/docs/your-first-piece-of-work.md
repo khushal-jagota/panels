@@ -41,7 +41,7 @@ What needs you comes to [[Review]].
 
 With Coding, your new Manager can write to you before any result arrives. It says how it works and asks what your product is, where the code is and what must always wait for you. Answer in your own words.
 
-Then comes the plan. Read it and ask: is this what I meant? If it is, press **Approve**, and the work goes on. If it is not, write what is wrong and press **Send back**. A wrong idea is cheap to correct here, before anything is built.
+Then comes the plan. Read it and ask: is this what I meant? If it is, press **Approve**, and the work goes on. If it is not, write what is wrong and press **Send back**. One sentence from you here shapes all that follows.
 
 ## Check the result
 

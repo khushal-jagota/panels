@@ -57,7 +57,7 @@ For your mail, this can mean that agents read freely and ask before they send, a
 
 **Dangerous mode for connections** stops the questions for all accounts at once. A tool that is Off stays blocked. Only you can turn it on, and it is separate from the Dangerous mode in [[Permissions]].
 
-An agent can also save a [[Schedules|script]] that watches an account. Through the connection, the script can only read.
+An agent can also save a [[Scripts that watch for you|script]] that watches an account. Through the connection, the script can only read.
 
 ## Charts that update themselves
 
@@ -76,6 +76,8 @@ If you connected your mail inside your own Claude or ChatGPT account, your Claud
 These settings are for connected accounts. For the computer itself, see [[Permissions]].
 
 ## Keys and voice input
+
+With one key, you can [[Speak your messages|speak your messages]].
 
 **Keys**, on the same screen, holds keys that agents and scripts use by name. [[Permissions]] says what that protects.
 

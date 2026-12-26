@@ -20,7 +20,7 @@ You read a few things that week, and each of them was worth your time.
 
 ## What makes it a staff
 
-- **They find the work.** They can read your mail, your error reports and your numbers, and put the worst problem first. A small script can [[Schedules|watch for something]] and start an agent when it happens.
+- **They find the work.** They can read your mail, your error reports and your numbers, and put the worst problem first. A small script can [[Scripts that watch for you|watch for something]] and start an agent when it happens.
 - **They check each other.** You choose who says yes at each [[Stages|step]]: you, a Manager or another agent. Weak work goes back before you see it. [[How the work gets good]] shows how.
 - **They learn.** You say one time how you like something. The Manager writes it down and [[How Regular Staff becomes more autonomous without you losing control|needs you less over time]].
 - **They do any kind of work.** Mail, a website, research, an event, your code, all at the same time.

@@ -11,7 +11,7 @@ You can also run your agents [[Does my computer have to stay on?|in the cloud]].
 
 A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. The Boss and your Managers use a part of it too, for the planning and the checks that you would otherwise do yourself.
 
-## What you pay, and what runs out
+## How you pay your AI company
 
 It depends on how you pay your AI company.
 
@@ -26,7 +26,7 @@ All your agents use your account: [[The Boss]], your [[Managers]] and your [[Wor
 
 ## When you reach a limit
 
-The work waits, and it is not lost. The agent stops and says that the limit was reached, and when it resets if your AI company says so.
+Your work is safe and waits for you. The agent stops and says that the limit was reached, and when it resets if your AI company says so.
 
 A Worker that stopped this way shows an error and waits for you. After the reset, open it and press **Restart and retry**. It starts a new conversation with the same [[Tickets|Ticket]] and the results that it already has. In a chat with The Boss or a Manager, send a message after the reset.
 
@@ -49,4 +49,4 @@ It tells you how much more work you can give out. For another agent, look at the
 - **Use a second AI company.** Claude and Codex each have their own limits, so your staff can use both. [[AI accounts]] shows how.
 - **Give simple work a smaller model.** In Settings, you choose the model for The Boss, for Managers and for each type of Worker. A lower reasoning effort, how long the model thinks, uses less too. For Managers and Workers, the choice applies to new ones.
 - **Put the important work first.** If a limit is near, open a Worker that can wait and choose **Move to backlog**. Bring it back after the reset.
-- **Stop a wrong idea early.** Read the plan before the Worker builds it. A wrong plan costs little to correct, and a wrong build uses the work twice. [[Choose what to review]] and [[Write a good Brief]] help.
+- **Read the plan of a big job.** One sentence from you there shapes all the work that follows. [[Choose what to review]] and [[Write a good Brief]] help.
