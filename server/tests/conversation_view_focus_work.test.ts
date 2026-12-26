@@ -321,7 +321,6 @@ test('Focus and Team seeks in both directions match a full walk of the visibilit
         text: 'The whole proposal.',
       },
       false,
-      false,
       true,
     ],
     [
@@ -405,14 +404,14 @@ test('Focus and Team seeks in both directions match a full walk of the visibilit
         expect(walk(true)).toEqual(walk(false));
       }
   });
-  // Only the memory reads the text of a filed proposal.
+  // The chat opens a filed proposal, so its page has the text. The history leaves it out.
   const [kind, filed] = cases.find(([name]) => name === 'proposal_filed')!;
   projected([[kind, filed]]).read((sql) => {
     const input = { conversation_id: 'c', after: null, before: null, limit: 9, message_rows: true };
-    for (const reply of [read_page(sql, 'c', 'full'), read_history(sql, input)]) {
-      expect(JSON.stringify(reply)).toContain('Shorter header');
-      expect(JSON.stringify(reply)).not.toContain('The whole proposal.');
-    }
+    expect(JSON.stringify(read_page(sql, 'c', 'focus'))).toContain('The whole proposal.');
+    const history = JSON.stringify(read_history(sql, input));
+    expect(history).toContain('Shorter header');
+    expect(history).not.toContain('The whole proposal.');
   });
 });
 

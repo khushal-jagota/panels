@@ -309,6 +309,8 @@ export interface ProposalFiledRowBody {
   ticket_id: string;
   ticket_title: string;
   field_label: string;
+  /** Its whole text at the filing. Older events do not have it. */
+  text?: string;
 }
 
 export interface ProposalDecidedRowBody {
