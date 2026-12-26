@@ -8,13 +8,13 @@ import {
   type Reading,
   type Remark,
   type Said,
-  type Speaker,
   type Work,
   type WorkStage,
   type Writer,
 } from './contracts.ts';
 import { local_time } from '../night.ts';
-import { ANSWERED_TEXT, cut, framed_question, json_answer } from './json_question.ts';
+import { cut, framed_question, json_answer } from './json_question.ts';
+import { NAMES } from './answered.ts';
 import { exact_words } from './exact_words.ts';
 import { heading, list, paragraph, quotation, render_page, type PagePart } from './page_parts.ts';
 
@@ -25,15 +25,6 @@ const MAX_SLOWED = 5;
 const USERS_WORDS = heading(2, 'What the User said');
 /** GBrain makes no facts from a note, because nothing checks them against the words of the User. */
 const NOTE_FIELDS = { type: 'source', facts_backstop: 'off' } as const;
-const NAMES: Readonly<Record<Speaker, string>> = {
-  user: 'The User',
-  boss: 'The Boss',
-  manager: 'A Manager',
-  worker: 'The Worker',
-  system: 'Regular Staff',
-  unknown: 'Somebody, and nobody knows who',
-};
-
 const stage_name = ({ label, version }: WorkStage) =>
   version === null ? `stage ${label}` : `stage ${label}, version ${version}`;
 
@@ -190,15 +181,9 @@ const CAUSES: Readonly<Record<string, string>> = {
   manager: 'the direction of the Manager',
   guidance: 'our guidance',
 };
-function answered_words({ by, text }: NonNullable<Said['answers']>): string {
-  const name = NAMES[by].replace(/^(The|A|Somebody) /, (word) => word.toLowerCase());
-  return text === null
-    ? `It answers a proposal of ${name}. The text of that proposal is not kept.`
-    : `It answers these words of ${name}, which are not the User's: "${cut(text, ANSWERED_TEXT)}"`;
-}
 /**
- * GBrain takes facts only from the part above the line, so the words of agents stand below it. What
- * the User answers is short there, and it has the name of who wrote it.
+ * GBrain takes facts only from the part above the line, so the words of agents stand below it. Only
+ * what the User answers stands above it, with the name of who wrote it.
  */
 export function note_page(
   work: Work,
@@ -221,7 +206,7 @@ export function note_page(
     ];
     return [
       heading(3, `${index + 1}. ${where.filter(Boolean).join(', ')}`),
-      ...(one.answers ? [paragraph(answered_words(one.answers))] : []),
+      ...(one.answers ? [paragraph(one.answers.text)] : []),
       ...with_marks(said_pieces[index]!),
     ];
   });
@@ -273,8 +258,8 @@ export function note_page(
           text: own_words_of(pieces),
           ...(gaps === null ? {} : { with_gaps: gaps }),
           at,
-          answers: answers ? answered_words(answers) : '',
-          answered: answers?.text ? cut(answers.text, ANSWERED_TEXT) : null,
+          answers: answers?.text ?? '',
+          answered: answers?.shown ?? null,
         };
       })
       .filter(({ text }) => text),

@@ -6,6 +6,8 @@ import { conversation_event_payload_to_canonical_json } from '../../../conversat
 import { PromptDeliveryMode } from '../../../conversation/contracts.ts';
 import {
   AgentMessageEventPayload,
+  MessageToAgentEventPayload,
+  MessageToOwnerEventPayload,
   PromptEventPayload,
   ToolCallFinishedEventPayload,
   ToolCallStartedEventPayload,
@@ -20,7 +22,9 @@ import type { Principal } from '../../../shared/identity.ts';
 import { apply } from '../../../tickets/core/apply.ts';
 
 export type InventedLine =
-  | { readonly by: 'user' | 'manager' | 'agent'; readonly text: string }
+  | { readonly by: 'user' | 'manager' | 'boss' | 'agent'; readonly text: string }
+  /** The agent sends it with the command for messages. */
+  | { readonly to: Principal; readonly text: string }
   /** An answer to a question of the Worker. Old records do not say who gave it. */
   | { readonly answer: string; readonly by: Principal | null; readonly question: string }
   /** A step of the Worker that failed after some seconds. */
@@ -47,6 +51,11 @@ export interface InventedTicket {
   };
 }
 export const INVENTED_MANAGER: Principal = { kind: 'manager', id: 'm_garden' };
+const SENDERS = {
+  user: OWNER,
+  manager: INVENTED_MANAGER,
+  boss: { kind: 'chief', id: 'chief' },
+} as const;
 
 function add_talk(
   tx: TransactionSql,
@@ -120,6 +129,16 @@ function add_talk(
       continue;
     }
     const content = [new MessageText({ text: line.text })];
+    if ('to' in line) {
+      const sent = { content, sender_label: 'agent', sender: recipient, recipient: line.to };
+      add(
+        line.to.kind === 'owner'
+          ? new MessageToOwnerEventPayload(sent)
+          : new MessageToAgentEventPayload(sent),
+        at,
+      );
+      continue;
+    }
     add(
       line.by === 'agent'
         ? new AgentMessageEventPayload({ content })
@@ -127,7 +146,7 @@ function add_talk(
             content,
             sender_label: line.by,
             mode: PromptDeliveryMode.queue,
-            sender: line.by === 'user' ? OWNER : INVENTED_MANAGER,
+            sender: SENDERS[line.by],
             recipient,
           }),
       at,
