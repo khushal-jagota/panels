@@ -303,8 +303,9 @@ test('a note has only the words of the User, and work that failed is done later'
   ]);
 
   // The words count only when a second reading says the same.
-  for (const second of ['none', [{ ...all, by: 'other' }]]) {
-    answer_next([all], second);
+  const by_other = [{ ...all, by: 'other' }];
+  for (const seconds of [['none', 'none'], [[{ ...all, to: 1 }], by_other], [by_other]]) {
+    answer_next([all], ...seconds);
     add_invented_ticket(database, ticket({ talk }));
     await work_after();
     expect([...pages.values()].at(-1)).toMatch(/uncertain[^>]+> > My cousin likes it\. I do not\./);
@@ -312,8 +313,13 @@ test('a note has only the words of the User, and work that failed is done later'
   expect(
     database
       .read((sql) => sql.all('SELECT own_words FROM learning_notes ORDER BY rowid'))
-      .slice(-2),
-  ).toEqual([{ own_words: '[]' }, { own_words: '[]' }]);
+      .slice(-3),
+  ).toEqual(Array(3).fill({ own_words: '[]' }));
+  // After one unclear second reading, a clear one still counts.
+  answer_next([all], [{ ...all, to: 1 }], [all]);
+  add_invented_ticket(database, ticket({ talk }));
+  await work_after();
+  expect([...pages.values()].at(-1)).toMatch(/^> My cousin likes it\. I do not\.$/m);
 
   // The model sees only the two ends of a very long message, and each question has a limit.
   const long = `短い文が好きです。表は使わないでください。\n${`a${'<'.repeat(150_000)}\n${'"a, '.repeat(50_000)}`}\nI like it.`;
@@ -845,6 +851,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     '---\ntype: lesson\nlast_said:\n  date: 2026-03-01\n  version: 1\n---\n\nShow the flow.\n',
   );
   pages.set('taste/_merged/old', '---\ntype: taste\n---\n\nA copy from a join.\n');
+  pages.set('taste/examples/posters', '---\ntype: taste\n---\n\nAn example of a poster.\n');
   const quiet = remark('sources/notes/2026-01-01-t-old', 'Quiet colors, please.');
   const link = '- **2026-01-02** | Referenced in [Colors](notes/colors) -- two screens';
   // On one day, the later message counts.
@@ -866,7 +873,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   await work_after(DAY);
   expect(stage()).toEqual(before);
   expect(learned().waiting).toMatchObject({ learned: 'Show the flow.' });
-  expect(last_question()).not.toContain('A copy from a join.');
+  expect(last_question()).not.toMatch(/A copy from a join|An example of a poster/);
   expect(last_question()).toContain(
     `## taste/colors\n### Remarks\n${quiet}\n${shiny}\n\n### Summary\n---\ntype: lesson\ntitle: "Alerts"\n---\n\nBright colors.\n${link}`,
   );
