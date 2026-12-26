@@ -10,6 +10,8 @@ export interface ClientIdentity {
   protocol_version?: number;
   outbox_format?: number;
   failure_records_version?: number;
+  /** The app puts the page of an agent that asks first in the frame that closes it. */
+  closed_pages?: number;
 }
 export interface ClientCompatibility {
   ios: { minimum_build: number };

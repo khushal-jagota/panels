@@ -134,8 +134,9 @@ writer coalesces bounded replacement work. Live publication does not wait for di
 Restored responses remain stale. Cache errors do not clear durable user-work errors.
 Drafts and commands stay outside this replaceable queue.
 
-Navigation and conversation owners checkpoint admitted display at five-second
-intervals during updates and on background entry. Checkpoint encoding runs off the
+Navigation and conversation owners checkpoint admitted display at most once in 30
+seconds during updates, and when the person leaves the screen or the app. A larger
+conversation waits longer, up to two minutes, because each save writes the whole page. Checkpoint encoding runs off the
 main actor. Restored display stays stale and never supplies
 stream coverage or read credit. Conversation display retains at most 300 items
 and 512 KiB of inline and expanded bodies. Visible rows keep their neighborhood.
@@ -161,12 +162,15 @@ Opening the full conversation marks it read, as on the desktop: while it is in
 front, it reads through its newest row from a current server copy, and rows that
 arrive while it stays open are read too. Saved display, the dock, hidden screens
 and inactive scenes earn no read credit. The read point for that conversation and
-sequence moves on screen at once, and the outbox carries it to the server. Read positions never
+sequence moves on screen at once. The newest point goes to the server at most once in
+ten seconds and when the person leaves the chat or the app. Read positions never
 move backwards when an older configuration arrives.
 Overlapping refresh requests share a following read instead of being dropped.
 The transcript projection is retained until its message, expanded body, outgoing
 receipt, live text or ordering changes. An unchanged live-output reference reuses
-its text; a changed byte count, version or body identity reads it again. Image
+its text. When only the byte count grew, the phone reads the new part. A changed
+version reads the text from its start. The thread compares rows only when the layout
+changed, and a paragraph that did not change is not measured again. Image
 artifacts load their image once per successful document load, outside the view
 body. A failed reload retains the previous document and image.
 
@@ -231,11 +235,13 @@ Both screens accept a file alone for Send back. They use the same draft and prot
 Files from a proposal keep its decision controls.
 
 Each unfinished Ticket row has its own Reviewer. The Reviewer control changes only that stage.
-Reviewer buttons and Reviewer choices in sheets show a face beside User, Manager and The Boss when the line has room, and hide faces at accessibility text sizes. "None" stays text on the button and uses a short dash in lists.
-Approve keeps the saved plan on both screens. The shortcut changes the next review and preserves later choices.
+The Reviewer key says whose review it is, in the web's words: "Your review", "Manager review", "The Boss’s review" or "No review". `ReviewWords` holds them. The face follows the words. Choices in sheets show it before the name: You, Manager or The Boss. Faces show when the line has room, and hide at accessibility text sizes. "No review" has no face on the key and a short dash in lists.
+Approve opens one sheet on both screens, with the behavior of the desktop panel. Review stage and Reviewer stand beside one list, and above it at accessibility text sizes.
+The next planned review and its Reviewer are marked. The second pick approves, and the marked pair keeps the plan. Another pair changes the next review and preserves later choices.
+The sheet closes at the second pick. The card shows the progress and a failed save.
 A final approval takes one tap.
 Reviewer edits require a connection. Decisions use the [Outbox](Offline.md#decisions).
-Approve also takes one tap when the current plan has no later Reviewer.
+Approve also takes one tap when the plan on the phone has no later Reviewer. The server refuses a plan that changed.
 
 ## Build and run headless
 
@@ -462,7 +468,7 @@ rate, delivery through APNs, or every navigation route.
 | `Panels/Features/Orchestrator` | Orchestrator worker (server calls it manager) |
 | `Panels/Features/Chief` | Chief of Staff worker |
 | `Panels/Features/Artifacts` | Artifact list and viewer worker |
-| `Panels/Features/More` | Settings and its pages: Appearance, Notifications, Staff, Worker types, Archived, Schedules, Usage, Devices, Machines, Backends, Diagnostics and Updates |
+| `Panels/Features/More` | Settings and its pages: Appearance, Notifications, Managers and staff, Task types, Archived, Schedules, Connections, Usage, Devices, Machines, Backends, Diagnostics and Updates |
 | `PanelsTests` | Focused contract verification; coordinate shared fixture changes |
 | `project.yml`, `Panels.xcodeproj` | Integration owner; regenerate once after combining added files |
 
@@ -486,10 +492,10 @@ screens.
 
 Orchestrator and Chief pages show expandable recaps and grouped workers, with
 one Ticket mark per row. An unread message takes priority over your approval,
-your answer, Paired, and Errored, in that order. The gray agent approval icon
+your answer, With you, and Stuck, in that order. The gray agent approval icon
 yields to active work. Working, Running command and Setting up share a
 synchronized spinner.
-VoiceOver reads the visible mark by its web name. Active groups start open; Backlogged
+VoiceOver reads the visible mark by its web name. Active groups start open; For later
 and Done start folded. Chief loads its own paginated workers and retains loaded
 pages after live updates. The native bar carries no title.
 
@@ -504,7 +510,7 @@ last, in red, in its own group. The shell owns `RowActions`, which runs the acti
 A row is dim while its write runs, but not for a cleanup check. A choice that cannot run now is gray,
 as on the web. Failures, the cleanup answer and the Delete question name their row and show one
 after the other, over any page or sheet. A Ticket under Blocked by offers Copy and Remove blocker.
-A Manager's Goal is a closed row above Artifacts that opens in place. Recaps show up to three lines.
+Recaps show up to three lines.
 Each active group uses its own server total and page of Tickets. Load more extends only that group.
 Folded groups show their loaded unread count. Group folds are silent; confirmed writes give success haptics.
 
@@ -555,8 +561,8 @@ Opening Limits only reads stored values. Opening Tokens or Cost asks each machin
 Settings is one list. The Regular Staff server row at its top shows what the home runs and
 its address. A tap opens the address form, and a long press copies the address. The Updates
 row opens the software update page. It says "Up to date", or names an offer or a failure.
-Below are three groups: Appearance and Notifications, then Staff, Worker types,
-Archived and Schedules, then Usage, Devices, Machines, Backends and Diagnostics. Each row opens its page through
+Below are three groups: Appearance and Notifications, then Managers and staff, Task types,
+Archived, Schedules and Connections, then Usage, Devices, Machines, Backends and Diagnostics. Each row opens its page through
 `AppRoute.settingsPage`, or through the route that the page already had.
 
 An update starts after the native confirmation alert.
@@ -583,6 +589,20 @@ so it goes on when the sheet closes, and the phone only asks again with the same
 When its sheet closes, it cancels the sign-in in progress, also one whose start answers late.
 A code and a return address stay in the sheet and go into no log and no error.
 
+Connections shows the accounts, the keys and the list of services of the home. [Connections](../docs/connections.md)
+has the rules. The list comes once from `/api/connections/catalog`, and `ConnectionIcons` cuts each icon
+out of one picture for each theme. `ConnectSheet` is the one sheet that connects a service or signs an
+account in again, from any screen, and `ConnectRun` holds its steps. The sign-in opens in the window of
+iOS (`ASWebAuthenticationSession`) and comes back on `panels://`. That address says only that the window is
+done, so the app always asks the home for the result, also after a window that the person closed. Pages
+where a person makes a key or a Google setup open in Safari, because the person can be signed in there.
+The app keeps the step and the ID of a Google setup on the phone, and never the secret or a key. If iOS
+closes the app, the person pastes the secret again.
+GitHub shows a short code in place of a return. The page of GitHub opens in the same window, and the person
+closes it. The app asks the home every two seconds while the sheet is open, and the home ends the sign-in
+itself when it is not. A Ticket that waits for GitHub says so under its title.
+The page of an account also lists its approved scripts, and each one can be taken back.
+
 Diagnostics, the VPS page, shows six readings of the home machine with their trends, then the
 services and the processes. One control sets the period of every trend: 5 minutes, 24 hours
 or 30 days. A line breaks at a missing sample and at a restart. Processes of one name are one
@@ -593,9 +613,9 @@ age and "No feed". The limits and words match `web/src/lib/vpsMetrics/presentati
 `SettingsRows.swift` holds the parts that every settings page uses: the row, its icon, the
 link that copies its words, the switch that saves on the server, and a model in words. A
 failed save keeps the confirmed value. The reason takes the place of the description, with
-Try again beside it, so the row keeps its height. Staff shows The Boss, the Managers and the
-Worker skill, with the model that each one starts with, and holds the Dangerous mode switch.
-Worker types shows each type with its number of stages and its model, and a search. A model
+Try again beside it, so the row keeps its height. Managers and staff shows The Boss, the Managers and the
+Staff skill, with the model that each one starts with, and holds the Dangerous mode switch.
+Task types shows each type with its number of stages and its model, and a search. A model
 or a reasoning level that is not set has no word. The page of a Worker type changes its
 model. The pages of Staff change the model of The Boss and of new Managers, and the
 description and the instructions of a skill. `SkillEdit` sends the text that the edit
@@ -652,6 +672,18 @@ A repeated target keeps the original end time.
 Native navigation keeps its system transitions. Spinners keep their own rhythm.
 
 ## Sidebar
+
+### An opened iPhone Duo
+
+An opened iPhone Duo keeps the Sidebar beside the page. `PageFrame.fits` asks for a phone with a regular width and a regular height, so an iPad and a large iPhone held sideways keep the layout below. The closed phone has the layout of every other iPhone, and iOS moves its bar buttons to the side. `barAtSide` says that they are there. Review then shows its bar with the Sidebar button and ⋯, and the message box is as wide as the page text.
+
+- `SidebarWidth` holds the widths. A drag of the edge goes from 232 to 396 points, and to the faces alone below 158. The phone remembers the width.
+- The Workers of the open Manager stand under its card (`SidebarWorkers`). A Worker page has no Back. Its Manager's card or name opens the Manager. A Worker that Review opened has Back, which returns to the same card.
+- The chat opens inside its page, above the message field. The path of the page still holds the chat. `ChatInPage` hides it from the page stack, so both layouts, notifications and the read marks use one record.
+- `KeepsPagePlace` and `ConversationThreadPlace` keep the reader at the same words when the width changes. The message field belongs to the page, so its text stays.
+- While the phone is half open, the Sidebar ends at the fold, and the edge does not move.
+
+### Every other iPhone
 
 The Sidebar slides over the current page. It opens from the Sidebar button at the
 leading edge of a root page's bar, or a drag from the leading screen edge of a root
@@ -737,7 +769,7 @@ Manager link opens that destination at its root. `/#/review` opens Review at its
 
 ## Artifact integration
 
-Ticket and Orchestrator pages expand their artifact catalog beneath the Artifacts
+Ticket and Orchestrator pages expand their artifact catalog beneath the Files
 row. `ArtifactsRow(owner:count:)` supplies the shared 50pt entry row and count;
 it is absent at zero. Chief has no artifact catalog. Folders expand in place too.
 `AppRoute.artifact(owner:path:title:dock:)` opens a specific managed file. Catalog links
@@ -861,7 +893,7 @@ their tap targets. Labels can grow with the text size. The bottom uses the
 system safe area plus one point, matching the 35-point reference on the target
 phone. Backend names and marks come from the server's driver list. The three built-in
 backends keep their bundled marks; another backend shows its PNG icon, or its initials.
-The composer and Worker setup use the machine's catalog. Both show only installed
+The composer and Task setup use the machine's catalog. Both show only installed
 backends with access and enabled models. An active chat shows all eligible backends
 with the backend control disabled. The server supplies model names, including
 the resolved name when available. The app also looks up disabled rows for display.
@@ -988,6 +1020,15 @@ a visit to another app, so a key can be copied from Safari. `--review` with
 `PANELS_CONVERSATION_TEST=ConversationOperationTests/testCredentialRequestCardsSaveAndDecline`
 saves a pasted key, saves named fields with a key file, and declines a third request
 against the stub. Place a fake `AuthKey_TEST.p8` in the Simulator's On My iPhone folder first.
+
+A connection card (`connection_card`) asks for a sign-in or for an action, or tells of a permission change.
+The home chooses its words, and the app shows them as they are. An action or a script has its answers above the
+message box, with the whole request in a row that opens. "Always allow" answers show only for a listed
+tool, because the home refuses them for others. These answers take the way of every permission: the outbox
+keeps them without a connection. "Decline" of a sign-in in the thread, "Undo" and "Retry delivery" go
+straight to the home. A card over 128 KB loads its request by itself.
+A card of a type that the app does not know shows the title and the line of the home, and
+"Do this on the web or in the Mac app.", in the thread and in Review. It takes no answer.
 
 Opening shows the latest line. The thread is a UIKit collection view with its own
 layout; each row is still SwiftUI. The layout measures each row and keeps the
@@ -1190,7 +1231,7 @@ card relies on the system bottom safe area rather than adding another 12-point g
 the latest line sits above it on the owning page.
 
 Detail pages use the native navigation bar. The system back button and left-edge swipe work.
-Paired describes stage ownership. A request for an answer has its own status.
+With you describes stage ownership. A request for an answer has its own status.
 
 Review's embedded reply field keeps the same horizontal alignment before and after
 typing. A refused reply can be edited, including its attachments, and those edits
@@ -1297,8 +1338,8 @@ the source conversation or Review controls. Global Settings uses the Chief conve
 Titles, controls and compact previews show only the link label. The app keeps the original
 text for edits, answers and Share delivery. Commands and code stay literal.
 
-An archived Manager's page stays readable. A line with the archive date and Restore takes the place of its
-composer. A message that waited offline is refused, and its words stay in its bubble for Try again after Restore.
+The page of an archived Manager, and of each Worker archived with it, stays readable. A line with the archive
+date and Restore takes the place of its composer. The proposal of such a Worker shows without its buttons. A message that waited offline is refused, and its words stay in its bubble for Try again after Restore.
 
 `ManagerRetirementModel` runs an archive or a delete, with the words and the rules of the web dialog
 (`docs/managers.md`). A delete that takes the Tickets sends the `confirmation` of the numbers on screen. If the
@@ -1365,10 +1406,9 @@ carry the complete note with the exact proposal id and stable operation
 identity. The shared server action saves the decision and attributed instruction
 together. Full history shows the actual Worker prompt as a system message.
 
-When a current guidance draft exists, the approval sheet displays its exact text
-as a read-only note. The confirmation submits that displayed snapshot. It never
-adds an undisplayed draft or reads a replacement note after the tap. This adds no
-note editor or separate chat send.
+The note stays on the card, and the approval sheet does not repeat it. Approve captures
+the exact text at the first tap. The approval submits that snapshot and never reads a
+replacement note after the tap. There is no separate chat send.
 
 Send back preserves whitespace, line breaks, and Unicode. Without a file, a note must contain more than spaces. The outbox clears a note draft only after an applied receipt,
 and only when its text and saved timestamp still match the captured draft. Waiting

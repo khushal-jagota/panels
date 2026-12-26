@@ -175,15 +175,6 @@ struct ReviewFailedRead: Equatable {
 
 @MainActor @Observable final class ReviewDecision {
     let scopeChange = DecisionScopeChange()
-    func planIsCurrent(_ resources: ResourceOwner) -> Bool {
-        guard ticketIsCurrent, let ticket else { return false }
-        let copy = resources.handle(TicketResources.detail(ticket.id))
-        guard !copy.isStale, let shared = copy.value?.detail else { return false }
-        return shared.stageReviewers == ticket.stageReviewers && shared.pendingProposal == ticket.pendingProposal
-    }
-    /// The navigation says so before the shared copy asks for its version.
-    func ticketChanged() { ticketIsCurrent = false; ticketChanges += 1 }
-    @ObservationIgnored private var ticketChanges = 0
     var ticket: TicketDetail?
     var manifest: ReviewWorkerManifest?
     let noteAttachments = ComposerDraft()
@@ -213,7 +204,6 @@ struct ReviewFailedRead: Equatable {
     var error: String?
     var changed = false
     var loading = false
-    private(set) var ticketIsCurrent = false
     private var failedRead: ReviewFailedRead?
     func failureNote(contact: Int?) -> String? { proposal == nil ? failedRead?.note(contact: contact) : nil }
     var busy = false
@@ -329,7 +319,6 @@ struct ReviewFailedRead: Equatable {
         guard !busy, !resolved, !Task.isCancelled else { return }
         loading = true
         defer { loading = false }
-        let changesBefore = ticketChanges
         let copy = resources.handle(TicketResources.detail(item.ticketId))
         copy.acquire(); defer { copy.release() }
         if ticket == nil, !readsDirectly {
@@ -340,7 +329,6 @@ struct ReviewFailedRead: Equatable {
                 restoreDrafts(api: api, ticket: saved, proposal: proposal)
             }
         }
-        if reading != .check { ticketIsCurrent = false }
         failedRead = nil
         var contact = api.serverConnection?.contact
         do {
@@ -368,12 +356,10 @@ struct ReviewFailedRead: Equatable {
             let lifecycle = try await Self.lifecycle(of: fetched, resources: resources)
             guard !Task.isCancelled, !resolved else { return }
             guard lifecycle.fields.contains(where: { $0.id == incoming.field }) else {
-                throw APIError(status: 0, message: "This proposal field is unavailable for its Worker type.")
+                throw APIError(status: 0, message: "This proposal field is unavailable for its task type.")
             }
             restoreDrafts(api: api, ticket: fetched, proposal: incoming, discard: discardDraft)
             ticket = fetched; manifest = lifecycle; changed = false
-            // A change that the navigation named during this read can be newer than the answer.
-            ticketIsCurrent = changesBefore == ticketChanges
             let facts = (try? LocalStore.shared.outgoing.decisionSummaries(server: LocalStore.server(api.baseURL), ticketID: fetched.id)) ?? []
             let terminal = facts.last { $0.proposalField == incoming.field && $0.proposalID == incoming.proposalID && $0.proposalCreatedAt == incoming.createdAt && $0.refused }
             error = terminal.flatMap { ReturnedDecision($0).homeTooOld ? nil : $0.note }
@@ -381,7 +367,6 @@ struct ReviewFailedRead: Equatable {
             // A read that cannot reach the server says nothing: the card keeps what it has, and
             // its decision is saved and sent when the server answers.
             guard !Task.isCancelled else { return }
-            ticketIsCurrent = false
             let failure = ServerReadFailure(error)
             guard failure.cannotReach else { self.error = failure.message; return }
             failedRead = ReviewFailedRead(error, contact: contact)
@@ -415,9 +400,9 @@ struct ReviewFailedRead: Equatable {
     /// A Ticket has its own workflow. Older ones use the preset of their Worker type.
     private static func lifecycle(of ticket: TicketDetail, resources: ResourceOwner) async throws -> ReviewWorkerManifest {
         if let workflow = ticket.workflow { return ReviewWorkerManifest(workflow: workflow) }
-        guard let type = ticket.workerType else { throw APIError(status: 0, message: "This Worker has no saved workflow.") }
+        guard let type = ticket.workerType else { throw APIError(status: 0, message: "This task’s steps can’t load.") }
         guard let preset = try await resources.read(TicketResources.manifest(type)).workerTypes.first(where: { $0.workerType == type }) else {
-            throw APIError(status: 0, message: "This Worker type is unavailable.")
+            throw APIError(status: 0, message: "This task type is unavailable.")
         }
         return ReviewWorkerManifest(workflow: preset)
     }
@@ -439,7 +424,7 @@ struct ReviewFailedRead: Equatable {
             error = "The proposal changed. Refresh Review before a decision. Your note is kept."
             return
         }
-        ticket = current; ticketIsCurrent = true
+        ticket = current
     }
 
     func captureApproval(api: APIClient, includeNote: Bool = true) -> Snapshot? {
@@ -453,16 +438,22 @@ struct ReviewFailedRead: Equatable {
         if !captured.final && (ceiling != nil || holder != nil) {
             guard let ceiling, let holder, ticket?.canReview(holder) == true,
                   manifest?.ceilingRange.contains(ceiling) == true,
-                  manifest?.selectionApprovesPending(ceiling: ceiling, waitingStage: captured.ticket.stage) == true else { return false }
+                  manifest?.selectionApprovesPending(ceiling: ceiling, waitingStage: captured.ticket.stage) == true else {
+                error = error ?? "The decision could not be saved."
+                return false
+            }
         }
         return await save(captured, api: api, sendBack: false, ceiling: ceiling, holder: holder,
                           isCurrent: isCurrent, didSave: didSave)
     }
 
-    func sendBack(api: APIClient, message: String) async -> Bool {
-        guard ready, canReturn, let ticket, let proposal, let manifest else { return false }
-        let captured = Snapshot(api: api, ticket: ticket, proposal: proposal, manifest: manifest, final: finalApproval,
-                                note: noteAttachments, text: message, fallbackLabel: proposal.field.capitalized)
+    func captureSendBack(api: APIClient, message: String) -> Snapshot? {
+        guard ready, canReturn, let ticket, let proposal, let manifest else { return nil }
+        return Snapshot(api: api, ticket: ticket, proposal: proposal, manifest: manifest, final: finalApproval,
+                        note: noteAttachments, text: message, fallbackLabel: proposal.field.capitalized)
+    }
+
+    func sendBack(_ captured: Snapshot, api: APIClient) async -> Bool {
         busy = true
         defer { busy = false }
         return await save(captured, api: api, sendBack: true)

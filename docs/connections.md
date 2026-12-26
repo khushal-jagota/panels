@@ -19,6 +19,7 @@ Connections holds the logins and keys that people and agents use for outside ser
 - **The cards.** An action that must ask, a sign-in that an agent needs and a permission change by The Boss each make a card in the chat of that agent. The code that delivers the answer is shared with key requests, in `server/request_cards/`.
 - **The list of services.** `server/connections/catalog/services.json` ships with Regular Staff. `server/connections/tools/build_catalog.ts` writes it. `suggested.ts` beside it holds the order that a person sees first. The icons are two pictures in `assets/connections/`, one for each theme, and the list says where each icon is in them.
 - **The screens.** Settings, Connections is `ConnectionSettings.svelte`. `connections/SavedKeys.svelte` is its "Keys" part. It shows names, and never a saved value. `connections/ConnectSheet.svelte` is the one sheet that connects a service or signs an account in again, from any screen.
+- **The iPhone app.** It has the same page, sheet, cards and sidebar card as the web. [The app’s README](../ios/README.md) says how.
 - **The commands.** `panels service` lists accounts and tools, runs a tool, saves a draft and asks for a sign-in. `panels credential` lists the names of saved keys, asks for a key and renames one.
 
 ```
@@ -44,23 +45,27 @@ A tool of an MCP address counts as reading or changing only if the service says 
 
 `connector/tool_effect.ts` is the one place that says what a tool does. The connector marks some tools as reading that change something, and that file corrects them. A test fails when an update of the connector brings another tool with a doubtful mark. Then look at each tool that `tools/doubtful_reads.ts` prints, correct it or save it as looked at.
 
-A request outside the list of tools asks each time, and its card shows the whole request. Under "No permissions" it runs. A script gets one approval for one account, until the script changes. The home gets the name and the SHA-256 of the script from the machine, so this shows a changed script and does not stop an agent that lies about a file. A script in a request must be a file with its full path, so no request can name a script that the home runs itself, such as a chart script. The permissions of the account list each approved script, and the User can take an approval back with "Ask again".
+A request outside the list of tools asks each time, and its card shows the whole request. Under "No permissions" it runs. A script gets one approval for one account, until the script changes. `server/command_approvals/` stores it. The home gets the name and the SHA-256 of the script from the machine, so this shows a changed script and does not stop an agent that lies about a file. A script in a request must be a file with its full path, so no request can name a script that the home runs itself, such as a chart script. The permissions of the account list each approved script, and the User can take an approval back with "Ask again".
 
-An approval covers everything or only reading. "Only reading" lets the tools run that say they read, and the raw requests in `permissions/logic/raw_reads.ts`. It blocks all else, also under "No permissions". An approval on a card covers everything.
+An approval covers everything or only reading. For a script of an agent, "only reading" lets the tools run that say they read. It blocks all else, also under "No permissions". An approval on a card covers everything.
 
 A script of Regular Staff itself is a built-in script. The home passes its name to `ask` or `run` as the caller, and no request from outside can do that. It always needs an approval, and without one it is blocked and makes no card. Its approval has no SHA-256, because each update would end it. The User takes it back with "Turn off".
+
+A built-in script that only reads has its own list in `permissions/logic/built_in_scripts.ts`: the tools by name, and the requests outside the list of tools. The list holds for each approval, also for one that covers everything. All else is blocked and never makes a card, also a tool that says it reads. A test fails when a tool of the list is gone or no longer says that it reads. Only the approval counts, so a tool that is Off for agents does not stop a built-in script. A signed-out account does.
+
+The memory ([Self-improving staff](memory.md)) is a built-in script with a switch of its own, "Learn from this account". The list of approved scripts leaves it out, so that the page shows it one time. "Off" and the choices for each tool are for agents. They do not stop the memory, and only its own switch does.
 
 The User and The Boss can change permissions. Only the User can answer a card. The Boss changes them with `panels service permissions`, and the chat shows the change with "Undo".
 
 A chart script calls `service(account, tool, input)` ([Project measures](measures.md)). It gets the same rule as an agent, so a reading tool runs with no ask. If the script needs something that asks, its run fails with the reason, and one card appears in the chat of the agent that asked for the run. After the answer, the agent runs it again. A daily run has no chat, so it fails and says that an agent must run the script first.
 
-**Dangerous mode for connections** is one switch for all accounts. While it is on, nothing asks, and it answers the cards that wait. A tool that is Off stays blocked. Only the User can change it. The usual Dangerous mode does not cover connections.
+**Dangerous mode for connections** is one switch for all accounts. While it is on, nothing asks, and it answers the cards that wait. A tool that is Off stays blocked. Only the User can change it. Dangerous mode for the agents and the modes of the agent programs do not cover connections.
 
 ## Ready-made checks
 
 The connector has 14 checks that say what is new in a service since a starting point, for example new mail in Gmail. They stand in the list of tools with a name that starts with `check:`, and they count as reading. The input has `config` and `checkpoint`, and the answer has `events`, the next `checkpoint` and `hasMore`. The first call, without a checkpoint, gives only a starting point. A check is a line of its own in the permissions of the account. So if a person turns a tool such as "read messages" to Off, the check for new mail still gives the text of new mail until its own line is Off. The code is `connector/checks.ts`.
 
-A caller of `run` can say `only_reads`. Then each tool that does not say that it reads is refused, also under "No permissions" and in Dangerous mode. If the account is signed out, `run` answers with the code `signed_out`, also when the home knew it before.
+A caller of `run` can say `only_reads`. Then each tool that does not say that it reads is refused, also under "No permissions" and in Dangerous mode for connections. If the account is signed out, `run` answers with the code `signed_out`, also when the home knew it before.
 
 ## Cards and late answers
 
@@ -113,6 +118,10 @@ Some services want an ID and a secret that the person makes there. Google calls 
 
 The connector takes the address of the home only when it starts. If a sign-in brings another address, the home waits for the calls that run and then starts the connector again.
 
+Google Contacts is not in the connector. `connector/google_contacts.ts` adds it as one more service, with tools to read and to change, and it follows the same rules as the others. Circleback is not there either. `connector/circleback.ts` adds it with a pasted key and three tools that only read. The marks of both are in the last places of our icon pictures, and `tools/build_catalog.ts` holds their entries.
+
+**Both are hidden**, because nobody tried them with a real account yet. `catalog/shown.ts` has one line for each. A hidden service is not in the list, and a person or an agent cannot connect it or ask for it. The page of self-improving staff reads the same list. If the home has an account of it already, that account works, and the service shows as before. A test home shows both with `PLAN_SHOW_UNTRIED_SERVICES=1`.
+
 A sign-in ends at `/connections/oauth/callback` of the home. A sign-in that began in the iPhone app then goes to `panels://`, with no login, code or key in that address. If the service says that a new sign-in is the same person, the account keeps its permissions. If the service does not say who it is, the account keeps its permission choice and loses each tool that was on Allow. Its approved scripts ask again. Its waiting cards and each "Allow once" that no agent used yet end, and the agents hear it.
 
 ## From another machine
@@ -136,7 +145,7 @@ Both sides ask the same rule (`permissions/logic/decide.ts`) and act through the
 
 **How it stays fresh.** Each accepted lease brings the hash of the copy that the machine must have. If it differs, the machine gets the new copy at once. The copy is encrypted, with its key beside it, as at the home. It lives for 7 days after the last contact. The machine looks at its age at each start and one time each hour. A removed machine deletes it as soon as the home says that it is removed, also if the machine keeps work that is not pushed. The home remembers which accounts each machine has (`connection_copies`), also after the machine is lost, so Settings → Machines can name them. The home renews those logins early, so they work for long after it goes away.
 
-**What waits for the home.** An action that asks the User, a file for a tool, a login that ended, a service that signs each call with the secret of its setup, and a machine whose connector or list of services is another one than at the home. Nothing is done, and the agent hears why. When the home is back, it tells each waiting conversation one time for each account, and the agent then does it again. The home does no late action itself. The command of a stage has no chat, so it only fails and says why.
+**What waits for the home.** Each request of an agent that [asks first](conversations.md#the-modes-of-an-agent-program), an action that asks the User, a file for a tool, a login that ended, a service that signs each call with the secret of its setup, and a machine whose connector or list of services is another one than at the home. Nothing is done, and the agent hears why. When the home is back, it tells each waiting conversation one time for each account, and the agent then does it again. The home does no late action itself. The command of a stage has no chat, so it only fails and says why.
 
 **When no answer came back.** A request that only reads goes out again with the copy. A change does not, because it can have happened. If a home goes silent in the middle of a request and no bytes move, the machine notices it after 10 to 30 seconds. If the home stops, it notices at once.
 

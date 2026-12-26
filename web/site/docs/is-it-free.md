@@ -1,18 +1,16 @@
 ---
-description: Yes. You pay only your AI company, as you do now.
+description: Yes. Your agents use the AI plan that you already have.
 ---
-Yes, Regular Staff is free, and it sends you no bill.
+Yes, Regular Staff is free. Your agents use the AI plan that you already have.
 
-The AI that does the work is not free. You pay your AI company for it, as you do now.
+## Why it is free
 
-## Why you pay your AI company
+Regular Staff works with the AI that you already pay for. It runs agents such as Claude Code and Codex with your own sign-in, so their work counts against your plan, as it does when you use them yourself.
 
-Regular Staff sells no AI. It runs agents such as Claude Code and Codex with your own sign-in, so their work counts against your plan, as it does when you use them yourself.
-
-Every agent that works counts. That includes [[The Boss]] and your [[Managers]] when they give out work and check it. Ten [[Workers]] at once use a plan much faster than one does. If you sign in with an API key, you pay for each use instead of a plan.
+A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. [[Costs and limits]] says more. If you sign in with an API key, you pay for each use instead of a plan.
 
 ## What to do
 
-Start with the plan that you have, and with a few tasks. Then open Settings, Usage, and look at Limits to see what is left. When you know how fast your work uses your plan, give out more.
+Start with the plan that you have, on your Mac. If you run your agents [[Does my computer have to stay on?|in the cloud]], you also pay the company that you rent the server from. Settings, Usage, Limits shows how much of it is left, so you can see when there is room for more.
 
-To learn what the numbers there mean and how to use less, read [[Costs and limits]]. To sign in, read [[Can I use my Claude or ChatGPT plan?]].
+To sign in, read [[Can I use my Claude or ChatGPT plan?]].

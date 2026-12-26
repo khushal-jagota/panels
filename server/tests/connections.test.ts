@@ -5,6 +5,12 @@ import { admit_scheduled_run, request_run } from '../measure_sources/run_actions
 import { source_slot } from '../measure_sources/logic/local_time.ts';
 import { Runtime } from '../measure_sources/runtime/supervisor.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
+import { choose_program_modes } from '../agent_access/index.ts';
+import { modes_of } from '../agent_access/modes.ts';
+import { CommandApprovals } from '../command_approvals/index.ts';
+import * as watches from '../watches/data.ts';
+import { edit_ticket } from '../tickets/data/index.ts';
+import { setTimeout as delay } from 'node:timers/promises';
 import { TestClock } from '../core/clock.ts';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -21,9 +27,9 @@ import { check_sign_in_faults } from '../connections/testing/sign_in_faults.ts';
 import { check_early_renewal } from '../connections/testing/early_renewal.ts';
 import { check_machine_without_home, check_what_travels } from '../connections/testing/replica.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
+import { is_listed_read, named_tools } from '../connections/permissions/logic/built_in_scripts.ts';
 import { check_tool_addresses } from '../connections/testing/plain_addresses.ts';
 import { check_request_words } from '../connections/testing/request_words.ts';
-import { is_raw_read } from '../connections/permissions/logic/raw_reads.ts';
 import { mark_restored, unsettled_restore } from '../connections/restored.ts';
 import { reads_that_nobody_looked_at } from '../connections/tools/doubtful_reads.ts';
 import { tool_effect } from '../connections/connector/tool_effect.ts';
@@ -161,6 +167,24 @@ test('an action reaches the service only as the permissions of its account say',
   );
   expect(connector.logins.size).toBe(0);
   connector.accepts = true;
+  // A service that nobody tried yet is not there, until the home has an account of it.
+  const untried = { mcp_address: null, service: 'Google Contacts' };
+  const offered = async () =>
+    (await call('GET', '/catalog'))
+      .json()
+      .services.some(({ service }: { service: string }) => service === 'googlecontacts');
+  expect((await connect(untried)).statusCode).toBe(404);
+  expect(
+    (await agent('/sign-in-requests', { service: 'googlecontacts', reason: 'x' })).statusCode,
+  ).toBe(404);
+  expect(await offered()).toBe(false);
+  vi.stubEnv('PLAN_SHOW_UNTRIED_SERVICES', '1');
+  const older = await connect(untried);
+  vi.unstubAllEnvs();
+  expect(older.statusCode, older.body).toBe(200);
+  expect(await offered()).toBe(true);
+  expect((await call('DELETE', `/accounts/${older.json().account_id}`)).statusCode).toBe(200);
+  expect(await offered()).toBe(false);
   const connected = await connect();
   expect(connected.statusCode, connected.body).toBe(200);
   const { account_id: account, permission } = connected.json();
@@ -258,7 +282,7 @@ test('an action reaches the service only as the permissions of its account say',
   expect((await run('unlabelled')).state).toBe('waiting');
   const listed = (await call('GET', `/accounts/${account}/tools`)).json();
   expect(listed.account.permission).toBe('custom');
-  expect(listed.tools.map((tool: any) => tool.choice)).toEqual(['allow', 'allow', 'ask']);
+  expect(listed.tools.map((tool: any) => tool.choice)).toEqual(['allow', 'allow', 'allow', 'ask']);
 
   // Off also stops an ask that waited, and Dangerous mode does not open it.
   const held = await run('unlabelled');
@@ -274,6 +298,9 @@ test('an action reaches the service only as the permissions of its account say',
   // One approval holds for one script, until the script changes.
   const script = { script_id: '/invented/check.py', name: 'check.py', sha256: 'a'.repeat(64) };
   const asked = await run(null, { script });
+  // The card of a script shows its name like the other names.
+  const odd = await run(null, { script: { ...script, script_id: '/x', name: 'yp.\u202Exe' } });
+  expect((await card(odd.card_id)).words.title).toBe('Let the script yp. xe use invented.example');
   expect((await answer(asked.card_id, 'always')).statusCode).toBe(400);
   await answer(asked.card_id, 'once');
   expect((await run(null, { script })).state).toBe('done');
@@ -295,31 +322,73 @@ test('an action reaches the service only as the permissions of its account say',
   expect((await call('DELETE', taken)).json().scripts).toEqual([]);
   expect((await run(null, { script })).state).toBe('waiting');
 
-  // A script of the home never asks. Its approval for reading holds back all else, also under
-  // "No permissions", and an agent cannot use its name.
+  // A script of the home never asks. Only its approval counts, and its own list holds back all else,
+  // also a tool that says it reads. An agent cannot use its name.
+  const slack = (await connect({ mcp_address: undefined, service: 'slack' })).json<{
+    account_id: string;
+  }>().account_id;
   const memory = { built_in: 'memory', name: 'Memory' };
-  const home_run = (tool: string | null) =>
-    operations.run(memory, { account, tool, input: { method: 'GET', endpoint: '/notes' } });
-  await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
-  await expect(home_run('list_notes')).rejects.toThrow('not approved');
-  f.database.write((tx) => operations.permissions.approve_built_in(tx, account, memory, 'reading'));
-  expect((await home_run('list_notes')).state).toBe('done');
-  for (const blocked of ['add_note', 'unlabelled', null])
-    await expect(home_run(blocked)).rejects.toThrow('can only read');
+  const home_run = (tool: string | null, endpoint = '/auth.test') =>
+    operations.run(memory, { account: slack, tool, input: { method: 'GET', endpoint } });
+  await call('PATCH', `/accounts/${slack}/permissions`, { permission: 'none' });
+  await expect(home_run(null)).rejects.toThrow('not approved');
+  const approve = (covers: 'reading' | 'everything') =>
+    f.database.write((tx) => operations.permissions.approve_built_in(tx, slack, memory, covers));
+  approve('everything');
+  await expect(home_run('list_notes')).rejects.toThrow('not in its list');
+  approve('reading');
+  await call('PATCH', `/accounts/${slack}/permissions`, { permission: 'custom' });
+  const off = { choices: { list_conversations: 'off' } };
+  // The page of the account shows the memory as a switch, and not as one more script.
+  expect((await call('PATCH', `/accounts/${slack}/permissions`, off)).json().scripts).toEqual([]);
+  expect((await home_run('list_conversations')).state).toBe('done');
+  expect((await home_run(null)).state).toBe('done');
+  for (const blocked of ['list_notes', 'add_note'])
+    await expect(home_run(blocked)).rejects.toThrow('not in its list');
+  await expect(home_run(null, '/chat.delete')).rejects.toThrow('not in its list');
   await call('PATCH', `/accounts/${account}/permissions`, { permission: 'changes' });
-  // The home runs a chart script itself, so no request can take its name and its approval.
-  const of_the_home = { script_id: 'source_1', name: 'Memory', sha256: 'c'.repeat(64) };
+  const direct = (service: string, endpoint: string, more: object = {}) =>
+    is_listed_read('memory', service, 'request', { method: 'GET', endpoint, ...more });
+  expect(is_listed_read('memory', 'slack', [], {})).toBe(false);
+  const calendar = (name: string) => direct('googlecalendar', `/calendars/${name}/events`);
+  expect(calendar('nora%40northwind.example')).toBe(true);
+  for (const name of ['..', '%2e%2e', 'a%2Fb', 'a%5cb', '%252e', 'a?b', '%', '', 'a/b'])
+    expect([name, calendar(name)]).toEqual([name, false]);
+  expect(direct('gmail', '/users/me/labels', { method: 'POST' })).toBe(false);
   expect(
-    (await agent('/run', { account, tool: null, input: {}, script: of_the_home })).statusCode,
-  ).toBe(400);
-  const reads = { invented: [{ method: 'GET', endpoint: '/notes/*' }] } as const;
-  const raw = (endpoint: string, method = 'GET', headers = {}) =>
-    is_raw_read('invented', { method, endpoint, headers }, reads);
-  expect(raw('/notes/1')).toBe(true);
-  expect([raw('/notes/..'), raw('/notes/1/x'), raw('/notes/1?a'), raw('/notes/1', 'POST')]).toEqual(
-    [false, false, false, false],
-  );
-  expect(raw('/notes/1', 'GET', { 'X-HTTP-Method-Override': 'DELETE' })).toBe(false);
+    direct('gmail', '/users/me/labels', { headers: { 'X-HTTP-Method-Override': 'DELETE' } }),
+  ).toBe(false);
+  for (const name of ['$httpMethod', 'x-http-METHOD', '_Override', 'q'])
+    expect([name, direct('gmail', '/users/me/labels', { query: { [name]: 'DELETE' } })]).toEqual([
+      name,
+      name === 'q',
+    ]);
+  // Both names of a repository on GitHub have the same reads, and no others.
+  for (const repository of ['/repos/nora/site', '/repositories/77']) {
+    expect(direct('github', `${repository}/issues`)).toBe(true);
+    expect(direct('github', `${repository}/contents/x`)).toBe(false);
+    expect(direct('github', `${repository}/issues`, { method: 'POST' })).toBe(false);
+  }
+  for (const name of ['nora', '77a', '%37', '', '7/7'])
+    expect([name, direct('github', `/repositories/${name}/issues`)]).toEqual([name, false]);
+  const fireflies = (query: unknown) =>
+    direct('fireflies', '/graphql', { method: 'POST', body: { query } });
+  expect(fireflies('query A { user { name } } # mutation')).toBe(true);
+  for (const text of [
+    'mutation { deleteTranscript(id: 1) { id } }',
+    'query A { user { name } } mutation B { x }',
+    'subscription { x }',
+    'not a query',
+    ['{ user { name } }'],
+  ])
+    expect([text, fireflies(text)]).toEqual([text, false]);
+  // The home runs its own scripts, so no request can take the name of one and its approval.
+  for (const script_id of ['source_1', 'memory']) {
+    const of_the_home = { script_id, name: 'Memory', sha256: 'c'.repeat(64) };
+    expect(
+      (await agent('/run', { account, tool: null, input: {}, script: of_the_home })).statusCode,
+    ).toBe(400);
+  }
   await check_login_of_a_decision();
 });
 
@@ -822,6 +891,158 @@ test('a chart script uses a service through the same permissions as its agent', 
   );
 });
 
+// Risk: one yes for a script and its account also counts for an account that the card did not show.
+test('a watch script asks once, with the account that it uses', async () => {
+  const { f, ticket_id, operations, call, connect } = await home();
+  const { account_id: account, name } = (await connect()).json();
+  const { program } = f.database.read((sql) =>
+    sql.get<{ program: string }>('SELECT backend_key AS program FROM conversations')!,
+  );
+  f.database.write((tx) => choose_program_modes(tx, { [program]: modes_of(program)[0]!.id }, 100));
+  const changes = new ChangeSignal();
+  const approvals = new CommandApprovals({
+    database: f.database,
+    changes,
+    connections: operations,
+    now: () => 100,
+  });
+  const ctx = {
+    principal: { kind: 'ticket', id: ticket_id } as const,
+    conversationId: 'connections-conversation',
+  };
+  const text = `export default async ({ read }) => { await read('${account}', "list_notes"); };`;
+  const save = (text: string) =>
+    f.database.write((tx) =>
+      watches.save(tx, ctx.principal, 'notes', { text, every_minutes: 5 }, 100),
+    );
+  const read_by = async (script_id: string, text: string) =>
+    (
+      await operations.run(ctx, {
+        ...{ account, tool: 'list_notes', input: {}, only_reads: true },
+        script: { script_id, name: 'notes', sha256: watches.text_sha(text) },
+      })
+    ).state;
+  const cards = () =>
+    f.database
+      .read((sql) => sql.all<{ body: string }>('SELECT body FROM connection_cards ORDER BY rowid'))
+      .map(({ body }) => JSON.parse(body));
+  const only_card = async () => {
+    await approvals.settle();
+    const waiting = cards().filter(({ state }) => state === 'pending');
+    expect(waiting).toHaveLength(1);
+    return waiting[0];
+  };
+  const answer = (card_id: string, value: string) =>
+    call('POST', `/cards/${card_id}/answer`, { answer: value });
+  const state = () =>
+    f.database.read((sql) =>
+      sql.get("SELECT state FROM command_approvals WHERE kind='watch_script' ORDER BY rowid DESC"),
+    );
+  const approved = () => operations.accounts.show(account).scripts;
+
+  // This read needs no approval, so the card is about the script only.
+  const { id } = save(text);
+  const first = await only_card();
+  expect(first.words.detail).toBe('It runs with full access.');
+  const asks = { permission: 'custom', choices: { list_notes: 'ask' } };
+  expect((await call('PATCH', `/accounts/${account}/permissions`, asks)).statusCode).toBe(200);
+  const second = await only_card();
+  expect(second.card.accounts).toMatchObject([{ account_id: account }]);
+  expect(second.words).toMatchObject({
+    line: 'If the script or an account changes, it asks again.',
+    detail: `It runs with full access. It uses ${second.card.accounts[0].service_name}${name ? ` with ${name}` : ''}.`,
+  });
+  // A press on the screen that did not show the account.
+  await answer(first.card_id, 'allow_command');
+  expect(state()).toEqual({ state: 'waiting' });
+  // The next login can be another person's.
+  await connect({ account_id: account });
+  await answer(second.card_id, 'allow_command');
+  expect(state()).toEqual({ state: 'waiting' });
+  expect(approved()).toEqual([]);
+
+  const third = await only_card();
+  // The card of a command has its own answer.
+  expect((await answer(third.card_id, 'once')).statusCode).toBe(400);
+  expect(state()).toEqual({ state: 'waiting' });
+  await answer(third.card_id, 'allow_command');
+  expect(state()).toEqual({ state: 'allowed' });
+  expect(approved()).toMatchObject([{ name: 'notes', covers: 'reading' }]);
+  expect(await read_by(id, text)).toBe('done');
+
+  // A changed text asks with one card, also when the earlier text still asks for the account.
+  const older = `${text} // older`;
+  expect(await read_by(id, older)).toBe('waiting');
+  const changed = `${text} // changed`;
+  save(changed);
+  const again = await only_card();
+  expect(again.card).toMatchObject({ type: 'command', accounts: [{ account_id: account }] });
+  await answer(again.card_id, 'decline');
+  expect(state()).toEqual({ state: 'declined' });
+  await approvals.settle();
+  expect(cards().filter(({ state }) => state === 'pending')).toEqual([]);
+  // The yes for the text before holds.
+  expect(await read_by(id, text)).toBe('done');
+
+  // Risk: a service that does not answer holds up the other cards, and an old look undoes a new one.
+  let answers!: (none: []) => void;
+  const lists = vi
+    .spyOn(operations.permissions, 'named_in_script')
+    .mockImplementationOnce(() => new Promise((resolve) => (answers = resolve)));
+  save(`${text} // slow`);
+  const command = {
+    text: 'npm test',
+    time_limit_seconds: 9,
+    secret_names: [],
+    safe_to_rerun: true,
+  };
+  const checks = { before: 'done', label: 'Checks', ownership_mode: 'command', command } as const;
+  f.database.write((tx) =>
+    edit_ticket(tx, ticket_id, {
+      edit: { add_stages: [checks] },
+      title_max_chars: 200,
+      principal: ctx.principal,
+      now: 100,
+    }),
+  );
+  const looks = vi.spyOn(approvals, 'settle');
+  approvals.start();
+  const shown = () =>
+    cards().flatMap(({ state, card }) => (state === 'pending' ? [card.accounts.length] : []));
+  await vi.waitFor(() => expect(lists).toHaveBeenCalledTimes(1), { timeout: 5_000 });
+  await vi.waitFor(() => expect(shown()).toEqual([0]));
+  changes.emit();
+  await delay(700);
+  expect(looks).toHaveBeenCalledTimes(1);
+  // The limit ends the wait, and the look after it asks nothing of the service that still waits.
+  await vi.waitFor(() => expect(shown()).toEqual([0, 0]), { timeout: 5_000 });
+  await vi.waitFor(() => expect(looks.mock.calls.length).toBeGreaterThan(1), { timeout: 5_000 });
+  expect(lists).toHaveBeenCalledTimes(1);
+  // The late answer starts a new look by itself.
+  answers([]);
+  await vi.waitFor(() => expect(shown()).toEqual([0, 1]), { timeout: 5_000 });
+  approvals.stop();
+
+  // One card that fails does not hold up the next one.
+  for (const { card_id } of cards().filter(({ state }) => state === 'pending'))
+    await answer(card_id, 'decline');
+  save(`${text} // last`);
+  const more = { ...checks, label: 'Lint', command: { ...command, text: 'npm run lint' } };
+  f.database.write((tx) =>
+    edit_ticket(tx, ticket_id, {
+      edit: { add_stages: [more] },
+      title_max_chars: 200,
+      principal: ctx.principal,
+      now: 100,
+    }),
+  );
+  vi.spyOn(operations.cards, 'record').mockRejectedValueOnce(new Error('not now'));
+  await approvals.settle();
+  expect(shown()).toEqual([1]);
+  await approvals.settle();
+  expect(shown()).toEqual([1, 0]);
+});
+
 test('a refused login and a lost key show signed out, and a new sign-in continues the agent', async () => {
   const { ticket_id, f, operations, connector, runtime, config, sent, call, agent, connect, card } =
     await home();
@@ -963,7 +1184,7 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   cleanups.push(() => real.close({ deadline: monotonic_seconds() + 10 }));
   const { tools } = await real.tools(ada);
   expect(tools.find(({ tool }) => tool === 'send_email')!.effect).toBe('change');
-  await check_connector_borders(process, real.files, { github: MATCHED_TOOLS });
+  await check_connector_borders(process, real.files, { github: MATCHED_TOOLS }, named_tools());
   await check_tool_addresses(runtime.child_processes);
   await check_early_renewal();
   await check_sign_in_faults();

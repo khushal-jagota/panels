@@ -6,20 +6,30 @@
   import { appearance } from "../../lib/appearance.svelte";
   import { panelsOrigin } from "../../lib/appPreview";
   import { registerEscapeCloser } from "../../lib/keyboard/layer.svelte";
-  import { FRAME_HEIGHT_LIMIT, FRAME_SEAL, frameDocument, frameFont, frameLink, frameThemeCss, isWholePage, readFrameMessage, type FrameAct, type FramePress } from "../../lib/proposalCard/frame";
+  import { FRAME_HEIGHT_LIMIT, FRAME_SEAL, frameDocument, frameFont, frameLink, frameStart, frameThemeCss, isWholePage, readFrameMessage, type FrameAct, type FramePress } from "../../lib/proposalCard/frame";
+  import { guessedHeight } from "../../lib/proposalCard/guessedHeight";
   import { keepHeight, lastHeight } from "../../lib/proposalCard/htmlHeights";
   import { queueHtml } from "../../lib/proposalCard/htmlQueue";
+  import { CLOSED_PAGE_ADDRESS } from "../../../../server/shared/closedPages.ts";
+  import { isClosedPage } from "../../lib/proposalCard/filedHtml";
+  import { askOutside } from "../../lib/outsideLink.svelte";
+  import { readAnswersMessage, type AnswerFields, type AnswerPress } from "../../lib/htmlAnswers";
   import { hearAnswers } from "../../lib/htmlAnswersKept.svelte";
   import { markRunning, stoppedThePage } from "../../lib/proposalCard/runMark";
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
 
-  let { id, title: name, read, files = new Set(), part = false, inText = false, scrolls = false, firstHeight, instead, onact, inside, scale = 1, onsay, onstop }: {
+  let { id, address = id, html, title: name, read, isClosed = () => isClosedPage(address), files = new Set(), part = false, inText = false, scrolls = false, firstHeight, instead, onact, onpicture, inside, scale = 1, onsay, onstop, answers = null }: {
     /** Names this HTML. The same HTML always has the same name. For HTML in a part or a text, it is its address. */
     id: string;
     title: string;
-    /** The source of a design. Other HTML loads from its address, in its turn. */
+    address?: string;
+    /** HTML that is here already. It still waits for its turn. */
+    html?: string;
+    /** The source of a design, or of HTML that can come later. Other HTML loads from its address. */
     read?: () => Promise<string>;
+    /** After the read: the agent that wrote this HTML asks first. */
+    isClosed?: () => boolean;
     /** The files that a link in a design can open. */
     files?: ReadonlySet<string>;
     /** HTML in a part or a text has a limit to its height. A design is the whole card. */
@@ -34,6 +44,8 @@
     instead?: Snippet;
     /** A person pressed a button that names an action. `trigger` is its place on the page. */
     onact?: (press: FrameAct, trigger: VirtualElement) => void;
+    /** A person pressed a picture of the card in a design. The number is its place in `cardPictures`. */
+    onpicture?: (at: number) => void;
     /** HTML of ours that goes before the HTML of the writer. The page then fills its place and never scrolls. */
     inside?: string;
     /** A page that fills its place gets a larger window at this scale. */
@@ -42,6 +54,8 @@
     onsay?: (event: MessageEvent, answer: (message: object) => void) => void;
     /** Why the HTML does not run. */
     onstop?: (why: string) => void;
+    /** What was sent from the page. Its forms show it and take no other answer. */
+    answers?: AnswerFields | null;
   } = $props();
   const title = $derived(name || "HTML");
 
@@ -71,14 +85,21 @@
   /** It stays true at the height of the cut, because a page can measure its own window. */
   let tall = $state(false);
   const cut = $derived(part && !scrolls && !whole && tall);
+  const themeCss = (theme: "light" | "dark") => frameThemeCss(theme, wholePage)
+    // Cut HTML would take the wheel from the text around it.
+    + (cut && !full ? "@layer panels{html{overflow:hidden!important}}" : "");
   /** The place before the page has its height. */
-  const expected = untrack(() => (part ? lastHeight(id) ?? firstHeight ?? PART_HEIGHT : 0));
+  const expected = untrack(() => (part ? lastHeight(id) ?? firstHeight ?? (html === undefined ? PART_HEIGHT : Math.min(PART_HEIGHT, guessedHeight(html, Math.min(760, innerWidth - 32)))) : 0));
   /** False while the skeleton stands over the page. */
   let shown = $state(untrack(() => !part));
   const frameHeight = $derived(!shown ? expected : height === null ? (part ? expected : null) : cut ? PART_HEIGHT : Math.min(height, scrolls ? PART_HEIGHT : FRAME_HEIGHT_LIMIT));
   /** The page is too long for a text, so its frame has the address. */
   let source = $state<string | null>(null);
-  const placed = $derived(page !== null || source !== null);
+  /** The page of an agent that asks first runs in a page of the home, which asks for it. */
+  let closedPage = $state.raw<{ attributes: string; styles: string; inside: string; html: string } | null>(null);
+  /** The height of the line over a closed page. */
+  let above = 0;
+  const placed = $derived(page !== null || source !== null || closedPage !== null);
 
   /** While a person points at the column of the card or has just pressed in the HTML, its place does
    *  not get shorter, so the buttons under it stay where they are. */
@@ -86,6 +107,7 @@
   let freeing: ReturnType<typeof setTimeout> | undefined;
   /** When a person last pressed in the HTML. */
   let heardAt = -Infinity;
+  let answerPress = $state.raw<(AnswerPress & { at: number }) | null>(null);
   const column = () => place?.closest("[data-page-scroll]") ?? place;
   // A touch screen has no pointer that rests, and its :hover can come late.
   const pointed = () => matchMedia("(hover: hover)").matches && (column()?.matches(":hover") ?? false);
@@ -125,7 +147,7 @@
     keepPlace();
     endRun();
     endRun = () => {};
-    page = source = null;
+    page = source = closedPage = null;
     height = null;
     tall = false;
     shown = !part;
@@ -139,11 +161,12 @@
     keepPlace();
     stopped = "";
     failure = null;
-    if (read) void read().then((html) => { if (!gone) return put(html); }).catch(fail);
-    else {
-      turn = queueHtml({ address: id, element: () => place, show: put, fail });
-      if (full) turn.first();
-    }
+    if (read) void read().then((html) => { if (!gone) return part ? queue(html) : put(html); }).catch(fail);
+    else queue(html);
+  }
+  function queue(html: string | undefined): void {
+    turn = queueHtml({ address: html === undefined ? address : `data:text/html,${encodeURIComponent(html)}`, element: () => place, show: put, fail });
+    if (full) turn.first();
   }
   function fail(error: unknown): void { failure = error; }
   async function put(html: string | null): Promise<void> {
@@ -151,10 +174,13 @@
     await new Promise((resolve) => setTimeout(resolve, MARK_MS));
     if (gone) return;
     const answer = new Promise<void>((resolve) => { settle = resolve; });
-    if (html === null) source = new URL(id, panelsOrigin()).href;
+    if (html === null) source = new URL(address, panelsOrigin()).href;
     else {
       wholePage = inText && isWholePage(html);
-      page = frameDocument((inside ?? "") + html, frameThemeCss(appearance.theme, wholePage), wholePage ? "page" : part || inside !== undefined ? "part" : "design");
+      const theme = themeCss(appearance.theme);
+      const holds = wholePage ? "page" : part || inside !== undefined ? "part" : "design";
+      if (isClosed()) closedPage = { ...frameStart(theme, holds), inside: inside ?? "", html };
+      else page = frameDocument((inside ?? "") + html, theme, holds);
     }
     // Without this, HTML that does not answer would run on.
     const wait = setTimeout(() => { if (!answered) { stop(); stopped = "did not answer"; } },
@@ -196,15 +222,28 @@
   $effect(() => { if (stopped || failure) onstop?.(stopped || "did not load"); });
   const say = (message: object) => frame?.contentWindow?.postMessage(message, "*");
   $effect(() => {
-    const css = frameThemeCss(appearance.theme, wholePage);
+    const css = themeCss(appearance.theme);
     untrack(() => say({ panels: "theme", css }));
+  });
+
+  let locked = false;
+  const lock = () => say({ panels: "fill", fields: answers, lock: true });
+  $effect(() => {
+    if (answers) lock();
+    else if (locked) say({ panels: "fill", lock: false });
+    locked = answers !== null;
   });
 
   function hear(event: MessageEvent): void {
     if (!frame || event.source !== frame.contentWindow) return;
+    if (answers && readAnswersMessage(event.data)) return lock();
     // Only a proposal that waits for a decision has somewhere to send answers.
     const scope = place?.closest<HTMLElement>("[data-answers-scope]")?.dataset.answersScope;
-    if (scope && hearAnswers(scope, id, name, event.data, say)) return;
+    if (scope && hearAnswers(scope, id, name, event.data, say, closedPage !== null)) return;
+    if (closedPage && event.data?.panels === "waits") return say({ panels: "page", ...closedPage });
+    // A closed page ended itself, and the page around it opens it again without its scripts.
+    if (closedPage && event.data?.panels === "height") above = Number(event.data.top) || 0;
+    if (closedPage && event.data?.panels === "again") { presses?.close(); presses = null; return; }
     const message = readFrameMessage(event.data);
     if (!message) return onsay?.(event, say);
     if (message.kind === "start") {
@@ -214,14 +253,17 @@
         if (data.close) return closeFull();
         if (navigator.userActivation?.isActive === false) return;
         if (data.act !== undefined) {
-          act(data as FrameAct);
+          // On the page of an agent that asks first, each press asks.
+          act({ ...data, direct: data.direct && !closedPage, closed: !!closedPage } as FrameAct);
           // It can come from a focus that the HTML took, so it does not say that a person went there.
           if (!data.direct) return;
         }
         // A press counts only if it is newer than the last focus in the page.
         const at = performance.now() - data.age;
         heardAt = at;
+        if (data.answer) answerPress = { ...data.answer, at };
         if (at > backAt) pressedAt = at;
+        if (data.picture !== undefined) onpicture?.(data.picture);
         if (data.href !== undefined) follow(data.href, data.inPart ? new Set() : files, data.direct === true);
       };
     } else if (message.kind === "ready") {
@@ -249,7 +291,7 @@
       contextElement: pressed,
       getBoundingClientRect: () => {
         const box = pressed.getBoundingClientRect();
-        return new DOMRect(box.left + left * scale, box.top + top * scale, width * scale, height * scale);
+        return new DOMRect(box.left + left * scale, box.top + (above + top) * scale, width * scale, height * scale);
       },
     });
   }
@@ -258,6 +300,7 @@
   function follow(href: string, files: ReadonlySet<string>, direct: boolean): void {
     const target = frameLink(href, { origins: [location.origin, panelsOrigin()], files });
     if (!target || !link || (target.kind === "page" && !direct)) return;
+    if (target.kind === "outside" && closedPage) return askOutside(target.href);
     if (target.kind === "page") closeFull();
     link.href = target.href;
     if (target.kind === "outside") link.target = "_blank";
@@ -291,9 +334,12 @@
     }, 50);
   }
 
+  /** The answer that a person pressed in the HTML a moment ago. The writer of the HTML cannot say it. */
+  export const pressedAnswer = (): AnswerPress | null => (answerPress && within(1000, answerPress.at) ? answerPress : null);
+
   let stopEscape = () => {};
   export async function openFull(): Promise<void> {
-    if (!box || (!part && page === null)) return;
+    if (!box || (!part && page === null && closedPage === null)) return;
     turn?.first();
     opener = document.activeElement as HTMLElement | null;
     if (place) kept = place.offsetHeight;
@@ -349,7 +395,7 @@
       </div>
     {:else}
       {#if placed}
-        <iframe bind:this={frame} class="sp-frame" class:waits={!shown} {title} sandbox={FRAME_SEAL} srcdoc={page ?? undefined} src={source ?? undefined}
+        <iframe bind:this={frame} class="sp-frame" class:waits={!shown} {title} sandbox={FRAME_SEAL} srcdoc={page ?? undefined} src={closedPage ? CLOSED_PAGE_ADDRESS : source ?? undefined}
           onload={() => { if (source) { answered = true; settleHeight(); } }} style:color-scheme={appearance.theme}
           style:height={inside !== undefined ? `${100 / scale}%` : frameHeight === null ? undefined : `${frameHeight}px`}
           style:width={inside !== undefined ? `${100 / scale}%` : undefined} style:transform={scale === 1 ? undefined : `scale(${scale})`}></iframe>

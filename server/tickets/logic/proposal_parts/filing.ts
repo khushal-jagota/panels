@@ -327,6 +327,15 @@ export function filing_instructions(structure: ProposalStructure): string {
   return `File this stage with panels ticket propose, as one text on stdin. ${part_instructions(structure)}`;
 }
 
+/** What the Worker reads on a stage where it designs the card itself. */
+export function card_instructions(has_parts: boolean): string {
+  return [
+    'You decide how this proposal looks. Write its words first. Then ask if a design of your own helps the reader to decide faster.',
+    `If the proposal is short or makes one point, it does not: file ${has_parts ? 'the parts' : 'the text'} as above, and the standard look is right.`,
+    'If it does, for example to compare options, to show a change or to show numbers, read panels structure schema --for proposal. It says how to draw the card, look at it and file it with panels ticket propose --card.',
+  ].join(' ');
+}
+
 /** What the agent reads when Panels still has its last text. */
 export function change_instructions(structure: ProposalStructure, field: string): string {
   const items = structure.filter(is_items).map((part) => `"${part.id}"`);

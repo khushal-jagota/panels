@@ -28,7 +28,7 @@
   import { fieldIsPassedFor, fieldLabelFor, finalApprovalFor, gatingFieldFor, type Lifecycle } from "../lib/lifecycle";
 
   let {
-    name, value, ticketId, draft, ticketStage, approval, note, lifecycle = null, stageState = "upcoming",
+    name, value, ticketId, draft, ticketStage, approval, note, lifecycle = null, stageState = "upcoming", archived = false,
     live, reviewer, afterFail, proposalCard, work, reviews = [], onOpenReview, onSaveValue, onSaveParts
   }: {
     name: string;
@@ -42,6 +42,8 @@
     lifecycle?: Lifecycle | null;
     stageState?: FieldStageVisualState;
     live?: WorkItemTicketFacts;
+    /** Archived with its Manager. A proposal stays to read, and nobody can decide it. */
+    archived?: boolean;
     reviewer: Snippet;
     /** What the command of this stage does after a fail. */
     afterFail?: string | null;
@@ -85,7 +87,9 @@
       <button type="button" class="page-line page-heading step disclosure-row" class:current aria-expanded={open}
         title={passed ? approvalLabel : null} aria-controls={bodyId} onclick={() => open = !open}>
         <span class="page-slot">
-          {#if live?.is_backlogged}
+          {#if live && archived}
+            <span role="img" aria-label="Archived" title="Archived"><PageIcon name="box" /></span>
+          {:else if live?.is_backlogged}
             <span role="img" aria-label={BACKLOGGED} title={BACKLOGGED}><PageIcon name="box" /></span>
           {:else if live?.blocked || live?.group==="blocked"}
             <span class="blocked" role="img" aria-label="Blocked" title="Blocked"></span>
@@ -117,7 +121,9 @@
             {/key}
           </div>
         {/if}
-        {#if proposalCard}
+        {#if proposal && archived}
+          <div class="undecided"></div>
+        {:else if proposalCard}
           {#key proposalKey}
             <WorkerProposalCard {...proposalCard} step bind:this={card} />
           {/key}
@@ -157,6 +163,7 @@
   .proposal-prose:global([inert]) { position:absolute; inset:0 0 auto; }
   .proposal-prose:global([inert]) ~ .work { visibility:hidden; }
   .step-body:has(> .detail) .proposal-prose:global([inert]) { display:none; }
+  .undecided { height:var(--section-pad); }
   .step { flex:1; min-width:0; }
   .blocked { width:var(--space-2); height:var(--space-2); border-radius:var(--radius-pill); background:var(--accent-error); }
   .current .page-name { font-weight:var(--cv-weight-label); color:var(--cv-narration-ink); }

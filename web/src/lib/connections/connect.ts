@@ -1,5 +1,6 @@
 import type { ConnectAttempt, ConnectionAccount, ConnectionPermission, ConnectStarted, ServiceSetup, ToolChoice } from "../../../../server/shared/connections";
 import type { ConnectionCardRowBody } from "../../../../server/shared/conversationView";
+import type { Snippet } from "svelte";
 import { fetchJson } from "../api";
 import { mutateJson } from "../mutate";
 
@@ -14,6 +15,10 @@ export type ConnectRequest = {
   name: string;
   /** The account that signs in again. */
   account?: Pick<ConnectionAccount, "account_id" | "name" | "auth_type">;
+  /** The caller cannot use an account that is connected with a pasted key. */
+  withoutKey?: boolean;
+  /** Stands above Done when the service is connected, and gets the ID of its account. */
+  connected?: Snippet<[string]>;
 };
 /** Opens the one connect sheet, from any screen. */
 export function connectService(request: ConnectRequest): void {
@@ -55,7 +60,7 @@ export const takeBackScript = (accountId: string, approvalId: string): Promise<C
   mutateJson(`${ROOT}/accounts/${accountId}/scripts/${approvalId}`, { method: "DELETE" });
 export const saveConnectionDangerousMode = (enabled: boolean): Promise<unknown> =>
   mutateJson(`${ROOT}/dangerous-mode`, { method: "PUT", body: { enabled } });
-export type CardAnswer = "once" | "always" | "everything" | "decline";
+export type CardAnswer = "once" | "always" | "everything" | "allow_command" | "decline";
 export const answerCard = (cardId: string, answer: CardAnswer): Promise<ConnectionCardRowBody> =>
   mutateJson(`${ROOT}/cards/${cardId}/answer`, { method: "POST", body: { answer } });
 export const undoChange = (cardId: string): Promise<ConnectionCardRowBody> => mutateJson(`${ROOT}/cards/${cardId}/undo`, { method: "POST", body: {} });

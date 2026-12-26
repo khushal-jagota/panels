@@ -42,7 +42,7 @@
   import { askWaitingFor, copyText, dockPreviewText, dockStatusFrom, interruptedFrom, latestUnreadReply, paneFailureFrom, paneHeadStatus, paneTitleFor } from "../../lib/conversation/dockPresentation";
   import type { ConversationJump } from "./viewport/viewportConfiguration";
   import { elapsedTurnTime } from "../../lib/conversation/elapsedTime.svelte";
-  import { formatDuration } from "../../lib/conversation/transcript";
+  import { formatDuration } from "../../../../server/shared/workedLine";
   import { fittedTitle } from "../../lib/conversation/titleFit";
   import { lastTurnFailedFrom } from "../../lib/conversation/whatHappened";
   import type { TranscriptRow } from "../../lib/conversation/transcript";
@@ -85,6 +85,7 @@
     cloudLine = null,
     destinationName,
     accountId = null,
+    runsOnFirstAccount = false,
     onSaveAccount,
     accountLine = null,
     current = { backendKey: null, model: null, reasoningEffort: null },
@@ -184,6 +185,7 @@
     cloudLine?: CloudStatusLine | null;
     destinationName?: string;
     accountId?: string | null;
+    runsOnFirstAccount?: boolean;
     onSaveAccount?: (accountId: string) => void;
     /** What the next conversation runs on, or that the account of this one was removed. */
     accountLine?: { text: string; undo?: () => Promise<void> } | null;
@@ -741,6 +743,7 @@
     {permissionAvailable}
     {userInputAvailable}
       {accountId}
+      {runsOnFirstAccount}
       {onSaveAccount}
       {current}
       {readError}

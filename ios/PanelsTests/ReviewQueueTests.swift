@@ -303,7 +303,7 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertEqual(queue.notice, ReviewNotice(item: proposal, ending: .moved(MovedReviewer(name: "Chief of Staff", principal: chief))))
         XCTAssertEqual(queue.counts(queue.cards([chiefMessage], refusals: [])).newCount, 1, "The notice is not counted")
         reconcile(&queue, [chiefMessage], moved: [proposal.id: MovedReviewer(name: "Wren", principal: wren)])
-        XCTAssertEqual(queue.notice?.reviewer, "Wren")
+        XCTAssertEqual(queue.notice?.movedTo?.name, "Wren")
         XCTAssertEqual(queue.notice?.principal, wren)
         queue.skip(proposal); reconcile(&queue, [chiefMessage], moved: [proposal.id: MovedReviewer(name: "Wren", principal: wren)])
         XCTAssertNil(queue.notice)
@@ -318,7 +318,7 @@ final class ReviewQueueTests: XCTestCase {
             XCTAssertNil(early.notice)
             reconcile(&early, [chiefMessage], moved: moved)
             XCTAssertEqual(early.notice?.item.id, proposal.id)
-            XCTAssertEqual(early.notice?.reviewer, moved[proposal.id]?.name)
+            XCTAssertEqual(early.notice?.movedTo?.name, moved[proposal.id]?.name)
         }
         var saved = ReviewQueue()
         saved.startPass(.new, in: [proposal, chiefMessage]); reconcile(&saved, [proposal, chiefMessage])
@@ -478,6 +478,21 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertEqual(queue.shown?.id, chiefMessage.id)
         queue.finishExit(chiefMessage); reconcile(&queue, [ask])
         XCTAssertEqual(queue.shown?.id, ask.id)
+    }
+
+    /// Risk: two asks of one second share a name, so the answer to the first hides the second.
+    func testAnAnswerHidesOnlyItsOwnAsk() {
+        let asks = ["cc1", "cc2"].map { card in
+            var item = ask
+            item.skipMark = ReviewSkipWireMarks(asks: [card: item.waitingSince])
+            return item
+        }
+        var queue = ReviewQueue()
+        queue.startPass(.new, in: asks)
+        reconcile(&queue, [asks[0]])
+        queue.resolve(asks[0]); queue.finishExit(asks[0])
+        reconcile(&queue, [asks[1]])
+        XCTAssertEqual(queue.shown?.skipMark, asks[1].skipMark)
     }
 
     /// Risk: an ask with no recorded time shares its identity with the next ask in its

@@ -2,6 +2,31 @@
 import type { DriverImportAllowance, DriverNameAllowance } from './check_driver_names.ts';
 
 export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
+  ...[
+    'claude',
+    'cline',
+    'codex',
+    'fx',
+    'kilo',
+    'letta',
+    'maki',
+    'mastracode',
+    'opencode',
+    'qoder',
+    'vibe',
+  ].map((driver_kind) => ({
+    path: 'server/agent_access/program_settings.ts',
+    driver_kind,
+    reason:
+      'One list of settings folders. Each sandbox needs all of them, also of programs without a driver.',
+    until: 'Permanent' as const,
+  })),
+  {
+    path: 'server/memory/brain/gbrain.ts',
+    driver_kind: 'claude',
+    reason: 'GBrain starts Claude by itself and has its own name and setting for it.',
+    until: 'Permanent',
+  },
   {
     path: 'server/drivers/cline/provider_choice.ts',
     driver_kind: 'codex',

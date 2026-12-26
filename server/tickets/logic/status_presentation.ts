@@ -129,9 +129,10 @@ export function ticket_actions(value: Facts, parentSettled: boolean) {
     awaiting_approval: parked && owner,
     awaiting_agent_approval,
     assigned: available && value.stage_ownership === 'user' && !awaiting_agent_approval,
+    review_proposal: parked && owner && !parentSettled,
     review_messages: available && !parentSettled,
     review_requests: active && !parentSettled,
-    deferred_proposal: deferred && owner && value.proposal_field != null,
+    deferred_proposal: deferred && owner && !parentSettled && value.proposal_field != null,
     deferred_messages: deferred && !parentSettled,
   };
 }

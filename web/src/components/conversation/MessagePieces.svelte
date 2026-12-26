@@ -3,15 +3,20 @@
   import { SvelteMap } from "svelte/reactivity";
   import { messageMedia, readLinkedMedia, type MessageMedia as LinkedMediaOfMessage } from "../../lib/chatMediaPreview";
   import { messageArrival, PART_LANDING_STEP_MS, type MessageArrival } from "../../lib/conversation/messageArrival";
-  import { keepUnchangedParts, messageParts, type DrawnPiece, type MediaItem, type MessagePart, type WordsPart } from "../../lib/conversation/messageParts";
+  import { keepUnchangedParts, messageParts, type DrawnPiece, type MessagePart, type WordsPart } from "../../lib/conversation/messageParts";
   import type { LinkedMedia } from "../../lib/conversation/view/contracts";
   import { conversationTextPresentations, TextPresentationRegistry } from "../../lib/conversation/view/textPresentation";
-  import { openMediaViewer } from "../../lib/mediaViewer.svelte";
+  import { pictureOfLink } from "../../lib/pictureText";
   import MarkdownBlock from "../MarkdownBlock.svelte";
+  import { messagePages, type MessagePages, type MessagePagesOf } from "../../lib/chatPages/chatPage";
+  import ChatPage from "./ChatPage.svelte";
+  import ChatPageComing from "./ChatPageComing.svelte";
   import MessageCard from "./MessageCard.svelte";
-  import MessageMedia from "./MessageMedia.svelte";
+  import PictureStrip from "../PictureStrip.svelte";
 
-  let { content, conversationId, presentationRowKey = null, bubble = false, growing = false, footer, backdrops }: {
+  let { content, conversationId, presentationRowKey = null, bubble = false, growing = false, footer, backdrops, pages: givenPages }: {
+    /** The live pages of a message that no conversation row holds. */
+    pages?: MessagePages;
     presentationRowKey?: string | null;
     /** The User's own message: its words have the User's bubble, and its attachments stand above them. */
     bubble?: boolean;
@@ -45,14 +50,22 @@
     };
   }
   const linkedFile = linkedMedia ? (path: string) => linkedMedia()?.[path] ?? null : askForLinks();
+  const rowPages = getContext<MessagePagesOf | undefined>(messagePages);
+  const pages = $derived(bubble || growing ? null : givenPages ?? rowPages?.() ?? null);
+  const kept = $derived(growing ? [] : pages?.places);
   let drawn: MessagePart[] = [];
   const parts = $derived.by(() => drawn = keepUnchangedParts(drawn,
-    messageParts(content, { conversationId, links: linkedFile, attachmentsFirst: bubble, growing })));
+    messageParts(content, { conversationId, links: linkedFile, attachmentsFirst: bubble, growing, pages: kept && { kept } })));
 
   const lastWords = $derived(parts.findLast(part => part.part === "words"));
-  const viewable = $derived(parts.flatMap(part => part.part === "media" ? part.items.filter(item => !item.sending) : []));
-  function open(item: MediaItem, from: HTMLElement): void {
-    openMediaViewer(viewable, viewable.indexOf(item), from);
+  const pictures = $derived(parts.find(part => part.part === "media")?.items ?? []);
+  let strip = $state<PictureStrip>();
+  function press(event: MouseEvent): void {
+    const index = pictureOfLink(event, pictures);
+    if (index < 0 || pictures[index]!.sending) return;
+    event.preventDefault();
+    event.stopPropagation();
+    strip?.open(index, (event.target as Element).closest("a"));
   }
 
   const presentations = getContext<TextPresentationRegistry | undefined>(conversationTextPresentations);
@@ -68,19 +81,33 @@
   {/each}
 {/snippet}
 
-<div class="message-parts" class:is-own={bubble} class:lands data-message-parts>
-  {#each parts as part, index (index)}
+{#snippet media()}
+  {#if pictures.length}
+    <div class="message-part message-pictures" data-message-part="media" style:--part-delay={lands ? `${(parts.length - 1) * PART_LANDING_STEP_MS}ms` : undefined}>
+      <PictureStrip bind:this={strip} items={pictures} {backdrops} />
+    </div>
+  {/if}
+{/snippet}
+
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="message-parts" onclickcapture={press} class:is-own={bubble} class:lands data-message-parts>
+  {#if bubble}{@render media()}{/if}
+  <!-- The strip stands outside the list, so words that arrive do not draw its pictures again. -->
+  {#each parts.filter(part => part.part !== "media") as part, index (index)}
     {#if part.part !== "unfinished"}
       <div class="message-part" style:--part-delay={lands ? `${index * PART_LANDING_STEP_MS}ms` : undefined}
         class:message-words={part.part === "words"} class:c2-bubble={bubble && part.part === "words"} data-message-part={part.part}
         data-conversation-bubble={bubble && part.part === "words" ? "" : undefined}>
         {#if part.part === "words"}{@render words(part)}{#if footer && part === lastWords}{@render footer()}{/if}
-        {:else if part.part === "media"}<MessageMedia items={part.items} {backdrops} onOpen={open} />
+        {:else if part.part === "page" && growing && part.page.html === undefined}<ChatPageComing name={part.page.name} isTall />
+        {:else if part.part === "page"}<ChatPage page={part.page} {conversationId} message={pages} />
+        {:else if part.part === "coming"}<ChatPageComing />
         {:else if part.part === "card"}<MessageCard card={part.card} />
         {:else}<span data-message-upload-reference>Attached file</span>{/if}
       </div>
     {/if}
   {/each}
+  {#if !bubble}{@render media()}{/if}
   {#if footer && !lastWords}
     <div class="message-part message-words c2-bubble" data-conversation-bubble>{@render footer()}</div>
   {/if}
@@ -99,6 +126,7 @@
   .message-part { min-width: 0; max-width: 100%; }
   .message-part:not(.message-words) { display: flex; width: 100%; }
   .is-own > .message-part:not(.message-words) { justify-content: flex-end; }
+  .is-own :global(.picture-track > :first-child) { margin-left: auto; }
   .message-words:not(.c2-bubble) { width: 100%; }
   .c2-bubble {
     background: var(--cv-bubble);

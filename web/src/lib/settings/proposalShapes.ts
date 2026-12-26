@@ -41,7 +41,7 @@ export const canAdd = (proposal: StageProposal, kind: PartKind, into: string): b
  *  ID of one that this page removed (`used`): with the same ID it would look like Undo of that removal. */
 export function addShape(proposal: StageProposal, kind: PartKind, used: ReadonlySet<string>, into = "", target?: string, side: Side = "after"): { proposal: StageProposal; path: string } {
   // Text alone makes a stage that takes words only. Any other shape stands under the words.
-  const start: StageProposal = proposal.structure || kind === "text" ? proposal : { structure: [summary] };
+  const start: StageProposal = proposal.structure || kind === "text" ? proposal : { ...proposal, structure: [summary] };
   const taken = new Set(listOf(start, into).map((part) => part.id));
   const pathOf = (name: string) => (into ? `${into}.${name}` : name);
   let id: string = kind;

@@ -1,4 +1,5 @@
 import { setup as core_setup } from './conversation_core_fixture.ts';
+import { copy_writers } from '../files/page_writers.ts';
 import { copy_sent_back_files } from '../tickets/sent_back_copies.ts';
 import { read_filed_file } from '../tickets/proposal_files.ts';
 import { send_message } from '../message_delivery/service.ts';
@@ -37,7 +38,7 @@ import { apply as apply_decision } from '../tickets/core/decide.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { restart_worker } from '../tickets/worker_restart.ts';
-import { OWNER, PlannerError } from '../core/contracts.ts';
+import { CHIEF, OWNER, PlannerError, type Principal } from '../core/contracts.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
 import {
@@ -1314,6 +1315,15 @@ test('an attachment-only send-back retains streamed files through refusal, TTL, 
   expect(
     db.write((tx) => apply_decision(tx, ticket.id, 'op-streams', command, OWNER, now, uploads)),
   ).toEqual(first);
+  // An agent can send a file of a note too.
+  const sent_by = (uploader: Principal) =>
+    db.write((tx) =>
+      tx.run('UPDATE conversation_video_uploads SET uploader=? WHERE filename=?', [
+        JSON.stringify(uploader),
+        'proof.bin',
+      ]),
+    );
+  sent_by(CHIEF);
   // The Worker's start takes the upload, so the old proposal keeps its own copy first.
   expect((await start_ready_worker_step(ticket.id, files)).started).toBe(false);
   await copy_sent_back_files(
@@ -1324,12 +1334,24 @@ test('an attachment-only send-back retains streamed files through refusal, TTL, 
     () => now,
     async (save) => save(),
   );
+  sent_by(OWNER);
   const { note_files } = read(db, ticket.id).field_approvals.what_changes!.sent_back!;
   expect(note_files!.map((file) => file.name)).toEqual([...expected].map(([name]) => name));
   for (const [i, [, bytes]] of [...expected].entries()) {
     const stored = note_files![i]!.address.split('/').at(-2)!;
     const copy = db.read((sql) => read_filed_file(sql, fixture_path(db), ticket.id, stored));
     expect(readFileSync((copy as { file: string }).file)).toEqual(bytes);
+    // The home knows whose file it is.
+    const agents = [
+      { kind: 'ticket', id: ticket.id },
+      ...(i === 1 ? [{ kind: 'chief', id: '' }] : []),
+    ];
+    expect(db.read((sql) => copy_writers(sql, { kind: 'ticket', id: ticket.id }, stored))).toEqual(
+      expect.arrayContaining(agents),
+    );
+    expect(
+      db.read((sql) => sql.all('SELECT writer FROM file_writers WHERE content_id=?', [stored])),
+    ).toHaveLength(i);
   }
   system.arm_backend_write_failure(id);
   const refused = await start_ready_worker_step(ticket.id, files);

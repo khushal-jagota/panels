@@ -2,6 +2,7 @@ import { dirname } from 'node:path';
 import { UsageEngine } from './conversation/usage/UsageEngine.ts';
 import { run_backend_request } from './executor/backend_controls.ts';
 import type { BackendRequest } from './executor/wire.generated.ts';
+import { access_at_start, acts_without_a_yes } from './agent_access/index.ts';
 import { read_dangerous_mode } from './dangerous_mode/data.ts';
 import { HOME_MACHINE_ID } from './execution_identity.ts';
 import { sourceTestArea } from './measure_sources/testing/routes.ts';
@@ -84,6 +85,8 @@ await startServer({
       on_shutdown: context.revoke_signal,
       publish_event: (event) => record.live_tail.publish_event(event),
       publish_frame: (id, frame) => record.live_tail.publish_frame(id, frame),
+      access_at_start: (program) => database.read((sql) => access_at_start(sql, program)),
+      acts_without_a_yes: (program) => database.read((sql) => acts_without_a_yes(sql, program)),
       dangerous_mode: () => database.read(read_dangerous_mode).enabled,
       publish_status_changed: (id) => record.live_tail.publish_status_changed(id),
       emit_change: () => changes.emit(),

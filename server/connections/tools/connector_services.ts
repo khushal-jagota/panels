@@ -2,12 +2,14 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { getConnectorAssetDirectory } from '@oomol-lab/open-connector';
 import type { ConnectWay } from '../../shared/connections.ts';
+import { circleback } from '../connector/circleback.ts';
+import { google_contacts } from '../connector/google_contacts.ts';
 import { SIGN_IN_ADDRESSES } from '../catalog/sign_in_addresses.ts';
 
 interface Provider {
   service: string;
   displayName: string;
-  auth: Array<{ type: string; authorizationUrl?: string }>;
+  auth: ReadonlyArray<{ type: string; authorizationUrl?: string }>;
 }
 /** The services of the installed connector that a person can connect, and how. */
 export function connector_services(): Array<{
@@ -20,6 +22,7 @@ export function connector_services(): Array<{
     readdirSync(folder)
       .sort()
       .map((file) => JSON.parse(readFileSync(join(folder, file), 'utf8')) as Provider)
+      .concat(google_contacts.definition, circleback.definition)
       .map((provider) => ({
         service: provider.service,
         name: provider.displayName,

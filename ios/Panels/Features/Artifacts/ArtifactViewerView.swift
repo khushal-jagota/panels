@@ -95,7 +95,7 @@ struct ArtifactViewerView: View {
                         share: { Task { await share() } })
                 .equatable()
         }
-        .alert("Couldn’t share artifact", isPresented: Binding(
+        .alert("Couldn’t share file", isPresented: Binding(
             get: { shareError != nil }, set: { if !$0 { shareError = nil } }
         )) {
             Button("OK", role: .cancel) { shareError = nil }
@@ -313,6 +313,7 @@ private struct ArtifactBar: View, Equatable {
     let openInSafari: () -> Void
     let copyLink: () -> Void
     let share: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     nonisolated static func == (old: Self, new: Self) -> Bool {
         old.isPage == new.isPage && old.pageName == new.pageName && old.canGoForward == new.canGoForward
@@ -323,11 +324,11 @@ private struct ArtifactBar: View, Equatable {
         Color.clear.toolbar {
             if isPage {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(action: back) { Image(systemName: "chevron.backward") }.accessibilityLabel("Back")
+                    Button(action: back) { BarIcon("Back", systemImage: "chevron.backward") }.accessibilityLabel("Back")
                 }
             }
             ToolbarItem(placement: .principal) {
-                PanelsSelectableText(InlineMarkdown.label(pageName), font: .preferredFont(forTextStyle: .subheadline), color: UIColor(PanelsTheme.text), lineLimit: 1)
+                PanelsSelectableText(InlineMarkdown.label(pageName), font: typeSize.uiFont(.subheadline), color: UIColor(PanelsTheme.text), lineLimit: 1)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -336,7 +337,7 @@ private struct ArtifactBar: View, Equatable {
                     Button("Open in Safari", systemImage: "safari", action: openInSafari)
                     Button("Copy link", systemImage: "link", action: copyLink)
                     Button("Share", systemImage: "square.and.arrow.up", action: share).disabled(!canShare)
-                } label: { Image(systemName: "ellipsis") }.accessibilityLabel("Artifact actions")
+                } label: { BarIcon("File actions", systemImage: "ellipsis") }.tint(PanelsTheme.text).accessibilityLabel("File actions")
             }
         }
     }
@@ -344,9 +345,10 @@ private struct ArtifactBar: View, Equatable {
 
 struct FileSourceView: View {
     let text: String
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         ScrollView {
-            PanelsSelectableText(text, font: .monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .footnote).pointSize, weight: .regular), color: UIColor(PanelsTheme.text))
+            PanelsSelectableText(text, font: .monospacedSystemFont(ofSize: typeSize.uiFont(.footnote).pointSize, weight: .regular), color: UIColor(PanelsTheme.text))
                 .frame(maxWidth: .infinity, alignment: .leading).padding(PanelsTheme.Space.lg)
         }
     }

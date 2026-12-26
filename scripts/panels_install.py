@@ -10,11 +10,9 @@ import platform
 import sys
 import tarfile
 
-# The release names the systems that it accepts, but an old Python cannot come that far.
-# A test holds these names equal to SUPPORTED_PLATFORMS in
-# server/environments/updates/logic/runtime_contract.ts.
-LINUX_SYSTEMS = ("Debian 13", "Ubuntu 24.04", "Ubuntu 26.04")
-LINUX_SYSTEMS_IN_WORDS = ", ".join(LINUX_SYSTEMS[:-1]) + " and " + LINUX_SYSTEMS[-1]
+PROTECTION_SCRIPT = (
+    "https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_keep_running.sh"
+)
 
 # The Python that comes with macOS is 3.9. Refuse before an import that needs 3.11.
 if sys.version_info < (3, 11) or not hasattr(tarfile, "data_filter"):
@@ -26,9 +24,7 @@ if sys.version_info < (3, 11) or not hasattr(tarfile, "data_filter"):
             if sys.platform == "darwin"
             else "This Linux system is too old for Regular Staff. Its Python is "
             + platform.python_version()
-            + ", and Regular Staff needs 3.11.8 or newer. It runs on "
-            + LINUX_SYSTEMS_IN_WORDS
-            + "."
+            + ", and Regular Staff needs 3.11.8 or newer."
         )
     )
 
@@ -84,6 +80,20 @@ def host_target() -> str:
     )
 
 
+# Before the download, this script cannot read server/installation/names.ts. This is a copy of the
+# names that it uses, in JSON form, and server/installation/names.test.ts compares the two.
+INSTALLED_NAMES: dict[str, dict[str, Any]] = {
+    "mac_home_folder": {"newest": "Library/Application Support/PanelsHome", "earlier": []},
+    "linux_home_folder": {"newest": ".local/share/panels-home", "earlier": []},
+    "home_service": {"newest": "com.panels.home", "earlier": []},
+    "command": {"newest": ".local/bin/panels", "earlier": []},
+    "mac_joined_machine_data_folder": {"newest": "Library/Application Support/Panels/executor-typescript", "earlier": []},
+    "mac_joined_machine_job": {"newest": "com.panels.executor.typescript", "earlier": []},
+    "linux_joined_machine_folder": {"newest": "panels/executor-typescript", "earlier": []},
+    "linux_joined_machine_service": {"newest": "panels-executor-typescript.service", "earlier": []},
+    "linux_protection_file": {"newest": "regular-staff.conf", "earlier": []},
+    "command_temporary_folder_prefix": {"newest": "panels-install-", "earlier": []}
+}
 # This check runs before the download, so it cannot read server/installation/service_definition.ts.
 # A test in server/installation/home.test.ts holds these names equal to that description.
 HOME_LAUNCH_AGENTS = ("", ".machine", ".backup", ".maintenance", ".stall-watchdog")
@@ -155,8 +165,63 @@ def port_is_free(port: int) -> bool:
     return True
 
 
-def refuse_unfinished(root: Path, mark: Any, written: float, target: str) -> NoReturn:
-    """Print a delete command only when the mark proves which install broke off."""
+def release_environment() -> dict[str, str]:
+    """The settings of this shell without those that change how a release runs."""
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("PLAN_", "LD_", "DYLD_"))
+        and key not in ("NODE_OPTIONS", "NODE_PATH")
+    }
+
+
+class HomeDidNotAnswer(ValueError):
+    pass
+
+
+def ask_home(root: Path, request: dict[str, str]) -> dict[str, Any] | None:
+    """One answer of the home's own server/installation/home_control_main.ts. An older home has none."""
+    node = root / "app/node/bin/node"
+    program = root / "app/server/installation/home_control_main.ts"
+    if not (node.is_file() and program.is_file()):
+        return None
+    result = subprocess.run(
+        [node, "--disable-warning=ExperimentalWarning", program],
+        input=json.dumps(request),
+        stdout=subprocess.PIPE,
+        text=True,
+        env=release_environment(),
+        check=False,
+    )
+    if result.returncode or not result.stdout.strip():
+        raise HomeDidNotAnswer("The home did not answer. Read the reason above, then try again.")
+    return dict(json.loads(result.stdout.splitlines()[-1]))
+
+
+def turn_on_if_off(root: Path) -> None:
+    """A home that a person turned off starts again. Any other state changes nothing."""
+    listed = ask_home(root, {"command": "list"})
+    homes = listed["homes"] if listed else ()
+    if not any(
+        home["root"] == str(root.resolve()) and home["state"] in ("off", "partly")
+        for home in homes
+    ):
+        return
+    say("Regular Staff is already on this computer, but not all of it runs. Turning it on.")
+    answer = ask_home(root, {"command": "turn_on", "root": str(root)})
+    if answer is None or answer["answer"] != "on":
+        raise ValueError(answer["reason"] if answer else "The home did not answer.")
+    say(f"Regular Staff is on again. Open {answer['address']} on this machine.")
+    raise SystemExit(0)
+
+
+def refuse_unfinished(
+    root: Path, mark: Any, written: float, target: str, remove_unfinished: bool
+) -> None:
+    """Print a delete command only when the mark proves which install broke off.
+
+    With --remove-unfinished, return if the release's installer can remove the folder itself.
+    """
     if not (
         isinstance(mark, dict)
         and mark.get("root") == str(root.resolve())
@@ -183,6 +248,7 @@ def refuse_unfinished(root: Path, mark: Any, written: float, target: str) -> NoR
             raise ValueError(
                 "The last install is still running. Wait for it to finish, then run the command again."
             )
+    files: list[Path] = []
     remove = f"rm -rf {shlex.quote(str(root))}"
     if target == "linux":
         units = Path.home() / ".config/systemd/user"
@@ -198,14 +264,21 @@ def refuse_unfinished(root: Path, mark: Any, written: float, target: str) -> NoR
             remove += (
                 f" && rm -f {shlex.join(map(str, files))} && systemctl --user daemon-reload"
             )
+    if remove_unfinished and not files:
+        return
     raise ValueError(
         "The last install did not finish. Remove what it left with this command, then install "
         f"again: {remove}"
     )
 
 
-def refuse_existing(root: Path, service: str, port: int, target: str) -> NoReturn:
-    """Say what is in the folder: an install that runs, one that is off, or one that broke off."""
+def refuse_existing(
+    root: Path, service: str, port: int, target: str, remove_unfinished: bool = False
+) -> None:
+    """Say what is in the folder: an install that runs, one that is off, or one that broke off.
+
+    Return only for a folder that the release's installer can remove with --remove-unfinished.
+    """
     units = Path.home() / ".config/systemd/user"
     definition = (
         Path.home() / f"Library/LaunchAgents/{service}.plist"
@@ -221,9 +294,22 @@ def refuse_existing(root: Path, service: str, port: int, target: str) -> NoRetur
             except ValueError:
                 mark = None
     except (FileNotFoundError, NotADirectoryError):
-        pass
+        # A power loss can come before the mark is complete.
+        if (
+            remove_unfinished
+            and root.is_dir()
+            and all(entry.name == "installation-unfinished.json.new" for entry in root.iterdir())
+        ):
+            return
     else:
-        refuse_unfinished(root, mark, written, target)
+        return refuse_unfinished(root, mark, written, target, remove_unfinished)
+    if (root / "data/planner.db").is_file():
+        try:
+            turn_on_if_off(root)
+        except HomeDidNotAnswer:
+            # Without its start file, the words below would tell the person to move the folder away.
+            if not definition.is_file():
+                raise
     if not (root / "data/planner.db").is_file() or not definition.is_file():
         raise ValueError(
             f"This folder already exists: {root}. Move it away, or choose another folder with --root."
@@ -280,6 +366,20 @@ def turn_on_lingering() -> None:
     )
 
 
+def offer_protection() -> None:
+    """One administrator command stops a plain kill from ending all services of this person."""
+    folder = Path(f"/etc/systemd/system/user@{os.getuid()}.service.d")
+    names = INSTALLED_NAMES["linux_protection_file"]
+    if any((folder / name).exists() for name in (names["newest"], *names["earlier"])):
+        return
+    name = pwd.getpwuid(os.getuid()).pw_name
+    say(
+        "\nAn agent can end Regular Staff on this computer by accident. To prevent that, run this "
+        "command once. It asks for your administrator password, and nothing restarts.\n"
+        f"curl --proto '=https' -fsSL {PROTECTION_SCRIPT} | sudo sh -s -- {shlex.quote(name)}"
+    )
+
+
 def preflight(args: argparse.Namespace, target: str) -> None:
     """Refuse host and namespace conflicts before downloads or installation writes."""
     root = args.root
@@ -287,7 +387,7 @@ def preflight(args: argparse.Namespace, target: str) -> None:
         raise ValueError("The installation root must not contain control characters.")
     if args.command == "home":
         # A server that moved away and back is in a numbered folder. The first folder can be gone.
-        # desktop/src/this_mac/setup.ts has the same rule.
+        # desktop/src/this_computer/setup.ts has the same rule.
         numbers = [
             int(match[1])
             for entry in (root.parent.iterdir() if root.parent.is_dir() else ())
@@ -300,8 +400,9 @@ def preflight(args: argparse.Namespace, target: str) -> None:
         if args.command == "join" and target == "darwin":
             raise ValueError(f"This Mac already does work for a Regular Staff server: {root}")
         if args.command == "home":
-            refuse_existing(root, args.service, args.port, target)
-        raise ValueError(f"This folder already exists: {root}. Choose another one with --root.")
+            refuse_existing(root, args.service, args.port, target, args.remove_unfinished)
+        else:
+            raise ValueError(f"This folder already exists: {root}. Choose another one with --root.")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", args.service):
         raise ValueError("Use a service name with letters, numbers, dots, and hyphens.")
     if not 1 <= args.port <= 65535:
@@ -315,7 +416,7 @@ def preflight(args: argparse.Namespace, target: str) -> None:
             )
         # Two machine codes in one account would both claim the agents' account skill links. A test
         # home has its own agent folders.
-        joined = Path.home() / "Library/Application Support/Panels/executor-typescript"
+        joined = Path.home() / INSTALLED_NAMES["mac_joined_machine_data_folder"]["newest"]
         if target == "darwin" and not args.isolated_providers and os.path.lexists(joined):
             raise ValueError(
                 "This Mac already does work for another Regular Staff server. One macOS account "
@@ -815,12 +916,33 @@ def extract_bootstrap(archive: Path, destination: Path, digest: str, command: st
         packed.extractall(destination, members=members, filter=safe_member)
 
 
-def check_linux_contract(contract: dict[str, Any]) -> None:
-    """Check loader prerequisites before the download, and before the sealed runtime can start."""
+def linux_release() -> dict[str, str]:
     try:
-        release = platform.freedesktop_os_release()
+        return platform.freedesktop_os_release()
     except OSError:
-        release = {}
+        return {}
+
+
+def tested_linux(contract: dict[str, Any]) -> bool:
+    """A tested system, or one that names a tested system as its base."""
+    release = linux_release()
+    family = release.get("ID_LIKE", "").split()
+    return any(
+        (item["distribution"], item["version"]) == (release.get("ID"), release.get("VERSION_ID"))
+        or (
+            item["distribution"] in family
+            and "codename" in item
+            and item["codename"] == release.get(item["distribution"].upper() + "_CODENAME")
+        )
+        for item in contract["platforms"]
+    )
+
+
+def minimum_glibc(contract: dict[str, Any]) -> str:
+    """The home of a package without this fact updates only on the exact systems that it names."""
+    if "minimum_glibc" in contract:
+        return str(contract["minimum_glibc"])
+    release = linux_release()
     supported = next(
         (
             item
@@ -839,13 +961,22 @@ def check_linux_contract(contract: dict[str, Any]) -> None:
             release[key] for key in ("NAME", "VERSION_ID") if release.get(key)
         ) or "this Linux system"
         raise ValueError(f"Regular Staff does not run on {system}. It runs on {names}.")
+    return str(supported["minimum_glibc"])
+
+
+def check_linux_contract(contract: dict[str, Any]) -> None:
+    """Check loader prerequisites before the download, and before the sealed runtime can start."""
+    minimum = minimum_glibc(contract)
     libc, version = platform.libc_ver()
-    if libc != "glibc" or tuple(map(int, version.split("."))) < tuple(
-        map(int, supported["minimum_glibc"].split("."))
-    ):
+    if libc != "glibc":
         raise ValueError(
-            f"The C library of this system is too old. Regular Staff needs glibc "
-            f"{supported['minimum_glibc']} or newer. Update the system, then run the command again."
+            "This system does not have the C library that Regular Staff needs: "
+            f"glibc {minimum} or newer."
+        )
+    if tuple(map(int, version.split("."))) < tuple(map(int, minimum.split("."))):
+        raise ValueError(
+            f"The C library of this system is too old: glibc {version}. Regular Staff needs glibc "
+            f"{minimum} or newer. Update the system, then run the command again."
         )
     feature_sets = [
         set(line.split(":", 1)[1].split())
@@ -965,6 +1096,10 @@ def parser() -> argparse.ArgumentParser:
         "--skip-command-link", action="store_true",
         help="Home only: leave ~/.local/bin/panels untouched and use ROOT/app/bin/panels.",
     )
+    result.add_argument(
+        "--remove-unfinished", action="store_true",
+        help="Home only: remove what an install that broke off left, then install.",
+    )
     result.add_argument("--home")
     result.add_argument("--machine-id")
     return result
@@ -982,6 +1117,7 @@ INSTALLER_REFUSAL = "Home setup refused: "
 # A last line for a person who has the source code, and a repeat of what this script says.
 UNUSED_LINES = ("Next steps: see ops/", "Use this home's command: ")
 STOPPED = "Stopped. Nothing was installed. Run the command again when you are ready."
+STOPPED_TOO_LATE = "The stop came too late: Regular Staff is installed."
 
 
 class HomeInstallerOutput:
@@ -1090,6 +1226,7 @@ def run_installer(
 
 def main() -> None:
     args = parser().parse_args()
+    stopped = STOPPED
     try:
         target = host_target()
         if args.command == "join" and args.skip_command_link:
@@ -1100,12 +1237,9 @@ def main() -> None:
             raise ValueError("An Apple Silicon join uses fixed paths. Omit --root.")
         if args.command == "join" and target == "darwin" and args.isolated_providers:
             raise ValueError("Isolated provider homes are a Linux join option.")
-        args.service = args.service or "com.panels.home"
-        default_root = (
-            Path.home() / "Library/Application Support/PanelsHome"
-            if target == "darwin"
-            else Path.home() / ".local/share/panels-home"
-        )
+        args.service = args.service or INSTALLED_NAMES["home_service"]["newest"]
+        home_folder = "mac_home_folder" if target == "darwin" else "linux_home_folder"
+        default_root = Path.home() / INSTALLED_NAMES[home_folder]["newest"]
         if args.command == "join":
             if args.time_zone is not None:
                 raise ValueError("Use --time-zone only for a home installation.")
@@ -1115,19 +1249,18 @@ def main() -> None:
                 )
             if target == "darwin":
                 # The join step owns the fixed paths. Preflight checks the state folder and the job.
-                default_root = (
-                    Path.home() / "Library/Application Support/Panels/executor-typescript"
-                )
-                args.service = "com.panels.executor.typescript"
+                data_folder = INSTALLED_NAMES["mac_joined_machine_data_folder"]["newest"]
+                default_root = Path.home() / data_folder
+                args.service = INSTALLED_NAMES["mac_joined_machine_job"]["newest"]
             else:
                 xdg_data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
                 if args.root is None and not xdg_data.is_absolute():
                     raise ValueError("Linux executor XDG_DATA_HOME must be absolute.")
-                default_root = xdg_data / "panels/executor-typescript"
-                args.service = "panels-executor-typescript.service"
+                default_root = xdg_data / INSTALLED_NAMES["linux_joined_machine_folder"]["newest"]
+                args.service = INSTALLED_NAMES["linux_joined_machine_service"]["newest"]
         args.root = (args.root or default_root).expanduser().absolute()
         preflight(args, target)
-        command_link = Path.home() / ".local/bin/panels"
+        command_link = Path.home() / INSTALLED_NAMES["command"]["newest"]
         if args.command == "home" and not args.skip_command_link and os.path.lexists(command_link):
             args.skip_command_link = True
             say(
@@ -1137,9 +1270,8 @@ def main() -> None:
         if args.archive is None:
             # desktop/scripts/prove_server_setup.mjs waits for this line.
             say("Looking for the newest version.")
-        with tempfile.TemporaryDirectory(
-            prefix="panels-install-", dir=temporary_folder(target)
-        ) as temporary:
+        prefix = INSTALLED_NAMES["command_temporary_folder_prefix"]["newest"]
+        with tempfile.TemporaryDirectory(prefix=prefix, dir=temporary_folder(target)) as temporary:
             # Node resolves the entry module. Keep argv on that same path even
             # when macOS supplies a /var alias for its /private/var temp folder.
             work = Path(temporary).resolve()
@@ -1156,15 +1288,11 @@ def main() -> None:
             if target == "linux":
                 if args.command == "join":
                     linux_node = linux_executor_node(payload, receipt["revision"])
-                check_linux_contract(
-                    json.loads((payload / "manifest.json").read_text())["runtime_contract"]
-                )
-            environment = {
-                key: value
-                for key, value in os.environ.items()
-                if not key.startswith(("PLAN_", "LD_", "DYLD_"))
-                and key not in ("NODE_OPTIONS", "NODE_PATH")
-            }
+                contract = json.loads((payload / "manifest.json").read_text())["runtime_contract"]
+                check_linux_contract(contract)
+                if not tested_linux(contract):
+                    say("We did not test Regular Staff on this system.")
+            environment = release_environment()
             if args.command == "home":
                 node = payload / "node/bin/node"
                 if not node.is_file() or node.is_symlink() or not os.access(node, os.X_OK):
@@ -1177,6 +1305,7 @@ def main() -> None:
                     **({"owner_time_zone": args.time_zone} if args.time_zone is not None else {}),
                     "isolated_providers": args.isolated_providers,
                     "skip_command_link": args.skip_command_link,
+                    **({"remove_unfinished": True} if args.remove_unfinished and os.path.lexists(args.root) else {}),
                     "archive": str(archive),
                     "archive_sha256": receipt["archive_sha256"],
                     "revision": receipt["revision"],
@@ -1218,13 +1347,18 @@ def main() -> None:
             if args.command == "join":
                 say("Installing. This takes about a minute.")
                 run_installer(command, json.dumps(value), environment)
+                stopped = STOPPED_TOO_LATE
+                if target == "linux":
+                    offer_protection()
                 return
-            if target == "linux":
+            # The installer of a newer package does this itself.
+            if target == "linux" and "minimum_glibc" not in contract:
                 turn_on_lingering()
             say("Installing Regular Staff. This takes about a minute.")
             output = HomeInstallerOutput()
             try:
                 run_installer(command, json.dumps(value), environment, read_line=output.line)
+                stopped = STOPPED_TOO_LATE
             except subprocess.CalledProcessError:
                 raise ValueError(output.reason()) from None
             except SystemExit:
@@ -1232,7 +1366,7 @@ def main() -> None:
                 if not os.path.lexists(args.root):
                     end = STOPPED
                 elif output.refusal is None:
-                    end = "The stop came too late: Regular Staff is installed."
+                    end = STOPPED_TOO_LATE
                 else:
                     end = f"Regular Staff setup refused: {output.refusal}"
                 print(f"\n{end}", file=sys.stderr)
@@ -1243,8 +1377,10 @@ def main() -> None:
             say(f"It opens in your browser. The address is {address}")
         else:
             say(f"Open {address} in a browser on this computer.")
+        if target == "linux":
+            offer_protection()
     except KeyboardInterrupt:
-        print(f"\n{STOPPED}", file=sys.stderr)
+        print(f"\n{stopped}", file=sys.stderr)
         raise SystemExit(128 + signal.SIGINT) from None
     except DownloadLimit as error:
         print(f"Regular Staff setup refused: {error}", file=sys.stderr)

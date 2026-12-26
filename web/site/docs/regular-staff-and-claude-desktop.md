@@ -1,46 +1,39 @@
 ---
-description: Both can run Claude on many jobs at once. Choose by the part that you want to play.
+description: Keep Claude, and get a staff around it that hands out the work, checks it and learns how you like it.
 ---
-Claude desktop and Regular Staff can both run Claude Code on many jobs at once, on your own Claude plan. Stay with Claude desktop if you want to work with Claude yourself. Choose Regular Staff if you would rather judge a plan and a result for each job, and let a Manager check the rest.
+Regular Staff puts Claude to work as part of a staff. A Manager hands out the jobs, checks what comes back and learns how you like things. You keep your Claude plan, and stop being the one who holds ten chats together.
 
-## What part do you want to play?
+Claude is good at the work. The part that is left for you is around it: start the next job, read the result, say again what you said last week. That is what a [[Managers|Manager]] is for.
 
-Both can tell you when a job needs you. In Claude desktop, [Projects](https://code.claude.com/docs/en/claude-projects#see-what-needs-you-in-overview) (a beta that not everyone has yet) lists what is "Waiting on you". The choice is what you do next: work in each chat and in the code, or judge what comes back.
+## A delete button, done well
 
-## What Claude desktop does better
+You want people to be able to delete their account in your app. With the [[Packages|Coding package]], you keep the plan and the finished change for yourself.
 
-It is made for working close to the job, as its [guide](https://code.claude.com/docs/en/desktop) shows:
+1. A [[Workers|Worker]] reads your code and plans a button that removes the account and all its data at once. You press **Send back** and write: "Keep the data for 30 days, so that people can come back." Nothing is built yet.
+2. Claude builds it. Then Codex, which did not write the code, checks it, and finds that a deleted account still gets the newsletter. It goes back.
+3. You see the finished change. The button stands next to **Save**, so you write: "Move it to the bottom of the page."
+4. You approve, and it goes into your code.
 
-- You comment on a changed line, and Claude makes the change.
-- You watch your app run beside the chat.
-- You can have it ask before each edit and command.
-- Cloud sessions go on when your computer is off.
-- It runs on Windows, macOS and Linux (in beta), with [iPhone and Android apps](https://code.claude.com/docs/en/mobile).
-- It works with your calendar, messages and other connected apps.
+Two decisions were yours, and they came to you. The missed newsletter was found and repaired before you saw anything.
 
-## One change, from start to finish
+## Claude and Codex in one staff
 
-You want a button that lets people delete their account. In Regular Staff, with the [[Packages|Coding package]], you keep two steps for yourself: the plan and the finished change.
+You choose which agent does which work. The Coding package suggests Codex to build a change and Claude to design a screen. Each uses [[AI accounts|your own account]], and one can check the other. What needs you from both comes one card at a time in [[Review]].
 
-1. A [[Workers|Worker]] reads your code and hands in a plan: the button removes the account and all its data at once. You press **Send back** and write: "Keep the data for 30 days, so that people can come back."
-2. You approve the new plan, and the Worker builds it.
-3. In the finished change, the delete button is next to **Save**. You send it back: "Move it to the bottom of the page."
-4. You approve, and the change goes into your code. The Manager checked the other steps, so no card came to you for them.
+## The next morning, it goes on
 
-For one job, the two are close. Claude desktop has a [plan mode](https://code.claude.com/docs/en/permission-modes#analyze-before-you-edit-with-plan-mode), which shows you a plan before it starts the work, and you can comment on the changed lines.
+Tell [[The Boss]]: "Every morning, write the answers to my mail and show them to me." You get a Manager for it. It reads how you answered before, and writes down what you correct. Later, [[How Regular Staff becomes more autonomous without you losing control|you let it send the usual ones]].
 
-## Ten changes at once
+Your staff works on your Mac, on a server in the cloud that the app sets up, or [[Cloud computers|on a cloud computer for one task]]. You set your accounts and permissions [[Connections|in one place]], and every agent starts with them.
 
-The difference grows with the number of jobs. In Claude desktop, you choose plan mode or say when Claude must stop for you, and you open a thread to read what it did. A thread can fix failed checks, and you can ask for a code review by an agent.
+## Who Claude desktop is for
 
-In Regular Staff, a job comes with its [[Stages|steps]], and each has a [[Reviewers|Reviewer]]: you, a [[Managers|Manager]] or nobody. A Manager is an agent that approves a plan or a result, or sends it back. What it checks does not come to you. The steps that you kept arrive in [[Review]], ready to answer. More agents. Less to watch.
+[Claude desktop](https://code.claude.com/docs/en/desktop) is Anthropic's app for chat, office work and code with Claude. You can start in a [plan mode](https://code.claude.com/docs/en/permission-modes#analyze-before-you-edit-with-plan-mode), comment on changed lines and watch your app run beside the chat.
 
-## Claude and Codex in one Review
+**Choose Claude desktop** if you want to do the work together with Claude, in the chat.
 
-Claude desktop runs Claude. Regular Staff runs Claude Code, Codex and other agents, each with your own account. You choose which agent does each kind of job: the Coding package suggests Codex to build a change and Claude to design a screen. What waits for you from both is in the same Review.
+**Choose Regular Staff** if you want Claude to do it as part of a staff, and to see it when it is good.
 
-## What you need
-
-Regular Staff is free, and you pay your AI companies as before. Your agents run on a Mac with Apple silicon or a Linux server, which must stay on while they work. On Windows you use a browser, and there is no Android app. The iPhone app is a beta, and on the phone, [[Notifications|notifications come from the browser version]]. [[Install it]] has the steps.
+You can use both on [[Can I use my Claude or ChatGPT plan?|the same Claude plan]]. Regular Staff is free. [[Install it]] and give it a job that you would normally start in a chat.
 
 _Checked on 25 December 2026. What we say about Claude desktop comes from Anthropic's [docs](https://code.claude.com/docs/en/desktop). It changes often, so check there for what is new._

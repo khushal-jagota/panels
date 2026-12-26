@@ -1,3 +1,4 @@
+import { self_improving_staff_is_shown } from '../memory/shown.ts';
 import { NO_FURTHER_REVIEW } from '../shared/identity.ts';
 import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 /** Runtime handlers load only after selection. */
@@ -56,10 +57,15 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   const by_path = new Map<string, CliCommand>([['', root]]);
   const group_audiences = new Map<string, Audience>();
-  const group = (path: string, description: string, audience: Audience | null = null) => {
+  const group = (
+    path: string,
+    description: string,
+    audience: Audience | null = null,
+    settings: { hidden?: boolean } = {},
+  ) => {
     const words = path.split(' ');
     const current = new CliCommand(words, description);
-    by_path.get(words.slice(0, -1).join(' '))!.addCommand(current);
+    by_path.get(words.slice(0, -1).join(' '))!.addCommand(current, settings);
     by_path.set(path, current);
     if (audience) group_audiences.set(path, audience);
     return current;
@@ -668,8 +674,9 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       description:
         'Account of that backend, by name (panels account list). Default: the default account.',
     }),
-    option('goal_file', '--goal-file <FILE>', readable_file, {
-      description: 'Read the Manager purpose from this file, or - for stdin.',
+    option('frame_file', '--frame-file <FILE>', readable_file, {
+      description:
+        'What the User wants, in their words, from this file or - for stdin. It goes into the instructions that the Manager keeps in its folder.',
     }),
     json_output(),
   ]);
@@ -687,18 +694,17 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     json_output(),
   ]);
-  const tickets_to = (which: string) =>
-    option('tickets_to', '--tickets-to <HOLDER>', text, {
-      description: `Who takes its ${which}: chief for The Boss, or a Manager id. Their Workers keep going.`,
-    });
   command(
     'manager archive',
-    'Stop a Manager and keep its record. User and The Boss only. Restore brings it back.',
-    [MANAGER_ID(), tickets_to('open Tickets'), json_output()],
+    'Stop a Manager and all its Workers, and keep them together. No Ticket moves. User and The Boss only. Restore brings them all back.',
+    [MANAGER_ID(), json_output()],
   );
   command('manager delete', 'Delete one Manager permanently. User and The Boss only.', [
     MANAGER_ID(),
-    tickets_to('Tickets, open and done'),
+    option('tickets_to', '--tickets-to <HOLDER>', text, {
+      description:
+        'Who takes its Tickets, open and done: chief for The Boss, or a Manager id. Their Workers keep going.',
+    }),
     option('delete_tickets', '--delete-tickets', boolean, {
       default: false,
       description:
@@ -758,9 +764,9 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     MANAGER_ID(),
     json_output(),
   ]);
-  command('manager set', 'Change one Manager field. The goal field is its purpose.', [
+  command('manager set', 'Change one Manager field.', [
     MANAGER_ID(),
-    argument('field', '<FIELD>', choice(['goal', 'project', 'project-id', 'recap', 'title']), {}),
+    argument('field', '<FIELD>', choice(['project', 'project-id', 'recap', 'title']), {}),
     ...text_input('value'),
     option('clear', '--clear', boolean, { default: false, description: 'Clear a nullable field.' }),
     json_output(),
@@ -779,7 +785,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     [
       argument('manager_id', '[MANAGER_ID]', text, {}),
       argument('part_names', '[PART_NAMES...]', text, {
-        description: 'Parts to print: goal, recap. Separate them by spaces or commas.',
+        description: 'Parts to print: recap.',
       }),
       json_output(),
     ],
@@ -1018,6 +1024,19 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
+  group('memory', 'Use the memory of this Regular Staff (GBrain), when it is on.', 'everyone', {
+    hidden: !self_improving_staff_is_shown(),
+  });
+  command('memory commands', 'List the commands of GBrain, or show one with its fields.', [
+    argument('name', '[NAME]', text, {}),
+    json_output(),
+  ]);
+  command('memory use', 'Run one command of GBrain with its fields as a JSON object.', [
+    argument('name', '<NAME>', text, { required: true }),
+    json_input(),
+    json_output(),
+  ]);
+
   group(
     'review-page',
     'Make the final page of Review as HTML: the page that shows when no card is left.',
@@ -1238,7 +1257,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   );
   command(
     'send-message',
-    'Send one message to the User, The Boss, a Ticket, or a Manager.',
+    'Send one message to the User, The Boss, a Ticket, or a Manager. HTML in a message to the User runs in the chat, as in a proposal: a complete `<div>...</div>` that starts on its own line, or `![Name](/files/.../page.html)` alone on its line. The home keeps a copy with the local pictures. A form with `data-answers` sends what the User chose back as one message, once for each page. HTML in a code block stays code.',
     [
       option('owner', '--owner', boolean, { default: false, description: 'Send to the User.' }),
       option('chief', '--chief', boolean, {
@@ -1279,7 +1298,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   });
 
   const skill_change_help =
-    "The User can edit skills directly. The Boss must first get the User's explicit approval in chat for the exact change. If the proposal changes, The Boss must ask again. The server checks roles and does not check consent. Workers and Managers can propose changes but cannot edit skills.";
+    "The User can edit skills directly. The Boss must first get the User's explicit approval in chat for the exact change. If the proposal changes, The Boss must ask again. The User can give The Boss a lasting permission to change skills without this approval. The server checks roles and does not check consent. Workers and Managers can propose changes but cannot edit skills.";
   const worker_type_save_help =
     "A save also writes the skill of the Worker type. The Boss and Managers must first get the User's explicit approval in chat for the exact change. If the change is different after that, ask again. The one exception is a message from the Proposal part of a Worker type page: The Boss answers it with structure answer. The server does not check consent. Only the User and The Boss can delete a Worker type.";
   const skill_change_command = (
@@ -1484,6 +1503,10 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         description:
           'Say that you read the note of the last decision, by the number of its proposal. Needed only for a note that came during your turn.',
       }),
+      option('card', '--card <FILE>', readable_file, {
+        description:
+          'Design the card of this proposal, on a Stage that lets its Worker do so. The JSON file holds "structure" and "design". See panels structure schema --for proposal.',
+      }),
       json_output(),
     ]),
     { audience: 'worker' },
@@ -1621,7 +1644,14 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     'Say which parts the proposal of a Stage has, and how its card looks.',
     'data',
   );
-  command('structure schema', 'Show how to write a structure and a design.', [json_output()]);
+  command('structure schema', 'Show how to write a structure and a design.', [
+    option('for', '--for <WHAT>', choice(['stage', 'proposal']), {
+      description:
+        'stage: one look for each proposal of a Stage. proposal: the look of the one that you file now.',
+      default: 'stage',
+    }),
+    json_output(),
+  ]);
   command(
     'structure preview',
     'Check a structure file, draw its card on web and phone, and show the text for the agent.',
@@ -1629,7 +1659,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       json_input(),
       option('content', '--content <FILE>', readable_file, {
         description:
-          'Fill the card with this proposal text. Its files count from its folder. Default: sample content.',
+          'Fill the card with this proposal text. Its files count from its folder, and artifacts/ is the one of your Ticket. Default: sample content.',
       }),
       out_folder(),
       json_output(),

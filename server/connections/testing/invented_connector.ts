@@ -55,6 +55,7 @@ export class InventedConnector implements Connector {
   protected actions(): readonly InventedAction[] {
     return [
       ['list_notes', 'read'],
+      ['list_conversations', 'read'],
       ['add_note', 'write'],
       ['unlabelled', 'destructive'],
     ].map(([name, operationType]) => ({
@@ -116,7 +117,8 @@ export class InventedConnector implements Connector {
     }
     if (path.endsWith('/connect/api-key')) {
       const id = 'login-' + ++this.made;
-      this.logins.set(id, { key: this.key, service: 'github', person: this.person });
+      const service = path.split('/')[3]!;
+      this.logins.set(id, { key: this.key, service, person: this.person });
       return data(login(id));
     }
     if (path.endsWith('/connect/custom-credential')) {

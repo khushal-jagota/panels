@@ -26,6 +26,8 @@ export interface WorkspaceBlocker {
   title: string;
   stage: string;
   href: string;
+  /** It waits, archived with its Manager. */
+  archived: boolean;
 }
 
 export interface WorkspaceBlockers {
@@ -96,10 +98,14 @@ export interface ValidWorkspaceTicket
   manager: Principal;
   deadline: string | null;
   starting_branch: string | null;
+  without_memory: boolean;
+  slowed_down: readonly string[];
   project_id: string | null;
   project: string | null;
   manager_id: string | null;
   manager_title: string | null;
+  /** When its Manager was archived, and this Ticket with it. */
+  manager_archived_at: number | null;
   conversation_id: string | null;
   recap: string;
   /** The resource body carries the recap's two times; the plain HTTP answer omits them. */

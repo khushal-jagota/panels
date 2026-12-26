@@ -7,17 +7,15 @@ import type {
   PermissionSnapshot,
   ScriptCovers,
 } from '../../../shared/connections.ts';
-import type { AskedTool, BuiltInScript, ConnectionScript } from '../../contracts.ts';
+import type {
+  AskedTool,
+  BuiltInScript,
+  ConnectionScript,
+  ScriptApproval,
+} from '../../contracts.ts';
 import { tool_choice } from './choices.ts';
-import { is_raw_read } from './raw_reads.ts';
+import { has_list, is_listed_read } from './built_in_scripts.ts';
 
-export interface ScriptApproval {
-  built_in: boolean;
-  script_id: string;
-  /** Null for a script of Regular Staff itself. */
-  sha256: string | null;
-  covers: ScriptCovers;
-}
 export interface AccountFacts {
   service: string;
   service_name: string;
@@ -59,6 +57,19 @@ export function decide(
       signed_out: true,
       reason: `${service_name} is signed out. Ask the User with \`panels service request ${service}\`.`,
     };
+  const approval = script && approval_of(account.scripts, script);
+  if (script && 'built_in' in script) {
+    // The choices of the account are for agents. Only the approval counts for our own script.
+    if (approval === null) return blocked(`${script.name} is not approved for ${service_name}.`);
+    const named = actions === 'request' ? actions : actions.map(({ tool }) => tool);
+    const { built_in } = script;
+    return (approval === 'everything' && !has_list(built_in)) ||
+      is_listed_read(built_in, service, named, input)
+      ? { state: 'run' }
+      : blocked(
+          `${script.name} cannot do this with ${service_name}. It is not in its list of reads.`,
+        );
+  }
   const choices = (actions === 'request' ? [null] : actions).map((action) => ({
     action,
     choice: tool_choice(
@@ -69,13 +80,7 @@ export function decide(
   const off = choices.find(({ choice }) => choice === 'off');
   if (off)
     return blocked(`${off.action!.tool} is Off for ${service_name}. Do not look for another way.`);
-  const approval = script && approval_of(account.scripts, script);
-  if (script && 'built_in' in script && approval === null)
-    return blocked(`${script.name} is not approved for ${service_name}.`);
-  const known_reads =
-    actions === 'request'
-      ? is_raw_read(service, input)
-      : actions.every(({ effect }) => effect === 'read');
+  const known_reads = actions !== 'request' && actions.every(({ effect }) => effect === 'read');
   if ((only_reads || approval === 'reading') && !known_reads)
     return blocked(
       `${script?.name ?? 'This caller'} can only read with ${service_name}, and this is not a known read.`,

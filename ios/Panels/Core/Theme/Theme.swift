@@ -43,6 +43,8 @@ extension PanelsTheme {
     static let well = Color(dark: 0x090909, light: Paper.well)
     static let wellRadius: CGFloat = 22
     static let recessed = Color(dark: 0x111111, light: Paper.well)
+    /// The chosen part of a control on a recessed track.
+    static let selectedPart = Color(dark: 0x353535, light: Paper.card)
     static let track = Color(dark: 0x111111, light: Paper.control)
     static let strong = Color(dark: 0xf2f2f2, light: Paper.strong)
     static let text = Color(dark: 0xd8d8d8, light: Paper.text)
@@ -146,10 +148,11 @@ extension PanelsTheme {
 }
 
 struct PanelsScreen: ViewModifier {
+    @Environment(PageFrame.self) private var frame: PageFrame?
     func body(content: Content) -> some View {
         content.scrollContentBackground(.hidden)
             .textCase(nil)
-            .background(PanelsTheme.surface)
+            .background(frame?.beside == true ? PanelsTheme.Web.surface : PanelsTheme.surface)
             .foregroundStyle(PanelsTheme.text)
     }
 }

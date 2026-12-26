@@ -13,6 +13,7 @@ export const RENEWED_ON_MACHINES: ReadonlySet<string> = new Set([
   'googleads',
   'googlecalendar',
   'googlechat',
+  'googlecontacts',
   'googledocs',
   'googledrive',
   'googleforms',

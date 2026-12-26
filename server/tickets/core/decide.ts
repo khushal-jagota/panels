@@ -238,6 +238,10 @@ export function apply(
     return response(saved.receipt_json);
   }
   const current = data.load_ticket_for_write(tx, ticket_id);
+  if (current.manager_archived_at !== null)
+    throw validation(
+      `"${current.title}" is archived with its Manager. Restore the Manager before you decide.`,
+    );
   if (actor.kind === 'reviewer') {
     data.require_held_review(current, actor);
     if (command.next_ceiling || command.next_holder || command.kickoff_title !== undefined)

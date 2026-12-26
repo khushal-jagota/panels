@@ -67,6 +67,15 @@ function stop_was_asked(tx: TransactionSql, conversation_id: string, turn_number
   );
 }
 
+function archive_ended(tx: TransactionSql, conversation_id: string, turn_number: number): boolean {
+  return (
+    tx.get(
+      "SELECT 1 FROM conversation_turn_cancellations WHERE conversation_id=? AND turn_number=? AND reason='manager_archived' LIMIT 1",
+      [conversation_id, turn_number],
+    ) !== undefined
+  );
+}
+
 function compacted_in(tx: TransactionSql, transition: LifecycleTransition): number | null {
   const sequence = tx.get<{ sequence: number }>(
     'SELECT working_turn_compacted_through_sequence AS sequence FROM conversations WHERE conversation_id=?',
@@ -168,15 +177,22 @@ export function report_ticket_turns(
       if (stop_was_asked(tx, transition.conversation_id, turn.turn_number))
         apply(tx, 'attempt_waiting', attempt_id, turn.turn_number, now);
       else {
+        const archived =
+          turn.status === 'interrupted' &&
+          archive_ended(tx, transition.conversation_id, turn.turn_number);
         const resume_attempt_id = apply(
           tx,
           'attempt_interrupted',
           attempt_id,
           turn.turn_number,
-          turn.status === 'interrupted'
-            ? 'the Worker stopped before the turn ended'
-            : 'Regular Staff restarted while the turn ran',
+          archived
+            ? 'its Manager was archived, and the Worker with it'
+            : turn.status === 'interrupted'
+              ? 'the Worker stopped before the turn ended'
+              : 'Regular Staff restarted while the turn ran',
           now,
+          // An archive is no fault of the step, so it does not count to the limit of resumes.
+          { in_a_row: !archived },
         );
         if (resume_attempt_id !== undefined)
           record_resume_attempt(

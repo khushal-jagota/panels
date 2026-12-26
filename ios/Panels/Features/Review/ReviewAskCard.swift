@@ -20,7 +20,14 @@ struct ReviewAskCard: View {
                 ConversationCredentialCard(request: request, drafts: decision.credentialDrafts, readOnly: false,
                                            requester: "From \(InlineMarkdown.label(item.title))")
                     .disabled(ended != nil)
-            } else if decision.foundNoAsk {
+            } else if item.unknownCard != nil || decision.foundNoAsk {
+                if let words = item.unknownCard?.words {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(words.title).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
+                        if let line = words.line { Text(line).font(ConversationTypography.body).foregroundStyle(PanelsTheme.Web.secondary) }
+                        Text(ConnectionCard.elsewhere).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
+                    }.fixedSize(horizontal: false, vertical: true)
+                }
                 // Large credential requests can exceed the Review queue's inline body limit.
                 if let owner = item.owner, let id = item.conversationId {
                     Button("Open conversation") { openRoute(.conversation(owner: owner, id: id)) }
@@ -102,7 +109,7 @@ struct AgentAskForm: View {
 
     private var from: String {
         switch decision.owner {
-        case .ticket: "the Worker"
+        case .ticket: "the task"
         case .manager: "the Manager"
         default: RoleName.boss
         }
@@ -112,8 +119,9 @@ struct AgentAskForm: View {
         VStack(alignment: .leading, spacing: review ? 12 : 4) {
             if decision.state?.waiting == true {
                 if review {
-                    HStack(spacing: 6) {
-                        Text(decision.permission == nil ? UserAttentionLabel.answer : UserAttentionLabel.permission)
+                    let line = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
+                    line {
+                        Text(decision.permission == nil ? UserAttentionLabel.answer : decision.permission?.connection?.card?.type == "sign_in" ? decision.permission!.title : UserAttentionLabel.permission)
                             .fontWeight(.semibold).foregroundStyle(PanelsTheme.Web.secondary)
                         Text("From \(from)").foregroundStyle(PanelsTheme.Web.tertiary)
                     }.panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .medium)
@@ -122,7 +130,7 @@ struct AgentAskForm: View {
                 if !review, decision.saved || decision.unconfirmed, let answer = decision.foldedAnswer(banner: store.serverConnection.banner) {
                     folded(answer)
                 } else if let permission = decision.permission {
-                    permissionView(permission)
+                    if let card = permission.connection?.card { connectionView(permission, card) } else { permissionView(permission) }
                 } else if let input = decision.userInput {
                     if review {
                         ForEach(input.questions, id: \.questionId) { question in questionView(question) }
@@ -247,8 +255,8 @@ struct AgentAskForm: View {
         }
     }
 
-    @ViewBuilder private func requestText<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        if review { content() }
+    @ViewBuilder private func requestText<Content: View>(whole: Bool = false, @ViewBuilder content: () -> Content) -> some View {
+        if review || whole { content() }
         else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 4, content: content)
@@ -291,7 +299,10 @@ struct AgentAskForm: View {
                     .buttonStyle(ReviewButtonStyle())
             }
         }
-        options {
+        options { answers(permission) }
+    }
+
+    private func answers(_ permission: ReviewAskState.Permission) -> some View {
             ForEach(permission.orderedOptions, id: \.optionId) { option in
                 Button {
                     guard current() else { return }
@@ -306,6 +317,84 @@ struct AgentAskForm: View {
                 .disabled(decision.unconfirmed)
                 .overlay(alignment: .trailing) { if decision.hasSign(option) { sign(option.optionId).padding(.trailing, 7) } }
             }
+    }
+
+    // MARK: An ask of a connection
+
+    @State private var showsData = false
+    @State private var connecting: ConnectRequest?
+    /// The home drops the request while the sheet still shows the end of the sign-in.
+    @State private var connected = false
+
+    @ViewBuilder private func connectionView(_ permission: ReviewAskState.Permission, _ card: ConnectionCard) -> some View {
+        if card.type == "sign_in" {
+            HStack(spacing: 10) {
+                ConnectionIcon(service: card.service, name: card.serviceName)
+                Text(card.serviceName).font(ConversationTypography.body.weight(.semibold)).foregroundStyle(PanelsTheme.Web.strong)
+            }
+            if let account = card.accountName {
+                Text(account).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
+            }
+            if let reason = card.reason, !reason.isEmpty { InlineProse(reason).font(ConversationTypography.body).foregroundStyle(PanelsTheme.Web.secondary) }
+            ReviewButtonRow {
+                answers(permission)
+                Button("Connect") { Haptics.play(.tap); connecting = store.connectRequest(card) }
+                    .buttonStyle(ReviewButtonStyle(primary: true)).accessibilityIdentifier("review.ask.connect")
+            }
+            .sheet(item: $connecting, onDismiss: { if connected { resolved() } }) {
+                // The card behind the sheet takes no answer any more, but the sheet still does.
+                ConnectSheet($0, store: store, onConnected: { connected = true }).environment(\.isEnabled, true)
+            }
+        } else {
+            // The card itself scrolls at these sizes. A second scroll in it would hide who gets the request.
+            requestText(whole: typeSize.isAccessibilitySize) {
+                Text(permission.title).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let line = permission.detail {
+                    Text(line).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if card.type == "action" { connectionData(card, permission.connection?.words) }
+            }
+            VStack(spacing: 6) { answers(permission) }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { optionsMeasured?($0) }
+        }
+    }
+
+    /// The mail or the data, in a row that opens. A request outside the tool list has no other
+    /// words, so it shows whole.
+    @ViewBuilder private func connectionData(_ card: ConnectionCard, _ words: ConnectionCardWords?) -> some View {
+        let fields = ConnectionRequestData(card).fields
+        let isWhole = card.tool == nil
+        let opens = !isWhole && !fields.isEmpty
+        let row = HStack(spacing: 8) {
+            ConnectionIcon(service: card.service, name: card.serviceName, size: 16)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(words?.about ?? "The request")
+                    .fontWeight(.medium).foregroundStyle(PanelsTheme.Item.label).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                // A bcc is at the end, so nothing is cut.
+                if let recipients = words?.recipients { Text(recipients).foregroundStyle(PanelsTheme.Item.system).fixedSize(horizontal: false, vertical: true) }
+            }.multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            if opens {
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(PanelsTheme.Item.system)
+                    .rotationEffect(.degrees(showsData ? 90 : 0))
+            }
+        }
+        .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, relativeTo: .footnote)
+        .frame(minHeight: 44).contentShape(Rectangle())
+        if opens {
+            Button { withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { showsData.toggle() } } label: { row }
+                .buttonStyle(.plain).accessibilityValue(showsData ? "Expanded" : "Collapsed").accessibilityIdentifier("review.ask.data")
+        } else { row }
+        if !fields.isEmpty, isWhole || showsData {
+            ConnectionRequestFields(fields) {
+                Text($0).font(.system(size: codeSize, design: .monospaced)).textSelection(.enabled)
+                    .foregroundStyle(PanelsTheme.Item.quiet).fixedSize(horizontal: false, vertical: true)
+            }
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                .background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityElement(children: .contain).accessibilityIdentifier("review.ask.detail")
         }
     }
 

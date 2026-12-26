@@ -5,14 +5,14 @@ import { archivedText, machineStatus, managerDeleteWarning } from "../src/lib/se
 import { recheckWorkerCleanup, workerCleanupMessage } from "../src/lib/workerCleanup";
 
 const labels = (terminal: boolean, backlogged: boolean): string[][] => ticketMenuGroups(
-  { terminal, backlogged, busy: false, machineName: "VPS 1", startingBranch: null },
-  { setBacklogged: () => {}, moveMachine: () => {}, saveStartingBranch: () => {}, recheckCleanup: () => {}, deleteTicket: () => {} }
+  { terminal, backlogged, busy: false, machineName: "VPS 1", startingBranch: null, withoutMemory: false },
+  { setBacklogged: () => {}, moveMachine: () => {}, saveStartingBranch: () => {}, setWithoutMemory: () => {}, recheckCleanup: () => {}, deleteTicket: () => {} }
 ).map(group => group.map(entry => entry.value === undefined ? entry.label : `${entry.label} (${entry.value})`));
 
 describe("the Ticket's menu", () => {
   it("offers deferral or resume with the move, the branch and the cleanup check", () => {
     expect(labels(false, false)).toEqual([
-      ["Save for later", "Move machine… (VPS 1)", "Starting branch (Project default)"],
+      ["Save for later", "Move machine… (VPS 1)", "Use the memory (On)", "Starting branch (Project default)"],
       ["Recheck cleanup"], ["Delete task…"]
     ]);
     expect(labels(false, true)[0][0]).toBe("Resume");
@@ -22,8 +22,8 @@ describe("the Ticket's menu", () => {
     const away = { machine_id: "m1", name: "Mac", icon: "laptop" as const, color: "jade" as const, is_home: false, available: false, running_workers: 1, joined: true, waiting_tickets: 1 };
     expect(machineStatus(away).rest).toBe("1 task running, 1 task waits");
     expect(machineStatus({ ...away, waiting_tickets: 2 }).rest).toBe("1 task running, 2 tasks waiting");
-    expect(archivedText(1700000000, 1, new Date(1700000000 * 1000))).toContain("1 done task");
-    expect(archivedText(1700000000, 2, new Date(1700000000 * 1000))).toContain("2 done tasks");
+    expect(archivedText(1700000000, 1, new Date(1700000000 * 1000))).toMatch(/with 1 task$/);
+    expect(archivedText(1700000000, 2, new Date(1700000000 * 1000))).toMatch(/with 2 tasks$/);
     expect(managerDeleteWarning(0, 1)).toBe("This deletes the task. Its files and any unpushed work are gone for good.");
     expect(managerDeleteWarning(1, 0)).toBe("This stops and deletes the task. Its files and any unpushed work are gone for good.");
     expect(managerDeleteWarning(0, 2)).toBe("This deletes the tasks. Their files and any unpushed work are gone for good.");

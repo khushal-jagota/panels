@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import { api, expect, openPage, test, withDatabase } from './support/fixtures.ts';
+import { cpSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { api, cli, decide, expect, openPage, OWNER, REPO_ROOT, test, withDatabase } from './support/fixtures.ts';
 
 /** HTML that presses its own button and its own link in each way that a script has. */
 const HOSTILE = `<div id="more" role="button">Show more</div><button id="go" data-panels="sweep">Sweep</button> <a id="away" href="#/settings">Away</a><script>
@@ -34,7 +36,7 @@ test('only a press of a person on a button that an agent drew does its action, o
   const buttons = (name: string, label: string, html: string) => {
     const sha = createHash('sha256').update(html).digest('hex');
     withDatabase(server, (db) => db.write((tx) =>
-      tx.run('INSERT INTO manager_page_html VALUES(?,?,?,?)', [String(id), sha, Buffer.byteLength(html), html])));
+      tx.run('INSERT INTO manager_page_html(manager_id,sha256,byte_count,html) VALUES(?,?,?,?)', [String(id), sha, Buffer.byteLength(html), html])));
     const ticket = { title: `Ticket of ${name}`, brief: 'Do it.', worker_type: 'coding' };
     return {
       type: 'buttons', id: name, file: `/files/managers/${id}/filed/${sha}/buttons.html`,
@@ -76,4 +78,41 @@ test('only a press of a person on a button that an agent drew does its action, o
   expect(new URL(page.url()).hash).toBe(`#/workspace/manager/${id}`);
   await fair!.locator('a').click();
   await expect(page).toHaveURL(/#\/settings\/usage$/);
+
+  // A press on a picture in a card that an author drew opens it over the page, and the arrows move on.
+  const stage = (id: string, field: string, more = {}) =>
+    ({ id, label: field, gating_field: field, is_terminal: false, ownership_mode: 'worker', instructions: 'Do it.', ...more });
+  const ticket = await api.post(server, '/api/tickets', {
+    title: 'Drawn card', employee_backend: 'codex', employee_launch_model: 'sample-primary', brief: 'Agreed.', project_id: project.id, manager: { kind: 'chief', id: 'chief' },
+    workflow: {
+      label: 'W', guidance: 'G', fields: [{ id: 'brief', label: 'Brief' }, { id: 'work', label: 'Work' }],
+      stages: [
+        stage('needs_brief', 'brief'),
+        stage('needs_work', 'work', {
+          structure: [{ id: 'screens', kind: 'images', label: 'Screens', guidance: 'g' }],
+          // The design of the coding card: a caption is as wide as its picture.
+          design: { html: '<style>.sp-images[data-as="strip"] figure { width: min-content }</style><part name="screens"></part>' },
+        }),
+        { id: 'done', label: 'Done', gating_field: null, is_terminal: true, ownership_mode: null, instructions: '' },
+      ],
+    },
+  });
+  const drawn = String(ticket.id);
+  await decide(server, drawn, 'brief-of-drawn-card', { decision: 'approve', field: 'brief', next_ceiling: 'needs_work', next_holder: OWNER });
+  const artifacts = join(server.root, 'files', 'tickets', drawn, 'artifacts');
+  mkdirSync(artifacts, { recursive: true });
+  for (const name of ['off-day', 'on-day']) cpSync(join(REPO_ROOT, 'assets', 'memory-setup', `${name}.webp`), join(artifacts, `${name}.webp`));
+  await cli(server, ['ticket', 'propose', '--stage', 'needs_work'], {
+    ticketId: drawn, stdin: '=== screens\n![Off](artifacts/off-day.webp)\n![On](artifacts/on-day.webp)\n',
+  });
+
+  const card = await openPage(await newContext(), server, `#/workspace/${drawn}`, '[data-approval-block] iframe');
+  await card.frameLocator('.sp-frame').getByRole('button', { name: 'Open Off' }).click();
+  const view = card.locator('[data-media-viewer]');
+  await expect(view.locator('[data-media-viewer-count]')).toHaveText('1 of 2');
+  await card.keyboard.press('ArrowRight');
+  await expect(view.locator('[data-media-viewer-count]')).toHaveText('2 of 2');
+  expect(await view.boundingBox()).toEqual(await card.locator('[data-page-frame]').boundingBox());
+  await card.keyboard.press('Escape');
+  await expect(view).toHaveCount(0);
 });

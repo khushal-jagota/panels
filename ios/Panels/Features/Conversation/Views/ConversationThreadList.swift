@@ -60,6 +60,9 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
     let scrolledFromTop: (CGFloat) -> Void
     let endEditing: () -> Void
     let drawing: AnyHashable
+    var place: ConversationThreadPlace? = nil
+    /// This thread takes the place of another one of the same chat.
+    var takesOver = false
     @ViewBuilder let cell: (Entry) -> Cell
     // A copy of the page's whole environment hides from VoiceOver that a button in a hosted row is disabled.
     @Environment(AppStore.self) private var store: AppStore?
@@ -88,6 +91,13 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         tap.cancelsTouchesInView = false
         view.addGestureRecognizer(tap)
         coordinator.attach(view, layout: layout)
+        if let place {
+            if takesOver, let row = place.now?() ?? place.left { coordinator.opensAt = .row(row.id, row.top) }
+            place.left = nil
+            place.reader = layout
+            place.now = { [weak layout] in layout?.readerRow }
+            coordinator.place = place
+        }
         return view
     }
 
@@ -123,6 +133,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
     static func dismantleUIView(_ view: ConversationThreadCollectionView, coordinator: Coordinator) {
         coordinator.stopReturn()
         coordinator.setMoving(false)
+        if let place = coordinator.place, place.reader === coordinator.layout { place.left = coordinator.layout.readerRow }
     }
 
     @MainActor final class Coordinator: NSObject, UICollectionViewDelegate, ConversationThreadListControl {
@@ -137,6 +148,8 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         var dragStarted: () -> Void = {}
         var scrolledFromTop: (CGFloat) -> Void = { _ in }
         var endEditing: () -> Void = {}
+        fileprivate var place: ConversationThreadPlace?
+        fileprivate var opensAt: ConversationThreadListLayout.Anchor?
         private var isMoving = false
         private var lastScrolledFromTop: CGFloat = -1
         /// SwiftUI updates the list now, and can drop a state that changes in the middle of it.
@@ -145,7 +158,9 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         func attach(_ view: ConversationThreadCollectionView, layout: ConversationThreadListLayout) {
             self.view = view
             self.layout = layout
-            layout.ids = { [weak self] in self?.order ?? [] }
+            // A layout pass that waits runs before the data source takes the new rows, and must
+            // not place rows that the list does not have yet.
+            layout.ids = { [weak self] in self?.dataSource.snapshot().itemIdentifiers ?? [] }
             layout.followsBottom = { [weak self] in
                 guard let self, placeBeforeField == nil else { return false }
                 return scroll?.policy.shouldFollowContent ?? true
@@ -277,6 +292,20 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
                     view.layoutIfNeeded()
                 }
                 layout.endUpdate()
+                if !closes, let start = opensAt {
+                    opensAt = nil
+                    if case .row(let id, _) = start, ids.contains(id) {
+                        scroll?.update { $0.beginGesture() }
+                        owning {
+                            layout.go(to: start)
+                            view.layoutIfNeeded()
+                            layout.go(to: start)
+                        }
+                        scroll?.update { $0.endGesture(distance: distanceFromLatest) }
+                        publishVisibleRows()
+                        return
+                    }
+                }
                 scrollToLatest(animated: false)
                 publishVisibleRows()
                 return
@@ -763,6 +792,12 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
             return .row(order[item], frames[item].minY - top)
         }
         return .bottom
+    }
+
+    /// The first row that the reader sees, or nothing at the newest line.
+    var readerRow: (id: String, top: CGFloat)? {
+        if case .row(let id, let top) = currentAnchor() { return (id, top) }
+        return nil
     }
 
     /// The offset stays within the content's limits, except under a finger, which may hold the

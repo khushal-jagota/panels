@@ -242,6 +242,11 @@ export function write_patch_ticket(
   if ('ceiling' in body) edit.ceiling = body_str(body, 'ceiling');
   if ('ceiling_holder' in body)
     edit.ceiling_holder = stated_holder(body.ceiling_holder, 'ceiling_holder');
+  if ('without_memory' in body) {
+    if (typeof body.without_memory !== 'boolean')
+      throw new PlannerError('validation', 'without_memory must be true or false');
+    edit.without_memory = body.without_memory;
+  }
   if ('review_note' in body) edit.review_note = body_str(body, 'review_note').trim();
   for (const [key, replaced_key] of [
     ['field_values', 'replaced_field_values'],
@@ -565,7 +570,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         now = services.clock.nowUnix();
       if (expected_stage !== null && typeof expected_stage !== 'string')
         throw new PlannerError('validation', 'expected_stage must be text');
-      const files = request.body.files;
+      const { files, card } = request.body;
       const uploads = () => new AttachmentUploadService(services.database, services.config.db_path);
       const propose = (tx: TransactionSql) =>
         apply(tx, 'propose', id, {
@@ -575,6 +580,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           expected_stage,
           read_note,
           files: sent_files(tx, uploads, id, files),
+          card,
         });
       const answer = ({ ticket, filed_stage, parts }: ReturnType<typeof propose>) => ({
         ...ticket_json(ticket, now),
@@ -631,7 +637,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         throw new PlannerError('validation', 'from must be the sequence of a message.');
       return services.database.read((sql) => ({
         messages: conversationIsReviewed(sql, conversation_id)
-          ? read_unanswered_messages(sql, { conversation_id, from_sequence })
+          ? read_unanswered_messages(
+              sql,
+              { conversation_id, from_sequence },
+              declared_client(request.headers['x-panels-client']),
+            )
           : [],
       }));
     },

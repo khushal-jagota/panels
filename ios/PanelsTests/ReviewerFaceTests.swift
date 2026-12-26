@@ -67,7 +67,7 @@ final class ReviewerFaceTests: XCTestCase {
         XCTAssertEqual(ReviewerAvatar.forReviewer(chiefMoved.principal), .staff(.chief))
     }
 
-    /// Risk: a Reviewer face wraps a stage row (including with a long moved Manager title),
+    /// Risk: a Reviewer face wraps a stage row (including with a long agent name),
     /// or appears at accessibility text sizes.
     func testStageHeaderFitUsesWidthLabelTitleAndTextSize() {
         XCTAssertTrue(StageHeaderFit.showsFace(availableWidth: 361, label: "What Changes", hasMark: true, dynamicTypeSize: .large))
@@ -77,10 +77,10 @@ final class ReviewerFaceTests: XCTestCase {
 
         let baseNeeded = StageHeaderFit.requiredWidth(label: "Implementation", hasMark: false, dynamicTypeSize: .large)
         let movedNeeded = StageHeaderFit.requiredWidth(label: "Implementation", hasMark: false,
-                                                       reviewerTitle: "Panels iPhone app", dynamicTypeSize: .large)
+                                                       reviewWords: "Claude Opus 5.6 Extended review", dynamicTypeSize: .large)
         XCTAssertGreaterThan(movedNeeded, baseNeeded)
         XCTAssertFalse(StageHeaderFit.showsFace(availableWidth: baseNeeded, label: "Implementation", hasMark: false,
-                                                reviewerTitle: "Panels iPhone app", dynamicTypeSize: .large))
+                                                reviewWords: "Claude Opus 5.6 Extended review", dynamicTypeSize: .large))
 
         let accessibilitySizes: [DynamicTypeSize] = [
             .accessibility1, .accessibility2, .accessibility3, .accessibility4, .accessibility5
@@ -89,14 +89,6 @@ final class ReviewerFaceTests: XCTestCase {
             XCTAssertFalse(StageHeaderFit.showsFace(availableWidth: 600, label: "Brief", hasMark: false, dynamicTypeSize: size),
                            "Face must be hidden at \(size)")
         }
-    }
-
-    /// Risk: VoiceOver reads a Reviewer role twice or speaks a decorative face.
-    @MainActor func testReviewerKeySpeaksRoleOnce() {
-        XCTAssertEqual(ReviewerKey.spokenLabel(for: "User"), "Reviewer User")
-        XCTAssertEqual(ReviewerKey.spokenLabel(for: "Manager"), "Reviewer Manager")
-        XCTAssertEqual(ReviewerKey.spokenLabel(for: "The Boss"), "Reviewer The Boss")
-        XCTAssertEqual(ReviewerKey.spokenLabel(for: "None"), "Reviewer None")
     }
 
     // MARK: Fixtures

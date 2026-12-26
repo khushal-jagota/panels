@@ -553,6 +553,10 @@ export class MachinePresenceService {
   supports_ticket_code(): boolean {
     return this.get_record()?.lease?.ticket_code === true;
   }
+  /** Only a Mac whose package holds the helper says so. */
+  supports_mac_sources(): boolean {
+    return this.get_record()?.lease?.mac_sources === true;
+  }
   /** Machine code from before command runs leaves this out of its lease. */
   supports_command_runs(): boolean {
     return this.get_record()?.lease?.command_runs === true;
@@ -562,6 +566,9 @@ export class MachinePresenceService {
   }
   brings_homes(): boolean {
     return this.get_record()?.lease?.brings_homes === true;
+  }
+  agent_access(): boolean {
+    return this.get_record()?.lease?.agent_access === true;
   }
   current_identity(): ExecutorIdentity | null {
     const record = this.get_record();

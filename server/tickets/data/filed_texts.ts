@@ -1,9 +1,10 @@
 /** The text that a Worker filed for a stage, and what Panels keeps beside it. */
 import { createHash, randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
-import { PlannerError } from '../../core/contracts.ts';
+import { PlannerError, type Principal } from '../../core/contracts.ts';
 import { draft_words, take_draft } from '../../draft_proposals/filing.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import { agent_of, keep_writers } from '../../files/page_writers.ts';
 import type { SentFiles, Ticket } from '../contracts.ts';
 import {
   design_address,
@@ -17,14 +18,15 @@ import { card_values } from '../logic/proposal_parts/card.ts';
 import { is_html, LONG_TEXT, shown_kind } from '../logic/proposal_parts/content.ts';
 import {
   is_draft,
+  design_of,
   is_one_text,
   shape_of,
+  worker_designs,
   type FiledFile,
   type FiledHtml,
   type FiledParts,
   type ProposalCard,
   type ProposalStructure,
-  type StageDesign,
 } from '../logic/proposal_parts/contracts.ts';
 import {
   agent_text,
@@ -33,8 +35,10 @@ import {
   named_files,
   read_filing,
 } from '../logic/proposal_parts/filing.ts';
+import { parts_not_drawn } from '../logic/proposal_parts/settings.ts';
 import { gating_field } from '../logic/rules/stages.ts';
 import { plain_text } from '../logic/proposal_parts/plain_text.ts';
+import { read_stage_design } from '../../worker_types/stage_designs.ts';
 import type { StageDefinition, WorkflowDefinition } from '../../worker_types/contracts.ts';
 
 export interface FiledText {
@@ -175,9 +179,9 @@ export function filed_card(
   field: string,
 ): { readonly card: ProposalCard; readonly editable_text: string } | null {
   const stage = stage_of_field(ticket.workflow, field);
-  if (!stage || (!stage.structure && !stage.design)) return null;
+  const design = stage ? design_of(stage) : null;
+  if (!stage || (!stage.structure && !design)) return null;
   const structure = shape_of(stage);
-  const design = (stage.design as StageDesign | undefined) ?? null;
   if (is_one_text(structure) && !design) return null;
   const filed = read_filed_texts(sql, ticket.id).get(field);
   if (!filed || !is_current(ticket, field, filed)) return null;
@@ -241,6 +245,8 @@ export function keep_filed_text(
     /** Null when no file can come with this text. `no_files` then says what to do. */
     files: SentFiles | null;
     no_files: string;
+    /** Who files this text. */
+    principal: Principal;
     /** When a person edits the settled result. */
     edited_at?: number;
     /** A command prints all parts each time, so an optional part that it leaves out is gone. */
@@ -329,6 +335,14 @@ export function keep_filed_text(
     },
   });
   if (filing.refusal !== null) throw new PlannerError('validation', filing.refusal);
+  const design = worker_designs(o.stage) ? design_of(o.stage) : null;
+  const html = design && 'html' in design ? read_stage_design(tx, design.html) : null;
+  const not_drawn = html === null ? [] : parts_not_drawn(html, structure, filing.values);
+  if (not_drawn.length)
+    throw new PlannerError(
+      'validation',
+      `Not filed. Your design does not show ${not_drawn.join(', ')}, so the Reviewer would not see it. A mark in a comment, or in a section that this proposal does not show, does not count. Correct the HTML, or leave the part out of the text.`,
+    );
   const key = [o.ticket_id, field];
   const message = is_draft(o.stage) ? structure.at(-1)! : null;
   const words =
@@ -337,7 +351,7 @@ export function keep_filed_text(
       ...{ ticket_id: o.ticket_id, field },
       text: filing.values[message.id] as string,
     });
-  if (is_one_text(structure) && !message && !o.stage.design && !named.size) {
+  if (is_one_text(structure) && !message && !design_of(o.stage) && !named.size) {
     if (last) tx.run('DELETE FROM ticket_filed_texts WHERE ticket_id=? AND field=?', key);
     return { plain: open_text_links(o.ticket_id, filing.text), parts: null };
   }
@@ -364,7 +378,13 @@ export function keep_filed_text(
   for (const path of named) {
     const html = new_html.get(path);
     const sent = sent_file(path);
-    if (html !== undefined)
+    const keep = (content_id: string, byte_count: number) =>
+      keep_writers(tx, { kind: 'ticket', id: o.ticket_id }, content_id, byte_count, [
+        ...agent_of(o.principal),
+        ...(sent?.writers() ?? []),
+      ]);
+    if (html !== undefined) {
+      keep(sha256(html), Buffer.byteLength(html));
       tx.run('INSERT INTO ticket_filed_html VALUES(?,?,?,?,?,?)', [
         ...key,
         path,
@@ -372,8 +392,9 @@ export function keep_filed_text(
         Buffer.byteLength(html),
         html,
       ]);
-    else if (sent) {
+    } else if (sent) {
       const stored_file_id = 'f_' + randomUUID().replaceAll('-', '');
+      keep(stored_file_id, sent.byte_count);
       sent.keep(stored_file_id, basename(path));
       tx.run('INSERT INTO ticket_filed_files VALUES(?,?,?,?,?,?)', [
         ...key,

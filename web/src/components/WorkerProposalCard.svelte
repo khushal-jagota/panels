@@ -22,6 +22,7 @@
 <script lang="ts">
   import { is_brief_field } from "../../../server/shared/workflow";
   import { ownAgentValue, reviewerLabel } from "../lib/ceilingHolder";
+  import AnswersText from "./AnswersText.svelte";
   import Button from "./Button.svelte";
   import type { EndedPart } from "../lib/review/endedPart";
   import BriefConfiguration from "./BriefConfiguration.svelte";
@@ -37,6 +38,7 @@
   import ErrorLine from "./ErrorLine.svelte";
   import { noteWithAnswers } from "../lib/htmlAnswers";
   import { answersIn, forgetAnswers, proposalAnswers } from "../lib/htmlAnswersKept.svelte";
+  import { READ_AGAIN, SeenAnswers } from "../lib/seenAnswers";
   import type { PendingAttachment } from "../lib/conversation/attachmentUploads/contracts";
   import { editUploads, resumeDraftUploads } from "../lib/conversation/attachmentUploads/messageDraft";
   import { pendingUploadsAsPieces, publishAttachmentDraft, clearAttachmentDraft } from "../lib/conversation/attachmentUploads/uploads";
@@ -116,6 +118,14 @@
   let note = $derived(proposalNote(ticketId, proposal));
   const answersScope = $derived(proposalAnswers(ticketId, proposal));
   const answers = $derived(answersIn(answersScope));
+  const holds = $derived(holdDecisions || answers.waits);
+  const seen = new SeenAnswers(() => answers.text);
+  /** The answers at the press of Approve, before the choice of the next review. */
+  let approved = "";
+  function isSeen(text: string): boolean {
+    error = text === answers.text ? null : READ_AGAIN;
+    return !error;
+  }
   /** The decision on this proposal that waits for the server, and an earlier one that did not count. */
   const waitingDecision = $derived($waitingDecisions.find(entry => identityOf(entry) === decisionKey));
   const allBack = $derived(waitingDecision ? [] : $returnedDecisions.filter(entry => entry.ticketId === ticketId));
@@ -174,11 +184,11 @@
     finally { done(); }
   }
   async function sendApproval(change: { ceiling?: string; holder: Principal | null }): Promise<void> {
-    if (!change.holder || locked || holdDecisions || attachmentReadBusy) return;
+    if (!change.holder || locked || holdDecisions || attachmentReadBusy || !isSeen(approved)) return;
     const text = note.text;
     await decide(buildProposalApproveDecision({
       proposal: { proposal_id: proposal.proposal_id },
-      message: noteWithAnswers(text, answers.text),
+      message: noteWithAnswers(text, approved),
       attachments: attachmentPieces,
       finalApproval,
       expectedReviewers: originalPlan,
@@ -187,7 +197,7 @@
     }), text, onAccept);
   }
   async function sendBack(message: string): Promise<void> {
-    if (is_brief_field(proposal.field) || locked || !canReturn || holdDecisions || attachmentReadBusy || (!message.trim() && !hasAttachments && !answers.changed)) return;
+    if (is_brief_field(proposal.field) || locked || !canReturn || holds || attachmentReadBusy || (!message.trim() && !hasAttachments && !answers.changed)) return;
     await decide(buildProposalSendBackDecision({
       proposal: { proposal_id: proposal.proposal_id },
       message: noteWithAnswers(message, answers.text),
@@ -226,8 +236,8 @@
   let revisionSlot = $state<HTMLElement | null>(null);
   let askingForNote = $state(false);
   $effect(() => { if (note.text.trim() || hasAttachments || answers.changed) askingForNote = false; });
-  function sendItBack(): void {
-    if (!canReturn || holdDecisions || attachmentReadBusy) return;
+  function sendItBack(event: MouseEvent): void {
+    if (!canReturn || holds || attachmentReadBusy || !isSeen(seen.take(event))) return;
     const message = note.text;
     if (message.trim() || hasAttachments || answers.changed) void sendBack(message);
     else {
@@ -235,7 +245,9 @@
       revisionSlot?.querySelector<HTMLElement>("textarea")?.focus();
     }
   }
-  function approve(button: HTMLElement): void {
+  function approve(event: UIEvent): void {
+    const button = event.currentTarget as HTMLElement;
+    approved = seen.take(event);
     if (approvesDirectly) {
       originalPlan=plan;
       void sendApproval({ holder, ...(finalApproval ? {} : { ceiling:"done" }) });
@@ -285,7 +297,7 @@
 
 {#snippet decisionPart()}
   {#if made?.command.message?.trim()}<p class="decision-kept">{made.command.message}</p>{/if}
-  {#if answers.count && !made}<p class="answers-go" role="status" data-answers-go>{answers.count === 1 ? "1 answer goes" : `${answers.count} answers go`} with your decision</p>{/if}
+  {#if answers.count && !made}<div class="answers-go" data-answers-go><p role="status">{answers.count === 1 ? "This answer goes" : `These ${answers.count} answers go`} with your decision:</p><AnswersText text={answers.text} /></div>{/if}
   {#if sending && !made}<DraftSending {sending} />{#if !goesOut && !ended}<p class="after-send" data-after-send>{afterSend(lifecycle, stage, plan, sending.held)}</p>{/if}{/if}
   <div class="revision" hidden={!!made || goesOut} style:visibility={noteStays ? undefined : "hidden"} bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
     {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote, note)}{:else}
@@ -305,8 +317,8 @@
         {#if canUndo}<Button variant="secondary" data-undo-decision onclick={() => void undo()}>Undo</Button>{/if}
       {:else}
       {#if !is_brief_field(proposal.field)}
-        <Button variant="secondary" data-send-back {...shortcutAttributes("sendBack")} disabled={locked || !canReturn || holdDecisions || attachmentReadBusy}
-          onclick={() => void sendItBack()}>{@render mark("send_back")}Send back</Button>
+        <Button variant="secondary" data-send-back {...shortcutAttributes("sendBack")} disabled={locked || !canReturn || holds || attachmentReadBusy}
+          {...seen.press} onclick={sendItBack}>{@render mark("send_back")}Send back</Button>
       {/if}
       {#if sending}
         <!-- No key sends: only a press on this button does. -->
@@ -316,8 +328,8 @@
       {:else}
       <!-- Approve wears Send back's fill (owner): its place, furthest right, marks it. -->
       <Button variant="secondary" data-accept {...shortcutAttributes("approve")} aria-haspopup={approvesDirectly ? undefined : "listbox"} aria-expanded={approvesDirectly ? undefined : scopePicker?.expanded ?? false} aria-controls={approvesDirectly ? undefined : scopePicker?.controls}
-        onkeydown={(event: KeyboardEvent) => { if (!approvesDirectly && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); openApproval(event.currentTarget as HTMLElement); } }} disabled={locked || holdDecisions || attachmentReadBusy || (!finalApproval && !nextCeiling)}
-        onclick={(event) => approve(event.currentTarget as HTMLElement)}>{@render mark("approve")}{approvalWords(finalApproval).action}</Button>
+        {...seen.press} onkeydown={(event: KeyboardEvent) => { seen.press.onkeydown(event); if (!approvesDirectly && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); approved = seen.take(event); openApproval(event.currentTarget as HTMLElement); } }} disabled={locked || holds || attachmentReadBusy || (!finalApproval && !nextCeiling)}
+        onclick={approve}>{@render mark("approve")}{approvalWords(finalApproval).action}</Button>
       {/if}
       {/if}
     </div>
@@ -368,6 +380,7 @@
   .after-send { margin:var(--space-5) 0 0; font-size:var(--type-small); line-height:18px; color:var(--tone-secondary); }
   .after-send + .revision { margin-top:var(--space-2); }
   .answers-go { margin:var(--space-5) 0 0; font-size:var(--type-small); line-height:18px; color:var(--tone-tertiary); }
+  .answers-go > p { margin:0; }
   .answers-go + .revision { margin-top:var(--space-2); }
   .composer-only > .answers-go { margin-top:0; }
   .revision[data-asking-for-note] :global(.chat-box) { border-color:var(--accent-bright); }

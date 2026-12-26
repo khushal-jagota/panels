@@ -18,6 +18,8 @@ struct ReviewView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openRoute) private var openRoute
+    @Environment(PageFrame.self) private var frame: PageFrame?
+    @Environment(\.barAtSide) private var barAtSide
     @State private var cardHeight: CGFloat = 180
     @State private var cardErrors: [String] = []
     private var server: String { LocalStore.server(store.baseURL) }
@@ -37,6 +39,7 @@ struct ReviewView: View {
                 content(textEntry)
             }
             .onPreferenceChange(CardErrors.self) { cardErrors = $0 }
+            .toolbar { if barAtSide { ToolbarItem(placement: .topBarTrailing) { actionsButton(textEntry) } } }
         }
         .sheet(item: $actionItem) { item in
             switch item.owningTicketID.map(ConversationOwner.ticket) ?? item.owner {
@@ -79,6 +82,7 @@ struct ReviewView: View {
                 session.startPass(pass)
                 showsSummary = false
             }
+            .besideWidth(frame?.beside == true)
         } else {
             ScrollView { Color.clear.frame(height: 1) }.panelsRefreshable { await store.pull() }
         }
@@ -113,8 +117,9 @@ struct ReviewView: View {
                 compactBar(textEntry, skip: skip, locked: locked, foldOpen: true)
             }
         }
-        .padding(.leading, 72).padding(.trailing, 14)
-        .frame(minHeight: 52)
+        // Room for the Sidebar button, which an iPhone Duo does not show here.
+        .padding(.leading, frame?.beside == true || barAtSide ? ReviewStyle.gutter : 72).padding(.trailing, 14)
+        .frame(minHeight: 52).besideWidth(frame?.beside == true)
         SaveErrorLine(shownOnCards: cardErrors)
     }
     @ViewBuilder private func topBarRow(_ textEntry: ScreenTextEntryContext, short: Bool, skip: (() -> Void)?, locked: Bool) -> some View {
@@ -136,17 +141,22 @@ struct ReviewView: View {
                 .accessibilityIdentifier(route.identifier)
             }
             if let skip { skipButton(textEntry, skip: skip, locked: locked) }
-            if savedWork.key?.server == server, let item = shown {
-                Button {
-                    textEntry.endEditing()
-                    actionItem = item
-                } label: {
-                    Image(systemName: "ellipsis").frame(width: 44, height: 44)
-                }
-                .foregroundStyle(PanelsTheme.Web.text)
-                .accessibilityLabel(item.owningTicketID == nil ? "Page actions" : "Worker actions")
-                .accessibilityIdentifier("review.actions")
+            if !barAtSide { actionsButton(textEntry) }
+        }
+    }
+    @ViewBuilder private func actionsButton(_ textEntry: ScreenTextEntryContext) -> some View {
+        if savedWork.key?.server == server, let item = shown {
+            let title = item.owningTicketID == nil ? "Page actions" : "Task actions"
+            Button {
+                textEntry.endEditing()
+                actionItem = item
+            } label: {
+                if barAtSide { Label(title, systemImage: "ellipsis") }
+                else { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
             }
+            .foregroundStyle(PanelsTheme.Web.text).tint(PanelsTheme.Web.text)
+            .accessibilityLabel(title)
+            .accessibilityIdentifier("review.actions")
         }
     }
     private func skipButton(_ entry: ScreenTextEntryContext, skip: @escaping () -> Void, locked: Bool) -> some View {
@@ -171,9 +181,9 @@ struct ReviewView: View {
                     Button(route.title) { entry.endEditingBeforeNavigation { openRoute(route.route) } }
                         .accessibilityIdentifier(route.identifier)
                 }
-                Button("Worker actions") { entry.endEditing(); actionItem = shown }
+                Button("Task actions") { entry.endEditing(); actionItem = shown }
             } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
-            .accessibilityLabel("Worker actions").accessibilityIdentifier("review.actions")
+            .accessibilityLabel("Task actions").accessibilityIdentifier("review.actions")
         }
     }
 
@@ -187,7 +197,7 @@ struct ReviewView: View {
         guard let item = shown else {
             return (session.loaded || session.unavailable) ? ("Open the Boss", .chief, "review.openChief") : nil
         }
-        if let ticket = item.owningTicketID { return ("Open Worker", .ticket(ticket), "review.openTicket") }
+        if let ticket = item.owningTicketID { return ("Open task", .ticket(ticket), "review.openTicket") }
         guard let owner = item.owner, let id = item.conversationId else { return nil }
         return ("Open conversation", .conversation(owner: owner, id: id), "review.openConversation")
     }
@@ -219,7 +229,7 @@ struct ReviewView: View {
                 let decision = session.askDecisions.decision(for: item)
                 let viewFreshAt = store.viewFreshAt
                 if !decision.loaded { loads.append { await decision.load(item: item, api: api, viewFreshAt: viewFreshAt) } }
-            case ReviewItem.returnedType: break
+            case ReviewItem.returnedType, ReviewItem.lateAnswerType: break
             default:
                 let decision = session.decisions.decision(for: item)
                 // The shown card reads itself again on each connection.
@@ -278,6 +288,8 @@ private struct ReviewCardScreen<Bar: View>: View {
         case "ask":
             ReviewAskCard(item: item, isActive: isActive, decision: session.askDecisions.decision(for: item),
                           motion: motion, onSkip: skip, onResolve: { resolve($0) })
+        case ReviewItem.lateAnswerType:
+            ReviewLateAnswerCard(item: item, note: session.refusalNotes[item.id] ?? "", motion: motion, onSkip: skip, onResolve: { resolve($0) })
         case ReviewItem.returnedType:
             ReviewReturnedCard(item: item, isActive: isActive, returned: session.returnedDecision(item.id), motion: motion, onSkip: skip,
                                onResolve: { resolve($0) })
@@ -398,6 +410,7 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
     @State private var regions: [ReviewSwipe.Region] = []
     @State private var swipe: ReviewSwipe?
     @GestureState private var dragging = false
+    @Environment(PageFrame.self) private var frame: PageFrame?
     private var webTouch: UUID? {
         if case .web(let id) = swipe { return id }
         return nil
@@ -449,6 +462,7 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
                     if selected { motion.drag = 0; motion.crossedThreshold = false }
                 })
                 .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 28)
+                .besideWidth(frame?.beside == true).pagePlaceContent()
                 .offset(x: motion.drag)
                 .opacity(motion.visible && !motion.leaving ? 1 : 0)
                 .allowsHitTesting(!motion.leaving)
@@ -476,6 +490,7 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
                     })
                 .coordinateSpace(name: "review-card")
             }
+            .modifier(KeepsPagePlace())
             .onChange(of: dragging) { _, active in
                 // A cancelled gesture never calls onEnded.
                 if !active, swipe != nil {

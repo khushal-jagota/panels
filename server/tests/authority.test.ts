@@ -1,5 +1,5 @@
 import { CHIEF, OWNER } from '../core/contracts.ts';
-import { isAbove, type Target } from '../core/authority/service.ts';
+import { isAbove, searchesConversationsOf, type Target } from '../core/authority/service.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
 import {
   authenticate_launch_token,
@@ -15,6 +15,13 @@ import Fastify from 'fastify';
 import { createDatabase } from '../core/database/index.ts';
 import { registerArea } from '../core/authority/register.ts';
 import { decision_routes } from '../tickets/decision_routes.ts';
+import { create_memory_routes } from '../memory/routes.ts';
+import { parse_backend_instance_id } from '../drivers/core/identity.ts';
+import type { MemoryActivity } from '../memory/contracts.ts';
+import { MemoryFolder } from '../memory/folder.ts';
+import { Memory } from '../memory/memory.ts';
+import { MemoryService } from '../memory/service.ts';
+import { monotonic_seconds } from '../lifecycle/configuration.ts';
 import { installCompatibility } from '../core/http/compatibility.ts';
 import { install_request_lifetime } from '../core/http/lifetime.ts';
 import { install_server_link } from '../server_link/http.ts';
@@ -47,6 +54,90 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     PLAN_FAKE_NOW: '2026-11-11T10:00:00+00:00',
   });
   installMiddleware(app, config);
+  let memory_agent_is_there = true;
+  let memory_activity: MemoryActivity = 'off';
+  let ticket_without_memory = '';
+  const memory_folder = new MemoryFolder(path);
+  const memory = new MemoryService({
+    folder: memory_folder,
+    brain: {
+      available: true,
+      get activity() {
+        return memory_activity;
+      },
+      check_ram: async () => {},
+      run: async () => void (memory_activity = 'on'),
+      stop: async () => void (memory_activity = 'off'),
+      commands: async () => [],
+      use: async (name) => ({ is_error: false, text: name, notices: [] }),
+      use_for_learning: async (name) => ({ is_error: false, text: name, notices: [] }),
+      bring: async () => null,
+      night: async () => null,
+      read: async () => {},
+      try_again: async () => {},
+      tokens: async () => null,
+      keep_file: async () => {},
+      check_links: async () => [],
+      read_mac: async () => {},
+      claims: async () => [],
+      judge: async () => true,
+    },
+    mac: {
+      macs: () => [],
+      settle: async () => {},
+      state: async () => ({ kind: 'away' }),
+      show: async () => {},
+      address: async () => ({ port: 0, key: '' }),
+      close: () => {},
+    },
+    has_mac_helper: false,
+    agents: {
+      options: async () =>
+        memory_agent_is_there
+          ? [
+              {
+                backend_key: parse_backend_instance_id('claude'),
+                label: 'Claude',
+                signed_out: false,
+                models: [],
+                keeps_the_memory: true,
+                newest_small_model: 'small',
+                newest_middle_model: 'middle',
+              },
+            ]
+          : [],
+      models: async () =>
+        memory_agent_is_there
+          ? {
+              models: {
+                small: { name: 'small', program: null },
+                middle: { name: 'middle', program: null },
+                small_model_takes_facts: true,
+              },
+              problem: null,
+            }
+          : { models: null, problem: { kind: 'no_model' } },
+      check: async () => null,
+      did_not_answer: (agent_label) => ({ kind: 'did_not_answer', agent_label }),
+      start: async () => ({ address: '', key: '' }),
+      stop: async () => {},
+      run: async () => ({ text: '', input_tokens: 0, output_tokens: 0 }),
+    },
+    agent_tokens: { add: () => {}, totals: () => ({ day: 0, week: 0, month: 0, quarter: 0 }) },
+    search: {
+      refused: false,
+      check: async () => {},
+      start: async ({ service }) => ({ service, key: '', address: '' }),
+      stop: async () => {},
+    },
+    agents_work: () => false,
+    works_without: ({ id }) => id === ticket_without_memory,
+    reads_conversations_of: (caller, id) =>
+      db.read((sql) => searchesConversationsOf(sql, caller, id)),
+    now: () => new Date(),
+    announce: () => {},
+    save_waiting_claims: () => {},
+  });
   const admitted = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
   registerArea(
@@ -97,6 +188,19 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         scope.post('/messages/send', async (request) => services.identity(request));
         scope.get('/updates/identity-proof', async (request) => services.identity(request));
         await scope.register(decision_routes, services);
+        await scope.register(
+          create_memory_routes(
+            new Memory(memory, {
+              start: () => {},
+              close: async () => {},
+              try_again: () => {},
+              allow_removal: () => {},
+              view: () => ({ waiting: 0, set_aside: 0, first_removal: null }),
+              not_used: () => [],
+            }),
+          ),
+          services,
+        );
       },
     },
     { database: db, config, clock: buildClock(config) },
@@ -145,6 +249,91 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       expect((await app.inject({ method, url, headers })).statusCode, `${method} ${url}`).toBe(
         status,
       );
+    // Risk: the rule refuses every agent the commands of the memory, or lets one change its settings.
+    // Risk: an agent of the memory that is gone stops all searches, or holds the memory on.
+    const choices = {
+      enabled: true,
+      only_my_taste: false,
+      notes_model: { backend_key: 'claude', model_id: null },
+      memory_model: { backend_key: 'claude', model_id: null },
+      days_between_nights: 1,
+      time_zone: 'UTC',
+      brings_at_start: true,
+      brings_with_messages: true,
+      suggests_claims: false,
+      setup_step: null,
+    };
+    const change_memory = async (change: Partial<typeof choices>) => {
+      const payload = { ...choices, ...change };
+      const { statusCode } = await app.inject({ method: 'PUT', url: '/api/memory', payload });
+      await memory.settled();
+      const { activity, problem } = (await app.inject('/api/memory')).json();
+      return { statusCode, activity, problem };
+    };
+    expect(await change_memory({})).toEqual({ statusCode: 200, activity: 'on', problem: null });
+    memory_agent_is_there = false;
+    expect(await change_memory({ only_my_taste: true })).toMatchObject({
+      statusCode: 200,
+      activity: 'on',
+      problem: { kind: 'no_model' },
+    });
+    for (const [headers, allowed] of [
+      [workerHeaders, true],
+      [managerHeaders, true],
+      [chiefHeaders, true],
+      [{ authorization: 'Bearer invalid' }, false],
+    ] as const) {
+      for (const name of ['get_page', 'put_page']) {
+        const url = `/api/memory/commands/${name}`;
+        const answer = await app.inject({ method: 'POST', url, headers, payload: { slug: 'a' } });
+        expect(answer.statusCode).toBe(allowed ? 200 : 400);
+        if (allowed) expect(answer.json()).toEqual({ is_error: false, text: name, notices: [] });
+      }
+      for (const [method, url] of [
+        ['PUT', '/api/memory'],
+        ['POST', '/api/memory/try-again'],
+        ['POST', '/api/memory/allow-removal'],
+        ['GET', '/api/memory/learning/not-used'],
+        ['POST', '/api/memory/claims/judge'],
+      ] as const) {
+        const refused = await app.inject({
+          method,
+          url,
+          headers,
+          ...(method !== 'GET' && {
+            payload: url.endsWith('judge') ? { claims: [7], accepted: true } : choices,
+          }),
+        });
+        expect(refused.json().error.code).toBe('agent_forbidden');
+      }
+    }
+    // Risk: the memory and the search of Panels open different conversations.
+    const original_of = async (slug: string) =>
+      Promise.all(
+        [workerHeaders, otherHeaders, managerHeaders, chiefHeaders].map(async (headers) => {
+          const url = '/api/memory/commands/get_raw_data';
+          return (await app.inject({ method: 'POST', url, headers, payload: { slug } })).statusCode;
+        }),
+      );
+    expect(await original_of('sources/notes/2026-03-01-t')).toEqual([400, 400, 200, 200]);
+    expect(await original_of('sources/notes/2026-03-01-m')).toEqual([400, 400, 200, 200]);
+    expect(await original_of('sources/notes/2026-03-01-chief')).toEqual([400, 400, 400, 200]);
+    expect(await original_of('people/anna')).toEqual([200, 200, 200, 200]);
+    // Risk: a Ticket that works without the memory can still look things up.
+    ticket_without_memory = 't';
+    const without_memory = await app.inject({
+      method: 'POST',
+      url: '/api/memory/commands/search',
+      headers: workerHeaders,
+      payload: { query: 'a' },
+    });
+    expect(without_memory.json().error.code).toBe('memory_off');
+    expect(memory_folder.read_choices()?.only_my_taste).toBe(true);
+    expect(await change_memory({ enabled: false })).toEqual({
+      statusCode: 200,
+      activity: 'off',
+      problem: null,
+    });
     const owner = await app.inject({
       method: 'PATCH',
       url: '/api/tickets/t',
@@ -328,6 +517,29 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     });
     expect(chief_message.statusCode).toBe(200);
     expect(chief_message.json().principal).toEqual(unidentified);
+    // Risk: Tailscale Serve also reaches loopback, and it names no login for some senders. A
+    // request that it passed on must not count as a program on this machine.
+    const passed_on = { 'x-forwarded-for': '100.64.0.9' };
+    const requests = [
+      { url: '/api/identity-proof' },
+      { method: 'PATCH' as const, url: '/api/tickets/t', payload: {} },
+      {
+        method: 'POST' as const,
+        url: '/api/messages/send',
+        payload: { target: { kind: 'chief', id: 'chief' }, message: 'Help' },
+      },
+    ];
+    for (const request of requests) {
+      for (const headers of [
+        passed_on,
+        { 'x-forwarded-host': 'panels.example' },
+        { forwarded: 'for=100.64.0.9' },
+        { ...managerHeaders, ...passed_on },
+      ])
+        expect((await app.inject({ ...request, headers })).statusCode).toBe(403);
+      const owner = { ...passed_on, 'tailscale-user-login': 'owner@example.test' };
+      expect((await app.inject({ ...request, headers: owner })).statusCode).toBe(200);
+    }
     const foreign_message = await app.inject({
       method: 'POST',
       url: '/api/messages/send',
@@ -413,11 +625,12 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         ).statusCode,
       ).toBe(400);
   } finally {
+    await memory.close({ deadline: monotonic_seconds() + 10 });
     await app.close();
     db.close();
     rmSync(dir, { recursive: true, force: true });
   }
-});
+}, 20_000);
 
 // Distinct risk: the desktop app cannot write or stream, another origin gains CORS access, or
 // the home answers to a name that is not its own. Or a refused request goes on: the server refuses

@@ -97,7 +97,7 @@ function check_named_managers() {
     tx.run('INSERT INTO manager_id_replacements VALUES(?,?)', [old_id, migrated]);
     tx.run("INSERT INTO manager_id_replacements VALUES('si_garden',?)", [renamed]);
     set_manager_settled(tx, settled!, { settled: true, principal: OWNER, clock });
-    archive_manager_rows(tx, archived!, { tickets_to: null, principal: OWNER, now });
+    archive_manager_rows(tx, archived!, { principal: OWNER, now });
   });
   expect(() =>
     database.write((tx) => {

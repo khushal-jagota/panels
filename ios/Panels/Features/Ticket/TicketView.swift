@@ -17,6 +17,7 @@ struct TicketView: View {
     private var artifactResource: ResourceHandle<ArtifactPage> { store.resources.handle(ArtifactResources.page(owner)) }
     private var codeResource: ResourceHandle<TicketCode> { store.resources.handle(TicketResources.code(ticketID)) }
     private var error: String? { resource.error ?? manifestResource?.error }
+    @Environment(PageFrame.self) private var frame: PageFrame?
     @State private var actionsOpen = false
     @State private var deleted = false
     @State private var moveOpen = false
@@ -46,6 +47,7 @@ struct TicketView: View {
                             ForEach(presentation.manifest.fields) { field in
                                 TicketStepRow(field: field, presentation: presentation, decision: decision,
                                               refresh: { await load(); await store.refresh() })
+                                    .holdsPagePlace()
                             }
                         }
                         .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: presentation.currentField)
@@ -58,7 +60,7 @@ struct TicketView: View {
                             artifactRow(artifacts)
                         }
                     } else if error != nil || detail.workerType == nil {
-                        LoadErrorView(message: error ?? "The Worker’s workflow is unavailable.") { await load() }
+                        LoadErrorView(message: error ?? "This task’s steps can’t load.") { await load() }
                     }
                 } else if let row = store.presentation?.ticketsById[ticketID] {
                     VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
@@ -67,17 +69,20 @@ struct TicketView: View {
                 }
             }.frame(maxWidth: 720, alignment: .leading)
                 .padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, PanelsTheme.Space.lg)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity).pagePlaceContent()
         }
+        .modifier(KeepsPagePlace())
         .scrollDismissesKeyboard(.interactively)
         .modifier(DecisionNoteInSight(focused: decision.noteFocused))
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { ticketMenu } }
+        .toolbar { if frame?.openChat == nil { ToolbarItem(placement: .topBarTrailing) { ticketMenu } } }
+        // Beside the page, the Sidebar shows the way back. A task from a Review card returns to that card.
+        .navigationBarBackButtonHidden(frame?.beside == true && (frame?.inReview == false || frame?.openChat != nil))
         .scrollContentBackground(.hidden).textCase(nil)
         .background(PanelsTheme.Web.surface).foregroundStyle(PanelsTheme.Web.text)
         .conversationNavigation(owner: .ticket(ticketID), conversationID: detail?.conversationId, refreshError: error, retry: { await load() }, textEntry: textEntry)
         .panelsRefreshable { await load(); await artifactResource.refreshNow(); await codeResource.refreshNow() }
-        .screenLoadState("Worker", hasContent: detail != nil, error: error) { await load() }
+        .screenLoadState("Task", hasContent: detail != nil, error: error) { await load() }
         .resourceDemand(resource)
         .resourceDemand(codeResource)
         // The home changes the Ticket when its code changes, as the web expects.
@@ -109,8 +114,8 @@ struct TicketView: View {
     }
 
     private var ticketMenu: some View {
-        Button { actionsOpen = true } label: { Image(systemName: "ellipsis") }
-            .accessibilityLabel("Worker actions").accessibilityIdentifier("ticket-actions")
+        Button { actionsOpen = true } label: { BarIcon("Task actions", systemImage: "ellipsis") }.tint(PanelsTheme.Web.text)
+            .accessibilityLabel("Task actions").accessibilityIdentifier("ticket-actions")
     }
 
     private func masthead(_ detail: TicketDetail) -> some View {
@@ -123,8 +128,18 @@ struct TicketView: View {
                 TicketRecapText(text: detail.recap)
                     .modifier(RecapMenu(target: Principal(kind: "ticket", id: detail.id), refresh: load))
             }
-            if let reason = detail.workerErrorReason {
+            if detail.managerArchivedAt == nil, let reason = detail.workerErrorReason {
                 WorkerErrorCard(ticket: detail, reason: reason).id(reason)
+            }
+            if let wait = detail.githubWait {
+                VStack(alignment: .leading, spacing: 0) {
+                    let signIn = wait.contains("sign-in to GitHub")
+                    Text(signIn ? wait + "." : wait + ". It starts by itself after that.").textSelection(.enabled).foregroundStyle(PanelsTheme.muted)
+                    if signIn {
+                        NavigationLink("Open Connections", value: AppRoute.settingsPage(.connections)).frame(minHeight: 44)
+                            .accessibilityIdentifier("ticket.open-connections")
+                    }
+                }.font(PanelsTheme.TypeScale.small)
             }
             if let blockers = detail.blockerSummary?.blockedBy, !blockers.isEmpty {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
@@ -132,7 +147,7 @@ struct TicketView: View {
                     ForEach(blockers, id: \.ticketId) { blocker in
                         let title = InlineMarkdown.label(blocker.title)
                         HStack(spacing: 0) {
-                            NavigationLink(value: AppRoute.ticket(blocker.ticketId)) { Text(title).multilineTextAlignment(.leading) }
+                            NavigationLink(value: AppRoute.ticket(blocker.ticketId)) { Text(blocker.archived == true ? "\(title) (archived)" : title).multilineTextAlignment(.leading) }
                                 .font(PanelsTheme.TypeScale.small).padding(.vertical, PanelsTheme.Space.xs)
                                 .pageActionMenu([[.copy], [.removeBlocker]], can: { $0 == .copy || !blockerRemoval.busy }) { action in
                                     if action == .removeBlocker { remove(blocker) }
@@ -152,15 +167,20 @@ struct TicketView: View {
                     }
                 }
             }
-            if detail.isBacklogged {
-                Text("Backlogged.").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
+            if detail.managerArchivedAt != nil {
+                Text("This task was archived with its Manager.").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
+            } else if detail.isBacklogged {
+                Text(WorkerGroup.backlogged.title).textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
             }
         }
     }
 
     @ViewBuilder private func mastheadHead(managerId: String?, managerTitle: String?, title: String, locale: String?, machineId: String?, machineName: String?) -> some View {
         HStack(spacing: 8) {
-            Button { openRoute(managerId.map { .orchestrator($0) } ?? .chief) } label: {
+            Button {
+                if let frame, frame.beside { frame.select(managerId.map { .manager($0) } ?? .chief) }
+                else { openRoute(managerId.map { .orchestrator($0) } ?? .chief) }
+            } label: {
                 HStack(spacing: 6) {
                     FeltAvatarView(owner: managerId.map { .manager($0) } ?? .chief, size: 20, role: .still)
                     Text(InlineMarkdown.label(managerTitle ?? RoleName.boss)).lineLimit(1)
@@ -238,7 +258,7 @@ private struct WorkerErrorCard: View {
                         .accessibilityIdentifier("ticket-rerun-error")
                 }
                 if command == nil, words.uncertain {
-                    Text("Restart and retry sends it again, so the Worker may receive it twice.")
+                    Text("Restart and retry sends it again, so the task may receive it twice.")
                 }
                 HStack {
                     Button("Cancel") { expanded = false }
@@ -277,7 +297,7 @@ struct WorkerRestartButton: View {
             Button(busy ? (rerun ? "Rerunning…" : "Restarting…") : label) { Task { await restart() } }
                 .disabled(busy)
                 .accessibilityIdentifier("worker-restart")
-                .alert(action.unconfirmed ? "Restart the Worker" : "Could not restart the Worker", isPresented: Binding(
+                .alert(action.unconfirmed ? "Restart the task" : "Could not restart the task", isPresented: Binding(
                     get: { failure != nil }, set: { if !$0 { failure = nil } }
                 )) { Button("OK") {} } message: { Text(failure ?? "") }
         }

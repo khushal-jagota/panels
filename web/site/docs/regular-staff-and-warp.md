@@ -1,56 +1,39 @@
 ---
-description: Warp is for working with your agents, or for a team that builds its own process. Regular Staff is for one person who wants to hand out jobs.
+description: Get a staff with its steps ready from the first job, on the AI plan that you have.
 ---
-[Warp](https://www.warp.dev/) is two things: a terminal that you work in, and Warp Factories, a cloud service where agents work through the tasks of a team. This page compares the terminal first, and Factories further down.
+Regular Staff gives you a staff that is ready on the first day. The steps, the checks and the Manager who watches over them are there. You say what you want, and get it back finished and checked, on the AI plan that you have.
 
-In short: choose the Warp terminal to work beside your agents. Choose Regular Staff to hand them jobs, and to decide at the steps that you chose.
+To get much done with agents, you can sit next to each one and say what comes next. You can also build a process first, and look after that. With a staff, you do neither. You just say what you want.
 
-## In the Warp terminal, you stay with the agent
+## A button for your expenses
 
-You can run agents such as Claude Code and Codex [in Warp](https://docs.warp.dev/agents/cli-agents/overview/), each in its own tab. Say you have an app for your expenses, and you want a button that downloads them as a file:
-
-1. You open a tab, start the agent and ask for the button.
-2. If you want a plan first, you ask for one.
-3. The agent works. Warp [can tell you](https://docs.warp.dev/agents/capabilities/agent-notifications/) when it finishes or needs you.
-4. You read what changed, and you can comment on the lines.
-5. You say what comes next: repair this, commit it, open a pull request.
-
-Warp shows you which agent needs you. With ten agents, you still say what each one does next.
-
-## Where Warp is better
-
-- **The terminal and the code.** It is a fine modern terminal with your files and changes beside the agent, and it is [open source](https://www.warp.dev/open-source/warp-terminal).
-- **More computers.** It [runs on](https://docs.warp.dev/getting-started/quickstart/installation-and-setup/) Mac, Linux and Windows. Regular Staff installs on a Mac with Apple silicon or a Linux server, and from Windows you [[Can I use it on Windows?|use it in a browser]].
-- **On your phone.** You can [share a session](https://docs.warp.dev/agents/cli-agents/remote-control/) and steer it from a phone browser. Our iPhone app is a beta that needs Tailscale, a private network for your devices, and it sends no notifications. Our browser version on your Home Screen [[Notifications|can send them]].
-
-## In Regular Staff, you give a job
-
-You add the [[Packages|Coding package]], which gives you a [[Managers|Manager]]: an agent that looks after your app. You write to it:
+You have an app for your expenses. You add the [[Packages|Coding package]], and write to its [[Managers|Manager]]:
 
 > Add a button that downloads my expenses as a file. Show me the plan, and show me the finished change before you merge it.
 
-1. The Manager starts a [[Workers|Worker]] that has this one job.
-2. The Worker reads your code and brings you a plan. The file will hold all your expenses. That is a fair guess, but you want the month that is on the screen. You send the plan back with that note, before anything is built.
-3. The new plan takes the month on the screen. You approve it.
-4. The Worker builds the button, checks it and shows you the finished change. You send it back with one note: "Put the total in the last line."
-5. It adds the total. You approve, and the change goes into your code.
+1. A [[Workers|Worker]] plans a file with all your expenses. You want the month that is on the screen, so you send the plan back with that note. Nothing is built yet.
+2. The Worker builds it. The Manager opens the file, sees that there is no total, and sends the work back.
+3. You download your month, with the total in the last line. You approve, and it goes into your code.
 
-The steps were there from the start. For each one, you choose who says yes: you, a Manager that can send the work back, or none, and then the work goes on. So with ten jobs, the Manager answers the steps that you gave to it, and the ones that you kept wait in one list, [[Review]]. **More agents. Less to watch.**
+Which month to take was your decision, so the plan came to you. The other [[Stages|steps]] did not need you. You can change the steps in a sentence: "Before it builds, show me a picture of the screen."
 
-## What about Warp Factories?
+## The same staff does the receipts
 
-[Factories](https://docs.warp.dev/factories/) also works in steps. It comes with [ready stages](https://docs.warp.dev/factories/how-factories-work/): an agent reviews the change, a person approves a plan when a task needs one, and what waits for you is in a list called [Waiting on you](https://docs.warp.dev/factories/factory-home/). It is better for a team: it takes work from Slack, GitHub or Linear, it runs in Warp's cloud while your computer is off, and the team can keep its process as code.
+The next wish does not have to be code. "Each Friday, collect the receipts from my mail." The Manager [[Schedules|starts it by itself]], asks what only you know, and writes down the answer. What needs you is in [[Review]], one card at a time. **More agents. Less to watch.**
 
-It [costs money](https://www.warp.dev/pricing) for each hour that an agent works, plus the AI model, and a ChatGPT or Claude plan [does not work there](https://docs.warp.dev/factories/harnesses/). To start, its site asks you to [request early access](https://www.warp.dev/factories).
+## In the cloud without the work
 
-Regular Staff is free, and you pay your AI company, with the plan that you may have already. It runs on your computer, so that computer must stay on. Your code must be [[Projects and code|on GitHub]].
+Start on your Mac. For day and night, you rent a server and the app sets it up for you. For one big job, [[Cloud computers|a task gets its own cloud computer]]. You see all of it in one app, and every agent starts with [[Connections|the accounts and permissions that you set]].
 
-## Which one to choose
+## Who Warp is for
 
-- **Warp terminal:** you want to work beside your agents and say each next step.
-- **Warp Factories:** you want to build a process for a team, which runs in Warp's cloud.
-- **Regular Staff:** you want to hand out jobs as one person, and decide at the steps that you chose.
+[Warp](https://www.warp.dev/) is two things:
 
-You can also keep Warp as your terminal and give Regular Staff the jobs. Claude Code or Codex can use [[Can I use my Claude or ChatGPT plan?|the same plan]] in both.
+- **The Warp terminal** is a modern terminal with your files and changes beside the agent. You can run Claude Code and Codex [in it](https://docs.warp.dev/agents/cli-agents/overview/), each in its own tab. Choose it if you want to work beside your agents.
+- **[Warp Factories](https://docs.warp.dev/factories/)** is a cloud service where agents take the tasks of a team through [stages](https://docs.warp.dev/factories/how-factories-work/). It [costs money](https://www.warp.dev/pricing) for each hour that an agent works, plus the AI model. Choose it if your team wants to build its own process.
+
+**Choose Regular Staff** if you want the work done, on code and on all the rest. It is free, and it uses [[Can I use my Claude or ChatGPT plan?|your Claude or ChatGPT plan]].
+
+You can keep Warp as your terminal and give your staff the jobs. [[Install it]] and ask for your first button.
 
 _Checked on 25 December 2026. What we say about Warp comes from its [website](https://www.warp.dev/) and its [docs](https://docs.warp.dev/). It changes often, so check there for what is new._

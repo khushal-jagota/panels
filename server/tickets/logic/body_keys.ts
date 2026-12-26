@@ -39,6 +39,7 @@ export const TICKET_EDIT_KEYS = [
   'ceiling',
   'ceiling_holder',
   'review_note',
+  'without_memory',
 ] as const;
 /** The keys that a person or agent writes. The command changes the name of an account to its ID. */
 export const WRITTEN_CREATE_KEYS = TICKET_CREATE_KEYS.map((key) =>

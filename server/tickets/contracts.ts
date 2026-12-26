@@ -1,3 +1,4 @@
+import type { Writers } from '../agent_access/contracts.ts';
 import type { KeptCloudWork } from '../shared/cloud.ts';
 import { NEED_BY_GROUP } from './logic/status_presentation.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
@@ -151,6 +152,12 @@ export interface Ticket extends EmployeeLaunchConfiguration {
   locale: TicketLocale;
   machine_id: string;
   is_backlogged: boolean;
+  /** Unix seconds, while the Manager of the Ticket is archived. */
+  manager_archived_at: number | null;
+  /** The Worker cannot look things up in the memory. The memory still learns from the Ticket. */
+  without_memory: boolean;
+  /** What held the Worker up, once the memory read the finished Ticket. */
+  slowed_down: readonly string[];
   proposal_id: number;
 }
 /** One of the further repositories of a Ticket. Its checkout has its name, beside `worktree`. */
@@ -167,6 +174,8 @@ export interface SentFile {
   readonly media_type: string;
   readonly byte_count: number;
   text(): string;
+  /** The agents whose file the path names. */
+  writers(): Writers;
   /** Keep a copy under this ID, which its row then names. */
   keep(stored_file_id: string, name: string): void;
 }
@@ -197,6 +206,7 @@ export interface TicketEdit {
   ceiling_holder?: Principal;
   /** What the User asks the new Reviewer of the waiting proposal to check. */
   review_note?: string;
+  without_memory?: boolean;
 }
 export interface TicketDeletionPreview {
   title: string;

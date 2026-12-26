@@ -5,7 +5,7 @@
 
   let { label, options, value, icon, placeholder = "", variant = "secondary", wide = false, caret = true, disabled = false, onchange }: {
     label: string;
-    options: readonly { value: Value; label: string; detail?: string; disabled?: boolean }[];
+    options: readonly { value: Value; label: string; detail?: string; /** A second line, only in the open menu. */ note?: string; disabled?: boolean }[];
     /** What the button says while the value is none of the options. */
     placeholder?: string;
     value: Value;
@@ -54,7 +54,7 @@
     {@attach floatingPanel(trigger, wide ? "bottom-start" : "bottom-end", () => (items().find(item => item.ariaChecked === "true") ?? items()[0])?.focus({ preventScroll: true }))}>
     {#each options as option (option.value)}
       <button type="button" class="choice-item" role="menuitemradio" disabled={option.disabled} aria-checked={option.value === value} onclick={() => { close(); if (option.value !== value) onchange(option.value); }}>
-        {@render icon?.(option.value)}<span>{option.label}</span>{#if option.detail}<small class="choice-detail">{option.detail}</small>{/if}
+        {@render icon?.(option.value)}<span>{option.label}{#if option.note}<small class="choice-note">{option.note}</small>{/if}</span>{#if option.detail}<small class="choice-detail">{option.detail}</small>{/if}
         {#if option.value === value}<svg class="choice-tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5.5 12.5 4 4 9-9" /></svg>{/if}
       </button>
     {/each}
@@ -77,6 +77,7 @@
   .choice-item { display:flex; align-items:center; gap:var(--space-2); width:100%; min-height:32px; padding:6px 10px; border:0; border-radius:var(--radius-md); background:none; color:var(--tone-primary); font-family:var(--font-ui); font-size:var(--type-row); text-align:left; white-space:nowrap; cursor:pointer; }
   .choice-item:focus-visible { background:var(--state-step); color:var(--tone-strong); outline:0; }
   @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .choice-item:hover { background:var(--state-step); color:var(--tone-strong); } }
+  .choice-note { display:block; max-width:300px; margin-top:2px; color:var(--tone-tertiary); font-size:var(--type-small); line-height:1.4; white-space:normal; }
   .choice-item :global(svg) { flex:none; width:16px; height:16px; }
   .choice-item .choice-tick { width:14px; height:14px; margin-left:auto; color:var(--tone-secondary); }
   @media (pointer: coarse) { .choice-item { min-height:44px; } }

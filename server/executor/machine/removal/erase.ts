@@ -1,6 +1,7 @@
 /**
  * Deletes what Regular Staff put on this machine. Each step can run again after a failure or a
- * restart. The person's files, the agents, their sign-ins and Tailscale are never named.
+ * restart. The person's files, the agents, their own sign-ins and Tailscale are never named. The
+ * logins of added accounts are in this machine's folder, and `sign_out.ts` ends them first.
  */
 import { spawn } from 'node:child_process';
 import { lstat, readFile, readlink, realpath, rm, rmdir, unlink } from 'node:fs/promises';
@@ -22,6 +23,7 @@ import type { ExecutorPaths } from '../configuration.ts';
 import { error_code } from '../file_metadata.ts';
 import { mac_installation_paths } from '../platform.ts';
 import { old_server_command, old_servers } from '../server_move/old_servers.ts';
+import { remove_service_manager_comeback } from '../runtime/service_manager_comeback.ts';
 import { inventory, mac_simctl } from '../simulators/simctl.ts';
 import { account_skill_homes } from '../skills/legacy_server_links.ts';
 import { absent, is_old_server_of, names_in, own_scratch_folders } from './owned.ts';
@@ -226,7 +228,10 @@ export async function finish_erase(options: EraseOptions, plan: ErasePlan): Prom
       { environment, timeout_seconds: 30, allow_nonzero: true },
       { child_processes, signal, deadline: null },
     );
-  if (!darwin) await systemctl('disable', basename(start_file));
+  if (!darwin) {
+    remove_service_manager_comeback(start_file);
+    await systemctl('disable', basename(start_file));
+  }
   await rm(start_file, { force: true });
   if (plan.start_file_target !== null) {
     await rm(plan.start_file_target, { force: true });

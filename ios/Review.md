@@ -141,7 +141,7 @@ It also has a menu for page actions. On proposal cards, Skip stays beside that m
 If space runs out, the pass switch and then Open move into the menu.
 Other cards keep Skip below their content. Each swipe or Skip affects one card.
 Delete asks for confirmation. Cancel keeps the draft.
-After Delete or Backlog, the queue drops all cards for that Ticket. Review shows
+After Delete or Save for later, the queue drops all cards for that Ticket. Review shows
 the next card in the same pass or the summary.
 
 Review uses the system font throughout and two button
@@ -196,8 +196,8 @@ longer than that waits for the connection, as does a card whose ask is larger th
 ### Proposal card
 
 The proposal starts with the stage and Reviewer on one line, the same header as on the Ticket page.
-The Reviewer button and Reviewer sheets show a face beside User, Manager and The Boss, and the mark of its tool beside an agent, when the line fits, and omit faces at accessibility text sizes.
-The Reviewer opens a sheet that moves this review: a choice between User, The Boss or the Manager, and an agent, whose line opens the model sheet,
+The Reviewer key says whose review it is, for example "Your review", and then shows the face. Reviewer sheets show a face beside You, Manager and The Boss, and the mark of its tool beside an agent, when the line fits, and omit faces at accessibility text sizes.
+The Reviewer opens a sheet that moves this review: a choice between You, The Boss or the Manager, and an agent, whose line opens the model sheet,
 and an optional note for them. The keyboard stays closed until a press on the note. Change sends the move
 and the note in one edit, after a read of the Ticket. If the proposal changed, nothing moves and the
 sheet says so. Review holds the card while the sheet is open, so a new proposal cannot appear under a tap.
@@ -213,7 +213,7 @@ know a part, or the server sends no parts, the text of the proposal shows. The f
 change, so the phone reads each file once and keeps it with the
 [saved artifacts](Offline.md#artifacts). For the cards that are read ahead, it saves the HTML first and
 then the images.
-The first paragraph leads. A long recap opens from three lines. An editable Brief shows Worker setup.
+The first paragraph leads. A long recap opens from three lines. An editable Brief shows Task setup.
 The note, Send back and Approve sit inside the card. The two decisions share a quiet fill.
 The approval that ends the Ticket says Finish, here and on the Ticket page: the next saved stage is Done.
 At accessibility text sizes, the controls stay above the keyboard and the decisions stack.
@@ -236,12 +236,14 @@ one, the viewers close. A card that ends elsewhere stays the shown one, and its 
 stand in the same dock.
 
 The first Approve tap reserves the action and captures the displayed proposal and
-note. The tap approves at once if no later stage has a Reviewer. The phone must hold the
-server's current plan, with an entry for each unfinished stage. In any doubt the tap
-opens the shared approval sheet. Approve keeps the saved plan unless the User selects
-a shortcut. The shortcut sets the next review and preserves all choices after it.
-Confirming the sheet shows progress while the phone prepares and saves the decision
-off the main actor. If the save fails, the draft stays and the error appears inline.
+note. The tap approves at once if no later stage in the plan on the phone has a Reviewer.
+The request carries that plan, and the server refuses it if the plan changed. Otherwise
+the tap opens the shared approval sheet, with the next planned review marked. The User
+picks a stage and a Reviewer in either order, and the second pick approves. The request
+names both, and all choices after that stage stay. The sheet ignores picks for 350 ms
+after its list changes. It closes at the second pick, and the button on the card shows
+progress while the phone prepares and saves the decision off the main actor. If the save
+fails, the draft stays and the error appears on the card.
 
 A home older than review plans sends no `stage_reviewers` with a Ticket. It takes an
 approval only at the last stage, or just before a last Consequences. For the others, the
@@ -351,8 +353,14 @@ form Chat shows (see [README](README.md)) and "From" with the card's title. It d
 only Skip, because the form has Save and Decline. Both go straight to the server, so
 they need the connection. A key request larger than 4 KB is not on the record.
 
+A connection request shows here as in the thread. If a saved answer reaches a request that is closed
+already, the home does not take it. Review then shows a card with the present state of the request, and
+Dismiss removes it (`ReviewLateAnswerCard`).
+
 An ask card leaves when its own answer closes the ask. When the ask ends elsewhere, the question stays
 on screen and takes no answer.
+A sign-in that the User finishes in the connect sheet is an answer too: the card leaves when the sheet
+closes, not before, so the sheet can show its end.
 If the queue cannot fit a key request and the conversation read has no open ask,
 the card opens the conversation so the owner can answer there.
 

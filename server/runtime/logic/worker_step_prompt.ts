@@ -11,8 +11,9 @@ import {
   stage_before,
 } from '../../tickets/logic/rules/rounds.ts';
 import type { WorkflowDefinition } from '../../worker_types/contracts.ts';
-import { shape_of } from '../../tickets/logic/proposal_parts/contracts.ts';
+import { shape_of, worker_designs } from '../../tickets/logic/proposal_parts/contracts.ts';
 import {
+  card_instructions,
   change_instructions,
   filing_instructions,
 } from '../../tickets/logic/proposal_parts/filing.ts';
@@ -69,6 +70,7 @@ function proposal_help(ticket: Ticket, has_last_text: boolean): string | null {
   return [
     ...(has_last_text ? [change_instructions(structure, stage.gating_field)] : []),
     filing_instructions(structure),
+    ...(worker_designs(stage) ? [card_instructions(!!stage.structure)] : []),
   ].join('\n\n');
 }
 export interface WorkerStepInput {
@@ -177,6 +179,12 @@ export function compose_worker_step_prompt(
       ...(help ? [{ name: 'How to file this proposal', text: help, quoted: true }] : []),
     ],
   });
+}
+/** What a step is about. The guide around it says nothing about the work. */
+export function subject_of_worker_step(text: string): string {
+  const title = / ticket \S+ — (.+?)(?:\. It is at|, at) Stage '/u.exec(text)?.[1];
+  const brief = /\[Ticket Brief\]\n(.*?)\n\[\/Ticket Brief\]/su.exec(text)?.[1];
+  return [title, brief].filter(Boolean).join('\n');
 }
 function _render_worker_step_input(item: WorkerStepInput): string {
   return item.quoted ? `[${item.name}]\n${item.text}\n[/${item.name}]` : item.text;

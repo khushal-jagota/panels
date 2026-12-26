@@ -53,7 +53,7 @@ export function browserClientIdentity(): ClientIdentity {
     ? 'development'
     : document.querySelector<HTMLMetaElement>('meta[name="panels-app-sha"]')?.content.trim() || 'development';
   const name = typeof navigator === 'undefined' ? null : browserName(navigator.userAgent);
-  return { kind: 'browser', device_id: deviceId(), version, ...(name ? { name } : {}) };
+  return { kind: 'browser', device_id: deviceId(), version, closed_pages: 1, ...(name ? { name } : {}) };
 }
 
 export function clientIdentityHeaders(headers?: HeadersInit): Record<string, string> {

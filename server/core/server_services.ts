@@ -9,6 +9,8 @@ import type { CloudComputers } from '../cloud/index.ts';
 import { bind_cloud_setup } from '../cloud_setup/bound.ts';
 import { CloudSetup } from '../cloud_setup/index.ts';
 import { create_cloud_setup_routes } from '../cloud_setup/routes.ts';
+import { CommandApprovals } from '../command_approvals/index.ts';
+import { create_command_approval_routes } from '../command_approvals/routes.ts';
 import Fastify from 'fastify';
 import { install_request_lifetime } from './http/lifetime.ts';
 import { initialize_server_location, read_persisted_server_location } from '../server_link/data.ts';
@@ -78,6 +80,10 @@ import { RecordedUsageResources } from '../conversation/usage/resource_versions.
 import { run_automatic_recovery } from '../conversation/deploy_interruptions/coordinator.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
+import { create_memory_routes } from '../memory/routes.ts';
+import type { Memory } from '../memory/memory.ts';
+import { MemorySources } from '../memory_sources/index.ts';
+import { create_memory_source_routes } from '../memory_sources/routes.ts';
 import { createVoiceRoutes } from '../conversation/voice_transcription/routes.ts';
 import { remove_unused_stage_designs } from '../worker_types/stage_designs.ts';
 import { remove_unnamed_proposal_files, stored_proposal_files } from '../tickets/proposal_files.ts';
@@ -158,6 +164,11 @@ export class ServerServices {
     (value, stop) => value.shutdown(stop),
     (value) => value.settled(),
   );
+  readonly memory = this.resources.service<Memory>(
+    'memory',
+    (value, stop) => value.close(stop),
+    (value) => value.settled(),
+  );
   readonly uploads = this.resources.service<AttachmentUploadService>(
     'attachment transfers',
     (value, stop) => value.drain(stop),
@@ -169,19 +180,28 @@ export class ServerServices {
     (value) => value.settled(),
   );
   readonly cloud_setup = this.resources.service<CloudSetup>('cloud setup', (value) => value.stop());
+  readonly command_approvals = this.resources.service<CommandApprovals>(
+    'command approvals',
+    (value) => value.stop(),
+  );
   readonly app = this.resources.service<FastifyInstance>('HTTP server', (value) => value.close());
   readonly credentials = this.resources.service<CredentialRequestOperations>(
     'credential requests',
     (value, stop) => value.finish_operations(stop),
     (value) => value.settled(),
   );
-  readonly agent_sign_ins = this.resources.service<AgentSignIns>('agent sign-ins', async (value) =>
+  readonly agent_sign_ins = this.resources.service<AgentSignIns>('agent sign-ins', (value) =>
     value.close(),
   );
   readonly connections = this.resources.service<ConnectionOperations>(
     'connections',
     (value, stop) => value.close(stop),
     (value) => value.cards.settled(),
+  );
+  readonly memory_sources = this.resources.service<MemorySources>(
+    'memory sources',
+    (value) => value.close(),
+    (value) => value.settled(),
   );
   /** Its look runs on the clock of the areas, which also stops it. */
   private check_waits: CheckWaits | undefined;
@@ -315,6 +335,7 @@ export class ServerServices {
       child_processes,
       executor,
       write_admission: this.write_admission,
+      memory: () => this.memory.value ?? undefined,
     };
     const open_runs = options.readOpenRuns?.(before_record) ?? new Map();
     areas.initialize(database, config, clock, open_runs);
@@ -394,6 +415,10 @@ export class ServerServices {
     this.connections.own(connections);
     this.draft_proposals =
       connections && new DraftProposals(database, connections, () => clock.nowUnix());
+    if (connections && options.createMemory)
+      this.memory_sources.own(
+        new MemorySources({ database, connections, now: () => clock.nowUnix() }),
+      );
     const github_access = github && connections ? github.connect(database, connections) : undefined;
     this.check_waits = github_access
       ? new CheckWaits({
@@ -424,6 +449,9 @@ export class ServerServices {
     );
     this.assert_startup_open();
     const conversationSystem = options.conversationSystem ?? core;
+    const memory = options.createMemory?.({ ...context, core, backends: backendServices });
+    this.memory.own(memory);
+    this.assert_startup_open();
     if (core)
       areas.bindRuntimeFacts(async (conversation_id) => ({
         running: await core.is_running(conversation_id),
@@ -535,8 +563,17 @@ export class ServerServices {
       const setup = new CloudSetup({ database, changes, cards });
       bind_cloud_setup(database, setup);
       this.cloud_setup.own(setup);
+      this.command_approvals.own(
+        new CommandApprovals({
+          database,
+          changes,
+          connections,
+          now: () => context.clock.nowUnix(),
+        }),
+      );
     }
     const cloud_setup = this.cloud_setup.value;
+    const command_approvals = this.command_approvals.value;
     this.assert_startup_open();
     const testAreas =
       typeof options.testAreas === 'function'
@@ -580,6 +617,9 @@ export class ServerServices {
         ...(cloud_setup
           ? [{ prefix: '/api', routes: create_cloud_setup_routes(cloud_setup) }]
           : []),
+        ...(command_approvals
+          ? [{ prefix: '/api', routes: create_command_approval_routes(command_approvals) }]
+          : []),
         { prefix: '/api', routes: createConnectionRoutes(connections ?? null) },
         {
           prefix: '/api',
@@ -601,6 +641,12 @@ export class ServerServices {
           prefix: '/api/conversation',
           routes: createVoiceRoutes({ signal: media_lifetime.signal, writes: conversationWrites }),
         },
+        ...(this.memory.value
+          ? [{ prefix: '/api', routes: create_memory_routes(this.memory.value) }]
+          : []),
+        ...(this.memory_sources.value
+          ? [{ prefix: '/api', routes: create_memory_source_routes(this.memory_sources.value) }]
+          : []),
         ...(environments?.areas ?? []),
         { prefix: '/api', routes: createDriverRoutes(backendServices) },
         {
@@ -709,6 +755,7 @@ export class ServerServices {
           context.clock,
           integrity_issues,
         );
+        await core.settle_permission_asks_after_restart();
         await core.tell_agents_of_background_tasks_lost_at_restart();
       });
       await run_automatic_recovery(core, context.database);
@@ -811,11 +858,14 @@ export class ServerServices {
         this.connections.value?.start_checks();
         this.draft_proposals?.catch_up();
         this.cloud_setup.value?.start();
+        this.command_approvals.value?.start();
         if (this.runs_the_agents()) {
           this.cloud.value?.start();
           this.agent_sign_ins.value?.start_keeping();
         }
         this.assert_startup_open();
+        this.memory.value?.start();
+        this.memory_sources.value?.start(() => this.memory.value?.front.reading() ?? null);
         normal_started = true;
       });
       return normal_starting;

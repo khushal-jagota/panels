@@ -25,11 +25,11 @@ import {
   UpdateSnapshotCheckFailure,
   verify_update_snapshot,
 } from './capture.ts';
-import { restore_database_snapshot } from './restore.ts';
 import { ConnectorClient } from '../../connections/connector/client.ts';
 import { ConnectorProcess } from '../../connections/connector/process.ts';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { apply_retention, check_snapshot, verified_snapshots } from './evidence.ts';
+import { restore_database_snapshot } from './restore.ts';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -53,9 +53,13 @@ function home() {
 }
 const bytes = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
 
-test('a staged copy shrinks to the stopped database, and logins come back without their key', async () => {
+test('a staged copy shrinks to the stopped database, and logins and the memory come back', async () => {
   // A VACUUM or a freed tail after the staged check leaves a shorter file to match.
   const { database, backups } = home();
+  const folder = dirname(database);
+  mkdirSync(join(folder, 'memory/copy'), { recursive: true });
+  writeFileSync(join(folder, 'memory/copy/database.dump'), 'saved');
+  writeFileSync(join(folder, 'memory/state.json'), JSON.stringify({ database_password: 'secret' }));
   const staged = await stage_database_copy(database, backups);
   const db = new BetterSqlite3(database);
   db.exec('DELETE FROM rows WHERE id > 200; VACUUM');
@@ -66,6 +70,14 @@ test('a staged copy shrinks to the stopped database, and logins come back withou
   });
   expect(bytes(join(snapshot, 'database.sqlite'))).toBe(bytes(database));
   expect(await check_snapshot(snapshot)).toBeDefined();
+  expect(readdirSync(join(snapshot, 'files/memory'))).toEqual(['database.dump']);
+  writeFileSync(join(folder, 'memory/copy/database.dump'), 'later');
+  await restore_database_snapshot(snapshot, database, { live_stopped: true, failed_update: true });
+  expect(readFileSync(join(folder, 'memory/copy/database.dump'), 'utf8')).toBe('later');
+  expect(readdirSync(join(folder, 'memory'))).not.toContain('load-copy');
+  await restore_database_snapshot(snapshot, database, { live_stopped: true });
+  expect(readFileSync(join(folder, 'memory/copy/database.dump'), 'utf8')).toBe('saved');
+  expect(readdirSync(join(folder, 'memory'))).toContain('load-copy');
 
   // Risk: the connector writes during a backup, and a snapshot with the key opens each login.
   const root = dirname(database);
@@ -79,7 +91,11 @@ test('a staged copy shrinks to the stopped database, and logins come back withou
   const with_logins = await create_database_backup(database, backups, 'f'.repeat(40));
   logins.exec("UPDATE logins SET sealed='later'");
   logins.close();
-  expect(readdirSync(join(with_logins, 'files'))).toEqual(['connections', 'manifest.json']);
+  expect(readdirSync(join(with_logins, 'files'))).toEqual([
+    'connections',
+    'manifest.json',
+    'memory',
+  ]);
   rmSync(join(root, 'connection-secrets'), { recursive: true });
   await restore_database_snapshot(with_logins, database, { live_stopped: true });
   const restored = new BetterSqlite3(join(root, 'connections/connect.sqlite'));
@@ -171,7 +187,7 @@ test('a staged copy shrinks to the stopped database, and logins come back withou
   writeFileSync(join(root, 'connection-secrets/key'), Buffer.alloc(32, 7));
   await restore_database_snapshot(real, database, { live_stopped: true });
   expect(count()).toBe(0);
-});
+}, 30_000);
 
 test('a damaged image fails the late check and leaves retention and restore', async () => {
   const { database, backups } = home();

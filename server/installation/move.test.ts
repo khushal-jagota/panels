@@ -177,6 +177,7 @@ test('a moved home has no machine code service, no new database and fresh held s
     // An address on the old machine itself would send the voice key to a stranger on the new one.
     const local = loadConfig(join(f.root, 'data/config.yaml'), {
       PLAN_PACKAGE_LIST_URL: 'http://[::1]:9000',
+      PLAN_PUSH_SERVICE_URL: 'http://127.0.0.1:9002',
       PLAN_VOICE_TRANSCRIPTION_BASE_URL: 'http://127.0.0.1:9001/v1',
       PLAN_VOICE_TRANSCRIPTION_MODEL: 'small',
     });
@@ -184,6 +185,7 @@ test('a moved home has no machine code service, no new database and fresh held s
       settings: f.request.settings,
       local_settings: [
         'package_list_url',
+        'push_service_url',
         'voice_transcription_base_url',
         'voice_transcription_model',
         'voice_transcription_api_key',

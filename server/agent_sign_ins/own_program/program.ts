@@ -3,6 +3,8 @@ import { chmod, mkdir, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { executable_in_use } from '../../conversation/snapshot/environment.ts';
 import { driver_environment } from '../../drivers/core/environment.ts';
+import { stop_one_shot_child } from '../../lifecycle/one_shot_children.ts';
+import { RENEWAL_STOP_MS } from '../contracts.ts';
 import type { AgentDriverManifest, ProgramHost } from './contracts.ts';
 import type { HomeProgram } from '../../drivers/core/own_program.ts';
 
@@ -47,13 +49,19 @@ export function program_in(
     async run(...args) {
       const executable = program_path(manifest, host);
       if (executable === null) throw new ProgramFailed('The program is not on this computer.');
-      const child = host.one_shot_children.spawn(executable, args, {
-        cwd: folder,
-        env: program_environment(manifest, host, folder),
-        stdio: ['ignore', 'pipe', 'ignore'],
-        signal: AbortSignal.any([AbortSignal.timeout(RUN_MS), host.one_shot_children.signal]),
-        killSignal: 'SIGKILL',
-      });
+      const child = host.one_shot_children.spawn(
+        executable,
+        args,
+        {
+          cwd: folder,
+          env: program_environment(manifest, host, folder),
+          stdio: ['ignore', 'pipe', 'ignore'],
+          signal: AbortSignal.timeout(RUN_MS),
+          killSignal: 'SIGKILL',
+        },
+        // It can renew the sign-in now, and a kill before it saves the new one loses both.
+        (running) => void setTimeout(() => stop_one_shot_child(running), RENEWAL_STOP_MS).unref(),
+      );
       let output = '';
       child.stdout!.setEncoding('utf8').on('data', (chunk: string) => (output += chunk));
       const code = await new Promise<number | null>((resolve) => {

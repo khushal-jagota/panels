@@ -57,6 +57,7 @@ struct ConversationComposer: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.barAtSide) private var barAtSide
     @State var speech = VoiceRecorder()
     var refreshError: String?
     var retry: (() async -> Void)?
@@ -207,7 +208,7 @@ struct ConversationComposer: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-input-box")
-        .padding(.horizontal, reviewReply && chatTurn == nil ? 0 : card ? ConversationLayout.cardInset : ConversationLayout.restingInset)
+        .padding(.horizontal, reviewReply && chatTurn == nil ? 0 : card ? ConversationLayout.cardInset : ConversationLayout.restingInset(barAtSide: barAtSide))
         .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: card)
         .foregroundStyle(PanelsTheme.text)
     }
@@ -224,7 +225,7 @@ struct ConversationComposer: View {
                 if speech.phase == .failed {
                     HStack(spacing: 6) {
                         Circle().fill(PanelsTheme.Web.error).frame(width: 6, height: 6)
-                        Text("Did not become words")
+                        Text(speech.error == Outbox.noSpeechNote ? Outbox.noSpeechNote : "Did not become words")
                             .font(PanelsTheme.TypeScale.small)
                             .foregroundStyle(PanelsTheme.muted)
                     }
@@ -495,7 +496,8 @@ private final class ComposerTextView: UITextView {
 }
 
 /// The focused text view owns selection and marked text, so a saved send must change its contents
-/// in place.
+/// in place. `screenTextInput` alone moves the keyboard. An update that takes the keyboard itself can
+/// make SwiftUI wait for that same update without end.
 private struct ComposerEditor: UIViewRepresentable {
     let model: ComposerDraft
     let inputID: UUID
@@ -531,9 +533,6 @@ private struct ComposerEditor: UIViewRepresentable {
         view.font = .preferredFont(forTextStyle: .subheadline)
         view.accessibilityLabel = placeholder
         coordinator.displayDraft(model.draft)
-        if entry?.focus.wrappedValue == inputID, !view.isFirstResponder {
-            view.becomeFirstResponder()
-        }
         if startCommand {
             view.selectedRange = NSRange(location: 1, length: 0)
             context.coordinator.updateCommand(view)
@@ -562,7 +561,8 @@ private struct ComposerEditor: UIViewRepresentable {
         func displayDraft(_ draft: String) {
             guard let view, view.text != draft else { return }
             let previous = view.text ?? ""
-            let keepSelection = view.isFirstResponder && !previous.isEmpty && draft.hasPrefix(previous)
+            // A chosen command also begins with the typed text. The cursor must then go after the command.
+            let keepSelection = view.isFirstResponder && !previous.isEmpty && draft.hasPrefix(previous) && editor.model.commandQuery == nil
             let selection = view.selectedRange
             applyingDraft = true
             defer { applyingDraft = false }
@@ -617,6 +617,8 @@ private struct ComposerEditor: UIViewRepresentable {
                 model.draft = view.text
                 updateCommand(view)
             }
+            // The text already is in the view, so nothing else asks for its new height.
+            view.invalidateIntrinsicContentSize()
         }
     }
 }
@@ -628,6 +630,7 @@ struct ConversationAttachmentTray: View {
     var conversationText = true
     var removeInPreparation: ((UUID) -> Void)? = nil
     var remove: ((Int) -> Void)? = nil
+    @Environment(\.dynamicTypeSize) private var typeSize
     private func removal(_ file: LocalStore.FilePreparation) -> AttachmentRemoval {
         AttachmentRemoval(name: file.fileName, remove: removeInPreparation.map { action in { action(file.id) } })
     }
@@ -641,7 +644,7 @@ struct ConversationAttachmentTray: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(video.fileName).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
                         ProgressView(value: video.progress).frame(width: 150)
-                        PanelsSelectableText(video.progress > 0 ? "Compressing video… \(Int(video.progress * 100))%" : "Preparing video…", font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
+                        PanelsSelectableText(video.progress > 0 ? "Compressing video… \(Int(video.progress * 100))%" : "Preparing video…", font: typeSize.uiFont(.footnote), color: UIColor(PanelsTheme.muted))
                     }.font(conversationText ? ConversationTypography.body : PanelsTheme.TypeScale.small).padding(10)
                         .padding(.trailing, removeInPreparation == nil ? 0 : 20)
                         .background(PanelsTheme.chip, in: RoundedRectangle(cornerRadius: 10))
@@ -708,6 +711,7 @@ struct ConversationAttachmentTile: View {
     var conversationText = true
     var focusPicture = false
     var remove: (() -> Void)? = nil
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var thumbnail: UIImage?
     @ScaledMetric(relativeTo: .body) private var side = 64.0
     private var name: String { piece.fileName ?? (piece.piece == "image" ? "Image" : "File") }
@@ -737,7 +741,7 @@ struct ConversationAttachmentTile: View {
                         Text(ByteCountFormatter.string(fromByteCount: piece.byteCount, countStyle: .file)).textSelection(.enabled)
                             .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
                         if let error = piece.preparationError ?? piece.savedFile?.preparationError {
-                            PanelsSelectableText(error, font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
+                            PanelsSelectableText(error, font: typeSize.uiFont(.footnote), color: UIColor(PanelsTheme.muted))
                                 .fixedSize(horizontal: false, vertical: true)
                                 .accessibilityIdentifier("conversation-video-error")
                         }

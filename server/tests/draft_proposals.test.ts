@@ -41,7 +41,7 @@ const MAIL = {
 };
 
 /** A Ticket whose first stage after the Brief is an email, and a Gmail that sends nothing. */
-async function home(before: object[] = [], next: object[] = []) {
+async function home(before: object[] = [], next: object[] = [], stage_now: object | null = null) {
   const f = setup();
   const { database } = f;
   const preset = workflow_from_preset(configured_worker_type_registry().require('coding'));
@@ -51,6 +51,7 @@ async function home(before: object[] = [], next: object[] = []) {
     ...preset,
     specialist_skill: null,
     stages: preset.stages.map((stage, index) => {
+      if (index === 1 && stage_now) return { ...stage, ...stage_now };
       const structure = structures[index];
       return structure ? { ...stage, structure } : stage;
     }),
@@ -134,9 +135,12 @@ async function home(before: object[] = [], next: object[] = []) {
     expect(answer.statusCode, answer.body).toBe(200);
     return answer.json().card_id;
   };
-  const file = (body: string, read_note: number | null = null) =>
+  const file = (body: string, read_note: number | null = null, card?: object) =>
     database.write((tx) =>
-      apply(tx, 'propose', ticket.id, { body, principal: worker(ticket.id), now: 100, read_note }),
+      apply(tx, 'propose', ticket.id, {
+        ...{ body, principal: worker(ticket.id), now: 100, read_note },
+        ...(card && { card }),
+      }),
     );
   const base = `/api/tickets/${ticket.id}/drafts`;
   const shown = async (card_id: string) =>
@@ -462,4 +466,22 @@ test('an email that possibly went out stays unknown until the User says what hap
   );
   expect(await earlier()).toBeNull();
   expect(reply.gmail.calls).toHaveLength(reads + 1);
+});
+
+// Risk: a Worker that designs its card brings an email to a stage without the User. Gap: the rules
+// for the Reviewer look only at the parts that the author gave.
+test('a Worker cannot bring an email to a stage whose author did not ask for one', async () => {
+  const h = await home([], [], { design: { by: 'worker' } });
+  const words = { id: 'words', kind: 'text', label: 'Words', guidance: 'Words.' };
+  const email = { id: 'email', kind: 'draft', label: 'Email', guidance: 'One email.' };
+  const id = await h.save();
+  const bring = (...structure: object[]) =>
+    h.file(`=== words\nHello.\n=== email\n${id}\n`, null, { structure });
+  expect(() => bring(email)).toThrow('Only the author of the Stage');
+  expect(() => bring(words, email)).toThrow('Only the author of the Stage');
+  edit(h.database, h.ticket, { stage_reviewers: { [h.stage]: null } });
+  expect(() => bring(email)).toThrow('Only the author of the Stage');
+  expect(h.now().stage).toBe(h.stage);
+  expect(h.now().pending_proposal).toBeNull();
+  expect(h.gmail.outbox).toEqual([]);
 });

@@ -20,10 +20,10 @@ On an Apple Silicon Mac, the Regular Staff app can set up the home with no termi
 
 ## Install with one command
 
-The server release carries its own Node. The command needs only Python 3.11.8 or newer, which Ubuntu 24.04 and Debian 13 have. The Mac requires macOS 15 or newer.
-Linux requires x86_64, an active systemd user manager, and 5 GB of free disk.
-An install needs the 1 GiB that the installer always keeps free, and about 11 times the size of the download. Setup reads that size from the release, and checks the system, the processor and the disk before the download. If there is too little space, it names the disk and the space that it needs.
-On Linux it downloads and unpacks in `~/.cache`, or in `XDG_CACHE_HOME` or `TMPDIR` if you set one, and then removes those files. It turns on lingering just before the installation. If the system does not allow that, setup gives the command for it.
+The server release carries its own Node. The command needs only Python 3.11.8 or newer. The Mac requires macOS 15 or newer.
+Linux requires x86_64, glibc 2.39 or newer, and an active systemd user manager. The name of the system stops nobody. We test Ubuntu 24.04 and 26.04, Debian 13, Fedora 44 and 45, and Mint 22. On a system that is not one of these and is not built on one of these Ubuntu or Debian versions, setup says that we did not test it, and goes on.
+An install needs free disk of 1 GiB, which the installer always keeps free, and about 11 times the size of the download. Setup reads that size from the release, and checks the system, the processor and the disk before the download. If there is too little space, it names the disk and the space that it needs.
+On Linux it downloads and unpacks in `~/.cache`, or in `XDG_CACHE_HOME` or `TMPDIR` if you set one, and then removes those files. The installer turns on lingering before it writes anything. If the system does not allow that, setup gives the command for it.
 
 Mac release jobs use bundled tools, resolved provider CLI directories, common user bins, and standard system directories.
 The bundled Node directory precedes provider directories.
@@ -57,6 +57,7 @@ It uses the official public releases. Anyone can download them without a GitHub 
 It selects the newest [trusted release](../../docs/deployment.md#which-release-is-trusted) that has a package for this machine.
 It checks the publication identity, target, and archive checksum before it executes the sealed installer.
 It refuses an existing installation root, service name, or occupied port. It also refuses a Mac account that already does work for another home.
+If the home in that root is off, or a part of it is, the command turns it on again and changes nothing else.
 It also refuses if a numbered folder next to the root, such as `PanelsHome-2`, holds a server that moved back to this machine.
 Before download, it checks that the full path to `data/executor-link/server.sock` fits in 103 UTF-8 bytes.
 If the path exceeds that limit, choose a shorter `--root`.
@@ -110,8 +111,8 @@ step 4 below for you. Run it as root, or with sudo:
 curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_server_setup.sh | sudo sh
 ```
 
-The server must run a Linux distribution that the release supports, today Debian 13 or
-Ubuntu 24.04. The script makes a `panels` user with lingering and installs the home as that
+The server must have glibc 2.39 and Python 3.11.8 or newer, for example Debian 13 or Ubuntu 24.04.
+A server without `apt-get`, such as Fedora, must also have `git` and cron already. The script makes a `panels` user with lingering and installs the home as that
 user. If that user cannot run `git`, the script installs it from the distribution's own packages.
 It installs Tailscale with Tailscale's own script and runs `tailscale up`. Open the sign-in
 address that it prints, and sign in as the owner.
@@ -123,9 +124,11 @@ after `sh` to choose the home's time zone.
 
 The script looks at the server before its first change. It changes nothing if a home is already
 there, also under another user, if port 8767 is in use, if Tailscale Serve already shares
-something at the same address, or if the server is too small. It needs 9 GB of free disk and
+something at the same address, or if the server is too small. It needs 3 GB of free disk and
 2 GB of memory. If a setup did not finish, run the command again. It continues also after a lost
-connection or a stop during the install. A note in `/var/lib/regular-staff-setup` names the home
+connection or a stop during the install. After a restart of the server during the install, the installer
+first removes what the broken install left. It refuses if an install still runs or if the folder holds
+work. A note in `/var/lib/regular-staff-setup` names the home
 that the setup made and its settings.
 
 In some cases the note does not fit the home. The script then says that a home is already there,
@@ -139,6 +142,22 @@ the password. It remembers the server's host key at the first connection, and se
 if the key changed. The server must join the same Tailscale account as the Mac.
 
 Make the first project with the Chief, because a terminal on the server is not the owner.
+
+## Keep Linux services running
+
+On Linux, the home and the machine code run under the service manager of their user (`systemd --user`). If a program ends that manager, everything under it ends. Two parts help:
+
+- **Comeback.** The machine code keeps one line in the user's crontab. Each minute, cron looks if the manager ended and starts it again. This needs no password, but it needs cron. Without the protection below, it can wait until you log out of that computer, for example from an SSH connection. If you stop the manager on purpose, it comes back too, unless you first run `loginctl disable-linger`. A normal stop of one service stays a stop.
+- **Protection.** After one administrator command, the manager ignores a plain `kill` and `systemctl --user exit`. The command restarts nothing, and installs cron if it is missing. It also gives the comeback to root (`/etc/cron.d/`), which then works while you are logged in to that computer too:
+
+```sh
+curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_keep_running.sh | sudo sh -s -- USER
+```
+
+`USER` is the user that runs Regular Staff on that computer. The server setup above and the setup of a cloud computer run it for you. The installer prints it on other Linux computers. A home from before this change gets the comeback with its next update, and you run the command once.
+A forced kill (`kill -9`) still ends everything, and then the comeback helps. The removal of a machine takes its crontab line away. An install that stops before its end and [turn off](#turn-the-home-off-and-on) do that too. After turn on, the machine code writes the line again. The protection stays, because other services of the user can need it. `--remove` before `USER` undoes it.
+
+A Mac needs neither part. There the manager is launchd, which belongs to the system.
 
 ## After the install
 
@@ -240,6 +259,34 @@ The line fits a standard installation. For another one:
 [Join the Regular Staff beta on TestFlight](https://testflight.apple.com/join/xggptFBx) on your iPhone. The native app requires iOS 18 or later.
 
 Set up [remote access](#4-reach-the-home-from-a-different-device) for your Regular Staff home first. Sign in to Tailscale on your iPhone with the allowed login. In Regular Staff, enter your home's HTTPS address from Tailscale Serve and tap **Continue**. Use the same address you open in Safari.
+
+## Turn the home off and on
+
+Off means that no part of the home runs, no agent of its machine code runs, and nothing of it starts at the next login. All files stay. Regular Staff keeps no record of "off": the system says it. On a Mac, the login folder has no file of the home and launchd has no job of it. On Linux, no unit of the home is enabled or active.
+
+There is no button yet. The home's own program reads one request and prints one answer, each as one line of JSON:
+
+```sh
+cd "$HOME/Library/Application Support/PanelsHome"   # Linux: ~/.local/share/panels-home
+echo '{"command":"list"}' | app/node/bin/node app/server/installation/home_control_main.ts
+echo "{\"command\":\"turn_off\",\"root\":\"$PWD\"}" | app/node/bin/node app/server/installation/home_control_main.ts
+echo "{\"command\":\"turn_on\",\"root\":\"$PWD\"}" | app/node/bin/node app/server/installation/home_control_main.ts
+```
+
+| Answer | Meaning |
+|---|---|
+| `homes` | Each home of this account: folder, service, address and state. The state is `on`, `off`, `partly` or `moved`. A damaged home is left out, with its reason on stderr. |
+| `off` | The home is off. |
+| `on` | The home answers at `address`. |
+| `refused` | Nothing changed. `reason` says why and what to do. |
+| `not_finished` | A part or an agent still runs after its stop limit, the home does not answer, or launchd or systemd stopped answering. `reason` says what is left. The same request goes on from there. |
+
+- Each request can run again, also after a crash. The home leaves the login before anything stops, so a restart in the middle starts nothing.
+- Both refuse while an update that a person started, an update of the machine code, or a move of the server runs. An update or move that is stuck does not stop them. After turn on, the home repairs it as after a crash. A background download of a release does not stop them.
+- If launchd or systemd does not answer, nobody knows what runs. Then both refuse, and the list ends with an error. On Linux, `systemctl --user` needs `XDG_RUNTIME_DIR`. The program sets it when the shell does not, for example after `su`.
+- Turn off refuses a home in a folder that a person chose. Both refuse a home that moved to another computer.
+- Turn off stops only the machine code that works for this home. A second home and a machine that works for a home elsewhere go on.
+- The install command turns on a home that is off.
 
 ## Stop, restart, and backup
 

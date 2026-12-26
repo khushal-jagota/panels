@@ -44,6 +44,7 @@ The iPhone app's connect link also lives here:
 - `connect.html`, served at `/connect`: the page that the code from Add iPhone opens when the app is not installed. It sends the person to the TestFlight invite. The home's address follows `#` in the link, so the site never receives it.
 - `.well-known/apple-app-site-association`: Apple's file that lets the Camera open `/connect` straight in the app. It names the app as `FB99BBDJBA.com.khushaljagota.panels`.
 - `_headers`: Cloudflare Pages serves the Apple file as `application/json`. It also sends the content security policy. Pages reads this file and does not serve it.
+- `_redirects`: sends the old address of a renamed page of the docs to the new one. The build writes it from `MOVED` in `web/site/docs/list.mjs`. Pages reads this file and does not serve it.
 
 The page links to them by relative paths. Only the preview tags (`canonical`, `og:url`, `og:image`) use the absolute address https://regularstaff.com, because chat apps need a full address.
 
