@@ -1258,6 +1258,15 @@ test('settling a Manager drops child Ticket proposals, messages and asks from Re
     settle(false);
     expect(approvalAlert()).toBe(1);
     expect(answerAlert()).toBe(1);
+    // The old question returns without an alert: its newest edge is already decided.
+    expect(
+      f.database.read((sql) =>
+        sql.get(
+          "SELECT decided FROM notification_attention_edges WHERE subject_id=? AND notification_type='awaiting_answer' ORDER BY generation DESC LIMIT 1",
+          [childMsg.id],
+        ),
+      ),
+    ).toEqual({ decided: 1 });
     expect(
       ticketEntries()
         .map((entry) => entry.id)

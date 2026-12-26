@@ -24,7 +24,7 @@ import type { CancellationOrigin } from '../../conversation/cancellations.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { announce_change_after_commit } from '../../core/database/index.ts';
-import { capture_ticket_attention } from '../../notifications/attention.ts';
+import { capture_ticket_attention, HELD_BY_SETTLEMENT } from '../../notifications/attention.ts';
 import * as data from '../data/index.ts';
 import * as blocks from '../data/blocks.ts';
 import * as repositories from '../data/repositories.ts';
@@ -293,9 +293,28 @@ const observe_ticket_needs: TicketObserver = (tx, change) => {
   }
 };
 
+/** What a Ticket that leaves a settled Manager brings back to Review. */
+function returning_attention(tx: TransactionSql, { before, after }: ChangedTicket) {
+  if (before === null || after === null || before.manager_id === after.manager_id) return [];
+  const from = tx.get<{ settled: number }>('SELECT settled FROM managers WHERE id=?', [
+    before.manager_id,
+  ]);
+  if (!from?.settled) return [];
+  // The move can give the User a review that a Manager held. That one is new to the User.
+  const owner_held = JSON.parse(before.ceiling_holder).kind === 'owner';
+  return HELD_BY_SETTLEMENT.filter((kind) => kind !== 'awaiting_approval' || owner_held);
+}
+
 const observe_ticket_attention: TicketObserver = (tx, change) => {
   for (const ticket of change.tickets)
-    if (loads(ticket)) capture_ticket_attention(tx, ticket.ticket_id, change.now);
+    if (loads(ticket))
+      capture_ticket_attention(
+        tx,
+        ticket.ticket_id,
+        change.now,
+        undefined,
+        returning_attention(tx, ticket),
+      );
 };
 
 /**
