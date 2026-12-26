@@ -16,12 +16,13 @@
   import ProposalCard from "../../proposalCard/ProposalCard.svelte";
   import WorkerProposalCard from "../../WorkerProposalCard.svelte";
 
-  let { ticketId, fieldLabel, text }: { ticketId: string; fieldLabel: string; text: string } = $props();
+  let { ticketId, fieldLabel, text, filedAt }: { ticketId: string; fieldLabel: string; text: string; filedAt: number } = $props();
 
   const ticket = createQuery(() => queries.workspaceTicket(ticketId));
   const detail = $derived(ticket.data && !isBrokenTicket(ticket.data) ? ticket.data : undefined);
   const lifecycle = $derived(ticketSection(detail, detail?.workflow)?.lifecycle);
-  const waiting = $derived(detail?.pending_proposal?.body === text ? detail.pending_proposal : null);
+  /** An agent can file the same text again. The line of the earlier filing is older than the one that waits. */
+  const waiting = $derived(detail?.pending_proposal?.body === text && filedAt >= detail.pending_proposal.created_at ? detail.pending_proposal : null);
   const field = $derived(detail?.workflow?.fields.find(({ label }) => label === fieldLabel)?.id);
   const result = createQuery(() => ({
     ...queries.workspaceTicketField(ticketId, field ?? ""),
