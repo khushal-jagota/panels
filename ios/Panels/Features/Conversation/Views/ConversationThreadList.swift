@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import WebKit
 
 @MainActor @Observable final class ConversationThreadScroll {
     @ObservationIgnored private(set) var policy = ConversationScrollPolicy()
@@ -29,7 +30,9 @@ import UIKit
 /// pictures only near the screen. `nil` until the list has placed the row.
 @MainActor @Observable final class ConversationRowViewport {
     static let space = "conversation-row"
-    var visible: CGRect?
+    var visible: CGRect? { didSet { if let visible { watchers.values.forEach { $0(visible) } } } }
+    /// The live pages of the row. A cell off screen gets no update from SwiftUI, and its pages must stop.
+    @ObservationIgnored var watchers: [String: (CGRect) -> Void] = [:]
 }
 
 extension EnvironmentValues {
@@ -537,7 +540,12 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             publishVisibleRows()
         }
 
-        @objc func tapped() { endEditing() }
+        @objc func tapped(_ tap: UITapGestureRecognizer) {
+            // A tap in a live page can open the keyboard for a field of the page.
+            var touched = view.hitTest(tap.location(in: view), with: nil)
+            while let current = touched, !(current is WKWebView) { touched = current.superview }
+            if touched == nil { endEditing() }
+        }
 
         func setMoving(_ moving: Bool) {
             guard moving != isMoving else { return }

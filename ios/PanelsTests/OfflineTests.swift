@@ -759,6 +759,23 @@ import UserNotifications
         XCTAssertEqual(model.rows.map(\.id), ["waiting", "refused", "unconfirmed"])
         XCTAssertNil(model.rows[2].undelivered)
         XCTAssertNil(Outbox.shared.work(server, id: "unconfirmed"))
+        // The answer of a live page keeps its page when it goes again. A page that has its answer takes no other.
+        let page = AnsweredPage(sequence: 7, place: 0, fields: [.init(name: "Size", values: ["Small"])])
+        for (id, note) in [("again", "Not delivered. The backend did not start"), ("late", "Not sent. This page has its answer already")] {
+            var answer = message(id, .failed, note: note)
+            answer.message?.answersPage = page
+            try Outbox.shared.save(answer, server: server)
+        }
+        model.syncOutbox()
+        func actions(_ id: String) -> [Undelivered.Action]? { model.rows.first { $0.id == id }?.undelivered?.actions }
+        XCTAssertEqual(actions("late"), [.copyMessage, .dismiss])
+        XCTAssertEqual(actions("again"), [.tryAgain, .chooseModel, .copyMessage, .copyError, .dismiss])
+        XCTAssertEqual(model.pages.sent, [:], "A refused answer leaves the page open")
+        await model.retry("again")
+        XCTAssertEqual(model.pages.sent, ["7:0": [.init(name: "Size", values: ["Small"])]])
+        let sent = try XCTUnwrap(Outbox.shared.entries(server).compactMap(\.message).first { $0.answersPage != nil && $0.content.words == "again" })
+        let body = try JSONSerialization.jsonObject(with: ConversationSendBody(sent).data) as? NSDictionary
+        XCTAssertEqual(body?["answers_page"] as? NSDictionary, ["sequence": 7, "place": 0, "fields": [["Size", ["Small"]]]])
     }
 }
 

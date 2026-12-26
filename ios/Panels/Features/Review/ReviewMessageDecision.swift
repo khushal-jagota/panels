@@ -5,6 +5,8 @@ struct ReviewUnreadMessage: Decodable, Identifiable, Sendable {
     let sequence: Int
     let text: String?
     let content: [Piece]?
+    /// The places of the live pages that have their answer.
+    var answeredPages: [Int]? = nil
     var id: Int { sequence }
     var pieces: [Piece] { content ?? text.map { [Piece(piece: "text", text: $0)] } ?? [] }
 

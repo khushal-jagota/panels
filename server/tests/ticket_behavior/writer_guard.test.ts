@@ -6,6 +6,8 @@ import { expect, test } from 'vitest';
 
 const CORE = /^tickets\/(core|data)\//;
 const NAMED_EXCEPTIONS: Record<string, string[]> = {
+  // Send again shows a new copy of the same message. The proposal does not change.
+  'draft_proposals/filing.ts': ['ticket_filed_texts'],
   'files/catalog/links.ts': ['ticket_artifact_link_dirty', 'ticket_artifact_links'],
   'ticket_workspaces/data.ts': [
     'ticket_workspace_conversations',
@@ -63,6 +65,7 @@ const DATA_READS = new Set([
   'resume_reason',
   'sent_back_round',
   'SentBackCopies',
+  'stage_of_field',
   'stages_for_worker',
   'StepOpenerOutcome',
   'ticket_record_sha256',
@@ -75,6 +78,7 @@ const DATA_READS = new Set([
   'unread_move_note_ticket',
   'unresolved_notes',
   'user_decision_to_deliver_at',
+  'validate_request',
   'would_create_active_ticket_block_cycle',
 ]);
 
