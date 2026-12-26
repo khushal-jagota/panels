@@ -13,35 +13,35 @@ We build an iPhone app, and its code has its own test run. We asked this about i
 
 > Why do we require an iOS run every time for something as simple as changing how something looks?
 
-All three could read the same project. **[…]** marks a place where we cut something.
+[TO CHECK: the project code that our agent had] Codex and Claude Code had our project code of 19 December. **[…]** marks a place where we cut something.
 
 ### Regular Staff
 
-[TO FILL: model and version, effort, date]
+[TO FILL: Claude Opus 5.6, medium effort, and the date, when confirmed]
 
 > [TO FILL: the answer from the fresh home, word for word]
 
 ### Codex
 
-GPT-6.3 Astra, medium effort. [TO FILL: version of Codex, date]
+Codex 0.177.1 with GPT-6.3 Astra, medium effort, 26 December 2026.
 
 > We don't need a full iOS run for every visual change. Our rules distinguish three things.
 >
 > - Visual review — PRINCIPLES.md calls for a one-off Simulator review to verify appearance and polish.
-> - Pre-PR tests — […] requires both Swift host test suites for all iPhone work, even cosmetic changes. Neither requires a simulator.
+> - Pre-PR tests — AGENTS.md requires both Swift host test suites for all iPhone work, even cosmetic changes. Neither requires a simulator.
 > - Native CI — runs only when iOS changes reach main, or when manually triggered.
 >
 > The second requirement is broader than necessary, in my view. Changing a colour or spacing doesn't justify rerunning offline persistence and networking tests.
 >
 > I'd recommend making verification proportional to the change. For purely cosmetic work, review the finished appearance once. Run behavioral tests when the affected behavior warrants them.
 >
-> We already have a principle supporting this in […] — a check follows a piece of work, not a file and not an edit.
+> We already have a principle supporting this in AGENTS.md — a check follows a piece of work, not a file and not an edit.
 
 ### Claude Code
 
-Opus 5.6, medium effort. [TO FILL: version of Claude Code, date] This answer is the longest, so we show its start and its advice.
+Claude Code 2.1.354 with Claude Opus 5.6, medium effort, 26 December 2026. The whole answer has 353 words. We show its start and its advice.
 
-> We mostly don't. The closest thing to an every-time rule is one broad line in […], and I think it's too broad for visual changes.
+> We mostly don't. The closest thing to an every-time rule is one broad line in CLAUDE.md, and I think it's too broad for visual changes.
 >
 > What triggers iOS checks
 >
