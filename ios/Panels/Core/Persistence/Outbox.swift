@@ -24,6 +24,8 @@ import os
             for wake in foregroundWakes.values { wake.continuation.yield(()) }
         }
     }
+    /// What the home answered for a card that is closed. The chat can hold an older row of it.
+    private(set) var closedCards: [String: ConversationBody] = [:]
     private(set) var transcriptionsInFlight: Set<String> = []
     static let noSpeechNote = "No speech heard"
     @ObservationIgnored private let now: () -> Date
@@ -812,6 +814,15 @@ import os
         guard let answer = work.askAnswer else { return }
         let pieces = answer.questions.flatMap { $0.attachments ?? [] }
         do {
+            // The home settles a card once and answers a repeat with the present state.
+            if case .connection(let card, let choice) = answer.request {
+                try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
+                let now = try await api.answerConnectionCard(card, answer: choice)
+                if now.state != "pending" { closedCards[card] = now }
+                if now.took(choice) { try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent) } }
+                else { await settleFailure(.refused("Your answer came too late, so it did not count. This request is closed: \(now.words?.settled ?? "The result is not known.")"), id: work.id, server: server) }
+                return
+            }
             if row.attempted, try await api.askAnswerReceipt(conversationID: answer.conversationID, operationID: work.id) != nil {
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent) }
                 return
@@ -889,6 +900,8 @@ import os
         switch answer.request {
         case .permission: return status.pendingPermission != nil
         case .userInput, .decline: return status.pendingUserInput != nil
+        // The home answers a card with its present state, so nobody asks this about one.
+        case .connection: return true
         }
     }
 

@@ -2,7 +2,7 @@ import { discover_model } from '../conversation/backend_state.ts';
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { dirname, resolve } from 'node:path';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -18,6 +18,32 @@ import { stale_references } from '../skills/staleness.ts';
 import * as service from './service.ts';
 import { set_chief_avatar } from '../managers/avatars.ts';
 import { parse_avatar_choice, parse_colour } from '../managers/logic/avatar_choice.ts';
+import type { WaitingGuidance } from '../shared/workflow.ts';
+
+type GuidanceLock = Parameters<typeof service.change_guidance_lock>[2];
+const LOCK_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['stage', 'locked'],
+  properties: {
+    stage: { type: 'string' },
+    /** The words of one question. Absent for the paragraph. */
+    question: { type: 'string', minLength: 1 },
+    locked: { type: 'boolean' },
+  },
+} as const;
+const USE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['read'],
+  properties: { read: { type: 'object' } },
+} as const;
+const BACK_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['stage', 'version'],
+  properties: { stage: { type: 'string' }, version: { type: 'integer', minimum: 1 } },
+} as const;
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const { database, clock } = services;
   const options = () => ({
@@ -76,21 +102,15 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.put('/managers/chief/launch-defaults', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     const { edited_from, ...raw } = request.body;
-    const next = service.validate_launch_defaults(raw);
-    const machine = database.read((sql) => agent_machine_id(sql, { kind: 'chief' }));
+    const next = database.read((sql) => service.resolve_chief_launch_defaults(sql, raw));
     await discover_model(
       database,
-      machine,
+      database.read((sql) => agent_machine_id(sql, { kind: 'chief' })),
       require_conversation_backend_key(next.employee_backend),
       next.employee_launch_model,
+      next.employee_account_id,
     );
-    return service.update_chief_launch_defaults(
-      database,
-      database.read((sql) =>
-        service.resolve_launch_defaults(sql, raw, agent_machine_id(sql, { kind: 'chief' })),
-      ),
-      edited_from,
-    );
+    return service.update_chief_launch_defaults(database, raw, edited_from);
   });
   for (const method of ['PUT', 'PATCH'] as const) {
     app.route({
@@ -128,6 +148,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         database.read(home_machine_id),
         require_conversation_backend_key(next.employee_backend),
         next.employee_launch_model,
+        null,
       );
       return service.update_worker_launch_defaults(
         database,
@@ -165,16 +186,57 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       database.read(home_machine_id),
       require_conversation_backend_key(profile.default_backend),
       profile.default_model,
+      null,
     );
     const saved = service.save_worker_type_definition(
       database,
       definition,
       skill as Record<string, unknown> | null,
-      options(),
+      { ...options(), change: { by: services.identity(request).principal } },
       edited_from === null ? null : definition_from_json(JSON.stringify(edited_from)),
     );
     return JSON.parse(definition_to_json(saved));
   });
+  // An agent can improve a type, but it does not open a lock or say yes for the User.
+  const only_the_user = (request: FastifyRequest) => {
+    if (services.identity(request).principal.kind !== 'owner')
+      throw new PlannerError('agent_forbidden', 'Only the User can change this');
+  };
+  const learning = (worker_type: string) =>
+    database.read((sql) => service.read_worker_type_learning(sql, worker_type));
+  app.get<{ Params: { worker_type: string } }>('/worker-types/:worker_type/learning', (request) =>
+    learning(request.params.worker_type),
+  );
+  app.put<{ Params: { worker_type: string }; Body: GuidanceLock }>(
+    '/worker-types/:worker_type/learning/lock',
+    { schema: { body: LOCK_SCHEMA } },
+    (request) => {
+      only_the_user(request);
+      const { worker_type } = request.params;
+      service.change_guidance_lock(database, worker_type, request.body);
+      return learning(worker_type);
+    },
+  );
+  app.post<{
+    Params: { worker_type: string };
+    Body: { read: Readonly<Record<string, WaitingGuidance>> };
+  }>('/worker-types/:worker_type/learning/use', { schema: { body: USE_SCHEMA } }, (request) => {
+    only_the_user(request);
+    const { worker_type } = request.params;
+    service.use_learned_guidance(database, worker_type, request.body.read, options());
+    return learning(worker_type);
+  });
+  app.post<{ Params: { worker_type: string }; Body: { stage: string; version: number } }>(
+    '/worker-types/:worker_type/learning/back',
+    { schema: { body: BACK_SCHEMA } },
+    (request) => {
+      only_the_user(request);
+      const { worker_type } = request.params;
+      const by = services.identity(request).principal;
+      service.go_back_to_version(database, worker_type, request.body, { ...options(), by });
+      return learning(worker_type);
+    },
+  );
   app.delete<{ Params: { worker_type: string } }>('/worker-types/:worker_type', (request) => {
     service.delete_worker_type_definition(database, request.params.worker_type);
     return { worker_type: request.params.worker_type, deleted: true };

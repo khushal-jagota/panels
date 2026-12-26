@@ -41,6 +41,7 @@
   <form class="dlg" onsubmit={(event) => { event.preventDefault(); void move(); }}>
     <h2 id={id}>Move the server to {target?.name}?</h2>
     <p>The server pauses while it copies its state to {target?.name}. Work on the machines continues. Afterward, this server answers with the new address.</p>
+    <p>Keep this server on until no machine is away. A machine that is away learns the new address only from here. If this server goes off first, run the line from Settings → Machines on that machine.</p>
     <label class="field">New server address
       <input class="input" type="url" bind:this={addressField} bind:value={serverUrl} required pattern="https://.+"
         placeholder="https://panels.example.com" autocomplete="off" disabled={sending} />

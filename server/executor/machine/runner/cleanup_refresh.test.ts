@@ -36,7 +36,7 @@ test('refresh capture and publication share the same owner', async () => {
     .mockResolvedValueOnce({ problem: 'a.txt waits', sending: true })
     .mockResolvedValue({ problem: null });
   const runner = new MachineRunner({
-    machine_credential: () => null,
+    secrets: () => [],
     ...unexpected_workspaces,
     ticket_files_unsent: files_unsent,
     incarnation: 'test',
@@ -48,7 +48,11 @@ test('refresh capture and publication share the same owner', async () => {
     native: native_fixture_options({
       paths: new ExecutorPaths('/synthetic/state'),
       workspace_home: '/synthetic',
-      native_skill_home: () => ({ path: '/synthetic/native', skills_directory: 'skills' }),
+      native_skill_home: () => ({
+        path: '/synthetic/native',
+        skills_directory: 'skills',
+        skill_form: 'links',
+      }),
       snapshot_directory: '/synthetic/skills',
       on_failure: (error) => {
         throw error;

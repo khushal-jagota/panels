@@ -39,6 +39,10 @@ import {
   authenticate_launch_token,
   canonical_principal,
 } from '../agent_identity/data.ts';
+import { add_account } from '../agent_accounts/index.ts';
+import { seed_card } from '../conversation/account_readings/fixture.ts';
+import { keep_card } from '../conversation/account_readings/index.ts';
+import { read_machine } from '../machines/data.ts';
 import { move_work } from './service.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import { work_move_status, unfinished_work } from './data.ts';
@@ -55,6 +59,7 @@ import {
 import type { WorkMoveProof, WorkMoveSource } from './contracts.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { awaited_ticket_files } from '../tickets/data/index.ts';
+import { insert_cloud_computer } from '../cloud/data.ts';
 import { moved_files_request } from '../ticket_workspaces/moved_files.ts';
 import { PromptDeliveryRefused, PromptDeliveryStarted } from '../conversation/contracts.ts';
 import {
@@ -67,6 +72,7 @@ import { OWNER, CHIEF, PlannerError } from '../core/contracts.ts';
 import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
+import { saved_keys_at } from '../testing/saved_keys.ts';
 
 function setup() {
   const database = fixture();
@@ -218,6 +224,50 @@ test('source unavailability, unproven cleanup and unpublished work never change 
   ).toMatchObject({ moved: false, error: expect.stringContaining('Update the destination') });
   expect(kill).not.toHaveBeenCalled();
   brings(true);
+  // A start there would fail only after the Worker left its machine.
+  const program = ticket.employee_backend;
+  const account_id = database.write((tx) => {
+    const added = add_account(tx, { program, name: 'Work', now }).account_id;
+    tx.run('UPDATE tickets SET employee_account_id=? WHERE id=?', [added, ticket.id]);
+    return added;
+  });
+  const { name } = database.read((sql) => read_machine(sql, ORIGINAL_MAC_MACHINE_ID));
+  const refusal = async () =>
+    (
+      await move_work(services, {
+        owner: { kind: 'ticket', id: ticket.id },
+        machine_id: ORIGINAL_MAC_MACHINE_ID,
+      })
+    ).error;
+  expect(await refusal()).toBe(`Update Regular Staff on ${name} first.`);
+  database.write((tx) =>
+    tx.run(
+      "UPDATE machine_presence SET lease_json=json_set(lease_json,'$.agent_accounts',json('true')) WHERE machine_id=?",
+      [ORIGINAL_MAC_MACHINE_ID],
+    ),
+  );
+  const not_signed_in = `The account "Work" is not signed in on ${name}.`;
+  expect(await refusal()).toBe(not_signed_in);
+  // A machine without the login gives no answer. The failed read is not a card.
+  const key = { machine_id: ORIGINAL_MAC_MACHINE_ID, backend_key: program, account_id };
+  database.write((tx) => keep_card(tx, key, { reason: 'No answer.', failed_at: new Date() }));
+  expect(await refusal()).toBe(not_signed_in);
+  const card = (identity?: { status: 'unauthenticated' }) =>
+    database.write((tx) =>
+      seed_card(
+        tx,
+        ORIGINAL_MAC_MACHINE_ID,
+        program,
+        { identity, available_models: [] },
+        undefined,
+        account_id,
+      ),
+    );
+  card({ status: 'unauthenticated' });
+  expect(await refusal()).toBe(not_signed_in);
+  expect(registry.work_move_files_sent).not.toHaveBeenCalled();
+  // Some programs never say who is signed in. Their card has no word about the login.
+  card();
   // Files that do not go refuse the move before the stop. The Worker runs on and takes messages.
   registry.work_move_files_sent.mockRejectedValueOnce(new Error('a.txt waits'));
   expect(
@@ -227,6 +277,9 @@ test('source unavailability, unproven cleanup and unpublished work never change 
     }),
   ).toMatchObject({ moved: false, error: 'a.txt waits' });
   expect(registry.work_move_files_sent).toHaveBeenCalledExactlyOnceWith(HOME_MACHINE_ID, ticket.id);
+  database.write((tx) =>
+    tx.run('UPDATE tickets SET employee_account_id=NULL WHERE id=?', [ticket.id]),
+  );
   expect(kill).not.toHaveBeenCalled();
   expect(read(database, ticket.id).conversation_id).toBe('conv_source');
   database.read((sql) => require_recipient_available(sql, { kind: 'ticket', id: ticket.id }));
@@ -364,6 +417,30 @@ test('source unavailability, unproven cleanup and unpublished work never change 
   expect(await move()).toMatchObject({ moved: true, error: null });
   database.write((tx) => tx.run("UPDATE messages SET state='delivered'"));
   expect(await move()).toMatchObject({ moved: false, error: null });
+  expect(registry.work_move_source).not.toHaveBeenCalled();
+  // A cloud computer that never started gives no answer, and it has nothing to lose.
+  const cloud_id = database.write((tx) => {
+    const id = insert_cloud_computer(tx, null, 0);
+    tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [id, ticket.id]);
+    return id;
+  });
+  expect(
+    await restart_worker(system, database, OWNER, ticket.id, { now: () => now }),
+  ).toMatchObject({ step_queued: true });
+  // It joins during the move, so it can hold work now.
+  const joins = (phase: string) => {
+    if (phase === 'recording') database.write((tx) => seed_machine_lease(tx, cloud_id));
+  };
+  expect(
+    await move_work(services, { owner: target, machine_id: ORIGINAL_MAC_MACHINE_ID }, joins),
+  ).toMatchObject({ moved: false, error: expect.stringContaining('started a moment ago') });
+  expect(read(database, ticket.id).machine_id).toBe(cloud_id);
+  database.write((tx) => tx.run('DELETE FROM machine_presence WHERE machine_id=?', [cloud_id]));
+  expect(await move()).toMatchObject({ moved: true, error: null });
+  expect(read(database, ticket.id).machine_id).toBe(ORIGINAL_MAC_MACHINE_ID);
+  expect(database.read((sql) => awaited_ticket_files(sql, ticket.id))?.move_note).toContain(
+    'never started, so nothing was done there',
+  );
   expect(registry.work_move_source).not.toHaveBeenCalled();
   expect(database.read((sql) => recipient_lifecycle(sql, target))).toMatchObject({ retiring: 0 });
   expect(() => database.read((sql) => require_recipient_available(sql, target))).not.toThrow();
@@ -811,6 +888,7 @@ test('browser operation returns before the move, survives reread, rejects duplic
   });
   await app.register(routes, {
     database: services.database,
+    saved_keys: saved_keys_at(services.database, config.db_path),
     config,
     clock: buildClock(config),
     conversationSystem: services.system,

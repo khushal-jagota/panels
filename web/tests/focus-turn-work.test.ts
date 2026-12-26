@@ -41,7 +41,7 @@ function page(scope: ViewHistoryScope, items: ConversationViewItem[]): Conversat
   };
 }
 
-function draw(options: { tasks?: ConversationViewItem[]; later?: boolean; expanded: boolean; settled?: boolean; status?: Partial<ConversationViewStatus>; lens?: "focus" | "full"; failed?: boolean; running?: boolean; calls?: boolean; summary?: ViewWorkGroupCallSummary }) {
+function draw(options: { tasks?: ConversationViewItem[]; later?: boolean; expanded: boolean; settled?: boolean; status?: Partial<ConversationViewStatus>; lens?: ConversationViewPage["lens"]; failed?: boolean; running?: boolean; calls?: boolean; summary?: ViewWorkGroupCallSummary }) {
   const expanded = new Set(options.expanded ? ["turn:turn:e1"] : []);
   const pages = [
     page({ kind: "timeline", key: null }, [turn(options.settled ?? true), ...options.tasks ?? [], ...options.later ? [{ ...turn(true), key: "turn:e9", order: { sequence: 9, slot: 1 }, duration_seconds: 60 } as ConversationViewItem] : []]),
@@ -110,12 +110,40 @@ describe("Focus is focus: no tool activity at all", () => {
   });
 });
 
-describe("a finished turn's line in Full", () => {
+describe("a finished turn's line", () => {
   // Risk: "Worked for" goes back over the turn's work instead of ending the turn.
-  it("ends the turn, after its work", () => {
+  // Risk: Quiet turns stack their lines, or a line crosses something that is drawn.
+  it("ends the turn after its work in Full, and is shared by quiet turns in Focus and Team", () => {
     const html = draw({ expanded: false, lens: "full" });
     expect(html).toContain("Worked for 7m");
     expect(html.indexOf("data-conversation-turn-label")).toBeGreaterThan(html.indexOf("data-conversation-work-group"));
+
+    const later = (sequence: number, changes: object = {}): ConversationViewItem =>
+      ({ ...turn(true), key: `turn:e${sequence}`, order: { sequence, slot: 1 }, duration_seconds: 60, ...changes } as ConversationViewItem);
+    const row = (sequence: number, turn_key: string, body: Record<string, unknown> & { kind: string }): ConversationViewItem => ({
+      kind: "row", key: `e${sequence}`, row_kind: body.kind, order: { sequence, slot: 0 }, source_sequence: sequence, sender_message_id: null,
+      changed_through_sequence: sequence, created_at: sequence, turn_key, work_group_key: null, fold_rule: "never", body: { kind: "inline", value: body }
+    } as ConversationViewItem);
+    const thread = [
+      later(10), later(12),
+      later(14), row(15, "turn:e14", { kind: "background_task_started", task_id: "t", task_description: "Check results", launches_subagent: true, task_status: "completed" }),
+      later(16, { ending: "interrupted", stopped: true }), row(17, "turn:e16", { kind: "turn_ended", ending: "interrupted", error_summary: null }),
+      later(18), later(20),
+      later(22, { ending: "failed" }), row(23, "turn:e22", { kind: "turn_ended", ending: "failed", error_summary: "The model stopped" }),
+      later(24), later(26), later(28)
+    ];
+    const lines = (lens: "focus" | "team" | "full", items: ConversationViewItem[]) =>
+      [...draw({ expanded: false, lens, tasks: items }).matchAll(/data-conversation-turn-label="?"?[^>]*>([^<]*)<|>(Subagent|Stopped[^<]*)<|(role="alert")/g)]
+        .map(match => match[1] ?? match[2] ?? "failure");
+    const focus = ["Worked 3 times for 9m", "Subagent", "Worked for 1m", "Stopped after 1m", "Worked 2 times for 2m", "failure", "Worked 3 times for 3m"];
+    expect(lines("focus", thread)).toEqual(focus);
+    // Team still draws a failed turn's own line under its failure.
+    expect(lines("team", thread)).toEqual([...focus.slice(0, 6), "Worked for 1m", focus[6]]);
+    expect(lines("full", thread).filter(line => line.startsWith("Worked"))).toEqual(["Worked for 7m", ...Array(9).fill("Worked for 1m")]);
+
+    const running = later(30, { settled: false, ending: null, duration_seconds: null });
+    expect(lines("focus", [...thread, running])).toEqual(focus);
+    expect(lines("focus", [...thread, later(30)])).toEqual([...focus.slice(0, 6), "Worked 4 times for 4m"]);
   });
 });
 

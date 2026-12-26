@@ -1,42 +1,51 @@
-/** A machine sends these sentences as failure text, and the home reads the cause back from them. */
+/** A machine or its Git shows these sentences, and the home reads the cause back from the failure text. */
 export type StartFailureCause =
-  'git_missing' | 'github_not_connected' | 'github_other_account' | 'github_no_access';
+  | 'git_missing'
+  | 'github_not_connected'
+  | 'github_no_access'
+  | 'account_removed'
+  | 'account_not_signed_in'
+  | 'account_not_in_cloud'
+  | 'machine_code_old';
 
 export const GIT_MISSING = 'Git is missing on this machine.';
 export function github_not_connected(repository: string): string {
-  return `GitHub is not connected on this machine. The Worker could not get ${repository}.`;
-}
-export function github_other_account(
-  repository: string,
-  git_account: string,
-  connected_account: string,
-): string {
-  return `Git on this machine cannot open ${repository}. Git there uses the account ${git_account}, not ${connected_account}.`;
+  return `GitHub is not connected. The Worker could not get ${repository}.`;
 }
 export function github_no_access(repository: string, account: string): string {
-  return `GitHub does not let ${account} open ${repository} from this machine.`;
+  return `GitHub does not let ${account} open ${repository}.`;
+}
+export const MACHINE_CODE_OLD = 'Update Regular Staff on this machine first.';
+export const ACCOUNT_NOT_SIGNED_IN = 'This account is not signed in on this machine.';
+export function account_not_signed_in(name: string): string {
+  return ACCOUNT_NOT_SIGNED_IN.replace('This account', () => `The account "${name}"`);
+}
+/** A cloud computer uses only the sign-in that the home gives it. */
+export function account_not_in_cloud(name: string, first_name: string): string {
+  return `A cloud computer cannot use the account "${name}". Choose the account "${first_name}" (--account "${first_name}").`;
+}
+export function account_removed(name: string): string {
+  return `The account "${name}" was removed.`;
 }
 
 const REPOSITORY = '[\\w.-]+/[\\w.-]+';
-const ACCOUNT = '[\\w-]+';
 const SENTENCES: readonly (readonly [StartFailureCause, RegExp])[] = [
   ['git_missing', /Git is missing on this machine\./],
   [
     'github_not_connected',
-    new RegExp(
-      `GitHub is not connected on this machine\\. The Worker could not get ${REPOSITORY}\\.`,
-    ),
+    new RegExp(`GitHub is not connected\\. The Worker could not get ${REPOSITORY}\\.`),
+  ],
+  ['github_no_access', new RegExp(`GitHub does not let .{1,100}? open ${REPOSITORY}\\.`)],
+  ['account_removed', /The account "[^"\n]{1,24}" was removed\./],
+  [
+    'account_not_signed_in',
+    /(?:This account|The account "[^"\n]{1,24}") is not signed in on this machine\./,
   ],
   [
-    'github_other_account',
-    new RegExp(
-      `Git on this machine cannot open ${REPOSITORY}\\. Git there uses the account ${ACCOUNT}, not ${ACCOUNT}\\.`,
-    ),
+    'account_not_in_cloud',
+    /A cloud computer cannot use the account "[^"\n]{1,24}"\. Choose the account "([^"\n]{1,24})" \(--account "\1"\)\./,
   ],
-  [
-    'github_no_access',
-    new RegExp(`GitHub does not let ${ACCOUNT} open ${REPOSITORY} from this machine\\.`),
-  ],
+  ['machine_code_old', /Update Regular Staff on this machine first\./],
 ];
 
 export function read_start_failure(

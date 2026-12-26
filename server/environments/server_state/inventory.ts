@@ -1,7 +1,10 @@
 import { lstat } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { CONNECTIONS_DATABASE_FILE } from '../../connections/configuration.ts';
+import { private_connection_files } from '../../connections/home_files.ts';
 import { path_is_within } from '../../core/path_containment.ts';
 import { is_private_ticket_name } from '../../files/logic/paths.ts';
+import { memory_backup } from '../../memory/backup.ts';
 import { relative_manifest, sha256_file } from './checksums.ts';
 import type {
   ChecksumManifest,
@@ -32,7 +35,6 @@ export async function server_state_manifest(
 ): Promise<ChecksumManifest> {
   const root = resolve(paths.server_root);
   const database = resolve(paths.database_path);
-  const key = resolve(paths.credential_key_path);
   const secrets = join(root, 'secrets');
   for (const configured of [paths.apns_key_path, paths.update_token_path]) {
     if (configured == null) continue;
@@ -42,14 +44,15 @@ export async function server_state_manifest(
   }
   if (dirname(database) !== root)
     throw new Error('The database must be directly within the server folder');
-  if (!path_is_within(root, key) || key === root)
-    throw new Error('The credential key must be within the server folder');
   if (!(await info(root))?.isDirectory())
     throw new Error('The server folder must be a real directory');
   const running = options.database_copy !== undefined;
-  const wal = await info(database + '-wal');
-  if (!running && wal && (!wal.isFile() || wal.size !== 0))
-    throw new Error('Stop the server and checkpoint its database before the full checksum');
+  const logins = join(root, CONNECTIONS_DATABASE_FILE);
+  for (const path of running ? [] : [database, logins]) {
+    const wal = await info(path + '-wal');
+    if (wal && (!wal.isFile() || wal.size !== 0))
+      throw new Error('Stop the server and checkpoint its database before the full checksum');
+  }
   const manifest: ChecksumManifest = Object.create(null);
   async function file(path: string, required = false, name = path): Promise<void> {
     const present = await info(path);
@@ -57,18 +60,23 @@ export async function server_state_manifest(
     if (!present?.isFile()) throw new Error(`Server state is not a regular file: ${path}`);
     manifest[relative(root, name).split(sep).join('/')] = await sha256_file(path);
   }
-  if (!running) await file(database, true);
-  else if (options.database_copy !== null)
-    await file(resolve(options.database_copy), true, database);
-  let ancestor = dirname(key);
-  while (ancestor !== root) {
-    const present = await info(ancestor);
-    if (present && !present.isDirectory())
-      throw new Error(`Server state is not a real directory: ${ancestor}`);
-    ancestor = dirname(ancestor);
+  if (!running) {
+    await file(database, true);
+    await file(logins);
+  } else if (options.database_copy !== null) {
+    const copy = resolve(options.database_copy);
+    await file(copy, true, database);
+    await file(join(dirname(copy), CONNECTIONS_DATABASE_FILE), false, logins);
   }
-  await file(key);
-  for (const name of ['files', 'skills', 'secrets'] as const) {
+  for (const path of private_connection_files(root)) {
+    const directory = dirname(path);
+    const present = await info(directory);
+    if (present && !present.isDirectory())
+      throw new Error(`Server state is not a real directory: ${directory}`);
+    await file(path);
+  }
+  const memory = relative(root, memory_backup(database).folder).split(sep).join('/');
+  for (const name of ['files', 'skills', 'secrets', memory]) {
     const directory = join(root, name);
     if (!(await info(directory))) continue;
     const tree = await relative_manifest(directory, {

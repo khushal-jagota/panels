@@ -1,3 +1,5 @@
+import { account_for_start } from '../agent_accounts/index.ts';
+import { DEFAULT_BACKEND_INSTANCE_ID } from '../drivers/built_in.ts';
 import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 import { attachment_size } from './views/linked_media.ts';
 import { read_cancellations } from './cancellations.ts';
@@ -73,6 +75,7 @@ function start_request(raw: unknown): ConversationStartRequest {
   const conversation_id = fields.text('conversation_id');
   const model = fields.text('model');
   const backend_key = fields.choice('backend_key', KNOWN_BACKEND_INSTANCE_IDS, true, false);
+  const account_id = fields.text('account_id', true, false);
   const reasoning_effort = fields.text('reasoning_effort', true, false);
   const role_text = fields.text('role_text', true, false);
   const identity: [string, string][] = [];
@@ -110,6 +113,7 @@ function start_request(raw: unknown): ConversationStartRequest {
     conversation_id: conversation_id!,
     model: model!,
     backend_key: backend_key as BackendInstanceId | null,
+    account_id,
     reasoning_effort,
     role_materials:
       role_text === null
@@ -405,9 +409,19 @@ export function createConversationRoutes(
       };
     });
     app.post('/conversations', async (request, reply) => {
-      const start = start_request(request.body);
-      const { machine_id } = start;
+      const requested = start_request(request.body);
+      const { machine_id } = requested;
       if (machine_id !== null) runtime.record.database.read((sql) => read_machine(sql, machine_id));
+      const program = requested.backend_key ?? DEFAULT_BACKEND_INSTANCE_ID;
+      const account = runtime.record.database.read((sql) =>
+        account_for_start(sql, {
+          program,
+          account_id: requested.account_id,
+          runs_on: machine_id ?? undefined,
+        }),
+      );
+      if ('refusal' in account) throw new HttpError(422, account.refusal);
+      const start = new ConversationStartRequest({ ...requested, ...account });
       try {
         await runtime.core.start_conversation(start);
       } catch (error) {
@@ -650,6 +664,7 @@ export function createConversationRoutes(
               request_id!,
               attached.answers,
               operation_id,
+              services.identity(request).principal,
             ),
           );
           attached.finish(fate === 'refused' ? 'refused' : 'accepted');

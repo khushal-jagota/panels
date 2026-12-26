@@ -40,8 +40,10 @@ import { RECORD_ROOT_ENV } from '../worker_supervision/config.ts';
 import * as records from '../worker_supervision/records.ts';
 import { AgentGateway } from '../executor/machine/ipc/gateway.ts';
 import type { GatewayOptions } from '../executor/machine/ipc/contracts.ts';
+import type { ServiceCall } from '../executor/wire.generated.ts';
 import type { CommandRunCredentialRead, CommandRunEnded, CommandRunRequest } from './contracts.ts';
 import { MachineCommandRuns } from './machine.ts';
+import { NEAR_DOOR } from '../connections/testing/near_door.ts';
 
 const ticket = 't_cmdrun01';
 let root: string;
@@ -527,7 +529,9 @@ test(
   async () => {
     const value = 'sk-synthetic-7f3a9c2e';
     const reads: CommandRunCredentialRead[] = [];
+    const service_calls: ServiceCall[] = [];
     const gateway = new AgentGateway({
+      connections: NEAR_DOOR,
       runner: {
         admission_stopped: false,
         authenticate: () => {
@@ -544,6 +548,10 @@ test(
         command_run_credential: async (read) => {
           reads.push(read);
           return value;
+        },
+        service_call: async (call) => {
+          service_calls.push(call);
+          return { accounts: [], state: 'done', result: 'three notes' };
         },
       },
       request_exit() {},
@@ -563,6 +571,8 @@ test(
         `[ "$KEY" = "$(cat '${expected}')" ] && echo "the key arrived"`,
         'echo "body: $KEY"',
         'echo "log: $KEY" >&2',
+        `echo "pass: $PLAN_EXECUTOR_CAPABILITY" >&2`,
+        `echo '{}' | ${cli} service run notes list_notes`,
         `${cli} ticket list`,
         'exit 0',
       ].join('\n');
@@ -576,14 +586,23 @@ test(
       expect(result).toMatchObject({
         ending: 'exited',
         exit_status: 0,
-        output: 'the key arrived\nbody: [redacted:reviewer_api]\n',
+        output: 'the key arrived\nbody: [redacted:reviewer_api]\n"three notes"\n',
       });
+      expect(service_calls).toMatchObject([
+        {
+          child: null,
+          command_run: { attempt_id: 'a_key', ticket_id: ticket },
+          path: '/api/connections/run',
+          body: { account: 'notes', tool: 'list_notes' },
+        },
+      ]);
       const record_folder = join(root, 'tickets', ticket, 'artifacts', 'command-runs', 'a_key');
       const log = readFileSync(join(record_folder, 'log.txt'), 'utf8');
       expect(log).toContain('log: [redacted:reviewer_api]\n');
+      expect(log).toContain('pass: [redacted:run pass]\n');
       // Any other Panels request from the command is refused by name.
       expect(log).toContain(
-        `A command run can only read its declared credentials (Ticket ${ticket}, attempt a_key).`,
+        `A command run can only read its declared credentials and use connected services (Ticket ${ticket}, attempt a_key).`,
       );
       for (const name of ['output.md', 'log.txt', 'run.json', 'context.json'])
         expect(readFileSync(join(record_folder, name), 'utf8')).not.toContain(value);

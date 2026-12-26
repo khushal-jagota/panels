@@ -59,6 +59,20 @@ export function runtime_guidance(limits: RuntimeLimits = DEFAULT_LIMITS) {
           'Node fetch sets Host from the URL and ignores a caller-supplied Host, which Python HTTPX can retain. ' +
           'method, json_body, and headers support provider requests and pagination.',
       },
+      service: {
+        signature: 'await service(account, tool, input) -> result',
+        notes:
+          'Uses a service that the User connected, such as a calendar. Prefer it to a saved key. ' +
+          'panels service list shows the accounts, and panels service tools SERVICE --tool NAME shows an input. ' +
+          'A null tool sends a request outside the list of tools, with method, endpoint, and optionally query, headers and body. ' +
+          'The permissions of the account apply. If the script needs something that asks, a run that you request puts one ' +
+          'approval in your chat and fails. Run it again after the answer. A changed script asks again. ' +
+          'So test the final script yourself before its daily run, because a daily run cannot ask. ' +
+          'If the User must allow something, the run fails with needs_user, and if the account is signed out, with signed_out. ' +
+          'The script is fine then. Another refusal fails with service_failed. failure.response_body holds the reason. ' +
+          'A run that only read before it meets the pause of an update waits and starts again after it. ' +
+          'If it changed something, it ends as interrupted. Look in the service before you run it again.',
+      },
       agent_activity: {
         signature:
           'await agent_activity({first_date, last_date, timezone, period, week_start?}) -> periods',
@@ -125,7 +139,7 @@ export function runtime_guidance(limits: RuntimeLimits = DEFAULT_LIMITS) {
     examples: { scalar_request: SCALAR_EXAMPLE, signed_token_request: SIGNED_TOKEN_EXAMPLE },
     notes: [
       'Write an ES module with exactly one export: export default async function ' +
-        '({context, request, credential_fields, agent_activity, latest, record, record_dataset}). The context is deeply frozen. ' +
+        '({context, request, service, credential_fields, agent_activity, latest, record, record_dataset}). The context is deeply frozen. ' +
         'Await all helpers. The return value is unused. Printing JSON does not emit dated outputs.',
       "Use credential_ref: 'reusable-name' or {scheme: 'local', name: 'reusable-name'}. " +
         'Source Project and account are metadata, not credential scopes. ' +
@@ -149,7 +163,7 @@ export function runtime_guidance(limits: RuntimeLimits = DEFAULT_LIMITS) {
         'Inspect the returned run ID with panels measure-source run-show RUN_ID --json until completion.',
       `The default wall limit is ${limits.wall_seconds} seconds. The configured server wall limit remains authoritative. ` +
         `The run allows ${limits.output_bytes} combined control/stdout/stderr bytes and ` +
-        `${limits.response_bytes} aggregate decoded HTTP and activity response bytes. ` +
+        `${limits.response_bytes} aggregate decoded HTTP, service and activity response bytes. ` +
         `V8 old-space has a ${limits.heap_megabytes} MiB cap. This is not a total resident-memory guarantee.`,
       'The child has a private temporary directory and a filtered environment without provider homes or PLAN variables. Timezone, PATH, proxy, and CA variables use a fixed allowlist. ' +
         'The child runs as the server user and can read server-readable files. This is not a sandbox. ' +

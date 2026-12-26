@@ -192,8 +192,8 @@ describe("why a transcription failed", () => {
       if (state.phase !== "failed") throw new Error("The transcription did not fail.");
       return voiceFailureText(state);
     };
-    expect(await failure(Response.json({ detail: "voice transcription needs PLAN_GROQ_API_KEY, which is not set" }, { status: 501 }))).toBe(
-      "Transcription failed. Voice transcription needs PLAN_GROQ_API_KEY, which is not set. The recording is kept."
+    expect(await failure(Response.json({ detail: 'voice needs a key. Add a key with the name "Voice transcription" in Settings, Connections' }, { status: 501 }))).toBe(
+      'Transcription failed. Voice needs a key. Add a key with the name "Voice transcription" in Settings, Connections. The recording is kept.'
     );
     expect(await failure(Response.json({ detail: "a voice clip is too large" }, { status: 422 }))).toBe(
       "Transcription failed. A voice clip is too large. The recording is kept."

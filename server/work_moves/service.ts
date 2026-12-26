@@ -27,11 +27,14 @@ import { setTimeout as pause } from 'node:timers/promises';
 import type { Database, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
+import { awake } from '../cloud/bound.ts';
+import { is_unborn_cloud_computer } from '../cloud/data.ts';
 import { PromptDeliveryQueued, PromptDeliveryRefused } from '../conversation/contracts.ts';
 import { leave_removed_machine, pushed_branches } from './removed_machine.ts';
 import { text_message_content, type MessageContent } from '../conversation/message_content.ts';
 import { quote_messages } from '../conversation/deploy_interruptions/logic/quote.ts';
 import { is_command_stage } from '../runtime/command_step_start.ts';
+import { account_refusal_for_move } from '../agent_accounts/index.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
 import { machine_is_removed, read_machine, read_present_machine } from '../machines/data.ts';
 import { machine_can_run, machine_driver_kinds } from '../executor/machine_drivers.ts';
@@ -193,7 +196,7 @@ export async function move_work(
   let title = owner.kind === 'chief' ? CHIEF_LABEL : owner.id;
   let moved = false;
   let note: string | undefined;
-  let source_removed = false;
+  let source_gives_no_answer = false;
   let left_removed_machine = services.left_removed_machine === true;
   const read_movable_work = () =>
     database.read((sql) => {
@@ -205,8 +208,10 @@ export async function move_work(
       read_present_machine(sql, machine_id);
       if (work.machine_id === machine_id) return work;
       // A removed machine gives no answer and no proof. The person said that it is gone.
-      source_removed = machine_is_removed(sql, work.machine_id);
-      const machines = source_removed ? [machine_id] : [machine_id, work.machine_id];
+      // A cloud computer that never started has nothing to prove.
+      source_gives_no_answer =
+        machine_is_removed(sql, work.machine_id) || is_unborn_cloud_computer(sql, work.machine_id);
+      const machines = source_gives_no_answer ? [machine_id] : [machine_id, work.machine_id];
       for (const selected of machines)
         if (!can_execute_machine(selected, sql) || !machine_is_present(sql, Date.now(), selected))
           throw new PlannerError('validation', machine_unavailable_reason(selected, sql));
@@ -233,7 +238,10 @@ export async function move_work(
             );
       if (!machine_can_run(machine_driver_kinds(sql, machine_id), work.backend))
         throw new PlannerError('validation', 'The selected machine cannot run this backend.');
-      if (work.model !== null) require_usable_model(sql, work.backend, work.model, machine_id);
+      const { backend, model, account_id } = work;
+      const refusal = account_refusal_for_move(sql, { program: backend, account_id, machine_id });
+      if (refusal !== null) throw new PlannerError('validation', refusal);
+      if (model !== null) require_usable_model(sql, backend, model, machine_id, account_id);
       return work;
     });
   let home_move: HomeMove | undefined;
@@ -249,10 +257,15 @@ export async function move_work(
   let stopped_conversation: string | null = null;
   const recipient = owner.kind === 'ticket' ? owner : supervisor_with_id(supervisor_id(owner));
   try {
+    const machines = database.read((sql) => {
+      const source = read_work(sql, owner).machine_id;
+      return is_unborn_cloud_computer(sql, source) ? [machine_id] : [machine_id, source];
+    });
+    await Promise.all(machines.map((id) => awake(database, id)));
     // Before the stop, and before messages wait: a refusal here leaves the Worker as it was. The
     // source check after the stop waits again, for the files that the Worker wrote last.
     const source = read_movable_work();
-    if (source_removed) {
+    if (source_gives_no_answer) {
       // Nothing there can answer, and a home that waits at the server needs no collection.
     } else if (owner.kind === 'ticket' && source.machine_id !== machine_id)
       await registry.work_move_files_sent(source.machine_id, owner.id);
@@ -264,13 +277,19 @@ export async function move_work(
       owner.kind === 'ticket' ? `ticket:${owner.id}` : `agent:${supervisor_agent_key(owner)}`,
       async () => {
         const previous = read_movable_work();
-        if (previous.machine_id !== machine_id && source_removed) {
+        if (previous.machine_id !== machine_id && source_gives_no_answer) {
           progress('recording');
           const branches = await pushed_branches(database, [owner]);
           for (const id of stop_reviews())
             await system.leave_removed_machine(id, { for_good: true });
           database.write((tx) => {
             requireAbove(tx, services.principal, workTarget(owner));
+            const source = read_work(tx, owner).machine_id;
+            if (!machine_is_removed(tx, source) && !is_unborn_cloud_computer(tx, source))
+              throw new PlannerError(
+                'validation',
+                'The cloud computer started a moment ago. Try the move again.',
+              );
             leave_removed_machine(tx, owner, machine_id, branches, now());
           });
           left_removed_machine = true;

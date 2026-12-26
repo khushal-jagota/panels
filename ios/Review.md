@@ -28,6 +28,14 @@ filed again or settled elsewhere, the card stays where it is with its decision o
 - A half-typed note, its files and changed answers go to the new version as it opens. With no new
   version, they go below the words in the message box of that Worker, unsent, when the owner leaves the
   card. A half-typed reply or answer goes there too.
+- A message that comes in while its card is open shows below in a card of its own, with the heading
+  **New message**. Messages that were there when the card opened stay together. This is also true for a
+  message that comes in while a file or another app covers the card. If the first message is read on
+  another device, the card stays live while a newer one waits.
+- One reply box, Mark read and Skip serve the whole screen. They finish only the messages that the owner
+  has seen: those that were there when the card opened, and each new message once its end was on the
+  screen. After a reply or Mark read, the messages that he has not seen are the next card, without the
+  finished ones. After Skip they stay in Review as new.
 - An act of the owner on this phone still moves on at once: a decision or a key saved on any page,
   Delete, Backlog, or Archive of the Manager.
 - A title or recap that changes while the owner reads waits until the card is at its top again.
@@ -52,9 +60,8 @@ These also hold a card that the queue no longer has:
   owner makes from the card's own Reviewer sheet takes the card away.
 
 A card handled here stays hidden until its saved work or the server queue hides it, so it
-never shows again before then; a refusal brings it back. A saved mark read or reply hides a
-message card only while its read bound covers the server's `latest_sequence` (never when a newer
-message arrived or `latest_sequence` is nil). A refusal or a move that happens while the owner is
+never shows again before then; a refusal brings it back. A mark read or reply on a message card
+hides the messages up to its read bound until the server applies it. A newer message shows at once. A refusal or a move that happens while the owner is
 elsewhere just waits for the summary screen.
 
 Skip follows the web's rule (see [Review](../docs/review.md)), with the differences below. The
@@ -229,12 +236,14 @@ one, the viewers close. A card that ends elsewhere stays the shown one, and its 
 stand in the same dock.
 
 The first Approve tap reserves the action and captures the displayed proposal and
-note. The tap approves at once if no later stage has a Reviewer. The phone must hold the
-server's current plan, with an entry for each unfinished stage. In any doubt the tap
-opens the shared approval sheet. Approve keeps the saved plan unless the User selects
-a shortcut. The shortcut sets the next review and preserves all choices after it.
-Confirming the sheet shows progress while the phone prepares and saves the decision
-off the main actor. If the save fails, the draft stays and the error appears inline.
+note. The tap approves at once if no later stage in the plan on the phone has a Reviewer.
+The request carries that plan, and the server refuses it if the plan changed. Otherwise
+the tap opens the shared approval sheet, with the next planned review marked. The User
+picks a stage and a Reviewer in either order, and the second pick approves. The request
+names both, and all choices after that stage stay. The sheet ignores picks for 350 ms
+after its list changes. It closes at the second pick, and the button on the card shows
+progress while the phone prepares and saves the decision off the main actor. If the save
+fails, the draft stays and the error appears on the card.
 
 A home older than review plans sends no `stage_reviewers` with a Ticket. It takes an
 approval only at the last stage, or just before a last Consequences. For the others, the
@@ -339,13 +348,19 @@ stays hidden while the answer waits, even after a relaunch. A refusal brings the
 card back with its editable draft and a red sign at the answer. In chat an answered question folds at once: "Rye. Answered.". A successful answer clears only
 drafts without newer edits. See [Offline](Offline.md#ask-answers) for late answers.
 
-A [key request](../docs/credentials.md) is drawn from the view's record, with the
+A [key request](../docs/connections.md#saved-keys) is drawn from the view's record, with the
 form Chat shows (see [README](README.md)) and "From" with the card's title. It docks
 only Skip, because the form has Save and Decline. Both go straight to the server, so
 they need the connection. A key request larger than 4 KB is not on the record.
 
+A connection request shows here as in the thread. If a saved answer reaches a request that is closed
+already, the home does not take it. Review then shows a card with the present state of the request, and
+Dismiss removes it (`ReviewLateAnswerCard`).
+
 An ask card leaves when its own answer closes the ask. When the ask ends elsewhere, the question stays
 on screen and takes no answer.
+A sign-in that the User finishes in the connect sheet is an answer too: the card leaves when the sheet
+closes, not before, so the sheet can show its end.
 If the queue cannot fit a key request and the conversation read has no open ask,
 the card opens the conversation so the owner can answer there.
 

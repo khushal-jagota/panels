@@ -6,6 +6,7 @@ import type {
   BackendInstaller,
   BackendSnapshotServiceContract,
   BackendUpdateResult,
+  InstallProgress,
 } from '../conversation/snapshot/contracts.ts';
 import type { ExecutorCatalogSource } from '../drivers/core/executor.ts';
 import {
@@ -77,7 +78,9 @@ export async function run_backend_request(
       const perform =
         request.backend_key === GITHUB_CONTROL_KEY
           ? install_gh
-          : install_agent && ((signal?: AbortSignal) => install_agent(key, { signal }));
+          : install_agent &&
+            ((signal?: AbortSignal, progress?: (value: InstallProgress | undefined) => void) =>
+              install_agent(key, { signal, progress }));
       if (perform === undefined) throw new SignInUnavailable('This machine cannot install agents.');
       // The same job list as updates: the install goes on when the asker leaves, and an install
       // and an update of one agent never run together.
@@ -131,35 +134,19 @@ export async function run_backend_request(
       ) as JsonObject;
     }
     if (request.backend_key === GITHUB_CONTROL_KEY && github === undefined)
-      throw new SignInUnavailable('This machine cannot connect GitHub.');
+      throw new SignInUnavailable('This machine cannot read its GitHub tools.');
     switch (request.operation) {
-      case 'github_status': {
-        const status = await github!.status();
-        if (status.gh_installed) {
-          updates?.found(GITHUB_CONTROL_KEY);
-          return { ...status };
-        }
-        const failure = updates?.install_failure(GITHUB_CONTROL_KEY);
-        return {
-          ...status,
-          installing_gh: updates?.status(GITHUB_CONTROL_KEY) !== undefined,
-          ...(failure === undefined ? {} : { gh_install_failure: failure }),
-        };
-      }
-      case 'github_repositories':
-        return {
-          repositories: (await github!.repositories()).map((repository) => ({
-            ...repository,
-          })),
-        };
+      case 'github_status':
+        return { ...(await github!.status()) };
       case 'github_install_git':
         await github!.install_git();
         return {};
+      // Only the wire still names these, because it keeps every name that older code can send.
+      case 'github_repositories':
       case 'github_use_for_git':
-        await github!.use_for_git();
-        return {};
+        throw new SignInUnavailable('GitHub is a connection of the home now.');
     }
-    const service = request.backend_key === GITHUB_CONTROL_KEY ? github?.sign_in : source?.sign_in;
+    const service = source?.sign_in;
     if (service === undefined)
       throw new SignInUnavailable('This backend cannot sign in from Regular Staff.');
     switch (request.operation) {

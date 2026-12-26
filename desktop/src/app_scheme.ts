@@ -22,6 +22,9 @@ export { SCREENS_HOST };
 export const ADDRESS_PAGE_HOST = 'setup';
 export const SCREEN_RECOVERY_HOST = 'recovery';
 export const SCREEN_RECOVERY_URL = `panels://${SCREEN_RECOVERY_HOST}/`;
+/** Fills the first Linux window while the app prepares, and says so when that is slow. */
+export const OPENING_HOST = 'opening';
+export const OPENING_URL = `panels://${OPENING_HOST}/`;
 export const SCREENS_URL = `panels://${SCREENS_HOST}/`;
 export const ADDRESS_PAGE_URL = `panels://${ADDRESS_PAGE_HOST}/`;
 
@@ -90,6 +93,7 @@ export function handleAppScheme(comparison: ServerComparison): void {
     }
     if (url.host === DESKTOP_UPDATE_HOST) return packedFile(url.pathname, screensFile, PACKED, null, true);
     if (url.host === SCREEN_RECOVERY_HOST) return packedFile(url.pathname, screenRecoveryFile);
+    if (url.host === OPENING_HOST) return packedFile(url.pathname, openingFile);
     if (url.host === ADDRESS_PAGE_HOST) return packedFile(url.pathname, screensFile);
     return notFound();
   });
@@ -148,6 +152,12 @@ function screenRecoveryFile(pathname: string): string | null {
   if (pathname === '/assets/tokens.css' || pathname === '/assets/app.css'
     || pathname === '/assets/fonts/InterVariable.woff2') return pathname.slice(1);
   return null;
+}
+
+function openingFile(pathname: string): string | null {
+  if (pathname === '/') return 'screen_recovery_page/opening.html';
+  if (pathname === '/opening.js') return 'screen_recovery_page/opening.js';
+  return pathname === '/index.html' || pathname === '/recovery.js' ? null : screenRecoveryFile(pathname);
 }
 
 function serverUpdateFile(pathname: string): string | null {

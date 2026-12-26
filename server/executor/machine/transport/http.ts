@@ -8,6 +8,9 @@ import {
   message_attachment_path,
 } from '../../../message_delivery/attachment_transport.ts';
 /** Protocol-22 Mac client. Each request retains its loop's independent session owner. */
+import { SERVER_LOCATION_PATH } from '../../../server_link/contracts.ts';
+import { AGENT_SIGN_IN_PATH } from '../../../agent_sign_ins/contracts.ts';
+import type { AgentSignInMaterial } from '../../../agent_sign_ins/contracts.ts';
 import type { ServerLinkAdmission } from '../../../server_link/contracts.ts';
 import type { WorkerSetupReport } from '../../wire.generated.ts';
 import { CLIENT_IDENTITY_HEADER } from '../../../client_versions/contracts.ts';
@@ -25,12 +28,30 @@ import type {
   KeptWork,
   LeaseRequest,
   LiveReadRequest,
+  ServiceCall,
   JsonObject,
   WorkspaceIdentity,
 } from '../../wire.generated.ts';
 import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import * as settings from '../configuration.ts';
+import {
+  CONNECTIONS_COPY_PATH,
+  DONE_ALONE_PATH,
+  MAXIMUM_COPY_BYTES,
+  SERVICE_CALL_SECONDS,
+} from '../../../connections/configuration.ts';
+import type { DoneAlone, Replica } from '../../../connections/replica/contracts.ts';
+import { SERVICE_CALL_PATH } from '../../service_calls.ts';
 import { validate_server_address } from '../../../server_link/logic.ts';
+import type { Readable } from 'node:stream';
+import {
+  from_header,
+  GITHUB_ANSWER_HEADER,
+  GITHUB_RELAY_PATH,
+  GITHUB_REQUEST_HEADER,
+  to_header,
+} from '../../../github/relay/contracts.ts';
+import type { RelayAnswer, RelayRequest } from '../../../github/relay/contracts.ts';
 import type { MachineHttpOptions, HttpRequest } from './contracts.ts';
 import { HttpSessions, read_bounded, read_bounded_json } from './sessions.ts';
 import { http_error } from './errors.ts';
@@ -42,7 +63,9 @@ export const CONNECTORS = {
   items: settings.MACHINE_ITEMS_CONNECTOR,
   downloads: settings.MACHINE_DOWNLOADS_CONNECTOR,
   reads: settings.MACHINE_READS_CONNECTOR,
+  services: settings.MACHINE_SERVICES_CONNECTOR,
   failures: settings.MACHINE_FAILURES_CONNECTOR,
+  github: settings.MACHINE_GITHUB_CONNECTOR,
 };
 const AUTHENTICATION_HEADERS = new Set([
   'X-Panels-Executor-ID',
@@ -50,6 +73,8 @@ const AUTHENTICATION_HEADERS = new Set([
   'X-Panels-Executor-Platform',
   CLIENT_IDENTITY_HEADER,
 ]);
+const is_time = (value: unknown): value is number | null =>
+  value === null || typeof value === 'number';
 export class MachineHttpClient {
   readonly sessions: HttpSessions;
   readonly server_link: ServerLinkAdmission | undefined;
@@ -233,6 +258,10 @@ export class MachineHttpClient {
       this.headers,
     );
   }
+  /** The home names the channel in its request. */
+  channel(id: string) {
+    return this.sessions.websocket(`/api/executor/channels/${id}/connect`, this.headers);
+  }
   /** The one report that the server takes from a removed machine. */
   async report_kept_work(kept: KeptWork, signal?: AbortSignal): Promise<void> {
     const reply = await this.json({
@@ -268,6 +297,20 @@ export class MachineHttpClient {
     if (typeof value.return_url !== 'string')
       throw new ExecutorValidationError('The sign-in return address is unavailable.');
     return value.return_url;
+  }
+  async agent_sign_in(backend_key: string, signal: AbortSignal): Promise<AgentSignInMaterial> {
+    const reply = await this.json({
+      loop: 'reads',
+      method: 'GET',
+      path: `${AGENT_SIGN_IN_PATH}/${encodeURIComponent(backend_key)}`,
+      timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+      signal,
+    });
+    if (reply.status !== 200) throw http_error(reply.status, reply.body);
+    const { secret, ends_in_ms, renew_in_ms } = decode_bounded(reply.body, 'JsonObject');
+    if (typeof secret !== 'string' || !is_time(ends_in_ms) || !is_time(renew_in_ms))
+      throw new ExecutorValidationError('The sign-in of the home is unavailable.');
+    return { secret, ends_in_ms, renew_in_ms };
   }
   async upload_message_attachment(
     child: ChildReference,
@@ -321,6 +364,99 @@ export class MachineHttpClient {
     });
     if (reply.status !== 200) throw http_error(reply.status, reply.body);
     return decode_bounded(reply.body, 'JsonObject');
+  }
+  /** One request of `git` or `gh`. Both bodies pass as they come, and nothing sets a time limit. */
+  async github(
+    request: RelayRequest,
+    body: Readable | null,
+    reply: (answer: RelayAnswer, body: Readable) => Promise<void>,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.sessions.request(
+      {
+        loop: 'github',
+        method: 'POST',
+        path: GITHUB_RELAY_PATH,
+        headers: {
+          [GITHUB_REQUEST_HEADER]: to_header(request),
+          'Content-Type': 'application/octet-stream',
+        },
+        ...(body ? { body } : {}),
+        signal,
+      },
+      this.headers,
+      async (response) => {
+        const answer = response.headers[GITHUB_ANSWER_HEADER];
+        if (response.statusCode !== 200 || typeof answer !== 'string')
+          throw http_error(
+            response.statusCode!,
+            await read_bounded(response, settings.MAX_ENVELOPE_BYTES),
+          );
+        await reply(from_header(answer) as RelayAnswer, response);
+      },
+    );
+  }
+  /** One try. The service can do an action again if this repeats. */
+  async service_call(call: ServiceCall, signal?: AbortSignal): Promise<JsonObject> {
+    return await this.sessions.request(
+      {
+        loop: 'services',
+        method: 'POST',
+        path: SERVICE_CALL_PATH,
+        headers: { 'Content-Type': 'application/json' },
+        body: encode_bounded(call, 'ServiceCall'),
+        timeout: SERVICE_CALL_SECONDS,
+        signal,
+      },
+      this.headers,
+      async (response) => {
+        const bytes = await read_bounded(response, settings.MAX_ENVELOPE_BYTES);
+        if (response.statusCode !== 200) throw http_error(response.statusCode!, bytes);
+        return decode_bounded(bytes, 'JsonObject');
+      },
+    );
+  }
+  /** The copy of the connections. It can be large, because it has the tools of added services. */
+  async connections_copy(signal?: AbortSignal): Promise<Replica> {
+    const reply = await this.compressed_json(
+      {
+        loop: 'services',
+        method: 'GET',
+        path: CONNECTIONS_COPY_PATH,
+        timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+        signal,
+      },
+      MAXIMUM_COPY_BYTES,
+    );
+    if (reply.status !== 200) throw http_error(reply.status, reply.body);
+    return JSON.parse(reply.body.toString('utf8')) as Replica;
+  }
+  async connections_done(done: readonly DoneAlone[], signal?: AbortSignal): Promise<void> {
+    const reply = await this.json({
+      loop: 'services',
+      method: 'POST',
+      path: DONE_ALONE_PATH,
+      body: encode_bounded({ done } as unknown as JsonObject, 'JsonObject'),
+      timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+      signal,
+    });
+    if (reply.status !== 204) throw http_error(reply.status, reply.body);
+  }
+  /** Fails if the home does not answer in this time. */
+  async ping(milliseconds: number): Promise<void> {
+    await this.sessions.request(
+      {
+        loop: 'services',
+        method: 'GET',
+        path: SERVER_LOCATION_PATH,
+        signal: AbortSignal.timeout(milliseconds),
+      },
+      this.headers,
+      async (response) => {
+        const bytes = await read_bounded(response, settings.MAX_ENVELOPE_BYTES);
+        if (response.statusCode !== 200) throw http_error(response.statusCode!, bytes);
+      },
+    );
   }
   /** One credential value for a running command. The home decides whether it serves it. */
   async command_run_credential(

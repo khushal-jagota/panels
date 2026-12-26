@@ -38,7 +38,7 @@ If that job fails, the release is public and stands. First installs can still ge
 
 ## Rehearsal scripts
 
-These scripts rehearse a release on a private copy of live. The release prep Worker type (`panels-worker-release-prep`) uses them. Several hold paths and names from the VPS or from one rehearsal, so read a script before you run it.
+These scripts rehearse a release on a private copy of live. The Ticket that prepares a release uses them. Several hold paths and names from the VPS or from one rehearsal, so read a script before you run it.
 
 The method: copy live read-only (`copy_and_sanitize.py`), admit the hosted build (`unpack_and_admit.ts`), launch the copy on a private port (`launch_copy.sh`), time the schema steps and snapshot flow, check readiness and owner sends, load the largest conversations in a browser (`browser_check.mjs`), compare live before and after (`live_snapshot.py`, `compare_live.py`), stop by exact PID (`stop_copy.py`), and write the report. `make_report.py` is specific to one old rehearsal.
 
@@ -47,7 +47,7 @@ Set `CANDIDATE_SHA` (`readiness.py`, `snapshot_flow.py`, `update_from_live.py`),
 ## Keep the copy safe
 
 - Run `copy_and_sanitize.py` before the first private startup. Recipient recovery can resume a delivery even when dispatch is off. Check the sanitized row counts and foreign keys.
-- The sanitizer keeps the credential rows with random secret bytes and prints their fingerprint. Compare it after the schema steps when a step rebuilds the credentials table. Check the sanitizer list against the schema again when a release adds tables that hold secrets.
+- The sanitizer keeps the rows of saved keys with random secret bytes and prints their fingerprint. Compare it after the schema steps when a step changes their tables. Check the sanitizer list against the schema again when a release adds tables that hold secrets.
 - Keep the copy offline and under the Ticket worktree. Reject links that leave the private root before the installer or browser reads copied files.
 - Keep each copy home outside the live and executor services, with a memory cap, so that a memory spike cannot reach them. `isolated_unit.py` sets the cap. For a home that you start with `launch_copy.sh`, use `systemd-run --user --scope -p MemoryMax=8G -p MemorySwapMax=0`.
 - Use the isolated Linux trial below for every copy unit. The home, machine and installer require `shim/isolation.json`.

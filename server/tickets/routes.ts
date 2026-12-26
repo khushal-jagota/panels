@@ -1,3 +1,4 @@
+import { require_home_sign_in } from '../agent_sign_ins/agents.ts';
 import { defaultSupervisor } from '../core/authority/logic.ts';
 import { supervisor } from '../core/authority/service.ts';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
@@ -26,6 +27,9 @@ import { discover_model } from '../conversation/backend_state.ts';
 import { read_unanswered_messages } from '../conversation/reads.ts';
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { resolve_destination } from '../machines/data.ts';
+import { CLOUD_DESTINATION, cloud_computers, with_machine } from '../cloud/bound.ts';
+import { require_cloud_on } from '../cloud/switch.ts';
+import { ask_for_cloud_setup } from '../cloud_setup/bound.ts';
 import { TITLE_MAX_CHARS } from './contracts.ts';
 import type { TicketEdit } from './contracts.ts';
 import type { WorkflowDefinition, TicketWorkflowDefinition } from '../worker_types/contracts.ts';
@@ -148,7 +152,8 @@ export function ticket_creation_options(
     employee_launch_reasoning_effort =
       'employee_launch_reasoning_effort' in raw
         ? body_opt_str(raw, 'employee_launch_reasoning_effort')
-        : undefined;
+        : undefined,
+    employee_account_id = body_opt_str(raw, 'employee_account_id');
   const manager =
       'manager' in raw
         ? parse_manager(raw.manager)
@@ -171,6 +176,7 @@ export function ticket_creation_options(
     employee_backend,
     employee_launch_model,
     employee_launch_reasoning_effort,
+    employee_account_id,
     blocked_by_ticket_ids,
     stage_review_questions:
       'stage_review_questions' in raw
@@ -236,6 +242,11 @@ export function write_patch_ticket(
   if ('ceiling' in body) edit.ceiling = body_str(body, 'ceiling');
   if ('ceiling_holder' in body)
     edit.ceiling_holder = stated_holder(body.ceiling_holder, 'ceiling_holder');
+  if ('without_memory' in body) {
+    if (typeof body.without_memory !== 'boolean')
+      throw new PlannerError('validation', 'without_memory must be true or false');
+    edit.without_memory = body.without_memory;
+  }
   if ('review_note' in body) edit.review_note = body_str(body, 'review_note').trim();
   for (const [key, replaced_key] of [
     ['field_values', 'replaced_field_values'],
@@ -302,6 +313,25 @@ class QueryBooleanError extends Error {
     };
   }
 }
+const SETUP_WAITS = 'It waits until a person sets up the cloud. The Ticket shows a card for that.';
+/** A cloud computer does not exist yet, so the sign-in at the home says what its agent can run. */
+async function offered_model(
+  database: AreaServices['database'],
+  backend: string,
+  model: string,
+): Promise<string> {
+  database.read(require_cloud_on);
+  require_home_sign_in(backend);
+  if (model) return model;
+  const agent = (await cloud_computers(database).offers()).find(
+    ({ backend_key }) => backend_key === backend,
+  );
+  if (!agent?.models.length)
+    throw new PlannerError('validation', 'Choose a model for the agent in the cloud.', {
+      employee_backend: backend,
+    });
+  return agent.models[0]!.model_id;
+}
 /** Both direct creation and schedule setup discover the machine's current model choices. */
 export async function discover_ticket_model(database: AreaServices['database'], raw: Json) {
   const type = body_opt_str(raw, 'worker_type');
@@ -320,10 +350,20 @@ export async function discover_ticket_model(database: AreaServices['database'], 
   let body = raw;
   if (key && preference !== undefined) {
     const backend = require_conversation_backend_key(key);
+    if (raw.machine_id === CLOUD_DESTINATION) {
+      const model = await offered_model(database, backend, preference);
+      return { ...raw, employee_launch_model: model };
+    }
     const destination = database.read((sql) =>
       resolve_destination(sql, body_opt_str(raw, 'machine_id'), backend),
     );
-    const model = await discover_model(database, destination.machine_id, backend, preference);
+    const model = await discover_model(
+      database,
+      destination.machine_id,
+      backend,
+      preference,
+      body_opt_str(raw, 'employee_account_id'),
+    );
     if (!preference && model) body = { ...raw, employee_launch_model: model };
   }
   return body;
@@ -334,19 +374,33 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.post('/tickets', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     const raw = request.body;
-    const { principal, conversationId } = services.identity(request);
+    const identity = services.identity(request);
+    const { principal, conversationId } = identity;
     const body = await discover_ticket_model(services.database, raw);
     const create = (tx: TransactionSql) =>
-      write_create_ticket(tx, body, principal, services.clock.nowUnix());
-    return write_with_chat_rows(
+      write_create_ticket(
+        tx,
+        with_machine(services.database, tx, body),
+        principal,
+        services.clock.nowUnix(),
+      );
+    const created = await write_with_chat_rows(
       services.conversationSystem,
       conversationId,
       (tx) => {
         const ticket = create(tx);
-        return { value: ticket, payloads: [ticket_created_event(ticket)] };
+        const setup = ask_for_cloud_setup(services.database, tx, identity, ticket);
+        return { value: ticket, payloads: [ticket_created_event(ticket), ...setup] };
       },
       () => services.database.write(create),
     );
+    if (body.machine_id !== CLOUD_DESTINATION) return created;
+    const waits = services.database.read((sql) =>
+      cloud_computers(services.database).needs_setup(sql, String(created.employee_backend)),
+    );
+    return waits
+      ? { ...created, supervision_receipt: `${created.supervision_receipt} ${SETUP_WAITS}` }
+      : created;
   });
   app.get('/tickets', async (request, reply) => {
     const q = query_values(request),

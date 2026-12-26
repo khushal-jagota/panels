@@ -80,6 +80,7 @@ describe("where a Settings page can be", () => {
     expect(parseSettingsPath([])).toEqual({ section: "notifications", detail: null, chosen: false });
     expect(parseSettingsPath(["notifications"])).toEqual({ section: "notifications", detail: null, chosen: true });
     expect(parseSettingsPath(["agents", "manager"])).toEqual({ section: "agents", detail: "manager", chosen: true });
+    expect(parseSettingsPath(["self-improving", "setup"])).toEqual({ section: "self-improving", detail: "setup", chosen: true });
     expect(parseSettingsPath(["workers", "type%2Fwith%20space"])).toEqual({ section: "workers", detail: "type/with space", chosen: true });
     expect(settingsHref("workers", "type/with space")).toBe("#/settings/workers/type%2Fwith%20space");
     expect(parseSettingsPath(["devices", settingsHref("devices", "ios/fern").split("/").pop()!])).toEqual({ section: "devices", detail: "ios/fern", chosen: true });

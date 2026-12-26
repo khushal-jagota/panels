@@ -17,7 +17,10 @@ export const copilot_driver: AgentDriver<null> = {
       environment_name: 'COPILOT_HOME',
       default_path: '~/.copilot',
       isolated_directory_name: 'copilot',
+      skills: { directory: 'skills', form: 'links' },
     },
+    // Copilot can keep its login in the keychain of the computer, outside this home.
+    accounts: 'one',
     launcher_environment_names: [
       'PLAN_COPILOT_EXECUTABLE',
       'COPILOT_OFFLINE',
@@ -47,6 +50,19 @@ export const copilot_driver: AgentDriver<null> = {
       code: /code ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
     },
     sign_out: { kind: 'acp', arguments: ['--acp', '--stdio'] },
+    // The key is good without the right for Copilot too. The link of the page sets that right.
+    home_sign_in: {
+      company: 'GitHub',
+      page: 'https://github.com/settings/personal-access-tokens/new?name=Regular%20Staff&description=Copilot%20on%20your%20cloud%20computers&user_copilot_requests=read&expires_in=366',
+      pays: 'plan',
+      environment_name: 'COPILOT_GITHUB_TOKEN',
+      test: {
+        address: 'https://api.github.com/user',
+        refused: [{ status: 401 }],
+        end_header: 'github-authentication-token-expiration',
+      },
+      models: { auto: 'Auto' },
+    },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: ACP_CHILD_CAPABILITIES,
