@@ -38,6 +38,9 @@ const SEND_PATHS = [
 /** The desktop app serves its screens from this origin. Change it here only. */
 export const DESKTOP_APP_ORIGIN = 'panels://app';
 const securityHeaders = new Set(['tailscale-user-login', 'origin']);
+/** Tailscale Serve sets `X-Forwarded-For` on each request that it passes on, over any value of the
+ * sender. A program on the home's own machine sends none of these. */
+export const FORWARDED_HEADERS = ['x-forwarded-for', 'x-forwarded-host', 'forwarded'];
 const safe = new Set(['GET', 'HEAD', 'OPTIONS', 'TRACE']);
 /** Every header as the client sent it, so a duplicated security header stays visible. */
 export function raw_header_map(message: IncomingMessage): Map<string, string[]> {
@@ -112,6 +115,8 @@ export function trusted_ingress_login(
   const login = raw.get('tailscale-user-login')?.[0]?.trim();
   if (login !== undefined && login !== config.trusted_ingress_allowed_login)
     refuse('Tailscale user is not allowed');
+  if (login === undefined && FORWARDED_HEADERS.some((name) => raw.has(name)))
+    refuse('Tailscale did not say who sent this request, so the home does not answer it.');
   return login ?? null;
 }
 export function installMiddleware(
