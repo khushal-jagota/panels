@@ -795,6 +795,9 @@ Live HTML in a chat message runs in its row, in the sealed frame of a proposal. 
 at most three web views, for the pages nearest the screen. The list tells each page when its row
 comes near or leaves, because SwiftUI does not update a hidden cell. A page that leaves the screen goes out
 of the window, so WebKit suspends it, and its row keeps the last height.
+Settings lists the agent programs with their own modes (`AgentProgramsSection`). The home gives the names, the lines and the
+sandbox facts, and the app adds no words of its own to a mode. A card that asks about a command shows its whole text, in chat,
+in Review and on the page of its Ticket.
 Text previews stop at 256 KB. In chat this includes Markdown and CSV. Share gets the whole file.
 `FileWait` says what stands in the place of a file that is not there yet, in the words of the
 web: nothing for a second, then the ring, and a message with Try again if the read fails.
