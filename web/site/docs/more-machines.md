@@ -29,7 +29,7 @@ Tailscale links them, with the same account on both. If your home is a Mac, turn
 
 **A Linux server.** One command links it. This also works for a Mac.
 
-1. Have a current Linux, for example Ubuntu 24.04, Debian 13 or Fedora 44, on an Intel or AMD processor, with Python 3.11.8 or newer, `curl` and Node 22 (22.18.0 or newer). A Mac needs a newer Python than its own, and no Node.
+1. Have Ubuntu 24.04 or Debian 13 on an Intel or AMD processor, with Python 3.11.8 or newer, `curl` and Node 22 (22.18.0 or newer). A Mac needs a newer Python than its own, and no Node.
 2. On the new machine, sign in to Tailscale with the same account as the home.
 3. On the home, open Settings, Machines, choose **Add a machine**, and give it a name.
 4. On the new machine, run the command that you get, in the account that will run the agents. Do not use `sudo`. Paste the credential when it asks. The credential is shown only once.
