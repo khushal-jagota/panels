@@ -68,7 +68,7 @@ import WebKit
     @ObservationIgnored private var grown = (over: 0.0, at: ContinuousClock.now - .seconds(1))
     @ObservationIgnored private var isWholePage = false
     @ObservationIgnored private let page: SealedPage
-    @ObservationIgnored fileprivate let home: URL
+    @ObservationIgnored let home: URL
     @ObservationIgnored private let door = Door()
     @ObservationIgnored private var files: Set<String> = []
     @ObservationIgnored private var theme: SealedPage.Theme?
