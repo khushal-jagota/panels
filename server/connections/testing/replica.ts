@@ -184,6 +184,9 @@ async function check_door(
       });
       logged.length = 0;
       globalThis.fetch = async (input, init) => {
+        // Not the renewal of the login, which goes out before the send.
+        if (!new Request(input, init).url.includes('gmail.googleapis.com'))
+          return await invented(input, init);
         globalThis.fetch = invented;
         next = { ...replica, accounts };
         door.leased('next');
