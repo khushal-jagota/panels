@@ -39,7 +39,8 @@ struct AppShell: View {
     }
     private var connections: ResourceHandle<ConnectionAccounts> { store.resources.handle(ConnectionResources.accounts) }
 
-    var body: some View {
+    // Xcode 26.6 cannot type-check all the modifiers of this screen as one expression.
+    private var pageAndSidebar: some View {
         GeometryReader { geometry in
             let width = min(geometry.size.width * 0.85, 400)
             ZStack(alignment: .leading) {
@@ -94,6 +95,10 @@ struct AppShell: View {
             do { try await Task.sleep(for: .seconds(max(0, hold))) } catch { return }
             store.sidebarCards.expire(id)
         }
+    }
+
+    private var pageWithAlertsAndReview: some View {
+        pageAndSidebar
         .allowsHitTesting(!store.contentCovered)
         .accessibilityHidden(store.contentCovered)
         .environment(savedReviewWork)
@@ -133,6 +138,10 @@ struct AppShell: View {
                 saveWorkerTypes()
             }
         }
+    }
+
+    var body: some View {
+        pageWithAlertsAndReview
         // Khushal chose that a destination change gives a selection haptic, and that pushes and
         // back navigation give a light impact. One observer, because Settings and a notification
         // change both at once.
