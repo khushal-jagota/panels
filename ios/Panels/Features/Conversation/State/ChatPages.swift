@@ -91,6 +91,8 @@ import Observation
         frame.onShown = { [weak self] in self?.follow() }
     }
 
+    /// The view that shows the page now. After a change between Focus and Full, the new row appears before the old one goes.
+    var shownBy: UUID?
     enum Place { case onScreen, near, away }
     @ObservationIgnored var place = Place.away {
         didSet {

@@ -19,6 +19,7 @@ struct ChatPageView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.conversationRowViewport) private var row
     @State private var isFull = false
+    @State private var me = UUID()
     /// The place in its row.
     @State private var place = CGRect.zero
 
@@ -28,7 +29,7 @@ struct ChatPageView: View {
         let frame = page.frame
         VStack(alignment: .leading, spacing: 8) {
             LiveHTMLHead(label: page.link.name.isEmpty ? nil : page.link.name, title: title, frame: frame, isFull: $isFull)
-            SealedHTMLView(frame: frame, title: title, answersName: page.link.name, holds: .page, isFull: $isFull,
+            SealedHTMLView(frame: frame, title: title, answersName: page.link.name, holds: .page, isFull: $isFull, isHere: page.shownBy == me,
                            read: { _ in try await store.client.messagePage(page.link) }) { EmptyView() }
                 .environment(\.answersScope, owner == nil ? nil : page.scope)
             if let owner, frame.answersKind == .form || page.pressWaits {
@@ -41,8 +42,13 @@ struct ChatPageView: View {
         .accessibilityElement(children: .contain).accessibilityIdentifier("chat-page")
         .onChange(of: page.answered, initial: true) { _, answered in frame.lockedAnswers = answered }
         .task(id: "\(page.isSaved)|\(store.connectionSession)") { await page.readSaved(store.client) }
-        .onAppear { page.answersTo = owner.map { ($0, store.client) }; look() }
-        .onDisappear { row?.watchers[page.link.address] = nil; page.place = .away }
+        .onAppear { page.shownBy = me; page.answersTo = owner.map { ($0, store.client) }; look() }
+        .onDisappear {
+            guard page.shownBy == me else { return }
+            page.shownBy = nil
+            row?.watchers[page.link.address] = nil
+            page.place = .away
+        }
         .onChange(of: row.map(ObjectIdentifier.init)) { _, _ in look() }
         .onChange(of: isFull) { _, full in if !full { look() } }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(ConversationRowViewport.space)) } action: { place = $0; look() }
@@ -50,12 +56,12 @@ struct ChatPageView: View {
     }
 
     private func look() {
-        guard let row else { return }
+        guard let row, page.shownBy == me, !place.isEmpty else { return }
         let page = page, place = place
         // The list calls this also for a row whose cell is off screen and gets no update.
         row.watchers[page.link.address] = { [weak page] visible in
             guard let page else { return }
-            page.place = place.isEmpty || !visible.insetBy(dx: 0, dy: -visible.height / 2).intersects(place) ? .away
+            page.place = !visible.insetBy(dx: 0, dy: -visible.height / 2).intersects(place) ? .away
                 : visible.intersects(place) ? .onScreen : .near
         }
         if let visible = row.visible { row.watchers[page.link.address]?(visible) }
