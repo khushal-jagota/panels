@@ -317,6 +317,7 @@ enum UsagePresentation {
         return account.observedAt.map { "Couldn’t refresh. Figures from \(ago($0, now: now))" } ?? Undelivered.note("Couldn’t refresh", failure.reason)
     }
     static func observedLine(_ value: UsageAccounts, now: Date = .now) -> String {
+        if value.refresh.running, value.refresh.accountsInRun == 0 { return "Checking…" }
         if value.refresh.running { return "Checking \(value.refresh.accountsChecking) of \(value.refresh.accountsInRun) accounts…" }
         return value.observedAt.map { "Observed \(ago($0, now: now))" } ?? ""
     }

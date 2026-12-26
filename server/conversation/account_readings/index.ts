@@ -57,7 +57,7 @@ function reading(key: AccountKey, row?: Row) {
   const usage = row?.usage_json ? JSON.parse(row.usage_json) : null;
   const figures = read_figures(usage);
   const covered =
-    figures !== null ||
+    (figures !== null && figures.windows.length > 0) ||
     (abilities?.reports_allowance_usage === true &&
       (!card.read_at || (snapshot?.installed === true && identity?.status !== 'unauthenticated')));
   return {
@@ -73,6 +73,8 @@ function reading(key: AccountKey, row?: Row) {
     covered,
   };
 }
+
+export type AccountReading = ReturnType<typeof reading>;
 
 /** What a program can do on a machine is the same for each account. It is asked for the first one. */
 const ABILITIES = `COALESCE(capabilities_json,(SELECT f.capabilities_json FROM machine_backend_state f
@@ -139,16 +141,22 @@ type Allowance = Omit<BackendUsageResult, 'backend_key'> & {
 export function keep_allowance(tx: TransactionSql, key: AccountKey, result: Allowance) {
   if (account_is_removed(tx, key.account_id)) return;
   const ids = parameters(key);
+  const row = tx.get<{ usage_json: string | null }>(
+    'SELECT usage_json FROM machine_backend_state WHERE machine_id=? AND backend_key=? AND account_id=?',
+    ids,
+  );
+  const kept = row?.usage_json ? JSON.parse(row.usage_json) : {};
   let next;
   if (result.outcome === 'succeeded') {
     if (!result.observed_at) return;
-    next = { observed_at: result.observed_at, windows: result.windows, ...result.account };
+    const label = result.account?.account_label;
+    const same_login = !label || !kept.account_label || label === kept.account_label;
+    // An answer without figures says nothing against the last ones of the same login.
+    if (!result.windows.length && read_figures(kept)?.windows.length && same_login) {
+      delete kept.failure;
+      next = kept;
+    } else next = { observed_at: result.observed_at, windows: result.windows, ...result.account };
   } else {
-    const row = tx.get<{ usage_json: string | null }>(
-      'SELECT usage_json FROM machine_backend_state WHERE machine_id=? AND backend_key=? AND account_id=?',
-      ids,
-    );
-    const kept = row?.usage_json ? JSON.parse(row.usage_json) : {};
     if (result.outcome === 'unsupported') {
       if (!kept.failure) return;
       delete kept.failure;
