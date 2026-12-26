@@ -566,21 +566,37 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     const root = join(realpathSync(f.base), 'new-parent', 'home'),
       unit_directory = join(f.account, '.config/systemd/user'),
       command_link = join(f.account, '.local/bin/panels');
+    let lingers = false,
+      may_linger = false;
+    const steps: string[] = [];
     const deps: HomeInstallDependencies = {
       ...f.deps,
       service: create_linux_home_service,
       healthy: async () => true,
+      report_step: (text) => steps.push(text),
       async command(argv) {
         commands.push(argv.join(' '));
+        if (argv.includes('enable-linger')) lingers = may_linger;
         const stdout = argv.includes('--property=Linger')
-          ? 'yes\n'
+          ? lingers
+            ? 'yes\n'
+            : 'no\n'
           : argv.includes('--property=LoadState')
             ? 'not-found\n'
             : '';
         return { code: 0, stdout, stderr: '' };
       },
     };
+    const before = readdirSync(f.base, { recursive: true }).sort();
+    await assert.rejects(
+      install_home(f.request, deps),
+      /then install again: sudo loginctl enable-linger /,
+    );
+    assert.deepEqual(readdirSync(f.base, { recursive: true }).sort(), before);
+    assert.deepEqual(steps, []);
+    may_linger = true;
     assert.equal(await install_home(f.request, deps), `http://127.0.0.1:${f.request.port}`);
+    assert.match(steps[0]!, /^Turned on a setting of this computer \(lingering\)/);
     const units = Object.fromEntries(
       readdirSync(unit_directory).map((name) => [
         name,

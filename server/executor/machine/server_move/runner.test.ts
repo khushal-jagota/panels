@@ -30,6 +30,7 @@ import { executor_link_server_folders } from '../transport/executor_link.ts';
 import { CONNECTORS } from '../transport/http.ts';
 import { HttpSessions } from '../transport/sessions.ts';
 import type { HttpRequest, ReplyReader } from '../transport/contracts.ts';
+import { ServerMoveFailure } from './contracts.ts';
 import { MachineServerMove } from './runner.ts';
 
 /** Each case runs several whole moves, with real files, and the machine can be busy. */
@@ -84,6 +85,8 @@ function fixture(
     ended_at?: 'package' | 'pause';
     /** The first server of this machine works in this folder of the account. */
     own_server?: string;
+    /** This machine does not let the new server run after a logout. */
+    stops_at_logout?: boolean;
     left_out?: { count: number; names: string[] };
     /** A folder name that makes the account folder longer. */
     account?: string;
@@ -270,6 +273,9 @@ function fixture(
     extract: async (_archive, destination) => {
       await mkdir(join(destination, 'server/installation'), { recursive: true });
     },
+    async stay_on() {
+      if (options.stops_at_logout) throw new ServerMoveFailure('It stops after a logout.');
+    },
     installer: async (_payload, request) => {
       installs.push(request);
       if (request.command === 'remove') {
@@ -416,6 +422,12 @@ test('an installed server or a busy port stops the move before any download; a p
   expect(occupied.installs).toEqual([]);
   expect(readFileSync(join(occupied.install_root, 'marker'), 'utf8')).toBe('another server');
   expect(existsSync(occupied.work)).toBe(false);
+
+  const logged_out = fixture({ stops_at_logout: true });
+  await run_move(logged_out);
+  expect(logged_out.reports).toEqual([{ state: 'failed', reason: 'It stops after a logout.' }]);
+  expect(logged_out.requests.filter((key) => /\/(package|files|pause)$/.test(key))).toEqual([]);
+  expect(existsSync(logged_out.work)).toBe(false);
 
   // Only a folder that this same server left is no refusal, also behind a free default folder.
   for (const [name, record] of [
