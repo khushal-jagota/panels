@@ -21,11 +21,14 @@ export class TooLittleRam extends Error {
 const HOME_LOAD_SECONDS = 60;
 const HOME_BYTES = 1_000_000_000;
 
-/** What the system can give without stopping a program. It waits when the home itself still loads. */
+/**
+ * What the system can give without stopping a program. While the home itself still loads, only a lot of
+ * room counts at once: until then the number is too high or, for a moment, too low.
+ */
 export async function free_ram(needed_bytes: number, signal: AbortSignal): Promise<number> {
   const free = await free_now();
   const loads_seconds = HOME_LOAD_SECONDS - process.uptime();
-  if (free < needed_bytes || free >= needed_bytes + HOME_BYTES || loads_seconds <= 0) return free;
+  if (free >= needed_bytes + HOME_BYTES || loads_seconds <= 0) return free;
   await wait(loads_seconds * 1000, undefined, { signal });
   return free_now();
 }
