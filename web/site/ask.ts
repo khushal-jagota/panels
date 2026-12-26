@@ -6,7 +6,7 @@ import { CLAUDE, GPT } from "./logos";
 
 const COPY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.8"/><path d="M15.5 8.5V6.8A2.8 2.8 0 0 0 12.700 4H6.800A2.800 2.800 0 0 0 4 6.800v5.900a2.800 2.800 0 0 0 2.800 2.800h1.700"/></svg>';
 const TICK = '<svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.500 4.500 5L19 7"/></svg>';
-const MESSAGE = "Read https://regularstaff.com/docs/ and open the pages that you need. Remember that the user is a human. Read thoroughly to properly understand and be helpful, but give them a short, plain overview (30-60 words) to ground them in the product before you ask what they would like to know about Regular Staff.";
+const MESSAGE = "Read https://regularstaff.com/docs/ and open the pages that you need. Remember that the user is a human. Read thoroughly to properly understand and be helpful, but give them a short, plain overview (30-60 words) of what changes for them and why it is different from other AI apps, to ground them in the product before you ask what they would like to know about Regular Staff.";
 const COPIED_MS = 1900, FACE_PX = 120;
 const looking = (eyes: Avatar["eyes"]): Avatar => ({ character: "terminal", eyes });
 

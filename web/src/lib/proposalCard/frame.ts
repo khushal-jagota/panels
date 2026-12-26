@@ -61,6 +61,8 @@ export type FramePress = {
   age: number;
   /** The link under the press. `direct` then says that a pointer went down and up on that link. */
   href?: string;
+  /** In a design: the picture of the card under the press. */
+  picture?: number;
   /** In a design: the press was in HTML of an agent, inside a part. */
   inPart?: boolean;
   /** A pointer went down and up on this button of a question. */

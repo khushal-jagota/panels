@@ -1,13 +1,13 @@
 ---
 description: Be told when something needs you, and choose how often.
 ---
-Work that needs your answer waits until you give it. A notification tells you that something is waiting, so you can close Regular Staff and stop checking.
+Close Regular Staff and do something else. When something needs you, a notification tells you.
 
 ## What you are told
 
 You can get a notification when one of these starts to need you:
 
-- a message that an agent wrote to you,
+- a message that an agent wrote to you, and at once if it is urgent,
 - a question, or a request for your permission,
 - a result that is yours to review,
 - a Paired stage, which you work through together with the [[Workers|Worker]],
@@ -29,23 +29,27 @@ To reach Regular Staff from a second computer, set up [[Your other devices]] fir
 
 ### An iPhone
 
-On an iPhone, the browser version of Regular Staff tells you, when it is on your Home Screen. In this version, the [[iPhone|iPhone app]] itself does not send notifications.
+Put the browser version of Regular Staff on your Home Screen, and it tells you when something needs you. It does this job for the [[iPhone|iPhone app]] too, so keep both.
 
 1. In the iPhone app, open Settings. The top row shows the address of your Regular Staff. Press and hold it to copy the address.
 2. Open that address in Safari, tap Share, then **Add to Home Screen**.
 3. Open Regular Staff from your Home Screen. Go to Settings, **Notifications**, and tap **Turn on**.
 
+### An Android phone
+
+Put Regular Staff on your Home Screen, open it from there, and press **Turn on** on the card **Know when staff need you**. [[Android phone]] has the steps.
+
 ### The Mac app
 
-There is nothing to turn on. Leave the app running: you can close its window. If you quit the app, notifications stop, and the Mac app does not show the missed ones later.
+The Mac app tells you while it runs, and there is nothing to turn on. You can close its window. If you quit it, look in [[Review]] when you are back: everything that needs you is there.
 
 ## It tells you once
 
-A notification marks the moment that something starts to need you. It does not come again as a reminder. If an agent writes twice before you read the chat, you hear about the first message only.
+A notification marks the moment that something starts to need you. It does not come again as a reminder. If an agent writes twice before you read the chat, you hear about the first message only. An urgent message always tells you.
 
 So when you come back, open [[Review]]. Your messages, questions and results wait there, also the ones that you heard nothing about. A Worker that failed shows **Errored** in the sidebar.
 
-## If it calls too often
+## Hear only what you want
 
 ### First, let a Manager review more
 
@@ -65,6 +69,6 @@ In Settings, **Notifications**, each kind has its own switch. Workers, Managers 
 | **Paired** | A stage that you work through together | Yes | No |
 | **Error** | A failure | Yes | Yes |
 
-All switches are on at the start. Two more, **Stalled work** and **Backup failed**, warn you about Regular Staff itself.
+All switches are on at the start. **Urgent messages** has a switch of its own: something breaks or is lost while it waits for you. It works also when **Message** is off, so you can turn off the rest and still hear what cannot wait. Two more, **Stalled work** and **Backup failed**, warn you about Regular Staff itself.
 
 A switch counts for all your devices. It changes only what you are told: the work still waits for you in Regular Staff. To silence one device and keep the others, turn notifications off on that device, or in its own settings.
