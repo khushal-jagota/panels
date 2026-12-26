@@ -22,7 +22,7 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-test('a new home gets the initial files and folders for its role', async () => {
+test('a new home gets the initial files and folders for its role, and what a Manager is for stands once at the top', async () => {
   await prepare_agent_home(home, 'manager');
   expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe(agent_home_text('manager'));
   expect(readFileSync(join(home, 'AGENTS.md'), 'utf8')).toBe(agent_home_text('manager'));
@@ -40,6 +40,28 @@ test('a new home gets the initial files and folders for its role', async () => {
   } finally {
     rmSync(worker, { recursive: true, force: true });
   }
+
+  // Risk: the one write into a file that its Manager edited loses text, or a second try after a
+  // failed start doubles it.
+  const frame = `Grow ferns.\n\n${'A long old line. '.repeat(400)}`;
+  const mine = '\nNotes first.\n\n## Map\n\nGrow ferns.\n\n# Not the title\n';
+  writeFileSync(join(home, 'CLAUDE.md'), `# My router\n${mine}`);
+  writeFileSync(join(home, 'AGENTS.md'), 'No title here.\n');
+  await write_manager_frame(home, frame);
+  await write_manager_frame(home, frame);
+  const claude = readFileSync(join(home, 'CLAUDE.md'), 'utf8');
+  expect(claude).toMatch(/^# My router\n\n## What this Manager is for\n\nThis is yours/);
+  expect(claude.split(frame.trim())).toHaveLength(2);
+  expect(claude.endsWith(`${frame.trim()}\n${mine}`)).toBe(true);
+  const agents = readFileSync(join(home, 'AGENTS.md'), 'utf8');
+  expect(agents).toMatch(/^## What this Manager is for\n/);
+  expect(agents.endsWith(`${frame.trim()}\n\nNo title here.\n`)).toBe(true);
+  expect(readdirSync(home).sort()).toEqual(['AGENTS.md', 'CLAUDE.md', 'logs', 'rules']);
+  // The two names can be one file.
+  rmSync(join(home, 'AGENTS.md'));
+  symlinkSync('CLAUDE.md', join(home, 'AGENTS.md'));
+  await write_manager_frame(home, 'Grow moss.');
+  expect(readFileSync(join(home, 'AGENTS.md'), 'utf8').split('Grow moss.')).toHaveLength(2);
 });
 
 // Risk: Workers lost builds in TMPDIR, and ran Git in the Ticket folder.
@@ -110,30 +132,6 @@ ${role === 'worker' ? '\nPanels keeps `logs/` when it cleans up the rest of this
       '# My router\n\n## My notes\n\nA line of my own.\n',
     );
   }
-});
-
-// Risk: the one write into a file that its Manager edited loses text, or a second try after a
-// failed start doubles it.
-test('what a Manager is for stands once under the title, and the rest of each file stays', async () => {
-  const frame = `Grow ferns.\n\n${'A long old line. '.repeat(400)}`;
-  const mine = '\nNotes first.\n\n## Map\n\nGrow ferns.\n\n# Not the title\n';
-  writeFileSync(join(home, 'CLAUDE.md'), `# My router\n${mine}`);
-  writeFileSync(join(home, 'AGENTS.md'), 'No title here.\n');
-  await write_manager_frame(home, frame);
-  await write_manager_frame(home, frame);
-  const claude = readFileSync(join(home, 'CLAUDE.md'), 'utf8');
-  expect(claude).toMatch(/^# My router\n\n## What this Manager is for\n\nThis is yours/);
-  expect(claude.split(frame.trim())).toHaveLength(2);
-  expect(claude.endsWith(`${frame.trim()}\n${mine}`)).toBe(true);
-  const agents = readFileSync(join(home, 'AGENTS.md'), 'utf8');
-  expect(agents).toMatch(/^## What this Manager is for\n/);
-  expect(agents.endsWith(`${frame.trim()}\n\nNo title here.\n`)).toBe(true);
-  expect(readdirSync(home).sort()).toEqual(['AGENTS.md', 'CLAUDE.md']);
-  // The two names can be one file.
-  rmSync(join(home, 'AGENTS.md'));
-  symlinkSync('CLAUDE.md', join(home, 'AGENTS.md'));
-  await write_manager_frame(home, 'Grow moss.');
-  expect(readFileSync(join(home, 'AGENTS.md'), 'utf8').split('Grow moss.')).toHaveLength(2);
 });
 
 // A text copied from one install's home names that install's owner, machines or projects, and every
