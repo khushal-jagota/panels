@@ -9,7 +9,7 @@ import { watchFrameDocuments } from "./framePage";
 import { managedFileTargetFromLinkHref } from "./artifactStrip";
 import { previewHashHref } from "./filePreview";
 import { askOutside } from "./outsideLink.svelte";
-import { frameLink, readFrameMessage, type FramePress } from "./proposalCard/frame";
+import { frameFont, frameLink, readFrameMessage, type FramePress } from "./proposalCard/frame";
 import { leaveLink, linkHoverAvailable, watchLinkHover } from "./linkHover.svelte";
 import { watchPagesAhead } from "./pagesAhead";
 
@@ -413,7 +413,11 @@ export function hearFileLinks(frame: HTMLIFrameElement, open: (hash: string) => 
     if (origin !== "null" || source !== frame.contentWindow) return;
     // Our script speaks first in each sealed page. A closed page has one around it, which can open
     // the page again.
-    if (!presses && data?.panels === "closed") isClosed = true;
+    if (!presses && data?.panels === "closed") {
+      isClosed = true;
+      // The line over the page has the font of the app.
+      void frameFont().then((bytes) => { if (bytes) frame.contentWindow?.postMessage({ panels: "font", bytes }, "*"); });
+    }
     if (isClosed && data?.panels === "again") { presses?.close(); presses = null; }
     if (presses || readFrameMessage(data)?.kind !== "start" || !ports[0]) return;
     presses = ports[0];

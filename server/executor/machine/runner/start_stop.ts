@@ -72,6 +72,8 @@ function start_notice(child: MachineRunningChild, notices: readonly StartNotice[
 }
 
 interface Entry {
+  /** The program and its account, also before the program runs. */
+  account: string;
   reference: ChildReference;
   owner: MachineChildOwner;
   retiring: boolean;
@@ -112,6 +114,10 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     return [...this.entries.values()].flatMap((entry) =>
       entry.child === null ? [] : [entry.child],
     );
+  }
+  /** Also true while a start prepares, and until a stop is proven. */
+  uses_account(program: string, account_id: string): boolean {
+    return [...this.entries.values()].some(({ account }) => account === `${program}/${account_id}`);
   }
   is_retiring(child_id: string): boolean {
     return this.entries.get(child_id)?.retiring ?? false;
@@ -192,7 +198,9 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       return Promise.reject(
         new BackendSpawnFailed('Conversation already has retained agent process custody'),
       );
+    const { backend_key, account_id } = input.resolved_start;
     const entry: Entry = {
+      account: `${backend_key}/${account_id ?? backend_key}`,
       reference,
       owner,
       retiring: false,

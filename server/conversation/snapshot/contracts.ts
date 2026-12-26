@@ -147,6 +147,8 @@ export interface BackendProbeEnvironment {
   broken_override?(executable_name: string): string | null;
   remove_install_leftovers?(): Promise<void>;
   shutdown?(): Promise<void>;
+  /** Ends what this environment runs. A shutdown also stops the owner of all commands. */
+  end?(): Promise<void>;
   executable_path(executable_name: string): string | null;
   real_path(path: string): string;
   modified_time_ms?(path: string): number | null;

@@ -13,10 +13,9 @@ export function afterTheChange({ working, takes_change }: AgentProgramSettings, 
     ? `${agents} ${one ? "It takes the new mode at its" : "They take the new mode at their"} next message.`
     : `${agents} ${waits} ${one ? "takes the new mode at its" : "take the new mode at their"} next message.`;
 }
-export function missingSandboxText({ computer, tools }: MissingSandbox): string {
-  if (tools.length === 0) return `The system of ${computer} stops the sandbox, so there it asks before almost everything.`;
-  const names = tools.join(" and ");
-  return `${computer} has no ${names}, so there it asks before almost everything. Install ${names} for fewer questions.`;
+export function missingSandboxText(program: string, { computer, tools }: MissingSandbox): string {
+  const why = tools.length ? `is not set up on ${computer}` : `cannot start on ${computer}`;
+  return `${program}'s own sandbox ${why}, so it asks before almost everything there.`;
 }
 /** The row while a choice is on its way. */
 export function withMode(program: AgentProgramSettings, id: string | undefined): AgentProgramSettings {

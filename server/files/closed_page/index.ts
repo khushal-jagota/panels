@@ -74,7 +74,7 @@ export function send_closed_page(
     `<!doctype html><html ${attributes.join(' ')}><meta charset="utf-8"><meta name="viewport" content="width=device-width">` +
       (title ? `<title>${title}</title>` : '') +
       `<style>html{color-scheme:light dark}html,body{margin:0;height:100%}body{display:flex;flex-direction:column}` +
-      `p{flex:none;margin:0;padding:8px 12px;font:13px/18px system-ui,sans-serif;color:GrayText}` +
+      `p{flex:none;margin:0;padding:8px 12px;font:13px/18px -apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif;color:GrayText}` +
       `iframe{flex:1;min-height:0;display:block;border:0;width:100%}</style>` +
       `<p hidden role="note"></p>` +
       `<iframe sandbox="allow-scripts allow-forms"${page ? ` data-html="${in_attribute(page.html)}"` : ''}></iframe>` +

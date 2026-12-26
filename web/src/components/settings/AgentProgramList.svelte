@@ -67,7 +67,7 @@
   {#snippet description()}
     {program.detail ?? ""}
     {#each missing as sandbox (sandbox.computer)}
-      <span class="program-note program-sandbox"><span>{missingSandboxText(sandbox)}</span>
+      <span class="program-note program-sandbox"><span>{missingSandboxText(program.label, sandbox)}</span>
         {#if sandbox.install_command}<Button variant="ghost" onclick={() => void copy(sandbox.install_command!)}>{copied === sandbox.install_command ? "Copied" : "Copy install command"}</Button>{/if}
       </span>
     {/each}

@@ -1,15 +1,13 @@
 ---
-description: Let your staff find the bugs, and check the cause before anyone changes your code.
+description: Your staff finds the bugs, puts the worst first and repairs them.
 ---
-An AI told you "fixed", and the bug came back. This often happens when it changed the code before it knew why the bug happened. A fix for a guess can hide the bug and leave it there.
+Your staff finds the bugs in what your users write, puts the worst first and repairs them. It looks for the real cause before it changes your code, so a repair lasts. You see as much of that as you like.
 
-So ask for the cause first. You can check a cause against what you saw, even if you cannot read code.
-
-Use this guide when something is broken and you do not know why. If you already know why, ask for the change, as in [[Ship a change to your code]]. That page also shows how to add the Coding package, which you need here.
+This guide uses the Coding [[Packages|package]]. If you already know what to change, see [[Ship a change to your code]].
 
 ## Let your staff find the bugs
 
-You do not have to see a bug first. Your users write about them, and your error reports count them. [[Connections|Connect]] your mail and the service that collects your errors, such as Sentry, and tell your [[Managers|Manager]]:
+Your users write about bugs, and your error reports count them. [[Connections|Connect]] your mail and the service that collects your errors, such as Sentry, and tell your [[Managers|Manager]]:
 
 > Every morning, read the new mail from users and the new errors. Tell me which bugs are behind them, the worst first, and how many people each one hurts. Find the cause of the worst one and show it to me.
 
@@ -38,9 +36,9 @@ The cause comes to you as a card, at the stage called Root Cause. Hold it agains
 
 If it explains all of it, press **Approve**. If not, say what it misses and press **Send back**: "This does not say why it works on my laptop."
 
-## If the Debugger is not sure
+## If there is more than one possible cause
 
-Some bugs do not give up their cause at once. The Debugger then lists the possible causes, says how sure it is of each, and names the next check that can decide between them.
+The Debugger lists the possible causes, says how sure it is of each, and names the next check that can decide between them.
 
 That check can be something that only you can do, such as trying the same steps on a second phone. Do it, and tell the Debugger what you saw.
 
