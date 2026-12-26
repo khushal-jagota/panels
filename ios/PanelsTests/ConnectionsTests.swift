@@ -122,6 +122,41 @@ final class ConnectionsTests: XCTestCase {
         XCTAssertEqual(try APIClient.decoder().decode(ConnectionAccounts.self, from: encoder.encode(read)).accounts, read.accounts)
     }
 
+    // The lists of an account have no version. The press must wait for a read that works, and then give way to the home.
+    @MainActor func testAPressedPermissionStaysOnlyUntilTheHomeGivesTheAccountAgain() async {
+        let session = HomesStub.session()
+        HomesStub.reset()
+        defer { session.invalidateAndCancel(); HomesStub.reset() }
+        @Sendable func home(_ permission: String?) -> @Sendable (URLRequest) -> HomesStub.Answer {
+            { request in
+                if request.httpMethod == "PATCH" { return .json("{}") }
+                guard let permission else { return .fails(.networkConnectionLost) }
+                let row = "{\"account_id\":\"a\",\"service\":\"gmail\",\"service_name\":\"Gmail\",\"name\":null,\"auth_type\":\"oauth2\",\"permission\":\"\(permission)\",\"state\":\"connected\",\"stopped_at\":null,\"scripts\":[]}"
+                return .json(request.url!.path.hasSuffix("/tools") ? "{\"account\":\(row),\"tools\":[]}" : "{\"accounts\":[\(row)]}")
+            }
+        }
+        let client = APIClient(baseURL: URL(string: "https://permissions.invalid")!, session: session), resources = ResourceOwner(api: client)
+        let accounts = resources.handle(ConnectionResources.accounts), tools = resources.handle(ConnectionResources.tools("a"))
+        let editor = ConnectionPermissionEditor()
+
+        HomesStub.answer(home(nil))
+        editor.save(permission: .changes, choices: ["send": .ask], account: "a", using: client, accounts: accounts, tools: tools)
+        await editor.last?.value
+        XCTAssertNil(editor.error)
+        XCTAssertEqual(editor.permission, .changes); XCTAssertEqual(editor.choices, ["send": .ask])
+
+        HomesStub.answer(home("changes"))
+        await accounts.refreshNow(); await tools.refreshNow()
+        editor.read(accounts, tools)
+        XCTAssertNil(editor.permission); XCTAssertEqual(editor.choices, [:])
+
+        editor.save(permission: ConnectionPermission.none, account: "a", using: client, accounts: accounts, tools: tools)
+        XCTAssertEqual(editor.permission, ConnectionPermission.none)
+        await editor.last?.value
+        XCTAssertNil(editor.permission)
+        XCTAssertEqual(accounts.value?.accounts.first?.permission, "changes")
+    }
+
     @MainActor func testAGoogleSetupComesBackWithoutItsSecret() async throws {
         let first = run(gmail, results: ["not_approved"])
         await first.loadSetup()

@@ -7,10 +7,10 @@ import SwiftUI
     private(set) var error: String?
     @ObservationIgnored private var saves = 0
     @ObservationIgnored private var saving = false
-    @ObservationIgnored private var last: Task<Void, Never>?
+    @ObservationIgnored private(set) var last: Task<Void, Never>?
 
     func save(permission: ConnectionPermission? = nil, choices: [String: ConnectionToolChoice] = [:], account: String,
-              using client: APIClient, refresh: @escaping () async -> Void, read: @escaping () -> Void) {
+              using client: APIClient, accounts: ResourceHandle<ConnectionAccounts>, tools: ResourceHandle<ConnectionTools>) {
         if let permission { self.permission = permission }
         self.choices.merge(choices) { _, new in new }
         error = nil; saves += 1; saving = true
@@ -22,17 +22,19 @@ import SwiftUI
             catch { failure = ServerActionFailure.unsaved(ServerActionFailure.message(error)) }
             if let failure { error = failure; Haptics.play(.error) }
             guard save == saves else { return }
-            await refresh()
+            async let list: Void = accounts.refreshNow()
+            async let own: Void = tools.refreshNow()
+            _ = await (list, own)
             guard save == saves else { return }
             saving = false
-            if failure != nil { self.permission = nil; self.choices = [:] } else { read() }
+            if failure != nil { self.permission = nil; self.choices = [:] } else { read(accounts, tools) }
         }
     }
-    /// The press stays on the screen until the home gives the account again.
-    func read(permission: Bool = false, choices: Bool = false) {
+    /// The press stays on the screen until the home gives the account again. These lists have no version, so they always count as stale.
+    func read(_ accounts: ResourceHandle<ConnectionAccounts>, _ tools: ResourceHandle<ConnectionTools>) {
         guard !saving else { return }
-        if permission { self.permission = nil }
-        if choices { self.choices = [:] }
+        if accounts.failure == nil { permission = nil }
+        if tools.failure == nil { choices = [:] }
     }
 }
 
@@ -136,8 +138,8 @@ private struct ConnectionAccountSections: View {
             .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
         } header: { SettingsHeading("Permissions") }
         .resourceDemand(tools, active: permission == .custom)
-        .onChange(of: accounts.isStale) { _, stale in if !stale { editor.read(permission: true) } }
-        .onChange(of: tools.isStale) { _, stale in if !stale { editor.read(choices: true) } }
+        .onChange(of: accounts.failure == nil) { editor.read(accounts, tools) }
+        .onChange(of: tools.failure == nil) { editor.read(accounts, tools) }
         if permission == .custom {
             if let value = tools.value {
                 ForEach(shown(value).groups) { group in
@@ -196,14 +198,7 @@ private struct ConnectionAccountSections: View {
         .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 8))
     }
     private func save(permission: ConnectionPermission? = nil, choices: [String: ConnectionToolChoice] = [:]) {
-        let accounts = accounts, tools = tools
-        editor.save(permission: permission, choices: choices, account: account.accountId, using: store.client) {
-            async let list: Void = accounts.refreshNow()
-            async let own: Void = tools.refreshNow()
-            _ = await (list, own)
-        } read: {
-            editor.read(permission: !accounts.isStale, choices: !tools.isStale)
-        }
+        editor.save(permission: permission, choices: choices, account: account.accountId, using: store.client, accounts: accounts, tools: tools)
     }
 }
 
