@@ -554,7 +554,7 @@ struct ConversationTranscriptRow: View {
                 }
             }
             if words {
-                FocusBubble(own: row.own, refused: refused) {
+                FocusBubble(own: row.own, refused: refused, fraction: row.own ? PanelsTheme.Focus.width : FocusWidth.fraction(row.text)) {
                     if row.own && !deferred { markdown(row.text) }
                     else { pieces }
                 }
@@ -593,7 +593,13 @@ struct ConversationTranscriptRow: View {
                 if !row.attachments.isEmpty {
                     ConversationAttachmentTray(pieces: row.attachments, preparing: row.messageID != nil && row.messageID == model.preparingOutgoingID)
                 }
-                if !row.text.isEmpty { markdown(row.text) }
+                if row.item == nil, row.id.hasPrefix("live:") {
+                    let arriving = ArrivingReply.words(row.text)
+                    if !arriving.words.isEmpty { markdown(arriving.words) }
+                    if arriving.hasPage {
+                        LiveHTMLSkeleton().frame(height: ChatPage.firstHeight).accessibilityElement().accessibilityLabel("HTML arrives")
+                    }
+                } else if !row.text.isEmpty { markdown(row.text) }
             }
             if !row.own, let note = answerNote ?? row.drawnNote {
                 PanelsSelectableText(note, font: ConversationTypography.metadataFont, color: UIColor(PanelsTheme.faint)).frame(minHeight: 28)
@@ -609,7 +615,11 @@ struct ConversationTranscriptRow: View {
     }
 
     private func markdown(_ source: String) -> some View {
-        PanelsMarkdown(source: source, baseURL: store.baseURL, textSize: .conversation, focus: model.lens == .focus ? (row.own ? .own : .agent) : nil, chatMedia: true, linkedMedia: row.item?.linkedMedia)
+        PanelsMarkdown(source: source, baseURL: store.baseURL, textSize: .conversation, focus: model.lens == .focus ? (row.own ? .own : .agent) : nil, chatMedia: true, linkedMedia: row.item?.linkedMedia, livePages: livePages)
+    }
+    private var livePages: LiveMessagePages? {
+        guard !row.own, row.body?.kind == "agent_message", let id = model.conversationID, let sequence = row.item?.sourceSequence else { return nil }
+        return LiveMessagePages(pages: model.pages, conversationID: id, sequence: sequence, owner: readOnly ? nil : model.composer.persistenceOwner)
     }
     private func media(_ piece: ConversationBody.Piece, index: Int) -> some View {
         ConversationMediaTile(.attached(piece, conversationID: model.conversationID,

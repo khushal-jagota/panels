@@ -12,7 +12,7 @@ import {
 import { scripted_instance_controls } from '../drivers/testing/registry.ts';
 /** A phone resend of a first message, whose response was lost, to each conversation owner. */
 import { once } from 'node:events';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import WebSocket from 'ws';
 import type { LiveEnvelope, LiveResponse } from '../live_updates/contracts.ts';
@@ -444,6 +444,27 @@ test('a repeated first message reaches each owner once and the repeat is answere
     expect(await part_of(0)).not.toHaveProperty('closed');
     expect(await part_of(1)).toMatchObject({ closed: true });
     database.write((tx) => choose_program_modes(tx, { claude: 'bypassPermissions' }, 4));
+    // A message from before the home kept pages. Its HTML is in its text, but its file can be another now.
+    database.write((tx) =>
+      tx.run('DELETE FROM conversation_message_pages WHERE sequence=?', [message.source_sequence]),
+    );
+    const earlier = (await rows(MINIMUM_SUPPORTED_BUILD)).find(
+      (item: { source_sequence: number }) => item.source_sequence === message.source_sequence,
+    );
+    expect(earlier.body.value.content[0].text).toBe(
+      `Two pages:\n\n[Pick.html](${file}_0)\n\n![Plan](${folder}/plan.html)\n\nEnd.`,
+    );
+    await rm(
+      join(root, 'files', 'conversations', conversation_id, `page_${message.source_sequence}_0`),
+    );
+    expect(await copy(0)).toBe(question);
+    database.write((tx) => {
+      for (const place of [0, 1])
+        tx.run(
+          'INSERT INTO conversation_message_pages(conversation_id,sequence,place) VALUES (?,?,?)',
+          [conversation_id, message.source_sequence, place],
+        );
+    });
     const answer = (device: string, size: string, place = 0, mode = 'steer') =>
       call(
         'POST',

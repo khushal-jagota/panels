@@ -779,6 +779,10 @@ artifact; a link to Review opens Review.
 Markdown uses the shared renderer below, and images support pinch, pan and double-tap zoom.
 PDF uses continuous PDFKit scrolling. AVKit plays supported media. Quick Look opens other supported documents, animated GIFs and multipage TIFFs. Other files offer Share.
 Ticket HTML and SVG open as pages. Chat shows their source and offers audio for download.
+Live HTML in a chat message runs in its row, in the sealed frame of a proposal. `ChatPages` holds
+at most three web views, for the pages nearest the screen. The list tells each page when its row
+comes near or leaves, because SwiftUI does not update a hidden cell. A page that leaves the screen goes out
+of the window, so WebKit suspends it, and its row keeps the last height.
 Text previews stop at 256 KB. In chat this includes Markdown and CSV. Share gets the whole file.
 `FileWait` says what stands in the place of a file that is not there yet, in the words of the
 web: nothing for a second, then the ring, and a message with Try again if the read fails.

@@ -134,6 +134,7 @@ enum ShownMedia: Equatable {
     case page(address: String, name: String)
     case media(ArtifactTarget)
     case file(ConversationFileLink)
+    case messagePage(MessagePageLink)
 
     private static let pagePath = #"^/files/tickets/[^/\s()?]+/filed/[^/\s()?]+/[^/\s()?]+\.html?$"#
 
@@ -161,6 +162,13 @@ enum ShownMedia: Equatable {
         guard let match = line.wholeMatch(of: /\s*(!?)\[((?:\\.|[^\\\]]|\](?!\())*)\]\(([^()\s]+)\)\s*/),
               let url = URL(string: String(match.3), relativeTo: baseURL)?.absoluteURL else { return nil }
         return (!match.1.isEmpty, String(match.2), url)
+    }
+
+    /// The live page of a message, which stands alone in its paragraph.
+    static func messagePage(_ paragraph: String, baseURL: URL) -> Self? {
+        guard let (isImage, label, url) = onlyLink(paragraph, baseURL: baseURL), !isImage,
+              let file = ConversationFileLink(url, baseURL: baseURL, label: String(InlineMarkdown.render(label, baseURL: nil).characters)) else { return nil }
+        return MessagePageLink(file).map { .messagePage($0) }
     }
 
     /// The picture, film or page of a line that holds nothing else.
@@ -194,9 +202,14 @@ struct ArtifactMarkdownDocument {
     /// What stands between the words of a block shows under the block.
     let under: [Int: [ShownMedia]]
 
-    init(source: String, baseURL: URL, inPlace: Bool = false) {
+    /// `livePages`: the text is a message of an agent, which can hold live pages.
+    init(source: String, baseURL: URL, inPlace: Bool = false, livePages: Bool = false) {
         let parsed = ArtifactMarkdownBlock.parse(source)
-        blocks = inPlace ? Self.withShownLines(parsed, baseURL: baseURL) : parsed
+        blocks = inPlace ? Self.withShownLines(parsed, baseURL: baseURL)
+            : livePages && MessagePageLink.isIn(source) ? parsed.map { block in
+                guard block.kind == .paragraph, let page = ShownMedia.messagePage(block.text, baseURL: baseURL) else { return block }
+                return .init(id: block.id, kind: .paragraph, text: "", shown: page)
+            } : parsed
         var inline: [Int: AttributedString] = [:]
         var tables: [Int: [[AttributedString]]] = [:]
         var prose: [AttributedString] = []
