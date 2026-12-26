@@ -116,7 +116,10 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 }, TIMEOUT_MS);
 async function run_git(cwd: string, args: string[]): Promise<string> {
-  const result = await git(cwd, args, { git_execution: { children, environment: process.env } });
+  const result = await git(cwd, args, {
+    git_execution: { children, environment: process.env },
+    checkout_asks_first: false,
+  });
   expect(result.returncode, result.stderr).toBe(0);
   return result.stdout.trim();
 }

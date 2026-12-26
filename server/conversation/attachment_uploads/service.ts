@@ -192,7 +192,7 @@ export class AttachmentUploadService {
   ready_file(
     sql: ReadSql,
     upload_id: string,
-  ): { path: string; media_type: string; byte_count: number } {
+  ): { path: string; media_type: string; byte_count: number; uploader: Principal } {
     const row = this.row(sql, upload_id);
     if (row.state !== 'ready' || row.expires_at <= this.now() || row.media_type === null)
       throw new AttachmentUploadError('The upload is not ready. Send the file again.', 409);
@@ -200,16 +200,23 @@ export class AttachmentUploadService {
       path: this.temporary(upload_id),
       media_type: row.media_type,
       byte_count: row.byte_count,
+      uploader: JSON.parse(row.uploader) as Principal,
     };
   }
 
   /** A file that came with a decision, before or after a conversation takes it. */
-  decision_file(upload_id: string): { path: string; filename: string; media_type: string } {
+  decision_file(upload_id: string): {
+    path: string;
+    filename: string;
+    media_type: string;
+    uploader: Principal;
+  } {
     const row = this.database.read((sql) => this.row(sql, upload_id));
     return {
       path: this.path(row),
       filename: row.filename,
       media_type: row.media_type ?? 'application/octet-stream',
+      uploader: JSON.parse(row.uploader) as Principal,
     };
   }
 

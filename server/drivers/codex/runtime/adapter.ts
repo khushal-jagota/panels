@@ -65,19 +65,30 @@ import { CodexAuthReading, read_a_failed_turn, error_summary_for } from './auth_
 import {
   CLIENT_NAME,
   CLIENT_TITLE,
-  CODEX_PERMISSION_DEFAULTS,
   CLIENT_VERSION,
   INITIALIZE_CAPABILITIES,
   CANCEL_SETTLING_TIMEOUT_SECONDS,
   ASK_WITHDRAWAL_TIMEOUT_SECONDS,
   STANDARD_ERROR_TAIL_MAXIMUM_CHARACTERS,
 } from './adapter_configuration.ts';
+import {
+  CANNOT_ASK_FIRST,
+  profile_arguments,
+  require_profile,
+  thread_access,
+  trusted_folder_arguments,
+  turn_access,
+  write_allowed_command_rules,
+} from './access.ts';
+import { remove_sandbox_placeholders } from '../../../agent_access/program_settings.ts';
+import { ASKS_FIRST_NOTE } from '../../../agent_access/allowed_commands.ts';
 import { TurnInFlight, same_turn } from './turn.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { observe_promise } from '../../../core/promise_observer.ts';
 import type { SelectionChange } from '../../../conversation/logic/run_choice.ts';
 import {
   plan_entries,
+  changed_files,
   tool_call_started,
   tool_call_finished,
   error_summary,
@@ -274,6 +285,9 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       publish: () => this.publish_catalog(),
     });
   }
+  private get asks_first(): boolean {
+    return this.resolved_start.asks_first === true;
+  }
   async local_child_identity(): Promise<LocalChildIdentity | null> {
     return this.client.local_child_identity?.() ?? null;
   }
@@ -304,8 +318,17 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       identity,
     });
     try {
+      if (this.asks_first) {
+        // A crash of the machine can have left them.
+        await this.remove_placeholders();
+        await write_allowed_command_rules(resolved_start.workspace_folder);
+      }
       await this.client.start({
-        argv: this.launch.argv,
+        argv: [
+          ...this.launch.argv,
+          ...trusted_folder_arguments(resolved_start.workspace_folder),
+          ...(this.asks_first ? profile_arguments() : []),
+        ],
         environment,
         working_directory: resolved_start.workspace_folder,
         conversation_id: resolved_start.conversation_id,
@@ -329,10 +352,13 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       } catch (error) {
         if (error instanceof CodexOutputLineLimitExceeded)
           throw new B.BackendSpawnFailed(OUTPUT_LINE_LIMIT_REASON, { cause: error });
-        if (error instanceof CodexAppServerError)
-          throw new B.BackendSpawnFailed(await this.with_standard_error(text(error)), {
-            cause: error,
-          });
+        if (error instanceof CodexAppServerError) {
+          const why = await this.with_standard_error(text(error));
+          throw new B.BackendSpawnFailed(
+            this.asks_first && why.includes('default_permissions') ? CANNOT_ASK_FIRST : why,
+            { cause: error },
+          );
+        }
         throw error;
       }
       // Initialization needs only the Ticket home. Thread creation can read repository files.
@@ -340,12 +366,17 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       const parameters = wire({
         cwd: resolved_start.workspace_folder,
         model: resolved_start.model || undefined,
-        ...CODEX_PERMISSION_DEFAULTS,
-        developerInstructions: options.notice
-          ? [resolved_start.role_materials?.role_text, options.notice.text]
-              .filter(Boolean)
-              .join('\n\n')
-          : resolved_start.role_materials?.role_text,
+        ...thread_access(this.resolved_start),
+        developerInstructions:
+          options.notice || this.asks_first
+            ? [
+                resolved_start.role_materials?.role_text,
+                options.notice?.text,
+                this.asks_first ? ASKS_FIRST_NOTE : null,
+              ]
+                .filter(Boolean)
+                .join('\n\n')
+            : resolved_start.role_materials?.role_text,
         // Codex pins the request effort when the thread starts or resumes. An effort sent only
         // with a turn reaches the model as a later note and leaves the pinned default in force.
         config: {
@@ -388,6 +419,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         throw new B.SessionLoadFailed(
           `codex was asked to resume thread ${JSON.stringify(cursor)} and answered with thread ${JSON.stringify(response.thread.id)}, so this conversation's memory is not what came back`,
         );
+      if (this.asks_first) require_profile(response.active_profile);
       if (!resolved_start.model) {
         this.model = response.model ?? null;
         if (this.model) this.default_model_ids = [this.model];
@@ -478,14 +510,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
           input: this.turn_input(content, invocation),
           clientUserMessageId: randomUUID(),
           model,
-          approvalPolicy: CODEX_PERMISSION_DEFAULTS.approvalPolicy,
-          approvalsReviewer: CODEX_PERMISSION_DEFAULTS.approvalsReviewer,
-          sandboxPolicy: {
-            type:
-              CODEX_PERMISSION_DEFAULTS.sandbox === 'danger-full-access'
-                ? 'dangerFullAccess'
-                : 'workspaceWrite',
-          },
+          ...turn_access(this.resolved_start),
         });
       }
     } catch (error) {
@@ -723,6 +748,14 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         await observe_promise(this.settle_asks(turn), ASK_WITHDRAWAL_TIMEOUT_SECONDS * 1000);
     } finally {
       await this.client.stop(options);
+      if (this.asks_first) await this.remove_placeholders();
+    }
+  }
+  private async remove_placeholders(): Promise<void> {
+    try {
+      await remove_sandbox_placeholders(this.resolved_start.workspace_folder);
+    } catch (error) {
+      console.error('the empty files of a sandbox could not be removed', error);
     }
   }
   private async publish_catalog(): Promise<void> {
@@ -1281,6 +1314,10 @@ export class CodexAppServerBackendChild implements B.BackendChild {
           await this.sink.report(turn.token, new B.ModelThinkingHappened());
           return;
         }
+        if (value.item.type === 'fileChange') {
+          const step = value.item as P.FileChangeThreadItem;
+          turn.changed_files.set(step.id, changed_files(step));
+        }
         const started = tool_call_started(value.item);
         if (started !== null)
           await this.sink.report(
@@ -1411,7 +1448,11 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       await this.on_user_input(request_id, params as P.ToolRequestUserInputParams);
       return;
     }
-    const ask = permission_ask(method, params);
+    const ask = permission_ask(
+      method,
+      params,
+      (item_id) => this.turn?.changed_files.get(item_id) ?? null,
+    );
     if (ask === null) return;
     const turn = this.turn_for(ask.turn_id);
     if (turn === null) {
@@ -1427,6 +1468,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
           ask_id: id,
           title: ask.title,
           detail: ask.detail,
+          reason: ask.reason,
           options: PERMISSION_ASK_OPTIONS,
         }),
       }),

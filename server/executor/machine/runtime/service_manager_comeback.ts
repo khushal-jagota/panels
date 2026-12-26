@@ -6,12 +6,13 @@
 import { spawnSync } from 'node:child_process';
 import { userInfo } from 'node:os';
 import { shell_quote } from '../../../conversation/worker_unit/logic.ts';
+import { every_form, INSTALLED_NAMES } from '../../../installation/names.ts';
 import { installed_machine_service } from './machine_service.ts';
 
 /** A person can install cron later, or replace the whole crontab. */
 const CHECK_SECONDS = 3600;
 const COMMAND_TIMEOUT_MS = 10_000;
-const NAME = '# Regular Staff starts the service manager again for ';
+const MARK = INSTALLED_NAMES.linux_comeback_line_mark;
 
 /**
  * scripts/panels_keep_running.sh leaves the same work to root, which also helps while the user is
@@ -25,17 +26,20 @@ export function comeback_line(unit: string, { username, uid }: { username: strin
   const wanted = [unit, `/var/lib/systemd/linger/${username}`]
     .map((path) => `test -e ${shell_quote(path)}`)
     .join(' && ');
+  const root_does_it = every_form(INSTALLED_NAMES.linux_comeback_file_prefix)
+    .map((prefix) => `test ! -e /etc/cron.d/${prefix}${uid}`)
+    .join(' && ');
   const command =
-    `test ! -e /etc/cron.d/regular-staff-${uid} && ${wanted} && ( flock -n 9 || exit; case $(systemctl show --property=ActiveState --value user@${uid}.service) in ` +
+    `${root_does_it} && ${wanted} && ( flock -n 9 || exit; case $(systemctl show --property=ActiveState --value user@${uid}.service) in ` +
     `inactive|failed) loginctl disable-linger ${uid} && ` +
     `until loginctl enable-linger ${uid}; do sleep 1; done;; esac ) 9<"$HOME" >/dev/null 2>&1`;
   // cron reads a plain % as the end of the command.
-  return '* * * * * ' + `${command} ${NAME}${unit}`.replaceAll('%', '\\%');
+  return '* * * * * ' + `${command} ${MARK.newest}${unit}`.replaceAll('%', '\\%');
 }
 export function crontab_with(crontab: string, unit: string, line: string | null): string {
-  const ending = (NAME + unit).replaceAll('%', '\\%');
+  const endings = every_form(MARK).map((mark) => (mark + unit).replaceAll('%', '\\%'));
   const lines = crontab.split('\n');
-  const others = lines.filter((other) => !other.endsWith(ending));
+  const others = lines.filter((other) => !endings.some((ending) => other.endsWith(ending)));
   if (line === null ? others.length === lines.length : lines.includes(line)) return crontab;
   while (others.at(-1) === '') others.pop();
   if (line !== null) others.push(line);
