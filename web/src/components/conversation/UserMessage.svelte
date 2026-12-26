@@ -122,7 +122,7 @@
     if (!offersResend || row?.kind !== 'prompt_refused' || busy || resent) return;
     busy = true;
     resendFailed = false;
-    try { resent = await resendRecorded!.resend(conversationId, row.content, row.requestedMode ?? 'steer', row.sequence); resendFailed = !resent; }
+    try { resent = await resendRecorded!.resend(conversationId, row.content, row.requestedMode ?? 'steer', row.senderMessageId ?? null, row.sequence); resendFailed = !resent; }
     catch { resendFailed = true; }
     finally { busy = false; }
   }
@@ -143,7 +143,7 @@
     if (busy || resent) return;
     if (row?.kind !== "prompt_uncertain") return resend();
     busy = true;
-    try { resent = await resendRecorded?.resend(conversationId, row.content, "steer", undefined, row.senderMessageId ?? null) ?? false; }
+    try { resent = await resendRecorded?.resend(conversationId, row.content, "steer", row.senderMessageId ?? null) ?? false; }
     finally { busy = false; }
   }
   async function resend(): Promise<void> { if (!local || busy) return; busy = true; try { await onSendAgain?.(local.messageId); } finally { busy = false; } }
