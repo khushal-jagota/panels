@@ -204,7 +204,7 @@ At each start of the memory, `brain/programs.ts` looks for `data/memory/programs
 It has the same setup, page and rows as the web, in `ios/Panels/Features/More/Memory`. `StaffMemory` is its one entry point: each screen reads the memory there, and changes it with `change`.
 
 - The app shows the feature only if `/api/meta` says that it is shown. A home without this field hides it too.
-- The home sends the words for each reason why learning stopped, so the app also shows a reason that it does not know. Only the reasons that it knows have the button "Try again".
+- The app reads the words for a reason why learning stopped from the home (`title`, `text` and `setup_text`), so it can also show a reason that it does not know. The home does not send them yet, and until then the app says only "Learning has stopped.". Only the reasons that the app knows have the button "Try again".
 - The app opens nothing on a Mac by itself. Its button asks the home, and the window opens on the Mac.
 - Claims are answered on the web. If only claims wait, Review on the iPhone says so, and its count leaves them out. The Live Activity still says "All clear.".
 

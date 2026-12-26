@@ -300,6 +300,8 @@ final class ReviewSkipsTests: XCTestCase {
         XCTAssertEqual(session.summary.headline, "All clear.")
 
         // Risk: Review says "All clear." while claims wait on the web, or counts them.
+        let wire = #"{"available":true,"installation_id":"install","entries":[],"claims":{"claims":2,"newest":9,"waiting_since":1,"skipped":false}}"#
+        XCTAssertEqual(try ReviewQueueResponse.decode(Data(wire.utf8)).reviewResponse(current: true)?.claims, 2)
         var claims = review([])
         claims.claims = 2
         session.update(review: claims, store: app, savedWork: ReviewSavedWork(), connected: true)
