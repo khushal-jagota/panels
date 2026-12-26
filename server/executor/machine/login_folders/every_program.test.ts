@@ -5,13 +5,15 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   readdirSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { text } from 'node:stream/consumers';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import {
@@ -143,7 +145,11 @@ process.exit(1);`,
     ).backend_result;
   const list = (account_id: string) =>
     answer(catalog.read_result('list', { backend_key: instance_id, account_id, refresh: true }));
-  const start = async (account_id: string, on = host) => {
+  const start = async (
+    account_id: string,
+    on = host,
+    vendor_session_cursor: string | null = null,
+  ) => {
     const resolved = new ResolvedConversationStart({
       conversation_id: 'conversation',
       backend_key: instance_id,
@@ -164,7 +170,7 @@ process.exit(1);`,
       message_files: {} as never,
     });
     try {
-      await child.start(resolved, { vendor_session_cursor: null });
+      await child.start(resolved, { vendor_session_cursor });
     } finally {
       await child.stop();
     }
@@ -249,6 +255,17 @@ process.exit(1);`,
           expect(readFileSync(join(calls, name), 'utf8'), driver.label).not.toMatch(setting);
       expect(readdirSync(calls).length).toBeGreaterThan(1);
     }
+    if (instance_id === 'hermes_agent')
+      for (const account_id of [...ACCOUNTS, instance_id]) {
+        const added = account_id !== instance_id;
+        const account = added
+          ? join(executor_root, 'agent-accounts', instance_id, account_id)
+          : machine.HERMES_HOME!;
+        const chat = added
+          ? join(account, 'regular-staff-chats/conversation/conversation')
+          : join(executor_root, 'agent-chats', instance_id, 'conversation/conversation');
+        await check_own_home(account, chat, () => start(account_id, host, 'session'));
+      }
     if (instance_id === 'oh_my_pi') {
       const shared = join(executor_root, 'agent-accounts/oh_my_pi/acc_one/home/.omp');
       expect(readFileSync(join(shared, 'settings'), 'utf8')).toBe('of the person');
@@ -261,6 +278,46 @@ process.exit(1);`,
   } finally {
     await catalog.stop({ deadline: performance.now() / 1000 + 10 });
   }
+}
+
+/** A conversation of Hermes has its own home, with the login and an earlier session of the account. */
+async function check_own_home(account: string, chat: string, resume: () => Promise<unknown>) {
+  const link = (name: string) => readlinkSync(join(chat, name));
+  for (const name of ['auth.json', 'auth.lock', '.env', 'config.yaml', 'skills', 'mcp-tokens'])
+    expect(link(name)).toBe(join(account, name));
+  for (const folder of [chat, dirname(chat)]) expect(statSync(folder).mode & 0o777).toBe(0o700);
+  expect(statSync(join(chat, '.regular-staff-identity.json')).mode & 0o777).toBe(0o600);
+  expect(existsSync(join(chat, 'state.db'))).toBe(false);
+
+  // Hermes ties the settings of a session to its home, and refuses it in another one.
+  const policy = (home: string) =>
+    JSON.stringify({
+      policy: { config_secret_ref: `profile-config-v1:${JSON.stringify({ home, profile: home })}` },
+    });
+  const store = join(account, 'state.db');
+  const db = new DatabaseSync(store);
+  db.exec(`PRAGMA journal_mode=WAL; CREATE TABLE sessions(id, end_reason);
+    CREATE TABLE state_meta(key PRIMARY KEY, value); INSERT INTO sessions VALUES('session', NULL)`);
+  const insert = db.prepare('INSERT INTO state_meta VALUES(?,?)');
+  insert.run('gateway.local_policy.v1:session', policy(account));
+  insert.run('gateway.local_policy.v1:other', policy('/another/home'));
+  const values = (from: DatabaseSync) =>
+    from
+      .prepare('SELECT value FROM state_meta ORDER BY key')
+      .all()
+      .map(({ value }) => value);
+  await resume().catch(() => {});
+  const copy = new DatabaseSync(join(chat, 'state.db'));
+  expect(values(copy)).toEqual([policy('/another/home'), policy(chat)]);
+  expect(values(db)).toEqual([policy('/another/home'), policy(account)]);
+  // Later starts keep what the conversation has now.
+  copy.exec("INSERT INTO sessions VALUES('later', NULL)");
+  copy.close();
+  await resume().catch(() => {});
+  const kept = new DatabaseSync(join(chat, 'state.db'));
+  expect(kept.prepare('SELECT count(*) AS count FROM sessions').get()).toEqual({ count: 2 });
+  kept.close();
+  db.close();
 }
 
 /** Recorded usage counts the first account and each added one, also one that came later. */
