@@ -146,8 +146,8 @@ extension WatchScript {
             let time = moment(newsAt)
             let at = time.contains(" at ") ? time : "at " + time
             switch news {
-            case "ticket": parts.append("Started a Worker \(at).")
-            case "held": parts.append("Told \(agent) \(at), because the last Worker is still open.")
+            case "ticket": parts.append("Started a task \(at).")
+            case "held": parts.append("Told \(agent) \(at), because the last task is still open.")
             default: parts.append("Woke \(agent) \(at).")
             }
         }
@@ -171,7 +171,7 @@ extension WatchScript {
         }
     }
     private var cadence: String {
-        let minutes = everySeconds / 60
+        let minutes = (everySeconds + 30) / 60
         for (size, name) in [(1440, "day"), (60, "hour")] where minutes % size == 0 {
             return minutes == size ? "every \(name)" : "every \(minutes / size) \(name)s"
         }
@@ -213,6 +213,14 @@ enum WatchResources {
 }
 
 extension APIClient {
+    func deleteWatch(_ id: String) async throws {
+        var request = try self.request(try url("/api/watches").appending(component: id))
+        request.httpMethod = "DELETE"
+        request.timeoutInterval = RequestLimits.standard
+        let (data, response) = try await self.data(for: request)
+        try Self.validate(response, data: data)
+    }
+
     func switchWatch(_ id: String, on: Bool) async throws {
         struct Body: Encodable { let on: Bool }
         var request = try self.request(try url("/api/watches").appending(component: id).appending(component: "switch"))

@@ -37,7 +37,7 @@ final class SettingsPagesTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1783152600), zone = try XCTUnwrap(TimeZone(identifier: "UTC"))
         XCTAssertEqual(scripts.map { $0.line(now: now, zone: zone) }, [
             "Gmail, every 2 days. No good look yet.",
-            "App Store Connect, every 5 minutes. Last look 08:00, nothing new. Told the Manager Jul 3 at 08:00, because the last Worker is still open.",
+            "App Store Connect, every 5 minutes. Last look 08:00, nothing new. Told the Manager Jul 3 at 08:00, because the last task is still open.",
             "Repair the sign-in. App Store Connect, every hour. Off since 08:00, by you.",
         ])
         XCTAssertEqual(scripts.map { $0.problem(now: now, zone: zone) }, ["Broken since 08:00. Gmail is signed out. The Boss was told at 08:01.", nil, nil])
