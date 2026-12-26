@@ -1,15 +1,13 @@
 ---
-description: Give your agents one small real task, ask to see the plan, and answer what comes back.
+description: Say what you want done, and answer what comes back.
 ---
-Start with one small task that you really want done. Say that you want to see the plan first, and answer what comes back to you. In one round you see how the whole thing works.
-
-A real task matters here. A made-up one gives you a result that you cannot judge, and you do not learn what the agents do with your work.
+Say what you want done, and your agents start. What needs you comes back to you, and you answer it. Take something small that you have wanted for a while, and you see how it all works in one round.
 
 ## The setup asks for it
 
 After you [[Install it|install Regular Staff]], the app opens its setup. You choose your agents, then a model and a look for [[The Boss]], the agent that you give work to. If you want your agents to work on code, add the Coding [[Packages|package]]. It brings a [[Managers|Manager]] that looks after your code. For all other work, you add nothing. With Coding, you also connect GitHub. You choose your code later, in Settings, Projects.
 
-The last step says **Give The Boss a first task.** You can change the earlier choices later, so do not spend long on them. You can also skip the task, and The Boss then asks you what you want done.
+The last step says **Give The Boss a first task.** One sentence is enough. You can change all the earlier choices later.
 
 ## Pick something small
 
@@ -29,7 +27,7 @@ Add two things to the task: what must be true at the end, and why. Then ask to s
 
 You do not say how to build it. The agents can read your code and find the way.
 
-Ask for the plan even if the task is small. Your agents can check small steps without you, so a plan does not come to you by itself. Your request tells them what you want.
+Your agents take the small steps without you. What you ask to see comes to you.
 
 ## The Boss takes it from there
 

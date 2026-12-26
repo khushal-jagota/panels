@@ -5,7 +5,7 @@ Regular Staff is free. For the agents, you pay only your AI company, on the acco
 
 You can see how much your agents use and how much is left, and you can [get more out of your plan](#get-more-out-of-your-plan).
 
-One thing that you can choose to add costs money elsewhere: a server that you rent to run the agents.
+You can also run your agents [[Does my computer have to stay on?|in the cloud]]. You then pay for the server, at the company where you rent it. For a [[Cloud computers|cloud computer for one task]], you pay Fly.io, and you see and watch that cost there.
 
 ## The same work uses about as much as in any other app
 
@@ -28,7 +28,7 @@ All your agents use your account: [[The Boss]], your [[Managers]] and your [[Wor
 
 The work waits, and it is not lost. The agent stops and says that the limit was reached, and when it resets if your AI company says so.
 
-A Worker that stopped this way shows an error and **does not start again by itself**. After the reset, open it and press **Restart and retry**. It starts a new conversation with the same [[Tickets|Ticket]] and the results that it already has. In a chat with The Boss or a Manager, send a message after the reset.
+A Worker that stopped this way shows an error and waits for you. After the reset, open it and press **Restart and retry**. It starts a new conversation with the same [[Tickets|Ticket]] and the results that it already has. In a chat with The Boss or a Manager, send a message after the reset.
 
 If you cannot wait, choose another model that still has room in the chat with The Boss or a Manager. They can restart the Worker on it for you.
 

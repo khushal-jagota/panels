@@ -34,4 +34,4 @@ You read one page, one time. The rest went between the agents.
 
 Tell a Manager one time what matters to you. It writes that down, and gives it to the next Worker at the start. If a mistake comes back, ask the Manager to add a check for it to the steps.
 
-An agent that checks can be wrong too. So keep for yourself what is hard to undo. [[Choose what to review]] helps you to find it.
+So the work that reaches you is already read, checked and corrected, and you give your time to the few things that are yours to decide. Keep what is hard to undo on that list. [[Choose what to review]] helps you to find it.

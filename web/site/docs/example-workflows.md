@@ -85,6 +85,6 @@ The Manager sets who checks each repair. A wrong word is corrected and checked w
 
 Each of these began with one sentence to The Boss. Copy the one that is nearest to your work, and change the words. If you do not have the app yet, [[Install it]] first.
 
-You do not need to know the steps, because the Manager asks you when it needs something that only you know. The computer with your agents must be on while they work: [[Does my computer have to stay on?]]
+You do not need to know the steps, because the Manager asks you when it needs something that only you know. Your agents can work on your Mac or in the cloud: [[Does my computer have to stay on?]]
 
 [[You set it up by talking]] says more about the two ways to begin, and [[How Regular Staff becomes more autonomous without you losing control]] about how to let go.

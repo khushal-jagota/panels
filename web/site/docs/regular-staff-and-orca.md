@@ -1,46 +1,40 @@
 ---
-description: Orca keeps you close to the agents and the code. In Regular Staff, a Manager runs the agents for you, checks them and learns how you like it.
+description: Get a Manager that runs the agents for you, checks their work and learns how you like it. You judge the result.
 ---
-Orca keeps you close to your agents and your code. In Regular Staff, a Manager runs the agents for you: it hands out the jobs, checks them and learns how you like things. You judge the plans and results that you choose to see.
+Regular Staff gives you a Manager that runs the agents for you. You say what you want for your shop, your app or your mail. The Manager hands out the jobs, checks them and learns how you like things, and you judge what your customers will see.
 
-Both are free apps that run agents such as Claude Code and Codex on your own computer, with your own plan, and both tell you what needs you. The difference is the part that you play.
+The hard part of ten agents is not the code. It is to know which one is stuck, which one is wrong and which one is really done. Here, that is not your job any more.
 
-## Who says yes
+## A search box for your shop
 
-An Orca [Bot](https://orca.dev/bots), which is an AI teammate, can ask you before it builds. Many of its ready-made Bots [do this](https://orca.dev/docs/bots/use-cases), and you can tell any Bot when to ask. Orca also has [Orchestration](https://orca.dev/docs/cli/orchestration), still experimental: one agent splits a job into tasks, starts other agents on them and can hold a task until a question has an answer.
-
-In Regular Staff, a job has set steps from the start, called [[Stages|stages]]. For each one you choose who says yes: you, a [[Managers|Manager]] that can send the work back, or no review at all. A Manager is an agent that looks after one line of work, such as your shop.
-
-## One change, step by step
-
-Say you want a search box for your shop.
-
-**In Orca,** you ask a Bot, and you can tell it to show you a plan first. It can give the code to another agent, which works in its own copy. You read what changed, try it in the browser and comment on the lines that you want different.
-
-**In Regular Staff,** you add the [[Packages|Coding package]], which gives you a Manager for your code. You write to it:
+You add the [[Packages|Coding package]], and write to your [[Managers|Manager]]:
 
 > Add a search box to my shop. Show me the plan, and show me the finished search before you merge it.
 
-1. The Manager starts a [[Workers|Worker]] that has this one job.
-2. The Worker reads your code and brings you a plan. The search will leave out products that are sold out. That is a fair guess, but people come back for those products. You write "Show them, marked Sold out" and send the plan back. Nothing is built yet.
-3. You approve the new plan. The Worker builds the search and shows you the result. A search for "mug" finds your mugs, but "mugs" finds nothing. You send it back with one note: "Find them both ways."
-4. The Worker repairs it. You approve, the change goes into your code and the job is done.
+1. A [[Workers|Worker]] plans a search that leaves out products that are sold out. People come back for those. You write "Show them, marked Sold out" and send the plan back. Nothing is built yet.
+2. The Worker builds it and hands it in. The Manager searches for "mug" and finds your mugs. It searches for "mugs" and finds nothing. It sends the work back.
+3. You try the finished search. It finds what you type. You approve, and it goes into your code.
 
-Now say you have ten changes like this one. The Manager answers the steps that you gave it, and what you kept waits for you in one list, [[Review]]. That is what we mean by **More agents. Less to watch.**
+You did not write that people type "mugs". The Manager found it. What to do with sold-out products was a question for you, so that came to you. The other [[Stages|steps]] went on without you.
 
-The shop also has mail to answer and orders to follow. A Manager can look after those in the same way, and write down what you tell it. [[How Regular Staff becomes more autonomous without you losing control]] says more.
+## Then the shop runs a little more by itself
 
-## Where Orca is better
+A week later, the Manager reads what people searched for and did not find: gift cards. It brings you the idea, and one word from you starts the work. Another Manager answers the mail and follows the orders.
 
-- **Work in the code.** [Orca](https://orca.dev/) has an editor and a [browser](https://orca.dev/docs/browser/overview) inside, and you can [comment on single lines](https://orca.dev/docs/review/annotate-ai-diff) of what an agent changed.
-- **Jobs from where you work.** Its [Bots](https://orca.dev/bots) are AI teammates that keep a memory. They take jobs from Slack or Telegram, and can start on their own from a new email or issue.
-- **Windows.** You can [install it](https://orca.dev/docs/install) there. Regular Staff [[Can I use it on Windows?|works on Windows in a browser]].
-- **The phone.** It has apps for [iPhone and Android](https://orca.dev/docs/mobile) that send you alerts.
+What needs you from all of them is in one list, [[Review]]. **More agents. Less to watch.** And you repeat yourself less each week, because [[How Regular Staff becomes more autonomous without you losing control|they write down what you say]].
 
-## Which one to choose
+## On your Mac and in the cloud
 
-**Choose Orca** if you like to be in the work: to open each agent's copy, edit the code yourself and steer. Choose it too if you want your team to ask for jobs in Slack.
+Start on your Mac. If you want more room, the app sets up a server in the cloud for you, or gives [[Cloud computers|one task its own cloud computer]]. You connect your accounts and set your permissions [[Connections|in one place]], and every agent starts with them, wherever it works.
 
-**Choose Regular Staff** if you would sooner say what you want, decide at the steps that matter to you and leave the running to a Manager. With Regular Staff, your agents run on [[Install it|your Mac with Apple silicon or on a Linux server]], and that computer [[Does my computer have to stay on?|must be on]] while they work. A server can do that day and night. From your phone, use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
+## Who Orca is for
+
+[Orca](https://orca.dev/) is a free app that keeps you close to your agents and your code, with an editor and a [browser](https://orca.dev/docs/browser/overview) inside. You can [comment on single lines](https://orca.dev/docs/review/annotate-ai-diff), and its [Bots](https://orca.dev/bots) are AI teammates that take jobs from Slack or Telegram.
+
+**Choose Orca** if you want to edit the code yourself, beside the agent.
+
+**Choose Regular Staff** if you want to say what you want and get it back finished.
+
+You can use both: Orca for the code that you love to write, and your staff for everything else. Regular Staff is free, and runs agents such as Claude Code and Codex on [[AI accounts|your own account]]. [[Install it]] and ask for your search box.
 
 _Checked on 25 December 2026. What we say about Orca comes from its [website](https://orca.dev/) and its [docs](https://orca.dev/docs). It changes often, so check there for what is new._

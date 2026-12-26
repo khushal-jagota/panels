@@ -36,11 +36,11 @@ You do not have to write any of this. Say: "Tell me when a supplier has not answ
 
 ## With any agent that you use
 
-Regular Staff is not a new AI. It gives the work to agents such as Claude Code and Codex, with the account that you already pay for. One can do the work and another can check it. [[AI accounts]] shows which ones you can use.
+Regular Staff works with the AI that you already pay for. It gives the work to agents such as Claude Code and Codex, on your own account. One can do the work and another can check it. [[AI accounts]] shows which ones you can use.
 
 ## In your accounts and on your computers
 
-Your staff uses the files and programs on your computer, and the accounts that you connect: your mail, your calendar, your code, your shop. They can work with [[What you can connect|more than 1,700 services]]. You can add [[More machines|more computers]], and each piece of work runs on one of them.
+Your staff uses the files and programs on your computer, and the accounts that you connect: your mail, your calendar, your code, your shop. They can work with [[What you can connect|more than 1,700 services]]. You can link [[More machines|more computers]], or give one task [[Cloud computers|its own computer in the cloud]].
 
 How far they can go is your choice. [[Connections]] opens the door to your accounts, and [[Permissions]] says what an agent can reach on the computer.
 

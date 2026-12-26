@@ -59,11 +59,11 @@ In Regular Staff on your computer, open Settings, Schedules. A script has the ta
 
 To stop a script, turn off its switch. Only you can turn it on again. To change what it looks for, tell the agent that saved it. A script also rests while its Manager is archived, or its Worker is in the backlog or done.
 
-If a script breaks, Settings says why, and its agent is told. Scripts run on your home only. After the home was off, each one looks one time.
+If a script breaks, Settings says why, and its agent is told. Scripts run where your Regular Staff lives, on your Mac or in the cloud. If it was off, each one looks one time when it is back.
 
-## Keep the computer awake
+## At night and while you are away
 
-The computer with your agents must be awake at the time of the run. If it was asleep or off, the schedule makes up only the latest missed run when the computer is back. After two weeks away, your Monday job runs one time, not two. [[Does my computer have to stay on?]] says how to keep it awake.
+Run your agents [[Does my computer have to stay on?|in the cloud]], and each schedule starts on time, day and night. On your Mac, a schedule starts while the Mac is awake. If it was asleep or off, the schedule makes up only the latest missed run when it is back. After two weeks away, your Monday job runs one time, not two.
 
 ## Details
 

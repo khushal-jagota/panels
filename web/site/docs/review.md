@@ -1,13 +1,13 @@
 ---
-description: The one place for every decision that waits for you.
+description: What matters comes to you here, when you are needed. All else goes on without you.
 ---
-Review is the one place for every decision that waits for you. You open it, decide, and your agents go on.
+Review puts what matters in front of you, when you are needed. You decide, and your agents go on.
 
 ## Why it exists
 
-Each agent reaches a point where it needs you. It has a plan and wants your yes. It has a question. It is finished.
+With many agents, the question is where your attention goes. Review answers it. Out of all the work that is going on, it brings you the few things that only you can decide: a plan, a question, a finished result. They come one at a time, in one place, so you open no chats to look for them.
 
-With many agents, those points come all day, in many different chats. Without Review, you must open each chat to find them, and an agent that you forget waits until you do. Review brings them to you, one at a time.
+When Review is empty, nothing needs you, and the work goes on.
 
 ## How it works
 
