@@ -298,7 +298,7 @@ struct ConversationSurface: View {
                         HStack(alignment: .firstTextBaseline, spacing: 0) {
                             if model.hasUnread { Text("New ").transition(.opacity) }
                             if beside {
-                                Text((chatOpen ? "Close " : "Open ") + Text(Image(systemName: chatOpen ? "chevron.down" : "chevron.up")))
+                                (Text(chatOpen ? "Close " : "Open ") + Text(Image(systemName: chatOpen ? "chevron.down" : "chevron.up")))
                                     .panelsScaledFont(size: 13, weight: .medium)
                             } else {
                                 Text(Image(systemName: "chevron.right")).fontWeight(.semibold)

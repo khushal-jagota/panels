@@ -133,7 +133,7 @@ struct ConversationNavigation: ViewModifier {
 }
 
 /// The chat opens up from the message field, as on the desktop.
-private struct OpensUp: ViewModifier, Animatable {
+private struct OpensUp: ViewModifier, @preconcurrency Animatable {
     var shown: CGFloat
     var animatableData: CGFloat { get { shown } set { shown = newValue } }
     func body(content: Content) -> some View {
