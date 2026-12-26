@@ -27,7 +27,7 @@ struct TicketWorkerSetup: View {
     }
 
     var body: some View {
-        SheetForm(title: "Worker setup", confirmTitle: "Save", canConfirm: canSave, isFullHeight: true, action: action, confirm: {
+        SheetForm(title: "Task setup", confirmTitle: "Save", canConfirm: canSave, isFullHeight: true, action: action, confirm: {
             Task {
                 if await action.run({
                     guard let selected else { return }

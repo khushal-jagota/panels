@@ -162,9 +162,7 @@ export function commandTarget(
       read ||
       route.endsWith('/page') ||
       route.endsWith('/package') ||
-      (method === 'PATCH' &&
-        !action &&
-        Object.keys(body).every((k) => k === 'goal' || k === 'recap'))
+      (method === 'PATCH' && !action && Object.keys(body).every((k) => k === 'recap'))
     )
       return record;
     return { kind: 'manager', id };

@@ -162,6 +162,8 @@ private struct BackendMachineList: View {
         let left = backend.several ? backend.account.flatMap { self.left(key, $0.accountId) } : nil
         // The version and the update belong to the program, so only its first row has them.
         let first = backend.isFirst
+        // A home that offers no sign-in for this agent says what to do instead.
+        let setUp = card?.login == .out && card?.canSignIn != true ? card?.readiness?.login.reason : nil
         return SettingsActionRow {
             ConversationBackendMark(backend: key).accessibilityHidden(true)
         } words: {
@@ -172,9 +174,10 @@ private struct BackendMachineList: View {
                 if first, let lastInstall { note(lastInstall) }
                 if first, missing, let step = card?.installNote { note(step) }
                 if let logins { note(logins) }
+                if let setUp { note(setUp) }
                 if let left { note(left) }
                 if first, card?.refreshFailure != nil, !model.refreshing { note(BackendWords.readFailure(backend.label, machine: machine.name, readAt: card?.readAt)) }
-            }.systemCopyText([backend.fullLabel, first ? status : nil, first ? lastInstall : nil, first && missing ? card?.installNote : nil, logins, left].compactMap { $0 }.joined(separator: "\n"))
+            }.systemCopyText([backend.fullLabel, first ? status : nil, first ? lastInstall : nil, first && missing ? card?.installNote : nil, logins, setUp, left].compactMap { $0 }.joined(separator: "\n"))
         } menu: {
             if !actions.menu.isEmpty || hasAccountItems(backend) { menu(backend, actions) }
         } below: {

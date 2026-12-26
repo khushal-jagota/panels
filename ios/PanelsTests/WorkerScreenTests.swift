@@ -7,15 +7,15 @@ final class WorkerScreenTests: XCTestCase {
         [{"status":"refused","decision":"approve","field_label":"Brief","decided_by":{"kind":"chief","id":"chief"},"decided_by_label":"Chief"}]
         """#.utf8))
         let stopped = WorkerErrorPresentation(reason: "could not start (backend_did_not_start)", feedback: feedback, machine: "Home")
-        XCTAssertEqual(stopped.line, "The Worker could not start.")
-        XCTAssertEqual(stopped.explanation, "Home did not start the Worker. The Boss's approval of Brief did not reach it.")
+        XCTAssertEqual(stopped.line, "This task couldn’t start.")
+        XCTAssertEqual(stopped.explanation, "Home did not start the task. The Boss’s approval of Brief did not reach it.")
         XCTAssertFalse(stopped.uncertain)
         let lost = WorkerErrorPresentation(reason: "delivery uncertain", feedback: feedback, machine: "Home")
-        XCTAssertEqual(lost.line, "The Boss's approval of Brief may not have reached the Worker.")
+        XCTAssertEqual(lost.line, "The Boss’s approval of Brief may not have reached the task.")
         XCTAssertTrue(lost.uncertain)
         let limit = "Codex is at its usage limit. It resets on 26 December at 14:00 UTC."
         XCTAssertEqual(WorkerErrorPresentation(reason: "the turn failed: " + limit, feedback: [], machine: "Home").explanation,
-                       limit + " Restart the Worker after the limit resets. Another Codex model does not help, but another backend can, in a new conversation.")
+                       limit + " Press Restart and retry after the limit resets. Another Codex model does not help, but a backend that does not use this account can, in a new conversation.")
         let turn = ConversationItemPresentation.turnFailure(limit)
         XCTAssertEqual(turn.reason + ".", limit)
         XCTAssertFalse(turn.offersAnotherModel)
@@ -23,23 +23,27 @@ final class WorkerScreenTests: XCTestCase {
         let named = limit.replacingOccurrences(of: "Codex is", with: "Codex account \"Work 2\" is")
         XCTAssertEqual(ConversationItemPresentation.turnFailure(named).reason + ".", named)
         XCTAssertEqual(ConversationItemPresentation.turnFailure(named).next,
-                       "Send a message after the limit resets. Another Codex model does not help, but another account or another backend can, in a new conversation.")
+                       "Send a message after the limit resets. Another Codex model does not help, but another account, or a backend that does not use this account, can, in a new conversation.")
         XCTAssertEqual(WorkerErrorPresentation(reason: "the turn failed: " + named, feedback: [], machine: "Home").explanation,
-                       named + " Restart the Worker after the limit resets, or choose another account. Another Codex model does not help, but another backend can, in a new conversation.")
+                       named + " Press Restart and retry after the limit resets, or choose another account. Another Codex model does not help, but a backend that does not use this account can, in a new conversation.")
         let namedForModel = "Claude account \"Work\" is at its usage limit for this model. It resets on 26 December at 14:00 UTC."
         let modelTurn = ConversationItemPresentation.turnFailure(namedForModel)
         XCTAssertEqual(modelTurn.reason + ".", namedForModel)
         XCTAssertTrue(modelTurn.offersAnotherModel)
         XCTAssertEqual(modelTurn.next, "Choose another model, use another account in a new conversation, or send a message after the limit resets.")
         XCTAssertEqual(WorkerErrorPresentation(reason: "the turn failed: " + namedForModel, feedback: [], machine: "Home").explanation,
-                       namedForModel + " Choose another model in the conversation or another account here, or restart the Worker after the limit resets.")
+                       namedForModel + " Choose another model in the conversation or another account here, or press Restart and retry after the limit resets.")
         XCTAssertEqual(ConversationItemPresentation.turnFailure("Claude account \"Work\" is at its usage limit.").reason, "Claude account \"Work\" is at its usage limit")
         let removed = WorkerErrorPresentation(reason: "could not start (account_removed): The account \"Work\" was removed.", feedback: [], machine: "Home")
         XCTAssertEqual(removed.line, "The account \"Work\" was removed.")
         XCTAssertEqual(removed.explanation, "Choose another account, then press Restart and retry.")
         let signedOut = "The account \"Work\" is not signed in on Mac 1."
-        XCTAssertEqual(WorkerErrorPresentation(reason: "could not start (account_not_signed_in): " + signedOut, feedback: [], machine: "Mac 1").explanation,
-                       signedOut)
+        let out = WorkerErrorPresentation(reason: "could not start (account_not_signed_in): " + signedOut, feedback: [], machine: "Mac 1")
+        XCTAssertEqual(out.line, signedOut)
+        XCTAssertEqual(out.explanation, "This task couldn’t start.")
+        let cloud = WorkerErrorPresentation(reason: #"could not start (account_not_in_cloud): A cloud computer cannot use the account "Work". Choose the account "Personal" (--account "Personal")."#, feedback: [], machine: "Cloud")
+        XCTAssertEqual(cloud.line, #"A cloud computer cannot use the account "Work"."#)
+        XCTAssertEqual(cloud.explanation, #"Choose the account "Personal" here, then press Restart and retry."#)
         let forModel = ConversationItemPresentation.turnFailure("Claude is at its usage limit for this model.")
         XCTAssertEqual(forModel.reason, "Claude is at its usage limit for this model")
         XCTAssertTrue(forModel.offersAnotherModel)
@@ -249,10 +253,10 @@ final class WorkerScreenTests: XCTestCase {
         row.group = "awaiting_answer"
         XCTAssertEqual(mark(), .answer)
         XCTAssertEqual(mark()?.spokenLabel, UserAttentionLabel.answer)
-        let permissionDisplay = ViewTicketValue.StageDisplay(label: UserAttentionLabel.permission, mark: "current-waiting")
+        let permissionDisplay = ViewTicketValue.StageDisplay(label: "Needs User permission", mark: "current-waiting")
         XCTAssertEqual(TicketRowMark.visible(for: row, health: nil, stageDisplay: permissionDisplay), .permission)
         XCTAssertEqual(TicketRowMark.visible(for: row, health: nil, stageDisplay: permissionDisplay)?.spokenLabel, UserAttentionLabel.permission)
-        XCTAssertEqual(WorkerGroup.agent.title, "Worker owned")
+        XCTAssertEqual(WorkerGroup.agent.title, "With staff")
     }
 
     func testWaitingWordsShowNewestOpenAskOrGeneralInputLabel() {
@@ -287,7 +291,7 @@ final class WorkerScreenTests: XCTestCase {
 
     func testRecapWaitEndsAfterTenMinutesAndRequiresARequest() throws {
         let content = try APIClient.decoder().decode(ManagerDocumentContent.self,
-            from: Data(#"{"recap":"","goal":"","recap_requested_at":100}"#.utf8))
+            from: Data(#"{"recap":"","recap_requested_at":100}"#.utf8))
         let now = Date(timeIntervalSince1970: 699)
         XCTAssertEqual(RecapWait.label(requestedAt: content.recapRequestedAt, now: now), "Writing a new recap")
         XCTAssertNil(RecapWait.label(requestedAt: content.recapRequestedAt, now: now.addingTimeInterval(1)))

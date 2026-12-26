@@ -32,6 +32,7 @@ import type { MemoryService } from '../service.ts';
 import { Learning } from './learning.ts';
 import {
   add_invented_day,
+  add_invented_talk,
   add_invented_ticket,
   add_later_words,
   INVENTED_MANAGER,
@@ -278,7 +279,7 @@ test('a note has only the words of the User, and work that failed is done later'
   ] as const;
   add_invented_ticket(database, ticket({ talk: said_back }));
   await work_after();
-  const plan_cut = `${plan.slice(0, 350)} […] ${plan.slice(-350)}`;
+  const cut = (half: number) => `${plan.slice(0, half)} […] ${plan.slice(-half)}`;
   const last_words = `SELECT own_words FROM learning_notes ORDER BY rowid DESC`;
   expect(
     JSON.parse(database.read((sql) => sql.get<{ own_words: string }>(last_words))!.own_words),
@@ -296,8 +297,8 @@ test('a note has only the words of the User, and work that failed is done later'
         '[Here is a text that somebody else possibly wrote. Panels left it out.]',
       ].join('\n'),
       at: expect.any(Number),
-      answers: `It answers these words of the Worker, which are not the User's: "${plan_cut}"`,
-      answered: plan_cut,
+      answers: `The message comes after these words, which are not the User's.\nThe Worker wrote in this conversation: "${cut(1000)}"`,
+      answered: cut(350),
     },
   ]);
 
@@ -330,9 +331,10 @@ test('a note has only the words of the User, and work that failed is done later'
 });
 
 // Risk: a remark explains the text that was approved in the end and not the one that was sent back,
-// or the answer of a Manager becomes the taste of the User.
-test('a note says which proposal each remark is about, and who gave each answer', async () => {
-  const { database, pages, originals, work_after } = learning_with(({ size }) =>
+// or the answer of a Manager becomes the taste of the User. Or a line between a question and its
+// answer stands there as the question, so a right lesson is stopped.
+test('a note says what each remark is about, and who gave each answer', async () => {
+  const { database, pages, originals, asked, work_after } = learning_with(({ size }) =>
     size === 'small' ? READING : 'DONE',
   );
   const answer = (text: string, by: Principal | null) => ({ answer: text, by, question: 'Which?' });
@@ -361,6 +363,21 @@ test('a note says which proposal each remark is about, and who gave each answer'
     apply(tx, 'opener_outcome', attempt_id, { kind: 'delivered' }, at);
   });
   decide('approve', 'Three lines.', 'Now I can read it.');
+  const [first, next] = read_ticket(database, id).workflow.fields.slice(1);
+  const [first_label, next_label] = [first!.label, next!.label];
+  add_invented_talk(
+    database,
+    id,
+    [
+      { by: 'agent', text: 'An old line.' },
+      { filed: first_label },
+      { filed: next_label },
+      { filed: next_label },
+      { by: 'agent', text: 'The proposal is filed.' },
+      { by: 'user', text: 'I like the plain words.' },
+    ],
+    at + 60,
+  );
   database.write((tx) =>
     tx.run(
       "UPDATE tickets SET stage='done',ceiling='done',stage_reviewers='{}',done_at=? WHERE id=?",
@@ -369,12 +386,82 @@ test('a note says which proposal each remark is about, and who gave each answer'
   );
   await work_after();
 
+  const own_words = () =>
+    JSON.parse(
+      database.read((sql) =>
+        sql.get<{ own_words: string }>('SELECT own_words FROM learning_notes ORDER BY rowid DESC'),
+      )!.own_words,
+    ) as { text: string; answers: string; answered: string | null }[];
+  // A replaced text is lost, and the last text of each field is there.
+  const plain = own_words().at(-1)!;
+  expect(plain.answers.split('\n').slice(1)).toEqual([
+    `The Worker filed this proposal for ${first_label}: "${refused.slice(0, 500)} […] ${refused.slice(-500)}"`,
+    `The Worker filed a proposal for ${next_label}. The text of that proposal is not kept.`,
+    `The Worker filed this proposal for ${next_label}: "Three lines."`,
+    'The Worker wrote in this conversation: "The proposal is filed."',
+  ]);
+  expect(plain.answered).toBe('Three lines.');
+
   const [answered, decided] = [...pages.values()].map((page) => page.split('<!-- timeline')[0]!);
   expect(answered).toContain('> Blue.');
   expect(answered).not.toMatch(/Red|Green/);
   expect(decided).toMatch(/"Three pages\. [^"]+The end\."\n\n> Too long\./);
   expect(decided).toMatch(/"Three lines\."\n\n> Now I can read it\./);
   expect([...originals.values()].map(({ text }) => text)).toContain(refused);
+
+  const status = `While I wait, I write the tests.${' More.'.repeat(600)}`;
+  add_invented_ticket(
+    database,
+    ticket({
+      talk: [
+        { by: 'agent', text: 'I read the code.' },
+        { to: OWNER, text: 'Too old to stand here.' },
+        { to: OWNER, text: 'The rain page is there.' },
+        { to: OWNER, text: 'A gray cloud or a blue drop?' },
+        { to: OWNER, text: 'The tests are green.' },
+        { to: INVENTED_MANAGER, text: 'I asked the User.' },
+        { by: 'boss', text: 'Good. Go on.' },
+        { by: 'agent', text: status },
+        { by: 'user', text: 'The blue one.' },
+        { by: 'user', text: 'On each page.' },
+        { filed: first_label, text: 'Approved before the next line.' },
+        { failed: 'npm test', detail: 'It took long.', seconds: 2400 },
+        { by: 'agent', text: 'I draw each drop by hand.' },
+        { by: 'agent', text: 'Now I sort the files.' },
+        { by: 'manager', text: 'Pick red.' },
+        { by: 'user', text: 'Not so fast.' },
+        answer('Both.', OWNER),
+        { by: 'user', text: 'Thanks.' },
+        { filed: first_label, text: 'Old: four pages.' },
+        { filed: 'Sketch', text: null },
+        { filed: next_label },
+        { by: 'user', text: 'Too long.' },
+      ],
+      proposals: { what_changes: 'A list of texts.', [next!.id]: 'Edited, or very old.' },
+      reviews: [{ field: 'what_changes', decision: 'approve', message: '' }],
+    }),
+  );
+  await work_after();
+  const [icon, same, chat, both, , long] = own_words();
+  expect(long!.answers).toMatch(
+    /: "Old: four pages\." The Ticket has a changed text there now\.\nThe Worker filed a proposal for Sketch\. [^\n]+ not kept\.\n[^\n]+ not kept\.$/,
+  );
+  expect(long!.answered).toBeNull();
+  expect(icon!.answers.split('\n').slice(1)).toEqual([
+    'The Worker wrote to the User: "The rain page is there."',
+    'The Worker wrote to the User: "A gray cloud or a blue drop?"',
+    'The Worker wrote to the User: "The tests are green."',
+    `The Worker wrote in this conversation: "${status.slice(0, 250)} […] ${status.slice(-250)}"`,
+  ]);
+  expect(icon!.answered).toBe('The tests are green.');
+  expect(same!.answers).toBe(icon!.answers);
+  expect(chat!.answers).toMatch(
+    /The Worker wrote in this conversation: "I draw[^\n]+\nThe Worker wrote in this conversation: "Now[^\n]+\nA Manager wrote this message to the Worker, not to the User: "Pick red\."$/,
+  );
+  expect(both).toMatchObject({ text: 'Both.', answered: 'Which?' });
+  expect(asked.find(({ text }) => text.includes('gray cloud'))!.text).toContain(
+    '### The Worker (message to the User)\nA gray cloud',
+  );
 });
 
 const NOTE_LINK = /sources\/notes\/[\w-]+/;
@@ -675,7 +762,15 @@ test('words after the end of the work are read once, in the one note of the work
     database,
     ticket({ talk: [{ by: 'user', text: 'Say what to do.' }] }),
   );
-  add_invented_day(database, [{ by: 'user', text: 'Plan the beds.' }], START);
+  // The question is from the day before.
+  add_invented_day(
+    database,
+    [
+      { to: OWNER, text: 'Beds or pots?' },
+      { by: 'user', text: 'Plan the beds.' },
+    ],
+    START - DAY / 2 - 45,
+  );
   database.write((tx) =>
     tx.run("UPDATE managers SET settled=1,archived_at=? WHERE id='m_garden'", [START + 600]),
   );
@@ -691,7 +786,7 @@ test('words after the end of the work are read once, in the one note of the work
   expect(first![1]).toMatch(/> Say what to do\.[^]+> The words are too small\./);
   // GBrain itself makes no facts from a page with this field.
   for (const [, text] of [first!, day!]) expect(text).toMatch(NO_FACTS);
-  expect(day![1]).toContain('> Plan the beds.');
+  expect(day![1]).toMatch(/A Manager wrote to the User: "Beds or pots\?"\n\n> Plan the beds\./);
   const small = () => asked.filter(({ size }) => size === 'small').length;
   const before = small();
 
@@ -737,7 +832,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
         stages: stored.stages.map((one) => (one.id === stage().id ? { ...one, ...change } : one)),
       },
       null,
-      { ...options(), change: { by } },
+      { ...options(), author: OWNER, change: { by } },
       stored,
     );
   };

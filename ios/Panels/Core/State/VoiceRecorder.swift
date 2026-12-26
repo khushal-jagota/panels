@@ -53,7 +53,6 @@ import Observation
 
     func restore(api: APIClient, draftID: String?, savedWork: [PendingWork]) {
         guard recorder == nil, !fixtureRecording, let draftID else { return }
-        let previousWorkID = work?.id
         let previousPhase = phase
         let draftChanged = restoredDraftID != nil && restoredDraftID != draftID
         restoredDraftID = draftID
@@ -63,13 +62,7 @@ import Observation
             endRing()
             phase = .idle
             savedDuration = 0
-            let emptyID = [previousWorkID, savedWork.last { $0.kind == .voice && $0.draftID == draftID && $0.state == .sent }?.id]
-                .compactMap { $0 }
-                .first { outbox.takeEmptyVoice($0) }
-            if emptyID != nil {
-                error = "No speech heard. Try again."
-                Haptics.play(.warning)
-            } else if draftChanged || previousPhase == .failed {
+            if draftChanged || previousPhase == .failed {
                 error = nil
             }
             return
@@ -221,10 +214,6 @@ import Observation
             phase = .idle
             self.work = nil
             savedDuration = 0
-            if outbox.takeEmptyVoice(itemID) {
-                error = "No speech heard. Try again."
-                Haptics.play(.warning)
-            }
             return ""
         }
         if current?.state == .failed {

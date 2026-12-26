@@ -32,7 +32,7 @@ final class ArtifactDockTests: XCTestCase {
                 XCTAssertFalse(dock.contains { $0.contains(text) }, "\(screen) shows \"\(text)\"")
             }
         }
-        let viewer = app.buttons["Artifact actions"]
+        let viewer = app.buttons["File actions"]
         let approve = app.buttons["review.approve"]
         let skip = app.buttons["review.skip"]
         let message = app.readableText("First unread message")
@@ -52,7 +52,7 @@ final class ArtifactDockTests: XCTestCase {
         }
         func openTicketFiles() {
             app.buttons["review.openTicket"].tap()
-            let artifactsRow = app.buttons["Artifacts"].firstMatch
+            let artifactsRow = app.buttons["Files"].firstMatch
             XCTAssertTrue(artifactsRow.waitForExistence(timeout: 10)); artifactsRow.tap()
             XCTAssertTrue(ticketFile.waitForExistence(timeout: 8), "The Ticket page lists its files")
         }

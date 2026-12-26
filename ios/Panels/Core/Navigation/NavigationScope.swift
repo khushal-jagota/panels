@@ -158,7 +158,7 @@ extension NavigationPresentation {
         case "chief": name = chief?.label ?? RoleName.boss
         case "manager": name = managerTitles[holder.id] ?? "the Manager"
         case "agent": name = principal.agentName ?? "an agent"
-        default: name = "the Worker"
+        default: name = "the task"
         }
         return MovedReviewer(name: name, principal: principal)
     }

@@ -79,15 +79,14 @@ export type UserInput = TextUserInput | LocalImageUserInput | SkillUserInput | M
 export interface DangerFullAccessSandboxPolicy {
   type: 'dangerFullAccess';
 }
-export interface WorkspaceWriteSandboxPolicy {
-  type: 'workspaceWrite';
-}
 export interface ThreadStartParams {
   cwd: string;
   model?: string | null;
-  approvalPolicy: 'never' | 'untrusted';
-  approvalsReviewer: 'user';
-  sandbox: 'danger-full-access' | 'workspace-write';
+  approvalPolicy: 'never' | 'on-request';
+  approvalsReviewer: 'user' | 'auto_review';
+  sandbox?: 'danger-full-access';
+  /** The name of a profile, in place of `sandbox`. */
+  permissions?: string;
   developerInstructions?: string | null;
   config?: Record<string, unknown>;
 }
@@ -101,9 +100,10 @@ export interface TurnStartParams {
   clientUserMessageId?: string;
   model?: string | null;
   effort?: string | null;
-  approvalPolicy: 'never' | 'untrusted';
-  approvalsReviewer: 'user';
-  sandboxPolicy: DangerFullAccessSandboxPolicy | WorkspaceWriteSandboxPolicy;
+  approvalPolicy: 'never' | 'on-request';
+  approvalsReviewer: 'user' | 'auto_review';
+  sandboxPolicy?: DangerFullAccessSandboxPolicy;
+  permissions?: string;
 }
 export interface TurnSteerParams {
   threadId: string;
@@ -173,7 +173,12 @@ export type Thread = ReturnType<typeof Thread.read>;
 export const ThreadStartResponse = {
   read(value: unknown) {
     const item = object(value);
-    return { thread: Thread.read(item.thread), model: optional(item.model, identifier) };
+    return {
+      thread: Thread.read(item.thread),
+      model: optional(item.model, identifier),
+      active_profile:
+        optional(item.activePermissionProfile, (value) => identifier(object(value).id)) ?? null,
+    };
   },
 };
 export type ThreadStartResponse = ReturnType<typeof ThreadStartResponse.read>;
@@ -356,7 +361,8 @@ export const CollabAgentToolCallThreadItem = {
 export type CollabAgentToolCallThreadItem = ReturnType<typeof CollabAgentToolCallThreadItem.read>;
 export const FileChangeKind = {
   read(value: unknown) {
-    return { type: string(object(value).type) };
+    const kind = object(value);
+    return { type: string(kind.type), move_path: optional(kind.move_path, string) };
   },
 };
 export type FileChangeKind = ReturnType<typeof FileChangeKind.read>;
@@ -704,6 +710,9 @@ export const CommandExecutionRequestApprovalParams = {
       command: optional(item.command, string),
       cwd: optional(item.cwd, string),
       reason: optional(item.reason, string),
+      networkApprovalContext: optional(item.networkApprovalContext, (context) => ({
+        host: string(object(context).host),
+      })),
     };
   },
 };
@@ -715,6 +724,7 @@ export const FileChangeRequestApprovalParams = {
     const item = object(value);
     return {
       ...turn_identity(item),
+      itemId: identifier(item.itemId),
       reason: optional(item.reason, string),
       grantRoot: optional(item.grantRoot, string),
     };

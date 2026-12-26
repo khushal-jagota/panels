@@ -18,6 +18,26 @@ struct TicketPresentation {
     var runsCommand: Bool { live?.stage == ticket.stage && live?.agentState == TicketRowMark.runningCommandState }
 }
 
+/// The words of `reviewWaiting` in web/src/lib/ceilingHolder.ts and of a passed step in
+/// web/src/components/TicketStageSection.svelte.
+enum ReviewWords {
+    static func waiting(_ person: Principal?) -> String {
+        switch person?.kind {
+        case nil: "No review"
+        case "owner": "Your review"
+        case "chief": "The Boss’s review"
+        case "agent": "\(person?.agentName ?? "Agent") review"
+        default: "Manager review"
+        }
+    }
+    /// `label` is the home's own line for this approval. An older home sends none.
+    static func passed(_ approval: FieldApproval, label: String?) -> String {
+        if approval.commandFailed { return "Failed" }
+        if approval.principal != nil { return label ?? approval.displayLabel }
+        return approval.method == "auto_accept" ? "Not reviewed" : "Reviewed"
+    }
+}
+
 enum TicketActionState {
     case unknown, open, done
 
@@ -113,25 +133,19 @@ struct WorkerErrorPresentation {
         let subject = Self.subject(feedback)
         uncertain = reason == "delivery uncertain" || feedback.contains { $0.status == "uncertain" }
         if uncertain {
-            line = "\(subject ?? "The latest message") may not have reached the Worker."
+            line = "\(subject ?? "The latest message") may not have reached the task."
             explanation = "\(machine) lost contact while it was sent."
             return
         }
 
         let cause: String
         if reason.hasPrefix("could not start (") {
-            if let removed = reason.wholeMatch(of: /could not start \(account_removed\): (The account ".+" was removed\.)/) {
-                line = String(removed.1)
-                explanation = "Choose another account, then press Restart and retry." + (subject.map { " \($0) did not reach it." } ?? "")
-                return
-            }
-            line = "The Worker could not start."
-            // The server's own sentence about the account of the Worker, from `start_failures.ts`.
-            let account = /could not start \((?:account_removed|account_not_signed_in|machine_code_old)\): (.+)/
-            cause = reason.wholeMatch(of: account).map { String($0.1) } ?? (reason == "could not start (model_resolution_failed)"
-                ? "\(machine) could not find the Worker's model." : "\(machine) did not start the Worker.")
+            let start = Self.accountStart(reason)
+            line = start?.line ?? "This task couldn’t start."
+            cause = start?.cure ?? (reason == "could not start (model_resolution_failed)"
+                ? "\(machine) could not find the task’s model." : "\(machine) did not start the task.")
         } else {
-            line = "The Worker stopped with an error."
+            line = "This task is stuck."
             if let match = reason.firstMatch(of: /^the step was cut off (\d+) times in a row/) {
                 cause = "Its work was cut off \(match.1) times in a row, so Regular Staff stopped trying."
             } else if reason.hasPrefix("the resume opener was refused") {
@@ -140,8 +154,8 @@ struct WorkerErrorPresentation {
                 let why = ConversationItemPresentation.turnFailure(reason, focus: true).reason
                 let next = ConversationItemPresentation.UsageLimit(reason).map { (limit) -> String in
                     limit.thisModelOnly
-                        ? " Choose another model in the conversation\(limit.namesAccount ? " or another account here" : ""), or restart the Worker after the limit resets."
-                        : " Restart the Worker after the limit resets\(limit.namesAccount ? ", or choose another account" : ""). Another \(limit.tool) model does not help, but another backend can, in a new conversation."
+                        ? " Choose another model in the conversation\(limit.namesAccount ? " or another account here" : ""), or press Restart and retry after the limit resets."
+                        : " Press Restart and retry after the limit resets\(limit.namesAccount ? ", or choose another account" : ""). Another \(limit.tool) model does not help, but a backend that does not use this account can, in a new conversation."
                 } ?? ""
                 cause = why == "An error" ? "The turn stopped because of an error." : why + "." + next
             }
@@ -149,15 +163,30 @@ struct WorkerErrorPresentation {
         explanation = cause + (subject.map { " \($0) did not reach it." } ?? "")
     }
 
+    /// The port of `startCure` in web/src/lib/workerError.ts for the account of the task: the
+    /// server's first sentence is the red line, and the cure goes under it.
+    private static func accountStart(_ reason: String) -> (line: String, cure: String)? {
+        guard let match = reason.wholeMatch(of: /could not start \((account_\w+|machine_code_old)\): (.+)/) else { return nil }
+        let detail = String(match.2)
+        switch match.1 {
+        case "account_removed": return (detail, "Choose another account, then press Restart and retry.")
+        case "account_not_in_cloud":
+            let parts = detail.firstMatch(of: /^(.*?"\.) (Choose the account "[^"\n]+")/)
+            return (parts.map { String($0.1) } ?? detail, "\(parts.map { String($0.2) } ?? "Choose another account") here, then press Restart and retry.")
+        case "account_not_signed_in", "machine_code_old": return (detail, "This task couldn’t start.")
+        default: return nil
+        }
+    }
+
     private static func subject(_ feedback: [TicketDetail.DecisionFeedback]) -> String? {
         guard let first = feedback.first else { return nil }
         guard feedback.count == 1 else { return "\(feedback.count) decisions" }
         guard let decision = first.decision, let field = first.fieldLabel else { return "The latest decision" }
         let who = switch first.decidedBy?.kind {
-        case "chief": RoleName.boss
-        case "owner": RoleName.user
-        default: first.decidedByLabel ?? "A Manager or Worker"
+        case "chief": RoleName.boss + "’s"
+        case "owner": "Your"
+        default: (first.decidedByLabel ?? "A Manager") + "’s"
         }
-        return "\(who)'s \(decision == "approve" ? "approval" : "send-back") of \(field)"
+        return "\(who) \(decision == "approve" ? "approval" : "send-back") of \(field)"
     }
 }

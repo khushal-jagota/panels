@@ -18,6 +18,7 @@ import {
   ToolCallProgress,
 } from '../backends/contracts.ts';
 import type { BackendEventSink, BackendEventValue, TurnToken } from '../backends/contracts.ts';
+import { dangerous_mode_is_on } from './access.ts';
 import { new_running_turn } from './delivery.ts';
 import {
   PermissionAskedEventPayload,
@@ -285,7 +286,7 @@ export async function take_backend_event_with_receipt(
             event instanceof TurnEnded
               ? host.options.store.open_requests(state.record.conversation_id)
               : [],
-            event instanceof PermissionAskRaised && (host.options.dangerous_mode?.() ?? false),
+            event instanceof PermissionAskRaised && dangerous_mode_is_on(host),
           )
         : {
             payloads: [],
@@ -473,8 +474,11 @@ export async function take_backend_event_with_receipt(
     if (!result.taken) return result;
     applied = true;
     const asked = interpreted.payloads[0];
-    if (asked instanceof PermissionAskedEventPayload && asked.dangerous_mode_option_id !== null)
-      dangerous_mode_answer = { ask_id: asked.ask_id, option_id: asked.dangerous_mode_option_id };
+    if (asked instanceof PermissionAskedEventPayload) {
+      answers.close_ask_at_its_limit(host, state, asked);
+      if (asked.dangerous_mode_option_id !== null)
+        dangerous_mode_answer = { ask_id: asked.ask_id, option_id: asked.dangerous_mode_option_id };
+    }
     if (agent_acted) state.background_tasks_stopped_since_the_agent_last_acted.clear();
     if (model_notice !== null) {
       replaced_model = { previous: failed_model!, selection: replacement!.selection! };

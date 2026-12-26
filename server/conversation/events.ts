@@ -526,7 +526,7 @@ export class PermissionAskedEventPayload {
   readonly options: readonly PermissionAskOption[];
   /** Allow choices that Panels does not show. Only Dangerous mode can choose one. */
   readonly withheld_options: readonly PermissionAskOption[];
-  /** The choice Dangerous mode made when this ask was recorded. Panels answers with it at once,
+  /** The choice that Dangerous mode made when this ask was recorded. Panels answers with it at once,
    * so the ask waits for no one and raises no alert. */
   readonly dangerous_mode_option_id: string | null;
   constructor(values: {
@@ -548,6 +548,9 @@ export class PermissionAskedEventPayload {
   }
 }
 
+/** `time_limit`: the agent counts silence as a no, so Regular Staff said it just before. */
+export type AutomaticAnswer = 'dangerous_mode' | 'time_limit';
+
 export class PermissionAnsweredEventPayload {
   readonly kind = ConversationEventKind.permission_answered;
   readonly ask_id: string;
@@ -556,21 +559,22 @@ export class PermissionAnsweredEventPayload {
   readonly answer_id: string | null;
   /** The caller's own name for this answer. A repeat with the same name gets this row back. */
   readonly operation_id: string | null;
-  readonly answered_by_dangerous_mode: boolean;
+  /** Null: a person answered. */
+  readonly answered_by: AutomaticAnswer | null;
   constructor(values: {
     ask_id: string;
     option_id: string;
     fate?: AnswerFate;
     answer_id?: string | null;
     operation_id?: string | null;
-    answered_by_dangerous_mode?: boolean;
+    answered_by?: AutomaticAnswer | null;
   }) {
     this.ask_id = values.ask_id;
     this.option_id = values.option_id;
     this.fate = values.fate === undefined ? AnswerFate.applied : values.fate;
     this.answer_id = values.answer_id === undefined ? null : values.answer_id;
     this.operation_id = values.operation_id ?? null;
-    this.answered_by_dangerous_mode = values.answered_by_dangerous_mode ?? false;
+    this.answered_by = values.answered_by ?? null;
   }
 }
 
@@ -777,10 +781,19 @@ export class ProposalFiledEventPayload {
   readonly ticket_id: string;
   readonly ticket_title: string;
   readonly field_label: string;
-  constructor(values: { ticket_id: string; ticket_title: string; field_label: string }) {
+  /** Its whole text at the filing, for a later message about it. No page shows it from here. Older
+   *  events do not have it, and null says that it was not kept. */
+  readonly text?: string | null;
+  constructor(values: {
+    ticket_id: string;
+    ticket_title: string;
+    field_label: string;
+    text?: string | null;
+  }) {
     this.ticket_id = values.ticket_id;
     this.ticket_title = values.ticket_title;
     this.field_label = values.field_label;
+    if (values.text !== undefined) this.text = values.text;
   }
 }
 

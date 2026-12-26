@@ -216,6 +216,11 @@ const INTENTS = {
     ticket_ids: attempt_ticket(sql, attempt_id),
     now,
   })),
+  /** The User did not allow the command, so it does not start. */
+  command_refused: intent(step_attempts.command_failed, ([attempt_id, , now], sql) => ({
+    ticket_ids: attempt_ticket(sql, attempt_id),
+    now,
+  })),
   resume_delivery_settled: intent(
     step_attempts.settle_resume_attempt,
     ([attempt_id, , , , now], sql) => ({ ticket_ids: attempt_ticket(sql, attempt_id), now }),

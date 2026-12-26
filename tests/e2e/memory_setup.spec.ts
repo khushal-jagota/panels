@@ -1,4 +1,5 @@
 import type { MemoryView } from '../../server/memory/contracts.ts';
+import { problem_words } from '../../server/memory/problem_words.ts';
 import { parse_backend_instance_id } from '../../server/drivers/core/identity.ts';
 import { WAIT_MS, api, expect, test } from './support/fixtures.ts';
 
@@ -74,7 +75,8 @@ test('the setup goes on after a refused key, a reload and a failed start, up to 
   await expect(page.getByRole('button', { name: 'Turning on' })).toBeDisabled();
   // An older page must not bring its other choices back.
   expect(sent).toEqual(['enabled', 'setup_step', 'time_zone']);
-  await server_changes({ choices: { ...view.choices!, enabled: false }, problem: { kind: 'did_not_answer', agent_label: 'Claude' } });
+  const problem = { kind: 'did_not_answer', agent_label: 'Claude' } as const;
+  await server_changes({ choices: { ...view.choices!, enabled: false }, problem: { ...problem, ...problem_words(problem, view.choices!) } });
   await expect(page.getByText('Claude did not answer on the home machine. Nothing was read.')).toBeVisible();
   await step('failed');
   await press('Try again');

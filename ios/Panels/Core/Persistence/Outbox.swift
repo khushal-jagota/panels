@@ -27,8 +27,7 @@ import os
     /// What the home answered for a card that is closed. The chat can hold an older row of it.
     private(set) var closedCards: [String: ConversationBody] = [:]
     private(set) var transcriptionsInFlight: Set<String> = []
-    @ObservationIgnored private var emptyVoiceIDs: Set<String> = []
-    func takeEmptyVoice(_ id: String) -> Bool { emptyVoiceIDs.remove(id) != nil }
+    static let noSpeechNote = "No speech heard"
     @ObservationIgnored private let now: () -> Date
     private struct Backoff { let deadline: Date; let delay: TimeInterval }
     nonisolated static let initialRetryDelay: TimeInterval = 5
@@ -831,12 +830,14 @@ import os
             let transcript = try await api.transcribeReviewAudio(audio)
             // The local transaction prevents a late duplicate response from appending twice.
             guard self.work(server, id: work.id) != nil else { return }
+            guard !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                await settleFailure(.refused(Self.noSpeechNote), id: work.id, server: server)
+                return
+            }
             // Save the draft and update every open box in one main-thread step, before the next key press.
             let updated = try store.outgoing.finishVoice(server: server, id: work.id, transcript: transcript)
             if let updated {
                 store.notifyDraftChanged(server: server, id: updated.draftID, text: updated.text)
-            } else if transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                emptyVoiceIDs.insert(work.id)
             }
             if (try? store.outgoing.audioIsUnowned(file)) == true { try? FileManager.default.removeItem(at: LocalStore.directory.appendingPathComponent(file)) }
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileReadCorruptFile {
@@ -1018,7 +1019,7 @@ import os
                 note: "Not sent. Update the server before you approve or send back.") }
         } catch let error as APIError where [401, 403].contains(error.status) {
             try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed,
-                note: "Not sent. Sign in or check your access to this Worker, then review again.") }
+                note: "Not sent. Sign in or check your access to this task, then review again.") }
         } catch let error as APIError where Self.isRefusal(error) {
             let note = error.meansTicketDeleted ? ReturnedDecision.deleted : Undelivered.note("Not sent", error.message)
             try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed, note: note) }
