@@ -1,0 +1,421 @@
+/**
+ * What the memory learns from: which accounts, which Slack channels and which public links, and
+ * when it reads them. The switch of an account is its approval in Connections, so nothing here
+ * keeps a second copy of it.
+ */
+import type { Database, ReadSql } from '../core/database/contracts.ts';
+import { PlannerError } from '../core/contracts.ts';
+import { is_record } from '../core/records.ts';
+import type { ActionAnswer, BuiltInScript } from '../connections/contracts.ts';
+import type { ConnectionOperations } from '../connections/service.ts';
+import type { MemoryReading } from '../memory/contracts.ts';
+import type { ConnectionAccount } from '../shared/connections.ts';
+import { has_channels, MEMORY_SERVICES } from './contracts.ts';
+import type {
+  MemoryAccount,
+  MemoryChannel,
+  MemoryService,
+  MemorySourcesChange,
+  MemorySourcesView,
+} from './contracts.ts';
+import * as data from './data.ts';
+import { Door } from './door/index.ts';
+import type { DoorAccount, DoorAnswer, DoorRequest, Login } from './door/index.ts';
+import {
+  account_options,
+  channel_options,
+  link_options,
+  source_id,
+} from './logic/gbrain_sources.ts';
+import { kind_of, public_link } from './logic/links.ts';
+import { is_due } from './logic/times.ts';
+import { failed_items, read_service, ServiceRefused } from './readers/index.ts';
+import type { AskService, ReadPart } from './readers/index.ts';
+import { list_of, text_of } from './readers/records.ts';
+
+/** The name that Connections approves. */
+const MEMORY: BuiltInScript = { built_in: 'memory', name: 'Self-improving staff' };
+const is_source = (service: string): service is MemoryService =>
+  (MEMORY_SERVICES as readonly string[]).includes(service);
+/**
+ * With a pasted key, Slack takes no direct request, and the key of an X app does not say who the
+ * person is.
+ */
+const needs_sign_in = ({ service, auth_type }: ConnectionAccount): boolean =>
+  (has_channels(service) || service === 'twitter') && auth_type !== 'oauth2';
+
+const CHECK_SECONDS = 60;
+/** GBrain starts one process for each reading, and a first reading can take long. */
+const READINGS_AT_ONCE = 3;
+/** The answers of a service that GBrain follows: the next page, and "slow down". */
+const HANDED_ON = ['link', 'retry-after', 'x-ratelimit-remaining', 'x-ratelimit-reset'];
+
+/** Something that the memory reads on its own times. */
+interface Place {
+  readonly id: string;
+  readonly kind: MemoryService | 'link';
+  /** Null for a public link. */
+  readonly account_id: string | null;
+  read(reading: MemoryReading): Promise<void>;
+}
+export interface MemorySourcesRuntime {
+  readonly database: Database;
+  readonly connections: Pick<ConnectionOperations, 'run' | 'accounts' | 'permissions'>;
+  now(): number;
+}
+export class MemorySources {
+  private readonly runtime: MemorySourcesRuntime;
+  private readonly door = new Door((account, request) => this.pass_on(account, request));
+  /** When each place was read. A new start of the home reads each one again, and finds little. */
+  private readonly read_at = new Map<string, number>();
+  private readonly running = new Map<string, Promise<void>>();
+  /** How often each place failed since its last good reading. */
+  private readonly failures = new Map<string, number>();
+  /** What was read and not saved yet, so that a service does not get, or charge, the same again. */
+  private readonly unsaved = new Map<string, ReadPart>();
+  /** A service said "slow down" for this account until then. */
+  private readonly quiet_until = new Map<string, number>();
+  private timer: ReturnType<typeof setInterval> | undefined;
+  constructor(runtime: MemorySourcesRuntime) {
+    this.runtime = runtime;
+  }
+
+  /** `reading` gives null while the memory is off. */
+  start(reading: () => MemoryReading | null): void {
+    this.timer = setInterval(() => {
+      const open = reading();
+      if (open) this.read_what_is_due(open, () => reading() === null);
+    }, CHECK_SECONDS * 1000);
+    this.timer.unref();
+  }
+  /** The memory ends its own processes, so a reading stops with it. */
+  async close(): Promise<void> {
+    clearInterval(this.timer);
+    await this.door.close();
+    await this.settled();
+  }
+  async settled(): Promise<void> {
+    await Promise.all(this.running.values());
+  }
+
+  view(): MemorySourcesView {
+    const { database, connections } = this.runtime;
+    const accounts = connections.accounts
+      .list()
+      .map((account) => ({ account, person: this.person(account.account_id) }));
+    return database.read((sql) => ({
+      accounts: MEMORY_SERVICES.flatMap((service) =>
+        accounts
+          .filter(({ account }) => account.service === service)
+          .map(({ account, person }) => this.shown(sql, account, service, person)),
+      ),
+      links: data.list_links(sql).map((link) => ({
+        ...{ ...link, kind: kind_of(link.url) },
+        unreadable: this.failures.has(source_id('link', link.url)),
+      })),
+    }));
+  }
+  /** The channels of a Slack account that it can read, with the ones that the person chose. */
+  channels(account_id: string): Promise<readonly MemoryChannel[]> {
+    return this.channels_of(account_id);
+  }
+  private async channels_of(account_id: string, login?: Login): Promise<readonly MemoryChannel[]> {
+    const { database } = this.runtime;
+    const account = this.account(account_id);
+    if (!has_channels(account.service))
+      throw new PlannerError('validation', `${account.service_name} has no channels.`);
+    const chosen = new Set(database.read((sql) => data.read_source(sql, account_id)).channels);
+    const found: MemoryChannel[] = [];
+    let cursor = '';
+    do {
+      const answer = await this.ask(account_id, login).tool('list_conversations', {
+        types: ['public_channel', 'private_channel'],
+        excludeArchived: true,
+        limit: 200,
+        ...(cursor ? { cursor } : {}),
+      });
+      for (const channel of list_of(answer, 'conversations')) {
+        const channel_id = text_of(channel, 'channelId');
+        // Slack also lists the public channels that this account is not in.
+        if (!is_record(channel) || channel.isMember !== true || !channel_id) continue;
+        found.push({
+          channel_id,
+          name: text_of(channel, 'name') || channel_id,
+          private: channel.isPrivate === true,
+          chosen: chosen.has(channel_id),
+        });
+      }
+      cursor = text_of(answer, 'nextCursor');
+    } while (cursor);
+    return found.sort((a, b) => a.name.localeCompare(b.name, 'en'));
+  }
+  /** The caller already refused every agent. */
+  async change(change: MemorySourcesChange): Promise<void> {
+    const { database, now } = this.runtime;
+    if ('add_link' in change) {
+      const url = public_link(change.add_link);
+      return database.write((tx) => data.add_link(tx, url, now()));
+    }
+    if ('remove_link' in change)
+      return database.write((tx) => data.remove_link(tx, change.remove_link));
+    const account = this.account(change.account_id);
+    if ('learns' in change) return await this.learn(account, change.learns);
+    if (!has_channels(account.service))
+      throw new PlannerError('validation', `${account.service_name} has no channels.`);
+    this.choose(account.account_id, change.channels);
+  }
+  private read_what_is_due(reading: MemoryReading, stopped: () => boolean): void {
+    const { now } = this.runtime;
+    const due = this.places(reading.time_zone)
+      .filter(
+        ({ id, kind, account_id }) =>
+          !this.running.has(id) &&
+          (this.quiet_until.get(account_id ?? '') ?? 0) <= now() &&
+          is_due(kind, this.read_at.get(id), now(), reading.time_zone, this.failures.get(id) ?? 0),
+      )
+      // Who waits longest comes first, so a mailbox that is always due does not hold up the others.
+      .sort((a, b) => (this.read_at.get(a.id) ?? 0) - (this.read_at.get(b.id) ?? 0));
+    for (const place of due.slice(0, READINGS_AT_ONCE - this.running.size)) {
+      const { id } = place;
+      const work = place
+        .read(reading)
+        .then(
+          () => void this.failures.delete(id),
+          (error: unknown) => {
+            // A memory that is turned off ends its readings, and the place has no fault.
+            if (stopped()) return;
+            this.failures.set(id, (this.failures.get(id) ?? 0) + 1);
+            console.warn(`The memory could not read ${id}`, String(error));
+          },
+        )
+        .finally(() => {
+          this.running.delete(id);
+          this.read_at.set(id, now());
+        });
+      this.running.set(id, work);
+    }
+  }
+  private places(time_zone: string): Place[] {
+    const { accounts, links } = this.view();
+    return [
+      ...accounts
+        .filter(
+          ({ learns, state, needs_sign_in }) => learns && state === 'active' && !needs_sign_in,
+        )
+        .flatMap((account) => this.places_of(account, time_zone)),
+      ...links.map((link): Place => {
+        const id = source_id('link', link.url);
+        // GBrain refuses a public link in a process that has the door.
+        const from = { options: link_options(link), environment: {} };
+        return { ...{ id, kind: 'link', account_id: null }, read: (r) => r.read({ id, from }) };
+      }),
+    ];
+  }
+  /** A reading goes on only for the person who was signed in when it began. */
+  private places_of({ account_id, service }: MemoryAccount, time_zone: string): Place[] {
+    const { connections, database } = this.runtime;
+    const login = connections.accounts.read(account_id);
+    const person = connections.accounts.person(login);
+    const place = (id: string, read: Place['read']): Place => ({
+      ...{ id, kind: service, account_id },
+      read,
+    });
+    const by_gbrain = (id: string, options: readonly string[]): Place =>
+      place(id, async (reading) => {
+        const environment = await this.door.settings({ login, service, person });
+        await reading.read({ id, from: { options, environment } });
+      });
+    if (has_channels(service))
+      return database
+        .read((sql) => data.read_source(sql, account_id))
+        .channels.map((channel) =>
+          by_gbrain(source_id(service, person, channel), channel_options(channel, time_zone)),
+        );
+    const id = source_id(service, person);
+    const options = account_options(service, person);
+    return [
+      options
+        ? by_gbrain(id, options)
+        : place(id, (reading) => this.read_ourselves(login, id, reading)),
+    ];
+  }
+  private async read_ourselves(login: Login, id: string, reading: MemoryReading): Promise<void> {
+    const { database, now } = this.runtime;
+    const { account_id, service } = login;
+    const { person } = database.read((sql) => data.read_source(sql, account_id));
+    /** False when the person turned it off, or another person signed in, during a long read. */
+    const save = async (part: ReadPart): Promise<boolean> => {
+      const { pages, last_read } = part;
+      this.unsaved.set(id, part);
+      if (pages.length) {
+        await reading.read({ id, from: { pages } });
+        // A long reading that is cut again and again still gets on.
+        this.failures.delete(id);
+      }
+      this.unsaved.delete(id);
+      return database.write((tx) => {
+        const source = data.read_source(tx, account_id);
+        if (!this.learns(tx, account_id) || source.person !== person) return false;
+        data.save_source(tx, account_id, { ...source, last_read });
+        return true;
+      });
+    };
+    const unsaved = this.unsaved.get(id);
+    if (unsaved && !(await save(unsaved))) return;
+    const { last_read } = database.read((sql) => data.read_source(sql, account_id));
+    const parts = read_service(
+      service,
+      this.ask(account_id, login),
+      last_read,
+      now(),
+      reading.time_zone,
+    );
+    for await (const part of parts) if (!(await save(part))) return;
+  }
+  /** A request of GBrain. Connections decides, and this only gives the answer back. */
+  private async pass_on(
+    { login }: DoorAccount,
+    { method, endpoint, query, body }: DoorRequest,
+  ): Promise<DoorAnswer> {
+    const headers = { 'content-type': 'application/json' };
+    const input = { method, endpoint, query, ...(body === undefined ? {} : { body, headers }) };
+    let answer: ActionAnswer;
+    try {
+      answer = await this.run(login.account_id, null, input, login);
+    } catch (error) {
+      if (!(error instanceof PlannerError)) throw error;
+      return google_words(403, 'forbidden', error.message);
+    }
+    if (answer.state === 'done') {
+      const {
+        status,
+        headers: all,
+        data: found,
+      } = answer.result as {
+        status: number;
+        headers?: Record<string, string>;
+        data: unknown;
+      };
+      return { status, headers: handed_on(all ?? {}), body: found };
+    }
+    if (answer.state === 'waiting') throw new Error('The memory cannot wait for a card.');
+    const { status, code, message } = answer;
+    const answered = google_words(status ?? 502, code, message);
+    return { ...answered, headers: handed_on(answer.headers) };
+  }
+  private async run(
+    account: string,
+    tool: string | null,
+    input: Record<string, unknown>,
+    login?: Login,
+  ): Promise<ActionAnswer> {
+    const { connections, now } = this.runtime;
+    const answer = await connections.run(MEMORY, { account, tool, input }, login);
+    if (answer.state === 'failed' && answer.status === 429) {
+      const seconds = Number(answer.headers['retry-after']);
+      if (seconds > 0) this.quiet_until.set(account, now() + seconds);
+    }
+    return answer;
+  }
+  private account(account_id: string): ConnectionAccount {
+    const account = this.runtime.connections.accounts.show(account_id);
+    if (!is_source(account.service))
+      throw new PlannerError('validation', `The memory cannot read ${account.service_name}.`);
+    return account;
+  }
+  private person(account_id: string): string {
+    const { accounts } = this.runtime.connections;
+    return accounts.person(accounts.read(account_id));
+  }
+  private learns(sql: ReadSql, account_id: string): boolean {
+    return this.runtime.connections.permissions.built_in_is_approved(sql, account_id, MEMORY);
+  }
+  private shown(
+    sql: ReadSql,
+    account: ConnectionAccount,
+    service: MemoryService,
+    person: string,
+  ): MemoryAccount {
+    const { account_id, service_name, name, state } = account;
+    const learns = this.learns(sql, account_id);
+    const { channels, last_read } = data.read_source(sql, account_id);
+    const places = has_channels(service)
+      ? channels.map((channel) => source_id(service, person, channel))
+      : [source_id(service, person)];
+    return {
+      ...{ account_id, service, service_name, name, state, learns },
+      needs_sign_in: needs_sign_in(account),
+      unreadable: learns && places.some((id) => this.failures.has(id)),
+      failed_items: learns ? failed_items(last_read) : null,
+      channels: has_channels(service) ? channels.length : null,
+    };
+  }
+  private async learn(account: ConnectionAccount, learns: boolean): Promise<void> {
+    const { database, connections } = this.runtime;
+    const { account_id } = account;
+    if (learns && needs_sign_in(account))
+      throw new PlannerError(
+        'validation',
+        `Sign in to ${account.service_name}. The memory cannot read with a key.`,
+      );
+    const login = connections.accounts.read(account_id);
+    const person = connections.accounts.person(login);
+    const fresh = database.write((tx) => {
+      if (!learns) {
+        connections.permissions.take_back_built_in(tx, account_id, MEMORY);
+        return false;
+      }
+      if (this.learns(tx, account_id)) return false;
+      const same_person = data.read_source(tx, account_id).person === person;
+      if (!same_person) data.save_source(tx, account_id, { person, channels: [], last_read: null });
+      connections.permissions.approve_built_in(tx, account_id, MEMORY, 'reading');
+      return !same_person;
+    });
+    // Somebody invited the bot to each of its channels. A person is in many that they did not choose.
+    if (!fresh || account.service !== 'slackbot') return;
+    try {
+      const found = await this.channels_of(account_id, login);
+      const all = found.map(({ channel_id }) => channel_id);
+      if (this.person(account_id) === person) this.choose(account_id, all);
+    } catch (error) {
+      // The switch is on, and its row asks for the channels.
+      console.warn('the channels of the Slack bot could not be read', String(error));
+    }
+  }
+  private choose(account_id: string, chosen: readonly string[]): void {
+    const person = this.person(account_id);
+    const channels = [...new Set(chosen)];
+    this.runtime.database.write((tx) =>
+      data.save_source(tx, account_id, { ...data.read_source(tx, account_id), person, channels }),
+    );
+  }
+  private ask(account_id: string, login?: Login): AskService {
+    const run = async (tool: string | null, input: Record<string, unknown>): Promise<unknown> =>
+      result_of(await this.run(account_id, tool, input, login));
+    return {
+      tool: run,
+      direct: async (endpoint, query) => {
+        const answer = await run(null, { method: 'GET', endpoint, query });
+        return is_record(answer) ? answer.data : null;
+      },
+    };
+  }
+}
+function result_of(answer: ActionAnswer): unknown {
+  if (answer.state === 'done') return answer.result;
+  // A script of Regular Staff never waits for a card.
+  if (answer.state === 'waiting') throw new Error('The memory cannot wait for a card.');
+  throw new ServiceRefused(answer.message, answer.status);
+}
+const handed_on = (headers: Readonly<Record<string, string>>): Record<string, string> =>
+  Object.fromEntries(Object.entries(headers).filter(([name]) => HANDED_ON.includes(name)));
+/** GBrain reads the reason of a refusal in the body, in the words of the service or of Google. */
+function google_words(status: number, reason: string, message: string): DoorAnswer {
+  let body: unknown = { error: { code: status, message, errors: [{ reason, message }] } };
+  try {
+    body = JSON.parse(message);
+  } catch {
+    // Not the body of the service, but a sentence.
+  }
+  return { status, headers: {}, body };
+}

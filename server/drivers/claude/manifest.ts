@@ -1,4 +1,5 @@
 import type { DriverManifest } from '../core/manifest.ts';
+import { claude_offered_models } from './models.ts';
 
 const SDK = 'server/node_modules/@anthropic-ai/claude-agent-sdk';
 
@@ -27,7 +28,19 @@ export const claude_manifest: DriverManifest = {
     // The app always passes the SDK the Claude it found, so the SDK never looks up its own copy.
     pruned_paths: ['darwin-arm64', 'linux-x64', 'linux-x64-musl'].map((name) => `${SDK}-${name}`),
   },
-  account_install: { kind: 'npm', package: '@anthropic-ai/claude-code', runs_own_script: true },
+  account_install: {
+    kind: 'npm',
+    package: '@anthropic-ai/claude-code',
+    runs_own_script: true,
+    tells_progress: true,
+  },
+  memory: {
+    small_model_family: 'haiku',
+    middle_model_family: 'sonnet',
+    works_without_other_tools: true,
+    small_model_takes_facts: true,
+    one_question_arguments: ['--no-session-persistence'],
+  },
   status_recipe: {
     executable_name: 'claude',
     missing_binary_diagnosis: '`claude` is not installed or not on PATH.',
@@ -39,6 +52,19 @@ export const claude_manifest: DriverManifest = {
     native_update_command: ['claude', 'update'],
     native_update_beside_active_files: true,
     manual_only_detail: 'Update this copy of Claude Code with its installer on this machine.',
+  },
+  // https://platform.claude.com/docs/en/manage-claude/api-keys
+  home_sign_in: {
+    company: 'Claude',
+    page: 'https://platform.claude.com/keys/api-keys',
+    pays: 'use',
+    test: {
+      address: 'https://api.anthropic.com/v1/models?limit=1000',
+      key_header: 'x-api-key',
+      headers: { 'anthropic-version': '2023-06-01' },
+      refused: [{ status: 401 }, { status: 400, says: 'not scoped to a workspace' }],
+    },
+    models: claude_offered_models,
   },
   sign_in: {
     kind: 'command',

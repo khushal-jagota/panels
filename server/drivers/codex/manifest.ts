@@ -12,7 +12,12 @@ export const codex_manifest: DriverManifest = {
   accounts: 'several',
   launcher_environment_names: ['OPENAI_API_KEY'],
   install: { release_check: true, darwin_path_executable: true },
-  account_install: { kind: 'npm', package: '@openai/codex' },
+  account_install: { kind: 'npm', package: '@openai/codex', tells_progress: true },
+  memory: {
+    small_model_family: 'luna',
+    middle_model_family: 'sol',
+    works_without_other_tools: true,
+  },
   status_recipe: {
     executable_name: 'codex',
     missing_binary_diagnosis: '`codex` is not installed or not on PATH.',
@@ -25,5 +30,6 @@ export const codex_manifest: DriverManifest = {
     native_update_beside_active_files: true,
     manual_only_detail: 'Update this copy of Codex with its installer on this machine.',
   },
+  home_sign_in: 'chatgpt',
   sign_out: { kind: 'command', arguments: ['logout'] },
 };

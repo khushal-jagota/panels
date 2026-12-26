@@ -9,7 +9,7 @@ import {
   notification_preference_is_valid,
 } from './contracts.ts';
 import type { APNsDevice, LiveActivityReport } from './contracts.ts';
-import { canonical_server_origin } from './apns.ts';
+import { iphone_push_way, type PhoneWayConfig } from './phone_sender.ts';
 import * as data from './data.ts';
 import * as apns_data from './apns_data.ts';
 import * as live_activity_data from './live_activity_data.ts';
@@ -25,7 +25,7 @@ function client_device_id(request: FastifyRequest, kind: ClientKind): string | n
   const client = declared_client(request.headers['x-panels-client']);
   return client?.kind === kind ? client.device_id : null;
 }
-function settings(sql: ReadSql) {
+function settings(sql: ReadSql, config: PhoneWayConfig) {
   const preferences = data.resolved_preferences(sql);
   const identity = data.read_web_push_identity(sql);
   return {
@@ -43,6 +43,7 @@ function settings(sql: ReadSql) {
       }),
     })),
     vapid_public_key: identity.public_key,
+    iphone_push: iphone_push_way(config),
   };
 }
 const deviceBody = {
@@ -54,6 +55,13 @@ const deviceBody = {
     environment: { type: 'string', enum: ['development', 'production'] },
   },
 };
+const registrationBody = {
+  ...deviceBody,
+  properties: {
+    ...deviceBody.properties,
+    message_key: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+  },
+};
 const tokenField = {
   type: ['string', 'null'],
   minLength: 2,
@@ -61,7 +69,9 @@ const tokenField = {
   pattern: '^(?:[0-9a-f]{2})+$',
 };
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
-  app.get('/notifications/settings', async () => services.database.read(settings));
+  app.get('/notifications/settings', async () =>
+    services.database.read((sql) => settings(sql, services.config)),
+  );
   // The desktop app's live stream. Each event is one notification the policy allowed.
   const desktop_streams = new Set<Readable>();
   app.addHook('preClose', async () => {
@@ -140,7 +150,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           request.body.enabled,
           services.clock.nowUnix(),
         );
-        return settings(sql);
+        return settings(sql, services.config);
       });
     },
   );
@@ -200,12 +210,18 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       })),
   );
   app.put<{
-    Body: { device_token: string; bundle_id: string; environment: APNsDevice['environment'] };
-  }>('/notifications/apns/devices', { schema: { body: deviceBody } }, async (request) => {
-    const config = services.config.apns ?? null;
-    if (!config || !canonical_server_origin(services.config.trusted_ingress_canonical_origin))
+    Body: {
+      device_token: string;
+      bundle_id: string;
+      environment: APNsDevice['environment'];
+      message_key?: string;
+    };
+  }>('/notifications/apns/devices', { schema: { body: registrationBody } }, async (request) => {
+    // A phone registers an address with its message key, or an open Apple token without one.
+    const through_service = request.body.message_key !== undefined;
+    if (iphone_push_way(services.config) !== (through_service ? 'service' : 'direct'))
       throw new PlannerError('gateway_offline', 'native push delivery is not configured');
-    if (!config.bundle_ids.includes(request.body.bundle_id))
+    if (!through_service && !services.config.apns!.bundle_ids.includes(request.body.bundle_id))
       throw new PlannerError('validation', 'native push bundle ID is not allowed');
     const registration_version = services.database.write((sql) =>
       apns_data.register_device(sql, {

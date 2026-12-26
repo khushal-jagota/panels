@@ -224,11 +224,6 @@ export function switch_script(
 }
 export function remove(tx: TransactionSql, actor: Principal, named: string): { name: string } {
   const row = require_row(tx, actor, named);
-  if (row.off_by === 'owner' && actor.kind !== 'owner')
-    throw new PlannerError(
-      'agent_forbidden',
-      'The User turned this script off, so you cannot delete it: only the User can turn it on again, and you must ask them.',
-    );
   tx.run('DELETE FROM watch_scripts WHERE id=?', [row.id]);
   return { name: row.name };
 }

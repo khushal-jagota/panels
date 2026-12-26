@@ -390,6 +390,16 @@ enum LaunchModelOwner: Hashable, Sendable {
     private(set) var isSaving = false
     private(set) var error: String?
     private var failedChange: Bool?
+    private let resource: ResourceRegistration<SettingsDangerousMode>
+    private let send: @MainActor (APIClient, Bool) async throws -> SettingsDangerousMode
+
+    init(_ resource: ResourceRegistration<SettingsDangerousMode> = SettingsResources.dangerousMode,
+         send: @escaping @MainActor (APIClient, Bool) async throws -> SettingsDangerousMode = { try await $0.setDangerousMode(enabled: $1) }) {
+        self.resource = resource; self.send = send
+    }
+    static func connections() -> DangerousModeEditor {
+        .init(ConnectionResources.dangerousMode) { try await $0.setConnectionDangerousMode(enabled: $1) }
+    }
 
     func save(enabled: Bool, using client: APIClient, resources: ResourceOwner) async {
         guard !isSaving else { return }
@@ -399,9 +409,9 @@ enum LaunchModelOwner: Hashable, Sendable {
         let generation = resources.admissionGeneration
         defer { isSaving = false }
         do {
-            let result = try await client.setDangerousMode(enabled: enabled)
+            let result = try await send(client, enabled)
             guard generation == resources.admissionGeneration else { return }
-            resources.handle(SettingsResources.dangerousMode).accept(result)
+            resources.handle(resource).accept(result)
         } catch {
             guard generation == resources.admissionGeneration else { return }
             self.error = ServerActionFailure.message(error)

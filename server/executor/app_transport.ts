@@ -36,7 +36,7 @@ import { HttpError } from '../core/http/errors.ts';
 import { NOT_TAKEN, NotTaken } from '../core/http/not_taken.ts';
 import { sendFile } from '../core/http/static.ts';
 import { trusted_ingress_login } from '../core/http/middleware.ts';
-import { is_executor_link_connection } from '../core/http/executor_link.ts';
+import { machine_code_connection } from '../core/http/machine_code_connection.ts';
 import { is_os_error } from '../core/system_errors.ts';
 import { integer_text, decimal_digit } from '../core/python_integer.ts';
 import { strip_unicode_space } from '../core/whitespace.ts';
@@ -82,6 +82,8 @@ const SINGLETON = new Set([
   CREDENTIAL,
 ]);
 import { validate_identity } from '../execution_identity.ts';
+import type { AgentSignIns } from '../agent_sign_ins/index.ts';
+import { AGENT_SIGN_IN_PATH, SIGN_IN_NEEDED_CODE } from '../agent_sign_ins/contracts.ts';
 import type { SavedKeys } from '../connections/keys/index.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { MACHINE_REMOVED_CODE } from '../machines/contracts.ts';
@@ -93,6 +95,7 @@ export interface ExecutorHttpServices {
   readonly config: Config;
   readonly database: Database;
   readonly saved_keys: SavedKeys;
+  readonly agent_sign_ins?: AgentSignIns;
   readonly registry: HomeExecutorRegistry | null;
   readonly previews?: PreparedPreviewRoutes;
   readonly uploads?: AttachmentUploadService;
@@ -109,15 +112,15 @@ function header_map(request: IncomingMessage): Map<string, string[]> {
 }
 /**
  * Credentials bind this claim to a destination after trusted ingress admission. Trusted
- * ingress is the Tailscale login, or the local executor link in its place.
+ * ingress is the Tailscale login, or a machine link in its place. The link of another computer
+ * accepts only the machine of that computer.
  */
 export function executor_ingress_claim(raw: IncomingMessage, trusted_login: string | null): string {
   const headers = header_map(raw);
-  if (is_executor_link_connection(raw.socket)) {
+  const link = machine_code_connection(raw.socket);
+  if (link !== null) {
     if (headers.has('tailscale-user-login'))
-      throw new ExecutorValidationError(
-        'the local executor link does not accept a Tailscale login',
-      );
+      throw new ExecutorValidationError('a machine link does not accept a Tailscale login');
   } else if (!trusted_login)
     throw new ExecutorValidationError('trusted executor ingress is required');
   for (const [name, values] of headers)
@@ -128,6 +131,8 @@ export function executor_ingress_claim(raw: IncomingMessage, trusted_login: stri
   const claimed_id = headers.get(EXECUTOR_ID)?.[0];
   if (!claimed_id || claimed_id.length > 128)
     throw new ExecutorValidationError('executor identity is required');
+  if (link !== null && link !== 'home computer' && link.machine_id !== claimed_id)
+    throw new ExecutorValidationError('this link belongs to another machine');
   return claimed_id;
 }
 function authenticated_machine(
@@ -186,6 +191,7 @@ function error_reply(reply: FastifyReply, error: PlannerError): FastifyReply {
             not_found: 404,
             machine_removed: 410,
             retry_later: 503,
+            [SIGN_IN_NEEDED_CODE]: 409,
           } as Record<string, number>
         )[error.code] ?? 400);
   if (status >= 500)
@@ -367,7 +373,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       if (
         services.trial?.active &&
         (request.routeOptions.url !== '/api/executor/lease' ||
-          !is_executor_link_connection(request.raw.socket))
+          machine_code_connection(request.raw.socket) !== 'home computer')
       ) {
         return reply
           .code(503)
@@ -452,6 +458,17 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         });
       }),
     );
+    app.get<{ Params: { backend_key: string } }>(
+      `${AGENT_SIGN_IN_PATH}/:backend_key`,
+      work(async (request, reply) => {
+        const { endpoint } = await current_for(request);
+        if (services.agent_sign_ins === undefined)
+          throw new PlannerError('retry_later', 'The sign-ins of the home are not ready.');
+        const { backend_key } = request.params as { backend_key: string };
+        const material = await services.agent_sign_ins.material(backend_key, endpoint.machine_id);
+        return reply.header('Cache-Control', 'no-store').send(material);
+      }),
+    );
     /* A removed machine sends the work that it kept. Everything else of it is refused. */
     app.post(
       '/api/executor/kept-work',
@@ -484,7 +501,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
           );
           validate_identity(lease.identity);
           const incarnation = lease.identity.executor_incarnation;
-          if (machine === home && is_executor_link_connection(request.raw.socket)) {
+          if (machine === home && machine_code_connection(request.raw.socket) === 'home computer') {
             trial.observed(incarnation);
             reply.raw.once('finish', () => trial.replied(incarnation));
           }
@@ -524,11 +541,16 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
             reply,
             await endpoint.poll(identity, after, wait, {
               signal: cancellation.signal,
-              local: is_executor_link_connection(request.raw.socket),
+              local: machine_code_connection(request.raw.socket) === 'home computer',
             }),
             'MailboxPollReply',
             MAX_MAILBOX_POLL_BYTES,
           );
+        } catch (error) {
+          // The machine left while it waited, as each computer does that goes to sleep.
+          if (cancellation.signal.aborted && (error as Error).name === 'AbortError')
+            return reply.code(400).send();
+          throw error;
         } finally {
           reply.raw.off('close', disconnected);
         }
@@ -933,20 +955,40 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       }
       return reply.send({ confirmed: report.phase === 'current' });
     });
-    if (services.previews) install_preview_websocket(app, services);
+    const { previews, registry } = services;
+    if (previews)
+      install_machine_websocket(app, services, 'previews', (machine, ...upgrade) =>
+        previews.remote.upgrade(machine, ...upgrade),
+      );
+    if (registry)
+      install_machine_websocket(app, services, 'channels', ({ machine_id }, ...upgrade) =>
+        registry.channels.upgrade(machine_id, ...upgrade),
+      );
   };
 }
-function install_preview_websocket(app: FastifyInstance, services: ExecutorHttpServices): void {
+/** A machine opens `/api/executor/<kind>/<id>/connect` after the home named the id to it. */
+function install_machine_websocket(
+  app: FastifyInstance,
+  services: ExecutorHttpServices,
+  kind: 'previews' | 'channels',
+  accept: (
+    machine: PreviewMachine,
+    id: string,
+    request: IncomingMessage,
+    socket: Duplex,
+    head: Buffer,
+  ) => void,
+): void {
+  const pattern = new RegExp(`^/api/executor/${kind}/([0-9a-f]{32})/connect$`);
   const upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
-    const match = /^\/api\/executor\/previews\/([0-9a-f]{32})\/connect$/.exec(
-      (request.url ?? '').split('?')[0]!,
-    );
+    const match = pattern.exec((request.url ?? '').split('?')[0]!);
     if (!match) return;
     const operation = async () => {
       const headers = header_map(request);
-      const trusted = is_executor_link_connection(request.socket)
-        ? null
-        : trusted_ingress_login(services.config, headers, 'websocket');
+      const trusted =
+        machine_code_connection(request.socket) === null
+          ? trusted_ingress_login(services.config, headers, 'websocket')
+          : null;
       const machine_id = authenticated_machine(request, trusted, services);
       const location = services.database.read((sql) => read_server_location(sql)!);
       if (
@@ -954,14 +996,14 @@ function install_preview_websocket(app: FastifyInstance, services: ExecutorHttpS
         request.headers[SERVER_ID_HEADER] !== location.server_id ||
         request.headers[MOVE_NUMBER_HEADER] !== String(location.move_number)
       )
-        throw new Error('Preview channel server authority is not current');
+        throw new Error('Channel server authority is not current');
       if (!services.registry) throw new Error('Executor registry unavailable');
       const endpoint = await services.registry.ensure(machine_id);
       const identity = endpoint.require_current({
         incarnation_header: (request.headers[INCARNATION] as string) ?? null,
         protocol_header: (request.headers[PROTOCOL] as string) ?? null,
       });
-      services.previews!.remote.upgrade(
+      accept(
         {
           machine_id,
           incarnation: identity.executor_incarnation,
@@ -977,7 +1019,7 @@ function install_preview_websocket(app: FastifyInstance, services: ExecutorHttpS
     };
     void (
       app.request_lifetime
-        ? app.request_lifetime.run('/api/executor/previews/:id/connect', 'upgrade', operation)
+        ? app.request_lifetime.run(`/api/executor/${kind}/:id/connect`, 'upgrade', operation)
         : operation()
     ).catch(() => {
       if (!socket.destroyed)

@@ -37,6 +37,15 @@ async function read_own_service_unit(
   }
 }
 
+/** The published releases that this home gets its programs from, or null when it knows none. */
+export function release_packages(
+  environment: Readonly<NodeJS.ProcessEnv>,
+  db_path: string,
+): GitHubReleaseServerPackages | null {
+  const source = update_repository_configuration(environment, dirname(db_path));
+  return source && new GitHubReleaseServerPackages(source.repository, source.token_file);
+}
+
 export const create_production_environment_operations: ProductionEnvironmentFactory = async (
   context,
   dependencies,
@@ -102,10 +111,7 @@ export const create_production_environment_operations: ProductionEnvironmentFact
             repository.token_file,
             process.platform === 'darwin' ? { target: MAC_HOME } : {},
           ),
-    server_packages: () =>
-      repository === null
-        ? null
-        : new GitHubReleaseServerPackages(repository.repository, repository.token_file),
+    server_packages: () => release_packages(environment, context.config.db_path),
     staging: create_release_staging(
       context.child_processes,
       signal,

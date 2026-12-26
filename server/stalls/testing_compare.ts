@@ -74,6 +74,7 @@ try {
       },
     };
     const apns: APNsAdapter = {
+      reaches: () => true,
       async send_live_activity() {
         return { delivered: true };
       },

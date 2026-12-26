@@ -6,7 +6,7 @@ const NONCE_BYTES = 12;
 const BOUND_DATA = Buffer.from('rs-alert-1');
 /** Every message is filled to one of these, so its real length stays hidden. */
 export const LOCKED_ALERT_SIZES = [1024, 2048, 2800] as const;
-export const LOCKED_ALERT_MAX_BYTES = LOCKED_ALERT_SIZES[2];
+export const LOCKED_ALERT_MAX_BYTES: number = LOCKED_ALERT_SIZES[2];
 
 function derived_key(message_key: string, purpose: string): Buffer {
   return Buffer.from(

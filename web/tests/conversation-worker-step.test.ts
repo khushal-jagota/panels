@@ -87,23 +87,24 @@ describe("a Worker step opener", () => {
       body: ["This task could not get acorn-books/shop."],
       action: "Connect GitHub",
     });
-    for (const [name, line, body] of [
+    for (const [name, line, body, rest = ""] of [
       ["account_not_signed_in", 'The account "Work" is not signed in on Mac no. 2.', "This task couldn’t start."],
       ["account_removed", 'The account "Work" was removed.', "Choose another account, then press Restart and retry."],
+      ["account_not_in_cloud", 'A cloud computer cannot use the account "Work".', 'Choose the account "Personal" here, then press Restart and retry.', ' Choose the account "Personal" (--account "Personal").'],
       ["machine_code_old", "Update Regular Staff on Mac no. 2 first.", "This task couldn’t start."],
-    ]) expect(cause(`${name}): ${line}`)).toMatchObject({ line, body: [body] });
+    ]) expect(cause(`${name}): ${line}${rest}`)).toMatchObject({ line, body: [body] });
     // Any other text of the machine stays in the record.
     expect(cause("backend_did_not_start): spawn claude EACCES")).toMatchObject({
       line: "This task couldn’t start.", body: ["Mac 1 did not start the task."],
     });
     const limit = "Codex is at its usage limit. It resets on 26 December at 14:00 UTC.";
     expect(workerErrorWords(`the turn failed: ${limit}`, [], "Mac 1").body).toEqual([
-      limit, "Press Restart and retry after the limit resets. Another Codex model does not help, but another backend can, in a new conversation."]);
+      limit, "Press Restart and retry after the limit resets. Another Codex model does not help, but a backend that does not use this account can, in a new conversation."]);
     expect(workerErrorWords("the turn failed: Claude is at its usage limit for this model.", [], "Mac 1").body).toEqual([
       "Claude is at its usage limit for this model.", "Choose another model in the conversation, or press Restart and retry after the limit resets."]);
     // A sentence with an account name says that the program has several, so another one is a way on.
     expect(workerErrorWords('the turn failed: Claude account "Work" is at its usage limit.', [], "Mac 1").body[1]).toBe(
-      "Press Restart and retry after the limit resets, or choose another account. Another Claude model does not help, but another backend can, in a new conversation.");
+      "Press Restart and retry after the limit resets, or choose another account. Another Claude model does not help, but a backend that does not use this account can, in a new conversation.");
     const uncertain = workerErrorWords("delivery uncertain", [bossApproval("uncertain")], "Mac 1");
     expect(uncertain.line).toBe("The Boss’s approval of Brief may not have reached the task.");
     expect(uncertain.warn).toBe(MAY_RECEIVE_TWICE);

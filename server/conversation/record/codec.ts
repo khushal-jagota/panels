@@ -308,6 +308,7 @@ export function conversation_event_payload_from_canonical_json(
         system_generated:
           'system_generated' in stored ? boolean(stored, 'system_generated') : false,
         step_decisions: step_decisions(stored),
+        memory_pages: optionalNumber(stored, 'memory_pages', true),
       });
     case 'prompt_delivery_refused':
       return new E.PromptDeliveryRefusedEventPayload({
@@ -475,6 +476,7 @@ export function conversation_event_payload_from_canonical_json(
         answer_id: stored.answer_id as string | null | undefined,
         operation_id: stored.operation_id as string | null | undefined,
         user_input_action,
+        answered_by: principal(stored, 'answered_by'),
         answers: parsed,
       });
     }
@@ -563,6 +565,7 @@ export function conversation_event_payload_from_canonical_json(
             ? null
             : choice(result, E.AutomaticCompactionResult, 'AutomaticCompactionResult'),
         saved_session_missing: stored.saved_session_missing === true,
+        sign_in_needed: stored.sign_in_needed === true,
       });
     }
   }
@@ -641,6 +644,7 @@ export function conversation_event_payload_json_object(
           ? {
               ...minted('reconciles_sequence', payload.reconciles_sequence),
               ...(payload.system_generated ? { system_generated: true } : {}),
+              ...minted('memory_pages', payload.memory_pages),
             }
           : {}),
         ...(payload.kind !== 'prompt_discarded' && payload.step_decisions.length
@@ -751,6 +755,7 @@ export function conversation_event_payload_json_object(
         ...(payload.user_input_action === UserInputAction.decline
           ? { user_input_action: payload.user_input_action }
           : {}),
+        ...minted('answered_by', payload.answered_by),
         answers: Object.fromEntries(
           payload.answers.map((answer) => [
             answer.question_id,
@@ -814,6 +819,7 @@ export function conversation_event_payload_json_object(
         error_summary: payload.error_summary,
         ...minted('automatic_compaction_result', payload.automatic_compaction_result),
         ...(payload.saved_session_missing ? { saved_session_missing: true } : {}),
+        ...(payload.sign_in_needed ? { sign_in_needed: true } : {}),
       };
   }
 }

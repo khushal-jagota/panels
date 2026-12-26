@@ -9,6 +9,7 @@
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { isDesktopWindow } from "../lib/stage/frame.svelte";
   import LinkHolderPreview from "./linkPreview/LinkHolderPreview.svelte";
+  import { claimsCards } from "../lib/review/claimsCards";
   import LinkPreviewRow from "./linkPreview/LinkPreviewRow.svelte";
 
   const navigation = navigationApplication();
@@ -23,7 +24,7 @@
       words: wordsOf(link),
       openPage: { path: new URL(link.anchor.ownerDocument.URL).pathname, title: link.anchor.ownerDocument.title },
       ticketTitle: (id) => workspace?.rawTicketsById.get(id)?.value.title ?? null,
-      reviewCount: workspace?.globalCounts?.review ?? null
+      reviewCount: workspace?.globalCounts ? workspace.globalCounts.review + $claimsCards : null
     });
   }
   function wordsOf(link: HoveredLink): string {

@@ -47,4 +47,4 @@ A Paired stage needs your answers, also when its Reviewer is None.
 
 Open a Worker to see its stages, one in each row, with the result and the Reviewer.
 
-To add or remove a stage that the Worker has not reached, ask the Manager or The Boss: "Before it builds, show me a picture of the screen." To change the stages for new Workers of one type, open Settings, Worker types.
+To add or remove a stage that the Worker has not reached, ask the Manager or The Boss: "Before it builds, show me a picture of the screen." To change the stages for new Workers of one type, open Settings, Task types.

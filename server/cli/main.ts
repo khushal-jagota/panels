@@ -68,6 +68,10 @@ export async function run(
         if (parsed.command.path[1] === 'as')
           return await (await import('../github/cli.ts')).run_as_account(invocation);
         return await (await import('../connections/cli/index.ts')).run_service_command(invocation);
+      case 'agent-sign-in':
+        return await (
+          await import('../agent_sign_ins/cli/index.ts')
+        ).run_agent_sign_in_command(invocation);
       case 'connection':
         return await (
           await import('../environments/vps_metrics/cli.ts')
@@ -84,6 +88,8 @@ export async function run(
         return await (await import('../previews/cli/index.ts')).run_preview_command(invocation);
       case 'file':
         return await (await import('../files/cli/index.ts')).run_file_command(invocation);
+      case 'memory':
+        return await (await import('../memory/cli/index.ts')).run_memory_command(invocation);
       case 'iphone-code':
         return await (await import('../machines/iphone_code_cli.ts')).run_iphone_code(invocation);
       case 'dataset':
