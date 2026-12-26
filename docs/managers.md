@@ -105,7 +105,7 @@ Some events become **notices**, real prompts sent to the responsible Chief or Ma
 - a Ticket that reaches its final Stage after someone else approves it or Regular Staff accepts it automatically;
 - a message that Manager or the Chief sent that did not arrive.
 
-Each notice is a [need](needs.md), written in the same transaction as the event that caused it. The mover sends every waiting notice for one recipient as one message, so a crash cannot lose one and a later change cannot repeat one. The mover drops stale notices, such as a completion notice for a deleted Ticket. A note on the approval that ends a Ticket goes into the completion notice, because no Worker gets it. If the Manager is archived or deleted first, that notice goes to The Boss. Backlog pauses an undelivered proposal notice until resume. Completion and failure notices still go out. Replying to a notice approves nothing. Proposals are decided only through the [Ticket lifecycle](tickets.md).
+Each notice is a [need](needs.md), written in the same transaction as the event that caused it. The mover sends every waiting notice for one recipient as one message, so a crash cannot lose one and a later change cannot repeat one. The mover drops stale notices, such as a completion notice for a deleted Ticket. A note on the approval that ends a Ticket goes into the completion notice, because no Worker gets it. If the Manager is archived first, the notice waits for a restore. If it is deleted first, that notice goes to The Boss. Backlog pauses an undelivered proposal notice until resume. Completion and failure notices still go out. Replying to a notice approves nothing. Proposals are decided only through the [Ticket lifecycle](tickets.md).
 
 Owner events reach the owner through [Review](review.md) and [notifications](notifications.md) instead.
 
@@ -117,9 +117,11 @@ The User and The Boss can settle a Manager. A Manager cannot settle another Mana
 
 Only the owner and the Chief can archive, restore or delete a Manager. The Manager's menu, **Settings › Archived** and `panels manager` offer the same actions.
 
-**Archive ends a Manager and keeps its record.** The Manager stops, also in the middle of a turn. It leaves the sidebar for Settings › Archived. Its chat, page, files and done Tickets stay readable. Its open and backlogged Tickets go to the Chief or to a Manager that the caller names, and their Workers keep going. In the web, Mac and iPhone apps, one press on Archive archives, with no question, and the Tickets go to the Chief. The Manager leaves the screen at the press. If the archive fails, it comes back with the reason. After a lost answer, the app reads the Manager again before it reports a failure. An archived Manager is also settled, so every rule for settled Managers covers it. In addition, it takes no message, no notice and no new Ticket.
+**Archive ends a Manager and keeps its record.** The Manager stops, also in the middle of a turn. It leaves the sidebar for Settings › Archived. All its Tickets, open, backlogged and done, are archived with it and stay with it. Their Workers stop too, and their chats, pages and files stay readable. One press on Archive, or one command, archives with no question. The Manager leaves the screen at the press. If the archive fails, it comes back with the reason. After a lost answer, the app reads the Manager again before it reports a failure. An archived Manager is also settled, so every rule for settled Managers covers it. In addition, it takes no message, no notice and no new Ticket.
 
-**Restore makes it active again**, at its old place in the sidebar and with the same chat. Tickets that moved stay with their new holder. If the old agent still runs, new messages wait until its process is gone. So one chat never has two agents.
+A Ticket stores nothing about the archive. It is archived while its Manager is (`ticket_is_archived` in `supervisors.ts`). It leaves the sidebar, Review and the lists of open work. Nobody can decide its proposal or message its Worker, and no step starts. The clean-up of finished Tickets does not touch its folder. A Ticket elsewhere that it blocks stays blocked, and its page marks the blocker as archived. An open Ticket that moves to an active Manager works again.
+
+**Restore makes it active again**, at its old place in the sidebar and with the same chat. Its Tickets come back with it, and a proposal waits again without a second alert. A Worker that lost its turn continues its step. That turn does not count to the limit of resumes. A question or a queued message ended with the turn, and the agent can ask again. If the old agent still runs, new messages wait until its process is gone. So one chat never has two agents.
 
 **Delete removes the Manager, its schedules, its page and its files, on every machine.** One choice covers all its Tickets, open and done. They move to the Chief or a named Manager, or they are deleted too. Without a choice, the server refuses to delete a Manager that has Tickets.
 
@@ -133,7 +135,7 @@ A delete of the Tickets has three steps:
 
 A Ticket that arrives during the delete goes to the Chief. A Ticket that moved away stays with its new Manager. A damaged Ticket can be deleted with its Manager or alone. Before the delete, the dialog names the open Tickets outside the Manager that lose their last blocker, because their work can then start. Another archive, restore, delete or preview of the same Manager waits for the first to end.
 
-Reviews that the Manager held on its Tickets move to the new holder with them. A Ticket elsewhere that names the Manager as its Reviewer goes to its own supervisor, also on archive. The Manager's measure sources go to the new holder, or to the Chief when the Tickets are deleted. If a crash cuts a delete short, startup puts the files of a Manager that remains back, and removes those of a deleted one.
+On delete, reviews that the Manager held on its Tickets move to the new holder with them. A Ticket elsewhere that names the Manager as its Reviewer goes to its own supervisor, also on archive. On archive, the measure sources of the Manager and its Tickets stay and are not read. On delete, the Manager's measure sources go to the new holder, or to the Chief when the Tickets are deleted. If a crash cuts a delete short, startup puts the files of a Manager that remains back, and removes those of a deleted one.
 
 ## Launch setup
 
@@ -159,7 +161,7 @@ Chief and Manager recaps keep the time of their latest nonempty recap. Manager l
 
 - **No private API.** A Manager's power is exactly what the authority rule gives it over its current children.
 - **Notices are written with their cause.** A supervisor is never told about something that did not commit, and never misses something that did.
-- **Settlement pauses schedules.** Work in flight keeps its normal rules. Archive stops the Manager and leaves its Workers active.
+- **Settlement pauses schedules.** Work in flight keeps its normal rules. Archive stops the Manager and all its Workers.
 
 ## Code
 

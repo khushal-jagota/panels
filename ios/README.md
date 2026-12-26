@@ -1332,8 +1332,8 @@ the source conversation or Review controls. Global Settings uses the Chief conve
 Titles, controls and compact previews show only the link label. The app keeps the original
 text for edits, answers and Share delivery. Commands and code stay literal.
 
-An archived Manager's page stays readable. A line with the archive date and Restore takes the place of its
-composer. A message that waited offline is refused, and its words stay in its bubble for Try again after Restore.
+The page of an archived Manager, and of each Worker archived with it, stays readable. A line with the archive
+date and Restore takes the place of its composer. The proposal of such a Worker shows without its buttons. A message that waited offline is refused, and its words stay in its bubble for Try again after Restore.
 
 `ManagerRetirementModel` runs an archive or a delete, with the words and the rules of the web dialog
 (`docs/managers.md`). A delete that takes the Tickets sends the `confirmation` of the numbers on screen. If the

@@ -142,6 +142,13 @@ const INTENTS = {
       .map((row) => row.id),
     now,
   })),
+  /** The Tickets stop with their Manager, or come back with it. */
+  manager_archive_changed: intent(data.follow_manager_archive, ([manager_id, { now }], sql) => ({
+    ticket_ids: sql
+      .all<{ id: string }>('SELECT id FROM tickets WHERE manager_id=? ORDER BY id', [manager_id])
+      .map((row) => row.id),
+    now,
+  })),
   employee_configuration: intent(data.write_employee_configuration, ticket_and_options),
   conversation_started: intent(data.write_ticket_conversation_start, ticket_and_options),
   /** The User went back to an older guidance of a stage of this Worker type. */
@@ -294,7 +301,12 @@ const observe_ticket_needs: TicketObserver = (tx, change) => {
 };
 
 /** What a Ticket that leaves a settled Manager brings back to Review. */
-function returning_attention(tx: TransactionSql, { before, after }: ChangedTicket) {
+function returning_attention(
+  tx: TransactionSql,
+  intent: TicketIntent,
+  { before, after }: ChangedTicket,
+): readonly string[] {
+  if (intent === 'manager_archive_changed') return HELD_BY_SETTLEMENT;
   if (before === null || after === null || before.manager_id === after.manager_id) return [];
   const from = tx.get<{ settled: number }>('SELECT settled FROM managers WHERE id=?', [
     before.manager_id,
@@ -313,7 +325,7 @@ const observe_ticket_attention: TicketObserver = (tx, change) => {
         ticket.ticket_id,
         change.now,
         undefined,
-        returning_attention(tx, ticket),
+        returning_attention(tx, change.intent, ticket),
       );
 };
 
