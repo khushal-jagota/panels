@@ -18,6 +18,7 @@ export const copilot_driver: AgentDriver<null> = {
       default_path: '~/.copilot',
       isolated_directory_name: 'copilot',
       skills: { directory: 'skills', form: 'links' },
+      driver_folders: ['panels-home'],
     },
     // Copilot can keep its login in the keychain of the computer, outside this home.
     accounts: 'one',

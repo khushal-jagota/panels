@@ -28,6 +28,7 @@ import {
   remove_tree,
 } from '../executor/machine/removal/erase.ts';
 import { names_in, own_scratch_folders } from '../executor/machine/removal/owned.ts';
+import { account_driver_folders } from '../executor/machine/skills/legacy_server_links.ts';
 import { resolve_server_lifecycle_lease_path } from '../lifecycle/lease.ts';
 import { HELPER_APP_NAME } from '../memory/mac/helper_app.ts';
 import { copied_skill_source } from '../skills/native_publication.ts';
@@ -567,17 +568,14 @@ async function delete_everything(
 async function stays_for_others(host: HomeInstallHost, port: number): Promise<LeftThing[]> {
   const { uid, username } = userInfo();
   const at_home = (...names: string[]) => join(host.account_home, ...names);
-  const agents = 'The agents use it, also for work outside this home. The agents stay.';
   const administrator = `An administrator put it there, so only an administrator can delete it. This does it: sudo sh panels_keep_running.sh --remove ${username}`;
   const known: [string, string][] = [
     [at_home('.local/share/panels/backends'), 'The programs of the agents. The agents stay.'],
     [at_home('.local/share/panels/npm'), 'It updates the programs of the agents.'],
-    [at_home('.letta/panels-sessions'), agents],
-    [at_home('.letta/panels-unresolved'), agents],
-    [at_home('.local/share/mastracode/panels-sessions'), agents],
-    [at_home('.local/share/mastracode/panels-unresolved'), agents],
-    [at_home('.cline/panels-local-models'), agents],
-    [at_home('.copilot/panels-home'), agents],
+    ...account_driver_folders({ HOME: host.account_home }).map((path): [string, string] => [
+      path,
+      'The agents use it, also for work outside this home. The agents stay.',
+    ]),
     [
       resolve_server_lifecycle_lease_path(port),
       'An empty file. Only the port is in its name, so another program can use it.',
