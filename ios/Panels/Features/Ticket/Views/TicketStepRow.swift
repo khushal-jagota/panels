@@ -62,8 +62,10 @@ struct TicketStepRow: View {
                             .modifier(ProseLinkNavigation(dock: .ticketProposal(ticketID: ticket.id, source: proposal)))
                             .padding(.leading, 20)
                         if proposal.isBrief { WorkerSetupLine(ticket: ticket, refresh: refresh) }
-                        TicketDecisionDock(presentation: presentation, proposal: proposal, decision: decision)
-                            .padding(.bottom, 8).id(DecisionNoteInSight.target).padding(.bottom, -8)
+                        if ticket.managerArchivedAt == nil {
+                            TicketDecisionDock(presentation: presentation, proposal: proposal, decision: decision)
+                                .padding(.bottom, 8).id(DecisionNoteInSight.target).padding(.bottom, -8)
+                        }
                     } else if current {
                         if presentation.runsCommand {
                             Text("Running command").foregroundStyle(PanelsTheme.Web.tertiary).padding(.leading, 20)

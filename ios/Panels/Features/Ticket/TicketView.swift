@@ -128,7 +128,7 @@ struct TicketView: View {
                 TicketRecapText(text: detail.recap)
                     .modifier(RecapMenu(target: Principal(kind: "ticket", id: detail.id), refresh: load))
             }
-            if let reason = detail.workerErrorReason {
+            if detail.managerArchivedAt == nil, let reason = detail.workerErrorReason {
                 WorkerErrorCard(ticket: detail, reason: reason).id(reason)
             }
             if let wait = detail.githubWait {
@@ -147,7 +147,7 @@ struct TicketView: View {
                     ForEach(blockers, id: \.ticketId) { blocker in
                         let title = InlineMarkdown.label(blocker.title)
                         HStack(spacing: 0) {
-                            NavigationLink(value: AppRoute.ticket(blocker.ticketId)) { Text(title).multilineTextAlignment(.leading) }
+                            NavigationLink(value: AppRoute.ticket(blocker.ticketId)) { Text(blocker.archived == true ? "\(title) (archived)" : title).multilineTextAlignment(.leading) }
                                 .font(PanelsTheme.TypeScale.small).padding(.vertical, PanelsTheme.Space.xs)
                                 .pageActionMenu([[.copy], [.removeBlocker]], can: { $0 == .copy || !blockerRemoval.busy }) { action in
                                     if action == .removeBlocker { remove(blocker) }
@@ -167,7 +167,9 @@ struct TicketView: View {
                     }
                 }
             }
-            if detail.isBacklogged {
+            if detail.managerArchivedAt != nil {
+                Text("This task was archived with its Manager.").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
+            } else if detail.isBacklogged {
                 Text(WorkerGroup.backlogged.title).textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
             }
         }

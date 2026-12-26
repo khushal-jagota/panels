@@ -496,23 +496,20 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     '/managers/:item_id/archive',
     async (request, reply) => {
       if (!dictionaryBody(request.body, reply)) return;
-      const { tickets_to = null, ...rest } = request.body;
+      // An older iPhone app still names who takes the Tickets. They stay with the Manager.
+      const { tickets_to: _ignored, ...rest } = request.body;
       if (Object.keys(rest).length)
-        throw new PlannerError('validation', 'Only tickets_to is accepted');
-      const { manager, moved_ticket_ids } = await archive_manager(
+        throw new PlannerError('validation', 'An archive takes no options');
+      const manager = await archive_manager(
         conversations(services),
         database,
         request.params.item_id,
         {
-          tickets_to: tickets_to === null ? null : ticket_holder(tickets_to),
           principal: services.identity(request).principal,
           now: () => clock.nowUnix(),
         },
       );
-      return {
-        ...database.read((sql) => views.manager_detail(sql, manager.id)),
-        moved_ticket_ids,
-      };
+      return database.read((sql) => views.manager_detail(sql, manager.id));
     },
   );
   app.post<{ Params: { item_id: string } }>('/managers/:item_id/restore', async (request) =>

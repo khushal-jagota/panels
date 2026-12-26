@@ -188,7 +188,7 @@ private struct ConversationInPage: View {
         .accessibilityElement(children: .contain).accessibilityIdentifier("conversation-in-page")
     }
 
-    private var archived: Bool { if case .manager(let id) = owner { store.archivedAt(id) != nil } else { false } }
+    private var archived: Bool { store.archivedManager(of: owner) != nil }
 }
 
 /// The page's top line, which the page's name joins while its chat is open.
@@ -316,7 +316,7 @@ struct ConversationScreen: View {
     @Environment(AppStore.self) private var store
     @Environment(\.conversationModels) private var conversationModels
     private var model: ConversationModel { linked ? ownModel : sharedModel ?? conversationModels?.model(for: owner) ?? ownModel }
-    private var archived: Bool { if case .manager(let id) = owner { store.archivedAt(id) != nil } else { false } }
+    private var archived: Bool { store.archivedManager(of: owner) != nil }
     private var speech: VoiceRecorder { linked ? ownSpeech : sharedSpeech ?? conversationModels?.speech(for: owner) ?? ownSpeech }
 
     var body: some View {

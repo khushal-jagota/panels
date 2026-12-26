@@ -62,7 +62,7 @@ struct ArchivedManagersView: View {
             }
             Group {
                 if let archivedAt = manager.archivedAt {
-                    Text(ManagerRetirementWords.archived(archivedAt, done: manager.done)).foregroundStyle(PanelsTheme.faint)
+                    Text(ManagerRetirementWords.archived(archivedAt, tickets: manager.tickets)).foregroundStyle(PanelsTheme.faint)
                 }
                 if failure?.id == manager.id, let message = failure?.message {
                     Text(message).textSelection(.enabled).foregroundStyle(PanelsTheme.error)

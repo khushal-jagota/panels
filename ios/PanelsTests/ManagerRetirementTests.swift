@@ -103,7 +103,7 @@ import os
     }
 
     func testArchiveSendsOnceAndFailsOnlyWhenTheManagerIsStillThereAndActive() async throws {
-        let write = #"POST /api/managers/garden/archive {"tickets_to":"chief"}"#
+        let write = #"POST /api/managers/garden/archive {}"#
         for (answer, failure) in [(ManagerHome.Answer.works, nil), (.droppedButDone, nil), (.refusedButDone, nil),
                                   (.refused, ManagerHome.no), (.dropped, ManagerRetirementWords.lostConnection)] {
             home.state.withLock { $0 = ManagerHome.State(); $0.answer = answer }
@@ -155,10 +155,10 @@ import os
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Europe/London")!
         let day = Date(timeIntervalSince1970: 1_783_180_800)
-        func archived(_ now: Date, _ done: Int) -> String {
-            Words.archived(day.timeIntervalSince1970, done: done, now: now, calendar: calendar, locale: Locale(identifier: "en_GB"))
+        func archived(_ now: Date, _ tickets: Int) -> String {
+            Words.archived(day.timeIntervalSince1970, tickets: tickets, now: now, calendar: calendar, locale: Locale(identifier: "en_GB"))
         }
-        XCTAssertEqual(archived(day, 1), "Archived 4 July, 1 done task")
+        XCTAssertEqual(archived(day, 1), "Archived 4 July with 1 task")
         XCTAssertEqual(archived(day.addingTimeInterval(300 * 86400), 0), "Archived 4 July 2026")
     }
 
