@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import type { Locator } from '@playwright/test';
 import { openConversationLayer } from './support/conversation.ts';
+import { keepHttpRequests } from './support/live_socket.ts';
 import { api, connectedMessage, expect, managerPrincipal, openPage, test, withDatabase } from './support/fixtures.ts';
 
 // Risk: a page can do more than the agent that wrote it, or it stops working for no reason. Gap: only
@@ -213,5 +214,22 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
   expect(await lone.evaluate(async () => (await fetch('/api/agent-access')).status)).toBe(200);
   await lone.goto(server.base + address('next.html'));
   await expect.poll(() => heard).toContain('/picture');
+  // Its answer goes with the press. A delivery that fails does not send the same press again.
+  const context = await newContext();
+  await keepHttpRequests(context);
+  const page = await context.newPage();
+  const sent: string[] = [];
+  await page.route(/\/conversation\/send$/, (route) => {
+    sent.push(route.request().postDataJSON().content[0].text);
+    return route.fulfill({ json: { conversation_id: 'ferns', fate: 'refused', refusal_reason: 'write_to_backend_failed' } });
+  });
+  await page.goto(`${server.base}/#/workspace/manager/${id}`);
+  await openConversationLayer(page);
+  const chat = page.locator('[data-chat-page]');
+  await expect(chat.frameLocator('iframe').locator('#ran')).toHaveText('Run');
+  await chat.frameLocator('iframe').getByRole('button', { name: 'Large' }).click();
+  await expect(chat.locator('[data-answers-bar]')).toContainText('Fern: Large');
+  await page.waitForTimeout(1000);
+  expect(sent).toEqual(['Answers:\n- Fern: Large']);
   outside.close();
 });
