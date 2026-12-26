@@ -9,6 +9,7 @@ import type { AgentTokens } from './agent_tokens.ts';
 import type { AgentWork, MemoryAgents } from './agents/agents.ts';
 import { SilentModel, type Brain } from './brain/brain.ts';
 import { DiskIsFull } from './brain/programs.ts';
+import { TooLittleRam } from './brain/ram.ts';
 import { Claims } from './claims.ts';
 import {
   MAC_SOURCES,
@@ -89,11 +90,22 @@ const model_choices = ({ notes_model, memory_model }: MemoryChoices): ModelChoic
   middle: memory_model,
 });
 
+type StartProblem = Extract<
+  MemoryProblem,
+  { kind: 'did_not_start' | 'disk_is_full' | 'too_little_ram' }
+>;
+function start_problem(error: unknown): StartProblem {
+  if (error instanceof DiskIsFull) return { kind: 'disk_is_full' };
+  if (!(error instanceof TooLittleRam)) return { kind: 'did_not_start', copied_at: null };
+  const { free_bytes, needed_bytes } = error;
+  return { kind: 'too_little_ram', free_bytes, needed_bytes };
+}
+
 /** What the person chose, who can use the memory, when the night runs and what the page says. */
 export class MemoryService {
   readonly #options: MemoryServiceOptions;
   readonly #claims: Claims;
-  #start_problem: 'did_not_start' | 'disk_is_full' | null = null;
+  #start_problem: StartProblem | null = null;
   /** Why the first start failed. The next change of the person clears it. */
   #setup_problem: MemoryProblem | null = null;
   #models_are_missing = false;
@@ -390,12 +402,13 @@ export class MemoryService {
     if (choices.setup_step !== null) return this.#setup_problem;
     if (!choices.enabled) return this.#old_copy();
     if (!brain.available) return { kind: 'not_in_package' };
-    // Before the models: without a model the memory still searches, and with a full disk it does not.
-    if (this.#start_problem === 'disk_is_full') return { kind: 'disk_is_full' };
+    // Before the models: without a model the memory still searches, and without room it does not.
+    if (this.#start_problem && this.#start_problem.kind !== 'did_not_start')
+      return this.#start_problem;
     const { problem } = await agents.models(model_choices(choices));
     if (problem !== null) return problem;
     const state = this.#state;
-    if (this.#start_problem === 'did_not_start')
+    if (this.#start_problem !== null)
       return {
         kind: 'did_not_start',
         copied_at: this.#options.folder.loads_copy ? this.#copied_at : null,
@@ -486,7 +499,10 @@ export class MemoryService {
     const is_setup = choices.setup_step !== null;
     let problem: MemoryProblem | null = null;
     try {
-      if (is_setup) problem = await agents.check(model_choices(choices));
+      if (is_setup) {
+        await brain.check_ram();
+        problem = await agents.check(model_choices(choices));
+      }
       if (this.#closed) return;
       if (problem === null) await this.#run_brain(choices);
       this.#start_problem = null;
@@ -498,11 +514,7 @@ export class MemoryService {
         problem = agents.did_not_answer(silent.backend_key);
         this.#start_problem = null;
       } else {
-        problem =
-          error instanceof DiskIsFull
-            ? { kind: 'disk_is_full' }
-            : { kind: 'did_not_start', copied_at: null };
-        this.#start_problem = problem.kind;
+        problem = this.#start_problem = start_problem(error);
       }
       await Promise.all([agents.stop(), search.stop()]);
     }
