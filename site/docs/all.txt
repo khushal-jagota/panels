@@ -85,14 +85,13 @@ You say what you want and why, for your code, your mail, your research or a trip
 
 ## Why it works
 
+- **You work at a higher level.** You decide what matters and what good looks like. You go as deep as you like into one thing, and come back up. What Regular Staff is has the whole idea on one page.
 - **Your staff can do almost anything.** They also find what there is to do, such as the bugs that your users write about. What your staff can do
 - **They can get to it.** Your accounts and your computers: all of them, or only what you allow. You can connect more than 1,700 services. Connections
 - **You set it up by talking.** Tell them exactly how, or let them work it out. They ask when something is new, and remember the answer. You set it up by talking
 - **It is calm, by design.** Your attention goes to the right place. The whole app is designed so that you hold less in your head: one thing at a time, the point first, and quiet when nothing needs you. How Regular Staff reduces cognitive load
 - **The work gets good before you see it.** Somebody who did not do the work checks it, and it goes back until it is right. How the work gets good
 - **They need you less over time.** First you approve each answer to a customer. Later they can answer at night without you, and you look at a few if you want to. How Regular Staff becomes more autonomous without you losing control
-
-What Regular Staff is has the whole idea on one page.
 
 ## Begin
 
@@ -141,7 +140,7 @@ It is as simple as talking to a person in your team. Say what you want, and they
 
 You begin with The Boss. It is your first Manager and your main one, the Manager of the Managers. Each Manager looks after one line of work, and a Worker does one piece of it.
 
-## Your attention goes to the right place
+## The app is designed for a clear head
 
 Twenty agents can be harder on you than one, if you must follow them all. So we designed the whole app around what you have to hold in your head:
 
@@ -620,7 +619,7 @@ If you must read all that your agents make, you are the slowest part of the work
 
 Say that you rent out two holiday flats, and guests write at all hours. You ask for a Manager that looks after their mail.
 
-1. **It starts from what is there.** You say: "Read how I answered before." So the first answers sound like you, and they wait for your yes.
+1. **It starts from what is there.** You say: "Read how I answered before." So the first answers sound like you, and they can wait for your yes on the first evening.
 2. **It asks what only you know.** "Can guests leave their bags after 11?" You say: "Yes, until 4, if nobody arrives that day."
 3. **It remembers.** The Manager writes your answer down in its own files, and reads them again each time it starts. The next guest who asks about bags gets the right answer. So does the one who asks about a bicycle, because the Manager uses what you said for a case that is close to it.
 4. **It asks again when something is new.** A guest wants to stay for three months. You never spoke about that, so it comes to you.
@@ -628,7 +627,7 @@ Say that you rent out two holiday flats, and guests write at all hours. You ask 
 
 From then on, a guest who writes at 3 in the morning can have an answer a few minutes later, while you sleep. If you like to keep an eye on it, say: "Show me three of your answers each Friday."
 
-For the last step, you also allow the mail account to send without a question, in Connections. And the computer with your agents must be awake at that hour. A Linux server is, day and night.
+For the last step, you also allow the mail account to send without a question, in Connections. That permission is for all mail from the account. Which answers go out is what you told the Manager, so begin with the usual ones. And the computer with your agents must be awake at that hour. A Linux server is, day and night.
 
 ## You choose how much you see
 
@@ -2342,11 +2341,13 @@ Address: https://regularstaff.com/docs/costs-and-limits
 
 Regular Staff is free. For the agents, you pay only your AI company, on the account that you already have. Regular Staff sends you no bill.
 
-A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. The Boss and your Managers use a part of it too, for the planning and the checks that you would otherwise do yourself.
-
 You can see how much your agents use and how much is left, and you can [get more out of your plan](#get-more-out-of-your-plan).
 
 One thing that you can choose to add costs money elsewhere: a server that you rent to run the agents.
+
+## The same work uses about as much as in any other app
+
+A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. The Boss and your Managers use a part of it too, for the planning and the checks that you would otherwise do yourself.
 
 ## What you pay, and what runs out
 
@@ -2429,7 +2430,9 @@ Regular Staff takes much of that off you:
 - The work can start and go on without you, and it does not have to be code.
 - What needs you from Claude Code and from Codex is in one place, Review.
 
-And it is designed for many agents. One thing comes to you at a time, with the point first and the work itself in front of you. The rest stays quiet, and you can open it whenever you like. How Regular Staff reduces cognitive load shows what we did for that.
+## The app is designed for a clear head
+
+One thing comes to you at a time, with the point first and the work itself in front of you. The rest stays quiet, and you can open it whenever you like. How Regular Staff reduces cognitive load shows how it looks.
 
 ## But Claude Code can start subagents too
 
@@ -2439,7 +2442,9 @@ A Manager stays. It looks after a line of work for months, such as your app or y
 
 ## If you use only one or two agents
 
-You gain from the first job that comes back. Say that you check the mail from your customers each morning with an agent. Now you start it, explain it and check it each time. A Manager begins with how you answered before, so the first evening already gives you more than a new chat. After that it starts by itself, knows what you said yesterday, and shows you only the answers that need you.
+You gain from the first job that comes back. Say that you answer the mail from your customers with an agent. Now you start it, explain it and check it each time.
+
+**On the first evening,** a Manager reads how you answered before, and writes answers in your tone to the mails that wait. **After that,** it starts by itself, knows what you said yesterday, and shows you only the answers that need you.
 
 You can still work side by side with one agent. Open any Worker, read each step, and write to it while it works. Your Claude Code and Codex also stay as they are, for the work that you want to do by hand.
 
@@ -2641,13 +2646,15 @@ Now say that you also want new prices on the website, a fix for a broken link an
 
 Each piece of work gets its own agent. The four do not mix in one long chat. When one needs you, it shows in one list, Review, and you do not have to open each chat to look.
 
-The app is designed so that you hold less in your head: what needs you comes one at a time, with the work itself in front of you, and the rest stays quiet. We think that this is one of the best reasons to choose Regular Staff. How Regular Staff reduces cognitive load shows it.
-
 You also do not have to check all of it. Each step of a job is a stage, and you choose who checks it:
 
 - **You,** where your taste or your aim matters, such as how the booking form looks.
 - **A Manager,** where someone can compare the work with what you asked. It approves the work or sends it back.
 - **None,** where a mistake costs little. The work goes on at once.
+
+## The app is designed for a clear head
+
+Twenty agents can be harder on you than one, if you must follow them all. So the whole app is designed around what you have to hold in your head. What needs you comes one at a time, with the point first and the work itself in front of you. The rest stays quiet. We think that this is one of the best reasons to choose Regular Staff, and How Regular Staff reduces cognitive load shows how it looks.
 
 ## What a bot does better
 
@@ -2733,13 +2740,15 @@ Many coding apps can make a plan first too. Some can also hold work at steps. [W
 
 Each job has a set of steps, called stages, and each step has a Reviewer: you, a Manager, another agent or None. A Manager is an agent that reads a result, and approves it or sends it back. With None, the work goes on at once.
 
-When a job comes back every day, a Manager can start it, check it and use what you told it before. With ten jobs, it answers the small steps, and you see the ones that you kept. A Worker can still ask you a question.
-
-The app is designed so that you hold less in your head: what needs you comes one at a time, with the work itself in front of you, and the rest stays quiet. We think that this is one of the best reasons to choose Regular Staff. How Regular Staff reduces cognitive load shows it. More agents. Less to watch.
+When a job comes back every day, a Manager can start it, check it and use what you told it before. With ten jobs, it answers the small steps, and you see the ones that you kept. A Worker can still ask you a question. More agents. Less to watch.
 
 You also do not have to bring every job yourself. A Manager can find the bugs in the mail from your users and in your error reports, and put the worst first.
 
 The work also does not have to be code. A Manager can look after your mail, your research or your next event in the same way, from the first day. It can use the accounts that you connect, and it can start the work by itself. You do not have to teach it first: the Manager learns the work with you.
+
+## The app is designed for a clear head
+
+Twenty agents can be harder on you than one, if you must follow them all. So the whole app is designed around what you have to hold in your head. What needs you comes one at a time, with the point first and the work itself in front of you. The rest stays quiet. We think that this is one of the best reasons to choose Regular Staff, and How Regular Staff reduces cognitive load shows how it looks.
 
 ## When a coding app is better
 

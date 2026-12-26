@@ -16,7 +16,9 @@ Regular Staff takes much of that off you:
 - The work can [[How Regular Staff becomes more autonomous without you losing control|start and go on without you]], and it does not have to be code.
 - What needs you from Claude Code and from Codex is in one place, [[Review]].
 
-And it is designed for many agents. One thing comes to you at a time, with the point first and the work itself in front of you. The rest stays quiet, and you can open it whenever you like. [[How Regular Staff reduces cognitive load]] shows what we did for that.
+## The app is designed for a clear head
+
+One thing comes to you at a time, with the point first and the work itself in front of you. The rest stays quiet, and you can open it whenever you like. [[How Regular Staff reduces cognitive load]] shows how it looks.
 
 ## But Claude Code can start subagents too
 
@@ -26,7 +28,9 @@ A Manager stays. It looks after a line of work for months, such as your app or y
 
 ## If you use only one or two agents
 
-You gain from the first job that comes back. Say that you check the mail from your customers each morning with an agent. Now you start it, explain it and check it each time. A Manager begins with how you answered before, so the first evening already gives you more than a new chat. After that it starts by itself, knows what you said yesterday, and shows you only the answers that need you.
+You gain from the first job that comes back. Say that you answer the mail from your customers with an agent. Now you start it, explain it and check it each time.
+
+**On the first evening,** a Manager reads how you answered before, and writes answers in your tone to the mails that wait. **After that,** it starts by itself, knows what you said yesterday, and shows you only the answers that need you.
 
 You can still work side by side with one agent. Open any Worker, read each step, and [[Talk to an agent|write to it while it works]]. Your Claude Code and Codex also stay as they are, for the work that you want to do by hand.
 

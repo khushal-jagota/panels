@@ -3,11 +3,13 @@ description: Regular Staff is free. You pay your AI company, and you can see and
 ---
 Regular Staff is free. For the agents, you pay only your AI company, on the account that you already have. Regular Staff sends you no bill.
 
-A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. The Boss and your Managers use a part of it too, for the planning and the checks that you would otherwise do yourself.
-
 You can see how much your agents use and how much is left, and you can [get more out of your plan](#get-more-out-of-your-plan).
 
 One thing that you can choose to add costs money elsewhere: a server that you rent to run the agents.
+
+## The same work uses about as much as in any other app
+
+A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. The Boss and your Managers use a part of it too, for the planning and the checks that you would otherwise do yourself.
 
 ## What you pay, and what runs out
 

@@ -25,7 +25,7 @@ It is as simple as talking to a person in your team. Say what you want, and they
 
 You begin with [[The Boss]]. It is your first Manager and your main one, the Manager of the Managers. Each [[Managers|Manager]] looks after one line of work, and a [[Workers|Worker]] does one piece of it.
 
-## Your attention goes to the right place
+## The app is designed for a clear head
 
 Twenty agents can be harder on you than one, if you must follow them all. So we designed the whole app around what you have to hold in your head:
 

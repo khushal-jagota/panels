@@ -7,14 +7,13 @@ You say what you want and why, for your code, your mail, your research or a trip
 
 ## Why it works
 
+- **You work at a higher level.** You decide what matters and what good looks like. You go as deep as you like into one thing, and come back up. [[What Regular Staff is]] has the whole idea on one page.
 - **Your staff can do almost anything.** They also find what there is to do, such as the bugs that your users write about. [[What your staff can do]]
 - **They can get to it.** Your accounts and your computers: all of them, or only what you allow. You can connect [[What you can connect|more than 1,700 services]]. [[Connections]]
 - **You set it up by talking.** Tell them exactly how, or let them work it out. They ask when something is new, and remember the answer. [[You set it up by talking]]
 - **It is calm, by design.** Your attention goes to the right place. The whole app is designed so that you hold less in your head: one thing at a time, the point first, and quiet when nothing needs you. [[How Regular Staff reduces cognitive load]]
 - **The work gets good before you see it.** Somebody who did not do the work checks it, and it goes back until it is right. [[How the work gets good]]
 - **They need you less over time.** First you approve each answer to a customer. Later they can answer at night without you, and you look at a few if you want to. [[How Regular Staff becomes more autonomous without you losing control]]
-
-[[What Regular Staff is]] has the whole idea on one page.
 
 ## Begin
 

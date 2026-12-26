@@ -33,13 +33,15 @@ Now say that you also want new prices on the website, a fix for a broken link an
 
 Each piece of work gets its own agent. The four do not mix in one long chat. When one needs you, it shows in one list, [[Review]], and you do not have to open each chat to look.
 
-The app is designed so that you hold less in your head: what needs you comes one at a time, with the work itself in front of you, and the rest stays quiet. We think that this is one of the best reasons to choose Regular Staff. [[How Regular Staff reduces cognitive load]] shows it.
-
 You also do not have to check all of it. Each step of a job is a [[Stages|stage]], and you choose who checks it:
 
 - **You,** where your taste or your aim matters, such as how the booking form looks.
 - **A Manager,** where someone can compare the work with what you asked. It approves the work or sends it back.
 - **None,** where a mistake costs little. The work goes on at once.
+
+## The app is designed for a clear head
+
+Twenty agents can be harder on you than one, if you must follow them all. So the whole app is designed around what you have to hold in your head. What needs you comes one at a time, with the point first and the work itself in front of you. The rest stays quiet. We think that this is one of the best reasons to choose Regular Staff, and [[How Regular Staff reduces cognitive load]] shows how it looks.
 
 ## What a bot does better
 
