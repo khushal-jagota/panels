@@ -37,7 +37,9 @@ JOB=regular-staff-setup.service
 RUN=/run/regular-staff-setup
 NOTE_FOLDER=/var/lib/regular-staff-setup
 NOTE="$NOTE_FOLDER/unfinished"
-MINIMUM_DISK_MIB=9216
+# A first look, before anything changes. panels_install.py then checks the exact need of the release,
+# which was 2.5 GB in December 2026. The rest is for git, cron and Tailscale.
+MINIMUM_DISK_MIB=3072
 MINIMUM_MEMORY_MIB=1700
 WAIT_SECONDS=900
 INSTALL_SECONDS=1800
@@ -321,8 +323,18 @@ print("ours" if any(name.endswith(":443") for name in config.get("Web") or {}) e
       case "$(serve_use)" in free | taken) ;; *) return 1 ;; esac
     fi
   }
+  # An install that broke off left its mark, or nothing yet. Its home never started. The installer
+  # looks at the folder again, and refuses if an install still works or if the folder holds work.
+  broken_off=''
+  mark=installation-unfinished.json
+  if [ -d "$home_root" ] && [ ! -L "$home_root" ]; then
+    if [ -f "$home_root/$mark" ] || [ -z "$(ls -A "$home_root" | grep -vxF "$mark.new")" ]; then
+      broken_off=1
+      echo "Remove what an install that broke off left."
+    fi
+  fi
   unfinished=''
-  if [ -e "$home_root" ] && note_fits; then
+  if [ -e "$home_root" ] && [ -z "$broken_off" ] && note_fits; then
     unfinished=1
     echo "Continue a setup that did not finish."
   fi
@@ -332,7 +344,7 @@ print("ours" if any(name.endswith(":443") for name in config.get("Web") or {}) e
     getent passwd | cut -d: -f6 | sort -u | while read -r folder; do
       if [ -z "$folder" ] || [ "$folder" = / ]; then continue; fi
       for path in "$folder/.local/share/panels-home" "$folder"/.config/systemd/user/*.stall-watchdog.service; do
-        if [ -n "$unfinished" ]; then
+        if [ -n "$unfinished$broken_off" ]; then
           case "$path" in
             "$home_root" | "$home_dir/.config/systemd/user/${HOME_SERVICE%.service}.stall-watchdog.service") continue ;;
           esac
@@ -356,7 +368,7 @@ sys.exit(settings.get("trusted_ingress_canonical_origin") != sys.argv[2])
     fi
     fail home-exists "Regular Staff is already on this server, in $found. Nothing was changed."
   fi
-  if [ ! -e "$home_root" ]; then
+  if [ ! -e "$home_root" ] || [ -n "$broken_off" ]; then
     "$python" -c '
 import socket, sys
 with socket.socket() as listener:
@@ -468,8 +480,7 @@ with socket.socket() as listener:
       PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 XDG_RUNTIME_DIR="/run/user/$home_uid" \
       DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$home_uid/bus" "$@"
   }
-  # Debian 13 keeps /tmp in memory, at half the RAM, and the release download alone needs about 2
-  # GB.
+  # Debian 13 keeps /tmp in memory, at half the RAM, which can be too small for the install.
   work=$(as_home mktemp -d "$home_dir/.panels-setup.XXXXXX")
 
   # The home also works without this protection, so a failure does not stop the setup.
@@ -480,7 +491,7 @@ with socket.socket() as listener:
   fi
 
   report step installing
-  if [ -e "$home_root" ]; then
+  if [ -e "$home_root" ] && [ -z "$broken_off" ]; then
     as_home systemctl --user is-active --quiet "$HOME_SERVICE" \
       || fail home-not-running "Regular Staff in $home_root is not running. Start it, then try again."
     echo "Regular Staff is already installed in $home_root."
@@ -488,6 +499,7 @@ with socket.socket() as listener:
     as_home curl --disable --fail --silent --show-error --location --proto '=https' \
       --proto-redir '=https' --max-time 120 --output "$work/panels_install.py" "$INSTALLER_URL"
     set -- "$python" "$work/panels_install.py" home
+    if [ -n "$broken_off" ]; then set -- "$@" --remove-unfinished; fi
     if [ -n "$time_zone" ]; then set -- "$@" --time-zone "$time_zone"; fi
     # `timeout` passes on the end of a terminal, and the installer cannot undo its work after that.
     # Ctrl-C and a stop reach the installer itself, so this program only waits for it.

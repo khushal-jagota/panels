@@ -122,7 +122,9 @@ const REPLACED_MESSAGE = 'The machine process that owned this agent was replaced
 /** Says when the machine must bring a moved Ticket's files or a moved home before the start. */
 type TicketFilesSupplier = (
   start: ResolvedConversationStart,
-) => ReturnType<typeof moved_files_request> | ReturnType<typeof awaited_home_request>;
+) =>
+  | ReturnType<typeof moved_files_request>
+  | (ReturnType<typeof awaited_home_request> & { manager_frame?: string });
 export class MachineRemoteChild implements BackendChild {
   readonly reference: ChildReference;
   readonly event_sink: BackendEventSink | null;

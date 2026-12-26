@@ -1,6 +1,7 @@
 /**
  * Deletes what Regular Staff put on this machine. Each step can run again after a failure or a
- * restart. The person's files, the agents, their sign-ins and Tailscale are never named.
+ * restart. The person's files, the agents, their own sign-ins and Tailscale are never named. The
+ * logins of added accounts are in this machine's folder, and `sign_out.ts` ends them first.
  */
 import { spawn } from 'node:child_process';
 import { lstat, readFile, readlink, realpath, rm, rmdir, unlink } from 'node:fs/promises';

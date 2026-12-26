@@ -1,7 +1,7 @@
 ---
-description: One agent with one job, which stops where someone must say yes.
+description: One agent with one job. It takes the job to the end, and brings you what needs you.
 ---
-You do not have to watch a Worker. It has one job, and it stops where someone must say yes.
+A Worker has one job and takes it to the end. What needs you comes to you on the way, and the rest goes on without you.
 
 A Worker is an agent that [[The Boss]] or a [[Managers|Manager]] starts to do one piece of work. You set up nothing. You see it in the sidebar, under the one that started it.
 
@@ -13,7 +13,7 @@ Say you ask for this: "Let people reset their password from the app." A Manager 
 
 The job is written down as a [[Tickets|Ticket]], and it is cut into [[Stages|stages]]. A stage ends with something that you can judge. The type of the Worker sets the stages. A Coder, for example, says what it will change before it writes code.
 
-Each stage can have a [[Reviewers|Reviewer]]: you, The Boss or the Manager. At each stage with a Reviewer, the Worker waits for a yes. So a wrong plan can be corrected before anything is built, and you check results only at your own stages.
+Each stage can have a [[Reviewers|Reviewer]]: you, The Boss or the Manager. You choose the stages that come to you, and a Manager takes the others. So your time goes to the moments where your word counts.
 
 In this example, you are the Reviewer of the plan and of the finished change. You read the plan and say yes. The Worker builds the change, checks it and shows you the result.
 

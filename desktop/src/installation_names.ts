@@ -1,0 +1,20 @@
+// The names on a person's computer that this app uses. This is a copy of a part of
+// server/installation/names.ts, and server/installation/names.test.ts compares the two.
+export interface InstalledName {
+  /** A new install writes this one. */
+  readonly newest: string;
+  /** An older home or machine can still have one of these. */
+  readonly earlier: readonly string[];
+}
+export const INSTALLED_NAMES = {
+  mac_home_folder: { newest: 'Library/Application Support/PanelsHome', earlier: [] },
+  linux_home_folder: { newest: '.local/share/panels-home', earlier: [] },
+  home_service: { newest: 'com.panels.home', earlier: [] },
+  command: { newest: '.local/bin/panels', earlier: [] },
+  mac_joined_machine_data_folder: { newest: 'Library/Application Support/Panels/executor-typescript', earlier: [] },
+  mac_joined_machine_program_folder: { newest: 'Deployments/PanelsExecutorTypeScript', earlier: [] },
+  mac_joined_machine_app: { newest: 'Panels TypeScript.app', earlier: [] },
+  mac_joined_machine_job: { newest: 'com.panels.executor.typescript', earlier: [] },
+  installer_hidden_folder_prefix: { newest: '.panels-home-admission-', earlier: [] },
+  app_temporary_folder_prefix: { newest: 'panels-this-mac-', earlier: [] },
+} satisfies Record<string, InstalledName>;

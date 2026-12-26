@@ -4,20 +4,21 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { createHash } = require('node:crypto');
-const { execFileSync } = require('node:child_process');
-const { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } = require('node:fs');
+const { execFileSync, spawnSync } = require('node:child_process');
+const { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } = require('node:fs');
 const os = require('node:os');
 const { join } = require('node:path');
 
-const { ThisMacQuestion } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_mac/question.js'));
-const { canJoinHome, ThisMacSetup } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_mac/setup.js'));
+const { ThisMacQuestion } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_computer/question.js'));
+const { canJoinHome, removeSetupLeftovers, ThisMacSetup } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_computer/setup.js'));
 const MARK = 'installation-unfinished.json';
 
 /** The installer stand-in records its request and answers as the test asks. */
 const INSTALLER = `
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 const request = JSON.parse(readFileSync(0, 'utf8'));
 const folder = process.env.PANELS_TEST_SETUP_FOLDER;
+writeFileSync(folder + '/folder-names-installer', String(existsSync('installer-' + process.pid)));
 writeFileSync(folder + '/request.json', JSON.stringify(request));
 console.log('Starting Regular Staff.');
 const refusal = readFileSync(folder + '/refusal', 'utf8');
@@ -415,4 +416,113 @@ test('a full disk or an old macOS stops the setup before the download, and an ol
   assert.equal(canJoinHome(), false);
   assert.equal((await mac.setup.start()).problem, 'Regular Staff needs macOS 15 or newer on this Mac.');
   assert.equal((await mac.setup.join({})).problem, 'Regular Staff needs macOS 15 or newer on this Mac.');
+});
+
+// Risk: the installer runs from the app's folder. An app that starts again must not delete it under
+// an installer that went on alone.
+test('the app removes the folders of stopped installs at its start, and none that a process still uses', async (t) => {
+  const mac = fixture(t);
+  const temporary = join(mac.folder, 'temporary');
+  mkdirSync(temporary);
+  for (const name of ['TMPDIR', 'XDG_CACHE_HOME']) {
+    const before = process.env[name];
+    process.env[name] = temporary;
+    t.after(() => { if (before === undefined) delete process.env[name]; else process.env[name] = before; });
+  }
+  const gone = spawnSync(process.execPath, ['-e', '']).pid;
+  const folder = (parent, name, { installer, beforeStart } = {}) => {
+    mkdirSync(join(parent, name, 'payload'), { recursive: true });
+    if (installer) writeFileSync(join(parent, name, `installer-${installer}`), '');
+    if (beforeStart) utimesSync(join(parent, name), 1, 1);
+  };
+  folder(temporary, `panels-this-mac-${gone}-AbC123`, { installer: gone });
+  folder(temporary, `panels-this-mac-${gone}-InUse1`, { installer: process.pid, beforeStart: true });
+  folder(temporary, `panels-this-mac-${process.pid}-AbC123`);
+  folder(temporary, 'panels-this-mac-AbC123');
+  folder(temporary, 'panels-this-mac-old123', { beforeStart: true });
+  folder(temporary, 'of-another-program', { beforeStart: true });
+  folder(mac.folder, `.panels-home-admission-${gone}-AbC123`);
+  folder(mac.folder, `.panels-home-admission-${process.pid}-AbC123`);
+  await removeSetupLeftovers();
+  assert.deepEqual(readdirSync(temporary).sort(), [
+    'of-another-program', `panels-this-mac-${gone}-InUse1`, `panels-this-mac-${process.pid}-AbC123`, 'panels-this-mac-AbC123',
+  ].sort());
+  assert.deepEqual(readdirSync(mac.folder).filter((name) => name.startsWith('.')), [`.panels-home-admission-${process.pid}-AbC123`]);
+
+  // A real run names its two processes before the installer does its work.
+  assert.equal((await mac.setup.start()).phase, 'done');
+  const { archive } = mac.installed();
+  assert.match(archive, new RegExp(`/panels-this-mac-${process.pid}-\\w{6}/runtime.tar.gz$`));
+  assert.equal(readFileSync(join(mac.folder, 'folder-names-installer'), 'utf8'), 'true');
+  assert(!existsSync(join(archive, '..')), 'the folder goes with the run');
+});
+
+// Risk: silence, a refusal that passes or a sleep of the Mac throws the download away.
+test('a download waits through silence, refusals that pass and a sleep, and gives up after 5 minutes awake', async (t) => {
+  const mac = fixture(t);
+  const bytes = Buffer.from(await mac.zip().arrayBuffer());
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const realNow = Date.now;
+  let asleep = 0;
+  t.mock.method(Date, 'now', () => realNow() + asleep);
+  const turn = () => new Promise((done) => setImmediate(done));
+  // The false clock runs only while the setup waits for GitHub. A slow disk then costs no false time.
+  let waits = false;
+  const run = async () => {
+    let ended = null;
+    waits = false;
+    mac.setup.start().then((view) => { ended = view; });
+    while (!ended) {
+      for (let turns = 0; turns < 5; turns++) await turn();
+      if (waits && !ended) t.mock.timers.tick(500);
+    }
+    return ended;
+  };
+  const rest = (body) => new Response(body, { status: 206, headers: { 'content-range': `bytes 100-${bytes.length - 1}/${bytes.length}` } });
+  const silent = () => rest(new ReadableStream({}));
+  mac.fixedAnswers['installation-files/newest.json'] = () => Response.json(mac.publication);
+  const file = `server-${mac.sha}-123-1/mac-home.zip`;
+  const start = () => {
+    let sent = false;
+    return new Response(new ReadableStream({ pull: (stream) => {
+      // The setup asks for more only after it wrote the first part.
+      if (sent) { waits = true; return new Promise(() => {}); }
+      sent = true;
+      stream.enqueue(bytes.subarray(0, 100));
+    } }, { highWaterMark: 0 }));
+  };
+
+  let ranges = [];
+  let answers = [
+    start,
+    () => new Response('', { status: 503 }),
+    // The Mac sleeps for an hour: the clock goes on, and no timer does.
+    () => { asleep += 3_600_000; return new Response('', { status: 429 }); },
+    () => { throw new TypeError('fetch failed'); },
+    () => { waits = false; return rest(bytes.subarray(100)); },
+  ];
+  mac.fixedAnswers[file] = (init) => { ranges.push(init.headers.Range); return answers.shift()(); };
+  const view = await run();
+  assert.equal(view.phase, 'done', view.problem);
+  assert.equal(view.downloaded, bytes.length);
+  assert.deepEqual(ranges, [undefined, ...Array(4).fill('bytes=100-')]);
+  assert.ok(mac.views.some((shown) => shown.no_connection), 'the page says that there is no connection');
+  assert.equal(view.no_connection, undefined);
+
+  // A silent request ends after 15 seconds, and the next one starts 3 seconds later.
+  for (const [answer, most, problem] of [
+    [silent, 300 / 18, /^The download stopped before its end\. Check the internet connection/],
+    [() => new Response('', { status: 503 }), 300 / 3, /^GitHub refused the download \(503\)/],
+  ]) {
+    let asked = 0;
+    mac.fixedAnswers[file] = () => {
+      asked += 1;
+      if (asked > 200) return new Response('', { status: 404 });
+      return asked === 1 ? start() : answer();
+    };
+    const failed = await run();
+    assert.equal(failed.phase, 'failed');
+    assert.match(failed.problem, problem);
+    assert.ok(asked > most / 2 && asked < most + 5, `${asked} requests`);
+  }
 });

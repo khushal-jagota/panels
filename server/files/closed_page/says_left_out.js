@@ -5,6 +5,14 @@
   // A script of the page stopped. A notice of the browser has no error.
   addEventListener("error", ({ error }) => { if (error) leftOut(); });
   addEventListener("unhandledrejection", leftOut);
+  // The line speaks for a picture that did not load, so its place shows no broken sign.
+  const seen = ({ target, type }) => {
+    if (!(target instanceof HTMLImageElement)) return;
+    if (type === "error") target.style.setProperty("display", "none", "important");
+    else target.style.removeProperty("display");
+  };
+  addEventListener("error", seen, true);
+  addEventListener("load", seen, true);
   addEventListener("load", () => parent.postMessage({ panels: "here" }, "*"));
 
   // A closed page makes no calls.

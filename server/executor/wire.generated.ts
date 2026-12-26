@@ -13,6 +13,12 @@ export type AcceptanceReceipt = {
   submission_id: string;
 };
 export type AccountLimit = { resets_at: string | null; this_model_only: boolean };
+export type AgentAccountFolder = {
+  account_id: string;
+  outcome?: 'deleted' | 'sign_out_failed';
+  program: string;
+  stays_because?: string;
+};
 export type AgentMessageCompleted = { content: MessageContent };
 export type AgentMessageDelta = { text_delta: string };
 export type AgentTurnStarted = { native_timer?: boolean; reason: string };
@@ -639,6 +645,7 @@ export type StartRun = {
   canonical_skill_snapshot: CanonicalSkillSnapshot;
   home_list?: HomeList;
   kind?: 'start';
+  manager_frame?: string;
   move_id?: string;
   move_note?: string;
   previous_manager_id?: string;
@@ -806,10 +813,12 @@ export type WorkspaceState = {
 export type WorkspaceStatesReply = {
   at_vps_ms: number;
   deleted_manager_ids?: string[];
+  removed_accounts?: AgentAccountFolder[];
   simulator_public_key?: string;
   states: WorkspaceState[];
 };
 export type WorkspaceStatesRequest = {
+  account_folders?: AgentAccountFolder[];
   manager_ids?: string[];
   simulator_issuer?: string;
   ticket_ids: string[];

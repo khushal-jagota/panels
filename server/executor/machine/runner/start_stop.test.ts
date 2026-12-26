@@ -805,12 +805,16 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
     ]);
 
     const own = new ExecutorPaths(join(root, 'machine'));
-    const { localized: remote } = await localize(own, manager);
+    const { localized: remote } = await localize(own, { ...manager, manager_frame: 'Grow ferns.' });
     const home = join(root, 'machine', 'managers', 'm_one');
     expect(remote.workspace_folder).toBe(home);
     expect((await stat(join(home, 'artifacts'))).isDirectory()).toBe(true);
     expect((await stat(join(home, 'logs'))).isDirectory()).toBe(true);
-    expect(existsSync(join(home, 'CLAUDE.md'))).toBe(true);
+    expect(await readFile(join(home, 'CLAUDE.md'), 'utf8')).toMatch(
+      /^# Your home\n\n## What this Manager is for\n[\s\S]*\nGrow ferns\.\n\nYou are a Manager/,
+    );
+    // A home that got its frame in the first start still gets the starter rules.
+    expect(existsSync(join(home, 'rules', 'start-rules.md'))).toBe(true);
     expect(remote.role_materials!.role_text).toBe(
       `role\nThe repositories on this machine are under ${root}.`,
     );

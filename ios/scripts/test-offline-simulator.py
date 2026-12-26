@@ -1746,7 +1746,7 @@ def main() -> int:
                     self.respond(dict(conversation_id="stub"))
                     return
                 if record and path.endswith("/workspace-content"):
-                    self.respond(dict(goal="", recap=""))
+                    self.respond(dict(recap=""))
                     return
                 if record and path.endswith("/workspace"):
                     manager = json.loads(
@@ -1755,7 +1755,6 @@ def main() -> int:
                     manager.update(
                         id=identity,
                         title=record["value"]["title"],
-                        goal="",
                         recap="",
                         tickets=[],
                         artifacts=[],
@@ -1953,7 +1952,7 @@ def main() -> int:
                 }
             elif path == "/api/managers/review-manager/workspace-content":
                 manager = json.loads((ROOT / "ios/PanelsTests/Fixtures/manager.json").read_text())
-                value = {"goal": manager["goal"], "recap": manager["recap"]}
+                value = {"recap": manager["recap"]}
             elif path == "/api/managers/review-manager/workspace":
                 value = json.loads((ROOT / "ios/PanelsTests/Fixtures/manager.json").read_text())
                 value.update(

@@ -1,11 +1,19 @@
 /** A picture from another site loads by itself, and its address can carry something out. While an
  *  agent program asks first, a text shows it as a link that a person presses. */
+import { createSubscriber } from "svelte/reactivity";
 import { panelsOrigin } from "../appPreview";
 
 /** Null until the home answers. Then the place of the picture stays empty. */
 let asksFirst: boolean | null = null;
+let changed = () => {};
+const subscribe = createSubscriber((update) => { changed = update; return () => { changed = () => {}; }; });
 /** Null until the home answers. */
-export const programAsksFirst = (): boolean | null => asksFirst;
+export function programAsksFirst(): boolean | null {
+  subscribe();
+  return asksFirst;
+}
+/** Whether this picture stays in its text, where a link stands in its place. */
+export const staysInText = (address: string): boolean => programAsksFirst() !== false && isOutside(address);
 const empty = new Set<HTMLElement>();
 
 function isOutside(address: string): boolean {
@@ -48,6 +56,7 @@ export function picturesAskFirst(asks: boolean): void {
     replace(place, asks ? link(address, words, place.closest("a") !== null) : picture(address, words));
   }
   empty.clear();
+  changed();
   if (asks) return;
   for (const one of document.querySelectorAll<HTMLElement>("[data-outside-picture]"))
     replace(one, picture(one.dataset.outsidePicture!, one.textContent!));

@@ -1,66 +1,43 @@
 ---
-description: T3 Code is for steering your agents yourself. Regular Staff is a staff that runs the jobs for you, checks them and learns how you like it.
+description: Get a Manager that steers the agents for you, so that a sixth job is not a sixth chat.
 ---
-T3 Code is a very good app for steering your agents yourself. In Regular Staff, a Manager runs them for you: it hands out the jobs, checks them and learns how you like things, and you look only at the steps that you chose. So you work one level higher, and go into the detail where you want to.
+In Regular Staff, a Manager steers the agents, and you steer the work. It hands out the jobs, says what comes next, checks what comes back and learns how you like things. A sixth job is not a sixth chat to follow.
 
-Both are free apps that run agents such as Claude Code and Codex on your own computer, with your own sign-in. So the choice is about how you want to work.
+One agent is easy to steer. With five, you must remember where each one is, judge what it made and tell it the next step. That is a full day, and you built nothing yourself.
 
-## In T3 Code, you steer each thread
+## A button that copies a link
 
-In [T3 Code](https://t3.codes/), each task gets its own thread, which is a chat with one agent. Say you want a button in your app that copies the link of a page:
-
-1. You start a thread and ask for the button.
-2. The agent works. It can ask you a question, or ask for permission, depending on how you set it.
-3. When it is done, you read what it changed. You can comment on single lines.
-4. You say what comes next: repair this, commit it, open a pull request.
-
-All your threads are in one list, also those on other machines. An agent can hand parts of its task to other agents. You decide where each thread goes.
-
-## In Regular Staff, you give a job
-
-One thread is easy to steer. With five, you must remember where each one is, judge what it made and tell it the next step. That becomes your work.
-
-So take the same button. You add the [[Packages|Coding package]], which gives you a [[Managers|Manager]]: an agent that looks after your app. You write to it:
+You add the [[Packages|Coding package]], and write to the [[Managers|Manager]] of your app:
 
 > Add a button that copies the link of a page. Show me the plan, and show me the finished change before you merge it.
 
-1. The Manager starts a [[Workers|Worker]] that has this one job.
-2. The Worker reads your code and brings you a plan. It puts the button in the menu. That is a fair guess, but you want it next to the title, so you send the plan back. Nothing is built yet.
-3. The new plan puts the button next to the title. You approve it.
-4. The Worker builds the button and checks it. You did not have to say that building comes next.
-5. It shows you the finished change. You approve it.
-6. The change goes into your code, and the Worker is done.
+1. A [[Workers|Worker]] reads your code and plans to put the button in the menu. You want it next to the title, so you send the plan back. Nothing is built yet.
+2. The Worker builds it. Nobody had to say "now build", "now test" or "now repair that": the [[Stages|steps]] were there from the start.
+3. The Manager presses the button and sees that nothing says "Copied". It sends the work back.
+4. You see the finished button, and approve it. It goes into your code, and the Worker is done.
 
-You chose two places where the work needs your yes: the plan and the finished change. The Manager can check the other steps and send work back. What waits for you, from all your jobs, is in one list, [[Review]].
+While this went on, four other Workers did the same for four other things. What needed you from all five came one card at a time in [[Review]], with the work in front of you. We designed [[How Regular Staff reduces cognitive load|the whole app]] so that you never have to keep the list in your head.
 
-That is what we mean by **More agents. Less to watch.** A sixth job does not give you a sixth chat to steer. It brings you a plan or a result when it is your turn to decide. And the app is [[How Regular Staff reduces cognitive load|designed for a clear head]]: one thing comes to you at a time, with the work itself in front of you, and the rest stays quiet.
+## You can still take the wheel
 
-The work does not have to be code. A Manager can also look after your mail or your next event. It can [[Schedules|start by itself]], and it writes down what you tell it, so you say a thing one time.
+If one screen matters to you, open the Worker that designs it, and [[Talk to an agent|change it together]] until you like it. Then go back up. You choose where to go deep, and the other jobs go on without you.
 
-## T3 Code can work in steps too
+And the jobs can be anything. A Manager can answer your users, find the bug behind their mails, or [[Schedules|start by itself]] each Monday. It writes down what you tell it, so you say a thing one time.
 
-T3 Code has [Workflows](https://t3.codes/docs/workflows). A workflow is a script of steps, and it can stop to ask for your approval. You write the script, or an agent writes it for you. Workflows are experimental and off at the start.
+## Who T3 Code is for
 
-Choose this if you want to design your own process as code. Choose Regular Staff if you want steps for code that are ready, and Managers that find the way for all other work.
-
-## Where T3 Code is better
-
-Choose T3 Code if you like to steer each thread yourself. It does these things better than we do:
-
-- **On your phone.** It has apps for iPhone and Android, and they can [tell you when an agent finishes or needs you](https://t3.codes/docs/mobile-notifications). For that, you sign in to T3 Connect, its connection service. With Regular Staff, you use the [[iPhone|iPhone app]], which is a beta, or the browser version, also on Android. On your Home Screen, the browser version [[Notifications|can notify you]].
-- **On Windows.** It has a Windows app. Regular Staff runs on a Mac with Apple silicon or on Linux, and from Windows you [[Can I use it on Windows?|use it in a browser]].
-- **Close to the code.** You can [read each change and comment on its lines](https://t3.codes/docs/diffs) inside the app.
-
-## Which one to choose
+[T3 Code](https://t3.codes/) is a free app for steering agents. Each task gets its own thread, and you can [read each change and comment on its lines](https://t3.codes/docs/diffs). It also has [Workflows](https://t3.codes/docs/workflows), an experimental way to write your own steps as a script.
 
 | | T3 Code | Regular Staff |
 | --- | --- | --- |
-| **You want to** | Steer each agent | Hand out jobs and decide at chosen steps |
+| **You** | Steer each thread | Say what you want, and decide what only you can decide |
 | **The next step comes from** | You, or a workflow that you set up | The steps of the job |
-| **Who checks the work** | You read it, or ask another agent to | You or a Manager, as you choose for each step |
-| **On a phone** | iPhone and Android apps | An iPhone beta, or the browser |
-| **On Windows** | An app | The browser, with the agents on a Mac or Linux server |
+| **Who checks the work** | You read it, or ask another agent to | A Manager or another agent, and what matters to you comes to you |
 
-With either one, the computer that runs your agents must stay on. For Regular Staff, a Linux server can do that day and night.
+**Choose T3 Code** if you enjoy steering each agent.
+
+**Choose Regular Staff** if you want five things finished today.
+
+Regular Staff is free too. Your staff works on your Mac, on a server in the cloud, or [[Cloud computers|on a cloud computer for one task]], and every agent starts with [[Connections|the permissions that you set]]. [[Install it]], and hand over the next button.
 
 _Checked on 25 December 2026. What we say about T3 Code comes from its [website](https://t3.codes/) and its [docs](https://t3.codes/docs). It changes often, so check there for what is new._

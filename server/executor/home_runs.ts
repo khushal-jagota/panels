@@ -52,6 +52,7 @@ import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { MachineRemoteChild } from './home_remote_child.ts';
 import { awaited_home_request } from '../work_moves/homes_data.ts';
+import { read_unwritten_frame } from '../managers/data.ts';
 import { previous_manager_id } from '../managers/id_replacements.ts';
 
 const ACCESS_CHANGE_ANSWER_SECONDS = 10;
@@ -205,7 +206,8 @@ export class MachineRuns {
         throw new BackendSpawnFailed(
           'Update this machine, then send a message again. Its machine code cannot bring the moved home.',
         );
-      return request;
+      const manager_frame = this.database.read((sql) => read_unwritten_frame(sql, owner.id));
+      return manager_frame ? { ...request, manager_frame } : request;
     }
     const request = this.database.read((sql) => moved_files_request(sql, ticket_id));
     // Older machine code would start the Worker without the files.
