@@ -31,7 +31,8 @@ import Observation
     func add(answered keys: [String]) { if !answered.isSuperset(of: keys) { answered.formUnion(keys) } }
 
     /// A message that was refused gives its page back.
-    func readSent(server: String, conversationID: String?, store: OutgoingStore) {
+    func readSent(server: String, conversationID: String?, store: LocalStore) {
+        guard let store = try? store.outgoing else { return }
         let rows = conversationID.flatMap { try? store.summaries(server: server, conversationID: $0) } ?? []
         var next: [String: [PageAnswers.Field]] = [:], ids: [String: String] = [:]
         for row in rows where !row.refused {
@@ -140,7 +141,7 @@ import Observation
         do {
             try Outbox.shared.enqueue(PendingWork(id: id, created: .now, kind: .message, owner: answersTo.owner, message: message), api: answersTo.api)
             error = nil
-            pages?.readSent(server: scope.server, conversationID: link.file.conversation, store: LocalStore.shared.outgoing)
+            pages?.readSent(server: scope.server, conversationID: link.file.conversation, store: .shared)
             return true
         } catch {
             self.error = ServerActionFailure.readMessage(error)

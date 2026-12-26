@@ -485,7 +485,7 @@ struct ConversationTailWaits {
     func syncOutbox() {
         closeAnsweredCards()
         guard let api = composer.persistenceAPI, let owner = composer.persistenceOwner else { return }
-        pages.readSent(server: LocalStore.server(api.baseURL), conversationID: conversationID, store: store.outgoing)
+        pages.readSent(server: LocalStore.server(api.baseURL), conversationID: conversationID, store: store)
         let previous = Dictionary(outgoing.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let received = Set(items.compactMap(\.senderMessageId))
         let delivered = Set(items.filter { $0.body?.value?.kind == "prompt" }.compactMap(\.senderMessageId))

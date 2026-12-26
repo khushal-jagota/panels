@@ -62,7 +62,7 @@ struct ReviewMessageCard: View {
             pages.add(answered: keys)
         }
         .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL)), initial: true) { _, _ in
-            pages.readSent(server: LocalStore.server(store.baseURL), conversationID: item.conversationId, store: LocalStore.shared.outgoing)
+            pages.readSent(server: LocalStore.server(store.baseURL), conversationID: item.conversationId, store: .shared)
         }
         // Read again as the card is shown and as a message comes in. A reply can only cover the run that was
         // on screen when the owner tapped Send.
