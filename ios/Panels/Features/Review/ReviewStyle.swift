@@ -243,6 +243,8 @@ struct ReviewerKey: View {
     var open = false
     var showsFace = true
     let person: Principal?
+    /// Who decided, on a completed step.
+    var passed: String? = nil
     let show: () -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -255,7 +257,7 @@ struct ReviewerKey: View {
         let server = LocalStore.server(store.baseURL)
         let proposal = stage == ticket.stage ? ticket.pendingProposal : nil
         let draft = proposal.map { DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: $0) } ?? ""
-        let words = ReviewWords.waiting(person)
+        let words = passed ?? ReviewWords.waiting(person)
         Button(action: show) {
             HStack(spacing: StageHeaderFit.faceGap) {
                 Text(words).fontWeight(.medium)

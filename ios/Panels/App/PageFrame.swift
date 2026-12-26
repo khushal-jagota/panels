@@ -35,7 +35,7 @@ extension GeometryProxy {
     var fold: CGFloat? {
         #if canImport(SwiftUI, _version: 8.0.85)
         if #available(iOS 27.1, *) {
-            return reservedRegions(kind: .division).first { $0.isActive && $0.frame.height > $0.frame.width }?.frame.minX
+            return reservedRegions(kind: .division).first { $0.isActive && $0.frame.height > $0.frame.width }?.frame.midX
         }
         #endif
         return nil
@@ -80,10 +80,16 @@ struct ReviewSidebarButton<InBar: View, OverPage: View>: ViewModifier {
 }
 
 extension PanelsTheme.Web {
+    /// The softer deep steps of `[data-stage-seams]` in `assets/tokens.css`.
+    private static let softGrounds = ["colour-1": "oklch(0.255 0.0650 355)", "colour-4": "oklch(0.240 0.0400 170.0)",
+                                      "colour-6": "oklch(0.255 0.0850 263.9)", "colour-13": "oklch(0.242 0.0550 300.8)"]
     /// The ground around an open page takes the color of its Manager, as `StageSeams` does on the
     /// web: the deep step over the stage, at `--frame-strength`.
-    static func pageGround(_ colour: ColourSteps, scheme: ColorScheme) -> Color {
-        guard scheme == .light else { return Color(hex: 0x090909).mix(with: colour.deep, by: 0.7, in: .device) }
+    static func pageGround(_ key: String, scheme: ColorScheme) -> Color {
+        let colour = PanelsTheme.PageKit.avatarColours[FeltPainter.Look.colourIndex(key)]
+        guard scheme == .light else {
+            return Color(hex: 0x090909).mix(with: softGrounds[key].map(Color.init(css:)) ?? colour.deep, by: 0.7, in: .device)
+        }
         let parts = colour.css[3].dropFirst("oklch(".count).dropLast().split(separator: " ").compactMap { Double($0) }
         return Color(hex: Paper.ground).mix(with: Color(css: "oklch(0.885 \(min(parts[1] * 0.34, 0.055)) \(parts[2]))"), by: 0.45, in: .device)
     }

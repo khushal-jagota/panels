@@ -153,12 +153,8 @@ private struct ConversationInPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                ConversationPlaceLine(owner: owner)
-                ConversationActions(owner: owner, model: model, archived: archived)
-                    .labelStyle(.iconOnly).foregroundStyle(PanelsTheme.Web.text).frame(width: 44, height: 44)
-            }
-            .padding(.leading, AgentPageLayout.gutter).padding(.trailing, 8).besideWidth(true)
+            ConversationPlaceLine(owner: owner).frame(minHeight: 44)
+                .padding(.horizontal, AgentPageLayout.gutter).besideWidth(true)
             if TicketMachine.isExternal(model.machineLocale) {
                 TicketMachineLabel(locale: model.machineLocale, machineId: model.presentedMachineId, selectable: true)
                     .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
@@ -167,9 +163,10 @@ private struct ConversationInPage: View {
             ConversationThread(model: model, owner: owner, readOnly: archived, active: scenePhase == .active && !store.contentCovered,
                                scrolledFromTop: $scrolledFromTop)
                 .besideWidth(true)
-                .overlay(alignment: .top) { ConversationTopFade(underBar: false, scrolledFromTop: scrolledFromTop) }
+                .overlay(alignment: .top) { ConversationTopFade(underBar: false, scrolledFromTop: scrolledFromTop, ground: PanelsTheme.Web.surface) }
         }
-        .background(PanelsTheme.surface.ignoresSafeArea())
+        .background(PanelsTheme.Web.surface.ignoresSafeArea())
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { ConversationActions(owner: owner, model: model, archived: archived) } }
         .accessibilityIdentifier("conversation-in-page")
     }
 

@@ -83,8 +83,9 @@ struct AppShell: View {
         frame.turns(to: beside)
         return GeometryReader { geometry in
             let width = min(geometry.size.width * 0.85, 400)
-            // While the phone is half open, the Sidebar ends at the fold. Its own width returns after that.
-            let fold = geometry.fold
+            // While the phone is half open, the gap of 8 pt after the Sidebar lies on the fold. Its own
+            // width returns after that.
+            let fold = geometry.fold.map { $0 - 4 }
             let side = fold ?? besideWidth ?? SidebarWidth.dragged(to: savedBesideWidth)
             ZStack(alignment: .leading) {
                 stack
@@ -325,7 +326,7 @@ struct AppShell: View {
     private var ground: Color {
         let owner: AvatarOwner = if case .manager(let id) = holder { .manager(id) } else { .chief }
         let look = AvatarDrafts.shared.shown(owner, in: store.resources.handle(AvatarResources.all).value)
-        return PanelsTheme.Web.pageGround(PanelsTheme.PageKit.avatarColours[FeltPainter.Look.colourIndex(look?.colour ?? "colour-steel")], scheme: colorScheme)
+        return PanelsTheme.Web.pageGround(look?.colour ?? "colour-steel", scheme: colorScheme)
     }
 
     @ViewBuilder private func staying(width side: CGFloat, folded: Bool) -> some View {

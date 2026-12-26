@@ -32,8 +32,10 @@ struct ChiefView: View {
         .modifier(KeepsPagePlace())
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                AgentPageMenu(target: Principal(kind: "chief", id: "chief"), settled: nil) { await load(); await store.refresh() }
+            if frame?.openChat == nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    AgentPageMenu(target: Principal(kind: "chief", id: "chief"), settled: nil) { await load(); await store.refresh() }
+                }
             }
         }
         .panelsScreen()

@@ -262,10 +262,10 @@ struct SidebarView: View {
         return Button { select(.review) } label: {
             ViewThatFits(in: .horizontal) {
                 if !beside || width >= SidebarWidth.words {
-                    HStack(spacing: 6) {
-                        if reviewBadge > 0 { count }
+                    HStack(spacing: 0) {
+                        if reviewBadge > 0 { count.padding(.trailing, beside ? 5 : 6) }
                         words
-                        Spacer(minLength: 8)
+                        Spacer(minLength: beside ? 6 : 20)
                         icon
                     }
                 }
@@ -277,7 +277,7 @@ struct SidebarView: View {
                 }
             }
             .panelsScaledFont(size: PanelsTheme.Web.rowSize, weight: .medium).lineLimit(1)
-            .padding(.leading, faces ? 8 : beside ? 20 : 14).padding(.trailing, faces ? 0 : beside ? 10 : 13)
+            .padding(.leading, faces ? 8 : beside ? 16 : 14).padding(.trailing, faces ? 0 : beside ? 8 : 13)
             .frame(maxWidth: .infinity, minHeight: faces ? 46 : foot)
             .contentShape(Rectangle())
         }

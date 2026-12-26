@@ -56,8 +56,10 @@ struct OrchestratorView: View {
         .modifier(KeepsPagePlace())
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                AgentPageMenu(target: Principal(kind: "manager", id: currentManagerID), settled: detail?.settled ?? false) { await load(); await store.refresh() }
+            if frame?.openChat == nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    AgentPageMenu(target: Principal(kind: "manager", id: currentManagerID), settled: detail?.settled ?? false) { await load(); await store.refresh() }
+                }
             }
         }
         .panelsScreen()

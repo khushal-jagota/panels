@@ -75,7 +75,7 @@ struct TicketView: View {
         .scrollDismissesKeyboard(.interactively)
         .modifier(DecisionNoteInSight(focused: decision.noteFocused))
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { ticketMenu } }
+        .toolbar { if frame?.openChat == nil { ToolbarItem(placement: .topBarTrailing) { ticketMenu } } }
         // Beside the page, the Sidebar shows the way back.
         .navigationBarBackButtonHidden(frame?.beside == true)
         .scrollContentBackground(.hidden).textCase(nil)

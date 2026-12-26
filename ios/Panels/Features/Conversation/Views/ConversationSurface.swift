@@ -18,6 +18,8 @@ struct ConversationTopFade: View {
     /// first row at rest, so it shows only as messages scroll under it, fully once scrolled by
     /// its depth, as in iMessage. Under the bar the first row rests below the fade.
     let scrolledFromTop: CGFloat
+    /// The colour of the page behind the thread.
+    var ground = PanelsTheme.surface
     /// From the screen's top to the thread's top, while the thread starts under the bar.
     @State private var measuredAbove: CGFloat = 0
 
@@ -26,14 +28,14 @@ struct ConversationTopFade: View {
         // Under the bar: solid behind the status bar, translucent behind the buttons, clear at the
         // first row. Under a label: solid at the label, then fading away over the thread.
         let stops: [Gradient.Stop] = underBar ? [
-            .init(color: PanelsTheme.surface, location: 0),
-            .init(color: PanelsTheme.surface, location: measuredAbove * 0.6 / total),
-            .init(color: PanelsTheme.surface.opacity(0.85), location: measuredAbove / total),
-            .init(color: PanelsTheme.surface.opacity(0), location: 1),
+            .init(color: ground, location: 0),
+            .init(color: ground, location: measuredAbove * 0.6 / total),
+            .init(color: ground.opacity(0.85), location: measuredAbove / total),
+            .init(color: ground.opacity(0), location: 1),
         ] : [
-            .init(color: PanelsTheme.surface, location: 0),
-            .init(color: PanelsTheme.surface.opacity(0.85), location: 0.35),
-            .init(color: PanelsTheme.surface.opacity(0), location: 1),
+            .init(color: ground, location: 0),
+            .init(color: ground.opacity(0.85), location: 0.35),
+            .init(color: ground.opacity(0), location: 1),
         ]
         Color.clear
             .frame(height: underBar ? Self.tail : Self.belowLabel)
@@ -272,7 +274,7 @@ struct ConversationSurface: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .besideWidth(beside)
-        .background((isPage || beside ? PanelsTheme.surface : PanelsTheme.dock).ignoresSafeArea(edges: isPage ? .all : .bottom))
+        .background((beside ? PanelsTheme.Web.surface : isPage ? PanelsTheme.surface : PanelsTheme.dock).ignoresSafeArea(edges: isPage ? .all : .bottom))
         .foregroundStyle(PanelsTheme.text)
         .tint(PanelsTheme.accent)
     }

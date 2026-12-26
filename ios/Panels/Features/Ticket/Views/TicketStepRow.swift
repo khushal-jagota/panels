@@ -15,10 +15,15 @@ struct TicketStepRow: View {
     private var complete: Bool { presentation.isComplete(field.id) }
     private var sentBack: Bool { ticket.fieldApprovals[field.id]?.wasSentBack == true }
     private var failed: Bool { ticket.fieldApprovals[field.id]?.commandFailed == true }
+    /// Who decided a completed step.
+    private var passedWords: String? {
+        guard complete, let approval = ticket.fieldApprovals[field.id] else { return nil }
+        return ReviewWords.passed(approval, label: ticket.approvalLabels?[field.id])
+    }
     private var reviewWords: String? {
         guard let stage = presentation.manifest.stages.first(where: { $0.gatingField == field.id })?.id,
               let reviewer = ticket.stageReviewers?[stage] else { return nil }
-        return ReviewWords.waiting(reviewer)
+        return passedWords ?? ReviewWords.waiting(reviewer)
     }
     private var proposal: TicketProposal? {
         guard current, ticket.pendingProposal?.field == field.id else { return nil }
@@ -32,8 +37,8 @@ struct TicketStepRow: View {
             }, reviewWords: reviewWords) { mark } reviewer: { showsFace in
                 if let stage = presentation.manifest.stages.first(where: { $0.gatingField == field.id })?.id,
                    let reviewer = ticket.stageReviewers?[stage] {
-                    ReviewerKey(ticket: ticket, stage: stage, open: reviewerEdit != nil, showsFace: showsFace,
-                                person: reviewer) {
+                    ReviewerKey(ticket: ticket, stage: stage, open: reviewerEdit != nil, showsFace: showsFace && passedWords == nil,
+                                person: reviewer, passed: passedWords) {
                         reviewerEdit = ReviewerEdit(ticket: ticket, stage: stage)
                     }
                         .disabled(decision.pending || decision.busyAction != nil)
@@ -42,7 +47,8 @@ struct TicketStepRow: View {
             .sheet(item: $reviewerEdit) { edit in reviewerSheet(edit) }
             if expanded {
                 VStack(alignment: .leading, spacing: 12) {
-                    if let approval = ticket.fieldApprovals[field.id] {
+                    // A completed step says it in its row.
+                    if let approval = ticket.fieldApprovals[field.id], passedWords == nil || reviewWords == nil {
                         Text(ReviewWords.passed(approval, label: ticket.approvalLabels?[field.id]))
                             .foregroundStyle(PanelsTheme.Web.tertiary).padding(.leading, 20)
                     }

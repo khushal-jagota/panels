@@ -84,7 +84,7 @@ struct SidebarBesideStyle: ButtonStyle {
     }
 
     private func card(_ label: ButtonStyleConfiguration.Label) -> some View {
-        let day = scheme == .light ? SceneByDay(fill: colours.css[3]) : nil
+        let day = scheme == .light ? SceneByDay(fill: colours.css[3], calm: true) : nil
         let lineHeight = titleSize * 21 / 17, leading: CGFloat = 78, trailing: CGFloat = 30
         let font = UIFont.systemFont(ofSize: titleSize, weight: .semibold)
         // The name goes under the portrait when larger text no longer fits a whole word beside it.
@@ -107,16 +107,16 @@ struct SidebarBesideStyle: ButtonStyle {
         }
         .backgroundPreferenceValue(SidebarTitleSize.self) { size in
             GeometryReader { card in
-                let print = StoryPrint(character: look?.avatar.character, colours: colours.css, day: day, scale: scale,
+                let print = StoryPrint(character: look?.avatar.character, colours: colours.css, day: day, calm: true, scale: scale,
                                        card: card.size, stacked: stacked, label: size, leading: leading,
                                        lineHeight: lineHeight, direction: direction)
-                let ground = day.map { Color(css: $0.sky) } ?? colours.lit.opacity(0.64)
+                let ground = day.map { Color(css: $0.sky) } ?? colours.lit.opacity(0.64 * SceneCalm.strength)
                 // A Manager that is not open rests in gray, as on the web.
                 ZStack {
                     PanelsTheme.Web.rail
                     SidebarScene(place: ScenePlace(card: cardId + Self.picture, light: scheme == .light),
                                  ground: look == nil ? .clear : ground, print: print)
-                        .saturation(selected ? 1 : 0).opacity(selected ? 1 : 0.55)
+                        .saturation(selected ? SceneCalm.saturation : 0).opacity(selected ? 1 : 0.55)
                 }
                 .animation(still ? nil : PanelsTiming.move.animation, value: selected)
             }
