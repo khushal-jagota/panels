@@ -33,7 +33,8 @@ import { home_sign_in_environment, with_home_sign_in } from '../core/home_sign_i
 type Host = Pick<ExecutorDriverHost, 'environment' | 'child_processes' | 'home_sign_in'>;
 export interface AcpCatalog extends Partial<ModelListRecipe> {
   driver: AnyAgentDriver;
-  readonly launch_args: readonly string[];
+  readonly launch_args:
+    readonly string[] | ((environment: Host['environment']) => readonly string[]);
   environment(
     environment: Host['environment'],
     cwd: string,
@@ -67,8 +68,14 @@ export const home_environment = (catalog: AcpCatalog, host: Pick<Host, 'home_sig
     ? [...catalog.home_sign_in.environment, home_sign_in_environment(host.home_sign_in)]
     : [];
 
-export function acp_command(catalog: AcpCatalog, executable: string) {
-  return [executable, ...catalog.launch_args];
+export function acp_command(
+  { launch_args }: AcpCatalog,
+  { executable, environment }: { executable: string; environment: Host['environment'] },
+) {
+  return [
+    executable,
+    ...(typeof launch_args === 'function' ? launch_args(environment) : launch_args),
+  ];
 }
 
 /** How far a discovery probe reached before it failed. */
@@ -165,7 +172,7 @@ async function probe(
     );
     end_first_start = await enter_first_start(executable, signal);
     signal.throwIfAborted();
-    owned = await spawn_owned_process(acp_command(catalog, executable), {
+    owned = await spawn_owned_process(acp_command(catalog, { ...host, executable }), {
       child_processes: host.child_processes,
       working_directory: cwd,
       environment,

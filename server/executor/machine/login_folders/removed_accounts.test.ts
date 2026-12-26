@@ -34,6 +34,7 @@ const LOGIN_FILES: Record<string, readonly string[]> = {
   pi_coding_agent: ['auth.json'],
   maki: ['.local/state/maki/auth/openai.json', '.local/state'],
   kimi_code: ['credentials/kimi-code.json', 'credentials'],
+  grok_build: ['auth.json'],
 };
 const claude_login = (token: string) =>
   JSON.stringify({ claudeAiOauth: { refreshToken: `invented-${token}` } });
@@ -86,6 +87,7 @@ echo 'Not logged in' >&2; exit 1
     ['pi', 'PI_CODING_AGENT_DIR'],
     ['maki', 'HOME'],
     ['kimi', 'KIMI_CODE_HOME'],
+    ['grok', 'GROK_HOME'],
   ] as const)
     writeFileSync(
       join(bin, name),

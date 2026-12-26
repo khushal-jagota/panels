@@ -10,6 +10,7 @@ export const factory_droid_driver: AgentDriver<null> = {
     account_name: 'Factory',
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#ef732b',
+    offers_add_account: true,
   },
   manifest: {
     executable: { name: 'droid', override_environment_name: 'PLAN_DROID_EXECUTABLE' },
@@ -19,7 +20,7 @@ export const factory_droid_driver: AgentDriver<null> = {
       isolated_directory_name: 'droid',
       skills: { directory: '.factory/skills', form: 'links' },
     },
-    // The login is in `.factory/`. One key in the keychain encrypts the logins of all folders.
+    // The login is in `.factory/`. An added account keeps its key there too, not in the keychain.
     accounts: 'several',
     launcher_environment_names: ['PLAN_DROID_EXECUTABLE'],
     reserved_environment_prefixes: ['DROID_', 'FACTORY_'],
@@ -47,7 +48,7 @@ export const factory_droid_driver: AgentDriver<null> = {
       keeps_running: true,
     },
     sign_out: { kind: 'acp', arguments: ['exec', '--output-format', 'acp-daemon'] },
-    // No `removal_sign_out`: nobody proved that this logout keeps the shared key of the keychain.
+    // No `removal_sign_out`: nobody proved that this logout ends the login at Factory.
     home_sign_in: {
       company: 'Factory',
       page: 'https://app.factory.ai/settings/api-keys',
