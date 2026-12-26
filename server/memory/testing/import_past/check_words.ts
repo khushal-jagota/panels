@@ -21,7 +21,7 @@ export interface CheckedWords {
   /** Null when the work has no note yet. */
   readonly note: string | null;
   /** What the User wrote, before a model looked at it. */
-  readonly messages: readonly string[];
+  readonly messages: readonly { readonly at: number; readonly text: string }[];
   /** Null when the kept answers do not give the result of the learning again. */
   readonly found: {
     readonly said: readonly (readonly Piece[])[];
@@ -89,7 +89,7 @@ export async function check_words(
   return {
     work,
     note: row?.note ?? null,
-    messages: record.said.map(({ text }) => text),
+    messages: record.said.map(({ at, text }) => ({ at, text })),
     found,
     stopped: row ? (JSON.parse(row.not_used) as LessonNotUsed[]) : [],
   };

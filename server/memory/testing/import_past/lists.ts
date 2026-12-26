@@ -14,6 +14,7 @@ import { place_of, plain } from '../../learning/exact_words.ts';
 import { one_line } from '../../learning/page_parts.ts';
 import { above_timeline, IS_JOINED } from '../../learning/pages.ts';
 import type { CheckedWords } from './check_words.ts';
+import { filings_in, type Step } from './old_records.ts';
 
 const SHORT_ANSWER_WORDS = 12;
 /** The learning can cut a long text, so only the start must be the same. */
@@ -28,16 +29,18 @@ export interface Mark {
 interface Before {
   readonly text: string;
   readonly seconds: number;
-  /** False is a text in the chat. It stands here only when no message went to the User. */
-  readonly to_user: boolean;
+  /** A text in the chat stands here only when nothing went to the User. */
+  readonly what: 'message' | 'proposal' | 'chat';
 }
-interface LessonWords {
-  readonly words: string;
-  readonly note: string;
+interface Talk {
   /** What the learning took as the text that the words answer. */
   readonly message: OwnWords | null;
   /** From the conversation itself: what went to the User since their last answer, the newest first. */
   readonly before: readonly Before[];
+}
+interface LessonWords extends Talk {
+  readonly words: string;
+  readonly note: string;
 }
 interface Lesson {
   readonly id: string;
@@ -50,6 +53,7 @@ interface NotUsed {
   readonly work: string;
   readonly words: string;
   readonly why: string;
+  readonly talk: Talk;
 }
 
 const REMARK = /^- \*\*[^*]+\*\* \| \[\[([^\]]+)\]\].*?["“](.+)["”] \[Source: User\b[^\]]*\]\.?$/i;
@@ -84,22 +88,55 @@ function messages_before(sql: ReadSql, note: string, at: number): Before[] {
      ORDER BY sequence DESC`,
     [said.conversation_id, said.sequence],
   );
+  const steps = sql.all<{ at: number; title: string; detail: string | null; failed: number }>(
+    `SELECT s.created_at AS at,json_extract(s.payload,'$.title') AS title,
+       json_extract(s.payload,'$.detail') AS detail,
+       EXISTS(SELECT 1 FROM conversation_events f WHERE f.conversation_id=s.conversation_id
+         AND f.kind='tool_call_finished'
+         AND json_extract(f.payload,'$.tool_call_id')=json_extract(s.payload,'$.tool_call_id')
+         AND json_extract(f.payload,'$.tool_call_status')='failed') AS failed
+     FROM conversation_events s
+     WHERE s.conversation_id=? AND s.sequence<? AND s.kind='tool_call_started' ORDER BY s.sequence`,
+    [said.conversation_id, said.sequence],
+  );
   const to_user: Before[] = [];
+  let last_answer = -Infinity;
   let chat: Before | null = null;
   for (const { kind, payload, created_at } of rows) {
     const event = conversation_event_payload_from_canonical_json(kind, payload);
-    const one = (text: string, to_user: boolean) => ({ text, seconds: at - created_at, to_user });
-    if (event.kind === 'user_input_answered') break;
-    if (event.kind === 'prompt' && !event.system_generated && event.sender?.kind === 'owner') break;
+    const one = (text: string, what: Before['what']) => ({ text, seconds: at - created_at, what });
+    if (
+      event.kind === 'user_input_answered' ||
+      (event.kind === 'prompt' && !event.system_generated && event.sender?.kind === 'owner')
+    ) {
+      last_answer = created_at;
+      break;
+    }
     if (event.kind === 'message_to_owner')
-      to_user.push(one(message_content_text(event.content), true));
+      to_user.push(one(message_content_text(event.content), 'message'));
     if (event.kind === 'user_input_requested')
-      to_user.push(one(event.questions.map(({ question }) => question).join('\n'), true));
+      to_user.push(one(event.questions.map(({ question }) => question).join('\n'), 'message'));
     if (event.kind === 'agent_message' && !chat)
-      chat = one(message_content_text(event.content), false);
+      chat = one(message_content_text(event.content), 'chat');
   }
-  return to_user.length ? to_user : chat ? [chat] : [];
+  const as_steps = steps.map((step): Step => ({ ...step, failed: step.failed === 1 }));
+  for (const filing of filings_in(as_steps))
+    if (filing.at > last_answer)
+      to_user.push({
+        text: filing.text ?? 'The step does not show the text of this proposal.',
+        seconds: at - filing.at,
+        what: 'proposal',
+      });
+  if (to_user.length) return to_user.sort((a, b) => a.seconds - b.seconds);
+  return chat ? [chat] : [];
 }
+
+const own_words = (sql: ReadSql, note: string): OwnWords[] => {
+  const row = sql.get<{ own_words: string }>('SELECT own_words FROM learning_notes WHERE note=?', [
+    note,
+  ]);
+  return row ? (JSON.parse(row.own_words) as OwnWords[]) : [];
+};
 
 function read_lessons(database: Database, folder: string): Lesson[] {
   const names = ['lessons', 'taste'].flatMap((kind) =>
@@ -119,12 +156,8 @@ function read_lessons(database: Database, folder: string): Lesson[] {
         const said = page.split('\n').flatMap((line): LessonWords[] => {
           const [, note, words] = REMARK.exec(line) ?? [];
           if (!note || !words) return [];
-          const row = sql.get<{ own_words: string }>(
-            'SELECT own_words FROM learning_notes WHERE note=?',
-            [note],
-          );
-          const own = row ? (JSON.parse(row.own_words) as OwnWords[]) : [];
-          const message = own.findLast((one) => place_of(one.text, words) !== null) ?? null;
+          const message =
+            own_words(sql, note).findLast((one) => place_of(one.text, words) !== null) ?? null;
           const before = message ? messages_before(sql, note, message.at) : [];
           return [{ words, note, message, before }];
         });
@@ -138,7 +171,11 @@ const share_words = (one: string, other: string) => {
   return place_of(a, b) !== null || place_of(b, a) !== null;
 };
 /** Each sentence that is in no lesson, with the last step that it reached. */
-function not_used(checked: readonly CheckedWords[], lessons: readonly Lesson[]): NotUsed[] {
+function not_used(
+  sql: ReadSql,
+  checked: readonly CheckedWords[],
+  lessons: readonly Lesson[],
+): NotUsed[] {
   const in_lessons = Map.groupBy(
     lessons.flatMap(({ said }) => said),
     ({ note }) => note,
@@ -147,11 +184,25 @@ function not_used(checked: readonly CheckedWords[], lessons: readonly Lesson[]):
     const name = `${work.date} ${work.title}`;
     const id = (message: number, piece: number, why: string) =>
       with_version(`${work.subject_id}/${work.moment}/${message + 1}.${piece + 1}`, why);
+    const own = note ? own_words(sql, note) : [];
+    const talk = (index: number): Talk => {
+      const at = messages[index]!.at;
+      return {
+        message: own.find((one) => one.at === at) ?? null,
+        before: note ? messages_before(sql, note, at) : [],
+      };
+    };
     if (!note || !found) {
       const why = note
         ? 'not known, because the kept answers do not give the result again'
         : 'no note';
-      return messages.map((words, at) => ({ id: id(at, 0, why), work: name, words, why }));
+      return messages.map(({ text: words }, at) => ({
+        id: id(at, 0, why),
+        work: name,
+        words,
+        why,
+        talk: talk(at),
+      }));
     }
     const used = in_lessons.get(note) ?? [];
     const why = (words: string, by: string): string | null => {
@@ -168,7 +219,17 @@ function not_used(checked: readonly CheckedWords[], lessons: readonly Lesson[]):
       pieces.flatMap(({ text, by }, piece) => {
         const words = text.trim();
         const reason = /[\p{L}\p{N}]/u.test(words) ? why(words, by) : null;
-        return reason ? [{ id: id(message, piece, reason), work: name, words, why: reason }] : [];
+        return reason
+          ? [
+              {
+                id: id(message, piece, reason),
+                work: name,
+                words,
+                why: reason,
+                talk: talk(message),
+              },
+            ]
+          : [];
       }),
     );
   });
@@ -199,7 +260,7 @@ export function three_lists(
   readonly counts: Readonly<Record<string, number>>;
 } {
   const lessons = read_lessons(database, pages);
-  const words = not_used(checked, lessons);
+  const words = database.read((sql) => not_used(sql, checked, lessons));
   const mark_of = new Map(marks.map((one) => [one.id, one]));
   const marked = (all: readonly { id: string }[], mark: Mark['mark']) =>
     all.filter(({ id }) => mark_of.get(id)?.mark === mark).length;
@@ -220,15 +281,22 @@ export function three_lists(
   };
   const lesson = ({ id, title, text }: Lesson) =>
     `<b>${escaped(title)}</b><br>${escaped(text)}<br><small>${escaped(id)}</small>`;
-  const before = ({ message, before }: LessonWords) => {
+  const before = ({ message, before }: Talk) => {
     const taken = message?.answered?.trim();
     const is_taken = ({ text }: Before) =>
       !!taken && text.trim().slice(0, SAME_START) === taken.slice(0, SAME_START);
     const taken_mark = '<b class="taken">The learning took this</b><br>';
+    const shown = plain(message?.answers ?? '');
+    const is_shown = ({ text }: Before) => shown.includes(plain(text).slice(0, SAME_START));
+    const NAMES = {
+      message: 'To the User',
+      proposal: 'A proposal',
+      chat: 'Nothing went to the User. The last text in the chat',
+    };
     return [
       ...before.map(
         (one) =>
-          `${is_taken(one) ? taken_mark : ''}<small>${one.to_user ? 'To the User' : 'No message to the User. The last text in the chat'}, ${one.seconds} s before:</small><br>${escaped(one.text)}`,
+          `${is_taken(one) ? taken_mark : is_shown(one) ? '<b>The learning showed this too</b><br>' : ''}<small>${NAMES[one.what]}, ${one.seconds} s before:</small><br>${escaped(one.text)}`,
       ),
       ...(taken && !before.some(is_taken)
         ? [
@@ -244,7 +312,7 @@ export function three_lists(
 <p>${checked.length} pieces of work, ${lessons.length} lessons and taste pages. My reading: <b>${counts.right} right, ${counts.wrong} wrong, ${counts.missed} missed</b>${counts.not_read_yet ? `, ${counts.not_read_yet} not read yet` : ''}.</p>
 <h2>1. Lessons from a short answer (${short.length})</h2>
 ${table(
-  ['The messages to the User since the last answer', 'The exact answer', 'The lesson', 'My mark'],
+  ['What the User got since their last answer', 'The exact answer', 'The lesson', 'My mark'],
   short.flatMap((one) =>
     one.said
       .filter(is_short_answer)
@@ -258,11 +326,16 @@ ${table(
 )}
 <h2>2. Clear remarks that became no lesson (${missed.length})</h2>
 ${table(
-  ['The exact words', 'Why there is no lesson', 'The work', 'My mark'],
+  [
+    'What the User got since their last answer',
+    'The exact words',
+    'Why there is no lesson',
+    'My mark',
+  ],
   missed.map((one) => [
-    `<q>${escaped(one.words)}</q>`,
+    before(one.talk),
+    `<q>${escaped(one.words)}</q><br><small>${escaped(one.work)}</small>`,
     escaped(one.why),
-    escaped(one.work),
     mark(one),
   ]),
 )}

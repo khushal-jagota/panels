@@ -40,7 +40,7 @@ afterAll(() => {
 
 test('only words with a known writer count, each refusal has its own text, and no key stays', () => {
   const work = copy.read((sql) => read_ticket_work(sql, home.old_ticket, 'UTC'));
-  expect(work.said.map(({ text, answers }) => [text, answers?.text ?? null])).toEqual([
+  expect(work.said.map(({ text, answers }) => [text, answers?.shown ?? null])).toEqual([
     ['Make the alert short. I read it in the garden, with gloves on.', null],
     [
       'Too vague. Say what I must do, in five words.',
@@ -76,6 +76,7 @@ test('the list has the oldest words first, and nothing of a deleted Manager', ()
     ['ticket', 'Rain icon', '2026-11-24', 1],
     ['ticket', 'Snow color', '2026-11-25', 1],
     ['ticket', 'Wind text', '2026-11-26', 1],
+    ['ticket', 'Frost help', '2026-11-27', 1],
   ]);
 });
 
@@ -129,7 +130,12 @@ test('a list shows the real question before a short answer, and why words became
     tx.run('INSERT INTO learning_notes(note,own_words) VALUES(?,?)', [
       note,
       JSON.stringify(
-        said.map(({ text, at, answers }) => ({ text, at, answers: '', answered: answers!.text })),
+        said.map(({ text, at, answers }) => ({
+          text,
+          at,
+          answers: answers!.text,
+          answered: answers!.shown,
+        })),
       ),
     ]);
   });
@@ -143,7 +149,7 @@ test('a list shows the real question before a short answer, and why words became
   const checked = {
     work,
     note,
-    messages: [],
+    messages: [{ at: 0, text: '' }],
     found: {
       said: [
         [
@@ -162,9 +168,7 @@ test('a list shows the real question before a short answer, and why words became
   };
   const first = three_lists(copy, pages, [checked], []);
   expect(first.html).toContain('1. A gray cloud. 2. A blue drop.');
-  expect(first.html).toMatch(
-    /The learning took this<\/b><br><small>Not a message to the User:<\/small><br>While I wait/,
-  );
+  expect(first.html).toMatch(/The learning took this<\/b><br><small>To the User, 120 s before:/);
   expect(first.counts).toMatchObject({ lessons_from_a_short_answer: 1, not_read_yet: 4 });
   const ids = [...first.to_mark.matchAll(/^(?:LESSON|WORDS) (\S+)/gm)].map((one) => one[1]!);
   const marks = ids.map((id, index) => ({ id, mark: index ? 'missed' : 'right' }) as const);

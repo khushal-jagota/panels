@@ -14,6 +14,8 @@ const AUGUST = Date.UTC(2026, 7, 20, 10) / 1000;
 const NOVEMBER = Date.UTC(2026, 10, 20, 10) / 1000;
 export const PASTED_MAIL =
   'Dear customer, thank you for your interest in our premium seed collection. We always recommend a dark green page with large pictures. Kind regards, Marlene Vogt, Vogt Seeds';
+export const LONG_PROPOSAL =
+  'The help text for frost: Frost is a thin layer of ice that forms when the air near the ground gets very cold. Many gardeners do not know this. In this text we first explain the history of frost, then the kinds of frost, and at the end what you can do.';
 export const INVENTED_KEY = `ghp_${'aB3'.repeat(12)}`;
 type Event = readonly [kind: string, payload: Readonly<Record<string, unknown>>];
 
@@ -222,6 +224,13 @@ export function make_invented_home(folder: string): InventedHome {
     to_owner('How must each page show the wind? 1. In numbers. 2. In words.'),
     to_owner('The test of the wind page is green.'),
     from_owner('In words, never in numbers.'),
+  ]);
+  // The User reads the proposal and writes a message about it, but decides nothing.
+  add('Frost help', 'The help says: Cover the plants at dusk.', NOVEMBER + 7 * 86_400, [
+    to_owner('I begin with the help text for frost now.'),
+    ...step(`panels ticket propose <<'EOF'\n${LONG_PROPOSAL}\nEOF`),
+    answer('The proposal is filed.'),
+    from_owner('Too long.'),
   ]);
   database.write((tx) => {
     tx.run("UPDATE tickets SET field_values=replace(field_values,'/ID/',?) WHERE id=?", [
