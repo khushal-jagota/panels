@@ -42,11 +42,11 @@ struct ChatPageView: View {
         .onChange(of: page.answered, initial: true) { _, answered in frame.lockedAnswers = answered }
         .task(id: "\(page.isSaved)|\(store.connectionSession)") { await page.readSaved(store.client) }
         .onAppear { page.answersTo = owner.map { ($0, store.client) }; look() }
-        .onDisappear { row?.watchers[page.link.address] = nil; page.isNear = false }
+        .onDisappear { row?.watchers[page.link.address] = nil; page.place = .away }
         .onChange(of: row.map(ObjectIdentifier.init)) { _, _ in look() }
         .onChange(of: isFull) { _, full in if !full { look() } }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(ConversationRowViewport.space)) } action: { place = $0; look() }
-        .modifier(NearInScrollView(isOn: row == nil) { page.isNear = $0 })
+        .modifier(NearInScrollView(isOn: row == nil) { page.place = $0 ? .onScreen : .away })
     }
 
     private func look() {
@@ -54,7 +54,9 @@ struct ChatPageView: View {
         let page = page, place = place
         // The list calls this also for a row whose cell is off screen and gets no update.
         row.watchers[page.link.address] = { [weak page] visible in
-            page?.isNear = !place.isEmpty && visible.insetBy(dx: 0, dy: -visible.height / 2).intersects(place)
+            guard let page else { return }
+            page.place = place.isEmpty || !visible.insetBy(dx: 0, dy: -visible.height / 2).intersects(place) ? .away
+                : visible.intersects(place) ? .onScreen : .near
         }
         if let visible = row.visible { row.watchers[page.link.address]?(visible) }
     }

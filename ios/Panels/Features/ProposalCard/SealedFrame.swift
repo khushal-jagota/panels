@@ -9,7 +9,8 @@ import WebKit
     private(set) var webView: WKWebView?
     private(set) var height: Double?
     /// False while a part has no height yet.
-    private(set) var isShown: Bool
+    private(set) var isShown: Bool { didSet { if isShown, !oldValue { onShown?() } } }
+    @ObservationIgnored var onShown: (() -> Void)?
     /// It stays true at the height of the cut, because a page can measure its own window.
     private var isTall = false
     var isWhole = false
@@ -37,7 +38,7 @@ import WebKit
     @ObservationIgnored private var pressed: (answer: PageAnswers.Press, at: ContinuousClock.Instant)?
     @ObservationIgnored var onAnswers: (() -> Void)?
 
-    /// Far from the screen. The page is out of the window, where WebKit stops it, and it keeps its state.
+    /// Off the screen. The page is out of the window, where WebKit stops it, and it keeps its state.
     private(set) var isAsleep = false
     private(set) var wakes = 0
 

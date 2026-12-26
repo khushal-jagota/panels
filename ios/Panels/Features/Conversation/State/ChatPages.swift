@@ -55,7 +55,7 @@ import Observation
 
     /// The chat left the screen, or shows another conversation.
     func close() {
-        for page in pages.values { page.isNear = false; if page.frame.isAsleep { page.frame.close() } }
+        for page in pages.values { page.place = .away; if page.frame.isAsleep { page.frame.close() } }
         open.removeAll { $0.frame.isAsleep }
     }
     func reset() {
@@ -87,14 +87,22 @@ import Observation
         frame = SealedFrame(page: sealed, home: home, address: link.address, firstHeight: Self.firstHeight)
         frame.sleep()
         frame.onAnswers = { [weak self] in self?.sendPress() }
+        frame.onShown = { [weak self] in self?.follow() }
     }
 
-    /// A page far from the screen runs nothing.
-    @ObservationIgnored var isNear = false {
+    enum Place { case onScreen, near, away }
+    @ObservationIgnored var place = Place.away {
         didSet {
-            guard isNear != oldValue else { return }
-            if isNear { frame.wake(); pages?.opened(self) } else { frame.sleep() }
+            guard place != oldValue else { return }
+            if oldValue == .away { pages?.opened(self) }
+            follow()
         }
+    }
+    var isNear: Bool { place != .away }
+
+    /// A page outside the screen runs nothing. Near the screen it only loads, so that it is there in time.
+    private func follow() {
+        if place == .onScreen || (place == .near && !frame.isShown) { frame.wake() } else { frame.sleep() }
     }
 
     var isSaved: Bool { pages?.answered.contains(link.key) == true }
