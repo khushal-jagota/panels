@@ -23,6 +23,7 @@ import { apply } from '../tickets/core/apply.ts';
 import { decision_notes, read_open_attempt } from '../tickets/data/step_attempts.ts';
 import { read_stage_settings } from '../tickets/logic/proposal_parts/settings.ts';
 import { copy_sent_back_files } from '../tickets/sent_back_copies.ts';
+import { workspace_ticket } from '../tickets/workspace/views.ts';
 import { workflow_from_preset } from '../worker_types/store.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { setup } from './conversation_core_fixture.ts';
@@ -291,6 +292,8 @@ test('only the User sends the email of a proposal, one time, and that approves i
   expect(gmail.outbox).toHaveLength(1);
   expect(now().field_approvals[field]).toMatchObject({ principal: OWNER });
   expect(now().field_values[field]).toContain('Friday?');
+  const page = database.read((sql) => workspace_ticket(sql, ticket.id, OWNER));
+  expect(page).toMatchObject({ field_approvals: { [field]: { outcome: 'sent' } } });
   expect(worker_notes()).toContain('Do not send it again');
   expect(worker_notes()).toContain('Call him after.');
   expect(() =>
@@ -431,6 +434,8 @@ test('an email that possibly went out stays unknown until the User says what hap
   const said = await other.press('result', seen, { went_out: true, message: 'Call Priya.' });
   expect(said.statusCode).toBe(200);
   expect(await other.shown(seen)).toMatchObject({ state: 'sent', sent_at: null });
+  const page = other.database.read((sql) => workspace_ticket(sql, other.ticket.id, OWNER));
+  expect(page).toMatchObject({ field_approvals: { [other.field]: { outcome: 'said_sent' } } });
   for (const words of ['The User says that it went out', 'Call Priya.'])
     expect(other.worker_notes()).toContain(words);
 

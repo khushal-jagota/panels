@@ -10,5 +10,5 @@ export function afterSend(lifecycle: Lifecycle, stage: string, reviewers: Ticket
   const ahead = lifecycle.stageOrder.slice(lifecycle.stageOrder.indexOf(next)).filter((id) => !lifecycle.stageIsTerminal[id]);
   const review = ahead.find((id) => reviewers?.[id]?.kind === "owner");
   if (review === next) return `After Send, the next step is ${name(next)}. It comes to you for review.`;
-  return `After Send, the next step is ${name(next)}. ${review ? `Your next review is ${name(review)}.` : "You have no review after this one."}`;
+  return `After Send, the next step is ${name(next)}. ${review ? `Your next review is ${name(review)}.` : "No other review is planned."}`;
 }

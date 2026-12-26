@@ -132,7 +132,7 @@
               <p class="page-meta missing" data-files-without-copy>No copy was kept of {missing.join(", ")}. A link to it can open a newer file, or none.</p>
             {/if}
             <TicketFieldBody {ticketId} {name} {value} {draft} emptyText="Not written yet."
-              approvalLabel={passed && !sentBack && !failed ? approvalLabel : null} editable={passed && !sentBack && !failed} onSave={onSaveValue} onSaveParts={onSaveParts} />
+              approvalLabel={passed && !sentBack && !failed && !approval?.outcome ? approvalLabel : null} editable={passed && !sentBack && !failed} onSave={onSaveValue} onSaveParts={onSaveParts} />
           </div>
         {/if}
         {#if reviews.length}

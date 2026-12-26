@@ -70,7 +70,7 @@ describe("Consequences review", () => {
     // The line above Send on an email. A message that did not go out must not promise the next step.
     const you = { land: { kind: "owner", id: "owner" } } as const;
     expect(afterSend(lifecycle, "draft", you, false)).toBe("After Send, the next step is “Consequences”. It comes to you for review.");
-    expect(afterSend(lifecycle, "draft", {}, false)).toContain("You have no review after this one.");
+    expect(afterSend(lifecycle, "draft", {}, false)).toContain("No other review is planned.");
     expect(afterSend(lifecycle, "draft", you, true)).toBe("“Consequences” starts only after this goes out.");
     expect(afterSend(lifecycle, "land", you, false)).toBe("After Send, this task is done.");
   });

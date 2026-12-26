@@ -176,6 +176,8 @@ export type TicketFieldApproval = {
   method: "explicit_accept" | "auto_accept" | "sent_back" | "failed" | "unknown";
   principal: Principal | null;
   display_label: string;
+  /** The approval of a message. With `said_sent`, only the User said that it went out. */
+  outcome?: "sent" | "said_sent";
   sent_back?: { copies_due?: true; files_without_copy?: string[] };
 };
 

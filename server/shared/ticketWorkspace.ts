@@ -129,6 +129,8 @@ export interface TicketFieldApproval {
   method: 'explicit_accept' | 'auto_accept' | 'sent_back' | 'failed' | 'unknown';
   principal: Principal | null;
   display_label: string;
+  /** The approval of a message. With `said_sent`, only the User said that it went out. */
+  outcome?: 'sent' | 'said_sent';
   sent_back?: {
     copies_due?: true;
     /** Files of the proposal or the note that have no copy. */

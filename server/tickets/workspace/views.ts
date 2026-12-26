@@ -7,7 +7,7 @@ import { PlannerError } from '../../core/contracts.ts';
 import { workflow_from_row } from '../../worker_types/store.ts';
 import * as data from '../data/index.ts';
 import { blocker_summary } from '../data/blocks.ts';
-import { draft_of } from '../../draft_proposals/filing.ts';
+import { draft_of, outcome_of } from '../../draft_proposals/filing.ts';
 import { is_draft } from '../logic/proposal_parts/contracts.ts';
 import { filed_card, filed_text_sha256, live_pages, stage_of_field } from '../data/filed_texts.ts';
 import {
@@ -96,8 +96,15 @@ export function workspace_ticket(
     .digest('hex');
   const unchanged = held === text_sha256;
   const { field_values: _values, ...facts } = detail;
+  const approvals = detail.field_approvals as Ticket['field_approvals'];
   return {
     ...facts,
+    field_approvals: Object.fromEntries(
+      Object.entries(approvals).map(([field, approval]) => {
+        const draft = approval.method === 'explicit_accept' && draft_of_field(sql, ticket, field);
+        return [field, draft ? { ...approval, outcome: outcome_of(draft) } : approval];
+      }),
+    ),
     pending_proposal: pending && {
       ...proposal,
       ...(unchanged ? {} : proposal_text),
@@ -145,10 +152,13 @@ export function workspace_ticket(
       .map((note) => ({ ...note, ...decision_of(sql, ticket, note.decision_id) })),
   } as unknown as WorkspaceTicket;
 }
+function draft_of_field(sql: ReadSql, ticket: Ticket, field: string) {
+  const stage = stage_of_field(ticket.workflow, field);
+  return stage && is_draft(stage) ? draft_of(sql, ticket.id, field) : null;
+}
 /** The web draws the message itself, with Send. */
 function drawn_draft(sql: ReadSql, ticket: Ticket, field: string): { draft?: string } {
-  const stage = stage_of_field(ticket.workflow, field);
-  const draft = stage && is_draft(stage) ? draft_of(sql, ticket.id, field) : null;
+  const draft = draft_of_field(sql, ticket, field);
   return draft ? { draft: draft.card_id } : {};
 }
 /** A Worker reads the parts of its card, and not how the card looks. */
