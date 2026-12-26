@@ -1,6 +1,10 @@
 import { restore_cancellation } from './runtime/cancellations.ts';
 import type { CancellationAttempt, CancellationOrigin } from './cancellations.ts';
-import { conversation_awaits_steer_answer, read_queue } from '../message_delivery/data/messages.ts';
+import {
+  conversation_awaits_steer_answer,
+  read_open_queue,
+  read_queue,
+} from '../message_delivery/data/messages.ts';
 import { conversation_owner_is_gone } from '../agent_identity/data.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import { conversation_has_no_owner } from '../message_delivery/data/lifecycles.ts';
@@ -162,7 +166,8 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     const { start_admission_database: database } = this.options.store;
     const { conversation_id } = record;
     return new ConversationState(record, {
-      queue: () => database.read((sql) => read_queue(sql, conversation_id)),
+      queue: () => database.read((sql) => read_open_queue(sql, conversation_id)),
+      whole_queue: () => database.read((sql) => read_queue(sql, conversation_id)),
       awaits_steer_answer: () =>
         database.read((sql) => conversation_awaits_steer_answer(sql, conversation_id)),
     });
@@ -603,6 +608,10 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     state.moving = false;
     this.schedule_drain(state);
   }
+  deliver_waiting_messages(conversation_id: string): void {
+    const state = this.conversation_state(conversation_id);
+    if (state !== null) this.schedule_drain(state);
+  }
   close_after_stop(conversation_id: string, { for_good }: { for_good: boolean }): void {
     const state = this.conversation_state(conversation_id);
     if (state === null) return;
@@ -610,7 +619,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     this.deferred_start_conversations.delete(conversation_id);
     void own_settlement(
       state,
-      state.lock.run(() => controls.discard_all(this, state)),
+      state.lock.run(() => controls.discard_all(this, state, { keep_sent: !for_good })),
     ).catch((error) => {
       if (!this.shutting_down)
         console.error('Could not discard the waiting messages', conversation_id, error);

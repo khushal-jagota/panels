@@ -33,6 +33,10 @@ export function recipient_keeps_notices(sql: ReadSql, target: Principal): boolea
     !conversation_is_orphaned(sql, target)
   );
 }
+/** Its waiting messages stay in the queue and do not go out before a restore. */
+export function waits_for_restore(sql: ReadSql, target: Principal): boolean {
+  return archived_manager(sql, target) !== null;
+}
 /** The Ticket or the Manager that this conversation worked for is deleted. */
 function conversation_is_orphaned(sql: ReadSql, target: { kind: string; id: string }): boolean {
   return target.kind === 'conversation' && conversation_owner_is_gone(sql, target.id);
