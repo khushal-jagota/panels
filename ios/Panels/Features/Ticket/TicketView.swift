@@ -47,6 +47,7 @@ struct TicketView: View {
                             ForEach(presentation.manifest.fields) { field in
                                 TicketStepRow(field: field, presentation: presentation, decision: decision,
                                               refresh: { await load(); await store.refresh() })
+                                    .holdsPagePlace()
                             }
                         }
                         .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: presentation.currentField)
@@ -68,8 +69,9 @@ struct TicketView: View {
                 }
             }.frame(maxWidth: 720, alignment: .leading)
                 .padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, PanelsTheme.Space.lg)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity).pagePlaceContent()
         }
+        .modifier(KeepsPagePlace())
         .scrollDismissesKeyboard(.interactively)
         .modifier(DecisionNoteInSight(focused: decision.noteFocused))
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)

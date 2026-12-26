@@ -27,8 +27,9 @@ struct ChiefView: View {
                 }
                 if settled { AfterSidebarClose { HolderContent(holder: .chief, editOwner: editOwner) } }
             }.padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, PanelsTheme.Space.xl)
-                .besideWidth(frame?.beside == true)
+                .besideWidth(frame?.beside == true).pagePlaceContent()
         }
+        .modifier(KeepsPagePlace())
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

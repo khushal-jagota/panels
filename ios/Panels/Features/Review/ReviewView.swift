@@ -402,6 +402,7 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
     @State private var regions: [ReviewSwipe.Region] = []
     @State private var swipe: ReviewSwipe?
     @GestureState private var dragging = false
+    @Environment(PageFrame.self) private var frame: PageFrame?
     private var webTouch: UUID? {
         if case .web(let id) = swipe { return id }
         return nil
@@ -453,6 +454,7 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
                     if selected { motion.drag = 0; motion.crossedThreshold = false }
                 })
                 .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 28)
+                .besideWidth(frame?.beside == true).pagePlaceContent()
                 .offset(x: motion.drag)
                 .opacity(motion.visible && !motion.leaving ? 1 : 0)
                 .allowsHitTesting(!motion.leaving)
@@ -480,6 +482,7 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
                     })
                 .coordinateSpace(name: "review-card")
             }
+            .modifier(KeepsPagePlace())
             .onChange(of: dragging) { _, active in
                 // A cancelled gesture never calls onEnded.
                 if !active, swipe != nil {

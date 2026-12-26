@@ -133,6 +133,7 @@ struct ConversationThread: View {
     }
     private var readBoundary: ConversationReadBoundary? { model.openReadBoundary(active: reading) }
     @Environment(AppStore.self) private var store
+    @Environment(PageFrame.self) private var frame: PageFrame?
     @Environment(\.screenTextEntry) private var textEntry
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private func note(_ row: ConversationRow) -> String? {
@@ -289,6 +290,7 @@ struct ConversationThread: View {
             scrolledFromTop: { scrolledFromTop = $0 },
             endEditing: { textEntry?.endEditing() },
             drawing: [AnyHashable(model.lens), AnyHashable(model.focusReplies.measuredFor)],
+            place: model.threadPlace, takesOver: frame?.turning == true,
             cell: cell)
             // Messages scroll under the bar and fade into the page there.
             .ignoresSafeArea(.container, edges: .top)

@@ -13,12 +13,21 @@ struct ConversationTailWaits {
     }
 }
 
+/// The reader's place in a chat. An iPhone Duo that opens or closes shows the chat in another view,
+/// which starts at the same row.
+@MainActor final class ConversationThreadPlace {
+    weak var reader: AnyObject?
+    var now: (() -> (id: String, top: CGFloat)?)?
+    var left: (id: String, top: CGFloat)?
+}
+
 @MainActor @Observable final class ConversationModel {
     @ObservationIgnored private let outbox: Outbox
     private var store: LocalStore { outbox.store }
     let composer: ComposerDraft
     /// Credential card values are held in memory only and never saved with the conversation.
     @ObservationIgnored let credentialDrafts = CredentialRequestDrafts()
+    @ObservationIgnored let threadPlace = ConversationThreadPlace()
     init(outbox: Outbox = .shared, imageWorkStarted: @escaping @Sendable () -> Void = {}) {
         self.outbox = outbox
         composer = ComposerDraft(store: outbox.store, imageWorkStarted: imageWorkStarted)

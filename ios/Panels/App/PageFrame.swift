@@ -13,10 +13,32 @@ import UIKit
 
     func setBeside(_ next: Bool) { if beside != next { beside = next } }
 
+    @ObservationIgnored private var layout: Bool?
+    @ObservationIgnored private var turned = Date.distantPast
+    /// The shell calls this before it draws, so a page that this turn makes knows about it.
+    func turns(to beside: Bool) {
+        if let layout, layout != beside { turned = .now }
+        layout = beside
+    }
+    /// The phone opened or closed just now, and what is on screen keeps its place.
+    var turning: Bool { Date.now.timeIntervalSince(turned) < 2 }
+
     /// Only an opened iPhone Duo is a phone with room in both directions. An iPad is not a phone,
     /// and a large iPhone held sideways has a compact height.
     static func fits(idiom: UIUserInterfaceIdiom, width: UserInterfaceSizeClass?, height: UserInterfaceSizeClass?) -> Bool {
         idiom == .phone && width == .regular && height == .regular
+    }
+}
+
+extension GeometryProxy {
+    /// Where an upright fold divides this view while an iPhone Duo is half open.
+    var fold: CGFloat? {
+        #if canImport(SwiftUI, _version: 8.0.85)
+        if #available(iOS 27.1, *) {
+            return reservedRegions(kind: .division).first { $0.isActive && $0.frame.height > $0.frame.width }?.frame.minX
+        }
+        #endif
+        return nil
     }
 }
 
@@ -32,7 +54,7 @@ extension PanelsTheme.Web {
 
 /// The page lies as an inset panel beside the Sidebar. Only values change, so the page stack
 /// keeps its identity when the phone opens or closes.
-struct PagePanel: ViewModifier {
+struct BesidePanel: ViewModifier {
     let beside: Bool
     /// The Sidebar's width.
     let sidebar: CGFloat
@@ -67,4 +89,78 @@ extension View {
     func besideWidth(_ beside: Bool) -> some View {
         frame(maxWidth: beside ? 720 : nil).frame(maxWidth: beside ? .infinity : nil)
     }
+}
+
+/// Where the reader is on a page: its first visible part, and how far into it the screen starts.
+/// A new width moves every part, and the page then scrolls to the same words.
+@MainActor final class PagePlace {
+    static let space = "page-place"
+    fileprivate var parts: [UUID: ClosedRange<CGFloat>] = [:]
+    fileprivate var width: CGFloat = 0
+    private var held: (part: UUID, share: CGFloat, above: CGFloat)?
+
+    fileprivate func read(_ top: CGFloat) {
+        guard top > 1, let first = parts.filter({ $0.value.upperBound > top }).min(by: { $0.value.lowerBound < $1.value.lowerBound }) else { held = nil; return }
+        let height = first.value.upperBound - first.value.lowerBound
+        held = (first.key, max(0, top - first.value.lowerBound) / max(height, 1), max(0, first.value.lowerBound - top))
+    }
+
+    fileprivate var top: CGFloat? {
+        guard let held, let part = parts[held.part] else { return nil }
+        return part.lowerBound + held.share * (part.upperBound - part.lowerBound) - held.above
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var pagePlace: PagePlace? = nil
+}
+
+/// A scrolling page that keeps its place while an iPhone Duo opens, closes or changes its Sidebar.
+struct KeepsPagePlace: ViewModifier {
+    @Environment(PageFrame.self) private var frame: PageFrame?
+    @State private var place = PagePlace()
+    @State private var position = ScrollPosition()
+    @State private var reading = false
+
+    private struct Seen: Equatable { let top: CGFloat, width: CGFloat }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.pagePlace, place)
+            .scrollPosition($position)
+            .onScrollPhaseChange { _, phase, context in
+                reading = phase != .idle
+                place.read(context.geometry.contentOffset.y + context.geometry.contentInsets.top)
+            }
+            .onScrollGeometryChange(for: Seen.self) { Seen(top: $0.contentOffset.y + $0.contentInsets.top, width: $0.containerSize.width) } action: { _, seen in
+                if seen.width == place.width {
+                    if reading { place.read(seen.top) }
+                    return
+                }
+                let first = place.width == 0
+                place.width = seen.width
+                guard !first, let frame, frame.beside || frame.turning else { return }
+                // The parts report their new places in this same update.
+                Task { if let top = place.top { position.scrollTo(y: top) } }
+            }
+    }
+}
+
+/// A paragraph, a step or a block that can hold the reader's place.
+private struct HoldsPagePlace: ViewModifier {
+    @Environment(\.pagePlace) private var place
+    @State private var id = UUID()
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let place {
+            content
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(PagePlace.space)) } action: { place.parts[id] = $0.minY...max($0.minY, $0.maxY) }
+                .onDisappear { place.parts[id] = nil }
+        } else { content }
+    }
+}
+
+extension View {
+    func holdsPagePlace() -> some View { modifier(HoldsPagePlace()) }
+    func pagePlaceContent() -> some View { coordinateSpace(.named(PagePlace.space)) }
 }

@@ -50,12 +50,17 @@ struct AppShell: View {
     private var connections: ResourceHandle<ConnectionAccounts> { store.resources.handle(ConnectionResources.accounts) }
 
     var body: some View {
-        GeometryReader { geometry in
+        frame.turns(to: beside)
+        return GeometryReader { geometry in
             let width = min(geometry.size.width * 0.85, 400)
-            let side = besideWidth ?? SidebarWidth.dragged(to: savedBesideWidth)
+            // While the phone is half open, the Sidebar ends at the fold. Its own width returns after that.
+            let fold = geometry.fold
+            let side = fold ?? besideWidth ?? SidebarWidth.dragged(to: savedBesideWidth)
             ZStack(alignment: .leading) {
                 stack
-                    .modifier(PagePanel(beside: beside, sidebar: side))
+                    .modifier(BesidePanel(beside: beside, sidebar: side))
+                    // The pages change with the phone, so none slides in or out.
+                    .transaction(value: beside) { $0.animation = nil; $0.disablesAnimations = true }
                     .gesture(SidebarEdgePan(enabled: !beside && !sidebar.open && currentPath.isEmpty,
                                             began: edgeDragBegan,
                                             changed: { sidebar.drag($0, width: width) },
@@ -67,10 +72,12 @@ struct AppShell: View {
                                 openTicket: { id, manager in go(AppPlace(destination: manager, paths: paths.merging([manager: [.ticket(id)]]) { $1 })) },
                                 select: select, openSettings: openSettings, openConnections: openConnections)
                         .frame(width: side).background(ground)
-                        .ignoresSafeArea(.container)
-                    SidebarGrip(width: side, resize: resizeBeside, ended: { savedBesideWidth = Double(besideWidth ?? side) })
-                        .frame(width: 24).offset(x: side - 8)
-                        .ignoresSafeArea(.container)
+                        .ignoresSafeArea()
+                    if fold == nil {
+                        SidebarGrip(width: side, resize: resizeBeside, ended: { savedBesideWidth = Double(besideWidth ?? side) })
+                            .frame(width: 24).offset(x: side - 8)
+                            .ignoresSafeArea()
+                    }
                 }
                 if !beside, sidebar.shown {
                     SidebarOverlay(presentation: sidebar, width: width, current: destination, reviewBadge: reviewBadge,
