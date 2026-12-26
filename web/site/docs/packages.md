@@ -1,7 +1,7 @@
 ---
-description: How a Manager works, ready from the start. You do not need one.
+description: A way of work that is ready from the start. Coding is the first one.
 ---
-A package is a way of work for a [[Managers|Manager]], ready from the start. You do not need one: tell [[The Boss]] what you want, and your Manager works out its own way with you. [[You set it up by talking]] shows how.
+A package is a way of work for a Manager, ready from the start. Coding is the first one. For everything else, tell [[The Boss]] what you want, and your Manager works out its own way and gets better with you. [[You set it up by talking]] shows how.
 
 There is one for code, because good work on code follows much the same steps for everybody. It is only a start. The Manager is yours, and what you tell it changes how it works. A newer version of the package never changes your Manager.
 

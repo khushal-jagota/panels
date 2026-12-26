@@ -1,7 +1,7 @@
 ---
-description: The path of one job, from your message to Done, and where it stops for you.
+description: The path of one job, from your message to Done, and the moments when it comes to you.
 ---
-A wrong turn is cheap when somebody sees it early. So each job goes in steps, and it stops where somebody must say yes. You choose where that somebody is you.
+Each job moves in steps, and comes to you at the ones that matter to you. The rest goes on without you, so your attention goes where you are needed.
 
 ## The path of a job
 
@@ -12,7 +12,7 @@ A wrong turn is cheap when somebody sees it early. So each job goes in steps, an
 
 ## Where you come in
 
-What waits for your decision comes to [[Review]]. You approve it, or you send it back and say what is wrong. Between two decisions, you can do something else.
+What needs your decision comes to [[Review]], in the moment that it needs you. You approve it, or you send it back and say what is wrong. Between two decisions, you can do something else.
 
 You can also step in yourself. [[Talk to an agent]] says how to write to a Worker while it works.
 

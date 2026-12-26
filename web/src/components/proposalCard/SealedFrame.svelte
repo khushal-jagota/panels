@@ -17,7 +17,7 @@
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
 
-  let { id, address = id, html, title: name, read, files = new Set(), part = false, inText = false, scrolls = false, firstHeight, instead, onact, inside, scale = 1, onsay, onstop, answers = null }: {
+  let { id, address = id, html, title: name, read, files = new Set(), part = false, inText = false, scrolls = false, firstHeight, instead, onact, onpicture, inside, scale = 1, onsay, onstop, answers = null }: {
     /** Names this HTML. The same HTML always has the same name. For HTML in a part or a text, it is its address. */
     id: string;
     title: string;
@@ -40,6 +40,8 @@
     instead?: Snippet;
     /** A person pressed a button that names an action. `trigger` is its place on the page. */
     onact?: (press: FrameAct, trigger: VirtualElement) => void;
+    /** A person pressed a picture of the card in a design. The number is its place in `cardPictures`. */
+    onpicture?: (at: number) => void;
     /** HTML of ours that goes before the HTML of the writer. The page then fills its place and never scrolls. */
     inside?: string;
     /** A page that fills its place gets a larger window at this scale. */
@@ -245,6 +247,7 @@
         heardAt = at;
         if (data.answer) answerPress = { ...data.answer, at };
         if (at > backAt) pressedAt = at;
+        if (data.picture !== undefined) onpicture?.(data.picture);
         if (data.href !== undefined) follow(data.href, data.inPart ? new Set() : files, data.direct === true);
       };
     } else if (message.kind === "ready") {
