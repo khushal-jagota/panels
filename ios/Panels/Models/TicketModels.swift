@@ -444,6 +444,12 @@ struct DriverPresentation: Decodable, Sendable, Equatable {
     var signsOut: Bool? = nil
     /// Whether Regular Staff can keep several logins of this program apart. Older homes omit it.
     var severalAccounts: Bool? = nil
+    /// Whether the home offers "Add account" for this program. Older homes omit it.
+    var offersAddAccount: Bool? = nil
+
+    func showsAddAccount(testSwitch: Bool = AddAccountSwitch.isOn) -> Bool {
+        severalAccounts == true && (offersAddAccount == true || testSwitch)
+    }
 }
 enum DriverResources {
     static let catalog = ResourceRegistration<DriverCatalog>(key: "/api/drivers", versioned: false)
