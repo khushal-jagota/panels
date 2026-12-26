@@ -243,7 +243,12 @@ Claude and Codex free-text question answers can carry attachments. The files rea
 - **Loading.** A strip on the screen loads the pictures that the reader reached and the one after them. A picture whose size home did not record takes the shape of a computer screen until it loads, so the strip can then change its size once.
 - **Full view.** A press opens a dark view over the page beside the sidebar, or over the whole window when no sidebar shows. It moves through the media of the text with buttons, arrow keys and swipes, and Esc closes it. In a proposal it moves through all pictures of the card, also when an author drew the card. A tall picture opens wide there and scrolls. A film plays there, and never by itself in the strip.
 
-The iPhone app does not have this strip yet. It shows the pictures of a message and of free text where the agent wrote them. It has sizes of its own, except in a design that an author drew, where `web/src/components/proposalCard/card.css` limits each picture to 160 pixels.
+The iPhone app has the same strip, sizes and rule for the words (`ios/Panels/Features/Pictures`). These parts differ:
+
+- A picture on another site stays in the words, because the app loads nothing from other sites.
+- The phone decodes a picture at the size that the strip shows, and drops it when it leaves the view. One cache keeps up to 48 MB of small pictures.
+- The large view loads only the open picture and the next one.
+- When a picture without a recorded size loads above the reader, the words that the reader looks at stay in place.
 
 ## How a send works
 

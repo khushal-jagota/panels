@@ -130,7 +130,7 @@ final class TextSelectionTests: XCTestCase {
         clear(reply, expected: "First unread message", in: app)
         dismissKeyboard(in: app)
 
-        XCTAssertTrue(app.buttons["Image unavailable"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(readable("This file is not available", in: app).waitForExistence(timeout: 8))
         func closeAttachment(_ name: String) {
             let close = app.buttons["conversation-media-close"].firstMatch
             XCTAssertTrue(close.waitForExistence(timeout: 8))
