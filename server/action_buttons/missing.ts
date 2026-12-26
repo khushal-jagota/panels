@@ -1,7 +1,7 @@
 import { find_account } from '../agent_accounts/index.ts';
 import { CLOUD_DESTINATION } from '../cloud/bound.ts';
 import { known_conversation_backend_key } from '../conversation/contracts.ts';
-import { model_refusal } from '../conversation/backend_state.ts';
+import { disabled_model } from '../conversation/backend_state.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { home_machine_id } from '../machines/home.ts';
@@ -37,12 +37,12 @@ function missing_account(sql: ReadSql, id: string, backend: string | null): stri
   return account.removed_at == null ? null : `The account "${account.name}" was removed.`;
 }
 
-/** The first thing that the input of a Ticket names and that is gone, in the words that the User sees. */
+/** The first thing that the input of a Ticket names and that is gone, in the words of the web. */
 export function missing_in_ticket(sql: ReadSql, ticket: Record<string, unknown>): string | null {
   const worker_type = text(ticket.worker_type);
   const registry = configured_worker_type_registry();
   if (worker_type !== null && !registry.supported_worker_types().includes(worker_type))
-    return absent('Worker type', worker_type);
+    return absent('task type', worker_type);
 
   const reviewers = is_record(ticket.stage_reviewers) ? Object.values(ticket.stage_reviewers) : [];
   for (const one of [ticket.manager, ticket.ceiling_holder, ...reviewers]) {
@@ -57,18 +57,18 @@ export function missing_in_ticket(sql: ReadSql, ticket: Record<string, unknown>)
 
   const project_id = text(ticket.project_id);
   if (project_id !== null && !sql.get('SELECT 1 FROM projects WHERE id=?', [project_id]))
-    return absent('Project', project_id);
+    return absent('project', project_id);
   const project = text(ticket.project);
   if (
     project !== null &&
     !sql.get('SELECT 1 FROM projects WHERE name=? COLLATE NOCASE', [project.trim()])
   )
-    return absent('Project', project);
+    return absent('project', project);
 
   const blockers = Array.isArray(ticket.blocked_by_ticket_ids) ? ticket.blocked_by_ticket_ids : [];
   for (const id of blockers)
     if (typeof id === 'string' && !sql.get('SELECT 1 FROM tickets WHERE id=?', [id]))
-      return absent('blocking Worker', id);
+      return absent('blocking task', id);
 
   const backend =
     text(ticket.employee_backend) ??
@@ -79,7 +79,9 @@ export function missing_in_ticket(sql: ReadSql, ticket: Record<string, unknown>)
   const account = account_id === null ? null : missing_account(sql, account_id, backend);
   if (account) return account;
   const model = text(ticket.employee_launch_model);
-  return known && model
-    ? model_refusal(sql, known, model, machine_id ?? home_machine_id(sql), account_id)
-    : null;
+  const disabled =
+    known && model
+      ? disabled_model(sql, known, model, machine_id ?? home_machine_id(sql), account_id)
+      : null;
+  return disabled === null ? null : `The model "${disabled}" is disabled.`;
 }

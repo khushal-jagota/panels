@@ -316,7 +316,7 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
       [{ ...later, do: { ...later.do, at: '25:00' } }, 'button later'],
       [
         { ...read, do: { ...read.do, ticket: { ...ticket, worker_type: 'none' } } },
-        'button read: The Worker type "none" does not exist.',
+        'button read: The task type "none" does not exist.',
       ],
     ] as const) {
       const refused = await save_buttons([wrong]);
@@ -392,15 +392,15 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
       },
     });
     const gone = [
-      [naming('kind', { worker_type: 'exploration' }), 'The Worker type "exploration" does not'],
+      [naming('kind', { worker_type: 'exploration' }), 'The task type "exploration" does not'],
       [naming('place', { machine_id }), 'The machine "Shed" was removed.'],
       [naming('holder', { manager: { kind: 'manager', id: other.id } }), '"Moss" is archived.'],
-      [naming('job', { project_id: 'project_none' }), 'The Project "project_none" does not'],
-      [naming('wait', { blocked_by_ticket_ids: ['t_none'] }), 'The blocking Worker "t_none" does'],
+      [naming('job', { project_id: 'project_none' }), 'The project "project_none" does not'],
+      [naming('wait', { blocked_by_ticket_ids: ['t_none'] }), 'The blocking task "t_none" does'],
       [naming('login', { employee_account_id: 'none' }), 'The account "none" does not'],
       [
         naming('brain', { employee_backend: 'codex', employee_launch_model: 'fern-1' }),
-        'Model "Fern 1" is disabled.',
+        'The model "Fern 1" is disabled.',
       ],
     ] as const;
     const old = gone.map(([action]) => action);
@@ -438,13 +438,13 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
       expect(changed.json().error.message).toContain(reason);
       const pressed = (await press(action.name, action.name)).json().error.message;
       expect(pressed).toContain(reason);
-      expect(pressed).toContain('Ask the Manager "Garden" to repair the button.');
+      expect(pressed).toMatch(/\. Ask the Manager "Garden" to repair the button\.$/);
     }
     expect(tickets()).toHaveLength(3);
     const kept_final = await save_final({ file, actions: reversed(final_actions) });
     expect(kept_final.json().page.actions).toEqual(final_actions);
     const moved = await save_final({ file, actions: [{ ...gone[0][0], to: manager.id }] });
-    expect(moved.json().error.message).toContain('button kind: The Worker type');
+    expect(moved.json().error.message).toContain('button kind: The task type');
     const to_archived = await app.inject({ ...press_final, payload: { press_id: 'archived' } });
     expect(to_archived.json().error.message).toBe(
       'This button does not work now. The Manager "Moss" is archived. Ask The Boss to repair the button.',
