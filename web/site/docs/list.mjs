@@ -4,7 +4,7 @@
  * and the name of the group in the menu opens it.
  */
 export const GROUPS = [
-  { title: "Start here", pages: ["Start here", "What Regular Staff is", "What your staff can do", "Connections", "What you can connect", "You set it up by talking", "How Regular Staff reduces cognitive load", "How the work gets good", "How Regular Staff becomes more autonomous without you losing control"] },
+  { title: "Start here", pages: ["Start here", "What Regular Staff is", "What your staff can do", "Connections", "What you can connect", "You set it up by talking", "How Regular Staff reduces cognitive load", "How the work gets good", "How Regular Staff becomes more autonomous without you losing control", "Example workflows"] },
   { title: "Get started", pages: ["Install it", "Your first piece of work"] },
   { title: "Who does what", pages: ["Who does what", "The Boss", "Managers", "Workers"] },
   { title: "How work moves", pages: ["How work moves", "Tickets", "Stages", "Reviewers", "Review", "Talk to an agent", "Projects and code"] },
@@ -45,7 +45,7 @@ export const MENU_TITLES = { "Regular Staff and AI bots": "AI bots", "Regular St
  * These pages describe features that are not released. The website leaves them out, and a link to one is
  * plain text. A preview shows them. To publish a page, take its name out of this list.
  */
-export const HELD = ["Several accounts", "Cloud computers", "Self-improving staff"];
+export const HELD = ["Several accounts", "Cloud computers", "Self-improving staff", "Example workflows"];
 
 /** Pages that got a new name. The website sends the old address to the new one, so old links still work. */
 export const MOVED = { "less-to-keep-in-your-head": "How Regular Staff reduces cognitive load" };
