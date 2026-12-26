@@ -2208,6 +2208,37 @@ import UserNotifications
         XCTAssertNil(model.composer.sendError)
     }
 
+    /// Risk: the phone shows a page as answered for a day after its answer left the queue.
+    func testAWithdrawnAnswerOpensItsPageAgainFromEitherDevice() async throws {
+        let (model, outbox) = chat()
+        func answer(_ id: String) throws {
+            var work = message(id)
+            work.message?.answersPage = AnsweredPage(sequence: 7, place: 0, fields: [.init(name: "Size", values: ["Small"])])
+            work.state = .sent
+            try store.outgoing.save(work, server: server)
+            model.syncOutbox()
+            XCTAssertEqual(Array(model.pages.sent.keys), ["7:0"])
+        }
+        let removed = try APIClient.decoder().decode(ConversationHeldChange.self, from: Data(#"{"discarded":true}"#.utf8))
+        try answer("here")
+        model.applyHeldChange(removed, senderID: "here")
+        XCTAssertEqual(model.pages.sent, [:])
+
+        try answer("in-chat")
+        OfflineProtocol.state.viewReceipts = ["in-chat": "prompt_discarded"]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(model.pages.sent, [:])
+
+        try answer("elsewhere")
+        OfflineProtocol.state.ownerOutcomes = ["elsewhere": ["outcome": "pending"]]
+        await outbox.readOpenResults(api: api)
+        XCTAssertEqual(try store.outgoing.summary(server: server, id: "elsewhere")?.answersPage, "7:0", "It still waits in the queue")
+        OfflineProtocol.state.ownerOutcomes = ["elsewhere": ["outcome": "discarded"]]
+        await outbox.readOpenResults(api: api)
+        model.syncOutbox()
+        XCTAssertEqual(model.pages.sent, [:])
+    }
+
     /// Risk: a queued message from another device is dropped as out of date, and nothing on the
     /// phone says why. The row that the server writes for it gives no reason.
     func testADroppedMessageFromAnotherDeviceSaysWhy() throws {
