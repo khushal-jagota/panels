@@ -2646,7 +2646,7 @@ import os
         var layouts = FocusReplyLayouts()
         var heights: [CGFloat] = []
         for (width, scale) in [(430.0, 1.0), (340.0, 1.5)] {
-            let request = FocusReplyLayouts.Request(sources: thread.replySources, baseURL: home,
+            let request = FocusReplyLayouts.Request(sources: thread.replySources("harbor", baseURL: home), baseURL: home,
                                                     conversationID: "harbor", width: width, scale: scale)
             let result = await layouts.prepare(request, layout: thread)
             layouts = try XCTUnwrap(result)
