@@ -86,6 +86,7 @@ import Observation
         self.link = link; self.pages = pages
         scope = AnswersScope(server: LocalStore.server(home), page: link)
         frame = SealedFrame(page: sealed, home: home, address: link.address, firstHeight: Self.firstHeight)
+        frame.loadsAtOnce = ChatPages.openLimit
         frame.sleep()
         frame.onAnswers = { [weak self] in self?.sendPress() }
         frame.onShown = { [weak self] in self?.follow() }
