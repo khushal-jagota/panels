@@ -669,8 +669,9 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       description:
         'Account of that backend, by name (panels account list). Default: the default account.',
     }),
-    option('goal_file', '--goal-file <FILE>', readable_file, {
-      description: 'Read the Manager purpose from this file, or - for stdin.',
+    option('frame_file', '--frame-file <FILE>', readable_file, {
+      description:
+        'What the User wants, in their words, from this file or - for stdin. It goes into the instructions that the Manager keeps in its folder.',
     }),
     json_output(),
   ]);
@@ -759,9 +760,9 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     MANAGER_ID(),
     json_output(),
   ]);
-  command('manager set', 'Change one Manager field. The goal field is its purpose.', [
+  command('manager set', 'Change one Manager field.', [
     MANAGER_ID(),
-    argument('field', '<FIELD>', choice(['goal', 'project', 'project-id', 'recap', 'title']), {}),
+    argument('field', '<FIELD>', choice(['project', 'project-id', 'recap', 'title']), {}),
     ...text_input('value'),
     option('clear', '--clear', boolean, { default: false, description: 'Clear a nullable field.' }),
     json_output(),
@@ -780,7 +781,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     [
       argument('manager_id', '[MANAGER_ID]', text, {}),
       argument('part_names', '[PART_NAMES...]', text, {
-        description: 'Parts to print: goal, recap. Separate them by spaces or commas.',
+        description: 'Parts to print: recap.',
       }),
       json_output(),
     ],

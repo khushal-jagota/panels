@@ -32,14 +32,12 @@
   import Button from "./Button.svelte";
   import CloudProblemLine from "./cloud/CloudProblemLine.svelte";
   import ErrorLine from "./ErrorLine.svelte";
-  import MarkdownBlock from "./MarkdownBlock.svelte";
   import LiveConversation from "./conversation/LiveConversation.svelte";
   import ResourceState from "./ResourceState.svelte";
   import HolderPageHeader from "./pageHeader/HolderPageHeader.svelte";
   import ManagerFrame from "./ManagerFrame.svelte";
   import ArtifactsBand from "./ArtifactsBand.svelte";
   import PackageDraft from "./packages/PackageDraft.svelte";
-  import PageCardRow from "./pageKit/PageCardRow.svelte";
   import type { ManagerWorkspaceContent } from "../lib/types";
   import { workspaceAddress, type ManagerPage } from "../lib/workspaceAddress";
   import { managerConversationKey } from "../lib/conversation/managerPersistence";
@@ -200,11 +198,6 @@
           {@render tickets()}
           {#if holderPage.data?.page?.blocks.some((block) => !standsAboveTickets(block))}<div class="manager-content"><HolderDocument holder={{kind:"manager",id:itemId}}/></div>{/if}
           <div class="page-list manager-bands" class:page-waiting={holderPage.isPending}>
-            <PageCardRow icon="flag" name="Goal" meta={item.goal.trim() ? undefined : "Not set"} data-goal-band>
-              <div class="manager-goal">
-                {#if item.goal.trim()}<MarkdownBlock text={item.goal} quiet="" />{:else}<p class="page-meta">No goal set.</p>{/if}
-              </div>
-            </PageCardRow>
             <ArtifactsBand owner={{kind:"manager",id:itemId}} />
           </div>
           </div>
@@ -245,8 +238,6 @@
   .manager-conversation { display:flex; flex-direction:column; flex:1; min-height:0; min-width:0; }
   .manager-workers, .manager-content { margin-top:var(--page-section-gap); }
   .manager-bands { margin-top:var(--page-section-gap); }
-  .manager-goal { padding:var(--cv-s1) var(--list-pad) var(--cv-s2) var(--list-inset); font-size:var(--type-body); line-height:var(--leading-body); color:var(--tone-primary); max-width:var(--page-prose-measure); }
   .manager-archived { display:inline-flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:var(--space-2) var(--space-3); }
-  .manager-goal p { margin:0; }
   .manager-workers :global(summary:focus-visible) { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
 </style>

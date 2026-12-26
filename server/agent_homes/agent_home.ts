@@ -11,7 +11,7 @@ export type AgentHomeRole = 'worker' | 'manager' | 'chief';
 export function instruction_file_names(): string[] {
   return [...new Set(BUILT_IN_DRIVERS.map((driver) => driver.home_instructions_file))];
 }
-function instruction_files(): string {
+export function instruction_files(): string {
   return instruction_file_names()
     .map((name) => `\`${name}\``)
     .join(' and ');
@@ -143,6 +143,28 @@ async function remove_retired_sections(path: string): Promise<void> {
   const kept = [before.trimEnd(), after.trim()].filter(Boolean).join('\n\n');
   await writeFile(`${file}.new`, `${kept}\n`);
   await rename(`${file}.new`, file);
+}
+
+/** Puts what a Manager is for directly after the title of its instruction files. A start can repeat
+ * after it wrote them, so a file that has the section stays as it is. */
+export async function write_manager_frame(folder: string, frame: string): Promise<void> {
+  const section = `## What this Manager is for
+
+This is yours to keep current. When the User changes what they want, rewrite it here in the same turn. Take out what is old.
+
+${frame.trim()}
+`;
+  for (const name of instruction_file_names()) {
+    // Both names can lead to one file.
+    const file = await realpath(join(folder, name));
+    const text = await readFile(file, 'utf8');
+    if (text.includes(section)) continue;
+    const [title = ''] = /^\s*# .*(\n|$)/.exec(text) ?? [];
+    const rest = text.slice(title.length).replace(/^(\r?\n)+/, '');
+    const parts = [title.trimEnd(), section.trimEnd(), rest].filter(Boolean);
+    await writeFile(`${file}.new`, parts.join('\n\n') + (rest ? '' : '\n'));
+    await rename(`${file}.new`, file);
+  }
 }
 
 /** Says whether it wrote the file. A link counts as a file, also when its target is missing. */

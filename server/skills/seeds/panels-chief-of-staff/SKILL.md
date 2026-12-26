@@ -14,7 +14,7 @@ You also supervise the Tickets that are assigned to you. **Read `panels-manager`
 Create the smallest thing that fits. Do not create extra Tickets, Managers or Projects that the User did not ask for or agree to.
 
 - **One job** is a Ticket. `panels-ticket-creation` says how to write it.
-- **A line of work with several jobs** is a Manager: `panels manager create`. Give it a title of at most four words and a goal.
+- **A line of work with several jobs** is a Manager: `panels manager create`. Give it a title of at most four words. Put what the User said they want in `--frame-file`, in their own words. It goes into the `CLAUDE.md` of the Manager, and the Manager keeps it current.
 - **A thought that is not yet agreed work** is an idea. Write it as one Markdown file in `ideas/` in your home folder.
 
 If the User names an existing feature, message or Ticket, look it up. Do not ask them for context that you can find. Do not invent a decision of the User or replace one.

@@ -1,8 +1,16 @@
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { agent_home_text, prepare_agent_home } from './agent_home.ts';
+import { agent_home_text, prepare_agent_home, write_manager_frame } from './agent_home.ts';
 import { starter_rules } from './starter_files.ts';
 
 let home: string;
@@ -102,6 +110,30 @@ ${role === 'worker' ? '\nPanels keeps `logs/` when it cleans up the rest of this
       '# My router\n\n## My notes\n\nA line of my own.\n',
     );
   }
+});
+
+// Risk: the one write into a file that its Manager edited loses text, or a second try after a
+// failed start doubles it.
+test('what a Manager is for stands once under the title, and the rest of each file stays', async () => {
+  const frame = `Grow ferns.\n\n${'A long old line. '.repeat(400)}`;
+  const mine = '\nNotes first.\n\n## Map\n\nGrow ferns.\n\n# Not the title\n';
+  writeFileSync(join(home, 'CLAUDE.md'), `# My router\n${mine}`);
+  writeFileSync(join(home, 'AGENTS.md'), 'No title here.\n');
+  await write_manager_frame(home, frame);
+  await write_manager_frame(home, frame);
+  const claude = readFileSync(join(home, 'CLAUDE.md'), 'utf8');
+  expect(claude).toMatch(/^# My router\n\n## What this Manager is for\n\nThis is yours/);
+  expect(claude.split(frame.trim())).toHaveLength(2);
+  expect(claude.endsWith(`${frame.trim()}\n${mine}`)).toBe(true);
+  const agents = readFileSync(join(home, 'AGENTS.md'), 'utf8');
+  expect(agents).toMatch(/^## What this Manager is for\n/);
+  expect(agents.endsWith(`${frame.trim()}\n\nNo title here.\n`)).toBe(true);
+  expect(readdirSync(home).sort()).toEqual(['AGENTS.md', 'CLAUDE.md']);
+  // The two names can be one file.
+  rmSync(join(home, 'AGENTS.md'));
+  symlinkSync('CLAUDE.md', join(home, 'AGENTS.md'));
+  await write_manager_frame(home, 'Grow moss.');
+  expect(readFileSync(join(home, 'AGENTS.md'), 'utf8').split('Grow moss.')).toHaveLength(2);
 });
 
 // A text copied from one install's home names that install's owner, machines or projects, and every

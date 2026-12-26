@@ -34,7 +34,7 @@ import {
 } from '../configuration.ts';
 import type { ExecutorPaths } from '../configuration.ts';
 import type { MachineNativeChildrenOptions } from './contracts.ts';
-import { prepare_agent_home } from '../../../agent_homes/agent_home.ts';
+import { prepare_agent_home, write_manager_frame } from '../../../agent_homes/agent_home.ts';
 import { child_owner } from './logic/child_owner.ts';
 import type { MachineChildOwner } from './logic/child_owner.ts';
 const workspace_resolution = { strict: true, require_directory_traversal: true };
@@ -230,6 +230,7 @@ async function supervisor_home(
     await create_directory(options, home, new_home);
     if (owner.kind === 'manager') await create_directory(options, join(home, ARTIFACTS_DIRECTORY));
     await prepare_agent_home(home, owner.kind);
+    if (input.manager_frame !== undefined) await write_manager_frame(home, input.manager_frame);
     return home;
   } catch (error) {
     if (error instanceof ServerLifecycleError) throw error;

@@ -271,7 +271,6 @@ export type ManagerWorkspaceTicket = WorkAttention & {
 export type ManagerWorkspace = ManagerSummary & {
   previous_manager_id?: string;
   conversation_signal?: ConversationSignal;
-  goal: string;
   recap: string;
   manager: {
     agent_key: string;
@@ -391,7 +390,7 @@ export type WorkspaceMessageConversation = {
 };
 
 /** Exact detail-only reply, independent of shared navigation facts. */
-export type ManagerWorkspaceContent = Pick<ManagerWorkspace, "goal" | "recap"> & {
+export type ManagerWorkspaceContent = Pick<ManagerWorkspace, "recap"> & {
   id?: string;
   previous_manager_id?: string;
   recap_updated_at: number | null;

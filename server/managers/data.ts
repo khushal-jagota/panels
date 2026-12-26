@@ -45,7 +45,6 @@ import { CHIEF_HOLDER } from './contracts.ts';
 interface ManagerRow {
   id: string;
   title: string;
-  goal: string;
   recap: string;
   recap_updated_at: number | null;
   recap_requested_at: number | null;
@@ -84,7 +83,6 @@ export function read_supervisor(sql: ReadSql, id: string): Manager {
   return {
     id: row.id,
     title: row.title,
-    goal: row.goal,
     recap: row.recap,
     recap_updated_at: row.recap_updated_at,
     recap_requested_at: row.recap_requested_at,
@@ -183,13 +181,23 @@ export function update_launch_defaults(
   );
   return read_launch_defaults(tx);
 }
+/** What a Manager is for, until its machine wrote it into the Manager's own files. */
+export function read_unwritten_frame(sql: ReadSql, id: string): string {
+  return (
+    sql.get<{ unwritten_frame: string }>('SELECT unwritten_frame FROM managers WHERE id=?', [id])
+      ?.unwritten_frame ?? ''
+  );
+}
+export function forget_unwritten_frame(tx: TransactionSql, id: string, written: string): void {
+  tx.run("UPDATE managers SET unwritten_frame='' WHERE id=? AND unwritten_frame=?", [id, written]);
+}
 export function validate_manager_title(title: string): void {
   if (title.trim().split(/\s+/).length > 4)
     throw new PlannerError('validation', 'A Manager title must have at most 4 words.');
 }
 export function create_manager(
   tx: TransactionSql,
-  options: { title: string; project_id: string | null; goal?: string; clock: Clock },
+  options: { title: string; project_id: string | null; frame?: string; clock: Clock },
 ): Manager {
   if (!options.title) throw new PlannerError('validation', 'item title is required', {});
   validate_manager_title(options.title);
@@ -202,11 +210,11 @@ export function create_manager(
   const defaults = read_launch_defaults(tx);
   const avatar = new_manager_default_avatar(tx);
   tx.run(
-    'INSERT INTO managers (id, title, goal, project_id, manager_backend, manager_model, manager_reasoning_effort, manager_account_id, created_at, updated_at, sidebar_position, avatar_default_character, avatar_default_eyes, colour_default) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sidebar_position),-1)+1 FROM managers), ?, ?, ?)',
+    'INSERT INTO managers (id, title, unwritten_frame, project_id, manager_backend, manager_model, manager_reasoning_effort, manager_account_id, created_at, updated_at, sidebar_position, avatar_default_character, avatar_default_eyes, colour_default) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sidebar_position),-1)+1 FROM managers), ?, ?, ?)',
     [
       id,
       options.title,
-      options.goal ?? '',
+      options.frame?.trim() ?? '',
       options.project_id,
       defaults.employee_backend,
       defaults.employee_launch_model,
@@ -242,7 +250,7 @@ export function update_supervisor(
   id: string,
   options: SupervisorEdit,
 ): Manager {
-  const allowed = ['title', 'goal', 'recap', 'project_id'];
+  const allowed = ['title', 'recap', 'project_id'];
   const invalid = Object.keys(options.edits)
     .filter((field) => !allowed.includes(field))
     .sort();
