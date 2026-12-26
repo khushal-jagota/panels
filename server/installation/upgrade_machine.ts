@@ -98,7 +98,7 @@ export async function ensure_upgrade_machine(
     archive: '',
     archive_sha256: '',
   };
-  const plan = await deps.service(request, deps);
+  const plan = await deps.service(request, deps, { names_app: false });
   const name = service + (deps.system === 'darwin' ? '.machine.plist' : '.machine.service');
   const file = plan.files.find((file) => file.path.endsWith('/' + name));
   if (!file) throw new Error('Home installation has no local machine service definition');
