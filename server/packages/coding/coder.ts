@@ -1,6 +1,7 @@
 import { ticket_type } from './ticket_type.ts';
 
 const IMPLEMENTATION_CARD = `<style>
+.tops{display:flex;flex-wrap:wrap;gap:10px 28px}
 .top{display:flex;align-items:center;gap:10px}
 .top h1{margin:0}
 .mark{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--bad)}
@@ -13,9 +14,15 @@ details{margin-top:18px}
 summary{cursor:pointer;color:var(--quiet);font-size:13px}
 details[open] summary{margin-bottom:6px}
 </style>
+<div class="tops">
 <div class="top" data-value="{{done}}">
 <span class="mark"><svg class="yes" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg><svg class="no" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></span>
 <h1><span class="yes">Done</span><span class="no">Not done</span></h1>
+</div>
+{{#tests}}<div class="top" data-value="{{tests}}">
+<span class="mark"><svg class="yes" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg><svg class="no" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></span>
+<h1><span class="yes">Tests green</span><span class="no">Tests not green</span></h1>
+</div>{{/tests}}
 </div>
 {{#missing}}<section><small>What is missing</small><part name="missing"></part></section>{{/missing}}
 <section><small>Intent</small><part name="intent"></part></section>
@@ -101,6 +108,15 @@ Say what you did not check. Keep the text in proportion to the work. Do not merg
           options: ['Yes', 'No'],
           guidance:
             'Yes only if everything in What Changes is built and checked. If something is missing, or you found a fault that is still open, choose No.',
+        },
+        {
+          id: 'tests',
+          kind: 'choice',
+          label: 'Tests green',
+          optional: true,
+          options: ['Yes', 'No'],
+          guidance:
+            'Yes only if every test and required check that you ran on the last commit has finished and passed. No if one fails or still runs, and say which in What is missing or Not checked. Leave it out if the change needs no test and no check ran.',
         },
         {
           id: 'missing',
