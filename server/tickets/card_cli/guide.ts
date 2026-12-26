@@ -85,6 +85,7 @@ DESIGN 2, draw the card yourself:
     {{#flats}} {{name}} {{rent}} {{#photo}}<img src="{{file}}">{{/photo}} {{/flats}}   once for each item
     {{number}}                              inside a row, picture or item: 1, 2, 3
     <part name="demo"></part>               a part in its standard look, for example an html part. Its label is not in it.
+  The section of a table shows each column that has words, and each picture shows its caption. An alt text does not count.
   Plain h1, h2, p, small, table, button, input and select already look like Regular Staff. Write them plain. Add CSS only for
   what they cannot do. The card is the frame: put no box, border, band or shadow around your content or around a part,
   no outer padding and no page background. Give each kind of content its own size: one thing large, the text at 14px,
