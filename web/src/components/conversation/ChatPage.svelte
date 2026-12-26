@@ -56,7 +56,8 @@
   const waits = $derived(kind === "press" && !answered && answers.count > 0);
   $effect(() => {
     const press = waits ? live?.pressedAnswer() : null;
-    const text = press && pressedText(pageAnswers(scope, id), press);
+    const said = pageAnswers(scope, id);
+    const text = press && said && pressedText({ ...said, title: page.name }, press);
     if (text) untrack(() => { if (!sending) void send(text); });
   });
   async function send(text: string): Promise<string | null> {

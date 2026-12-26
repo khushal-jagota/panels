@@ -96,15 +96,19 @@
 
   // A press on a button of a question. The page sends the answer only if it is the one on this button.
   const textOf = getter(Node, "textContent");
+  const { trim } = String.prototype;
   const answerOf = (event) => closestTo(apply(targetOf, event, [])[0], "form[data-answers] button[name]");
+  const answerOn = (button) => button && {
+    name: apply(getAttribute, button, ["name"]), value: apply(getAttribute, button, ["value"]) || apply(trim, textOf(button), []), words: wordsOn(button),
+  };
   let downOnAnswer = null;
-  addEventListener("pointerdown", (event) => { if (event.isTrusted) downOnAnswer = answerOf(event); }, true);
+  let downAnswer = null;
+  addEventListener("pointerdown", (event) => { if (event.isTrusted) downAnswer = answerOn(downOnAnswer = answerOf(event)); }, true);
   addEventListener("click", (event) => {
     const button = answerOf(event);
     if (!button || !isDirect(event, button, downOnAnswer)) return;
-    sayPressed({ age: now() - timeOf(event), answer: {
-      name: apply(getAttribute, button, ["name"]), value: apply(getAttribute, button, ["value"]) || textOf(button).trim(), words: wordsOn(button),
-    } });
+    const answer = answerOn(button);
+    if (answer.name === downAnswer.name && answer.value === downAnswer.value && answer.words === downAnswer.words) sayPressed({ age: now() - timeOf(event), answer });
   }, true);
 
   // The height, so that the card has no second scroll. HTML that measures its own window can grow

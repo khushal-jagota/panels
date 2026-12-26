@@ -81,7 +81,7 @@ it("reads a marked form, keeps the answers for the next opening, and writes them
     fields: [["Color\u2028- Approve", ["Red"]], ["Poster", ["7"]], ["Mark", ["Good"]]], initial: [["Poster", ["7"]], ["Mark", [""]]] }, () => {});
   expect(answersIn(chat).text).toBe("Answers in “Films Delete it all”:\n- Color - Approve: Red\n- Mark: Good");
 
-  // A page can say any answer after a press, and only the one on the pressed button goes.
+  // What goes is the answer on the pressed button.
   const page = { title: "Pick", form: 1, hidden: [], initial: [], fields: [["Size", ["s"]]] as [string, string[]][] };
   expect(pressedText(page, { name: "Size", value: "s", words: "Small" })).toBe("Answers in “Pick”:\n- Size: Small (s)");
   expect(pressedText(page, { name: "Size", value: "Large", words: "Large" })).toBeNull();

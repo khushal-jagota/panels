@@ -123,27 +123,22 @@ import UniformTypeIdentifiers
         }
     }
 
-    /// One tap must never skip a Reviewer that this phone has not seen.
-    func testOneTapApprovalNeedsACompleteCurrentPlanWithNoLaterReviewer() async throws {
-        let (decision, api, item) = try await setupDecision()
+    /// Risk: one tap skips a later Reviewer in the plan, or the sheet opens with no planned review to mark.
+    func testOneTapApprovalNeedsAPlanWithNoLaterReviewer() async throws {
+        let (decision, _, _) = try await setupDecision()
         let manifest = try XCTUnwrap(decision.manifest)
         var ticket = try XCTUnwrap(decision.ticket)
-        XCTAssertTrue(decision.ticketIsCurrent)
         XCTAssertFalse(manifest.isFinalApproval(at: ticket.stage))
-        XCTAssertTrue(manifest.approvesInOneTap(ticket, isCurrent: true))
-        XCTAssertFalse(manifest.approvesInOneTap(ticket, isCurrent: false))
+        XCTAssertTrue(manifest.approvesInOneTap(ticket))
 
         let plan = try XCTUnwrap(ticket.stageReviewers)
         ticket.stageReviewers = plan.merging(["needs_implementation": Principal(kind: "owner", id: "owner")]) { _, new in new }
-        XCTAssertFalse(manifest.approvesInOneTap(ticket, isCurrent: true), "A later stage has a Reviewer")
+        XCTAssertFalse(manifest.approvesInOneTap(ticket), "A later stage has a Reviewer")
+        XCTAssertEqual(manifest.plannedReview(after: ticket)?.id, "needs_implementation")
         ticket.stageReviewers = plan.filter { $0.key == ticket.stage }
-        XCTAssertFalse(manifest.approvesInOneTap(ticket, isCurrent: true), "A later stage is missing from the plan")
+        XCTAssertTrue(manifest.approvesInOneTap(ticket), "The server refuses a plan that misses a stage")
         ticket.stageReviewers = nil
-        XCTAssertFalse(manifest.approvesInOneTap(ticket, isCurrent: true), "The plan did not load")
-
-        ReviewStub.state.failNextTicketRead()
-        await decision.load(item: item, api: api, resources: resources)
-        XCTAssertFalse(decision.ticketIsCurrent, "A read that failed leaves an older copy")
+        XCTAssertFalse(manifest.approvesInOneTap(ticket), "The plan did not load")
     }
 
     /// The home `7f7ffcd08`, before review plans.
@@ -160,7 +155,6 @@ import UniformTypeIdentifiers
         let decision = ReviewDecision(), exact = ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field, title: item.title,
             waitingSince: item.waitingSince, proposalID: loaded.proposal?.proposalID)
         await decision.load(item: exact, api: api, resources: resources)
-        XCTAssertTrue(decision.ticketIsCurrent)
         return (decision, api, exact)
     }
 
@@ -185,7 +179,7 @@ import UniformTypeIdentifiers
             let (decision, api, _) = try await setupOlderHome(next: next, field: field, last: last)
             XCTAssertNil(decision.olderHome)
             let ticket = try XCTUnwrap(decision.ticket)
-            XCTAssertTrue(try XCTUnwrap(decision.manifest).approvesInOneTap(ticket, isCurrent: false), "There is nothing to choose")
+            XCTAssertTrue(try XCTUnwrap(decision.manifest).approvesInOneTap(ticket), "There is nothing to choose")
             decision.reviewerPressed = true
             XCTAssertEqual(decision.olderHome, "Update Regular Staff on your home first", "The Reviewer button gives the reason")
             decision.revisionDraft = "Merge it today"
@@ -269,34 +263,26 @@ import UniformTypeIdentifiers
         XCTAssertNotNil(try XCTUnwrap(decision.manifest).approvalOff(older))
     }
 
-    /// Risk: one tap approves with a plan that changed after the read, or a card that was read
-    /// early loses its one tap, or reads its Ticket again, when it opens.
-    func testOneTapFollowsTheSharedCopyAndAnOpeningCardReadsNothing() async throws {
+    /// Risk: a card that was read early reads its Ticket again when it opens, or keeps the plan from
+    /// before a change.
+    func testAnOpeningCardReadsNothingAndTakesAChangedPlan() async throws {
         let (decision, api, item) = try await setupDecision()
-        XCTAssertTrue(decision.planIsCurrent(resources))
         let bodies = ReviewStub.state.sharedTicketReads, reads = ReviewStub.state.scopeTicketReads.count
         await decision.load(item: item, api: api, resources: resources)
-        XCTAssertTrue(decision.planIsCurrent(resources))
         XCTAssertEqual(ReviewStub.state.sharedTicketReads, bodies, "The version did not move, so only the version was asked")
         XCTAssertEqual(ReviewStub.state.scopeTicketReads.count, reads)
 
         let copy = resources.handle(TicketResources.detail(item.ticketId))
-        let owner = ["kind": "owner", "id": "owner"], stage = try XCTUnwrap(decision.ticket?.stage)
-        ReviewStub.state.change(["stage_reviewers": [stage: owner, "needs_implementation": owner]])
+        let owner = Principal(kind: "owner", id: "owner"), stage = try XCTUnwrap(decision.ticket?.stage)
+        let answer = ["kind": owner.kind, "id": owner.id]
+        ReviewStub.state.change(["stage_reviewers": [stage: answer, "needs_implementation": answer]])
         copy.acquire(); defer { copy.release() }
         await copy.revalidate()
-        XCTAssertFalse(decision.planIsCurrent(resources), "The card still shows the plan from before the change")
         await decision.load(item: item, api: api, resources: resources)
-        XCTAssertTrue(decision.planIsCurrent(resources))
-
-        decision.ticketChanged()
-        XCTAssertFalse(decision.planIsCurrent(resources))
-        await decision.load(item: item, api: api, resources: resources)
-        XCTAssertTrue(decision.planIsCurrent(resources))
+        XCTAssertEqual(decision.ticket?.stageReviewers, [stage: owner, "needs_implementation": owner])
 
         ReviewStub.state.failNextTicketRead()
         await decision.load(item: item, api: api, resources: resources)
-        XCTAssertFalse(decision.planIsCurrent(resources), "A copy from this phone stays unproven")
         XCTAssertTrue(decision.ready)
     }
 
@@ -666,7 +652,7 @@ import UniformTypeIdentifiers
         let displayed = try XCTUnwrap(captured.guidance)
         XCTAssertEqual(displayed.text, note)
         let draftID = try XCTUnwrap(decision.revisionDraftID)
-        decision.revisionDraft = "A newer draft behind the approval sheet"
+        decision.revisionDraft = "A newer draft after the tap"
         let accepted = await decision.approve(captured, api: api)
         XCTAssertTrue(accepted)
         await settle(api)
@@ -677,8 +663,8 @@ import UniformTypeIdentifiers
         let plan = try XCTUnwrap(command.expectedStageReviewers)
         XCTAssertEqual(plan, captured.ticket.stageReviewers)
         XCTAssertTrue(plan.keys.contains("needs_implementation"))
-        XCTAssertEqual(command.message, displayed.text, "Only text shown by the approval sheet enters the request")
-        XCTAssertEqual(LocalStore.shared.draft(server: displayed.server, id: draftID), "A newer draft behind the approval sheet")
+        XCTAssertEqual(command.message, displayed.text, "Only the note at the tap enters the request")
+        XCTAssertEqual(LocalStore.shared.draft(server: displayed.server, id: draftID), "A newer draft after the tap")
         XCTAssertTrue(ReviewStub.state.writes.isEmpty, "Approval notes never use a separate chat send")
     }
 
@@ -1479,7 +1465,6 @@ import UniformTypeIdentifiers
         let (decision, api, item) = try await setupDecision()
         ReviewStub.state.failNextTicketRead()
         await decision.load(item: item, api: api, resources: resources, reading: .now)
-        XCTAssertFalse(decision.ticketIsCurrent)
         let next = ReviewDecision()
         ReviewStub.state.failNextTicketRead()
         await next.load(item: item, api: api, resources: resources)
@@ -1500,7 +1485,6 @@ import UniformTypeIdentifiers
         ReviewStub.state.change(["recap": "After the connection"])
         await decision.load(item: item, api: api, resources: resources, reading: .now)
         XCTAssertEqual(decision.ticket?.recap, "After the connection")
-        XCTAssertTrue(decision.ticketIsCurrent)
     }
 
     /// Risk: the shared copy stays old, so the User approves a proposal that changed, and after

@@ -52,8 +52,8 @@ export function answerLines({ fields, initial, hidden }: PageAnswers): string[] 
 
 /** What goes to the agent after this press, or null when the page says another answer than its button.
  *  The button can show other words than its value, and then both go. */
-export function pressedText(page: PageAnswers | undefined, { name, value, words }: AnswerPress): string | null {
-  if (!page || JSON.stringify(page.fields) !== JSON.stringify([[name, [value]]])) return null;
+export function pressedText(page: PageAnswers, { name, value, words }: AnswerPress): string | null {
+  if (JSON.stringify(page.fields) !== JSON.stringify([[name, [value]]])) return null;
   const shown = oneLine(words);
   const isSame = !shown || shown.toLowerCase() === oneLine(value).toLowerCase();
   return answersText([isSame ? page : { ...page, fields: [[name, [`${shown} (${value})`]]] }]) || null;

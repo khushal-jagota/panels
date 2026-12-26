@@ -46,7 +46,8 @@ function invented_connector(answers: Answers) {
     if (method !== 'POST') throw new Error(`unexpected ${method} ${path}`);
     // X says how long it wants to rest, and Quo does not.
     const is_direct = path.startsWith('/v1/proxy/');
-    const answer = is_direct ? answers(null, sent) : answers(path.split('.').at(-1)!, sent.input);
+    const tool = is_direct ? null : path.split('.').at(-1)!;
+    const answer = await answers(tool, is_direct ? sent : sent.input);
     return answer instanceof ServiceRefused
       ? said(
           429,
@@ -98,11 +99,22 @@ test('a person chooses accounts, channels and links, and a new person starts aga
   const channel = (channelId: string, isMember = true) => ({
     ...{ channelId, isMember, name: channelId.toLowerCase(), isPrivate: channelId === 'C2' },
   });
-  const { sources, connect } = home((_, { cursor }) =>
-    cursor
+  let signs_in = async () => {};
+  const { sources, connect, wait } = home(async (tool, { cursor }) => {
+    if (tool === 'list_phone_numbers') return { data: [{ id: 'P1', name: 'Office' }] };
+    if (tool === 'list_messages') {
+      await signs_in();
+      return { data: [{ createdAt: '2026-12-24T10:00:00Z', direction: 'outgoing', text: 'Hi' }] };
+    }
+    await signs_in();
+    return cursor
       ? { conversations: [channel('C2')] }
-      : { conversations: [channel('C1'), channel('C3', false)], nextCursor: 'more' },
-  );
+      : {
+          conversations: [channel('C1'), channel('C3', false)],
+          nextCursor: 'more',
+          data: [{ id: 'T1', phoneNumberId: 'P1', participants: ['+15550100'] }],
+        };
+  });
   const person = await connect('slack', 'Northwind');
   const bot = await connect('slackbot', 'Northwind');
   const key = await connect('slack', 'Contoso', { authType: 'api_key' });
@@ -131,6 +143,14 @@ test('a person chooses accounts, channels and links, and a new person starts aga
   expect(row(person)).toMatchObject({ learns: false });
   await sources.change({ account_id: person.account_id, learns: true });
   expect(row(person)).toMatchObject({ learns: true, channels: 0 });
+  // Another person signs in to the bot while its channels come.
+  signs_in = async () => {
+    signs_in = async () => {};
+    await connect('slackbot', null, { again: bot });
+  };
+  await connect('slackbot', null, { again: bot });
+  await sources.change({ account_id: bot.account_id, learns: true });
+  expect(row(bot)).toMatchObject({ learns: false, channels: 0 });
 
   for (const add_link of ['northwind.example/blog', 'https://www.youtube.com/@northwind'])
     await sources.change({ add_link });
@@ -142,8 +162,38 @@ test('a person chooses accounts, channels and links, and a new person starts aga
   ]);
   for (const add_link of ['file:///etc/passwd', 'words', 'https://youtube.com/watch?v=1'])
     await expect(sources.change({ add_link })).rejects.toThrow('Enter');
-  await sources.change({ remove_link: links[0]!.link_id });
-  expect(sources.view().links).toHaveLength(1);
+  for (const { link_id } of links) await sources.change({ remove_link: link_id });
+  expect(sources.view().links).toEqual([]);
+
+  // Quo does not say who this is. Another person signs in while a reading waits for an answer.
+  for (const { account_id } of [person, bot]) await sources.change({ account_id, learns: false });
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const first = await connect('quo', null, { authType: 'api_key' });
+  const { account_id } = first;
+  const saved: string[] = [];
+  const read = async ({ id, from }: OutsideSource) => {
+    if ('pages' in from) saved.push(...from.pages.map(() => id));
+  };
+  sources.start(() => ({ time_zone: 'UTC', read }));
+  await sources.change({ account_id, learns: true });
+  await wait(1);
+  expect(saved).toHaveLength(1);
+  // The switch alone changes no person.
+  for (const learns of [false, true]) await sources.change({ account_id, learns });
+  signs_in = async () => {
+    signs_in = async () => {};
+    await connect('quo', null, { authType: 'api_key', again: first });
+    await sources.change({ account_id, learns: true });
+  };
+  await wait(300);
+  expect(new Set(saved).size).toBe(1);
+  const before = saved.length;
+  await wait(300);
+  expect(saved.length).toBeGreaterThan(before);
+  expect(new Set(saved.slice(before)).size).toBe(1);
+  expect(saved.at(-1)).not.toBe(saved[0]);
+  await sources.close();
 });
 
 // Risk: a post or a message is lost when a page was not saved, or comes again and again, or the
