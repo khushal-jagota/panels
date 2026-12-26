@@ -20,6 +20,8 @@ export interface AccountUse {
   readonly reviewing_agent_count: number;
   readonly new_default_choices: readonly { account_id: string; name: string }[];
   readonly can_sign_out: boolean;
+  /** Absent: the removal does not sign out, or its sign-out needs no warning. */
+  readonly sign_out_warning?: string;
 }
 export interface AccountName {
   readonly program: string;
@@ -70,6 +72,7 @@ function running_titles(sql: ReadSql, account_id: string): { title: string }[] {
 }
 export function account_use(sql: ReadSql, account_id: string): AccountUse {
   const account = removable(sql, account_id);
+  const manifest = built_in_driver_of(account.program)?.manifest;
   const reviews_with = (reviewer: unknown) =>
     typeof reviewer === 'string' && agentReviewerChoice(reviewer)?.account_id === account_id;
   const plan_reviews_with = (plan: Record<string, Principal | null>, stages: readonly string[]) =>
@@ -127,6 +130,9 @@ export function account_use(sql: ReadSql, account_id: string): AccountUse {
       name,
     })),
     can_sign_out: can_sign_out(account.program),
+    ...(manifest?.removal_sign_out && manifest.sign_out_warning
+      ? { sign_out_warning: manifest.sign_out_warning }
+      : {}),
   };
 }
 

@@ -44,6 +44,11 @@ test('each program has one default account, and only a program that keeps logins
   // Risk: a person reads "Signed out" and thinks that the provider ended the login.
   const proven = drivers.filter((driver) => driver.signs_out && !driver.provider_can_list_login);
   expect(proven.map((driver) => driver.driver_kind).sort()).toEqual(['claude', 'codex']);
+  // Risk: a sign-out of Codex ends the login on other computers, and the person did not read it.
+  const warned = drivers.filter((driver) => driver.sign_out_warning);
+  expect(warned.map((driver) => [driver.driver_kind, driver.sign_out_warning])).toEqual([
+    ['codex', 'This can also sign you out of Codex on your other computers.'],
+  ]);
   const shown = (on = ORIGINAL_MAC_MACHINE_ID) =>
     database.read((sql) => account_name_to_show(sql, 'claude', 'claude', on));
   expect(shown()).toBeNull();

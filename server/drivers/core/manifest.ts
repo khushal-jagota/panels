@@ -94,6 +94,8 @@ export interface DriverManifest {
   readonly home_sign_in?: HomeSignInKind;
   readonly sign_in?: SignInRecipe;
   readonly sign_out?: SignOutRecipe;
+  /** What a person reads before `sign_out`, if it can reach further than the chosen machines. */
+  readonly sign_out_warning?: string;
   /**
    * What `sign_out` ends when a person removes an added account. Absent: the removal only deletes
    * the login folder. Say `every_login` only with proof, because the person then reads no warning.

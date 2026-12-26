@@ -146,6 +146,8 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertEqual(one.stops?.bold, "Its running agent stops at once:")
         XCTAssertEqual(one.lines.first, "Research, 3 tasks and 1 reviewing agent use this account and cannot start until you choose another.")
         XCTAssertEqual(one.lines.last, "Its login and settings are deleted.")
+        let codex = try use(#"{"running_agents":[],"managers":[],"open_ticket_count":0,"reviewing_agent_count":0,"new_default_choices":[],"can_sign_out":true,"sign_out_warning":"This can also sign you out of Codex on your other computers."}"#)
+        XCTAssertEqual(codex.lines.last, "Its login and settings are deleted. This can also sign you out of Codex on your other computers.")
         XCTAssertFalse(one.needsChoice, "The only account left becomes the default")
         let notices = try APIClient.decoder().decode(AgentAccounts.self, from: Data(#"{"accounts":[],"removal_notices":[{"notice_id":"n1","program":"claude","account_name":"Work","machine_name":"Mac 1","text":"The sign-out failed."},{"notice_id":"n2","program":"claude","account_name":"Work","machine_name":"Gone Mac","text":"The sign-out failed."}]}"#.utf8))
         XCTAssertEqual(notices.removalNotices?.first.map { [$0.noticeId, $0.machineName, $0.text] }, ["n1", "Mac 1", "The sign-out failed."])

@@ -52,6 +52,7 @@ export const codex_manifest: DriverManifest = {
   },
   home_sign_in: 'chatgpt',
   sign_out: { kind: 'command', arguments: ['logout'] },
+  sign_out_warning: 'This can also sign you out of Codex on your other computers.',
   removal_sign_out: {
     ends: 'every_login',
     // openai/codex: `login/src/auth/storage.rs`, and `secrets/src/local.rs` for the encrypted store.

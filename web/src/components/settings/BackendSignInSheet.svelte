@@ -1,7 +1,7 @@
 <script module lang="ts">
   import type { BackendSnapshot, ConversationBackendKey } from "../../lib/conversation/wire";
   /** The label names the account too while its program has several. */
-  export type SheetBackend = { key: ConversationBackendKey; label: string; canAddAccount?: boolean; providerCanListLogin?: boolean };
+  export type SheetBackend = { key: ConversationBackendKey; label: string; canAddAccount?: boolean; providerCanListLogin?: boolean; signOutWarning?: string };
   export type SheetChoice = { machineId: string; name: string; available: boolean; snapshot: BackendSnapshot };
   /** What a read before the sign-in found: the machine to sign in, or why nobody can sign in. */
   export type SheetReading = { choice: SheetChoice } | { problem: string; canTryAgain: boolean };
@@ -125,6 +125,7 @@
   const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
   /** Only a proven sign-out ends the login at the provider. */
   const stillListed = $derived(backend?.providerCanListLogin ? " The provider can still list the login." : "");
+  const beforeSignOut = $derived(`${stillListed}${backend?.signOutWarning ? ` ${backend.signOutWarning}` : ""}`);
   function stepLine(step: SheetStep): string {
     if (step.status === "done" && action === "sign_out") return `${step.detail}${stillListed}`;
     if (step.status === "queued") return "Waiting";
@@ -152,8 +153,8 @@
     </div>
   {:else if progress === null}
     <p>
-      {action === "sign_out" ? `Signs out on each ticked machine.${stillListed}`
-        : action === "switch" ? `Signs out, then signs in again on each ticked machine. Choose the new account on the sign-in page.${stillListed}${backend?.canAddAccount ? " Old conversations of this login can stop working. To keep both logins, use Add account." : ""}`
+      {action === "sign_out" ? `Signs out on each ticked machine.${beforeSignOut}`
+        : action === "switch" ? `Signs out, then signs in again on each ticked machine. Choose the new account on the sign-in page.${beforeSignOut}${backend?.canAddAccount ? " Old conversations of this login can stop working. To keep both logins, use Add account." : ""}`
         : choices.length === 1 ? `${installs ? `Installs ${backend?.label} and signs in` : "Signs in"} on ${choices[0]!.name}.`
         : `Each machine keeps its own login, so Regular Staff signs in on each ticked machine in turn.${installs ? ` Where ${backend?.label} is missing, it installs it first.` : ""}`}
     </p>
