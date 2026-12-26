@@ -9,16 +9,21 @@
   const notUsed = createQuery(() => queries.lessonsNotUsed());
   const lessons = $derived(notUsed.data?.lessons ?? []);
   let sheet: SettingsSheet;
+  const WHY = {
+    meaning: "It possibly does not say what you mean. If it is right, say it again in your next task.",
+    permission: "It lets an agent do more by itself. Your staff never learns that from you.",
+    one_case: "You possibly meant it for one time only. If it is a rule, say so in your next task."
+  };
   const day = (seconds: number) => new Date(seconds * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
 </script>
 
 {#if lessons.length}
-  <SettingsRow label="Lessons not used" description="Your staff was not sure that these say what you mean." rowId="memory:not-used">
+  <SettingsRow label="Lessons not used" description="A second check stopped these. Nobody works with them." rowId="memory:not-used">
     {#snippet control()}<Button variant="ghost" onclick={() => sheet.open()}>Show</Button>{/snippet}
   </SettingsRow>
 {/if}
 <SettingsSheet title="Lessons not used" wide scrimCancels bind:this={sheet} onCancel={() => void sheet.close()}>
-  <p>A second check stopped these, because they possibly do not say what you mean. Nobody works with them. If one is right, say it again in your next task.</p>
+  <p>A second check stopped these. Nobody works with them.</p>
   <ul>
     {#each lessons as lesson (lesson)}
       <li>
@@ -28,6 +33,7 @@
         {/each}
         <p><strong>{lesson.title}</strong></p>
         <p>{lesson.text}</p>
+        <p>{WHY[lesson.why ?? "meaning"]}</p>
         <p class="lesson-day">Stopped on {day(lesson.stopped_at)}</p>
       </li>
     {/each}

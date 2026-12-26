@@ -40,6 +40,7 @@ export interface SignInEngineBounds {
   readonly session_seconds: number;
   readonly exchange_seconds: number;
   readonly sign_out_seconds: number;
+  readonly saved_login_tries: number;
   readonly status_poll_seconds: number;
 }
 export const SIGN_IN_ENGINE_BOUNDS: SignInEngineBounds = {
@@ -47,6 +48,8 @@ export const SIGN_IN_ENGINE_BOUNDS: SignInEngineBounds = {
   session_seconds: 15 * 60,
   exchange_seconds: 60,
   sign_out_seconds: 60,
+  // OpenCode 2.0 misses the login in four of five runs. `sign_out_seconds` still ends all tries.
+  saved_login_tries: 20,
   status_poll_seconds: 10,
 };
 export interface SignInReading {
@@ -55,6 +58,7 @@ export interface SignInReading {
 }
 export interface SignInEngineHost {
   readonly sign_in_environment?: ExecutorDriver['sign_in_environment'];
+  readonly saved_logins?: ExecutorDriver['saved_logins'];
   readonly label: string;
   readonly manifest: Pick<DriverManifest, 'home' | 'sign_in' | 'sign_out'>;
   readonly environment: Readonly<Record<string, string | undefined>>;
@@ -320,6 +324,9 @@ class Answering {
   }
 }
 class SignInEnvironmentRefused extends SignInUnavailable {}
+class SignOutCommandFailed extends Error {}
+/** The saved logins themselves show it, so no older card can say otherwise. */
+class SavedLoginStays extends SignInUnavailable {}
 
 /** The environment a sign-in or sign-out runs with: no Panels settings, keys or tokens. */
 function run_environment(
@@ -889,7 +896,8 @@ export class SignInEngine implements DriverSignInController {
         await this.run_sign_out(this.host.manifest.sign_out!);
       } catch (error) {
         // A refused environment must never start a status probe or count as a logout.
-        if (error instanceof SignInEnvironmentRefused) throw error;
+        if (error instanceof SignInEnvironmentRefused || error instanceof SavedLoginStays)
+          throw error;
         // Some agents refuse to sign out when nothing is signed in (Vibe). That is the outcome asked for.
         if (!(await this.reads_signed_out()))
           throw new SignInUnavailable(
@@ -914,7 +922,8 @@ export class SignInEngine implements DriverSignInController {
       try {
         return await this.run_sign_out(this.host.manifest.sign_out!);
       } catch (error) {
-        if (error instanceof SignInEnvironmentRefused) throw error;
+        if (error instanceof SignInEnvironmentRefused || error instanceof SavedLoginStays)
+          throw error;
         if (nobody_was_signed_in) return 'confirmed';
         if (await this.reads_signed_out()) return 'unconfirmed';
         throw error;
@@ -961,6 +970,45 @@ export class SignInEngine implements DriverSignInController {
       );
       return 'confirmed';
     }
+    if (recipe.kind === 'each_saved_login') return this.sign_out_each_login(recipe, signal);
+    return this.run_sign_out_command(recipe, signal);
+  }
+  private async sign_out_each_login(
+    recipe: Extract<SignOutRecipe, { kind: 'each_saved_login' }>,
+    signal: AbortSignal,
+  ): Promise<'confirmed' | 'unconfirmed'> {
+    const run = (argv: readonly string[]) =>
+      this.run_sign_out_command({ kind: 'command', arguments: argv }, signal);
+    const saved_logins = () => this.host.saved_logins!(run_environment(this.host));
+    try {
+      await run(recipe.list_arguments);
+    } catch (error) {
+      if (!(error instanceof SignOutCommandFailed)) throw error;
+      return run(recipe.older_arguments);
+    }
+    try {
+      let failure: unknown;
+      for (let tries = 0; tries < this.bounds.saved_login_tries; tries++)
+        for (const login of saved_logins())
+          try {
+            await run(recipe.arguments.map((argument) => argument.replace('{login}', login)));
+          } catch (error) {
+            if (!(error instanceof SignOutCommandFailed)) throw error;
+            failure = error;
+          }
+      if (saved_logins().length)
+        throw failure ?? new Error(`${this.host.label} still has the login.`);
+      return 'confirmed';
+    } catch (error) {
+      throw new SavedLoginStays(
+        `Regular Staff could not sign ${this.host.label} out: ${reason(error)}`,
+      );
+    }
+  }
+  private async run_sign_out_command(
+    recipe: Extract<SignOutRecipe, { kind: 'command' }>,
+    signal: AbortSignal,
+  ): Promise<'confirmed' | 'unconfirmed'> {
     const reader = new OutputReader({
       link: recipe.unconfirmed ?? /(?!)/,
       answers: recipe.answers,
@@ -979,7 +1027,9 @@ export class SignInEngine implements DriverSignInController {
       if (!exit.completed)
         throw new Error(`${this.host.label} did not finish signing out in time.`);
       if (exit.value !== 0)
-        throw new Error(`${this.host.label} stopped with code ${exit.value} while signing out.`);
+        throw new SignOutCommandFailed(
+          `${this.host.label} stopped with code ${exit.value} while signing out.`,
+        );
       if (recipe.unconfirmed !== undefined) await observe_promise(run.output_ended, LAST_OUTPUT_MS);
       return reader.offer(true) === null ? 'confirmed' : 'unconfirmed';
     } finally {

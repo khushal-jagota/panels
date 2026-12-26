@@ -18,6 +18,7 @@ export type DriverPresentation = {
   checks_for_updates: boolean;
   signs_out?: boolean;
   several_accounts?: boolean;
+  offers_add_account?: true;
 };
 
 export type DriversResponse = {

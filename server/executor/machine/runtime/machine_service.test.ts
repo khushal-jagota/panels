@@ -18,20 +18,25 @@ test.skipIf(process.platform !== 'darwin')(
   'the Mac update helper starts through the signed Panels app and names it',
   async () => {
     const app = '/Applications/Panels.app/Contents/MacOS/Panels';
-    await start_machine_coordinator(
-      { path: join(home, 'x.plist') } as never,
-      'panels-machine-update-a',
-      [app, '--panels-worker-spawn-v2', '/node', '/main.ts'],
-    );
-    const text = readFileSync(
-      join(home, 'Library/LaunchAgents/panels-machine-update-a.plist'),
-      'utf8',
-    );
-    expect(text).toContain(
-      `<key>AssociatedBundleIdentifiers</key><array><string>com.panels.executor.typescript.app</string></array>`,
-    );
-    expect(text).toContain(
-      `<array><string>${app}</string><string>--panels-worker-spawn-v2</string>`,
-    );
+    for (const [names_app, identifier] of [
+      [undefined, 'com.panels.executor.typescript.app'],
+      [true, 'com.khushaljagota.panels.desktop'],
+    ] as const) {
+      await start_machine_coordinator(
+        { path: join(home, 'x.plist'), names_app } as never,
+        'panels-machine-update-a',
+        [app, '--panels-worker-spawn-v2', '/node', '/main.ts'],
+      );
+      const text = readFileSync(
+        join(home, 'Library/LaunchAgents/panels-machine-update-a.plist'),
+        'utf8',
+      );
+      expect(text).toContain(
+        `<key>AssociatedBundleIdentifiers</key><array><string>${identifier}</string></array>`,
+      );
+      expect(text).toContain(
+        `<array><string>${app}</string><string>--panels-worker-spawn-v2</string>`,
+      );
+    }
   },
 );
