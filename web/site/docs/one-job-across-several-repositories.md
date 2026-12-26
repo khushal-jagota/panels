@@ -38,7 +38,7 @@ A Worker can also get one in the middle of its work. Say the gift note needs a l
 
 ## See it all in one place
 
-Open **Code** on the page of the Worker. It shows each repository of the job, with its pull request, which is the change that is ready to go into your code. For each pull request you see how many lines were added and removed, and if it is open or merged. Press it to read it on GitHub.
+Open **Code** on the page of the Worker. It shows each repository of the job, with its pull request: the change, ready to read before it goes into your code. For each pull request you see how many lines were added and removed, and if it is open or merged. Press it to read it on GitHub.
 
 On your iPhone, the page of the Worker has **Code** too.
 
