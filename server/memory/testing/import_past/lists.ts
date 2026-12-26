@@ -14,6 +14,7 @@ import { place_of, plain } from '../../learning/exact_words.ts';
 import { one_line } from '../../learning/page_parts.ts';
 import { above_timeline, IS_JOINED } from '../../learning/pages.ts';
 import type { CheckedWords } from './check_words.ts';
+import type { RunItem } from './compare.ts';
 
 const SHORT_ANSWER_WORDS = 12;
 /** The learning can cut a long text, so only the start must be the same. */
@@ -33,6 +34,8 @@ export interface Mark {
   readonly why?: string;
   /** For a right lesson: the words of the User that only its quotation has, and not its text. */
   readonly only_quoted?: string;
+  /** For a lesson about something that Panels no longer has: what that is. */
+  readonly out_of_date?: string;
 }
 interface Before {
   readonly text: string;
@@ -58,6 +61,7 @@ interface Lesson {
 }
 interface NotUsed {
   readonly id: string;
+  readonly subject: CheckedWords['work'];
   readonly work: string;
   readonly words: string;
   readonly why: string;
@@ -162,7 +166,7 @@ function read_lessons(database: Database, folder: string): Lesson[] {
   );
 }
 
-const share_words = (one: string, other: string) => {
+export const share_words = (one: string, other: string) => {
   const [a, b] = [plain(one), plain(other)];
   return place_of(a, b) !== null || place_of(b, a) !== null;
 };
@@ -194,6 +198,7 @@ function not_used(
         : 'no note';
       return messages.map(({ text: words }, at) => ({
         id: id(at, 0, why),
+        subject: work,
         work: name,
         words,
         why,
@@ -219,6 +224,7 @@ function not_used(
           ? [
               {
                 id: id(message, piece, reason),
+                subject: work,
                 work: name,
                 words,
                 why: reason,
@@ -231,15 +237,15 @@ function not_used(
   });
 }
 
-const escaped = (text: string) =>
+export const escaped = (text: string) =>
   text.replace(/[&<>"]/g, (one) => `&#${one.charCodeAt(0)};`).replace(/\n/g, '<br>');
-const table = (heads: readonly string[], rows: readonly (readonly string[])[]) =>
+export const table = (heads: readonly string[], rows: readonly (readonly string[])[]) =>
   rows.length
     ? `<table><tr>${heads.map((head) => `<th>${head}</th>`).join('')}</tr>${rows
         .map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join('')}</tr>`)
         .join('\n')}</table>`
     : '<p>None.</p>';
-const STYLE = `body{font:16px/1.5 system-ui;margin:2rem auto;max-width:76rem;padding:0 1rem;color:#1d1d1f;background:#fff}
+export const PAGE_STYLE = `body{font:16px/1.5 system-ui;margin:2rem auto;max-width:76rem;padding:0 1rem;color:#1d1d1f;background:#fff}
 table{border-collapse:collapse;width:100%;table-layout:fixed}th,td{border:1px solid #ccc;padding:.6rem;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 th{background:#f3f3f5}small{color:#666}q{font-weight:600}.wrong,.missed,.missed_proposal,.reason_lost{color:#b00020}.taken{background:#fff3b0}`;
 
@@ -255,6 +261,8 @@ export function three_lists(
   /** What has no mark yet, for the one who reads first. */
   readonly to_mark: string;
   readonly counts: Readonly<Record<string, number>>;
+  /** For the comparison with another run. */
+  readonly items: readonly RunItem[];
 } {
   const lessons = read_lessons(database, join(home, 'memory/pages'));
   const words = database.read((sql) => not_used(sql, checked, lessons));
@@ -270,6 +278,7 @@ export function three_lists(
     const words = mark_of.get(one.id)?.only_quoted;
     return words ? [{ ...one, words }] : [];
   });
+  const out_of_date = lessons.filter(({ id }) => mark_of.get(id)?.out_of_date);
   const lost = losses.reduce((sum, { found }) => sum + found.length, 0);
   const short = lessons.filter(({ said }) => said.some(is_short_answer));
   const counts = {
@@ -280,12 +289,13 @@ export function three_lists(
     wrong: marked(lessons, 'wrong'),
     lost,
     only_a_part: in_part.length,
+    out_of_date: out_of_date.length,
     ...Object.fromEntries(losses.map(({ kind, found }) => [kind, found.length])),
     not_read_yet: [...lessons, ...words].filter(({ id }) => !mark_of.has(id)).length,
   };
   const mark = ({ id }: { id: string }) => {
     const one = mark_of.get(id);
-    return `<b class="${one?.mark ?? ''}">${one?.mark.replace('_', ' ') ?? 'not read yet'}</b><br>${escaped(one?.why ?? '')}`;
+    return `<b class="${one?.mark ?? ''}">${one?.mark.replace('_', ' ') ?? 'not read yet'}</b><br>${escaped(one?.why ?? '')}${one?.out_of_date ? `<br><b>out of date</b><br>${escaped(one.out_of_date)}` : ''}`;
   };
   const lesson = ({ id, title, text }: Lesson) =>
     `<b>${escaped(title)}</b><br>${escaped(text)}<br><small>${escaped(id)}</small>`;
@@ -315,9 +325,9 @@ export function three_lists(
   };
   const quoted = ({ words, note, message }: LessonWords) =>
     `<q>${escaped(words)}</q>${message ? '' : '<br><b class="wrong">not found in the note</b>'}<br><small>${escaped(note)}</small>`;
-  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Check of the lessons</title><style>${STYLE}</style>
+  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Check of the lessons</title><style>${PAGE_STYLE}</style>
 <h1>Check of the lessons</h1>
-<p>${checked.length} pieces of work, ${lessons.length} lessons and taste pages. My reading: <b>${counts.right} right, ${counts.wrong} wrong, ${lost} missed</b> (${losses.map(({ title, found }) => `${title}: ${found.length}`).join('. ')}). The lesson has only a part of the remark: ${in_part.length}${counts.not_read_yet ? `, ${counts.not_read_yet} not read yet` : ''}.</p>
+<p>${checked.length} pieces of work, ${lessons.length} lessons and taste pages. My reading: <b>${counts.right} right, ${counts.wrong} wrong, ${lost} missed</b> (${losses.map(({ title, found }) => `${title}: ${found.length}`).join('. ')}). The lesson has only a part of the remark: ${in_part.length}. Out of date: ${out_of_date.length}${counts.not_read_yet ? `, ${counts.not_read_yet} not read yet` : ''}.</p>
 <h2>1. Lessons from a short answer (${short.length})</h2>
 ${table(
   ['What the User got since their last answer', 'The exact answer', 'The lesson', 'My mark'],
@@ -400,5 +410,17 @@ ${table(
         ].join('\n'),
       ),
   ];
-  return { html, to_mark: `${to_mark.join('\n\n')}\n`, counts };
+  const items = checked.map(({ work, note }): RunItem => ({
+    item: `${work.kind} ${work.subject_id} ${work.moment}`,
+    name: `${work.date} ${work.title}`,
+    lessons: lessons.flatMap(({ id, title, text, said }) => {
+      const words = said.filter((one) => one.note === note).map((one) => one.words);
+      const mark = mark_of.get(id);
+      return words.length ? [{ id, title, text, words, ...(mark ? { mark } : {}) }] : [];
+    }),
+    lost: losses.flatMap(({ found }) =>
+      found.filter((one) => one.subject === work).map((one) => one.words),
+    ),
+  }));
+  return { html, items, to_mark: `${to_mark.join('\n\n')}\n`, counts };
 }

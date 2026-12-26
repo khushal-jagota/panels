@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
@@ -10,6 +10,7 @@ import { createDatabase, type Database } from '../../../core/database/index.ts';
 import { INVENTED_MANAGER } from '../../learning/testing/invented_work.ts';
 import { read_day_work, read_ticket_work } from '../../learning/records.ts';
 import { check_words, words_report } from './check_words.ts';
+import { compare_runs, type RunItem } from './compare.ts';
 import {
   INVENTED_KEY,
   LONG_PROPOSAL,
@@ -223,14 +224,15 @@ test('a list shows the real question before a short answer, and why words became
   const marks = ids.map((id, index) => ({
     id,
     mark: MARKS[index]!,
-    ...(index ? {} : { only_quoted: 'always' }),
+    ...(index ? {} : { only_quoted: 'always', out_of_date: 'the kickoff' }),
   }));
-  const { html, counts } = three_lists(copy, join(folder, 'copy'), [checked], marks);
+  const { html, counts, items } = three_lists(copy, join(folder, 'copy'), [checked], marks);
   expect(counts).toMatchObject({
     right: 1,
     wrong: 0,
     lost: 3,
     only_a_part: 1,
+    out_of_date: 1,
     missed: 1,
     missed_proposal: 1,
     reason_lost: 1,
@@ -238,6 +240,91 @@ test('a list shows the real question before a short answer, and why words became
   });
   for (const why of ['stopped by the second reader', 'no lesson written', 'unsure who wrote it'])
     expect(html).toContain(why);
+  expect(items).toMatchObject([
+    { lessons: [{ title: 'Rain is a blue drop', words: [words], mark: { mark: 'right' } }] },
+  ]);
+  expect(items[0]!.lost).toHaveLength(3);
+});
+test('two runs: the same words belong together, and the rest is new, gone or lost again', () => {
+  const lesson = (id: string, ...words: string[]) => ({ id, title: id, text: '', words });
+  const item = { item: 'ticket t 1', name: 'Rain' };
+  const first: RunItem[] = [
+    {
+      ...item,
+      lessons: [lesson('blue', 'The blue one, always.'), lesson('big', 'Make it big.')],
+      lost: ['I hate gray.', 'No sound.'],
+    },
+  ];
+  const second: RunItem[] = [
+    {
+      ...item,
+      lessons: [
+        lesson('drop', 'The blue one'),
+        lesson('always', 'The blue one, always.'),
+        lesson('gray', 'I hate gray.'),
+      ],
+      lost: [],
+    },
+  ];
+  const { counts, to_mark } = compare_runs(first, second, []);
+  expect(counts).toMatchObject({
+    'not read yet': 1,
+    new: 1,
+    gone: 1,
+    lost_in_the_first: 2,
+    of_these_now_a_lesson: 1,
+  });
+  const id = /^GROUP (.+)$/m.exec(to_mark)![1]!;
+  const read = compare_runs(first, second, [{ id, result: 'different', why: 'Wider.' }]);
+  expect(read.counts).toMatchObject({ 'not read yet': 0, different: 1 });
+  expect(read.html).toContain('Wider.');
+});
+test('the tokens and the answer of Codex are written down, and its output goes on unchanged', () => {
+  const place = mkdtempSync(join(folder, 'codex-'));
+  const [program, log, answers, piece] = ['codex', 'log', 'answers', 'piece'].map((name) =>
+    join(place, name),
+  ) as [string, string, string, string];
+  const lines = [
+    { type: 'item.completed', item: { type: 'agent_message', text: 'Mine.' } },
+    {
+      type: 'turn.completed',
+      usage: { input_tokens: 90, cached_input_tokens: 60, output_tokens: 7 },
+    },
+  ].map((one) => JSON.stringify(one));
+  writeFileSync(program, `#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '${lines.join("' '")}'\n`);
+  chmodSync(program, 0o700);
+  writeFileSync(piece, 'ticket t 1');
+  const out = execFileSync(
+    process.execPath,
+    [join(import.meta.dirname, 'logged_agent.mjs'), 'exec', '-m', 'small', '-'],
+    {
+      input: 'A person wrote the messages below',
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        IMPORT_AGENT: 'codex',
+        IMPORT_PROGRAM: program,
+        IMPORT_LOG: log,
+        IMPORT_ANSWERS: answers,
+        IMPORT_PIECE: piece,
+      },
+    },
+  );
+  expect(out).toBe(`${lines.join('\n')}\n`);
+  expect(JSON.parse(readFileSync(log, 'utf8'))).toMatchObject({
+    kind: 'writers',
+    model: 'small',
+    dollars: null,
+    input: 30,
+    from_cache: 60,
+    output: 7,
+    failed: false,
+  });
+  expect(JSON.parse(readFileSync(answers, 'utf8'))).toEqual({
+    piece: 'ticket t 1',
+    kind: 'writers',
+    answer: 'Mine.',
+  });
 });
 /** The number of pieces, from the question for the model. */
 async function pieces_in(work: PastWork): Promise<number> {

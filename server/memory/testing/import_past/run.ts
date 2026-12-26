@@ -1,24 +1,38 @@
 // Puts past work into a memory of its own, one piece at a time and oldest first, with the learning
 // that new work has. No server runs, so nothing here has an account, a schedule or a message.
+// A file agent.txt in the home with the word codex gives the work to Codex. Claude does it without.
 // Use: node run.ts list <home>                        one line of JSON for each piece
 //      node run.ts learn <home> <list> <pieces>       reads and files the first pieces of the list,
 //                                                     and goes on where it stopped
 //      node run.ts check <home> <list> <pieces>       which words of the User did not count, and three
 //                                                     lists of the lessons with the marks of a reader
+//      node run.ts compare <home> <first home>        the lessons of both runs for each piece, after
+//                                                     `check` in both homes
 //      node run.ts pages <home> <folder>              writes each page to a file, to check it
 //      node run.ts guidance <home> [type/stage…]
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type {
   BackendHttpRuntime,
   BackendSnapshot,
 } from '../../../conversation/snapshot/contracts.ts';
 import type { Config } from '../../../core/config.ts';
+import { backend_executable_path } from '../../../conversation/snapshot/environment.ts';
 import { createDatabase } from '../../../core/database/index.ts';
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
 import { ClaudeUsageAdapter } from '../../../drivers/claude/runtime/allowance_usage.ts';
 import { read_claude_usage } from '../../../drivers/claude/runtime/usage.ts';
+import { CodexUsageAdapter } from '../../../drivers/codex/runtime/allowance_usage.ts';
+import { read_codex_rate_limits } from '../../../drivers/codex/runtime/usage.ts';
 import { BUILT_IN_DRIVERS } from '../../../drivers/built_in.ts';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
@@ -26,11 +40,16 @@ import { load_worker_runtime_definitions } from '../../../worker_types/configura
 import { create_memory } from '../../composition.ts';
 import type { QueuedWork } from '../../learning/queue.ts';
 import { check_words, words_report, type KeptAnswer } from './check_words.ts';
+import { compare_runs, type ComparedMark, type RunItem } from './compare.ts';
 import { three_lists, type Mark } from './lists.ts';
 import { past_work, type PastWork } from './past_work.ts';
 
 const TIME_ZONE = 'Europe/London';
-const MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-6'];
+/** The memory takes the newest small and middle model of these. */
+const MODELS = {
+  claude: ['claude-haiku-5-5', 'claude-sonnet-5-6'],
+  codex: ['gpt-6-luna', 'gpt-6.2-sol'],
+};
 const NEVER = Number.MAX_SAFE_INTEGER;
 const CLOSE_SECONDS = 60;
 const LOOK_MS = 500;
@@ -88,7 +107,21 @@ if (command === 'check') {
   const lists = three_lists(database, home, checked, marks);
   writeFileSync(join(home, 'lists.html'), lists.html, { mode: 0o600 });
   writeFileSync(join(home, 'to-mark.txt'), lists.to_mark, { mode: 0o600 });
+  writeFileSync(join(home, 'items.json'), JSON.stringify(lists.items), { mode: 0o600 });
   console.log(counts, lists.counts);
+  database.close();
+  process.exit(0);
+}
+
+if (command === 'compare') {
+  const [first, second] = [resolve(rest[0]!), home].map(
+    (one) => JSON.parse(readFileSync(join(one, 'items.json'), 'utf8')) as RunItem[],
+  );
+  const marks = lines_of<ComparedMark>(join(home, 'compared-marks.jsonl'));
+  const { html, to_mark, counts } = compare_runs(first!, second!, marks);
+  writeFileSync(join(home, 'compared.html'), html, { mode: 0o600 });
+  writeFileSync(join(home, 'to-compare.txt'), to_mark, { mode: 0o600 });
+  console.log(counts);
   database.close();
   process.exit(0);
 }
@@ -97,33 +130,54 @@ interface Question {
   readonly kind: string;
   readonly dollars: number | null;
   readonly seconds: number;
+  readonly input: number;
+  readonly from_cache: number;
+  readonly output: number;
   readonly failed: boolean;
 }
-process.env.IMPORT_CLAUDE = process.env.PLAN_CLAUDE_EXECUTABLE ?? 'claude';
+const agent_file = join(home, 'agent.txt');
+const agent = existsSync(agent_file) ? readFileSync(agent_file, 'utf8').trim() : 'claude';
+if (agent !== 'claude' && agent !== 'codex') throw new Error(`No agent ${agent}.`);
+const program = backend_executable_path(agent, process.env);
+if (program === null) throw new Error(`${agent} is not installed.`);
+process.env.IMPORT_AGENT = agent;
+process.env.IMPORT_PROGRAM = program;
 process.env.IMPORT_LOG = log;
 process.env.IMPORT_ANSWERS = answers;
 process.env.IMPORT_PIECE = piece_now;
-process.env.PLAN_CLAUDE_EXECUTABLE = join(import.meta.dirname, 'logged_agent.mjs');
+const logged = join(import.meta.dirname, 'logged_agent.mjs');
+if (agent === 'claude') process.env.PLAN_CLAUDE_EXECUTABLE = logged;
+else {
+  // Codex has no setting for its program, so the first folder of the path has one with its name.
+  const programs = join(home, 'programs');
+  mkdirSync(programs, { recursive: true, mode: 0o700 });
+  rmSync(join(programs, agent), { force: true });
+  symlinkSync(logged, join(programs, agent));
+  process.env.PATH = [programs, process.env.PATH].join(delimiter);
+  if (backend_executable_path(agent, process.env) !== join(programs, agent))
+    throw new Error('The memory does not find the program that writes down each question.');
+}
 database.read(load_worker_runtime_definitions);
-const driver = BUILT_IN_DRIVERS.find(({ driver_kind }) => driver_kind === 'claude')!;
+const driver = BUILT_IN_DRIVERS.find(({ driver_kind }) => driver_kind === agent)!;
 const snapshot = {
-  backend_key: 'claude',
+  backend_key: agent,
   installed: true,
   identity: null,
-  available_models: MODELS.map((model_id) => ({ model_id })),
+  available_models: MODELS[agent].map((model_id) => ({ model_id })),
 } as unknown as BackendSnapshot;
 const one_shot_children = new OneShotChildren();
+const child_processes = new ChildProcesses();
 const memory = create_memory({
   config: { db_path, port: 9 } as Config,
   database,
   core: undefined,
   backends: {
-    backend_ids: ['claude' as BackendInstanceId],
+    backend_ids: [agent as BackendInstanceId],
     machine_catalog: () => null,
     backend_snapshots: { retained: () => snapshot },
     driver_of: () => driver,
   } as unknown as BackendHttpRuntime,
-  child_processes: new ChildProcesses(),
+  child_processes,
   one_shot_children,
   announce: () => {},
 });
@@ -133,19 +187,27 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const)
     console.log('Stops after this piece.');
     stopped = true;
   });
-const plan = new ClaudeUsageAdapter({
-  read_usage: ({ signal }) =>
-    read_claude_usage(process.env.IMPORT_CLAUDE!, one_shot_children, {
-      signal: signal ?? one_shot_children.signal,
-      environment: process.env,
-      stop_options: () => undefined,
-    }),
-  now: () => new Date(),
-});
+const plan =
+  agent === 'codex'
+    ? new CodexUsageAdapter({
+        executable_path: () => program,
+        read_codex_rate_limits: (executable, options) =>
+          read_codex_rate_limits(executable, options, { child_processes }),
+        now: () => new Date(),
+      })
+    : new ClaudeUsageAdapter({
+        read_usage: ({ signal }) =>
+          read_claude_usage(program, one_shot_children, {
+            signal: signal ?? one_shot_children.signal,
+            environment: process.env,
+            stop_options: () => undefined,
+          }),
+        now: () => new Date(),
+      });
 let plan_checked = 0;
 /** Leaves the last part of the plan to the other Workers. */
-async function look_at_plan(): Promise<void> {
-  if (Date.now() - plan_checked < PLAN_CHECK_MS) return;
+async function look_at_plan(is_last = false): Promise<void> {
+  if (!is_last && Date.now() - plan_checked < PLAN_CHECK_MS) return;
   plan_checked = Date.now();
   const { outcome, detail, windows } = await plan.refresh();
   if (outcome !== 'succeeded') console.log(`The plan is not known: ${detail}`);
@@ -153,7 +215,8 @@ async function look_at_plan(): Promise<void> {
     console.log(
       `plan ${kind} ${model_scope ?? ''} ${used_percent}%, new at ${resets_at?.toISOString()}`,
     );
-    if (used_percent < MOST_OF_PLAN[kind]) continue;
+    // A model with a limit of its own does no work here.
+    if (model_scope !== null || used_percent < MOST_OF_PLAN[kind]) continue;
     console.log('Stops, because the limit of the plan is near.');
     stopped = true;
   }
@@ -201,12 +264,19 @@ async function finish(name: Name, about: object): Promise<string> {
     await sleep(LOOK_MS);
     state = row(name)?.state;
   }
-  const by_kind: Record<string, { dollars: number; seconds: number; times: number }> = {};
-  for (const { kind, dollars, seconds } of lines_of<Question>(log).slice(before)) {
-    const sum = (by_kind[kind] ??= { dollars: 0, seconds: 0, times: 0 });
+  const by_kind: Record<
+    string,
+    { dollars: number; seconds: number; times: number; input: number; output: number }
+  > = {};
+  for (const { kind, dollars, seconds, input, from_cache, output } of lines_of<Question>(log).slice(
+    before,
+  )) {
+    const sum = (by_kind[kind] ??= { dollars: 0, seconds: 0, times: 0, input: 0, output: 0 });
     sum.dollars += dollars ?? 0;
     sum.seconds += seconds;
     sum.times++;
+    sum.input += input + from_cache;
+    sum.output += output;
   }
   const dollars = Object.values(by_kind).reduce((sum, one) => sum + one.dollars, 0);
   const seconds = Math.round((Date.now() - began) / 1000);
@@ -228,8 +298,8 @@ try {
   await memory.front.change({
     enabled: true,
     only_my_taste: false,
-    notes_model: { backend_key: 'claude', model_id: null },
-    memory_model: { backend_key: 'claude', model_id: null },
+    notes_model: { backend_key: agent, model_id: null },
+    memory_model: { backend_key: agent, model_id: null },
     setup_step: null,
     days_between_nights: 7,
     time_zone: TIME_ZONE,
@@ -259,6 +329,7 @@ try {
       // Newer work must not go in before the older one, so a failure stops the run.
       if (state !== 'done') break;
     }
+    await look_at_plan(true);
   } else if (command === 'pages') {
     for (const { slug } of await all_pages()) {
       const { text } = await memory.front.use_for_learning('get_page', {
