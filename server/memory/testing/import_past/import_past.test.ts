@@ -9,13 +9,14 @@ import { read_day_work, read_ticket_work } from '../../learning/records.ts';
 import { check_words, words_report } from './check_words.ts';
 import {
   INVENTED_KEY,
+  LONG_PROPOSAL,
   make_invented_home,
   PASTED_MAIL,
   type InventedHome,
 } from './invented_home.ts';
 import { three_lists } from './lists.ts';
 import { who_wrote } from '../../learning/who_wrote.ts';
-import { decided_text, filings_in } from './old_records.ts';
+import { decided_text, FILED_PROPOSALS, filings_in } from './old_records.ts';
 import { past_work, type PastWork } from './past_work.ts';
 import { without_secrets } from './secrets.ts';
 
@@ -114,6 +115,10 @@ test('the check shows each word that did not count, also after a try that failed
   const cut_off = words_report([await check_words(copy, work, kept.slice(0, 2), 'UTC')]);
   expect(cut_off.counts.not_known).toBe(1);
 });
+test('the copy keeps each proposal for the reader, because it has no steps', () => {
+  const kept = JSON.parse(readFileSync(join(folder, 'copy', FILED_PROPOSALS), 'utf8')) as object;
+  expect(JSON.stringify(kept)).toContain(LONG_PROPOSAL);
+});
 test('a list shows the real question before a short answer, and why words became no lesson', () => {
   const work = copy
     .read((sql) => past_work(sql, 'UTC'))
@@ -139,7 +144,7 @@ test('a list shows the real question before a short answer, and why words became
       ),
     ]);
   });
-  const pages = join(folder, 'pages');
+  const pages = join(folder, 'copy/memory/pages');
   const lesson = join(pages, 'taste/rain.md');
   mkdirSync(dirname(lesson), { recursive: true });
   writeFileSync(
@@ -166,13 +171,13 @@ test('a list shows the real question before a short answer, and why words became
       { title: '', text: '', said: [{ words: 'I hate gray.', answered: null }], stopped_at: 0 },
     ],
   };
-  const first = three_lists(copy, pages, [checked], []);
+  const first = three_lists(copy, join(folder, 'copy'), [checked], []);
   expect(first.html).toContain('1. A gray cloud. 2. A blue drop.');
   expect(first.html).toMatch(/The learning took this<\/b><br><small>To the User, 120 s before:/);
   expect(first.counts).toMatchObject({ lessons_from_a_short_answer: 1, not_read_yet: 4 });
   const ids = [...first.to_mark.matchAll(/^(?:LESSON|WORDS) (\S+)/gm)].map((one) => one[1]!);
   const marks = ids.map((id, index) => ({ id, mark: index ? 'missed' : 'right' }) as const);
-  const { html, counts } = three_lists(copy, pages, [checked], marks);
+  const { html, counts } = three_lists(copy, join(folder, 'copy'), [checked], marks);
   expect(counts).toMatchObject({ right: 1, wrong: 0, missed: 3, not_read_yet: 0 });
   for (const why of ['stopped by the second reader', 'no lesson written', 'unsure who wrote it'])
     expect(html).toContain(why);

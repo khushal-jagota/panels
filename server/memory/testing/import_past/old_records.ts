@@ -59,6 +59,9 @@ export interface Filing {
   /** When the Worker was at work again. A later filing can be hidden in that work. */
   readonly at_work_again: number;
 }
+/** The file with the proposals of each Ticket, next to the database of the copy. */
+export const FILED_PROPOSALS = 'filed-proposals.json';
+export type FiledProposals = Record<string, { at: number; text: string | null }[]>;
 export interface Step {
   readonly at: number;
   readonly title: string;

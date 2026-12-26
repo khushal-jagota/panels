@@ -85,7 +85,7 @@ if (command === 'check') {
   const { text, counts } = words_report(checked);
   writeFileSync(join(home, 'check.md'), text, { mode: 0o600 });
   const marks = lines_of<Mark>(join(home, 'marks.jsonl'));
-  const lists = three_lists(database, join(home, 'memory/pages'), checked, marks);
+  const lists = three_lists(database, home, checked, marks);
   writeFileSync(join(home, 'lists.html'), lists.html, { mode: 0o600 });
   writeFileSync(join(home, 'to-mark.txt'), lists.to_mark, { mode: 0o600 });
   console.log(counts, lists.counts);

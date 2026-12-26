@@ -19,7 +19,9 @@ import { add_round, rounds_of } from '../../../tickets/logic/rules/rounds.ts';
 import { workflow_from_row } from '../../../worker_types/store.ts';
 import {
   decided_text,
+  FILED_PROPOSALS,
   filings_in,
+  type FiledProposals,
   is_only_a_command,
   old_sender,
   refusals_in_step,
@@ -214,6 +216,8 @@ function copy_files(ticket_id: string, text: string): void {
   }
 }
 
+/** The copy has no steps, so the lists for a reader find here what a Ticket filed. */
+const filed: FiledProposals = {};
 /** One finished Ticket. Each refused proposal gets a round of its own, as new work has it. */
 function copy_ticket(tx: TransactionSql, id: string, columns: readonly string[]): void {
   const [row] = all('SELECT * FROM tickets WHERE id=?', id);
@@ -228,6 +232,7 @@ function copy_ticket(tx: TransactionSql, id: string, columns: readonly string[])
       .sort((a, b) => a.created_at - b.created_at)
       .map((step) => ({ ...step, at: step.created_at })),
   );
+  filed[id] = filings.map(({ at, text }) => ({ at, text: text && clean(text) }));
 
   const seen = new Set<string>();
   const decisions: Decision[] = refusals
@@ -464,5 +469,6 @@ const database = createDatabaseFromSeed(join(folder, 'planner.db'), seed, (tx) =
 });
 database.close();
 old.close();
+writeFileSync(join(folder, FILED_PROPOSALS), JSON.stringify(filed));
 writeFileSync(join(folder, 'copy.json'), JSON.stringify({ backup, counts }, null, 1));
 console.log(counts, `${Math.round((Date.now() - began) / 1000)} s`);
