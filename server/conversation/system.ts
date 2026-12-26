@@ -715,17 +715,17 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
       : AnswerFate.refused;
   }
   /** Automatic answers on their way, so that a switch to off can wait for them. */
-  readonly full_access_answers = new Set<Promise<void>>();
-  /** The access of a program changed: answer, or give back, the asks that wait. */
+  readonly dangerous_mode_answers = new Set<Promise<void>>();
   settle_permission_asks_after_restart(): Promise<void> {
     return answers.settle_permission_asks_after_restart(this);
   }
+  /** The access of a program or Dangerous mode changed: answer, or give back, the asks that wait. */
   apply_program_access(seconds?: number): Promise<Readonly<Record<string, number>>> {
     return answers.apply_program_access(this, seconds);
   }
-  async release_full_access_ask(conversation_id: string, ask_id: string): Promise<void> {
+  async release_dangerous_mode_ask(conversation_id: string, ask_id: string): Promise<void> {
     const state = this.conversation_state(conversation_id);
-    if (state) await own_settlement(state, answers.release_full_access_ask(this, state, ask_id));
+    if (state) await own_settlement(state, answers.release_dangerous_mode_ask(this, state, ask_id));
   }
   /** The saved fate of an answer sent with this operation ID, or null if none was saved. */
   answer_receipt(conversation_id: string, operation_id: string): AnswerFate | null {

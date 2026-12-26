@@ -37,8 +37,8 @@ import {
 } from '../backends/contracts.ts';
 import {
   access_at_start,
-  agent_has_full_access,
   child_full_access,
+  starts_with_full_access,
   take_current_access,
 } from './access.ts';
 import type { BackendChild, TurnToken } from '../backends/contracts.ts';
@@ -185,7 +185,7 @@ async function ensure_child(
   );
   if ('refusal' in account) throw new BackendSpawnFailed(account.refusal);
   const instance = host.options.backend_registry.require_live(program);
-  const full_access = agent_has_full_access(host, state);
+  const full_access = starts_with_full_access(host, state);
   const resolved = new ResolvedConversationStart({
     ...previous,
     // An older machine does not know an account, so the first one is not named.

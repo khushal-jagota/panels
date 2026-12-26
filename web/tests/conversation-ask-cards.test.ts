@@ -50,9 +50,8 @@ describe("the question for a command", () => {
 describe("the permission ask", () => {
   it("says who gave an answer that no person gave", () => {
     const row = { key: "1", kind: "permission_ask", askId: "a", title: "Run a command", detail: null, options: ask.options, state: "answered", deadReason: null, answeredOptionLabel: "Allow once" } as const;
-    const label = (answeredBy: "full_access" | "time_limit" | "dangerous_mode" | null) => render(AskItem, { props: { row: { ...row, answeredBy }, conversationId: "c" } }).body;
+    const label = (answeredBy: "time_limit" | "dangerous_mode" | null) => render(AskItem, { props: { row: { ...row, answeredBy }, conversationId: "c" } }).body;
     expect(label(null)).not.toContain("allowed once by");
-    expect(label("full_access")).toContain("Permission allowed once by full access");
     expect(label("dangerous_mode")).toContain("Permission allowed once by Dangerous mode");
     expect(label("time_limit")).toContain("Permission denied, no answer in one minute");
   });

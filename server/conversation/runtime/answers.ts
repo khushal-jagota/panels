@@ -9,7 +9,7 @@ import type { BackendChild, TurnToken } from '../backends/contracts.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
 import { AnswerFate, UserInputAction } from '../contracts.ts';
 import {
-  FullAccessReleasedEventPayload,
+  DangerousModeReleasedEventPayload,
   PermissionAskedEventPayload,
   PermissionAnsweredEventPayload,
   UserInputAnsweredEventPayload,
@@ -17,7 +17,7 @@ import {
 import type { AutomaticAnswer, UserInputAnswer } from '../events.ts';
 import { without } from '../logic/backend_events.ts';
 import { ordered_user_input_answers } from '../logic/user_input.ts';
-import { full_access_option_id } from '../logic/full_access.ts';
+import { dangerous_mode_option_id } from '../logic/dangerous_mode.ts';
 import type { RunningTurn } from '../record/contracts.ts';
 import {
   LifecycleKind as K,
@@ -27,7 +27,7 @@ import {
 import type { LifecycleFact } from '../record/lifecycle.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 import type { ConversationCoreOptions, RuntimeMutation } from './contracts.ts';
-import { answers_by_full_access, change_access_of_running_agents } from './access.ts';
+import { dangerous_mode_is_on, change_access_of_running_agents } from './access.ts';
 import { field_mutation } from './save_attempt.ts';
 import type { ConversationState } from './state.ts';
 import { same_turn } from './state.ts';
@@ -223,20 +223,20 @@ export function answer_permission_ask(
   operation_id: string | null = null,
   answered_by: AutomaticAnswer | null = null,
 ): Promise<AnswerFate> {
-  if (answered_by !== 'full_access' && is_withheld_option(host, state, ask_id, option_id))
+  if (answered_by !== 'dangerous_mode' && is_withheld_option(host, state, ask_id, option_id))
     return Promise.resolve(AnswerFate.refused);
   const select = permission_selector(ask_id, option_id, operation_id, answered_by);
   return answer_once(host, state, operation_id, permission_content(ask_id, option_id), () =>
     answer_request(host, state, (running, child) =>
       // Read here, under the conversation lock, just before the child is told. An automatic answer
-      // never starts after the choice changed.
-      answered_by === 'full_access' && !answers_by_full_access(host, state)
+      // never starts after the switch went off.
+      answered_by === 'dangerous_mode' && !dangerous_mode_is_on(host)
         ? null
         : select(running, child),
     ),
   );
 }
-export async function answer_by_full_access(
+export async function answer_by_dangerous_mode(
   host: SqliteProcessConversationSystem,
   conversation_id: string,
   ask_id: string,
@@ -246,21 +246,21 @@ export async function answer_by_full_access(
     let fate: AnswerFate = AnswerFate.refused;
     try {
       fate = await host.answer_permission_ask(conversation_id, ask_id, option_id, null, {
-        answered_by: 'full_access',
+        answered_by: 'dangerous_mode',
       });
     } catch (error) {
       console.error(
-        `full access answer failed conversation_id=${conversation_id} ask_id=${ask_id}`,
+        `dangerous mode answer failed conversation_id=${conversation_id} ask_id=${ask_id}`,
         error,
       );
     }
-    if (fate === AnswerFate.refused) await host.release_full_access_ask(conversation_id, ask_id);
+    if (fate === AnswerFate.refused) await host.release_dangerous_mode_ask(conversation_id, ask_id);
   })();
-  host.full_access_answers.add(answering);
+  host.dangerous_mode_answers.add(answering);
   try {
     await answering;
   } finally {
-    host.full_access_answers.delete(answering);
+    host.dangerous_mode_answers.delete(answering);
   }
 }
 /** The no must reach the agent before its own time ends. */
@@ -292,7 +292,7 @@ export function close_ask_at_its_limit(
     Math.max(0, limit - BEFORE_THE_LIMIT_SECONDS - seconds_waited) * 1000,
   ).unref();
 }
-export async function release_full_access_ask(
+export async function release_dangerous_mode_ask(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   ask_id: string,
@@ -302,18 +302,18 @@ export async function release_full_access_ask(
   await state.lock.run(async () => {
     if (!state.running_turn?.pending_permission_ask_ids.has(ask_id)) return;
     const asked = store.permission_ask(conversation_id, ask_id)?.payload;
-    if (!(asked instanceof PermissionAskedEventPayload) || asked.full_access_option_id === null)
+    if (!(asked instanceof PermissionAskedEventPayload) || asked.dangerous_mode_option_id === null)
       return;
     if (store.dangerous_mode_released(conversation_id, ask_id)) return;
     host.note_written(
       state,
       await host.persist(state, () =>
-        store.append_events(conversation_id, [new FullAccessReleasedEventPayload({ ask_id })]),
+        store.append_events(conversation_id, [new DangerousModeReleasedEventPayload({ ask_id })]),
       ),
     );
   });
 }
-export const FULL_ACCESS_SETTLE_SECONDS = 5;
+export const SETTLE_SECONDS = 5;
 async function settle_within(work: readonly Promise<void>[], seconds: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   const bound = new Promise<void>((resolve) => {
@@ -321,7 +321,7 @@ async function settle_within(work: readonly Promise<void>[], seconds: number): P
     timer.unref();
   });
   const logged = work.map((item) =>
-    item.catch((error: unknown) => console.error('full access settle failed', error)),
+    item.catch((error: unknown) => console.error('permission ask settle failed', error)),
   );
   try {
     await Promise.race([Promise.all(logged), bound]);
@@ -335,18 +335,18 @@ async function settle_within(work: readonly Promise<void>[], seconds: number): P
  */
 export async function apply_program_access(
   host: SqliteProcessConversationSystem,
-  seconds = FULL_ACCESS_SETTLE_SECONDS,
+  seconds = SETTLE_SECONDS,
 ): Promise<Readonly<Record<string, number>>> {
-  await settle_within([...host.full_access_answers], seconds);
+  await settle_within([...host.dangerous_mode_answers], seconds);
   const { work, waits_for_next_message } = change_access_of_running_agents(host);
   await settle_within([...work, ...settle_waiting_asks(host)], seconds);
   return waits_for_next_message();
 }
-/** The choice can change, and a time limit can pass, while the home is off. */
+/** The switch can change, and a time limit can pass, while the home is off. */
 export async function settle_permission_asks_after_restart(
   host: SqliteProcessConversationSystem,
 ): Promise<void> {
-  await settle_within(settle_waiting_asks(host), FULL_ACCESS_SETTLE_SECONDS);
+  await settle_within(settle_waiting_asks(host), SETTLE_SECONDS);
   for (const conversation_id of host.options.store.conversations_with_waiting_permission_asks()) {
     const state = host.conversation_state(conversation_id);
     for (const ask_id of state?.running_turn?.pending_permission_ask_ids ?? []) {
@@ -365,17 +365,17 @@ function settle_waiting_asks(host: SqliteProcessConversationSystem): Promise<voi
   const work: Promise<void>[] = [];
   for (const conversation_id of host.options.store.conversations_with_waiting_permission_asks()) {
     const state = host.conversation_state(conversation_id);
-    const on = state !== null && answers_by_full_access(host, state);
+    const on = dangerous_mode_is_on(host);
     for (const ask_id of [...(state?.running_turn?.pending_permission_ask_ids ?? [])]) {
       if (!on) {
-        work.push(host.release_full_access_ask(conversation_id, ask_id));
+        work.push(host.release_dangerous_mode_ask(conversation_id, ask_id));
         continue;
       }
       const asked = host.options.store.permission_ask(conversation_id, ask_id)?.payload;
       if (!(asked instanceof PermissionAskedEventPayload)) continue;
-      const option_id = full_access_option_id(asked);
+      const option_id = dangerous_mode_option_id(asked);
       if (option_id !== null)
-        work.push(answer_by_full_access(host, conversation_id, ask_id, option_id));
+        work.push(answer_by_dangerous_mode(host, conversation_id, ask_id, option_id));
     }
   }
   return work;

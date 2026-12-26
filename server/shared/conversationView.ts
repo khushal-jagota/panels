@@ -209,11 +209,9 @@ export interface PermissionRowBody {
   dead_reason: AskDeadReason | null;
   answered_option_label: string | null;
   answer_fate: 'saved' | 'applied' | 'unconfirmed';
-  answered_by_full_access?: boolean;
+  answered_by_dangerous_mode?: boolean;
   /** Nobody answered in time, and this agent takes that as a no. */
   answered_by_time_limit?: boolean;
-  /** On answers from before each agent program had its own choice. */
-  answered_by_dangerous_mode?: boolean;
 }
 
 export interface UserInputOption {
@@ -476,7 +474,7 @@ export interface ConnectionCardRowBody {
     | 'always_allowed'
     | 'everything_allowed'
     | 'allowed_by_dangerous_mode'
-    /** The program of the agent got full access while the card waited. */
+    /** The program of the agent does not ask any more. */
     | 'allowed_by_full_access'
     | 'declined'
     /** The account went away, a permission now blocks it, or the conversation ended. */

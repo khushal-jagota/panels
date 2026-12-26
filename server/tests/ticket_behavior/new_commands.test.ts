@@ -70,6 +70,8 @@ const answer = async (world: World, { card_id }: ConnectionCardRowBody, answer: 
   await ok(world.owner.request('POST', `/connections/cards/${card_id}/answer`, { answer }));
 const access = async (world: World, codex: 'full' | 'ask_first') =>
   await ok(world.owner.request('PUT', '/agent-access', { programs: { codex } }));
+const dangerous_mode = async (world: World, enabled: boolean) =>
+  await ok(world.owner.request('PUT', '/dangerous-mode', { enabled }));
 
 test('a new or changed command asks once', { timeout: 90_000 }, async () => {
   const world = await open_world();
@@ -149,12 +151,22 @@ test('a new or changed command asks once', { timeout: 90_000 }, async () => {
   expect(again.words.detail).toBe('It runs with full access. Its saved keys: deploy.');
   expect(runs(refused)).toEqual([]);
 
-  // Full access answers what waits, and then nothing asks. A person never gets a question.
-  await access(world, 'full');
+  // Dangerous mode answers what waits, and leaves nothing allowed behind.
+  await dangerous_mode(world, true);
   await vi.waitFor(() => expect(waiting(world)).toEqual([]), { timeout: 5_000 });
-  expect(cards(world).at(-1)).toMatchObject({ state: 'allowed_by_full_access' });
+  expect(cards(world).at(-1)).toMatchObject({ state: 'allowed_by_dangerous_mode' });
   await world.settle();
   expect(runs(refused)).toHaveLength(1);
+  await dangerous_mode(world, false);
+  world.end_command(refused, { exit_status: 1 });
+  await world.settle();
+  await ok(manager.rerun(refused));
+  await world.settle();
+  expect(runs(refused)).toHaveLength(1);
+  await answer(world, await question(world), 'decline');
+
+  // With a program that does not ask, nothing asks either. A person never gets a question.
+  await access(world, 'full');
   const trusted = await at_work(checks('npm run all'));
   await finish_work(trusted);
   expect(runs(trusted)).toHaveLength(1);

@@ -285,6 +285,8 @@ export const queries = {
   }),
   connectionDangerousMode: () =>
     jsonQuery<{ enabled: boolean; changed_at: number | null }>(["connection-dangerous-mode"], "/api/connections/dangerous-mode"),
+  dangerousMode: () =>
+    jsonQuery<{ enabled: boolean; changed_at: number | null }>(["dangerous-mode"], "/api/dangerous-mode"),
   agentAccess: () =>
     jsonQuery<import("../../../server/agent_access/contracts").AgentAccessResponse>(["agent-access"], "/api/agent-access"),
   // Each start asks again, because the answer can change while the app is closed.

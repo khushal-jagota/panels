@@ -149,7 +149,7 @@ export type TranscriptRow =
       deadReason: PermissionAskDeadReason | null;
       answeredOptionLabel: string | null;
       /** Null: a person answered. The last name is on rows from before each program had its choice. */
-      answeredBy?: "full_access" | "time_limit" | "dangerous_mode" | null;
+      answeredBy?: "dangerous_mode" | "time_limit" | null;
       answerFate?: "saved" | "applied" | "unconfirmed";
     }
   | {

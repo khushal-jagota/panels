@@ -1,5 +1,6 @@
 /** Asks the User for each command that waits: one card, where the person looks for it. */
 import { has_full_access } from '../agent_access/index.ts';
+import { read_dangerous_mode } from '../dangerous_mode/data.ts';
 import type { ConnectionOperations } from '../connections/service.ts';
 import { encoded } from '../request_cards/delivery.ts';
 import type { ChangeSignal } from '../core/changes/index.ts';
@@ -246,6 +247,8 @@ export class CommandApprovals {
       return {
         state: answered_by_user ? ('allowed_once' as const) : ('allowed_by_full_access' as const),
       };
+    if (state === 'waiting' && read_dangerous_mode(sql).enabled)
+      return { state: 'allowed_by_dangerous_mode' as const };
     const question = state === 'waiting' ? this.question(sql, card.approval_id, named) : null;
     if (question?.ctx.conversationId !== conversation_id) return { state: 'canceled' as const };
     // Other accounts get a new card, so a press on an old screen allows only what it showed.
@@ -260,6 +263,7 @@ export class CommandApprovals {
       : this.question(sql, approval_id, named);
   }
   private question(sql: ReadSql, approval_id: string, named: Named): Question | null {
+    if (read_dangerous_mode(sql).enabled) return null;
     const waiting = data.waiting_commands(sql).find((row) => row.approval_id === approval_id);
     const found = waiting ? this.find(sql, waiting) : null;
     if (!waiting || !found) return null;

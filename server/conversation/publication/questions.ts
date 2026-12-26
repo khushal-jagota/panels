@@ -15,8 +15,8 @@ export interface PendingTurn {
 /**
  * Each question that the running turn still waits on the User for, oldest first. An answer on its
  * way leaves its question open until the agent accepts it: a refused answer is no new question, so
- * it sends no new alert. Full access answers a permission that it claimed, so that one is open
- * only after full access gave it back.
+ * it sends no new alert. Dangerous mode answers a permission that it claimed, so that one is open
+ * only after Dangerous mode gave it back.
  */
 export function open_questions(
   sql: ReadSql,

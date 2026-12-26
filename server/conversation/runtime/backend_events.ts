@@ -18,7 +18,7 @@ import {
   ToolCallProgress,
 } from '../backends/contracts.ts';
 import type { BackendEventSink, BackendEventValue, TurnToken } from '../backends/contracts.ts';
-import { answers_by_full_access } from './access.ts';
+import { dangerous_mode_is_on } from './access.ts';
 import { new_running_turn } from './delivery.ts';
 import {
   PermissionAskedEventPayload,
@@ -124,7 +124,7 @@ export async function take_backend_event_with_receipt(
   let drain = false;
   let applied = false;
   let lost_background_tasks: readonly string[] = [];
-  let full_access_answer: { ask_id: string; option_id: string } | null = null;
+  let dangerous_mode_answer: { ask_id: string; option_id: string } | null = null;
   const background_task_news =
     event instanceof BackgroundTaskStarted ||
     event instanceof BackgroundTaskEnded ||
@@ -286,7 +286,7 @@ export async function take_backend_event_with_receipt(
             event instanceof TurnEnded
               ? host.options.store.open_requests(state.record.conversation_id)
               : [],
-            event instanceof PermissionAskRaised && answers_by_full_access(host, state),
+            event instanceof PermissionAskRaised && dangerous_mode_is_on(host),
           )
         : {
             payloads: [],
@@ -476,8 +476,8 @@ export async function take_backend_event_with_receipt(
     const asked = interpreted.payloads[0];
     if (asked instanceof PermissionAskedEventPayload) {
       answers.close_ask_at_its_limit(host, state, asked);
-      if (asked.full_access_option_id !== null)
-        full_access_answer = { ask_id: asked.ask_id, option_id: asked.full_access_option_id };
+      if (asked.dangerous_mode_option_id !== null)
+        dangerous_mode_answer = { ask_id: asked.ask_id, option_id: asked.dangerous_mode_option_id };
     }
     if (agent_acted) state.background_tasks_stopped_since_the_agent_last_acted.clear();
     if (model_notice !== null) {
@@ -569,23 +569,23 @@ export async function take_backend_event_with_receipt(
         error,
       );
     }
-  if (full_access_answer !== null) answer_by_full_access(host, state, full_access_answer);
+  if (dangerous_mode_answer !== null) answer_by_dangerous_mode(host, state, dangerous_mode_answer);
   if (drain) host.schedule_drain(state);
   return accepted;
 }
 
-/** The ask was recorded with the choice of full access. Answer it after this event's lease. */
-function answer_by_full_access(
+/** The ask was recorded with Dangerous mode's choice. Answer it after this event's lease. */
+function answer_by_dangerous_mode(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   answer: { ask_id: string; option_id: string },
 ): void {
   const conversation_id = state.record.conversation_id;
   void answers
-    .answer_by_full_access(host, conversation_id, answer.ask_id, answer.option_id)
+    .answer_by_dangerous_mode(host, conversation_id, answer.ask_id, answer.option_id)
     .catch((error: unknown) =>
       console.error(
-        `full access release failed conversation_id=${conversation_id} ask_id=${answer.ask_id}`,
+        `dangerous mode release failed conversation_id=${conversation_id} ask_id=${answer.ask_id}`,
         error,
       ),
     );

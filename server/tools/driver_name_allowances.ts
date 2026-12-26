@@ -157,32 +157,5 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
       'An agent copies the example, so it needs the name of a real model. The small agent runs only on these models.',
     until: 'Permanent',
   },
-  ...[
-    'claude',
-    'codex',
-    'antigravity',
-    'opencode',
-    'kilo',
-    'qoder',
-    'vibe',
-    'hermes_agent',
-    'grok_build',
-    'copilot',
-    'oh_my_pi',
-    'fx',
-    'kimi_code',
-    'cline',
-    'factory_droid',
-    'letta',
-    'mastracode',
-    'maki',
-    'installed_acp',
-  ].map((driver_kind) => ({
-    path: 'server/core/database/schema_steps/ts_20270219_agent_access.ts',
-    driver_kind,
-    reason:
-      'A released database step cannot change, so it names the programs that existed when it was written.',
-    until: 'Permanent' as const,
-  })),
 ];
 export const DRIVER_IMPORT_ALLOWANCES: readonly DriverImportAllowance[] = [];
