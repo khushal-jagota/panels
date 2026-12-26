@@ -673,6 +673,18 @@ Native navigation keeps its system transitions. Spinners keep their own rhythm.
 
 ## Sidebar
 
+### An opened iPhone Duo
+
+An opened iPhone Duo keeps the Sidebar beside the page. `PageFrame.fits` asks for a phone with a regular width and a regular height, so an iPad and a large iPhone held sideways keep the layout below. The closed phone has the layout of every other iPhone, and iOS moves its bar buttons to the side.
+
+- `SidebarWidth` holds the widths. A drag of the edge goes from 232 to 396 points, and to the faces alone below 158. The phone remembers the width.
+- The Workers of the open Manager stand under its card (`SidebarWorkers`). A Worker page has no Back. Its Manager's card or name opens the Manager.
+- The chat opens inside its page, above the message field. The path of the page still holds the chat. `ChatInPage` hides it from the page stack, so both layouts, notifications and the read marks use one record.
+- `KeepsPagePlace` and `ConversationThreadPlace` keep the reader at the same words when the width changes. The message field belongs to the page, so its text stays.
+- While the phone is half open, the Sidebar ends at the fold, and the edge does not move.
+
+### Every other iPhone
+
 The Sidebar slides over the current page. It opens from the Sidebar button at the
 leading edge of a root page's bar, or a drag from the leading screen edge of a root
 page. That drag is the system screen-edge pan, so taps and page drags are untouched;
