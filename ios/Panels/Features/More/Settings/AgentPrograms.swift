@@ -54,10 +54,9 @@ struct AgentProgram: Codable, Equatable, Identifiable, Sendable {
 }
 
 extension AgentProgram.MissingSandbox {
-    var words: String {
-        if tools.isEmpty { return "The system of \(computer) stops the sandbox, so there it asks before almost everything." }
-        let names = tools.joined(separator: " and ")
-        return "\(computer) has no \(names), so there it asks before almost everything. Install \(names) for fewer questions."
+    /// The words of the web (`missingSandboxText`).
+    func words(for program: String) -> String {
+        "\(program)'s own sandbox \(tools.isEmpty ? "cannot start" : "is not set up") on \(computer), so it asks before almost everything there."
     }
 }
 

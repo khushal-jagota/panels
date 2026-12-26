@@ -60,7 +60,7 @@ private struct AgentProgramRow: View {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                 if let detail = program.detail { Text(detail) }
                 ForEach(program.sandboxNotes, id: \.computer) { missing in
-                    Text(missing.words)
+                    Text(missing.words(for: program.label))
                     if let command = missing.installCommand {
                         Button(copied == command ? "Copied" : "Copy install command") { copy(command) }
                             .buttonStyle(.borderless).foregroundStyle(PanelsTheme.Item.action).frame(minHeight: 32)

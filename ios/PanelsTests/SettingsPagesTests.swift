@@ -302,8 +302,8 @@ private final class SlowMachineStub: URLProtocol, @unchecked Sendable {
         XCTAssertEqual(program.chosen?.label, "Bypass permissions")
         XCTAssertEqual(program.sandboxNotes, [])
         XCTAssertEqual(program.with(mode: "default").detail, "Asks before edits.")
-        XCTAssertEqual(program.with(mode: "default").sandboxNotes.map(\.words),
-                       ["Studio has no bubblewrap and socat, so there it asks before almost everything. Install bubblewrap and socat for fewer questions."])
+        XCTAssertEqual(program.with(mode: "default").sandboxNotes.map { $0.words(for: program.label) },
+                       ["Claude Code's own sandbox is not set up on Studio, so it asks before almost everything there."])
         XCTAssertEqual([0, 1, 3].map { program.afterTheChange(late: $0) },
                        ["3 agents work now. The new mode counts now.", "3 agents work now. 1 takes the new mode at its next message.",
                         "3 agents work now. They take the new mode at their next message."])
